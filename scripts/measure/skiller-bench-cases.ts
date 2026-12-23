@@ -1422,6 +1422,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 148 }] },
         pass: s => ok(s) && / died=false /.test(s) && new RegExp(`axe=${axe} `).test(s),
       })),
+    // The row fletch-willow stopped after its cut step, through the live path from the Heroes' Guild basement with NotHaggis's
+    // bank there: the banked bows reach Fletching 99, so the row strings them at the nearest bank (skipIfStringsCover).
+    {
+      key: 'extra:row-fletch-willow-resumed', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fletch-willow'], timeoutMs: 600_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /"made":3\d\d/.test(s), engineEnv: { NODE_MEMBERS: 'true' },
+      presetConfig: { position: { x: 2935, z: 9885, level: 0 }, varps: completeQuestVarps(['legendsquest']),
+        skills: { Woodcutting: 99, Fletching: 93, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74, Prayer: 81, Mining: 99, Agility: 82, Thieving: 99, Firemaking: 99, Fishing: 99, Cooking: 99, Crafting: 99, Smithing: 99 },
+        inventory: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }],
+        bank: [{ id: 1355, count: 1 }, { id: 946, count: 2 }, { id: 1511, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 346 }] },
+    },
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
@@ -1761,6 +1772,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 857, count: 1 }, { id: 884, count: 1000 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 },
           { id: 563, count: 3 }, { id: 556, count: 3 }, { id: 555, count: 1 }, { id: 385, count: 5 }] },
     },
+    // The same gather with melee, as the live DeadHaggis and MoreHaggis played it: the adamant sword and no arrows. The
+    // peninsula case is one player alone there; the ice-dungeon case is the site that pickHobgoblinSite
+    // (frem-ikov-misc-prep.ts) takes when three or more players share the peninsula.
+    ...(['peninsula', 'ice-dungeon'] as const).map(site => ({
+      key: `extra:ikov-limps-melee-${site}`, script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=9000', `HOB_SITE=${site}`],
+      pass: (s: string) => ok(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
+      timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 74, Magic: 74, Prayer: 81, Agility: 82 },
+        equipment: [{ id: 1287, count: 1, slot: 3 }],
+        bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
+          { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {

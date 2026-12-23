@@ -2991,7 +2991,15 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const carry = sweepCarry().filter((c) => !need.has(c.id));
             if (carry.length) {
                 const owned = (id: number) => countItems(pack(), id) + countItems(carryBank, id) + countItems(s.sdk.getEquipment().map((i) => ({ id: i.id, count: i.count })), id);
-                const taken = carryGathers(carry, owned, here(), 28 - pack().length);
+                const taken = carryGathers(carry, owned, here(), 28 - pack().length, undefined, undefined, prepEnd);
+                for (const c of carry) {
+                    if (!c.at || !taken.gathers.some((g) => g.id === c.id)) continue;
+                    const r = await walkFar(s, world, c.at, 100, { reserve: stageReserve });
+                    // With no item in view the gather would wait for a respawn or go to another spawn.
+                    const seen = r.ok && !!st()?.groundItems?.some((i: any) => i.id === c.id);
+                    if (!seen) taken.gathers = taken.gathers.filter((g) => g.id !== c.id);
+                    console.log(`QUEST_SWEEP_CARRY_WALK ${JSON.stringify({ id: c.id, to: c.at, ok: r.ok, seen, detail: r.detail })}`);
+                }
                 const why = taken.gathers.length
                     ? await gatherItems(s, world, taken.gathers, (to) => walkFar(s, world, to, 100, { reserve: stageReserve }), { destination: prepEnd }).catch((e) => String(e))
                     : null;

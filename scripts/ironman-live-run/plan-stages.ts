@@ -61,6 +61,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
+     *  reach the trained level. */
+    skipIfStringsCover?: { reserve: number };
     /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve. */
     skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
@@ -295,7 +298,7 @@ const strictSweep = (key: string, quest: string, env: readonly string[] = []): R
     ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
 // A sweep that keeps its shop and gather plan but banks this side of the Al Kharid toll: the live Doric stage walked
 // through the toll gate to the Al Kharid bank for 5 coins.
-const noTollSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} QUEST_SWEEP_NO_TOLL_BANK=1`, quest });
+const noTollSweep = (key: string, quest: string, env: readonly string[] = []): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${['QUEST_SWEEP_NO_TOLL_BANK=1', ...env].join(' ')}`, quest });
 
 export const BALL_OF_WOOL = 1759;
 /** One ball of wool for Monkey Madness, skipped while the account owns one. No quest key: a step's quest is an output of
@@ -533,8 +536,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
         // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
-        steps: [noTollSweep('imp', 'Imp Catcher')],
-        evidence: 'extra:imp-catcher-ardougne-east',
+        // smith-15-unlock and wc-3t-draynor take a knife. The boat route to the Wizards' Tower passes the Musa Point one:
+        // the Lumbridge knife is a walk of about 100 ticks from the tower and back.
+        steps: [noTollSweep('imp', 'Imp Catcher', ['QUEST_SWEEP_CARRY=946:1@2903/3148'])],
+        evidence: 'extra:imp-catcher-ardougne-east; extra:imp-smith-knife-carry against extra:imp-smith-knife-plain',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
@@ -867,11 +872,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
     },
     'fletch-willow': {
+        // The first step decides on the banked bows and strings, so a status with no bank reads the nearest one.
+        fundingBank: 'nearest',
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 }, skipIfStringsCover: { reserve: 2 } },
             { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":2}', trains: { skill: 'Fletching', level: 99 } },
         ],
-        evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
+        evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99); extra:row-fletch-willow-resumed',
     },
     'arrows-own': {
         steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000 ARROWS_NEED=${IRON_ARROW_NEED}` }],

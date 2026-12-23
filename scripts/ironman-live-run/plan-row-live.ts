@@ -66,6 +66,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
+import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
@@ -400,6 +401,7 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
     };
 }
 
+const BOW_STRING = 1777, UNSTRUNG_WILLOW_LONGBOW = 58;
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -428,6 +430,13 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
             if (step.trainsOutputs!.every(o => owned(o.ids) >= o.min)) {
                 return { run: false, why: `${atLevel}; outputs owned: ${step.trainsOutputs!.map(o => `${o.ids.join('+')} ${owned(o.ids)} >= ${o.min}`).join(', ')}` };
             }
+        }
+    }
+    if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
+        const strings = (view.ownedCounts.get(BOW_STRING) ?? 0) - step.skipIfStringsCover.reserve, bows = view.ownedCounts.get(UNSTRUNG_WILLOW_LONGBOW) ?? 0;
+        const need = Math.min(xpForLevel(step.trains.level), XP_99);
+        if (willowLogsForBankStrings(view.skills[step.trains.skill] ?? 0, need, strings, bows) === 0) {
+            return { run: false, why: `${bows} unstrung bows and ${strings} strings reach ${step.trains.skill} ${step.trains.level}` };
         }
     }
     if (step.skipAtLevel) {
@@ -1919,7 +1928,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
