@@ -10,6 +10,7 @@
 // blast), m52_152.jm2 (after).
 // DIG_FROM=errands|e2|e3|talisman|cave starts at that stage (debug presets quest_dig_<stage>).
 import { npcMayShow, openQuest, spareSlots, type Loc } from './quest-lib';
+import { redberryStop } from '../../packages/workers/src/quest/passing-stops';
 
 const ITEM = {
     tea: 1978, opal: 1609, uncutOpal: 1625, chisel: 1755, rope: 954, vial: 229, charcoal: 973, pestle: 233, tinderbox: 590,
@@ -490,5 +491,6 @@ try {
         }
     }
     off();
+    if (questDone) await redberryStop(q);
     await q.end(questDone, 'qp=2');
 } catch (e) { await q.fail(String(e)); }

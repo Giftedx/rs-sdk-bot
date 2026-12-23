@@ -27,7 +27,7 @@ import { clientReach } from '../../packages/core/src/reach';
 import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { entranaGlassStop, outpostPlankStop } from '../../packages/workers/src/quest/passing-stops';
+import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
 import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -256,7 +256,13 @@ try {
     // (%grail 4).
     if (FROM < 3) {
         // A resume at %grail 3 starts beside King Arthur; the debug preset quest_grail_s2 stands on the Port Sarim dock.
-        if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
+        if (passingStopsOn() && q.canCast('magic:falador_teleport') && !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) {
+            await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+            // Both stops come before the drop: a dropped scimitar is public after 100 ticks.
+            await woadStop(q);
+            await bartenderStop(q);
+            await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
+        } else if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
         else await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
         const dropAt = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
         const dropped: number[] = [], droppedAt = q.T();

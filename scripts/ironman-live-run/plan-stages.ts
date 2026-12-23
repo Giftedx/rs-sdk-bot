@@ -269,7 +269,7 @@ const bankedCount = (save: PracticeSave, id: number) =>
 const savedCount = (save: PracticeSave, id: number) =>
     countById(Object.values(save.inventories).flat(), id);
 
-const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
+const sweep = (key: string, quest: string, env: readonly string[] = []): RowStep => ({ text: ['scripts/aio-quester.ts sweep', key, ...env].join(' '), quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
 // Strict sweep environment: shelves the plan prices as empty (mind 558 and the runes 560-566, bait 313, feathers 314,
 // vials 229 and 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that
@@ -284,7 +284,8 @@ export const STRICT_SWEEP_ENV = [
 ];
 // The quest scripts of these sweeps take later quests' items where they pass the source (quest/passing-stops.ts): Holy
 // Grail the Observatory's glass on Entrana and Dragon Slayer's planks by the Barbarian Outpost, Dragon Slayer the
-// Observatory's planks on Crandor.
+// Observatory's planks on Crandor. Digsite Quest (redberries), Holy Grail (woad leaves, the bartender) and Dragon Slayer
+// (onions, Aggie) prepare Goblin Diplomacy.
 const PASSING_STOPS = ['QUEST_PASSING_STOPS=1'];
 const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
     ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
@@ -557,7 +558,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
-    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail', PASSING_STOPS)], evidence: 'route ironman-board-order 20-holy-grail; passing stops extra:sweep-grail-passing-stops against extra:sweep-grail-passing-plain' },
+    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail', PASSING_STOPS)], evidence: 'route ironman-board-order 20-holy-grail; passing stops extra:sweep-grail-passing-stops against extra:sweep-grail-passing-plain, woad and bartender extra:sweep-grail-dyes-stops against extra:sweep-grail-dyes-plain' },
     // The account smiths the ship's 12 steel nails and buys full cakes from the NPC baker.
     'dragon-slayer': {
         steps: [
@@ -571,7 +572,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             },
             strictSweep('dragon', 'Dragon Slayer', PASSING_STOPS),
         ],
-        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:sweep-dragon-passing-planks against extra:sweep-dragon-passing-plain',
+        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:sweep-dragon-passing-planks against extra:sweep-dragon-passing-plain, dyes extra:sweep-dragon-dyes-stops against extra:sweep-dragon-dyes-plain',
         checkSaves: (_before, after) => {
             const p = after.position;
             if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
@@ -661,7 +662,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The three quests that give Crafting XP; the other six give XP in skills at 99 by then, or none: qp-early-late.
     'qp-early-xp': {
         steps: [sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('gobdip', 'Goblin Diplomacy')],
-        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy); the Observatory kit in the bank extra:qp-early-xp-row-observatory-banked against extra:qp-early-xp-row-observatory-gather',
+        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy); the Observatory kit in the bank extra:qp-early-xp-row-observatory-banked against extra:qp-early-xp-row-observatory-gather, the Goblin Diplomacy dyes extra:sweep-gobdip-dyes-banked and extra:sweep-gobdip-dyes-new against extra:sweep-gobdip-dyes-gather',
     },
     'qp-early-late': {
         steps: [
@@ -727,9 +728,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
             { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
-            sweep('dig', 'Digsite Quest'),
+            sweep('dig', 'Digsite Quest', PASSING_STOPS),
         ],
-        evidence: 'research/quest-points-board.md Digsite',
+        evidence: 'research/quest-points-board.md Digsite; redberry stop extra:dig-to-varrock-redberries against extra:dig-to-varrock-plain',
     },
     'heroes-quest': {
         steps: [

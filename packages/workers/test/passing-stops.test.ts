@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { crandorPlankPlan, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { crandorPlankPlan, dyeStopCount, gobdipDyesOwed, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { presetFor } from '../src/quest/sweep-plan';
 
@@ -56,6 +56,47 @@ describe('passing stops', () => {
         expect(crandorPlankPlan(dragonDone, 0)).toBe(2);
         expect(crandorPlankPlan(dragonDone, 3)).toBe(0);
         expect(crandorPlankPlan(flags('started', 'complete'), 0)).toBe(0);
+    });
+
+    const GOB = (state: string) => [...NEW, { name: 'Goblin Diplomacy', state }];
+    const REDBERRY = 1951, WOAD = 1793, ONION = 1957, COINS = 995;
+    const of = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+
+    test('the dye chain runs until Goblin Diplomacy is complete or a dye is owned', () => {
+        expect(gobdipDyesOwed(GOB('not started'), of({}))).toBe(true);
+        expect(gobdipDyesOwed(GOB('started'), of({}))).toBe(true);
+        expect(gobdipDyesOwed(GOB('complete'), of({}))).toBe(false);
+        expect(gobdipDyesOwed(NEW, of({}))).toBe(false);
+        expect(gobdipDyesOwed(null, of({}))).toBe(false);
+        for (const id of [1763, 1765, 1767, 1769, 286, 287]) expect(gobdipDyesOwed(GOB('started'), of({ [id]: 1 }))).toBe(false);
+    });
+
+    test('each dye stop runs only on what the stop before gave', () => {
+        const run = (stop: Parameters<typeof dyeStopCount>[0], rows: Record<number, number>, bank: Record<number, number> = {}) =>
+            dyeStopCount(stop, GOB('started'), id => (rows[id] ?? 0) + (bank[id] ?? 0), of(rows));
+        expect(run('redberries', {})).toBe(3);
+        expect(run('redberries', { [REDBERRY]: 1 })).toBe(2);
+        expect(run('woad', { [COINS]: 80 })).toBe(0);
+        expect(run('woad', { [COINS]: 80 }, { [REDBERRY]: 3 })).toBe(2);
+        // Holy Grail keeps 60 coins for its Karamja boats.
+        expect(run('woad', { [COINS]: 79 }, { [REDBERRY]: 3 })).toBe(0);
+        expect(run('onions', { [REDBERRY]: 3 }, { [WOAD]: 2 })).toBe(0);
+        expect(run('onions', { [REDBERRY]: 3, [WOAD]: 2 })).toBe(2);
+        expect(run('dyes', { [REDBERRY]: 3, [WOAD]: 2, [ONION]: 1, [COINS]: 100 })).toBe(0);
+        expect(run('dyes', { [REDBERRY]: 3, [WOAD]: 2, [ONION]: 2, [COINS]: 14 })).toBe(0);
+        expect(run('dyes', { [REDBERRY]: 3, [WOAD]: 2, [ONION]: 2, [COINS]: 15 })).toBe(1);
+    });
+
+    test('Dragon Slayer withdraws the berries and the leaves together or not at all; Holy Grail withdraws the coins for Wyson', () => {
+        const both = [{ id: REDBERRY, count: 3 }, { id: WOAD, count: 2 }];
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10 }, ON)).toEqual(both);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: [both[0]!], free: 10 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 5 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('complete'), { pack: [], bank: both, free: 10 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10 }, {})).toEqual([]);
+        const glassOwned = [{ id: GLASS, count: 1 }, { id: COINS, count: 500 }];
+        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: [...glassOwned, both[0]!], free: 19 }, ON)).toEqual([{ id: COINS, count: 20 }]);
+        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: glassOwned, free: 19 }, ON)).toEqual([]);
     });
 
     test('no stop runs without the plan row flag', () => {

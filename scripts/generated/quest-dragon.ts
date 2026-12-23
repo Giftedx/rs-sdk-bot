@@ -24,7 +24,7 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { dragonSailingMeals, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
-import { crandorPlankStop } from '../../packages/workers/src/quest/passing-stops';
+import { crandorPlankStop, dyeMakingStop, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -311,6 +311,7 @@ try {
             await q.walk('back to mine ladder', [{ ...up, tol: 1 }]);
             await q.climb('mine ladder up', ladder(/climb-up/i, up), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
         }
+        await onionStop(q);
         await q.walk('to maze', [{ x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z, tol: 0 }]);
         await keyDoor('maze door', ITEM.melzarKey, MAZE_DOOR.x, MAZE_DOOR.z, { x: MAZE_DOOR.x + 1, z: MAZE_DOOR.z }, () => (q.pos()?.worldX ?? 99999) <= MAZE_DOOR.x - 1);
         await ms(5);
@@ -479,6 +480,7 @@ try {
         await q.step('map to ned', async () => { const n = q.npc(/^ned$/i); if (n) await q.useOnNpc(ITEM.map, n); }, () => !q.has(ITEM.map), 15, 3);
         await q.converse([], () => !q.dialogOpen(), 10);
         await ms(14);
+        await dyeMakingStop(q);
     }
 
     // 15. The ship: with the map given and Ned hired the hull ladder goes to level 3, where Ned sails to Crandor.
@@ -488,7 +490,7 @@ try {
             await q.walk('Draynor before sailing', [{ x: bank.x, z: bank.z, tol: 1 }]);
             if (!(await ensureBankOpen(q.s, { targetBank: bank, boundsRadius: 4 })).ok) await q.fail('Draynor cake bank unavailable');
             // Ned has the map. Bank the tools and repack full cakes behind the instant food.
-            const deposit = new Set([2347, 1265, 946, 1511, 1925, 1542, 1891]);
+            const deposit = new Set([2347, 1265, 946, 1511, 1925, 1542, 1891, ...DYE_CHAIN_ITEMS]);
             const requests = [...new Set<number>(q.inv().map(i => i.id))].filter(id => deposit.has(id)).map(id => ({ id }));
             if (!(await depositBatchFast(q.s, requests, undefined, { requireObservation: true })).ok) await q.fail('Draynor deposit unobserved');
             const meals = dragonSailingMeals(q.s.sdk.getState()?.bank?.items ?? [], q.inv().length);

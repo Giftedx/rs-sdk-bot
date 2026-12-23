@@ -95,6 +95,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         places: [
             { place: 'Holy Grail: Observatory glass on Entrana, Dragon Slayer planks by the Barbarian Outpost', kind: 'stage-row', files: ['scripts/generated/quest-grail.ts'] },
             { place: 'Dragon Slayer: Observatory planks on Crandor', kind: 'stage-row', files: ['scripts/generated/quest-dragon.ts'] },
+            { place: 'Goblin Diplomacy dyes over Digsite Quest, Holy Grail and Dragon Slayer', kind: 'stage-row', files: ['scripts/generated/quest-dig.ts'] },
             { place: 'Ground errands into quest sweeps', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-row-live.ts'] },
             { place: 'Shop buys of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'shop'" },
             { place: 'Bank stops of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'bank'" },

@@ -392,6 +392,8 @@ export function gobdipJournalStage(body: string): number | undefined {
     if (/I can start this quest by talking to the Bartender/i.test(text)) return 0;
     return undefined;
 }
+// After the bartender the quest goes on at the generals' hut, 30 tiles from the goblins that drop the mail.
+const GOBDIP_GENERALS = { x: 2957, z: 3508, level: 0 } as const;
 const GOBDIP_MAIL = 288;
 const GOBDIP_ORANGE_DYE = 1769;
 const GOBDIP_BLUE_DYE = 1767;
@@ -1853,7 +1855,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
-    gobdip: { key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld },
+    gobdip: {
+        key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld,
+        start: () => GOBDIP_GENERALS,
+    },
     ball: {
         key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),

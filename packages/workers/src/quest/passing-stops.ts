@@ -10,10 +10,16 @@
 // the last walk before a Falador teleport, so the walk to the outpost has no way back. Dragon Slayer lands on Crandor
 // beside five planks.
 //
+// Goblin Diplomacy staged 607 to 1018 ticks: three redberry buys at Wydin with two relogs, then Wyson, the onions, Aggie
+// and the Port Sarim bartender, all far from the goblins. Digsite Quest ends 106 tiles from three redberry spawns on the
+// way to Varrock, Holy Grail teleports to Falador and passes the bartender, and Dragon Slayer passes the Rimmington
+// onions and then Ned, 20 tiles from Aggie. Each stop of this chain runs only when the account holds what the stop
+// before gives, so a missing item costs no walk.
+//
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
-import { raceObjTake } from '../../../core/src/gather';
+import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
@@ -47,9 +53,45 @@ export function outpostPlankPlan(flags: Flags, owned: number): { count: number; 
     return { count, spare: count - dragon };
 }
 
-/** The bank items that a host sweep withdraws for its stops: the bucket that Entrana's sandpit fills. */
-export function passingWithdraw(quest: string, flags: Flags, o: { pack: readonly { id: number; count: number }[]; bank: readonly { id: number; count: number }[]; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
-    if (quest !== 'grail' || !passingStopsOn(env)) return [];
+const REDBERRY = 1951, WOAD = 1793, ONION = 1957, RED = 1763, YELLOW = 1765, BLUE_DYE = 1767, ORANGE_DYE = 1769, COINS = 995;
+const WOAD_COINS = 20, DYE_COINS = 15;
+/** Holy Grail's two Karamja boats (sailors.rs2). */
+const GRAIL_COINS = 60;
+/** True when Goblin Diplomacy still needs both dyes. The bartender stop starts the quest, so a started quest counts. */
+export function gobdipDyesOwed(flags: Flags, owned: (id: number) => number): boolean {
+    const state = flags?.find(f => f.name === 'Goblin Diplomacy')?.state;
+    return (state === 'not started' || state === 'started') && ![RED, YELLOW, ORANGE_DYE, BLUE_DYE, 286, 287].some(id => owned(id) > 0);
+}
+export type DyeStop = 'redberries' | 'woad' | 'onions' | 'dyes';
+/** The units that a stop of the dye chain takes, 0 when it does not run: the pack holds what the stop before gave. */
+export function dyeStopCount(stop: DyeStop, flags: Flags, owned: (id: number) => number, pack: (id: number) => number): number {
+    if (!gobdipDyesOwed(flags, owned)) return 0;
+    if (stop === 'redberries') return Math.max(0, 3 - owned(REDBERRY));
+    if (stop === 'woad') return owned(REDBERRY) >= 3 && pack(COINS) >= WOAD_COINS + GRAIL_COINS ? Math.max(0, 2 - owned(WOAD)) : 0;
+    if (pack(REDBERRY) < 3 || pack(WOAD) < 2) return 0;
+    if (stop === 'onions') return Math.max(0, 2 - pack(ONION));
+    return pack(ONION) >= 2 && pack(COINS) >= DYE_COINS ? 1 : 0;
+}
+
+type Rows = readonly { id: number; count: number }[];
+/**
+ * The bank items that a host sweep withdraws for its stops: for Holy Grail the bucket that Entrana's sandpit fills and
+ * Wyson's coins, for Dragon Slayer the redberries and the woad leaves that Aggie takes.
+ */
+export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
+    if (!passingStopsOn(env)) return [];
+    const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id), pack = (id: number) => countById(o.pack, id);
+    if (quest === 'dragon') {
+        // Slots: 3 redberries, the woad stack and the 2 onions of the next stop.
+        if (o.free < 6 || !gobdipDyesOwed(flags, owned) || owned(REDBERRY) < 3 || owned(WOAD) < 2) return [];
+        return [{ id: REDBERRY, count: 3 - pack(REDBERRY) }, { id: WOAD, count: 2 - pack(WOAD) }].filter(i => i.count > 0);
+    }
+    const glass = glassWithdraw(quest, flags, o);
+    const woad = quest === 'grail' && dyeStopCount('woad', flags, owned, () => Infinity) > 0 && countById(o.bank, COINS) >= WOAD_COINS + GRAIL_COINS;
+    return woad ? [...glass, { id: COINS, count: WOAD_COINS }] : glass;
+}
+function glassWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number }): { id: number; count: number }[] {
+    if (quest !== 'grail') return [];
     const owned = countById(o.pack, GLASS) + countById(o.bank, GLASS);
     // Slots: the bucket and the seaweed, then the glass and the four planks of the outpost stop.
     if (!passingShort(flags, owned, [OBSERVATORY_GLASS]) || o.free < 6) return [];
@@ -152,3 +194,54 @@ export async function crandorPlankStop(q: Handle): Promise<void> {
     const count = Math.min(crandorPlankPlan(flagsOf(q), owned(q, PLANK)), freeSlots(q));
     if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, PLANK, CRANDOR_PLANKS, { count, needed: count, wait: 5 }));
 }
+
+/** The three redberry spawns between the Digsite and the east gate of Varrock. */
+const REDBERRY_SPAWNS: readonly Tile[] = [{ x: 3271, z: 3366, level: 0 }, { x: 3267, z: 3371, level: 0 }, { x: 3278, z: 3374, level: 0 }];
+const dyeStop = (q: Handle, stop: DyeStop): number => passingStopsOn() ? dyeStopCount(stop, flagsOf(q), id => owned(q, id), q.cnt) : 0;
+/** At the end of Digsite Quest: the redberries of Aggie's red dye. */
+export async function redberryStop(q: Handle): Promise<void> {
+    const count = dyeStop(q, 'redberries');
+    if (count > 0 && freeSlots(q) >= count) await logged('redberries', q, REDBERRY, () => takeSpawns(q, REDBERRY, REDBERRY_SPAWNS, { count, needed: 0, wait: 0 }));
+}
+
+/** One gather walk of the dye chain, to sources at most `reach` tiles from `at`. */
+async function gatherNear(q: Handle, gathers: readonly Gather[], at: Tile, reach: number): Promise<string | null> {
+    const world = await getWorld();
+    return gatherItems(q.s, world, gathers, async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach
+        ? { ok: false, detail: 'outside the passing stop' }
+        : goTo(q.s, world, to, accountOf(q.s), { legTimeoutTicks: 150 }), { near: at });
+}
+
+const WYSON: Tile = { x: 3027, z: 3379, level: 0 };
+/** After Holy Grail's Falador teleport: the woad leaves of Aggie's blue dye from Wyson (20 coins). */
+export async function woadStop(q: Handle): Promise<void> {
+    const count = dyeStop(q, 'woad');
+    if (count > 0 && freeSlots(q) > 0) await logged('woad', q, WOAD, () => gatherNear(q, [{ id: WOAD, count, how: 'npc' }], WYSON, 4));
+}
+
+/** On Holy Grail's walk to the Port Sarim dock: the talk that starts Goblin Diplomacy (bartender.rs2). */
+export async function bartenderStop(q: Handle): Promise<void> {
+    if (!passingStopsOn() || flagsOf(q)?.find(f => f.name === 'Goblin Diplomacy')?.state !== 'not started') return;
+    const { talkOpener } = await import('./sweep-travel');
+    const t0 = q.T();
+    const why = await talkOpener(q.s, await getWorld(), { npc: /^bartender$/i, tile: { x: 3045, z: 3256, level: 0 }, choices: [/not very busy/i] }, 'Goblin Diplomacy').catch(e => String(e));
+    console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'bartender', ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
+}
+
+const RIMMINGTON_ONIONS: Tile = { x: 2950, z: 3251, level: 0 };
+/** Before Melzar's Maze: the onions of Aggie's yellow dye, 10 tiles from its door. */
+export async function onionStop(q: Handle): Promise<void> {
+    const count = dyeStop(q, 'onions');
+    if (count > 0 && freeSlots(q) >= count) await logged('onions', q, ONION, () => gatherNear(q, [{ id: ONION, count, how: 'pick' }], RIMMINGTON_ONIONS, 8));
+}
+
+const AGGIE: Tile = { x: 3086, z: 3259, level: 0 };
+/** After Ned in Draynor: both dyes of Goblin Diplomacy from Aggie, on the way to the Draynor bank. */
+export async function dyeMakingStop(q: Handle): Promise<void> {
+    if (!dyeStop(q, 'dyes')) return;
+    await logged('dyes', q, ORANGE_DYE, () => gatherNear(q, [
+        { id: RED, count: 1, how: 'npc' }, { id: YELLOW, count: 1, how: 'npc' }, { id: ORANGE_DYE, count: 1, how: 'combine' }, { id: BLUE_DYE, count: 1, how: 'npc' },
+    ], AGGIE, 6));
+}
+/** What the dye chain can leave in the pack: Dragon Slayer banks it at Draynor before it sails. */
+export const DYE_CHAIN_ITEMS: readonly number[] = [REDBERRY, WOAD, ONION, RED, YELLOW, BLUE_DYE, ORANGE_DYE];
