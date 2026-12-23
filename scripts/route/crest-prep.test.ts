@@ -87,7 +87,7 @@ test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys
     };
 
     let ticks = 0;
-    const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
+    const invList = () => [...inv].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: id === CREST_PREP_ITEMS.perfectOre ? "'perfect' gold ore" : String(id), count, slot }));
     const bankList = () => [...bank].filter(([, c]) => c > 0).map(([id, count], slot) => ({ id, name: String(id), count, slot }));
     let inDungeon = false;
     let barCount = 0;
@@ -184,6 +184,11 @@ test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys
                     ],
                     gameMessages,
                 }),
+                getSkillXp: () => inv.get(CREST_PREP_ITEMS.perfectOre) ?? 0,
+                sendInteractLoc: async (_x: number, _z: number, id: number) => {
+                    if (id === 2099) inv.set(CREST_PREP_ITEMS.perfectOre, (inv.get(CREST_PREP_ITEMS.perfectOre) ?? 0) + 1);
+                    return { success: true };
+                },
                 getSkill: () => ({ level: 80, baseLevel: 80, xp: 0 }),
                 getEquipment: () => [],
                 getInventory: invList,
@@ -246,7 +251,6 @@ test('ensureCrestPrep buys Dommik moulds, defers tuna/swordfish to Alfonse, buys
         opLoc: async (loc: any) => {
             if (loc?.id === 1754) { inDungeon = true; pos = { worldX: 2696, worldZ: 9683, level: 0 }; }
             if (loc?.id === 1755) { inDungeon = false; pos = { worldX: 2696, worldZ: 3283, level: 0 }; }
-            if (loc?.id === 2099) inv.set(CREST_PREP_ITEMS.perfectOre, (inv.get(CREST_PREP_ITEMS.perfectOre) ?? 0) + 1);
             if (loc?.id === 1600) { pos = { ...pos, worldX: 2585, worldZ: 3087 }; currentShop = 'Magic Store owner'; }
             if (loc?.id === 1722) { pos = { ...pos, level: 1 }; currentShop = 'Magic Store owner'; }
             if (loc?.x === 2722 && loc?.z === 9710) gameMessages.push({ type: 0, text: gameMessages.filter(m => m.text.includes('now up')).length % 2 === 0 ? 'The lever is now up.' : 'The lever is now down.' });
