@@ -693,8 +693,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // potion, 2,300 for the quest). The potion walk from Shilo starts the quest and serves Lubufu.
     { key: 'extra:tbwt-potion-and-quest', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-mid-late'],
-      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2791, z: 3182, level: 0 }, coins: 0, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
-        varps: { ...PRESETS.quest_tbwt!.varps, 200: 5 },
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2791, z: 3182, level: 0 }, coins: 300, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 116: 15, 200: 5 },
         bank: [[995, 15_000], [385, 40], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [1387, 1], [554, 80], [556, 220], [558, 15], [563, 30]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => /^PLAN_ROW_DONE /m.test(s) },
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
