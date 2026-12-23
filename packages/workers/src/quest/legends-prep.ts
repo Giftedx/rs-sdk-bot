@@ -255,6 +255,30 @@ export function behindYanilleWeb(p: { worldX: number; worldZ: number; level: num
     return !!p && p.level === 0 && p.worldX >= 2564 && p.worldX <= 2580 && p.worldZ >= 3119 && p.worldZ <= 3126;
 }
 
+/**
+ * One cut at a web: sends it, then waits until the web clears or a new fail message comes. web.rs2:26-33 cuts 1 time in
+ * 2; a fail has no delay, so the next cut can go at once. A wait for the web alone costs its whole cap at each fail. Bench: extra:regicide-prep-lundail.
+ */
+export async function cutWebOnce(q: Pick<QuestPrepHandle, 'st' | 'waitUntil'>, send: () => Promise<unknown>, cleared: () => boolean, cap = 6): Promise<void> {
+    const stamp = (): { count: number; lastId: number } => {
+        const msgs = ((q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>)
+            .filter((m) => /fail to cut through/i.test(m.text ?? ''));
+        let lastId = -1;
+        for (const m of msgs) {
+            const id = m.observationId ?? m.tick ?? -1;
+            if (id > lastId) lastId = id;
+        }
+        return { count: msgs.length, lastId };
+    };
+    const before = stamp();
+    await send();
+    await q.waitUntil(() => {
+        if (cleared()) return true;
+        const now = stamp();
+        return now.count > before.count || now.lastId > before.lastId;
+    }, cap);
+}
+
 const YANILLE_WEB_X = 2569;
 const YANILLE_WEB_Z = 3118;
 const YANILLE_WEB_ID = 733;
@@ -269,27 +293,10 @@ export async function slashYanilleWeb(q: QuestPrepHandle, targetZ: number, knife
     const goingNorth = targetZ > YANILLE_WEB_Z;
     const past = () => (goingNorth ? z(q) >= YANILLE_WEB_Z + 1 : z(q) < YANILLE_WEB_Z + 1);
     const findWeb = () => q.findLoc((l: any) => l.id === YANILLE_WEB_ID && l.x === YANILLE_WEB_X && l.z === YANILLE_WEB_Z);
-    const webFailStamp = (): { count: number; lastId: number } => {
-        const msgs = ((q.st()?.gameMessages ?? []) as Array<{ text?: string; observationId?: number; tick?: number }>)
-            .filter((m) => /fail to cut through/i.test(m.text ?? ''));
-        let lastId = -1;
-        for (const m of msgs) {
-            const id = m.observationId ?? m.tick ?? -1;
-            if (id > lastId) lastId = id;
-        }
-        return { count: msgs.length, lastId };
-    };
     for (let w = 0; w < 16 && !past(); w++) {
         const web = findWeb();
         if (web) {
-            const before = webFailStamp();
-            if (knifeId !== undefined && q.has(knifeId)) await q.useOnLoc(knifeId, web);
-            else await q.opLoc(web, 1);
-            await q.waitUntil(() => {
-                if (!findWeb()) return true;
-                const now = webFailStamp();
-                return now.count > before.count || now.lastId > before.lastId;
-            }, 5);
+            await cutWebOnce(q, async () => (knifeId !== undefined && q.has(knifeId) ? q.useOnLoc(knifeId, web) : q.opLoc(web, 1)), () => !findWeb(), 5);
             continue;
         }
         await q.s.direct({ type: 'walkTo', x: YANILLE_WEB_X, z: targetZ, running: true, reason: 'SDK' });
@@ -831,13 +838,15 @@ export async function acquireCosmicRunes(
     await pullArdyLever(q);
 
     const slashWeb = async (label: string, wx: number, wz: number, tx: number, tz: number, done: () => boolean): Promise<void> => {
-        for (let i = 0; i < 24 && !done(); i++) {
+        for (let i = 0; i < 40 && !done(); i++) {
             await q.guard(label);
             const web = q.findLoc((l: any) => /web/i.test(l.name ?? '') && Math.abs(l.x - wx) <= 1 && Math.abs(l.z - wz) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /slash/i.test(o.text ?? '')));
             if (web) {
-                if (slashId === 946 && q.has(946)) await q.useOnLoc(946, web);
-                else await q.opLoc(web, 1);
-                await q.waitUntil(() => !q.findLoc((l: any) => l.id === web.id && l.x === web.x && l.z === web.z), 6);
+                await cutWebOnce(
+                    q,
+                    async () => (slashId === 946 && q.has(946) ? q.useOnLoc(946, web) : q.opLoc(web, 1)),
+                    () => !q.findLoc((l: any) => l.id === web.id && l.x === web.x && l.z === web.z),
+                );
             } else {
                 await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
                 await q.waitUntil(done, 8);
