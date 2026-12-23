@@ -66,7 +66,7 @@ export type HobgoblinSite = 'peninsula' | 'ice-dungeon';
 /**
  * Each site: the tile that sees every spawn, the spawn area with room to wander, the ticks from Falador west bank, and the
  * ticks for one own kill beside 0, 1, 2 and 3 or more other players. Peninsula: the live DeadHaggis farm (137 kills in 4,161
- * ticks: 18, 24, 26 and 38). Ice dungeon: alone 25 (extra:ikov-limps-melee-ice-dungeon), because a wall parts its
+ * ticks: 18, 24, 26 and 38; extra:ikov-limps-melee-peninsula has no crowd). Ice dungeon: alone 25 (extra:ikov-limps-melee-ice-dungeon), because a wall parts its
  * rooms; with company it has no measurement, so it counts as the worst.
  */
 export const HOBGOBLIN_SITES: Readonly<Record<HobgoblinSite, {
