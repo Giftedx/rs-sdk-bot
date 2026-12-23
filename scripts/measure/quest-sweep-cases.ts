@@ -1445,10 +1445,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
       presetConfig: {
-        // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row.
-        varps: Object.fromEntries(Object.entries(PRESETS.quest_hero!.varps ?? {}).filter(([id]) => id !== '165')),
+        // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row. Doric's Quest (31) and
+        // Imp Catcher (160) are done, and with them the 62 quest points of the live accounts.
+        varps: { ...Object.fromEntries(Object.entries(PRESETS.quest_hero!.varps ?? {}).filter(([id]) => id !== '165')), 31: 100, 160: 2 },
         position: { x: 2727, z: 3493, level: 0 }, coins: 0, equipment: [], inventory: [],
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 47, Prayer: 81, Magic: 67, Cooking: 99, Woodcutting: 99, Fletching: 40, Fishing: 99, Firemaking: 99, Crafting: 87, Smithing: 91, Mining: 99, Herblore: 61, Agility: 82, Thieving: 99 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 47, Prayer: 81, Magic: 67, Cooking: 99, Woodcutting: 99, Fletching: 40, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 91, Mining: 99, Herblore: 61, Agility: 82, Thieving: 99 },
         bank: [...Object.entries(stacks).map(([id, count]) => ({ id: Number(id), count })),
           ...[[1511, 3], [590, 1], [1265, 1], [1329, 1], [35, 1], [229, 1], [1590, 1], [329, 176], [333, 319], [772, 1]].map(([id, count]) => ({ id: id!, count: count! }))],
       },
