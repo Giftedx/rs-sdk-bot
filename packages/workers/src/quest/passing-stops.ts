@@ -238,7 +238,6 @@ export const HUDO_COINS = 20;
  * engine (NumberOps.ts RANDOM truncates), so they always ask for the onion, the equa leaves and the tomato.
  */
 export const CHOMPY_SEASONINGS: readonly { id: number; name: RegExp }[] = [{ id: 2128, name: /^equa leaves$/i }, { id: ONION, name: /^onion$/i }, { id: 1982, name: /^tomato$/i }];
-export const CHOMPY_NEVER_ASKED: readonly number[] = [1942, 1965, 1573];
 /** The seasonings that Big Chompy Bird Hunting still needs and the account does not own. */
 export const hudoShort = (flags: Flags, owned: (id: number) => number): readonly { id: number; name: RegExp }[] =>
     CHOMPY_SEASONINGS.filter(i => passingShort(flags, owned(i.id), [{ quest: 'Big Chompy Bird Hunting', count: 1 }]) > 0);

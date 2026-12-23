@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { CHOMPY_NEVER_ASKED, CHOMPY_SEASONINGS, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { CHOMPY_SEASONINGS, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
-import { presetFor } from '../src/quest/sweep-plan';
+import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
 const flags = (dragon: string, observatory: string) => [{ name: 'Dragon Slayer', state: dragon }, { name: 'Observatory Quest', state: observatory }];
 const NEW = flags('not started', 'not started');

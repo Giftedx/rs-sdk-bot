@@ -21,7 +21,6 @@ import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
-import { CHOMPY_NEVER_ASKED } from './passing-stops';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -29,6 +28,9 @@ export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 
 type Item = { id: number; count: number };
 export type Walked = { ok: boolean; reason?: string; detail?: string; ticks?: number };
+
+/** The potato, the cabbage and the doogle leaves: no ogre asks for them (passing-stops.ts CHOMPY_SEASONINGS). */
+export const CHOMPY_NEVER_ASKED: readonly number[] = [1942, 1965, 1573];
 
 export const BANKS: Array<Tile & { site?: string }> = knownBankRecords();
 
