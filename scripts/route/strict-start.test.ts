@@ -40,7 +40,7 @@ interface TutorialSimOpts {
 function createTutorialSim(opts: TutorialSimOpts = {}) {
     let tick = 1;
     let pos = opts.startPos ? { ...opts.startPos } : { worldX: 3094, worldZ: 3106, level: 0 };
-    const offIsland = () => pos.worldX >= 3160 && pos.worldZ >= 3180;
+    const offIsland = () => pos.worldZ > 3140;
     let modalOpen = !offIsland() && !opts.initialChoiceOpen;
     let modalInterface = modalOpen ? 3559 : -1;
     let tutorial = offIsland() ? 1000 : opts.initialChoiceOpen ? 1 : 0;
@@ -370,6 +370,17 @@ describe('skipTutorialFast', () => {
         expect(sim.directCalls).toEqual([
             { tick: 1, action: { type: 'clickDialogOption', optionIndex: 1, reason: 'SDK' } },
         ]);
+    });
+
+    test('returns at once on the mainland west of Lumbridge, where a skipped account can stand', async () => {
+        // Live HaggisAgain logged in beside Draynor with the tutorial done and stood until the 200-tick cap.
+        const sim = createTutorialSim({ startPos: { worldX: 3100, worldZ: 3255, level: 0 } });
+        const t0 = sim.session.tick();
+        await skipTutorialFast(sim.session, t0 + 20);
+
+        expect(sim.session.tick() - t0).toBe(0);
+        expect(sim.directCalls).toHaveLength(0);
+        expect(sim.rawPackets).toHaveLength(0);
     });
 
     test('clears latched resumedPauseButton and falls back to single-step if burst packets are dropped', async () => {
