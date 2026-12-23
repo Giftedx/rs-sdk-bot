@@ -298,7 +298,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     return r;
 }
 
-export async function runGuildRunesCli(account = process.argv[2], env = process.env) {
+export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
     if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');

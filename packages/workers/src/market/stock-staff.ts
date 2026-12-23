@@ -99,7 +99,9 @@ export async function runStockStaff(s: Session, coins: number, stop: () => boole
     return { ok: held(STAFF_OF_FIRE) > 0, sold, coins: held(COINS), ticks: s.tick() - start };
 }
 
-export async function runStockStaffCli(account = process.argv[2], coins = Number(process.argv[3])) {
+/** `argv` comes from the entry script: a live row runs it in process, where this file's process.argv is the row's own. */
+export async function runStockStaffCli(argv: readonly string[]) {
+    const account = argv[0], coins = Number(argv[1]);
     if (!account || !Number.isSafeInteger(coins) || coins < ZAFF_STAFF_COINS) throw Error(`Usage: bun scripts/route/stock-staff.ts <account> <coins, at least ${ZAFF_STAFF_COINS}>`);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Stock staff owner stop before login');

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { nextSale, salePlan, stockStaffWanted } from '../src/market/stock-staff';
+import { nextSale, runStockStaffCli, salePlan, stockStaffWanted } from '../src/market/stock-staff';
 import { shopUnitPrice } from '../src/market/shop-price';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -36,4 +36,10 @@ test('the visit runs only in Varrock, without a staff, and when the stock reache
     expect(stockStaffWanted({ pos: VARROCK, own: own({ ...stock, 1387: 1 }), coins: 2_121 })).toBe(false);
     expect(stockStaffWanted({ pos: VARROCK, own: own({ 995: 465, 847: 3 }), coins: 2_121 })).toBe(false);
     expect(stockStaffWanted({ own: own(stock), coins: 2_121 })).toBe(false);
+});
+
+test('the entry script passes its own arguments: a live row runs it in process', async () => {
+    const entry = await Bun.file(new URL('../../../scripts/route/stock-staff.ts', import.meta.url)).text();
+    expect(entry).toContain('runStockStaffCli(process.argv.slice(2))');
+    await expect(runStockStaffCli(['Solo', 'plan-46-magic-alch-lundail'])).rejects.toThrow('Usage');
 });
