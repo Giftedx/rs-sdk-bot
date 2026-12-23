@@ -8,7 +8,7 @@ import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tier
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
-import { crossesSea, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
+import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isMorytaniaSurfaceTile, knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
@@ -1392,6 +1392,43 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
     const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + directWalkDist(t.to, bank)));
     const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
     return pool.filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
+}
+
+/** The bank on Etceteria (banker misc_banker 1360 at 2621,3895 across the counter). The bank records do not list it. */
+export const ETCETERIA_BANK: Tile = { x: 2619, z: 3895, level: 0 };
+
+/**
+ * The bank on the far side of the boat for Throne of Miscellania: from Rellekka the way to the quest start passes no
+ * other bank, and the nearest one on the mainland (Seers' Village) is about 180 tiles back. Only from Rellekka or from
+ * the isles; from anywhere else the nearest bank is on the way.
+ */
+export function questIsleBank(quest: string, at: Tile): Tile | undefined {
+    if (quest !== 'misc') return undefined;
+    if (landmass(at) === 'isles') return ETCETERIA_BANK;
+    const inRellekka = at.z < UNDERGROUND && at.x >= 2590 && at.x <= 2720 && at.z >= 3620 && at.z <= 3740;
+    return inRellekka ? ETCETERIA_BANK : undefined;
+}
+
+/** The coins the Flower Girl approval takes (quest-misc.ts FLOWER_TARGET_COINS), with the flowers and the sickle. */
+export const MISC_ISLE_COINS = 3345;
+
+/**
+ * Throne of Miscellania's need at the Etceteria bank: the coins of the Flower Girl approval and the runes of the
+ * Camelot Teleport at the end, so that quest-misc.ts makes no second trip to the same bank. Coins come only when the
+ * account owns them all, and runes only beyond the reserve of the later rows.
+ */
+export function miscIsleBankNeeds(
+    base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], magic: number,
+    reserve: Readonly<Record<string, number>> | undefined,
+): Map<number, number> {
+    const out = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (owned(COINS) >= MISC_ISLE_COINS) out.set(COINS, Math.max(out.get(COINS) ?? 0, MISC_ISLE_COINS));
+    if (magic >= 45 && owned(563) - (reserve?.lawrune ?? 0) >= 1 && owned(556) - (reserve?.airrune ?? 0) >= 5) {
+        out.set(563, Math.max(out.get(563) ?? 0, 1));
+        out.set(556, Math.max(out.get(556) ?? 0, 5));
+    }
+    return out;
 }
 
 export function eatAtFor(maxHp: number): number {

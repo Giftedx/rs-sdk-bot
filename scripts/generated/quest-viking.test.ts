@@ -13,6 +13,8 @@ import {
     KOSCHEI_HONOUR_DEATH_ANIM,
     decideKoscheiAttack,
     vikingMeleePrayerOps,
+    KOSCHEI_PROTECT_HP,
+    koscheiEatBelow,
     locateRepeats,
     vikingTrials,
     vikingChainBackFrom,
@@ -123,6 +125,22 @@ test('Koschei prayer flick covers Forms 1-3 only, releases on Form 4, and keeps 
         .toEqual({ toggles: [10, 11], flicked: false });
     expect(vikingMeleePrayerOps({ protectOn: true, activeOffence: [], offence: [10, 11], points: 0, needFlick: true }))
         .toEqual({ toggles: [], flicked: false });
+});
+
+test('Koschei forms 1 to 3 above the Hitpoints floor take the offence prayers without Protect from Melee', () => {
+    const off = { protect: false, offence: [10, 11], points: 40 };
+    // Protect from Melee, held by the prayer guard, goes off as the offence prayers go on.
+    expect(vikingMeleePrayerOps({ ...off, protectOn: true, activeOffence: [], needFlick: true })).toEqual({ toggles: [14, 10, 11], flicked: false });
+    // The flick takes every prayer off and on again in one tick, within the 5 user events of a tick.
+    expect(vikingMeleePrayerOps({ ...off, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [10, 11, 10, 11], flicked: true });
+    expect(vikingMeleePrayerOps({ ...off, protectOn: false, activeOffence: [10, 11], needFlick: false })).toEqual({ toggles: [], flicked: false });
+    expect(vikingMeleePrayerOps({ ...off, points: 4, protectOn: true, activeOffence: [10, 11], needFlick: false })).toEqual({ toggles: [14, 10, 11], flicked: false });
+    // At the floor the protected flick takes over: Protect from Melee first.
+    expect(vikingMeleePrayerOps({ ...off, protect: true, protectOn: false, activeOffence: [10, 11], needFlick: true })).toEqual({ toggles: [14], flicked: false });
+    // Form 3 (strength 60, no bonus) hits at most 7.
+    expect(KOSCHEI_PROTECT_HP).toBeGreaterThanOrEqual(5 * 7);
+    expect(koscheiEatBelow(47)).toBe(KOSCHEI_PROTECT_HP + 10);
+    expect(koscheiEatBelow(42)).toBe(80);
 });
 
 test('decideKoscheiAttack skips the 1-tick form-transition p_delay(0) and Form 4 death cutscene without losing ticks', () => {

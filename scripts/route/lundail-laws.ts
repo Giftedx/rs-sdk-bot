@@ -4,6 +4,7 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 import {
     bankCounts,
@@ -86,6 +87,20 @@ export function lundailTripRunes(
     );
 }
 
+/**
+ * The RUNES_IF_FUNDED lines, when the coins that the self-fund alchs leave (`endCoins`) pay for the runes they add to
+ * `lines`; else none. No knight farm pays for them: without them the later row buys its runes at Betty.
+ */
+export function lundailFundedRunes(
+    lines: readonly { id: number; short: number }[],
+    funded: readonly { id: number; pattern: RegExp; short: number }[],
+    endCoins: number,
+): { id: number; pattern: RegExp; short: number }[] {
+    const already = (id: number) => lines.find((l) => l.id === id)?.short ?? 0;
+    const added = funded.reduce((sum, r) => sum + Math.max(0, lundailShelfCost(r.id, r.short) - lundailShelfCost(r.id, already(r.id))), 0);
+    return added <= endCoins ? [...funded] : [];
+}
+
 /** The Superheat row's Lundail natures: the bars still short of natures (NATURES_TOTAL less the bank). The shop buy
  *  leaves NATURES_LEAVE on the shelf it finds, the natures the alch row needs beyond its restock (plan-row-live.ts
  *  superheatLundailLeave). None below LUNDAIL_TOPUP_MIN. */
@@ -132,11 +147,13 @@ if (import.meta.main) {
     let parsed: ReturnType<typeof parseLundailLawArgs>;
     let naturesTo: number | undefined;
     let held: Record<number, number>;
+    let funded: Record<number, number>;
     let topUp: ReturnType<typeof parseSuperheatTopUp>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
         held = parseRunesHeld(process.env.RUNES_HELD);
+        funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
@@ -171,7 +188,7 @@ if (import.meta.main) {
         }
         const rawLawShort = lundailRawLawShort(bank, parsed.want);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
-        const runes = topUp
+        let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
             : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
         const magicXp = q.s.sdk.getSkillXp('Magic') ?? 0;
@@ -181,6 +198,7 @@ if (import.meta.main) {
         const selfFund = !topUp && naturesTo !== undefined
             ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost: selfFundOtherCost })
             : undefined;
+        if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
         if (lawShort > 0 || runes.length > 0) {
             let gundaiBank: Record<number, number> | undefined;

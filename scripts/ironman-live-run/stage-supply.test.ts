@@ -371,7 +371,8 @@ test('a row restart runs the started quest\'s own steps before the knight farm',
     const info = planRowInfo(planStageForRow('qp-frem-ikov-misc')!.id);
     if (!info || 'gap' in info.spec) throw new Error('qp-frem-ikov-misc has no row');
     const steps = info.spec.steps;
-    const at = (text: string) => steps.findIndex(s => s.text === text);
+    // The row makes the gold ring before Horror; the copy after the Trials serves an account that has none by then.
+    const at = (text: string) => steps.findLastIndex(s => s.text === text);
     const mid = { ...view(4799, 2985027, ['Horror from the Deep']), startedQuests: new Set(['the fremennik trials']) };
     expect(startedResumeSweep(steps, mid)).toBe('viking');
     // Seven votes (journal stage 9, resume.ts vikingJournalStage): the stage spent the preset coins (vikingSpent).

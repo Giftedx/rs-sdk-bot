@@ -187,9 +187,12 @@ import {
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
+    questIsleBank,
+    miscIsleBankNeeds,
     type Buy,
     type CastSwap,
 } from './sweep-plan';
+import { landmass } from '../../../core/src/spawn-index';
 import {
     amikIO,
     atTile,
@@ -1001,6 +1004,22 @@ export function hauntedMineExitTelePlan(opts: {
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
 
 /**
+ * The elemental runes that are enough for the 50 chaos casts that resolveHorrorCastRunes stages: 3 air a cast and one for
+ * the strange wall. The mother takes water and earth on 1 of her 6 forms each (live: 14 and 17 casts on her in all).
+ * An account that owns this much takes what it owns, so a teleport rune spent on the way starts no shop trip.
+ */
+export const HORROR_CHAOS_FLOOR: Readonly<Record<number, number>> = { 556: 151, 555: 50, 557: 60 };
+/** The runes of each element that the floor leaves in the bank for the teleports to the lighthouse. */
+export const HORROR_TELEPORT_SPARE: Readonly<Record<number, number>> = { 556: 15, 555: 3, 557: 3 };
+
+/** The staged count of one elemental rune: `want`, or less when the account owns the floor but not `want` and the spare. */
+export function horrorElementalNeed(id: number, want: number, owned: number, chaos: boolean): number {
+    const floor = chaos ? HORROR_CHAOS_FLOOR[id] : undefined;
+    if (floor === undefined || owned < floor) return want;
+    return Math.min(want, Math.max(floor, owned - HORROR_TELEPORT_SPARE[id]!));
+}
+
+/**
  * Resolves Horror from the Deep's cast rune (Blood 565 / Death 560 / Chaos 562 / Mind 558) once the bank is open,
  * avoiding depleted live Death/Blood rune shelves and preserving Death runes needed by Family Crest (24) and
  * Watch Tower (1) when incomplete.
@@ -1047,7 +1066,7 @@ export function resolveHorrorCastRunes(
     }
     if (out.has(562) || out.has(558)) {
         for (const [id, minCount] of [[554, 120], [555, 100], [557, 100], [556, 200]] as const) {
-            out.set(id, Math.max(out.get(id) ?? 0, minCount));
+            out.set(id, horrorElementalNeed(id, Math.max(out.get(id) ?? 0, minCount), have(id), out.has(562)));
         }
     }
     return out;
@@ -1954,8 +1973,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
+                const isleBank = questIsleBank(quest, here());
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    const bank = attempt === 0 && isleBank ? isleBank : nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
                     bankApproach = undefined;
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
@@ -2133,6 +2153,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
+                base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());
+            }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
