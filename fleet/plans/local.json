@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798031862145,
+ "at": 1798035021811,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -236,7 +236,9 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-00-start:1"
+    "plan-00-start:1",
+    "--retry-repeat",
+    "plan-28-mine-zoo-iron:1"
    ],
    "enabled": true,
    "repeat": false,
