@@ -186,6 +186,7 @@ import {
     wornKitPlan,
     sweepBankView,
     bankPassWork,
+    besideGathers,
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
@@ -1993,15 +1994,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
             let bankApproach: Tile | undefined;
             const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
-            const dropView = (why: string) => {
-                console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: false, why, at: here() })}`);
-                viewRows = null;
+            const resetPass = () => {
                 base = new Map(viewBase);
                 food.clear();
                 for (const [id, n] of viewFood) food.set(id, n);
                 wornKit = viewKit;
                 need = viewKit.need;
             };
+            const dropView = (why: string) => {
+                console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: false, why, at: here() })}`);
+                viewRows = null;
+                resetPass();
+            };
+            let besideTaken = false;
             if (viewRows) console.log(`QUEST_SWEEP_BANK_VIEW ${JSON.stringify({ use: true, rows: viewRows.length, missing: plan(need, pack(), viewRows).missing, at: here() })}`);
             const waitBank = (pred: () => boolean, timeoutTicks: number) => waitUntil(s, pred, { timeoutTicks });
             const sustainFoodIds = [...questFoodDefinitions().keys()];
@@ -2767,6 +2772,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 else planDeposits.length = 0;
                 if (work) {
                     console.log(`QUEST_SWEEP_BANK_WORK ${JSON.stringify({ quest, work, deposits: net.deposits, withdraw: net.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots })}`);
+                    const beside = besideTaken ? [] : besideGathers(gather.gathers, teleGatherTiles, here(), nearestBanks(here(), accountOf(s))[0], 28 - pack().length);
+                    if (beside.length) {
+                        besideTaken = true;
+                        console.log(`QUEST_SWEEP_BESIDE_GATHER ${JSON.stringify({ ids: beside.map((g) => g.id), at: here() })}`);
+                        const iron = process.env.IRONMAN_LIVE_STAGE === '1';
+                        const why = await gatherItems(s, world, beside, (to) => walkFar(s, world, to, 100, { reserve: stagingReserve(need, food) }), { destination: teleDest, offlineRespawn: iron, offlineTravel: iron });
+                        if (why && (parseWaitOffline(why) || why.startsWith('route-service timeout'))) return fail(why);
+                        resetPass();
+                        continue bankPass;
+                    }
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.
                         const why = await buyFromShops(s, world, shop.buys, false, undefined, stagingReserve(need, food), preset.position as Tile);
