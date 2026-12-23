@@ -84,3 +84,13 @@ test('a walk to the cheapest spot is not sent back to the picker for a spot that
     expect(shiloWalkRedirect(state, 'fly', target, shiloWalkSteps(steps[1], 21), cost)).toBeUndefined();
     expect(shiloWalkSteps(undefined, 21)).toBe(21);
 });
+
+test('a fire never burns on the stand tile of any Shilo spot', () => {
+    // The ground at the river: row z=2975 is open from x=2831, the row z=2974 is water at the two north spots.
+    const water = (_x: number, z: number) => z <= 2974;
+    // Beside the spot 2835,2974 the tile west of the player (2834,2975) is the stand tile of the spot 2834,2974.
+    const fire = planRiverFire({ x: 2835, z: 2975 }, { x: 2835, z: 2974 }, water)!;
+    expect(fire).toMatchObject({ x: 2836, z: 2975, land: { x: 2835, z: 2975 } });
+    const next = planRiverFire({ x: 2835, z: 2975 }, { x: 2835, z: 2974 }, (x, z) => water(x, z) || (x === 2836 && z === 2975))!;
+    expect(['2834,2975', '2835,2975']).not.toContain(`${next.x},${next.z}`);
+});

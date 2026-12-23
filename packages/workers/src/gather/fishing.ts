@@ -571,7 +571,7 @@ export interface FishBatchResult {
     knife?: { reset: FishReset; dropped: number; stands: number };
 }
 
-export function createFishingDriver(s: Session, stopped: () => boolean): FishDriver {
+export function createFishingDriver(s: Session, stopped: () => boolean, blocked: (level: number, x: number, z: number) => boolean = tileKnownBlocked): FishDriver {
     let cachedWalker: Awaited<ReturnType<typeof sessionWalker>> | undefined;
     return {
         state: () => s.sdk.getState(),
@@ -585,12 +585,12 @@ export function createFishingDriver(s: Session, stopped: () => boolean): FishDri
         send: async acts => {
             await Promise.all(acts.map(a => s.direct({ ...a, reason: 'SDK' })));
         },
-        approachTile: spot => pickFishingApproachTile(s, spot),
+        approachTile: spot => pickFishingApproachTile(s, spot, blocked),
         stand: async (spot: NearbyNpc) => {
             const p = s.sdk.getState()?.player;
             if (!p) return false;
             if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
-            const adj = pickFishingApproachTile(s, spot);
+            const adj = pickFishingApproachTile(s, spot, blocked);
             if (!adj) return false;
             if (adj.steps <= 15 && typeof s.direct === 'function') {
                 await s.direct({ type: 'walkTo', x: adj.x, z: adj.z, running: true, reason: 'SDK' });
@@ -4395,9 +4395,17 @@ export function riverFireLogs(cooksLeft: number, owned: number, load = RIVER_FIR
 }
 
 /**
+ * The one stand tile of each Shilo spot (fishing_movement.enum 0_44_46_*; the river blocks the other three sides). A
+ * fire burns for 100-199 ticks, and on one of these tiles it closes a spot that a school can move to in that time.
+ */
+const SHILO_STAND_TILES: ReadonlySet<string> = new Set([
+    '2822,2968', '2834,2975', '2835,2975', '2836,2970', '2841,2970', '2850,2977', '2857,2972', '2860,2977', '2862,2971', '2869,2978',
+]);
+
+/**
  * The tile to light on. The fire pushes the player to the first free tile west, east, south or north of it
- * (firemaking.rs2 push_player), so the best tile is one whose push lands the player beside the spot, off the spot's own
- * stand tiles. Each step to the tile and each step from the landing to the spot costs one.
+ * (firemaking.rs2 push_player), so the best tile is one whose push lands the player beside the spot. A stand tile is
+ * never lit. Each step to the tile and each step from the landing to the spot costs one.
  */
 export function planRiverFire(
     me: { x: number; z: number },
@@ -4410,11 +4418,11 @@ export function planRiverFire(
     for (let dx = -radius; dx <= radius; dx++) {
         for (let dz = -radius; dz <= radius; dz++) {
             const t = { x: me.x + dx, z: me.z + dz };
-            if (blocked(t.x, t.z)) continue;
+            if (beside(t) || SHILO_STAND_TILES.has(`${t.x},${t.z}`) || blocked(t.x, t.z)) continue;
             const land = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, z]) => ({ x: t.x + x!, z: t.z + z! })).find(l => !blocked(l.x, l.z));
             if (!land) continue;
             const back = spot && !beside(land) ? Math.max(Math.abs(land.x - spot.x), Math.abs(land.z - spot.z)) : 0;
-            const cost = Math.max(Math.abs(dx), Math.abs(dz)) + back + (beside(t) ? 2 : 0);
+            const cost = Math.max(Math.abs(dx), Math.abs(dz)) + back;
             if (!best || cost < best.cost) best = { ...t, land, cost };
         }
     }
@@ -5006,13 +5014,12 @@ export async function runShiloFlyFishing(
         if (!reached() && held(profile.tool) < 1) throw Error(`next acquisition: tool ${profile.tool} required`);
         if (!reached() && held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
 
-        const baseDriver = createFishingDriver(s, over);
         const fireAt = riverWanted ? await isFireAt() : undefined;
+        // A fire blocks its tile, which the loaded collision map does not hold.
         const withFires = (level: number, x: number, z: number) => tileKnownBlocked(level, x, z) || !!fireAt?.(x, z);
+        const baseDriver = createFishingDriver(s, over, withFires);
         const shiloDriver: FishDriver = {
             ...baseDriver,
-            // A fire blocks its tile, which can be a stand tile of the spot.
-            approachTile: spot => pickFishingApproachTile(s, spot, withFires),
             pickSpot: (st, m) => pickShiloFishSpot(st, m, 40, n => pickFishingApproachTile(s, n, withFires)?.steps ?? null),
             search: (pass, guard) => searchShiloFishing(s, method, pass, () => over() || guard()),
             stand: async (spot: NearbyNpc) => {
