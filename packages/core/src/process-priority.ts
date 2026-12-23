@@ -12,6 +12,12 @@ export const MEMORY_PRIORITY_NORMAL = 5;
 export const IO_PRIORITY_NORMAL = 2;
 // os.getPriority: 0 is normal, a positive value is a lower priority (BELOW_NORMAL is 10 on Windows).
 export const CPU_PRIORITY_NORMAL = 0;
+// A child process of Windows inherits only the idle and below-normal classes. A step that the live runner starts in its
+// own process (the knights of thieve-knights) ran at normal under an above-normal runner, and a full CPU froze it for
+// up to 8.3 s (live HaggisBTW LOOP_LAG: 38 and 17 ticks with no action). So an Ironman stage process raises itself.
+export const CPU_PRIORITY_ABOVE_NORMAL = -7;
+export const liveCpuPriority = (env: Readonly<Record<string, string | undefined>>): number =>
+    env.IRONMAN_LIVE_STAGE === '1' ? CPU_PRIORITY_ABOVE_NORMAL : CPU_PRIORITY_NORMAL;
 
 export type PriorityAccess = {
     memory(): number | null;
@@ -32,12 +38,12 @@ function raiseAxis(read: () => number | null, write: (v: number) => boolean, nor
     return { before, after: read(), raised };
 }
 
-/** Raises memory, I/O and CPU priority of this process to normal where they are lower; never lowers one. */
-export function raiseToNormalPriority(access: PriorityAccess): PriorityResult {
+/** Raises memory and I/O priority of this process to normal, and CPU priority to `cpu`, where they are lower; never lowers one. */
+export function raiseToNormalPriority(access: PriorityAccess, cpu: number = CPU_PRIORITY_NORMAL): PriorityResult {
     return {
         memory: raiseAxis(access.memory, access.setMemory, MEMORY_PRIORITY_NORMAL, v => v < MEMORY_PRIORITY_NORMAL),
         io: raiseAxis(access.io, access.setIo, IO_PRIORITY_NORMAL, v => v < IO_PRIORITY_NORMAL),
-        cpu: raiseAxis(access.cpu, access.setCpu, CPU_PRIORITY_NORMAL, v => v > CPU_PRIORITY_NORMAL),
+        cpu: raiseAxis(access.cpu, access.setCpu, cpu, v => v > cpu),
     };
 }
 
@@ -78,7 +84,7 @@ export function windowsPriorityAccess(): PriorityAccess | null {
 }
 
 let done: PriorityResult | null = null;
-/** Once per process: a live session process restores normal memory, I/O and CPU priority (Windows only). */
+/** Once per process: a live session process restores its memory, I/O and CPU priority (Windows only). */
 export function ensureLiveProcessPriority(
     log: (line: string) => void = l => console.log(l),
     access: PriorityAccess | null = windowsPriorityAccess(),
@@ -86,7 +92,7 @@ export function ensureLiveProcessPriority(
     if (done) return done;
     if (!access) return null;
     try {
-        done = raiseToNormalPriority(access);
+        done = raiseToNormalPriority(access, liveCpuPriority(process.env));
     } catch {
         return null;
     }

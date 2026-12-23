@@ -1138,7 +1138,8 @@ export function runnerFailureResult(err: unknown): string | null {
 /**
  * Raises the live runner above normal CPU priority. The fleet watchdog is a scheduled task at Windows priority 7
  * (below normal), and every child inherits it, so a live HaggisIron runner ran below agents' test runs: 3-tick
- * fishing logged LOOP_LAG severe stalls of 2.5-3.2 s at 79% CPU. Stage processes the runner starts inherit the class.
+ * fishing logged LOOP_LAG severe stalls of 2.5-3.2 s at 79% CPU. A stage process that the runner starts does not inherit
+ * this class: it raises itself (process-priority.ts liveCpuPriority).
  */
 export function raiseLivePriority(set: (pid: number, priority: number) => void = setPriority, pid = process.pid): string {
     try {

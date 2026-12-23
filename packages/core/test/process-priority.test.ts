@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensureLiveProcessPriority, raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
+import { CPU_PRIORITY_ABOVE_NORMAL, ensureLiveProcessPriority, liveCpuPriority, raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
 import { ROUTE_SERVICE_CPU_PRIORITY, raiseCpuPriority } from '../src/route-service';
 
 const repo = join(import.meta.dir, '..', '..', '..');
@@ -60,6 +60,16 @@ test('a scheduled-task process (memory 2, io 1, cpu below normal) is raised to n
         io: { before: 1, after: 2, raised: true },
         cpu: { before: 10, after: 0, raised: true },
     });
+});
+
+test('an Ironman stage process goes above normal CPU priority, other live processes to normal', () => {
+    expect(liveCpuPriority({ IRONMAN_LIVE_STAGE: '1' })).toBe(CPU_PRIORITY_ABOVE_NORMAL);
+    expect(liveCpuPriority({})).toBe(0);
+    const f = fake({ memory: 5, io: 2, cpu: 0 });
+    expect(raiseToNormalPriority(f.access, CPU_PRIORITY_ABOVE_NORMAL).cpu).toEqual({ before: 0, after: -7, raised: true });
+    expect(f.sets).toEqual(['cpu=-7']);
+    raiseToNormalPriority(f.access, CPU_PRIORITY_ABOVE_NORMAL);
+    expect(f.sets).toEqual(['cpu=-7']);
 });
 
 test('normal or higher priorities are never lowered, and unreadable axes are left alone', () => {
