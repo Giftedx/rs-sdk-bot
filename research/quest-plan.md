@@ -1443,8 +1443,8 @@ from the private dig). Agility 10 is checked at the winch (`area_digsite.rs2:617
 - The three students are all named "Student"; the script picks them by NPC id.
 - The rare finds came slower than the code rates in these trials: 8 rock samples in 189 pans (4.2%; the code rate is
   7.5%) and 9 talismans in about 400 digs (2.3%; the code rate is 5%; trial t1 reached the tick cap after about 99
-  digs with none). An offline draw of 2,000,000 values from the server's `JavaRandom`
-  (`engine/src/util/JavaRandom.ts`) gives 7.4% and 5.0%, so the cause is not found. These two counts are most of the
+  digs with none). An offline draw of 2,000,000 values from the script stream
+  (`engine/src/simseed.ts`, `simScriptRandom`) gives 7.4% and 5.0%, so the cause is not found. These two counts are most of the
   spread between runs.
 
 ### Proof (MEASURED practice)

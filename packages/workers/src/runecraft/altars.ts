@@ -110,7 +110,7 @@ export function nearestBankForAltar(altarName: string): Tile {
     return ALTAR_NEAREST_BANK[altarName] ?? BANK;
 }
 
-const ENTRANA_CONTRABAND_RE = /\b(sword|scimitar|dagger|mace|axe|pickaxe|bow|arrow|bolt|dart|knife|spear|halberd|claw|staff|wand|helm|hat|hood|body|plate|chain|legs|skirt|shield|sq|kiteshield|gauntlets|gloves|boots|vamb|chaps|coif|cowl|armour|armor|battleaxe|warhammer|flail|crossbow|javelin|thrownaxe)\b/i;
+const ENTRANA_CONTRABAND_RE = /\b(sword|scimitar|dagger|mace|axe|pickaxe|bow|arrow|bolt|dart|knife|spear|halberd|claw|staff|wand|helm|hat|hood|body|plate|chain|legs|skirt|shield|sq|kiteshield|gauntlets|gloves|boots|greaves|mystic|vamb|chaps|coif|cowl|armour|armor|battleaxe|warhammer|flail|crossbow|javelin|thrownaxe)\b/i;
 
 // Entrana monks reject any weapon or armour in inventory or equipment before boarding the boat to the Law altar.
 export function entranaContraband(

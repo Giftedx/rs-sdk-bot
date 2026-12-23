@@ -103,6 +103,8 @@ const ANTIPOISON_IDS = new Set<number>([
 ]);
 const ANTI_DRAGON_SHIELD_ID = 1540;
 const DRAMEN_STAFF_ID = 772;
+// Boots of the content category armour_feet (slayer.obj; splitbark greaves). The Entrana monks refuse only these boots.
+const ARMOUR_BOOTS = new Set<number>([3393, 4097, 4107, 4117, 4119, 4121, 4123, 4125, 4127, 4129, 4131]);
 
 export interface ItemMeta {
     readonly id: number;
@@ -795,7 +797,7 @@ function evaluateTileReachabilityUncached(
         const carriesGear = [...Object.entries(acct.inventory), ...Object.entries(acct.equipment)].some(([idStr, cnt]) => {
             if (cnt <= 0) return false;
             const g = gearMap.get(Number(idStr));
-            return g !== undefined && (g.slot === 'righthand' || g.slot === 'torso' || g.slot === 'legs' || g.slot === 'hat' || g.slot === 'lefthand');
+            return g !== undefined && (g.slot === 'righthand' || g.slot === 'torso' || g.slot === 'legs' || g.slot === 'hat' || g.slot === 'lefthand' || ARMOUR_BOOTS.has(Number(idStr)));
         });
         if (carriesGear) {
             return {

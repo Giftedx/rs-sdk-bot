@@ -100887,7 +100887,7 @@
      "trigger": "queue",
      "subject": "waterfall_quest_complete",
      "places": [],
-     "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:489",
+     "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:490",
      "gate": "quest script: may give the item once or only at a quest stage",
      "blocked": null,
      "cost": {
@@ -134031,7 +134031,7 @@
      "trigger": "queue",
      "subject": "waterfall_quest_complete",
      "places": [],
-     "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:490",
+     "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:491",
      "gate": "quest script: may give the item once or only at a quest stage",
      "blocked": null,
      "cost": {

@@ -1077,7 +1077,7 @@ Rantz within 10 tiles takes it and the queue completes the quest 417-491 (`raw_c
 `rantz.rs2:331-344`, `quest_chompybird.rs2:42-51`).
 Findings:
 - The seasonings are not random on this engine. The content rolls `random(1)` (`rantz.rs2:138`, `bugs.rs2:56`,
-  `fycie.rs2:54`), and `random(n)` pushes `JavaRandom.nextDouble() * n` as an int (engine
+  `fycie.rs2:54`), and `random(n)` pushes `scriptRandom() * n` as an int (engine
   `script/handlers/NumberOps.ts:32-35`), so it is always 0: Rantz onion, Bugs equa leaves, Fycie tomato in all 3 proof
   runs. The script still reads each pick from the dialog and logs `cooked with onion, equa leaves, tomato (asked onion,
   equa leaves, tomato)` from the inventory counts. Only those 3 seasonings are needed; the preset carries all 6.

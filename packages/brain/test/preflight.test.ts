@@ -216,6 +216,10 @@ test('tile reachability uses World.route when present and enforces offline restr
     const entranaBlocked = evaluateTileReachability(acct, { x: 2834, z: 3335, level: 0 }, makeWorld(acct));
     expect(entranaBlocked.reachable).toBe(false);
     expect(entranaBlocked.reason).toBe('no_route');
+    const inBoots = (id: number) => makeAcct({ inventory: {}, equipment: { [id]: 1 } });
+    const entrana = (id: number) => evaluateTileReachability(inBoots(id), { x: 2834, z: 3335, level: 0 }, makeWorld(inBoots(id)));
+    expect(entrana(4131).message).toBe('Entrana forbids carried or worn weapons/armour');
+    expect(entrana(1061).message).not.toBe('Entrana forbids carried or worn weapons/armour');
 });
 
 test('combat survivability floors, maxLevels, cooldowns, capacity, and protectedClock', () => {

@@ -98,7 +98,8 @@ async function runProof(directory:string) {
     const endpoint=selectIronProofEndpoints(),baseline=holds();
     // A seeded native engine keeps rock rolls repeatable. The real mining scripts award the ore and XP.
     const preload=join(directory,'native-inputs.ts');
-    writeFileSync(preload,"let seed = 289; Math.random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };\n"+
+    writeFileSync(preload,`import { setRandomSource } from ${JSON.stringify(pathToFileURL(join(root,'vendor/rs-sdk/server/engine/src/util/SecureRandom.ts')).href)};\n`+
+        "let seed = 289; setRandomSource(() => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; });\n"+
         `await import(${JSON.stringify(pathToFileURL(join(root,'packages/practice/src/save-endpoint.ts')).href)});\n`);
     const meta={source:source(),server:endpoint.server,holds:baseline,seed:289,preloadHash:hash(preload),cases:[] as any[]};
     const stack=await startIronProofStack(endpoint,opts=>startStack({...opts,enginePreload:{

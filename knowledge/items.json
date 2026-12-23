@@ -30334,8 +30334,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:21",
-  "def": "scripts/skill_slayer/configs/slayer.obj:21"
+  "src": "scripts/skill_slayer/configs/slayer.obj:22",
+  "def": "scripts/skill_slayer/configs/slayer.obj:22"
  },
  {
   "id": 4091,
@@ -30345,8 +30345,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:27",
-  "def": "scripts/skill_slayer/configs/slayer.obj:25"
+  "src": "scripts/skill_slayer/configs/slayer.obj:28",
+  "def": "scripts/skill_slayer/configs/slayer.obj:26"
  },
  {
   "id": 4092,
@@ -30356,8 +30356,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:45",
-  "def": "scripts/skill_slayer/configs/slayer.obj:45"
+  "src": "scripts/skill_slayer/configs/slayer.obj:47",
+  "def": "scripts/skill_slayer/configs/slayer.obj:47"
  },
  {
   "id": 4093,
@@ -30367,8 +30367,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:51",
-  "def": "scripts/skill_slayer/configs/slayer.obj:49"
+  "src": "scripts/skill_slayer/configs/slayer.obj:53",
+  "def": "scripts/skill_slayer/configs/slayer.obj:51"
  },
  {
   "id": 4094,
@@ -30378,8 +30378,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:68",
-  "def": "scripts/skill_slayer/configs/slayer.obj:68"
+  "src": "scripts/skill_slayer/configs/slayer.obj:71",
+  "def": "scripts/skill_slayer/configs/slayer.obj:71"
  },
  {
   "id": 4095,
@@ -30389,8 +30389,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:74",
-  "def": "scripts/skill_slayer/configs/slayer.obj:72"
+  "src": "scripts/skill_slayer/configs/slayer.obj:77",
+  "def": "scripts/skill_slayer/configs/slayer.obj:75"
  },
  {
   "id": 4096,
@@ -30400,8 +30400,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:89",
-  "def": "scripts/skill_slayer/configs/slayer.obj:89"
+  "src": "scripts/skill_slayer/configs/slayer.obj:93",
+  "def": "scripts/skill_slayer/configs/slayer.obj:93"
  },
  {
   "id": 4097,
@@ -30411,8 +30411,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:95",
-  "def": "scripts/skill_slayer/configs/slayer.obj:93"
+  "src": "scripts/skill_slayer/configs/slayer.obj:99",
+  "def": "scripts/skill_slayer/configs/slayer.obj:97"
  },
  {
   "id": 4098,
@@ -30422,8 +30422,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:111",
-  "def": "scripts/skill_slayer/configs/slayer.obj:111"
+  "src": "scripts/skill_slayer/configs/slayer.obj:116",
+  "def": "scripts/skill_slayer/configs/slayer.obj:116"
  },
  {
   "id": 4099,
@@ -30433,8 +30433,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:127",
-  "def": "scripts/skill_slayer/configs/slayer.obj:115"
+  "src": "scripts/skill_slayer/configs/slayer.obj:132",
+  "def": "scripts/skill_slayer/configs/slayer.obj:120"
  },
  {
   "id": 4100,
@@ -30444,8 +30444,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:145",
-  "def": "scripts/skill_slayer/configs/slayer.obj:145"
+  "src": "scripts/skill_slayer/configs/slayer.obj:151",
+  "def": "scripts/skill_slayer/configs/slayer.obj:151"
  },
  {
   "id": 4101,
@@ -30455,8 +30455,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:157",
-  "def": "scripts/skill_slayer/configs/slayer.obj:149"
+  "src": "scripts/skill_slayer/configs/slayer.obj:163",
+  "def": "scripts/skill_slayer/configs/slayer.obj:155"
  },
  {
   "id": 4102,
@@ -30466,8 +30466,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:175",
-  "def": "scripts/skill_slayer/configs/slayer.obj:175"
+  "src": "scripts/skill_slayer/configs/slayer.obj:182",
+  "def": "scripts/skill_slayer/configs/slayer.obj:182"
  },
  {
   "id": 4103,
@@ -30477,8 +30477,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:191",
-  "def": "scripts/skill_slayer/configs/slayer.obj:179"
+  "src": "scripts/skill_slayer/configs/slayer.obj:198",
+  "def": "scripts/skill_slayer/configs/slayer.obj:186"
  },
  {
   "id": 4104,
@@ -30488,8 +30488,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:208",
-  "def": "scripts/skill_slayer/configs/slayer.obj:208"
+  "src": "scripts/skill_slayer/configs/slayer.obj:216",
+  "def": "scripts/skill_slayer/configs/slayer.obj:216"
  },
  {
   "id": 4105,
@@ -30499,8 +30499,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:218",
-  "def": "scripts/skill_slayer/configs/slayer.obj:212"
+  "src": "scripts/skill_slayer/configs/slayer.obj:226",
+  "def": "scripts/skill_slayer/configs/slayer.obj:220"
  },
  {
   "id": 4106,
@@ -30510,8 +30510,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:233",
-  "def": "scripts/skill_slayer/configs/slayer.obj:233"
+  "src": "scripts/skill_slayer/configs/slayer.obj:242",
+  "def": "scripts/skill_slayer/configs/slayer.obj:242"
  },
  {
   "id": 4107,
@@ -30521,8 +30521,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:241",
-  "def": "scripts/skill_slayer/configs/slayer.obj:237"
+  "src": "scripts/skill_slayer/configs/slayer.obj:250",
+  "def": "scripts/skill_slayer/configs/slayer.obj:246"
  },
  {
   "id": 4108,
@@ -30532,8 +30532,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:257",
-  "def": "scripts/skill_slayer/configs/slayer.obj:257"
+  "src": "scripts/skill_slayer/configs/slayer.obj:267",
+  "def": "scripts/skill_slayer/configs/slayer.obj:267"
  },
  {
   "id": 4109,
@@ -30543,8 +30543,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:273",
-  "def": "scripts/skill_slayer/configs/slayer.obj:261"
+  "src": "scripts/skill_slayer/configs/slayer.obj:283",
+  "def": "scripts/skill_slayer/configs/slayer.obj:271"
  },
  {
   "id": 4110,
@@ -30554,8 +30554,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:291",
-  "def": "scripts/skill_slayer/configs/slayer.obj:291"
+  "src": "scripts/skill_slayer/configs/slayer.obj:302",
+  "def": "scripts/skill_slayer/configs/slayer.obj:302"
  },
  {
   "id": 4111,
@@ -30565,8 +30565,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:303",
-  "def": "scripts/skill_slayer/configs/slayer.obj:295"
+  "src": "scripts/skill_slayer/configs/slayer.obj:314",
+  "def": "scripts/skill_slayer/configs/slayer.obj:306"
  },
  {
   "id": 4112,
@@ -30576,8 +30576,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:321",
-  "def": "scripts/skill_slayer/configs/slayer.obj:321"
+  "src": "scripts/skill_slayer/configs/slayer.obj:333",
+  "def": "scripts/skill_slayer/configs/slayer.obj:333"
  },
  {
   "id": 4113,
@@ -30587,8 +30587,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:337",
-  "def": "scripts/skill_slayer/configs/slayer.obj:325"
+  "src": "scripts/skill_slayer/configs/slayer.obj:349",
+  "def": "scripts/skill_slayer/configs/slayer.obj:337"
  },
  {
   "id": 4114,
@@ -30598,8 +30598,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:354",
-  "def": "scripts/skill_slayer/configs/slayer.obj:354"
+  "src": "scripts/skill_slayer/configs/slayer.obj:367",
+  "def": "scripts/skill_slayer/configs/slayer.obj:367"
  },
  {
   "id": 4115,
@@ -30609,8 +30609,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:364",
-  "def": "scripts/skill_slayer/configs/slayer.obj:358"
+  "src": "scripts/skill_slayer/configs/slayer.obj:377",
+  "def": "scripts/skill_slayer/configs/slayer.obj:371"
  },
  {
   "id": 4116,
@@ -30620,8 +30620,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:379",
-  "def": "scripts/skill_slayer/configs/slayer.obj:379"
+  "src": "scripts/skill_slayer/configs/slayer.obj:393",
+  "def": "scripts/skill_slayer/configs/slayer.obj:393"
  },
  {
   "id": 4117,
@@ -30631,8 +30631,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:387",
-  "def": "scripts/skill_slayer/configs/slayer.obj:383"
+  "src": "scripts/skill_slayer/configs/slayer.obj:401",
+  "def": "scripts/skill_slayer/configs/slayer.obj:397"
  },
  {
   "id": 4118,
@@ -30642,8 +30642,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:403",
-  "def": "scripts/skill_slayer/configs/slayer.obj:403"
+  "src": "scripts/skill_slayer/configs/slayer.obj:418",
+  "def": "scripts/skill_slayer/configs/slayer.obj:418"
  },
  {
   "id": 4119,
@@ -30653,8 +30653,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:411",
-  "def": "scripts/skill_slayer/configs/slayer.obj:407"
+  "src": "scripts/skill_slayer/configs/slayer.obj:426",
+  "def": "scripts/skill_slayer/configs/slayer.obj:422"
  },
  {
   "id": 4120,
@@ -30664,8 +30664,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:431",
-  "def": "scripts/skill_slayer/configs/slayer.obj:431"
+  "src": "scripts/skill_slayer/configs/slayer.obj:447",
+  "def": "scripts/skill_slayer/configs/slayer.obj:447"
  },
  {
   "id": 4121,
@@ -30675,8 +30675,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:439",
-  "def": "scripts/skill_slayer/configs/slayer.obj:435"
+  "src": "scripts/skill_slayer/configs/slayer.obj:455",
+  "def": "scripts/skill_slayer/configs/slayer.obj:451"
  },
  {
   "id": 4122,
@@ -30686,8 +30686,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:459",
-  "def": "scripts/skill_slayer/configs/slayer.obj:459"
+  "src": "scripts/skill_slayer/configs/slayer.obj:476",
+  "def": "scripts/skill_slayer/configs/slayer.obj:476"
  },
  {
   "id": 4123,
@@ -30697,8 +30697,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:465",
-  "def": "scripts/skill_slayer/configs/slayer.obj:463"
+  "src": "scripts/skill_slayer/configs/slayer.obj:482",
+  "def": "scripts/skill_slayer/configs/slayer.obj:480"
  },
  {
   "id": 4124,
@@ -30708,8 +30708,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:485",
-  "def": "scripts/skill_slayer/configs/slayer.obj:485"
+  "src": "scripts/skill_slayer/configs/slayer.obj:503",
+  "def": "scripts/skill_slayer/configs/slayer.obj:503"
  },
  {
   "id": 4125,
@@ -30719,8 +30719,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:493",
-  "def": "scripts/skill_slayer/configs/slayer.obj:489"
+  "src": "scripts/skill_slayer/configs/slayer.obj:511",
+  "def": "scripts/skill_slayer/configs/slayer.obj:507"
  },
  {
   "id": 4126,
@@ -30730,8 +30730,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:513",
-  "def": "scripts/skill_slayer/configs/slayer.obj:513"
+  "src": "scripts/skill_slayer/configs/slayer.obj:532",
+  "def": "scripts/skill_slayer/configs/slayer.obj:532"
  },
  {
   "id": 4127,
@@ -30741,8 +30741,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:521",
-  "def": "scripts/skill_slayer/configs/slayer.obj:517"
+  "src": "scripts/skill_slayer/configs/slayer.obj:540",
+  "def": "scripts/skill_slayer/configs/slayer.obj:536"
  },
  {
   "id": 4128,
@@ -30752,8 +30752,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:541",
-  "def": "scripts/skill_slayer/configs/slayer.obj:541"
+  "src": "scripts/skill_slayer/configs/slayer.obj:561",
+  "def": "scripts/skill_slayer/configs/slayer.obj:561"
  },
  {
   "id": 4129,
@@ -30763,8 +30763,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:549",
-  "def": "scripts/skill_slayer/configs/slayer.obj:545"
+  "src": "scripts/skill_slayer/configs/slayer.obj:569",
+  "def": "scripts/skill_slayer/configs/slayer.obj:565"
  },
  {
   "id": 4130,
@@ -30774,8 +30774,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:570",
-  "def": "scripts/skill_slayer/configs/slayer.obj:570"
+  "src": "scripts/skill_slayer/configs/slayer.obj:591",
+  "def": "scripts/skill_slayer/configs/slayer.obj:591"
  },
  {
   "id": 4131,
@@ -30785,8 +30785,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:578",
-  "def": "scripts/skill_slayer/configs/slayer.obj:574"
+  "src": "scripts/skill_slayer/configs/slayer.obj:599",
+  "def": "scripts/skill_slayer/configs/slayer.obj:595"
  },
  {
   "id": 4132,
@@ -30796,8 +30796,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:600",
-  "def": "scripts/skill_slayer/configs/slayer.obj:600"
+  "src": "scripts/skill_slayer/configs/slayer.obj:621",
+  "def": "scripts/skill_slayer/configs/slayer.obj:621"
  },
  {
   "id": 4133,
@@ -30807,8 +30807,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:604",
-  "def": "scripts/skill_slayer/configs/slayer.obj:604"
+  "src": "scripts/skill_slayer/configs/slayer.obj:625",
+  "def": "scripts/skill_slayer/configs/slayer.obj:625"
  },
  {
   "id": 4134,
@@ -30818,8 +30818,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:612",
-  "def": "scripts/skill_slayer/configs/slayer.obj:612"
+  "src": "scripts/skill_slayer/configs/slayer.obj:633",
+  "def": "scripts/skill_slayer/configs/slayer.obj:633"
  },
  {
   "id": 4135,
@@ -30829,8 +30829,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:619",
-  "def": "scripts/skill_slayer/configs/slayer.obj:619"
+  "src": "scripts/skill_slayer/configs/slayer.obj:640",
+  "def": "scripts/skill_slayer/configs/slayer.obj:640"
  },
  {
   "id": 4136,
@@ -30840,8 +30840,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:627",
-  "def": "scripts/skill_slayer/configs/slayer.obj:627"
+  "src": "scripts/skill_slayer/configs/slayer.obj:648",
+  "def": "scripts/skill_slayer/configs/slayer.obj:648"
  },
  {
   "id": 4137,
@@ -30851,8 +30851,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:635",
-  "def": "scripts/skill_slayer/configs/slayer.obj:635"
+  "src": "scripts/skill_slayer/configs/slayer.obj:656",
+  "def": "scripts/skill_slayer/configs/slayer.obj:656"
  },
  {
   "id": 4138,
@@ -30862,8 +30862,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:643",
-  "def": "scripts/skill_slayer/configs/slayer.obj:643"
+  "src": "scripts/skill_slayer/configs/slayer.obj:664",
+  "def": "scripts/skill_slayer/configs/slayer.obj:664"
  },
  {
   "id": 4139,
@@ -30873,8 +30873,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:651",
-  "def": "scripts/skill_slayer/configs/slayer.obj:651"
+  "src": "scripts/skill_slayer/configs/slayer.obj:672",
+  "def": "scripts/skill_slayer/configs/slayer.obj:672"
  },
  {
   "id": 4140,
@@ -30884,8 +30884,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:659",
-  "def": "scripts/skill_slayer/configs/slayer.obj:659"
+  "src": "scripts/skill_slayer/configs/slayer.obj:680",
+  "def": "scripts/skill_slayer/configs/slayer.obj:680"
  },
  {
   "id": 4141,
@@ -30895,8 +30895,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:666",
-  "def": "scripts/skill_slayer/configs/slayer.obj:666"
+  "src": "scripts/skill_slayer/configs/slayer.obj:687",
+  "def": "scripts/skill_slayer/configs/slayer.obj:687"
  },
  {
   "id": 4142,
@@ -30906,8 +30906,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:673",
-  "def": "scripts/skill_slayer/configs/slayer.obj:673"
+  "src": "scripts/skill_slayer/configs/slayer.obj:694",
+  "def": "scripts/skill_slayer/configs/slayer.obj:694"
  },
  {
   "id": 4143,
@@ -30917,8 +30917,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:681",
-  "def": "scripts/skill_slayer/configs/slayer.obj:681"
+  "src": "scripts/skill_slayer/configs/slayer.obj:702",
+  "def": "scripts/skill_slayer/configs/slayer.obj:702"
  },
  {
   "id": 4144,
@@ -30928,8 +30928,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:693",
-  "def": "scripts/skill_slayer/configs/slayer.obj:693"
+  "src": "scripts/skill_slayer/configs/slayer.obj:714",
+  "def": "scripts/skill_slayer/configs/slayer.obj:714"
  },
  {
   "id": 4145,
@@ -30939,8 +30939,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:701",
-  "def": "scripts/skill_slayer/configs/slayer.obj:701"
+  "src": "scripts/skill_slayer/configs/slayer.obj:722",
+  "def": "scripts/skill_slayer/configs/slayer.obj:722"
  },
  {
   "id": 4146,
@@ -30950,8 +30950,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:709",
-  "def": "scripts/skill_slayer/configs/slayer.obj:709"
+  "src": "scripts/skill_slayer/configs/slayer.obj:730",
+  "def": "scripts/skill_slayer/configs/slayer.obj:730"
  },
  {
   "id": 4147,
@@ -30961,8 +30961,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:717",
-  "def": "scripts/skill_slayer/configs/slayer.obj:717"
+  "src": "scripts/skill_slayer/configs/slayer.obj:738",
+  "def": "scripts/skill_slayer/configs/slayer.obj:738"
  },
  {
   "id": 4148,
@@ -30972,8 +30972,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:725",
-  "def": "scripts/skill_slayer/configs/slayer.obj:725"
+  "src": "scripts/skill_slayer/configs/slayer.obj:746",
+  "def": "scripts/skill_slayer/configs/slayer.obj:746"
  },
  {
   "id": 4149,
@@ -30983,8 +30983,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:733",
-  "def": "scripts/skill_slayer/configs/slayer.obj:733"
+  "src": "scripts/skill_slayer/configs/slayer.obj:754",
+  "def": "scripts/skill_slayer/configs/slayer.obj:754"
  },
  {
   "id": 4150,
@@ -30994,8 +30994,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:741",
-  "def": "scripts/skill_slayer/configs/slayer.obj:741"
+  "src": "scripts/skill_slayer/configs/slayer.obj:762",
+  "def": "scripts/skill_slayer/configs/slayer.obj:762"
  },
  {
   "id": 4151,
@@ -31005,8 +31005,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:763",
-  "def": "scripts/skill_slayer/configs/slayer.obj:751"
+  "src": "scripts/skill_slayer/configs/slayer.obj:784",
+  "def": "scripts/skill_slayer/configs/slayer.obj:772"
  },
  {
   "id": 4152,
@@ -31016,8 +31016,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:783",
-  "def": "scripts/skill_slayer/configs/slayer.obj:783"
+  "src": "scripts/skill_slayer/configs/slayer.obj:804",
+  "def": "scripts/skill_slayer/configs/slayer.obj:804"
  },
  {
   "id": 4153,
@@ -31027,8 +31027,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:799",
-  "def": "scripts/skill_slayer/configs/slayer.obj:787"
+  "src": "scripts/skill_slayer/configs/slayer.obj:820",
+  "def": "scripts/skill_slayer/configs/slayer.obj:808"
  },
  {
   "id": 4154,
@@ -31038,8 +31038,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:823",
-  "def": "scripts/skill_slayer/configs/slayer.obj:823"
+  "src": "scripts/skill_slayer/configs/slayer.obj:844",
+  "def": "scripts/skill_slayer/configs/slayer.obj:844"
  },
  {
   "id": 4155,
@@ -31049,8 +31049,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:827",
-  "def": "scripts/skill_slayer/configs/slayer.obj:827"
+  "src": "scripts/skill_slayer/configs/slayer.obj:848",
+  "def": "scripts/skill_slayer/configs/slayer.obj:848"
  },
  {
   "id": 4156,
@@ -31060,8 +31060,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:853",
-  "def": "scripts/skill_slayer/configs/slayer.obj:851"
+  "src": "scripts/skill_slayer/configs/slayer.obj:874",
+  "def": "scripts/skill_slayer/configs/slayer.obj:872"
  },
  {
   "id": 4157,
@@ -31071,8 +31071,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:873",
-  "def": "scripts/skill_slayer/configs/slayer.obj:873"
+  "src": "scripts/skill_slayer/configs/slayer.obj:895",
+  "def": "scripts/skill_slayer/configs/slayer.obj:895"
  },
  {
   "id": 4158,
@@ -31082,8 +31082,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:879",
-  "def": "scripts/skill_slayer/configs/slayer.obj:877"
+  "src": "scripts/skill_slayer/configs/slayer.obj:901",
+  "def": "scripts/skill_slayer/configs/slayer.obj:899"
  },
  {
   "id": 4159,
@@ -31093,8 +31093,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:910",
-  "def": "scripts/skill_slayer/configs/slayer.obj:910"
+  "src": "scripts/skill_slayer/configs/slayer.obj:932",
+  "def": "scripts/skill_slayer/configs/slayer.obj:932"
  },
  {
   "id": 4160,
@@ -31104,8 +31104,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:918",
-  "def": "scripts/skill_slayer/configs/slayer.obj:914"
+  "src": "scripts/skill_slayer/configs/slayer.obj:940",
+  "def": "scripts/skill_slayer/configs/slayer.obj:936"
  },
  {
   "id": 4161,
@@ -31115,8 +31115,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:944",
-  "def": "scripts/skill_slayer/configs/slayer.obj:942"
+  "src": "scripts/skill_slayer/configs/slayer.obj:966",
+  "def": "scripts/skill_slayer/configs/slayer.obj:964"
  },
  {
   "id": 4162,
@@ -31126,8 +31126,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:960",
-  "def": "scripts/skill_slayer/configs/slayer.obj:958"
+  "src": "scripts/skill_slayer/configs/slayer.obj:982",
+  "def": "scripts/skill_slayer/configs/slayer.obj:980"
  },
  {
   "id": 4163,
@@ -31137,8 +31137,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:974",
-  "def": "scripts/skill_slayer/configs/slayer.obj:974"
+  "src": "scripts/skill_slayer/configs/slayer.obj:996",
+  "def": "scripts/skill_slayer/configs/slayer.obj:996"
  },
  {
   "id": 4164,
@@ -31148,8 +31148,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:984",
-  "def": "scripts/skill_slayer/configs/slayer.obj:978"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1006",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1000"
  },
  {
   "id": 4165,
@@ -31159,8 +31159,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1002",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1002"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1024",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1024"
  },
  {
   "id": 4166,
@@ -31170,8 +31170,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1012",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1006"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1034",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1028"
  },
  {
   "id": 4167,
@@ -31181,8 +31181,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1030",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1030"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1052",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1052"
  },
  {
   "id": 4168,
@@ -31192,8 +31192,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1036",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1034"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1058",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1056"
  },
  {
   "id": 4169,
@@ -31203,8 +31203,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1054",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1054"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1076",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1076"
  },
  {
   "id": 4170,
@@ -31214,8 +31214,8 @@
   "members": true,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1060",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1058"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1082",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1080"
  },
  {
   "id": 4171,
@@ -31225,8 +31225,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1090",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1090"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1112",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1112"
  },
  {
   "id": 4172,
@@ -31236,8 +31236,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1104",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1094"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1126",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1116"
  },
  {
   "id": 4173,
@@ -31247,8 +31247,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1120",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1110"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1142",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1132"
  },
  {
   "id": 4174,
@@ -31258,8 +31258,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1136",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1126"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1158",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1148"
  },
  {
   "id": 4175,
@@ -31269,8 +31269,8 @@
   "members": true,
   "tradeable": true,
   "stackable": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1152",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1142"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1174",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1164"
  },
  {
   "id": 4176,
@@ -31280,8 +31280,8 @@
   "members": false,
   "tradeable": true,
   "stackable": false,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1158",
-  "def": "scripts/skill_slayer/configs/slayer.obj:1158"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1180",
+  "def": "scripts/skill_slayer/configs/slayer.obj:1180"
  },
  {
   "id": 4177,

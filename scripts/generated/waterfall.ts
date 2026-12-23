@@ -107,7 +107,7 @@ const WATERFALL_PRE_RAFT_REQS: readonly { id: number; label: string; count: numb
 // knives, balls of wool, needles, thread, leathers, logs, unstrung bows, clues, caskets and cannon parts, in the pack or
 // worn), by name, since the item data has no category. A strict account keeps its bronze axe and the 4 balls of wool
 // from Sheep Shearer in the pack (hosted runs 47477392843 and 47478051881: "But nothing happens." at the tombstone).
-const TOMB_BANNED = /\b(gloves|gauntlets|vambraces|staff|wand|helm|coif|hat|platebody|chainbody|body|platelegs|plateskirt|chaps|shield|kiteshield|cape|sword|scimitar|longsword|dagger|mace|warhammer|battleaxe|axe|pickaxe|crossbow|javelin|spear|halberd|claws|scythe|bow|shortbow|longbow|darts?|knife|knives|arrows?|bolts|rune|shaft|string|wool|needle|thread|leather|logs|clue|casket|cannon)\b/i;
+const TOMB_BANNED = /\b(mystic|greaves|(?:bronze|iron|steel|black|mithril|adamant) boots|gloves|gauntlets|vambraces|staff|wand|helm|coif|hat|platebody|chainbody|body|platelegs|plateskirt|chaps|shield|kiteshield|cape|sword|scimitar|longsword|dagger|mace|warhammer|battleaxe|axe|pickaxe|crossbow|javelin|spear|halberd|claws|scythe|bow|shortbow|longbow|darts?|knife|knives|arrows?|bolts|rune|shaft|string|wool|needle|thread|leather|logs|clue|casket|cannon)\b/i;
 export const tombBanned = (name: string | undefined) => !!name && TOMB_BANNED.test(name);
 
 export function waterfallPreRaftMissing(inv: readonly { id: number; count?: number }[]): string[] {

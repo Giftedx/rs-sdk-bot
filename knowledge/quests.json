@@ -544,12 +544,12 @@
    {
     "skill": "attack",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:492"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:493"
    },
    {
     "skill": "strength",
     "xp": 13750,
-    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:493"
+    "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:494"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:188",
@@ -836,12 +836,12 @@
    {
     "skill": "ranged",
     "xp": 10500,
-    "src": "scripts/quests/quest_ikov/scripts/quest_ikov.rs2:62"
+    "src": "scripts/quests/quest_ikov/scripts/quest_ikov.rs2:71"
    },
    {
     "skill": "fletching",
     "xp": 8000,
-    "src": "scripts/quests/quest_ikov/scripts/quest_ikov.rs2:63"
+    "src": "scripts/quests/quest_ikov/scripts/quest_ikov.rs2:72"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:215",

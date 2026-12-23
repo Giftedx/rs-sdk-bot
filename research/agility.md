@@ -96,9 +96,8 @@ for 88-99.
    V2 counts the fail messages.
 5. **Stones falls** cost 16.5-17 ticks each (fall to the stones XP); the bot already clicks on the first useful tick.
 
-RNG: practice has one global `JavaRandom` seeded once from `Math.random` at server start
-(`engine/src/util/JavaRandom.ts:65-70,126`), shared by every player and NPC. There is no per-run seed. No two of the
-60 runs had the same lap sequence (parser check), so Open 2 (repeated runs) did not occur in these matrices.
+RNG: an engine without `SIM_SEED` takes its rolls from the OS source (`engine/src/util/SecureRandom.ts`), shared by
+every player and NPC. These matrices ran with no seed. No two of the 60 runs had the same lap sequence (parser check), so Open 2 (repeated runs) did not occur in these matrices.
 
 ### Agility potion at base 49 (MEASURED practice)
 

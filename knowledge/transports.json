@@ -12585,8 +12585,8 @@
   },
   "exact": true,
   "src": "maps/m40_154.jm2:5279",
-  "toSrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:290",
-  "handler": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:288",
+  "toSrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:291",
+  "handler": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:289",
   "interaction": {
    "id": 2000,
    "shape": 0,
