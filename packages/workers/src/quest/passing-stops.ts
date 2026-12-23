@@ -20,7 +20,7 @@
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
 import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather';
-import { PICKAXES } from '../../../core/src/gather/sources';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
@@ -89,7 +89,7 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
         const seasonings = hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
-        const pickaxe = coalShort(flags, owned(COAL)) && !PICKAXES.some(id => countById(o.pack, id) > 0) ? PICKAXES.findLast(id => countById(o.bank, id) > 0) : undefined;
+        const pickaxe = coalShort(flags, owned(COAL)) && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
         return pickaxe === undefined ? seasonings : [...seasonings, { id: pickaxe, count: 1 }];
     }
     if (quest !== 'grail') return [];
@@ -276,7 +276,7 @@ export const coalShort = (flags: Flags, owned: number): number => passingShort(f
  * Workshop sweep staged in 496 ticks (live FastHaggis) when three other coal sites were bare.
  */
 export async function coalStop(q: Handle): Promise<void> {
-    if (!passingStopsOn() || !PICKAXES.some(id => q.cnt(id) > 0)) return;
+    if (!passingStopsOn() || !MINING_PICKAXES_DESC.some(id => q.cnt(id) > 0)) return;
     const count = coalShort(flagsOf(q), owned(q, COAL));
     if (count === 0 || freeSlots(q) < count + SCORPION_KEY_SLOTS) return;
     await logged('coal-trucks', q, COAL, () => gatherNear(q, [{ id: COAL, count, how: 'mine' }], COAL_TRUCKS, 18));
