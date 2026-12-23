@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
+import { rejection } from './fixtures/rejection';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
@@ -78,7 +79,7 @@ runRefusalTest('the partner check refuses a claim exactly when a login with no r
         const refusal = await fleetSwarmClaimRefusalAsync(a, target, dead);
         expect(refusal).toStartWith('fleet account claim held by swarm (partner by pid ');
         expect(refusal).toEndWith('; logout held)');
-        await expect(acquireFleetSwarmClaimAsync(a, target, dead)).rejects.toThrow(refusal!);
+        expect((await rejection(acquireFleetSwarmClaimAsync(a, target, dead))).message).toContain(refusal!);
         expect(await fleetSwarmClaimRefusalAsync(b, target, dead)).toStartWith('fleet account claim held by swarm (partner ');
         expect(readFleetAccountClaim(a, target)).toMatchObject({ phase: 'held', nonce: claim.nonce });
 
@@ -115,14 +116,14 @@ runRefusalTest('a dropped session hands its claim to the next login of its own c
         first.attempt.record('ready');
         // The session is open: a live owner keeps the account.
         expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toEndWith('; logout held)');
-        await expect(acquireFleetSwarmClaimAsync(a, target, alive)).rejects.toThrow('fleet account claim held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(a, target, alive))).message).toContain('fleet account claim held by swarm');
 
         // The server drops the session: the same checkout and side take the claim, though its owner process is alive.
         first.attempt.record('ended', 'disconnected');
         expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toBeUndefined();
         expect(await fleetSwarmClaimRefusalAsync(b, target, alive)).toStartWith('fleet account claim held by swarm (mainrun ');
         expect(await fleetSwarmClaimRefusalAsync(a, { ...target, side: 'cloud' }, alive)).toStartWith('fleet account claim held by swarm (mainrun ');
-        await expect(acquireFleetTradeClaimAsync(a, { ...target, orderId: 'order-1', role: 'from' })).rejects.toThrow('fleet account claim held by swarm');
+        expect((await rejection(acquireFleetTradeClaimAsync(a, { ...target, orderId: 'order-1', role: 'from' }))).message).toContain('fleet account claim held by swarm');
 
         // A takeover that stops before the network puts the dropped claim back, so a later login can still take it.
         const aborted = await acquireFleetSwarmClaimAsync(a, target, alive);
@@ -135,7 +136,7 @@ runRefusalTest('a dropped session hands its claim to the next login of its own c
         expect(readFleetAccountClaim(a, target)).toMatchObject({ phase: 'held', nonce: second.claim.nonce });
         second.attempt.record('connect-failed', '[object WebSocket]');
         expect(await fleetSwarmClaimRefusalAsync(a, target, alive)).toEndWith('; logout held)');
-        await expect(acquireFleetSwarmClaimAsync(a, target, alive)).rejects.toThrow('fleet account claim held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(a, target, alive))).message).toContain('fleet account claim held by swarm');
     });
 }, 30_000);
 

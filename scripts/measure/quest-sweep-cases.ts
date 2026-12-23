@@ -337,6 +337,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', 'scripts/aio-quester.ts sweep imp'],
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47, Agility: 50 }, coins: 200, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
+    // Imp Catcher and smith-15-unlock from the Ardougne bank, where thieve-knights ends, with no knife owned. 'carry' takes
+    // the Musa Point knife on the boat route (QUEST_SWEEP_CARRY); 'plain' leaves it to smith-unlock.ts at Lumbridge.
+    ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:imp-smith-knife-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
+      scriptArgs: [`scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1${mode === 'carry' ? ' QUEST_SWEEP_CARRY=946:1@2903/3148' : ''}`, 'scripts/route/smith-unlock.ts'],
+      presetConfig: { position: { x: 2617, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99, Mining: 33, Smithing: 13 }, inventory: [],
+        bank: [{ id: 995, count: 20_000 }, { id: 1265, count: 1 }, ...[1470, 1472, 1474, 1476].map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && (mode === 'carry') === /QUEST_SWEEP_CARRY .*"held":\[\{"id":946,"count":1\}\]/.test(s) } as BenchCase)),
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
@@ -697,6 +704,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-squire-pie', script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['sweep', 'squire'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0,
         bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 995, count: 500 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
+    // The same sweep as an Ironman row takes it: no teleport runes, so each walk counts. The route must be Falador ->
+    // Varrock (water, pie dish, Reldo) -> Port Sarim (Wydin, the pie, the range) -> Thurgo (squirePieNeeds).
+    { key: 'extra:sweep-squire-pie-walk', script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['sweep', 'squire'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_squire!, position: { x: 2945, z: 3368, level: 0 }, inventory: [], coins: 0,
+        bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => ![2325, 554, 555, 556, 563].includes(i.id)), { id: 995, count: 20_000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
     // The redberry pie burnt (about 21% at MoreHaggis's Cooking 30): the account holds the burnt pie (2329) and no pie
     // part, at %squire 2 on the Falador road. bakePie buys the redberries and the flour at Wydin, makes the dough, empties
@@ -1237,6 +1250,28 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id)),
           { id: 2309, count: 2 }, { id: 995, count: 2000 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_FIGHT_MEALS \{"quest":"zombiequeen"/.test(s) },
+    // The rows between the Lundail trip and craft-flax that cast teleports, with a short bank: 47 laws, as FastHaggis has
+    // after its 5 casts of The Grand Tree and Monkey Madness. `full` holds the 62 Telekinetic Grab laws and so casts
+    // nothing; `short` holds 23 (plan-stages.ts shortBankHolds).
+    ...([['full', 62], ['short', 23]] as const).flatMap(([mode, hold]): BenchCase[] => {
+      const held = `WALK_RESERVE_COUNTS=lawrune:${hold}`, env = [...STRICT_SWEEP_CASE_ENV, held].join(' ');
+      const runes = [[563, 47], [556, 154], [554, 26], [555, 7], [557, 5], [564, 4]].map(([id, count]) => ({ id: id!, count: count! }));
+      const cast = (s: string) => /^(?:  \| )*QUEST_SWEEP_SPELL .*"travel":"\w+ teleport"/m.test(s) === (mode === 'short');
+      return [
+        { key: `extra:qp-early-xp-law-hold-${mode}`, script: 'scripts/chain.ts', preset: 'quest_murder', timeoutMs: 900_000,
+          scriptArgs: ['murder', 'itgronigen', 'gobdip'].map(quest => `scripts/aio-quester.ts sweep ${quest} ${env}`),
+          presetConfig: { ...PRESETS.quest_murder!, varps: { ...PRESETS.quest_murder!.varps, 62: 0 }, position: { x: 2659, z: 3289, level: 0 }, inventory: [], equipment: [], coins: 0, skills: { ...LIVE_GRAIL_SKILLS, Defence: 99 },
+            bank: [...[[995, 2000], [2349, 1], [1333, 1], [329, 180], [1925, 9], [960, 3], [1775, 1]].map(([id, count]) => ({ id: id!, count: count! })), ...runes] },
+          pass: (s: string) => /ok=3 failed=0/.test(s) && cast(s) },
+        { key: `extra:scorpion-law-hold-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 900_000,
+          scriptArgs: ['sweep', 'scorpion', 'CAP=4500', 'QUEST_CHAIN_NEXT=zanaris', held],
+          presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2631, z: 2983, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+            skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30 },
+            inventory: [{ id: 995, count: 154 }],
+            bank: [...[[995, 1908], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1]].map(([id, count]) => ({ id: id!, count: count! })), ...runes] },
+          pass: s => ok(s) },
+      ];
+    }),
     // Digsite from the Al Kharid bank (the dig-site row after Tourist Trap) with the preset's items banked: with no rope
     // the sweep fetches 2 ropes on its way; with 2 ropes banked it does not. The staged milestone gives the ticks to the
     // quest start.

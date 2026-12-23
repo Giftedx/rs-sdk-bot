@@ -196,3 +196,19 @@ test('check-architecture fails a tools/ironman-*.ts file absent from the ironman
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('check-architecture fails a pending .rejects or .resolves matcher in a test of the async Git claims', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'arch-nested-tick-'));
+    try {
+        const tests = join(dir, 'packages', 'core', 'test'), claim = 'acquireFleetSwarmClaim' + 'Async(a, target)';
+        mkdirSync(tests, { recursive: true });
+        writeFileSync(join(tests, 'pending.test.ts'), `await expect(${claim}).rejects.toThrow('held');\n`);
+        writeFileSync(join(tests, 'settled.test.ts'), `expect((await rejection(${claim})).message).toContain('held');\n`);
+        writeFileSync(join(tests, 'other.test.ts'), "await expect(Promise.reject(Error('x'))).rejects.toThrow('x');\n");
+        const errors = checkArchitecture(dir).filter(e => e.includes('beside async Git children'));
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toStartWith('packages/core/test/pending.test.ts: ');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

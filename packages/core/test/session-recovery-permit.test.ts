@@ -15,6 +15,7 @@ import {acquireFleetSwarmClaim,acquireFleetSwarmClaimAsync} from '../src/fleet-t
 import {FLEET_LEASE_TTL_MS,fleetCheckoutId,recoveryHostLease,writeFence} from '../src/fleet-lease';
 import {hostname} from 'node:os';
 import {useScratch} from './recovery-scratch';
+import {rejection} from './fixtures/rejection';
 const source='a'.repeat(64),runner='b'.repeat(64),now=1793258000000;
 const scratch=useScratch();
 test('the controller launches the core recovery worker inside the gameplay ownership scope',()=>{
@@ -312,7 +313,7 @@ test('launcher permits delayed setup to finish at140seconds but retains the leas
     scope:{gameplay:false,production:0,repairsFailure:false,qualifiesScript:false}});
    advance(now+elapsed);f.put('.practice/swarm-state.json',{at:clock,controllerPid:process.pid,jobs:[]});exit(0);
    if(elapsed===140000){const outcome=await launched.completion.then(value=>({value}),error=>({error:String(error)}));expect(outcome).toMatchObject({value:{proof:{state:'confirmed'}}});expect(existsSync(launched.paths.lease)).toBe(false);}
-   else{await expect(launched.completion).rejects.toThrow();expect(existsSync(launched.paths.lease)).toBe(true);expect(existsSync(launched.paths.completed)).toBe(false);}
+   else{expect(await rejection(launched.completion)).toBeInstanceOf(Error);expect(existsSync(launched.paths.lease)).toBe(true);expect(existsSync(launched.paths.completed)).toBe(false);}
   }finally{spawn.mockRestore();kill.mockRestore();clear.mockRestore();set.mockRestore();rmSync(f.base,{recursive:true,force:true});}
  }
 });

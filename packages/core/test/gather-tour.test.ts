@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { gatherItems, gatherTourTiles, killSpawns, killTourOrder, rankSourcesForTour, ranksByTour, tourCost, tourCostToGo, type Gather, type GatherTile as Tile } from '../src/gather';
+import { gatherItems, gatherTourTiles, killSpawns, killTourOrder, rankSourcesForTour, ranksByTour, stopCredit, tourCost, tourCostToGo, type Gather, type GatherTile as Tile } from '../src/gather';
 import type { Session } from '../src/inprocess';
 
 const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
@@ -40,6 +40,16 @@ test('a gather source is ranked by the walk on to the destination: the onion at 
     // Without the destination the nearest onion from the beer stands first (Lumbridge or Draynor side).
     const nearest = rankSourcesForTour(onions, [], beer, () => 0)[0]!;
     expect(near(nearest, rellekka, 100)).toBe(false);
+});
+
+test("The Knight's Sword fills its bucket at the palace kitchen, where it takes the pie dish", () => {
+    const store = t(2953, 3388), reldo = t(3211, 3470);
+    const water: Gather = { id: 1929, count: 1, how: 'use' }, dish: Gather = { id: 2313, count: 1, how: 'spawn' };
+    const waters = gatherTourTiles(water, [store, reldo])!, rest = [gatherTourTiles(dish, [store, reldo])];
+    const toGo = tourCostToGo(rest, reldo);
+    // The straight line favours the pump in south-east Falador: a 474-tile walk against 331.
+    expect(rankSourcesForTour(waters, [], store, toGo)[0]).toEqual(t(3038, 3353));
+    expect(rankSourcesForTour(waters, [], store, toGo, stopCredit(rest))[0]).toEqual(t(3224, 3494));
 });
 
 test('a ground spawn with a later gather keeps the nearest first; a table source and the last gather look ahead', () => {
