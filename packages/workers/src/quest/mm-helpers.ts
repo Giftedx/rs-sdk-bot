@@ -549,11 +549,10 @@ export const JAIL_PERIOD_TICKS = 114;
 /**
  * Ticks until the active guard leaves the lane, which is when jailPickBranch picks: one value for each place of the
  * shift that fits its tile, its last tile and its time there. The two rounds of the lane look the same, so there can be
- * two values, 40 ticks apart. With no guard on shift, `sinceExit` (ticks since a guard was seen leaving the lane) gives the
- * next exit one period after that one; else the next shift starts, at the earliest, on the next tick. Empty with no guard
- * in view.
+ * two values, 40 ticks apart. With no guard on shift the next shift starts, at the earliest, on the next tick. Empty with
+ * no guard in view. jailExitNarrow adds what an earlier look at the guards rules out.
  */
-export function jailExitTicks(guards: readonly PatrolGuardState[], sinceExit?: number): number[] {
+export function jailExitTicks(guards: readonly PatrolGuardState[]): number[] {
     if (!guards.length) return [];
     const out: number[] = [];
     for (const g of guards) {
@@ -569,29 +568,42 @@ export function jailExitTicks(guards: readonly PatrolGuardState[], sinceExit?: n
         }
     }
     if (out.length) return [...new Set(out)].sort((a, b) => a - b);
-    return [sinceExit === undefined ? JAIL_SHIFT_TICKS : Math.max(JAIL_SHIFT_TICKS, JAIL_PERIOD_TICKS - sinceExit)];
+    return [JAIL_SHIFT_TICKS];
 }
 
-/** True on the tick the active guard steps off the lane top on its way out: the exit that jailExitTicks counts to. */
-export const jailExitSeen = (guards: readonly PatrolGuardState[]): boolean =>
-    guards.some(g => g.x === 2771 && g.z === 2801 && g.prevX === 2772 && !g.stood);
+/**
+ * The exits of `seen` (jailExitTicks now) that agree with `before`, the exits known `elapsed` ticks ago, of this shift or
+ * of a later one. The guards can run up to 6 ticks late in a period, and a guard first seen standing can have up to 8
+ * ticks more than `seen` says. With both guards off shift the next exit is between one shift and one period away.
+ * All of `seen` when nothing agrees.
+ */
+export function jailExitNarrow(seen: readonly number[], before: readonly number[], elapsed: number): number[] {
+    const rest = seen.length === 1 && seen[0] === JAIL_SHIFT_TICKS;
+    const out = new Set<number>();
+    for (const e of before) {
+        for (let due = e - elapsed; due <= JAIL_PERIOD_TICKS; due += JAIL_PERIOD_TICKS) {
+            const s = seen.find(x => due >= x - 6 && due <= x + (rest ? JAIL_PERIOD_TICKS - JAIL_SHIFT_TICKS : 8));
+            if (s !== undefined) out.add(Math.abs(due - s) <= 2 ? s : Math.max(due, s));
+        }
+    }
+    return out.size ? [...out].sort((x, y) => x - y) : [...seen];
+}
 
 /** The new session needs this many ticks in the cell before the guard leaves: its last tile and the step to the door. */
 export const JAIL_READY_TICKS = 2;
-/** A bound on the relogs of one jail wait. Each is priced on its own: the wrong round of the lane, then a failed pick. */
-export const JAIL_RELOG_MAX = 6;
+/** A bound on the relogs of one jail wait: the wrong round of the lane, then failed picks. */
+export const JAIL_RELOG_MAX = 4;
 
 /**
  * Whether a relog costs each open board fewer ticks than the rest of the jail wait. The price is the relog, the ticks the
- * login is early (half the dial spread, on average) and, when two exits fit, half of a second relog. `again`: the bot
- * logged in for the nearest exit, so it stays while that one can still come.
+ * login is early (half the dial spread, on average) and, when two exits fit, half of a second relog. An exit that can
+ * come before that is waited out: when it does not come, the other one is certain.
  */
-export function jailRelogPays(exits: readonly number[], dialTicks: number, again = false): boolean {
+export function jailRelogPays(exits: readonly number[], dialTicks: number): boolean {
     if (!exits.length) return false;
     const price = relogTicksPerBoard() + JAIL_READY_TICKS + dialTicks / 2;
-    if (again) return Math.min(...exits) > price;
-    const mean = exits.reduce((n, e) => n + e, 0) / exits.length;
-    return mean > price * (exits.length > 1 ? 1.5 : 1);
+    if (Math.min(...exits) <= price) return false;
+    return exits.reduce((n, e) => n + e, 0) / exits.length > price * (exits.length > 1 ? 1.5 : 1);
 }
 
 export type JailDashBranch = 'direct' | 'south' | 'hold';

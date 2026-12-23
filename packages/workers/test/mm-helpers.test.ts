@@ -23,7 +23,7 @@ import {
     inAuntGarden,
     JAIL_FALLBACK_ITER,
     jailDashBranch,
-    jailExitSeen,
+    jailExitNarrow,
     jailExitTicks,
     jailPickBranch,
     jailRelogPays,
@@ -572,11 +572,19 @@ describe('Monkey Madness pure helpers', () => {
         expect(jailExitTicks([{ x: 2771, z: 2796 }, REST])[0]).toBe(21);
         expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2800, stood: 0 }, REST])).toEqual([94]);
         expect(jailExitTicks([])).toEqual([]);
-        // The exit was seen 6 ticks ago (a failed pick): the next one is a period after it.
-        expect(jailExitTicks([{ x: 2769, z: 2798, prevX: 2770, prevZ: 2798, stood: 0 }, REST], 6)).toEqual([108]);
-        expect(jailExitTicks([REST], 40)).toEqual([94]);
-        expect(jailExitSeen([{ x: 2771, z: 2801, prevX: 2772, prevZ: 2801, stood: 0 }, REST])).toBe(true);
-        expect(jailExitSeen([{ x: 2771, z: 2801, prevX: 2770, prevZ: 2801, stood: 0 }, REST])).toBe(false);
+    });
+
+    test('jailExitNarrow keeps what an earlier look at the guards rules out', () => {
+        // Hosted run 51321955230 melee seed 7: exits 4 or 44, a login 42 ticks later, and a guard first seen standing.
+        expect(jailExitNarrow([13, 29, 53, 69], [4, 44], 42)).toEqual([76]);
+        expect(jailExitNarrow([21, 61], [76], 11)).toEqual([65]);
+        // The guard goes down the lane again and does not leave: the first of 4 and 44 is out.
+        expect(jailExitNarrow([40, 80], [4, 44], 4)).toEqual([40]);
+        // A failed pick: the next exit is one period after the one that the bot saw.
+        expect(jailExitNarrow([94], [1], 7)).toEqual([108]);
+        // Nothing known, or nothing that agrees.
+        expect(jailExitNarrow([40, 80], [], 0)).toEqual([40, 80]);
+        expect(jailExitNarrow([88], [30], 5)).toEqual([88]);
     });
 
     test('a jail relog waits out only what costs more than the relog', () => {
@@ -585,9 +593,9 @@ describe('Monkey Madness pure helpers', () => {
         expect(jailRelogPays([5, 45], 17)).toBe(false);
         expect(jailRelogPays([20, 60], 17)).toBe(true);
         expect(jailRelogPays([], 17)).toBe(false);
-        // After a relog the nearest exit was the aim: it goes again only when that one is past.
-        expect(jailRelogPays([1, 41, 81], 17, true)).toBe(false);
-        expect(jailRelogPays([40, 80], 17, true)).toBe(true);
+        // A near exit is waited out: past it, the other one is certain.
+        expect(jailRelogPays([4, 44], 3)).toBe(false);
+        expect(jailRelogPays([44], 3)).toBe(true);
     });
 
     test('auntLoginWait lands in the garden only while the aunt stays away', () => {

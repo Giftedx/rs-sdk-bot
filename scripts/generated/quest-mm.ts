@@ -11,7 +11,7 @@
 // MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
-import { relogAllowed, relogSession } from '../../packages/core/src/bot/relog';
+import { relogAllowed, relogSession } from '../../packages/core/src/bot';
 import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -33,7 +33,7 @@ import {
     auntLoginWait,
     auntTicksToGarden,
     jailDashBranch,
-    jailExitSeen,
+    jailExitNarrow,
     jailExitTicks,
     jailPickBranch,
     jailRelogPays,
@@ -150,6 +150,8 @@ interface MMLeg {
     travelCoins: number;
     /** Relogs spent on the jail wait that the leg starts in. */
     jailRelogs: number;
+    /** Ticks from the login to each exit of the jail guards that the last session left open. */
+    jailExits?: readonly number[];
     /** The child has the bananas and the relog cleared his toy timer. */
     toyReady: boolean;
 }
@@ -1076,8 +1078,6 @@ try {
         }
         return out;
     };
-    let laneLeftAt = -1;
-    addTick(() => { if (nearJail() && jailExitSeen(jailGuards())) laneLeftAt = q.T(); });
     const fmtGuards = (gs: readonly PatrolGuardState[]): string => gs.map(g => `${g.x},${g.z}${g.prevX !== undefined ? `<${g.prevX},${g.prevZ}` : ''}`).join(' ');
     // Out of the door (2771,2796): up the lane to its top (2772,2801), hold there while jailDashBranch says so, then
     // run past the rest room door to 2764,2798, along z 2799 ('direct') or z 2798 by 2769,2798 ('south'). The NOTE
@@ -1126,7 +1126,7 @@ try {
     // the dial. It returns only when the logout was refused or the live release gate is shut: the leg then goes on.
     let gate: Promise<boolean> | null = null;
     const relogReady = (): Promise<boolean> => gate ??= mayRelog ? relogAllowed(q.s) : Promise.resolve(false);
-    const relogTo = async (label: string, clock: OfflineClock, wait: () => number, next: Partial<MMLeg> & { from: number }): Promise<void> => {
+    const relogTo = async (label: string, clock: OfflineClock, wait: () => number, next: Partial<MMLeg> & { from: number }, exits: readonly number[] = []): Promise<void> => {
         const old = q.s, t0 = q.T();
         let waited = 0, ended = false;
         void old.ended.then(() => { ended = true; });
@@ -1147,8 +1147,10 @@ try {
             return;
         }
         (session as { questReserved?: unknown }).questReserved = (old as { questReserved?: unknown }).questReserved;
-        console.log(`NOTE relog ${label} from=${next.from} at=${t0} logout=${old.tick() - t0} offline=${waited} elapsed=${Math.round(clock.elapsed())}`);
-        throw new MMRelogged({ weapon0, travelCoins, jailRelogs: 0, toyReady: false, ...next, session });
+        console.log(`NOTE relog ${label} from=${next.from} at=${t0} logout=${q.T() - t0} offline=${waited} elapsed=${Math.round(clock.elapsed())}`);
+        // In a lockstep bench the login itself is not on the clock.
+        const gone = Math.round(clock.elapsed()) + (process.env.SIM_LOCKSTEP === '1' ? clock.dialTicks : 0);
+        throw new MMRelogged({ weapon0, travelCoins, jailRelogs: 0, toyReady: false, ...next, jailExits: exits.map(e => e - gone), session });
     };
     const newClock = (): OfflineClock | null => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
     // `reentry`: the stage that starts with this knockout, so a new session can go on from the cell. Without it the wait
@@ -1190,7 +1192,7 @@ try {
         const fails0 = q.msgCount(/fail to pick the lock/i);
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room.
         const t0 = q.T();
-        let pickBranch = 'none';
+        let pickBranch = 'none', exits = leg.jailExits ?? [], exitsAt = 0;
         for (let i = 0; i < JAIL_FALLBACK_ITER + 150 && inCell(); i++) {
             await q.guard(`${label} lock`);
             const d: any = q.s.sdk.getDialog();
@@ -1201,9 +1203,12 @@ try {
             const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
             // Logged out, the wait for the guard to leave costs the relog and not its ticks. An early login meets the guard
             // low in the lane, and there only 2771,2794 is out of its reach, so the bot logs out on that tile.
-            const clock = branch === 'wait' && gateOpen ? newClock() : null;
-            const exits = clock ? jailExitTicks(guards, laneLeftAt < 0 ? undefined : q.T() - laneLeftAt) : [];
-            const relog = clock !== null && jailRelogPays(exits, clock.dialTicks, leg.jailRelogs > 0);
+            if (guards.length) {
+                exits = jailExitNarrow(jailExitTicks(guards), exits, q.T() - exitsAt);
+                exitsAt = q.T();
+            }
+            const clock = branch === 'wait' && gateOpen && guards.length ? newClock() : null;
+            const relog = clock !== null && jailRelogPays(exits, clock.dialTicks);
             const stage = relog ? { x: 2771, z: 2794 } : jailStagingTile(guards);
             const staged = q.near(stage.x, stage.z, 0);
             if (!staged && inputReady) {
@@ -1215,7 +1220,7 @@ try {
                 gateOpen = false;
                 const events = exits.map(e => e - JAIL_READY_TICKS);
                 await relogTo(label, clock, () => waitForEvent(events, JAIL_PERIOD_TICKS, clock.elapsed(), clock.dialTicks),
-                    { from: reentry!, jailRelogs: leg.jailRelogs + 1 });
+                    { from: reentry!, jailRelogs: leg.jailRelogs + 1 }, exits);
             }
             if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
