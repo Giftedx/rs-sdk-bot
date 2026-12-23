@@ -289,6 +289,9 @@ export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
         || (magic >= 37 && countById(inv, 555) >= 1);
 }
 
+/** Runes and level for a Camelot Teleport, which lands 32 tiles from the Seers bank. */
+export const canCastCamelot = (inv: Stock, magic: number): boolean => magic >= 45 && countById(inv, 563) >= 1 && countById(inv, 556) >= 5;
+
 export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp: number, totalCoins: number, ownedIds: ReadonlySet<number>): boolean {
     if (remainingXp < 150_000 || totalCoins < 20_000) return false;
     if (weaponId !== undefined && STRONG_MELEE_WEAPONS.has(weaponId)) return false;
@@ -600,15 +603,17 @@ export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
 export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 // Melee dagannoths hit through Protect from Missiles. extra:slayer-dagannoth lost 138 to 175 HP in 39 kills.
-const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65;
+const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65, DAGANNOTH_END_HP = 55;
 // Food for the walk out. Without food the HP floor takes the walk over and prays against melee, while the crowd shoots
 // (extra:slayer-ironman-full seed 9: 44 HP lost in 30 ticks).
 const DAGANNOTH_EXIT_HEAL = 20;
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
-/** The strongest banked food for `left` dagannoths, in the free pack slots less one. */
-export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: number; amount: number }[] {
-    let need = left * DAGANNOTH_HEAL_PER_KILL + DAGANNOTH_EXIT_HEAL - slayerFoodHeal(pack), slots = 27 - pack.length;
+/** The strongest banked food for `left` dagannoths, in the free pack slots less one. With `lostHp`, the amount for one bank
+ *  stop: the food first restores that HP, and an unlucky task loses 8 HP a kill (extra:slayer-dagannoth-trout seed 7). */
+export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: number): { id: number; amount: number }[] {
+    const perKill = lostHp === undefined ? DAGANNOTH_HEAL_PER_KILL : 2 * DAGANNOTH_HEAL_PER_KILL;
+    let need = left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), slots = 27 - pack.length;
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -622,11 +627,14 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: num
 /** Kit that one kind of task uses. */
 const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
 /** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
-export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || antidotes.some(d => d.id === id);
+export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || DAGANNOTH_BANKED.includes(id) || antidotes.some(d => d.id === id);
+/** The staff for Zanaris and the fire and earth runes. The teleports in and out of the cavern take air, law and water runes. */
+const DAGANNOTH_BANKED: readonly number[] = [DRAMEN_STAFF, 554, 557];
 /** Kit that a task put in the bank, for the next bank stop to take back. */
-export const taskKitBanked = (bank: Stock, carried: Stock): boolean => TASK_KIT.some(id => countById(bank, id) > 0 && !countById(carried, id));
-/** Leave the cavern for more food while the exit food is still in the pack. */
-export const dagannothRestockDue = (hp: number, pack: Stock): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL;
+export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_KIT, DRAMEN_STAFF].some(id => countById(bank, id) > 0 && !countById(carried, id));
+/** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
+export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
+    && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -1474,7 +1482,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer dagannoth bank unavailable');
         try {
             if (s.sdk.getInventory().some(i => dagannothSpare(i.id))) await depositPack(s, i => !dagannothSpare(i.id));
-            await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left));
+            await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left, 99 - (s.sdk.getState()?.player?.hp ?? 99)));
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
     if (TAVERLEY_TASKS.has(name)) {
@@ -1963,13 +1971,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
             }
-            if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory())) {
-                await leaveLighthouseCavern(s, stop);
+            if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
+                const tripFrom = s.tick(), teleport = canCastCamelot(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+                // The walk out along the coast costs about 80 ticks. The missile prayer stays on until the teleport lands.
+                if (!teleport) await leaveLighthouseCavern(s, stop);
+                else await walk(SEERS_BANK, 4);
                 prayer?.release();
                 prayer = null;
                 await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) throw Error('Slayer dagannoth food shortage after resupply');
                 await enterSite();
+                console.log('DAGANNOTH_FOOD_TRIP ' + JSON.stringify({ ticks: s.tick() - tripFrom, left: task.left - credited, teleport }));
                 prayer = protectSessionPrayer(s.sdk, protection);
                 victim = undefined;
                 lostAt = undefined;
@@ -2207,11 +2219,12 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
     if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
-    await leaveCamp(s, walk, stop);
+    const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
+    if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error('Slayer bank start unknown');
-    const bank = findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level });
-    if (!s.sdk.getState()?.bank.isOpen) await walk(bank.coord, 4);
+    const bank = cavernTeleport ? SEERS_BANK : findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord;
+    if (!s.sdk.getState()?.bank.isOpen) await walk(bank, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
