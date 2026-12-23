@@ -4357,11 +4357,13 @@ export function shiloCookingShort(cookingXp: number, trout: number, salmon: numb
 
 /**
  * Cooking beside the Shilo river (FISH_COOK_FIRE=1): a full pack of raw fish is cooked on a fire of a banked log at the
- * spot and dropped, in place of the walk to the bank and the later Catherby range trips. A fire and a range cook at the
+ * spot, in place of the walk to the bank and the later Catherby range trips. A fire and a range cook at the
  * same rate and the same 3 ticks a fish (cooking.rs2 cook_item p_delay(1)); a fire burns 100 to 199 ticks, a pack takes
  * at most 66. Bench: extra:fish-cook-shilo-fire against extra:fish-cook-shilo-bank.
  */
-export const RIVER_FIRE_LOAD = 12;
+/** Logs of one load. The food of the last fire of a load goes to the bank and the food of the others is dropped, so the
+ * load sets the food that the later quests find there (finished runs ate 200 to 265 of about 510 banked fish). */
+export const RIVER_FIRE_LOAD = 3;
 export const RIVER_TINDERBOX = 590;
 /** The cart from Shilo (at most 200) and the boat from Brimhaven (30), with a margin for a second fare. */
 const SHILO_EXIT_COINS = 300;
@@ -4467,13 +4469,13 @@ export function shiloTickSplit(clock: () => number) {
 export function shiloResultLine(r: {
     method: string; ok: boolean; level: number; banked: number; bankedByProduct: Readonly<Record<number, number>>;
     target: string | number; trips: number; ticks: number; split: Readonly<Record<Exclude<ShiloTickPart, 'cook'>, number>>; failure?: string;
-    river?: { cooked: number; burnt: number; fires: number; ticks: number };
+    river?: { cooked: number; burnt: number; fires: number; food: number; ticks: number };
 }): string {
     const { walk, bank, fish } = r.split;
     return `shilo_${r.method} ok=${r.ok} level=${r.level} banked=${r.banked} trout=${r.bankedByProduct[335] ?? 0} salmon=${r.bankedByProduct[331] ?? 0}`
         + ` target=${r.target} trips=${r.trips} ticks=${r.ticks} walkTicks=${walk} bankTicks=${bank} fishTicks=${fish}`
         + ` otherTicks=${Math.max(0, r.ticks - walk - bank - fish - (r.river?.ticks ?? 0))}`
-        + `${r.river ? ` cooked=${r.river.cooked} burnt=${r.river.burnt} fires=${r.river.fires} cookTicks=${r.river.ticks}` : ''}${r.failure ? ` failure=${r.failure}` : ''}`;
+        + `${r.river ? ` cooked=${r.river.cooked} burnt=${r.river.burnt} fires=${r.river.fires} food=${r.river.food} cookTicks=${r.river.ticks}` : ''}${r.failure ? ` failure=${r.failure}` : ''}`;
 }
 
 /** Banked Shilo 3-tick fly/bait fishing: keeps trout/salmon in Shilo bank with optional Lumbridge feather/kit prep. */
@@ -4681,7 +4683,7 @@ export async function runShiloFlyFishing(
     let trips = 0;
     let failure = '';
     // Set at the first bank read when the account can cook at the river (FISH_COOK_FIRE=1).
-    let river: { log: number; cooked: number; burnt: number; fires: number } | undefined;
+    let river: { log: number; cooked: number; burnt: number; fires: number; food: number } | undefined;
     const riverWanted = forCooking && resolveSetting(cfg, 'FISH_COOK_FIRE') === '1';
     const noFireTiles = new Set<string>();
     const cookingXp = () => s.sdk.getSkillXp('Cooking') ?? 0;
@@ -4694,7 +4696,7 @@ export async function runShiloFlyFishing(
             // Salmon needs Cooking 25.
             const canCook = (s.sdk.getSkill('Cooking')?.baseLevel ?? 0) >= 25;
             if (log === undefined || !canCook || held(RIVER_TINDERBOX) + bankCount(RIVER_TINDERBOX) < 1) return;
-            river = { log, cooked: 0, burnt: 0, fires: 0 };
+            river = { log, cooked: 0, burnt: 0, fires: 0, food: 0 };
             keepFishingSet.add(log);
             keepFishingSet.add(RIVER_TINDERBOX);
         }
@@ -4707,8 +4709,11 @@ export async function runShiloFlyFishing(
 
     const creditBankedDeposit = async (retainIds: ReadonlySet<number> = keepFishingSet) => {
         const beforeByProduct = new Map(profile.products.map(id => [id, held(id)]));
+        const food = () => RIVER_COOKED.reduce((sum, id) => sum + held(id), 0);
+        const foodBefore = food();
         try {
             await depositFiltered(retainIds, preserveKnifeReset);
+            if (river) river.food += Math.max(0, foodBefore - food());
             if (forCooking) cookingShort = shiloCookingShort(cookingXp(), bankCount(335), bankCount(331));
             if (river) cookingShort = Math.min(cookingShort, cooksLeft());
         } finally {

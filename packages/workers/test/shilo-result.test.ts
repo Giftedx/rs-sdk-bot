@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, shiloResultLine, shiloTickSplit, shiloWalkRedirect, shiloWalkSteps } from '../src/gather/fishing';
+import { RIVER_FIRE_LOAD, planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, shiloResultLine, shiloTickSplit, shiloWalkRedirect, shiloWalkSteps } from '../src/gather/fishing';
 import { xpForLevel } from '../../core/src/xp-curve';
 
 describe('Shilo fishing RESULT', () => {
@@ -27,9 +27,9 @@ describe('Shilo fishing RESULT', () => {
     test('a run that cooked at the river names the cooked fish, the fires and the cook ticks', () => {
         const line = shiloResultLine({
             method: 'fly', ok: true, level: 99, banked: 0, bankedByProduct: {}, target: 'L99', trips: 3, ticks: 3000,
-            split: { walk: 50, bank: 20, fish: 1400 }, river: { cooked: 500, burnt: 12, fires: 30, ticks: 1500 },
+            split: { walk: 50, bank: 20, fish: 1400 }, river: { cooked: 500, burnt: 12, fires: 30, food: 190, ticks: 1500 },
         });
-        expect(line).toEndWith('fishTicks=1400 otherTicks=30 cooked=500 burnt=12 fires=30 cookTicks=1500');
+        expect(line).toEndWith('fishTicks=1400 otherTicks=30 cooked=500 burnt=12 fires=30 food=190 cookTicks=1500');
     });
 
     test('a failed run keeps its failure after the tick parts', () => {
@@ -53,12 +53,13 @@ describe('cooking on a fire beside the Shilo river', () => {
     test('a load holds no more logs than the fish left to cook need', () => {
         expect(riverCooksLeft(xpForLevel(99))).toBe(0);
         expect(riverCooksLeft(xpForLevel(99) - 1751)).toBe(2);
-        // 12 logs cook packs of 11 to 22 fish, 198 in all.
-        expect(riverFireLogs(500, 151)).toBe(12);
-        expect(riverFireLogs(198, 151)).toBe(12);
+        // 12 logs would cook packs of 11 to 22 fish, 198 in all.
+        expect(riverFireLogs(500, 151, 12)).toBe(12);
+        expect(riverFireLogs(198, 151, 12)).toBe(12);
+        expect(riverFireLogs(500, 151)).toBe(RIVER_FIRE_LOAD);
         expect(riverFireLogs(22, 151)).toBe(1);
         expect(riverFireLogs(23, 151)).toBe(2);
-        expect(riverFireLogs(500, 5)).toBe(5);
+        expect(riverFireLogs(500, 1)).toBe(1);
         expect(riverFireLogs(0, 151)).toBe(0);
     });
 
