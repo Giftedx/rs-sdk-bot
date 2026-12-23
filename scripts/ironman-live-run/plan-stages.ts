@@ -183,14 +183,18 @@ export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3
 /** Ring of Forging (4x Lvl-3 Enchant: 4 cosmic + 20 fire) plus Lumbridge & Varrock teleports for smith-superheat-shop-99,
  *  bundled into lundail-runes so smith-superheat-shop-99 skips its empty 321t Wilderness Lundail trip when natures are reserved. */
 export const FORGING_LUNDAIL_RUNES = { 564: 4, 554: 22, 557: 2 } as const;
-/** The lundail-runes buy: the teleport float, the Telekinetic Grab runes, and smith-superheat-shop-99's forging/teleport runes. Regicide's float stays LUNDAIL_FLOAT. */
+/** The teleports before the forging row take more than the float's 9 fires and 3 earths: live FastHaggis, HaggisAgain and
+ *  HaggisBTW bought 31 fires, came to smith-superheat-shop-99 with 13 to 16 of its 20, and each made a trip of about 300
+ *  ticks for the rest, with the nature shelf reserved. */
+export const LUNDAIL_TELEPORT_SPARE = { 554: 12, 557: 2 } as const;
+/** The lundail-runes buy: the teleport float with its spare, the Telekinetic Grab runes, and smith-superheat-shop-99's forging/teleport runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
     held: {
         ...LUNDAIL_FLOAT.held,
         556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air,
-        554: LUNDAIL_FLOAT.held[554] + FORGING_LUNDAIL_RUNES[554],
-        557: LUNDAIL_FLOAT.held[557] + FORGING_LUNDAIL_RUNES[557],
+        554: LUNDAIL_FLOAT.held[554] + LUNDAIL_TELEPORT_SPARE[554] + FORGING_LUNDAIL_RUNES[554],
+        557: LUNDAIL_FLOAT.held[557] + LUNDAIL_TELEPORT_SPARE[557] + FORGING_LUNDAIL_RUNES[557],
         564: FORGING_LUNDAIL_RUNES[564],
     },
 } as const;
