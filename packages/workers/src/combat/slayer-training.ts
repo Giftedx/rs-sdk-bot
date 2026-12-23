@@ -96,9 +96,9 @@ export const SLAYER_CAMPS = {
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
-    // Lumbridge Swamp beside the teleport and the Zanaris shed: ten rats that respawn in 4 ticks and four giant rats, all within
-    // 11 steps. A rat gives little XP, so the task only has to end soon. Case extra:slayer-site-rats.
-    rats: camp(3201, 3202, [47, 86]),
+    // Lumbridge, 20 tiles from the teleport: six rats that respawn in 4 ticks, all within 2 steps. A rat gives little XP, so the
+    // task only has to end soon. The rats west of the wall are 100 steps away and look near. Case extra:slayer-site-rats.
+    rats: camp(3206, 3204, [47]),
     cows: camp(3029, 3305, [81]),
     birds: camp(3018, 3294, [41]),
     scorpions: camp(3292, 3297, [107]),
@@ -129,10 +129,10 @@ export const VANNAKA_CAMPS = {
     'shadow warriors': camp(2701, 9775, [158]),
     // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered via Trollheim teleport).
     'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
-    // Taverley Dungeon behind the dusty gate (m45_153): six baby blue dragons and three blue dragons (105 HP) respawn in 60 ticks.
-    // The blue dragons attack first, so they are targets too. Protect from Melee stops their bite and the shield cuts the fire
-    // to 5 (dragon.rs2 dragon_fire). Case extra:slayer-site-blue-dragons.
-    'blue dragons': { ...camp(2903, 9799, [52, 55]), first: [52] },
+    // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
+    // The six babies behind the dusty gate stand among three blue dragons (105 HP) that attack first: a fight with one ran past
+    // 125 ticks, and the task took no fewer ticks there. Case extra:slayer-site-blue-dragons.
+    'blue dragons': camp(2896, 9766, [52]),
     // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
     'hellhounds': camp(2860, 9840, [49]),
     // Fremennik Slayer Cave (22 Turoth spawns on m42_156, 76-81 HP, pure melee; Leaf-bladed spear required).
@@ -154,10 +154,6 @@ export const STRONG_SLAYER_CAMPS: Partial<Record<keyof typeof SLAYER_CAMPS, Camp
     spiders: camp(2914, 3046, [62]),
     birds: camp(2375, 3432, [136]),
 };
-/** Another camp of the same task: for a crowd at the first one, and the room with no fire when the food is gone. */
-export const SECOND_SLAYER_CAMPS: Partial<Record<SlayerTaskName, Camp>> = {
-    'blue dragons': camp(2896, 9766, [52]), // three baby blue dragons in the south room (m45_152)
-};
 const STRONG_CAMP_LEVELS = { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70, Prayer: 43 } as const;
 export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp {
     return slayerCamps(name, baseLevel)[0]!;
@@ -165,9 +161,7 @@ export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => n
 /** Every camp of a task that the levels allow, the usual one first. */
 export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp[] {
     const strong = STRONG_SLAYER_CAMPS[name as keyof typeof SLAYER_CAMPS];
-    const camps = strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? [strong, ALL_SLAYER_CAMPS[name]] : [ALL_SLAYER_CAMPS[name]];
-    const second = SECOND_SLAYER_CAMPS[name];
-    return second ? [...camps, second] : camps;
+    return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? [strong, ALL_SLAYER_CAMPS[name]] : [ALL_SLAYER_CAMPS[name]];
 }
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
@@ -497,7 +491,7 @@ export function slayerSiteBox(site: Point): SiteBox {
 const inHellhoundChambers = (p: Pos) => !!p && p.worldX < 2880 && playerInBox(p, slayerSiteBox(HELLHOUND_CHAMBERS[0]!));
 const playerInBox = (p: NonNullable<Pos>, box: SiteBox) => p.level === box.level && p.worldX >= box.minX && p.worldX <= box.maxX && p.worldZ >= box.minZ && p.worldZ <= box.maxZ;
 /** A login inside a camp goes on with the task there: a crowd wait ends like that every 10 minutes. The bank and the shops wait. */
-export const resumesAtCamp = (p: Pos): boolean => !!p && [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS), ...Object.values(SECOND_SLAYER_CAMPS)]
+export const resumesAtCamp = (p: Pos): boolean => !!p && [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)]
     .some(camp => playerInBox(p, slayerSiteBox(camp)));
 
 /** Logged-out ticks before the next look at a crowded camp whose task Turael does not replace: 10 minutes. */
@@ -518,8 +512,6 @@ export async function readSlayerCensus(account: string, server: string | undefin
     }
 }
 
-/** Hitpoints with no food at which the blue dragon task moves to the baby room. The run stops below 20. */
-const DRAGON_REFUGE_HP = 50;
 const HELLHOUND_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
 const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone else is fighting/i;
 
@@ -1136,12 +1128,12 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         }
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
     }
-    if (dest.x >= 2880) {
+    if (dest.z < 9780) {
         if ((p()?.worldX ?? 9999) < 2880) {
             for (const wp of [...TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)].reverse()) {
                 await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
             }
-        } else if (dest.z < 9780 && (p()?.worldZ ?? 9999) > 9780) {
+        } else if ((p()?.worldZ ?? 9999) > 9780) {
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
     } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
@@ -1850,7 +1842,7 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 }
 
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
-    let site: Camp = crowd.site;
+    const site: Camp = crowd.site;
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
@@ -1933,7 +1925,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             await enterLighthouseCavern(s, walk, stop);
         } else if (taverleyTask) {
             await enterTaverleyCamp(s, site, walk, stop, poison);
-            if (!stop()) await walkLocal(s, site, 4, stop, 160);
         } else if (task.name === 'ghosts') {
             await enterTaverleyLadder(s, walk, stop);
             if (!stop()) await walkLocal(s, site, 4, stop, 200);
@@ -1956,7 +1947,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
         prayer ??= protectSessionPrayer(s.sdk, protection);
-        const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
+        const plan = burrow || hellhounds || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
@@ -1965,7 +1956,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
-        let crowdBox = slayerSiteBox(site);
+        const crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false;
         const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
@@ -2057,17 +2048,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
             if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
-            // The fire of the blue dragons gets through the shield. With no food left the task ends in the room without them.
-            const refuge = SECOND_SLAYER_CAMPS[task.name];
-            if (task.name === 'blue dragons' && refuge && site.ids.includes(55) && (player.hp ?? 99) <= DRAGON_REFUGE_HP && countById(s.sdk.getInventory(), PLAIN_FOOD) === 0) {
-                console.log('DRAGON_REFUGE ' + JSON.stringify({ hp: player.hp, left: task.left - credited }));
-                site = activeSite = refuge;
-                crowdBox = slayerSiteBox(site);
-                victim = undefined;
-                await enterSite();
-                since = campFrom = s.tick();
-                continue;
-            }
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {

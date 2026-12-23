@@ -8,7 +8,7 @@ import { parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../../core
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK } from '../src/combat/slayer-crowd';
 import {
-    ALL_SLAYER_CAMPS, HELLHOUND_CHAMBERS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, SECOND_SLAYER_CAMPS, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
+    ALL_SLAYER_CAMPS, HELLHOUND_CHAMBERS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
     slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
 } from '../src/combat/slayer-training';
 
@@ -26,7 +26,7 @@ test('every camp has its hitpoints and its respawn interval from the server data
             if (n !== undefined) stats.set(n, { hp: Number(/^hitpoints=(\d+)/m.exec(part)?.[1] ?? 1), respawn: Number(/^respawnrate=(\d+)/m.exec(part)?.[1] ?? 50) });
         }
     }
-    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS), ...Object.values(SECOND_SLAYER_CAMPS)];
+    const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
     expect(Object.keys(SLAYER_SITE_STOCK).length).toBe(camps.length);
     for (const camp of camps) {
         const ids = camp.ids;
@@ -93,10 +93,6 @@ test('a task with two camps takes the other one only when its price is lower', (
     expect(pickSlayerSite(spiders, [1, 0], 30)).toBe(0);
     expect(pickSlayerSite(spiders, [9, 0], 30)).toBe(1);
     expect(pickSlayerSite(spiders, [9, 9], 30)).toBe(0);
-    // A crowd at the dusty gate sends the blue dragon task to the baby room.
-    const dragons = slayerCamps('blue dragons', () => 99);
-    expect(pickSlayerSite(dragons, [0, 0], 30)).toBe(0);
-    expect(pickSlayerSite(dragons, [9, 0], 30)).toBe(1);
     expect(cheapestSite<'a' | 'b'>({ a: 100, b: 91 }, 'a')).toBe('a');
     expect(cheapestSite<'a' | 'b'>({ a: 100, b: 89 }, 'a')).toBe('b');
 });
