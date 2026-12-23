@@ -213,3 +213,41 @@ test('stepUse opens multi-door vestibules (East Ardougne 2648,3297) and doors up
   }
  }
 });
+
+test('a rock that a rival empties is left for the next rock within two ticks, and it takes no try from the series', async () => {
+ const IRON=440,FULL=2092,BARE=450;
+ const f=mineSession({}, {success:true});
+ const s:any=f.session;
+ const base=s.sdk.getState;
+ const ids:number[]=[BRONZE_PICKAXE];
+ // Two rocks at the mine west of Falador. A rival empties the clicked rock four ticks after each of the first twelve clicks,
+ // and the other rock is then full again. The series of one ore has seven tries.
+ const spots=[{x:2903,z:3353},{x:2904,z:3354}];
+ const clicks:{tick:number;spot:number}[]=[];
+ const bare=(spot:number)=>{const last=clicks.at(-1);return !!last && last.spot===spot && clicks.length<=12 && s.tick()>=last.tick+4;};
+ s.sdk.getState=()=>({...base(),inventory:ids.map((id,slot)=>({id,slot,count:1})),
+  nearbyLocs:spots.map((p,i)=>({...p,distance:1,id:bare(i)?BARE:FULL,optionsWithIndex:bare(i)?[]:[{text:'Mine',opIndex:1}]}))});
+ s.bot.interactLoc=async(rock:{x:number})=>{
+  clicks.push({tick:s.tick(),spot:spots.findIndex(p=>p.x===rock.x)});
+  if(clicks.length>12)ids.push(IRON);
+  return {success:true};
+ };
+ expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:IRON,count:1,how:'mine'}],f.walk)).toBeNull();
+ expect(clicks).toHaveLength(13);
+ clicks.slice(1).forEach((c,i)=>expect(c.tick-clicks[i]!.tick).toBeLessThanOrEqual(8));
+});
+
+test('an open level-up window does not hold the next rock click; another window keeps the SDK click', async () => {
+ for (const [text,direct] of [['@dbl@Congratulations, you just advanced a mining level.',1],['Doric hands you 180 coins.',0]] as const) {
+  const f=mineSession({distance:1} as any, {success:true});
+  const s:any=f.session;
+  const base=s.sdk.getState;
+  const ids:number[]=[BRONZE_PICKAXE];
+  let sdk=0,sent=0;
+  s.sdk.getState=()=>({...base(),inventory:ids.map((id,slot)=>({id,slot,count:1})),dialog:{isOpen:true,options:[{index:1,text:'Click here to continue'}],allComponents:[{text}]}});
+  s.bot.interactLoc=async()=>{sdk++;ids.push(CLAY);return {success:true};};
+  s.direct=async(a:any)=>{expect(a).toMatchObject({type:'interactLoc',locId:2108,optionIndex:1});sent++;ids.push(CLAY);return {success:true};};
+  expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:CLAY,count:1,how:'mine'}],f.walk)).toBeNull();
+  expect([sent,sdk]).toEqual([direct,1-direct]);
+ }
+});

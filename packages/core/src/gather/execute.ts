@@ -50,7 +50,12 @@ import {
 } from './sources';
 
 // 'unreachable': the source has no route, and the walk skips the rest of its cluster.
-type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | 'depleted' | { error: string };
+// 'taken': a rival emptied the clicked rock or tree, so the series clicks the next one at once and the try does not count.
+type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | 'depleted' | 'taken' | { error: string };
+/** The most taken rocks or trees that take no try from a series. */
+const TAKEN_ROCKS = 60;
+/** An own ore or log can reach the pack a tick after its source turns bare. */
+const OWN_ORE_TICKS = 1;
 // A live Ironman mine gather that may settle a coal respawn offline: `mined` when this gather has confirmed ore,
 // `nextSite` the coal site on the way that it walks to before it asks for the wait.
 type CoalOffline = { mined: boolean; nextSite: Tile | null };
@@ -458,9 +463,40 @@ async function stepChop(ctx: GatherCtx, g: Gather, at: Tile, before: number): Pr
         if (!await waitUntil(s, () => (st()?.nearbyLocs ?? []).some((l: any) => src.locs.includes(l.id)), { timeoutTicks: 60 })) return 'break';
         return 'continue';
     }
-    await s.bot.interactLoc(tree, /^chop/i);
-    await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 25 });
+    await clickSource(ctx, tree, /^chop/i);
+    if (await sourceTaken(ctx, g, before, src.locs, tree, 25)) return 'taken';
     return held(g.id) > before ? 'wait' : 'continue';
+}
+
+const LEVEL_UP = /^(?:@\w{3}@)?Congratulations, you just advanced /;
+/**
+ * Clicks a rock or tree. The SDK click first closes an open window and waits a tick for it. A level-up window holds no
+ * choice and no more pages, and the server closes it on the click (OpLocHandler `clearPendingAction`), so a source in
+ * reach is clicked at once.
+ */
+async function clickSource(ctx: GatherCtx, loc: any, option: RegExp): Promise<any> {
+    const { s, st } = ctx;
+    const dialog = st()?.dialog;
+    const op = (loc.optionsWithIndex ?? []).find((o: any) => option.test(o.text));
+    const levelUp = !!dialog?.isOpen && (dialog.allComponents ?? []).some((c: any) => LEVEL_UP.test(c.text ?? ''));
+    if (!levelUp || !op || loc.distance > 2 || typeof s.direct !== 'function') return s.bot.interactLoc(loc, option);
+    return s.direct({ type: 'interactLoc', x: loc.x, z: loc.z, locId: loc.id, optionIndex: op.opIndex, reason: 'SDK' });
+}
+
+/**
+ * Waits for the item of a clicked rock or tree, and says whether a rival emptied the source first. An empty source gives
+ * no roll. A live Doric's Quest stood 160 ticks at iron rocks that two rivals emptied four times.
+ */
+async function sourceTaken(ctx: GatherCtx, g: Gather, before: number, locs: readonly number[], clicked: { x: number; z: number }, timeoutTicks: number): Promise<boolean> {
+    const { s, st, held } = ctx;
+    const bare = () => !(st()?.nearbyLocs ?? []).some((l: any) => l.x === clicked.x && l.z === clicked.z && locs.includes(l.id));
+    let bareAt = Infinity;
+    await waitUntil(s, () => {
+        if (held(g.id) > before || (st()?.inventory?.length ?? 0) >= 28) return true;
+        bareAt = bare() ? Math.min(bareAt, s.tick()) : Infinity;
+        return s.tick() - bareAt >= OWN_ORE_TICKS;
+    }, { timeoutTicks });
+    return held(g.id) <= before && bare();
 }
 
 async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, offline: CoalOffline | null): Promise<StepOutcome> {
@@ -520,6 +556,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
         const make1 = componentId('skill_multi3:make1_a');
         const start = s.tick();
         let nextCutTick = start;
+        let taken = false;
         while (s.tick() - start < 30 && held(g.id) <= before) {
             // A bonus gem can occupy the last slot without depleting the rock.
             if (curInv().length >= 28) return fullPack(ctx, full);
@@ -532,7 +569,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             const liveRock = (st()?.nearbyLocs ?? []).find((l: any) =>
                 l.x === rock.x && l.z === rock.z && l.id === rock.id && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)),
             );
-            if (!liveRock) break;
+            if (!liveRock) { taken = true; break; }
             const op = (liveRock.optionsWithIndex ?? []).find((o: any) => /^mine$/i.test(o.text));
             if (!op) break;
             const knife = curInv().find((i: any) => i.id === KNIFE);
@@ -580,18 +617,18 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), knife: true })}`);
         // The series sends no swing once it ends, so no ore can come: 'wait' held the gather loop 15 ticks for one
         // (route chain 50247987017 seed 7, Dragon Slayer coal). With no ore, the next series starts at once.
-        return held(g.id) > before ? 'wait' : 'continue';
+        return held(g.id) > before ? 'wait' : taken ? 'taken' : 'continue';
     }
     if (curInv().length >= 28) return fullPack(ctx, full);
-    const r: any = await s.bot.interactLoc(rock, /^mine$/i);
+    const r: any = await clickSource(ctx, rock, /^mine$/i);
     if (!r?.success && r?.reason === 'cant_reach') {
         console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, message: r.message })}`);
         return 'unreachable';
     }
-    await waitUntil(s, () => held(g.id) > before || curInv().length >= 28, { timeoutTicks: 30 });
+    const taken = await sourceTaken(ctx, g, before, src.locs, rock, 30) && curInv().length < 28;
     if (held(g.id) <= before && curInv().length >= 28) return fullPack(ctx, full);
-    console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id) })}`);
-    return 'wait';
+    console.log(`QUEST_SWEEP_MINE ${JSON.stringify({ item: g.id, at, held: held(g.id), target: ctx.targets.get(g.id), ...(taken ? { taken } : {}) })}`);
+    return taken ? 'taken' : 'wait';
 }
 
 async function stepBurn(ctx: GatherCtx, g: Gather, before: number): Promise<StepOutcome> {
@@ -1431,6 +1468,7 @@ export async function gatherItems(
             const tally = { kills: 0, drops: 0, idle: 0, fights: 0, switchedAt: 0, start: s.tick() };
             const onArrival = held(g.id);
             const missedPlants = new Set<string>();
+            let takenRocks = 0;
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
@@ -1470,7 +1508,8 @@ export async function gatherItems(
                     if (next) sources = [...sources.slice(0, k + 1), ...next.rest];
                     break;
                 }
-                if (outcome === 'continue') continue;
+                if (outcome === 'taken' && takenRocks++ < TAKEN_ROCKS) tries--;
+                if (outcome === 'continue' || outcome === 'taken') continue;
                 await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
             }
             if (g.how === 'kill') console.log(`QUEST_SWEEP_KILLS ${JSON.stringify({ item: g.id, at, fights: tally.fights, kills: tally.kills, drops: tally.drops, idle: tally.idle, ticks: s.tick() - tally.start, held: held(g.id), target })}`);
