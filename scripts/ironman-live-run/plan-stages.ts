@@ -462,8 +462,8 @@ export const DIG_ROPE_STEP: RowStep = {
 // The buy also takes 6 airs for the Lumbridge and Varrock Teleports of the forging ring trip of smith-superheat-shop-99
 // (smithing.ts): live NotHaggis came there with 2 airs and walked to Draynor and on to Zanaris.
 // They do not raise skipIfOwnedMin. The stop is a round trip from the Draynor bank (BANK_PACK=1) of 169 ticks on live
-// NotHaggis plan-43, and the teleport it would pay for saves 157 (extra:smith-forging-walk 317 ticks against
-// extra:smith-forging-teleport 160). So an account that comes with 62 to 67 airs makes no stop for them alone.
+// NotHaggis plan-43. The two teleports save 365, but the Lundail trip of that row sells their runes on its way
+// (plan-row-live.ts forgingSupplyForRow). So an account that comes with 62 to 67 airs makes no stop for them alone.
 export const FORGING_TELEPORT_AIRS = 6;
 // An air short costs one Grab, about 14 ticks (shortBankHolds), so the 169-tick stop pays from 13 airs short. FastHaggis
 // came with 54 airs and 307 coins, farmed 100 coins in Ardougne and bought 14 airs: 515 ticks for 8 Grabs.

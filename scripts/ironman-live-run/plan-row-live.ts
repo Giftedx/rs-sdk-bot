@@ -311,10 +311,12 @@ export function forgingSupplyForRow(
     mandatoryFire: number;
     needFire: number;
     needEarth: number;
+    needLaws: number;
+    needAirs: number;
     irksolSpendCap: number;
     runeCoins: number;
 } {
-    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, mandatoryFire: 0, needFire: 0, needEarth: 0, irksolSpendCap: 0, runeCoins: 0 };
+    const off = { use: false, ringsNeeded: 0, shortRings: 0, buyRubyRings: 0, needCosmics: 0, mandatoryFire: 0, needFire: 0, needEarth: 0, needLaws: 0, needAirs: 0, irksolSpendCap: 0, runeCoins: 0 };
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
     const totalBars = superheatNatures(view);
     const shortNatures = Math.max(0, totalBars - have(NATURE_RUNE));
@@ -346,6 +348,11 @@ export function forgingSupplyForRow(
     // +1 fire rune for Varrock Teleport after smelting (even if a Fire staff is owned) and 1 earth rune for Lumbridge Teleport to Zanaris.
     const needFire = mandatoryFire + 1;
     const needEarth = base.buyRubyRings > 0 ? 1 : 0;
+    // One law and 3 airs for each of these teleports (smithing.ts). The Grabs of craft-flax can leave none: live
+    // NotHaggis had 2 airs, walked, and took 365 ticks more for the ring trip (408 against 169) and the way to the anvil
+    // (153 against 27) than DeadHaggis with both teleports.
+    const teleports = 1 + needEarth;
+    const needLaws = teleports, needAirs = teleports * (FORGING_TELEPORT_AIRS / 2);
     const cosmicShort = Math.max(0, needCosmics - have(564));
     const mandatoryFireShort = Math.max(0, mandatoryFire - have(554));
     const fireShort = Math.max(0, needFire - have(554));
@@ -355,7 +362,9 @@ export function forgingSupplyForRow(
     const runeCoins = lundailWillRun
         ? (cosmicShort > 0 ? lundailShelfCost(564, cosmicShort) : 0) +
           (fireShort > 0 ? lundailShelfCost(554, fireShort) : 0) +
-          (earthShort > 0 ? lundailShelfCost(557, earthShort) : 0)
+          (earthShort > 0 ? lundailShelfCost(557, earthShort) : 0) +
+          lundailShelfCost(LAW_RUNE, Math.max(0, needLaws - have(LAW_RUNE))) +
+          lundailShelfCost(556, Math.max(0, needAirs - have(556)))
         : 0;
     return {
         use: true,
@@ -366,6 +375,8 @@ export function forgingSupplyForRow(
         mandatoryFire,
         needFire,
         needEarth,
+        needLaws,
+        needAirs,
         irksolSpendCap: base.irksolSpendCap,
         runeCoins,
     };
@@ -386,10 +397,12 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
     if (forging.use && forging.needCosmics > 0) needRunes.push(`564:${forging.needCosmics}`);
     if (forging.use && forging.needFire > 0) needRunes.push(`554:${forging.needFire}`);
     if (forging.use && forging.needEarth > 0) needRunes.push(`557:${forging.needEarth}`);
-    // Never launch a ~326t Level-56 Wilderness Lundail trip solely for 1 optional teleport Earth/Fire rune:
-    // smithing.ts falls back cleanly from Lumbridge to Varrock Teleport when Earth runes are 0.
+    if (forging.use) needRunes.push(`556:${forging.needAirs}`);
+    // Never launch a ~326t Level-56 Wilderness Lundail trip solely for the optional teleport runes (law, air, earth, 1 fire):
+    // smithing.ts falls back from Lumbridge to Varrock Teleport when Earth runes are 0, and to the walk with no laws or airs.
     const mandatoryRunesShort = forging.use && (have(564) < forging.needCosmics || have(554) < forging.mandatoryFire);
-    const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leaveNow}`);
+    const baseText = step.text.replace(/\bNATURES_TOTAL=\d+/, `NATURES_TOTAL=${n}`).replace(/\bNATURES_LEAVE=\d+/, `NATURES_LEAVE=${leaveNow}`)
+        .replace(/(lundail-laws\.ts) 0\b/, `$1 ${forging.needLaws}`);
     const text = needRunes.length ? `${baseText} RUNES_HELD=${needRunes.join(',')}` : baseText;
     if (mandatoryRunesShort) return { ...step, text };
     return {
