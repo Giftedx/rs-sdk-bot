@@ -1379,7 +1379,8 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
     // The Knight's Sword gives Smithing 82, so its row makes the nails and the axe first; FastHaggis chops after it.
-    expect(stepsOf('knights-sword').at(-1)).toEqual(dragonNails);
+    expect(stepsOf('knights-sword').at(-1)).toEqual({ text: dragonNails.text });
+    expect(stepsOf('knights-sword').flatMap(s => s.quest ?? [])).toEqual(["The Knight's Sword"]);
     const fast = loadIronmanAccountOrder('FastHaggis')!;
     expect(fast.indexOf('smith-15-unlock')).toBeLessThan(fast.indexOf('knights-sword'));
     expect(fast.indexOf('knights-sword')).toBeLessThan(fast.indexOf('wc-3t-draynor'));
