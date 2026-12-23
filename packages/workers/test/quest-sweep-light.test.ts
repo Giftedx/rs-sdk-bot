@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel';
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
-import { rankSourcesForTour, tourCostToGo } from '../../core/src/gather';
 import { spawnsByDistance } from '../../core/src/spawn-index';
 import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, inputsLeaveFirst, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
 import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
@@ -664,13 +663,16 @@ test('a sweep carry takes a later quest\'s spawn item only when it is near, unow
     // The quest keeps QUEST_PICKUP_SLOTS free.
     expect(carryGathers(carry, none, runes, QUEST_PICKUP_SLOTS).skipped).toEqual([{ id: GLOVES, why: 'pack room 0' }]);
     expect(carryGathers(carry, none, runes, QUEST_PICKUP_SLOTS + 1).gathers).toHaveLength(1);
-    // Imp Catcher from the Ardougne banks (plan-stages.ts imp-catcher): the gate passes on the West Ardougne knife, and the
-    // walk goes to the Musa Point one, which the boat route to the Wizards' Tower passes.
-    const tower = { x: 3104, z: 3163, level: 0 };
-    for (const from of [{ x: 2655, z: 3283, level: 0 }, { x: 2616, z: 3332, level: 0 }]) {
-        expect(carryGathers([{ id: 946, count: 1 }], none, from, 24).gathers).toEqual([{ id: 946, count: 1, how: 'spawn' }]);
-        expect(rankSourcesForTour(spawnsByDistance(946, from), [], from, tourCostToGo([], tower))[0]).toEqual({ x: 2903, z: 3148, level: 0 });
-    }
+    // Imp Catcher from the Ardougne north bank (plan-stages.ts imp-catcher): two knives tie on the straight line, so the
+    // row names the Musa Point one, which the boat route to the Wizards' Tower passes.
+    const bank = { x: 2617, z: 3332, level: 0 }, tower = { x: 3104, z: 3163, level: 0 };
+    const knife = sweepCarry({ QUEST_SWEEP_CARRY: '946:1@2903/3148' });
+    expect(knife).toEqual([{ id: 946, count: 1, at: { x: 2903, z: 3148, level: 0 } }]);
+    expect(carryGathers(knife, none, bank, 24, undefined, undefined, tower).gathers).toEqual([{ id: 946, count: 1, how: 'spawn' }]);
+    expect(carryGathers(knife, (id) => (id === 946 ? 1 : 0), bank, 24, undefined, undefined, tower).gathers).toEqual([]);
+    // From the Falador bank the tile is off the way, and with no known start it is never taken.
+    expect(carryGathers(knife, none, { x: 2945, z: 3368, level: 0 }, 24, undefined, undefined, tower).skipped).toEqual([{ id: 946, why: '2903,3148 adds 216 tiles' }]);
+    expect(carryGathers(knife, none, bank, 24).gathers).toEqual([]);
     expect(CARRY_REACH).toBeGreaterThanOrEqual(98);
 });
 

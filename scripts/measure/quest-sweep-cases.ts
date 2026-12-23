@@ -340,8 +340,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Imp Catcher and smith-15-unlock from the Ardougne bank, where thieve-knights ends, with no knife owned. 'carry' takes
     // the Musa Point knife on the boat route (QUEST_SWEEP_CARRY); 'plain' leaves it to smith-unlock.ts at Lumbridge.
     ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:imp-smith-knife-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
-      scriptArgs: [`scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1${mode === 'carry' ? ' QUEST_SWEEP_CARRY=946:1' : ''}`, 'scripts/route/smith-unlock.ts'],
-      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99, Mining: 33, Smithing: 13 }, inventory: [],
+      scriptArgs: [`scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1${mode === 'carry' ? ' QUEST_SWEEP_CARRY=946:1@2903/3148' : ''}`, 'scripts/route/smith-unlock.ts'],
+      presetConfig: { position: { x: 2617, z: 3332, level: 0 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99, Mining: 33, Smithing: 13 }, inventory: [],
         bank: [{ id: 995, count: 20_000 }, { id: 1265, count: 1 }, ...[1470, 1472, 1474, 1476].map(id => ({ id, count: 1 }))] },
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"held":\[\{"id":946,"count":1\}\]/m.test(s) } as BenchCase)),
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
