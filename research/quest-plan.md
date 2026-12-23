@@ -859,6 +859,15 @@ sweep packs no blood runes and no prayer potion at Strength 83 (`FIRE_MELEE_STRE
   the backpack. Use the nearest reachable tile with sight of a minder within five tiles. Hosted run 50617493883
   passes seeds 7, 8 and 9 in 206, 189 and 168 ledger ticks. Seed 7 retries the exit once. The full quest and
   the route chain need separate checks.
+- A stopped quest goes on by itself: with no `MM_FROM`, `quest-mm.ts` reads the journal, the quest items and the place
+  (`mmResumeFrom`), and takes what is short from the bank. `extra:ironman-mm-resume-varrock` starts as live HaggisAgain
+  stood in Varrock after the temple and plays to the end. `extra:ironman-mm-resume-hangar`,
+  `extra:ironman-mm-resume-landing`, `extra:ironman-mm-resume-zooknock`, `extra:ironman-mm-resume-greegree`,
+  `extra:ironman-mm-resume-mission`, `extra:ironman-mm-resume-captive` and `extra:ironman-mm-resume-sigil` start at the other stops.
+- The temple box (`extra:ironman-mm-temple`): each rope landing is among three 2x2 guards. `templeMove` takes the floor
+  when one run tick reaches it, else the ladder beside the trapdoor. One clock of game ticks (`templeBoxTicks`) ends the
+  box with the Varrock Teleport. A guard there does not die to a mithril scimitar at Strength 85 in 640 ticks (live
+  HaggisAgain): it heals 24 at 30 hitpoints or less.
 - The whole quest at the lowest state the row's gates allow (Attack 99, Strength 83, Prayer 47, Hitpoints 37, Magic 61,
   Agility 82, Thieving 57, no runes, potions, food or antipoison): `extra:ironman-mm-direct`, hosted runs 47460062804
   and 47460704619, 9 of 12 pass, 3,985-4,413 ticks. The sweep from the Ardougne south bank (`extra:ironman-mm-melee`,

@@ -2138,7 +2138,7 @@ try {
             if (move.kind === 'ladder') {
                 // The op walks to 2806,2785 and climbs from there: 4 delayed ticks.
                 await q.opLoc(q.findLoc(l => l.x === 2805 && l.z === 2785 && /ladder/i.test(l.name)) ?? { id: 4772, x: 2805, z: 2785 }, 1);
-                if (q.near(2806, 2785, 0)) await q.waitUntil(() => level() === 1 || !q.near(2806, 2785, 0), 4);
+                await q.waitUntil(() => level() === 1 || !q.near(2805, 2785, 1), 4);
             } else if (move.kind === 'floor') {
                 // Two tiles in one run tick when they lie in one line: the guards shift each tick, and a longer walk stops
                 // at the first one (practice seed 8).
@@ -2196,7 +2196,8 @@ try {
         q.milestone(107);
     }
     // Without the amulet on, the child speaks no word that the player understands (mm_monkey_child.rs2:8-10).
-    if (FROM < 110 && q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
+    // Nor does an elder guard or Awowogei answer in words (mm_elder_guard.rs2:16-18).
+    if (FROM < 120 && q.has(ITEM.amulet)) await wear('amulet', ITEM.amulet);
     if (FROM < 110 && !q.has(ITEM.talisman) && !journal?.talismanGiven) {
         want = 'auto';
         await enterVillage('jail child', 107);
@@ -2610,7 +2611,8 @@ try {
         want = 'auto';
         if (place() === 'mainland' && !atZoo() && away({ x: 2600, z: 3277 }) > 150) {
             await toVillageTree();
-            await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
+            // Its own label: the recorded plan of 'village tree' picks the stronghold.
+            await spirit('village tree to khazard', VILLAGE_TREE, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
         }
         if (place() === 'stronghold') await spirit('stronghold tree', { x: 2461, z: 3444 }, [/where can i go/i, /battlefield of khazard/i], { x: 2555, z: 3259 });
         // Round the locked door of the Khazard building (2567-2569,3237-3239) that the SDK plans through.

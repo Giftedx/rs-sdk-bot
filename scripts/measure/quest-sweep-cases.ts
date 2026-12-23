@@ -1366,14 +1366,17 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: ok },
     // A stopped quest that goes on from its journal (no MM_FROM). varrock: live HaggisAgain, logged out in Varrock after
     // the temple with this pack and bank, to the end of the quest. The others stop after the first milestone that the
-    // resume adds: before the first jail, before Zooknock with the dentures and the mould, in the village with the
-    // greegree, on the mainland with Awowogei's mission, and with the sigil.
+    // resume adds: before the hangar puzzle, before the first jail, before Zooknock with the dentures and the mould, in the village with the
+    // greegree, on the mainland with Awowogei's mission, outside the zoo
+    // with the monkey, and with the sigil.
     ...([
       ['varrock', PRESETS.quest_mm_s105!, MM_VARROCK_PACK, MM_VARROCK_BANK, VARROCK_TELEPORT, undefined, 107],
+      ['hangar', PRESETS.quest_mm_s40!, [4004, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 50, 40],
       ['landing', PRESETS.quest_mm_s70!, [4004, ...MM_MEALS], [], { x: 2801, z: 2707, level: 0 }, 80, 70],
       ['zooknock', PRESETS.quest_mm_s90!, [4006, 4020, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 100, 90],
       ['greegree', PRESETS.quest_mm_s110!, [4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 115, 110],
       ['mission', PRESETS.quest_mm_s115!, [4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 120, 115],
+      ['captive', PRESETS.quest_mm_s115!, [4033, 4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, { x: 2604, z: 3280, level: 0 }, 120, 115],
       ['sigil', PRESETS.quest_mm_s130!, [4035, 4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, undefined, 120],
     ] as const).map(([name, preset, pack, bank, position, stop, from]) => ({
       key: `extra:ironman-mm-resume-${name}`, offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s105', timeoutMs: 900_000,
