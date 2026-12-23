@@ -216,6 +216,8 @@ try {
 
         // 3. A glowing fungus (hauntedmine_fungus.rs2:1-12) into the cart (:54-69).
         const mush = () => q.findLoc(l => (l.id === 4932 || l.id === 4933));
+        // The game refuses the fungus with a full pack, and a kit of two rune stacks fills the pack with the lift key.
+        await makeRewardSpace();
         await q.step('fungus', () => { const m = mush(); return m ? q.opLoc(m, q.opIndex(m, /pick/i)) : q.waitTicks(1); }, () => q.has(ITEM.fungus), 25, 5);
         await q.walk('to cart start', [{ x: 2779, z: 4505, tol: 1 }]);
         // A fungus placed before the relog stays in the cart (%hauntedmine_bits, hauntedmine_fungus.rs2:54-69).
@@ -281,6 +283,7 @@ try {
         await go('ladder area 1', LOC.top1!, () => sq() === '43_71', { x: 3414, z: 9633 });
         await go('ladder 43_71 north', LOC.swN!, () => sq() === '42_70', { x: 2797, z: 4598 });
         await go('ladder cart end', LOC.eC!, () => sq() === '43_70', { x: 2710, z: 4539 });
+        await makeRewardSpace();
         await q.step('cart end', () => q.opLoc(at(LOC.cartEnd!)), () => q.dialogOpen() || q.has(ITEM.fungus), 20, 4);
         await q.converse([/^take it/i], () => q.has(ITEM.fungus) && !q.dialogOpen(), 15);
         if (!q.has(ITEM.fungus)) await q.fail('fungus from cart');
