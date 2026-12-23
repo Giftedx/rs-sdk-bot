@@ -25,7 +25,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
@@ -818,6 +818,16 @@ describe('the row runner rules', () => {
         const carried = Math.min(4, LEGENDS_BANK_LAWS);
         expect(guildLawTarget(LEGENDS_BANK_LAWS - carried, true)).toBeLessThanOrEqual(carried);
         expect(LEGENDS_BANK_LAWS - LEGENDS_YANILLE_EXIT_LAWS).toBeGreaterThanOrEqual(LEGENDS_LAWS);
+        // A short bank (52 of the 86 laws, 5 of them cast in the two quests) keeps 24 laws for the walks and gives the
+        // Grabs the rest. A full bank, a bank not read and the quest holds of the late rows do not change.
+        const short = (laws: number | undefined) => shortBankHolds(grab, 'herb-34-unlock', order, laws);
+        expect(short(LUNDAIL_ROW_BUY.law)).toEqual(grab);
+        expect(short(undefined)).toEqual(grab);
+        expect(short(47)).toEqual({ lawrune: 23 });
+        expect(short(25)).toEqual({ lawrune: 1 });
+        for (const laws of [24, 5, 0]) expect(short(laws)).toEqual({});
+        const crest = { lawrune: CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS };
+        expect(shortBankHolds(crest, 'qp-troll-chain', late, 3)).toEqual(crest);
         // HaggisIron's order puts craft-flax after the trip.
         const plan = rows();
         if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {

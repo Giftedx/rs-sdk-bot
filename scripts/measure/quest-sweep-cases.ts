@@ -1226,6 +1226,35 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...[...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? [])].filter(i => !MEALS.includes(i.id)),
           { id: 2309, count: 2 }, { id: 995, count: 2000 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_SWEEP_FIGHT_MEALS \{"quest":"zombiequeen"/.test(s) },
+    // The rows between the Lundail trip and craft-flax that cast teleports, with a short bank: 47 laws, as FastHaggis has
+    // after its 5 casts of The Grand Tree and Monkey Madness. `full` holds the 62 Telekinetic Grab laws and so casts
+    // nothing; `short` holds 23 (plan-stages.ts shortBankHolds).
+    ...([['full', 62], ['short', 23]] as const).flatMap(([mode, hold]): BenchCase[] => {
+      const held = `WALK_RESERVE_COUNTS=lawrune:${hold}`, env = [...STRICT_SWEEP_CASE_ENV, held].join(' ');
+      const runes = [[563, 47], [556, 154], [554, 26], [555, 7], [557, 5], [564, 4]].map(([id, count]) => ({ id: id!, count: count! }));
+      const cast = (s: string) => /^(?:  \| )*QUEST_SWEEP_SPELL .*"travel":"\w+ teleport"/m.test(s) === (mode === 'short');
+      const chained = (n: number) => (s: string) => new RegExp(`ok=${n} failed=0`).test(s) && cast(s);
+      return [
+        { key: `extra:shilo-law-hold-${mode}`, script: 'scripts/chain.ts', preset: 'quest_junglepotion', timeoutMs: 900_000,
+          scriptArgs: [`scripts/aio-quester.ts sweep junglepotion QUEST_CHAIN_NEXT=zombiequeen ${held}`, `scripts/aio-quester.ts sweep zombiequeen ${held}`],
+          presetConfig: { ...PRESETS.quest_junglepotion!, position: { x: 3185, z: 3436, level: 0 }, inventory: [],
+            skills: { ...PRESETS.quest_junglepotion!.skills, Agility: 82, Magic: 61 },
+            bank: [...(PRESETS.quest_junglepotion!.inventory ?? []), ...(PRESETS.quest_zombiequeen!.inventory ?? []), ...runes, { id: 995, count: 2000 }] },
+          pass: chained(2) },
+        { key: `extra:qp-early-xp-law-hold-${mode}`, script: 'scripts/chain.ts', preset: 'quest_murder', timeoutMs: 900_000,
+          scriptArgs: ['murder', 'itgronigen', 'gobdip'].map(quest => `scripts/aio-quester.ts sweep ${quest} ${env}`),
+          presetConfig: { ...PRESETS.quest_murder!, position: { x: 2659, z: 3289, level: 0 }, inventory: [], equipment: [], coins: 0, skills: { ...LIVE_GRAIL_SKILLS, Defence: 99 },
+            bank: [...[[995, 2000], [2349, 1], [1333, 1], [329, 180], [1925, 9], [960, 3], [1775, 1]].map(([id, count]) => ({ id: id!, count: count! })), ...runes] },
+          pass: chained(3) },
+        { key: `extra:scorpion-law-hold-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 900_000,
+          scriptArgs: ['sweep', 'scorpion', 'CAP=4500', 'QUEST_CHAIN_NEXT=zanaris', held],
+          presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2631, z: 2983, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+            skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30 },
+            inventory: [{ id: 995, count: 154 }],
+            bank: [...[[995, 1908], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1]].map(([id, count]) => ({ id: id!, count: count! })), ...runes] },
+          pass: s => ok(s) },
+      ];
+    }),
     // Digsite from the Al Kharid bank (the dig-site row after Tourist Trap) with the preset's items banked: with no rope
     // the sweep fetches 2 ropes on its way; with 2 ropes banked it does not. The staged milestone gives the ticks to the
     // quest start.

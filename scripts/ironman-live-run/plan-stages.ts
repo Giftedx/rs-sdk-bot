@@ -380,6 +380,24 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     }
     return out;
 }
+
+/**
+ * The hold of a short bank. The Lundail trip can come back with fewer laws than LUNDAIL_ROW_BUY (a shelf that another
+ * buyer emptied), and the full hold then takes every teleport of the rows up to craft-flax. The Telekinetic Grab laws
+ * are the only hold that a row can do without: with fewer, the glass worker takes the rest of the seaweed by hand, at
+ * about 14 ticks a law (TELEGRAB_GLASS). So the walks keep LUNDAIL_FLOAT.law laws, and the Grab hold gets what is left
+ * (bench: extra:shilo-law-hold, extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does
+ * not shrink, and with no bank read (`ownedLaws` undefined) nothing does.
+ */
+export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined): Record<string, number> {
+    const out = { ...reserve };
+    const grab = runeHolds(row, order, RUNE_HOLDS.filter(h => h.until === 'craft-flax')).lawrune ?? 0;
+    if (ownedLaws === undefined || !grab || out.lawrune === undefined) return out;
+    const others = out.lawrune - grab;
+    out.lawrune = others + Math.max(0, Math.min(grab, ownedLaws - LUNDAIL_FLOAT.law - others));
+    if (!out.lawrune) delete out.lawrune;
+    return out;
+}
 /** The laws the alch row's Lundail step holds after its buy: the teleport float and every hold that starts there. */
 export const ALCH_TRIP_LAWS = LUNDAIL_FLOAT.law + countWhere(RUNE_HOLDS, h => h.name === 'lawrune' && h.from[0] === 'magic-alch-lundail');
 /** The alch row's other Lundail runes: the Family Crest and Biohazard preset runes and the Legends cosmics (with the
