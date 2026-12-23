@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { ikovPrepDone, hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { firedArrowsKill, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -340,4 +340,23 @@ test('a session that ended inside the Temple of Ikov with the kit has no prep le
     expect(ikovPrepDone({ worldX: 2654, worldZ: 9767, level: 0 }, () => 0)).toBe(false);
     expect(ikovPrepDone({ worldX: 2727, worldZ: 3492, level: 0 }, kit)).toBe(false);
     expect(ikovPrepDone(null, kit)).toBe(false);
+});
+
+test('the hobgoblin hitpoints match the server NPC config', () => {
+    const file = join(import.meta.dir, '../../vendor/rs-sdk/server/content/scripts/_unpack/225/all.npc');
+    if (!existsSync(file)) return;
+    const text = readFileSync(file, 'utf8');
+    for (const [id, name] of [[122, 'hobgoblin_unarmed'], [123, 'hobgoblin_armed']] as const) {
+        const block = text.split(`[${name}]`)[1]!.split(/\r?\n\[/)[0]!;
+        expect(HOBGOBLIN_HITPOINTS[id]).toBe(Number(/^hitpoints=(\d+)/m.exec(block)![1]));
+    }
+});
+
+test('a bow hunt leaves a target once the XP of its fired arrows covers the hitpoints', () => {
+    expect(firedArrowsKill({ hitpoints: 29, rangedXpGained: 2_800 })).toBe(false);
+    expect(firedArrowsKill({ hitpoints: 29, rangedXpGained: 2_900 })).toBe(true);
+    // A target that other fire already hurt starts at its own hitpoints.
+    expect(firedArrowsKill({ hitpoints: 4, rangedXpGained: 400 })).toBe(true);
+    expect(firedArrowsKill({ hitpoints: undefined, rangedXpGained: 9_999 })).toBe(false);
+    expect(firedArrowsKill({ hitpoints: 0, rangedXpGained: 0 })).toBe(false);
 });

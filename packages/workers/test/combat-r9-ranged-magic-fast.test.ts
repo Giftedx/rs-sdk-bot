@@ -564,6 +564,44 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
             expect(directPickups).toBe(1);
             expect(botPickups).toBe(0);
         });
+
+        // The two hobgoblin rooms of the Asgarnian Ice Dungeon: 13 tiles apart, 26 tiles round the wall.
+        test('pickupFastOrBot with walkTicks waits while the player walks and gives up when it stands', async () => {
+            const run = async (steps: number, opts: { timeoutTicks: number; walkTicks?: number }, lostClicks = 0) => {
+                let clicks = 0;
+                const clock = makeTickClock(0);
+                const inv: any[] = [];
+                const ground = [{ id: 225, count: 1, x: 3010, z: 9593, distance: 13 }];
+                const player = { worldX: 3036, worldZ: 9593 };
+                clock.onTick(() => {
+                    if (clicks > lostClicks && player.worldX > 3036 - 2 * steps) player.worldX -= 2;
+                    if (player.worldX === 3010 && ground.length) { ground.length = 0; inv.push({ id: 225, count: 1, slot: 0 }); }
+                });
+                const s: any = {
+                    tick: clock.tick, onTick: clock.onTick,
+                    direct: async () => { clicks++; return { success: true }; },
+                    bot: Object.create({ pickupItem: async () => ({ success: true }) }),
+                    // The state lists ground items to 15 tiles.
+                    sdk: { getState: () => ({ player, groundItems: ground.filter(g => Math.abs(g.x - player.worldX) <= 15) }), getInventory: () => inv },
+                };
+                let done: { success: boolean } | undefined;
+                void pickupFastOrBot(s, { id: 225, x: 3010, z: 9593 }, opts).then(r => { done = r; });
+                for (let i = 0; i < 40 && !done; i++) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                    if (!done) clock.advance();
+                }
+                await new Promise(resolve => setTimeout(resolve, 0));
+                return { success: done?.success, ticks: clock.tick() };
+            };
+            // Out of view at the start: without walkTicks the item counts as gone.
+            expect(await run(13, { timeoutTicks: 10 })).toEqual({ success: false, ticks: 0 });
+            expect(await run(13, { timeoutTicks: 4, walkTicks: 30 })).toEqual({ success: true, ticks: 13 });
+            // The server lost the first click: the second one goes out after 3 still ticks.
+            expect(await run(13, { timeoutTicks: 6, walkTicks: 30 }, 1)).toEqual({ success: true, ticks: 16 });
+            const blocked = await run(5, { timeoutTicks: 6, walkTicks: 30 });
+            expect(blocked.success).toBe(false);
+            expect(blocked.ticks).toBeLessThanOrEqual(12);
+        });
     });
 
     describe('Rank 5: Combat Magic 5t/cast, Teleport 4t/cast, Low Alch 3t/cast & High Alch 5t/cast', () => {
