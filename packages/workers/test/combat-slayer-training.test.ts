@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { affordableBottles, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -181,6 +181,16 @@ test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
     expect(varps).toMatch(/^395=slayer_target\r?$/m);
     expect(read('slayer.constant')).toMatch(/^\^slayer_goblin\s*=\s*2\r?$/m);
     expect(names.get(tasks.get('turael_goblins')!)).toBe('goblins');
+});
+
+test('an antipoison trip buys what the coins, the shelf and the pack allow', () => {
+    expect(affordableBottles(8, 10, 432, 20_000, 12)).toBe(8);
+    // Bench seeds stopped here with "want 4, price 432, coins 1689" and "want 2, coins 3069, pack 27".
+    expect(affordableBottles(4, 10, 432, 1_689, 4)).toBe(3);
+    expect(affordableBottles(2, 10, 432, 3_069, 1)).toBe(1);
+    expect(affordableBottles(1, 10, 432, 500, 5)).toBe(1);
+    expect(affordableBottles(1, 10, 432, 470, 5)).toBe(0);
+    expect(affordableBottles(4, 0, 432, 5_000, 5)).toBe(0);
 });
 
 test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, strongest first, and kills the melee kind first', () => {
@@ -409,7 +419,9 @@ test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered do
     expect(await supplies(50, [181])).toEqual([]);
     expect(await supplies(12, [175, 177])).toEqual([]);
     expect(await supplies(1, [179])).toEqual([]);
-    await expect(supplies(50, [176], 4)).rejects.toThrow('stock');
+    // A short shelf sells what it holds. An empty shelf stops the task.
+    expect(await supplies(50, [], 4)).toEqual([4]);
+    await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
 });
 
 for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Slayer credit pulls the next eligible NPC' : 'during combat re-engages the active NPC'} without clicking dialog`, async () => {

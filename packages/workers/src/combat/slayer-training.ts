@@ -585,7 +585,7 @@ const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 // Melee dagannoths hit through Protect from Missiles. extra:slayer-dagannoth lost 138 to 175 HP in 39 kills.
 const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65;
 // Food for the walk out. Without food the HP floor takes the walk over and prays against melee, while the crowd shoots
-// (extra:slayer-dagannoth-exit: 47 HP lost in 30 ticks).
+// (extra:slayer-ironman-full seed 9: 44 HP lost in 30 ticks).
 const DAGANNOTH_EXIT_HEAL = 20;
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
