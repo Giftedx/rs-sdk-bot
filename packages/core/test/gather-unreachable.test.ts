@@ -513,8 +513,8 @@ test('a ranarr kill near Ardougne picks the tower lock, fights inside and leaves
         skills: [{ name: 'Thieving', level: 99, baseLevel: 99 }, { name: 'Hitpoints', level: 99, baseLevel: 99 }],
         nearbyLocs: Math.abs(x - 2565) < 10 ? [{ id: 2554, name: 'Door', x: 2565, z: 3356, distance: 1,
             optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Pick Lock', opIndex: 2 }] }] : [],
-        groundItems: killed && !held ? [{ id: 207, x: 2563, z: 3355, distance: 1, reachable: true }] : [],
-        nearbyNpcs: !killed && x <= 2564 ? [{ id: 181, index: 5, name: 'Chaos druid', x: 2563, z: 3355, distance: 1, inCombat: false, reachable: true }] : [],
+        groundItems: killed && !held ? [{ id: 207, x: 2561, z: 3355, distance: 1, reachable: true }] : [],
+        nearbyNpcs: !killed && x <= 2564 ? [{ id: 181, index: 5, name: 'Chaos druid', x: 2561, z: 3355, distance: Math.abs(x - 2561), inCombat: false, reachable: true }] : [],
     });
     const session = {
         sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }),
@@ -524,9 +524,10 @@ test('a ranarr kill near Ardougne picks the tower lock, fights inside and leaves
                 if (++picks < 3) messages.push({ text: 'You fail to pick the lock.', tick, observationId: picks });
                 else x = 2564;
             } },
-        tick: () => tick, direct: async () => ({ success: true }),
+        tick: () => tick, direct: async (a: { x: number; z: number }) => { x = a.x; z = a.z; return { success: true }; },
         onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
-        bot: { attack: async () => { killed = true; return { success: true }; }, pickupItem: async () => { held = true; return { success: true }; } },
+        // The SDK attack of a target more than 2 tiles away opens the doors beside its path.
+        bot: { attack: async () => { expect(Math.abs(x - 2561)).toBeLessThanOrEqual(2); killed = true; return { success: true }; }, pickupItem: async () => { held = true; return { success: true }; } },
     } as unknown as Session;
     const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: 207, count: 1, how: 'kill' }],
         async to => { walks.push(to.x); x = to.x; z = to.z; return { ok: true }; }, { destination: { x: 2612, z: 3285, level: 0 } });

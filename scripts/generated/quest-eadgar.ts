@@ -43,6 +43,9 @@ const TOP_EXIT = { id: 3774, x: 2838, z: 10090 };           // level 2 -> 2840,3
 const SH_DOOR = { id: 3771, x: 2839, z: 3689 };             // -> 2837,10090 level 2
 const CAVE_IN = { id: 3759, x: 2892, z: 3672 };             // -> 2893,10074 level 2 (Eadgar freed)
 const CAVE_OUT = { id: 3760, x: 2892, z: 10072 };           // level 2 -> 2893,3671
+// troll_mountain_shortcut_climbingrocks2 (Agility 15, as the other troll rocks): 2887,3660 <-> 2887,3662. The way from the
+// stronghold door to the cave is 117 tiles over it and 145 around it (findLongPath).
+const CAVE_ROCK = { id: 3804, x: 2887, z: 3661 };
 const EADGAR = { x: 2890, z: 10086 };                       // level 2
 const BURNTMEAT = { x: 2844, z: 10057 };                    // level 1
 const DRAWERS = { id: 3816, x: 2852, z: 10049 };            // level 1
@@ -217,8 +220,15 @@ try {
         await q.walk('to top exit', [{ x: TOP_EXIT.x - 1, z: TOP_EXIT.z, tol: 0 }]);
         await op('top exit', TOP_EXIT, () => z() < 4000);
     };
+    // From the stronghold door's side of the mountain over the rock to the cave's side. Does nothing by the cave.
+    const overRock = async () => {
+        if (z() > 4000 || x() >= 2880) return;
+        await q.walk('to cave rock', [{ x: CAVE_ROCK.x, z: CAVE_ROCK.z - 1, tol: 0 }]);
+        await op('cave rock up', CAVE_ROCK, () => z() > CAVE_ROCK.z);
+    };
     // Outside (north of the stronghold) to Eadgar's cave, level 2.
     const toEadgar = async () => {
+        await overRock();
         await q.walk('to eadgar cave', [{ x: CAVE_IN.x, z: CAVE_IN.z - 1, tol: 1 }]);
         await op('eadgar cave', CAVE_IN, () => z() > 10000 && lv() === 2);
     };
@@ -226,6 +236,8 @@ try {
     const eadgarToL1 = async () => {
         await q.walk('to cave exit', [{ x: CAVE_OUT.x + 1, z: CAVE_OUT.z + 1, tol: 1 }]);
         await op('cave exit', CAVE_OUT, () => z() < 4000);
+        await q.walk('to cave rock top', [{ x: CAVE_ROCK.x, z: CAVE_ROCK.z + 1, tol: 0 }]);
+        await op('cave rock down', CAVE_ROCK, () => z() < CAVE_ROCK.z);
         await q.walk('to stronghold door', [{ x: SH_DOOR.x + 2, z: SH_DOOR.z, tol: 1 }]);
         await op('stronghold door', SH_DOOR, () => z() > 10000 && lv() === 2);
         await q.walk('to l2 stairs', [{ x: L2_STAIRS_N.x, z: L2_STAIRS_N.z - 1, tol: 1 }]);
@@ -241,6 +253,7 @@ try {
     // Picks the thistle by Eadgar's cave, dries it on a new fire, grinds it (eadgar_troll_thistle.rs2:1-35,
     // skill_cooking/configs/cooking_source/cooking_generic.dbrow:679-688).
     const thistle = async () => {
+        await overRock();
         // The thistle moves to one of 5 spots after each pick (eadgar_troll_thistle.rs2:9-23); the bot walks the spots
         // until it sees it.
         const SPOTS = [[2887, 3675], [2883, 3670], [2891, 3676], [2902, 3674], [2892, 3686]] as const;
