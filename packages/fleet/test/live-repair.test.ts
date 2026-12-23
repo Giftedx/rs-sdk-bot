@@ -290,6 +290,16 @@ describe('a failed live Ironman stage holds across release changes until a new r
         expect(repair).toMatchObject({ kind: 'stage-failure', retry: false, stage: LEGENDS });
     });
 
+    // Live FastHaggis: a stop file ended the run for a repair, and the job waited offline for the next deploy.
+    test('a run that a stop file ended starts on a new repair mark', () => {
+        const mark = [...ARGS, '--retry-repeat', 'plan-59-qp-morytania-chain:5'], next = [...ARGS, '--retry-repeat', 'plan-59-qp-morytania-chain:6'];
+        const ended = end(mark, { kind: 'owner-hold', retry: false, why: 'stop file' }, 'stopped after 1 runs');
+        expect(start(ended, mark, 'bb829907d1f2').start).toEqual([]);
+        expect(start(ended, ARGS, 'bb829907d1f2').start).toEqual([]);
+        expect(start(ended, next, 'bb829907d1f2').start).toEqual(['HaggisIron']);
+        expect(startable(['HaggisIron'], false, ended, () => Infinity, undefined, sig(next), () => true, undefined, 'bb829907d1f2').start).toEqual([]);
+    });
+
     test('a deploy alone does not resume it, and the swarm says why', () => {
         const ended = end(ARGS, classifyLiveEnd({ reason: GAVE_UP, result: STAGE_FAIL }));
         const r = start(ended, ARGS);
