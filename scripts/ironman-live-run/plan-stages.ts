@@ -303,6 +303,7 @@ const noTollSweep = (key: string, quest: string, env: readonly string[] = []): R
 export const BALL_OF_WOOL = 1759;
 /** One ball of wool for Monkey Madness, skipped while the account owns one. No quest key: a step's quest is an output of
  *  its stage (planStages), and this step also runs in a row before the quest. */
+const MONKEY_SPEAK_AMULET = 4021;
 export const MM_WOOL_STEP: RowStep = { text: 'scripts/route/strict-wool.ts 1', skipIfOwnedIds: [BALL_OF_WOOL] };
 
 // Witch's House takes a cheese and leather gloves, both ground spawns. Its own sweep walked Falador -> the Draynor cheese
@@ -594,7 +595,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // stage withdraws it from the bank (quest-mm.ts stageKit). The step here runs only when no row before made one.
     'monkey-madness': {
         steps: [
-            { ...MM_WOOL_STEP, quest: 'Monkey Madness' },
+            // The amulet of monkey speak has used the wool: a rerun of a stopped quest needs no second one.
+            { ...MM_WOOL_STEP, skipIfOwnedIds: [BALL_OF_WOOL, MONKEY_SPEAK_AMULET], quest: 'Monkey Madness' },
             { text: `scripts/aio-quester.ts mm ${STRICT_SWEEP_ENV.join(' ')} MM_TRAVEL_RUNES=1`, quest: 'Monkey Madness' },
         ],
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',

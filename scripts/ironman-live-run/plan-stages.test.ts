@@ -1002,7 +1002,8 @@ describe('the row runner rules', () => {
         const mm = (PLAN_ROWS['monkey-madness'] as { steps: RowStep[] }).steps;
         expect(fletch[0]).toEqual(MM_WOOL_STEP);
         expect(fletch[0]!.quest).toBeUndefined();
-        expect(mm[0]).toEqual({ ...MM_WOOL_STEP, quest: 'Monkey Madness' });
+        // 4021: the amulet of monkey speak, which has used the wool.
+        expect(mm[0]).toEqual({ ...MM_WOOL_STEP, skipIfOwnedIds: [BALL_OF_WOOL, 4021], quest: 'Monkey Madness' });
         const tree = (PLAN_ROWS['grand-tree'] as { steps: RowStep[] }).steps[0]!;
         expect(parseStep(tree.text).env.QUEST_CHAIN_NEXT).toBe('mm');
         const carried = parseStatusView({ name: 'Iron', inventory: [{ id: BALL_OF_WOOL, name: 'Ball of wool', count: 1 }] }, 'Iron');
