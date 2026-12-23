@@ -20,7 +20,7 @@ try {
     const pack = s.sdk.getInventory();
     if (pack.length !== 28 || countById(pack, 440) !== 6 || countById(pack, 453) !== 16 || countById(pack, 1623) !== 2)
         throw Error('expected full Dragon Slayer pack');
-    const result = await finishSteelTrip(s, { bars: 6, nails: 12, axe: true, spareLog: mode === 'spare', start: s.tick() });
+    const result = await finishSteelTrip(s, { bars: 6, nails: 12, axe: 'mithril', spareLog: mode === 'spare', start: s.tick() });
     closed = true;
     if (!await settle([s], true, 'steel-nails checkpoint')) throw Error('steel did not settle');
     const saved = await waitPracticeSave(playerSavePath(name), save => {

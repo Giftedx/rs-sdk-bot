@@ -1425,7 +1425,7 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     // wc-3t-draynor runs after dragon-slayer and takes the best banked axe.
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
-    expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
+    expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1', 'ADAMANT_AXE=1']);
     // The Knight's Sword gives Smithing 82, so its row makes the nails and the axe first; FastHaggis chops after it.
     expect(stepsOf('knights-sword').at(-1)).toEqual({ text: dragonNails.text });
     expect(stepsOf('knights-sword').flatMap(s => s.quest ?? [])).toEqual(["The Knight's Sword"]);
