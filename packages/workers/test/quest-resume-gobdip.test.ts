@@ -37,6 +37,8 @@ describe('Goblin Diplomacy resume', () => {
         expect(questEntry('gobdip', 'Goblin Diplomacy', 'started')).toEqual({ kind: 'resume', resume });
         for (let stage = 1; stage < 6; stage++) expect(resumeStart(resume, 'Goblin Diplomacy', stage)).toMatchObject({ kind: 'resume', from: stage });
         expect(resumeStart(resume, 'Goblin Diplomacy', 6).kind).toBe('refuse');
+        // The bartender is done: the sweep stages at the generals' hut.
+        expect(resume.start!(1, () => 0)).toEqual({ x: 2957, z: 3508, level: 0 });
         expect(resume.spent!(2)).toEqual([]);
         expect(resume.spent!(3)).toEqual([288, 1769]);
         expect(resume.extra!(3)).toEqual([{ id: 288, count: 2 }]);

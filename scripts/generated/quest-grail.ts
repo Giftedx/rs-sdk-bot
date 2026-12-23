@@ -27,6 +27,7 @@ import { clientReach } from '../../packages/core/src/reach';
 import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
 import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -255,10 +256,16 @@ try {
     // (%grail 4).
     if (FROM < 3) {
         // A resume at %grail 3 starts beside King Arthur; the debug preset quest_grail_s2 stands on the Port Sarim dock.
-        if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
+        if (passingStopsOn() && q.canCast('magic:falador_teleport') && !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) {
+            await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
+            // Both stops come before the drop: a dropped scimitar is public after 100 ticks.
+            await woadStop(q);
+            await bartenderStop(q);
+            await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
+        } else if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
         else await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
         const dropAt = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
-        const dropped: number[] = [];
+        const dropped: number[] = [], droppedAt = q.T();
         for (const id of [ITEM.excalibur, ...GRAIL_MELEE_WEAPONS]) {
             if (!q.has(id)) continue;
             await q.step(`drop ${id}`, () => q.s.sdk.sendDropItem(q.slot(id)!), () => !q.has(id), 4, 3);
@@ -267,10 +274,14 @@ try {
         await sail('entrana monk', /^monk of entrana$/i, [/ready to go/i], SARIM_MONK, { x: 2834, z: 3331 });
         await q.walk('to high priest', [{ x: PRIEST.x, z: PRIEST.z - 1, tol: 2 }]);
         await q.talk('priest', /^high priest( of entrana)?$/i, [/ok,? i will go searching/i], () => q.sawText(/good luck with that/i), PRIEST, 60);
+        // The dropped weapons lie 300 ticks (drop.rs2); the last glass leg, the dock and the ship take up to 60.
+        await entranaGlassStop(q, droppedAt + 220);
         await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
         await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
         for (const id of dropped) {
             if (!ground(id)) await q.walk(`to ${id}`, [{ x: dropAt.x, z: dropAt.z, tol: 3 }]);
+            // A dropped scimitar is public after 100 ticks: when another player took it, Excalibur fights the titan.
+            if (id !== ITEM.excalibur && !(await q.waitUntil(() => !!ground(id), 3))) { console.log(`GRAIL_WEAPON_GONE ${id}`); continue; }
             await pickUp(`take ${id}`, id);
         }
         const weapon = grailMainWeapon(id => q.has(id)) ?? ITEM.excalibur;
@@ -283,6 +294,7 @@ try {
         await teleOrTravel('camelot teleport 1', 'magic:camelot_teleport', 2757, 3478, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
         await q.talk('galahad', /^galahad$/i, [/item from the realm of the fisher king/i, /lost the holy table napkin/i], () => q.has(ITEM.napkin) && (q.sawText(/cup of tea/i) || q.sawText(/try not to lose this one/i)), GALAHAD, 60);
         await ms(4);
+        if (q.canCast('magic:falador_teleport')) await outpostPlankStop(q);
     }
     // 5. Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack.
     if (FROM < 5 && q.cnt(ITEM.whistle) < 2) {

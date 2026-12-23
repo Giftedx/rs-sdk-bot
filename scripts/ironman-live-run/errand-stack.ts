@@ -37,6 +37,7 @@ export const ERRAND_CLUSTER = 16;
 // The tick cap of an errand step's gathering (runSpawn TICKS). It does not stop the first trip or the deposit of a held
 // item, so it bounds only a second trip when the pack has no room for all the units at once.
 export const ERRAND_FORAGE_TICKS = 400;
+const MOLTEN_GLASS = 1775;
 
 type How = QuestSweepGround['how'];
 /** A quest sweep of the plan: where it starts, its preset items, its ground gathers and the items it takes. */
@@ -49,7 +50,7 @@ export interface PlanQuest {
     /** True for a quest sweep, which withdraws its preset items from the bank. */
     fromBank: boolean;
 }
-/** One step of a plan row: the places it works at, its quest, if it is one, and the items it gathers. */
+/** One step of a plan row: the places it works at, its quest, if it is one, and the items it leaves with the account. */
 export interface PlanStep { anchors: readonly Tile[]; quest?: PlanQuest; gives?: { id: number; count: number } }
 export interface PlanRow { index: number; row: string; steps: readonly PlanStep[] }
 
@@ -303,6 +304,9 @@ export function planErrandRows(stageId: string, view: {
                 if (src) last = src;
                 return { anchors: src ? [src] : [], gives: { id, count: Number(forage[2]) } };
             }
+            // The Entrana glass row keeps one molten glass (crafting.ts entranaGlassOptions keepMoltenGlass).
+            if (/\bcrafting glass\b.*\bENTRANA=1\b/.test(step.text) && !step.text.includes('KEEP_MOLTEN_GLASS=0')
+                && step.trains && level(step.trains.skill) < step.trains.level) return { anchors: [], gives: { id: MOLTEN_GLASS, count: 1 } };
             const key = questerKey(step.text);
             const q = key ? planQuest(key, level) : null;
             if (!q) return { anchors: [] };

@@ -238,3 +238,13 @@ test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on th
         delete process.env.PLAN_ROW_ERRANDS;
     }
 });
+
+test('the molten glass that the Entrana row keeps leaves Horror from the Deep no sand errand', () => {
+    const at = planStages().find(s => planRowInfo(s.id)?.row === 'qp-early-xp')!;
+    const view = (crafting: number) => ({ skills: { Crafting: crafting } as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() });
+    const SAND = 1783;
+    // Live MoreHaggis plan-34 spent 290 ticks on the sand; plan-43 then left 1 glass and plan-47 took it from the bank.
+    expect(hostErrands(at.id, view(102_757)).filter(e => e.id === SAND)).toEqual([]);
+    // At Crafting 99 the glass row skips, so Horror from the Deep still asks for its own sand.
+    expect(hostErrands(at.id, view(13_034_431)).filter(e => e.id === SAND).map(e => e.for.map(f => f.quest))).toEqual([['horror']]);
+});

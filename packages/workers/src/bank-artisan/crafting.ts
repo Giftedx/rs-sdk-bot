@@ -2873,12 +2873,12 @@ export const ENTRANA_SEAWEED_TOUR = [
 ] as const;
 
 const ENTRANA_PIPE_TILE = { x: 2822, z: 3355 };
-const ENTRANA_RANGE_STAND = { x: 2821, z: 3352 };
-const ENTRANA_RANGE_LOC = { id: 2728, x: 2822, z: 3351 };
-const ENTRANA_SANDPIT_STAND = { x: 2816, z: 3340 };
-const ENTRANA_SANDPIT_LOC = { id: 2645, x: 2816, z: 3341 };
-const ENTRANA_FURNACE_STAND = { x: 2832, z: 3351 };
-const ENTRANA_FURNACE_LOC = { id: 2781, x: 2833, z: 3351 };
+export const ENTRANA_RANGE_STAND = { x: 2821, z: 3352 };
+export const ENTRANA_RANGE_LOC = { id: 2728, x: 2822, z: 3351 };
+export const ENTRANA_SANDPIT_STAND = { x: 2816, z: 3340 };
+export const ENTRANA_SANDPIT_LOC = { id: 2645, x: 2816, z: 3341 };
+export const ENTRANA_FURNACE_STAND = { x: 2832, z: 3351 };
+export const ENTRANA_FURNACE_LOC = { id: 2781, x: 2833, z: 3351 };
 const ENTRANA_PORT_DOCK = { x: 3046, z: 3236 };
 const ENTRANA_RETURN_DOCK = { x: 2830, z: 3335 };
 const CATHERBY_ARHEIN = { x: 2804, z: 3430 };

@@ -234,6 +234,7 @@ import type { SweepApiOptions } from './types';
 import { withOwnedBridgeBow } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
 import { staffWieldable, withCastStaff } from './cast-staff';
+import { passingWithdraw } from './passing-stops';
 
 export * from './sweep-plan';
 export * from './sweep-travel';
@@ -2621,7 +2622,17 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw.push(...hubBank);
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
-            const slots = hubBank.length ? requiredSlots() : curSlots;
+            const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots() });
+            if (passing.length) {
+                for (const item of passing) {
+                    hubIds.add(item.id);
+                    const at = p.withdraw.findIndex(w => w.id === item.id);
+                    if (at < 0) p.withdraw.push(item);
+                    else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+                }
+                console.log(`QUEST_SWEEP_PASSING_KIT ${JSON.stringify({ quest, items: passing })}`);
+            }
+            const slots = hubBank.length || passing.length ? requiredSlots() : curSlots;
             const planDeposits = depositPlan(pack(), slots, keep, leftover);
             // depositPlan deposits only to make room; a later deposit (cakes, death runes) is work of its own.
             const roomDeposits = planDeposits.length;
