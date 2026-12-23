@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797984815745,
+ "at": 1797993602576,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -147,7 +147,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-70-herb-druids:1"
+    "plan-73-rc-fire-yanille:1"
    ],
    "enabled": true,
    "repeat": false,
@@ -199,7 +199,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-20-mine-zoo-iron:1"
+    "plan-34-qp-early-xp:1"
    ],
    "enabled": true,
    "repeat": false,
