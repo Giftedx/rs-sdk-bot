@@ -68,7 +68,7 @@ export const HOBGOBLIN_SITES: Readonly<Record<HobgoblinSite, {
     spot: { x: number; z: number; level: number }; box: SiteBox; spawns: number; walkTicks: number;
 }>> = {
     peninsula: { spot: CRAFTING_PENINSULA_HOBGOBLINS, box: { minX: 2896, maxX: 2930, minZ: 3256, maxZ: 3304, level: 0 }, spawns: PENINSULA_HOBGOBLIN_SPAWNS.length, walkTicks: 102 },
-    'ice-dungeon': { spot: { x: 3021, z: 9586, level: 0 }, box: { minX: 3000, maxX: 3032, minZ: 9570, maxZ: 9600, level: 0 }, spawns: ICE_HOBGOBLIN_SPAWNS.length, walkTicks: 165 },
+    'ice-dungeon': { spot: { x: 3021, z: 9585, level: 0 }, box: { minX: 3000, maxX: 3032, minZ: 9570, maxZ: 9600, level: 0 }, spawns: ICE_HOBGOBLIN_SPAWNS.length, walkTicks: 165 },
 };
 const HOBGOBLIN_RESPAWN_TICKS = 100;
 /** Ticks a kill with a target always in view (extra:row-frem-ikov-misc, run 51278967939: 21 to 23). */
