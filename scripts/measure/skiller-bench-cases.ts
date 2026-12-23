@@ -1067,6 +1067,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
             { presetConfig: { position: { x: 2617, z: 3299, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }),
         key: `extra:errand-doogle-leaves-${tag}`, pass: (s: string) => ok(s) && !/wait_offline=/.test(s),
     })),
+    // The waterfall row's tomato errand: Aggie's table in Draynor, behind the door at 3088,3258. A detour to another
+    // tomato spawn (Feldip Hills) fails the case.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1982', '1', 'TICKS=400', 'NEAR=3087,3261,0'],
+        { presetConfig: { position: { x: 3222, z: 3222, level: 0 } } }),
+      key: 'extra:errand-tomato-near',
+      pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SPAWN /m.test(s) && !/QUEST_SWEEP_GATHER_WALK \{"item":1982,"how":"spawn","to":\{"x":2/.test(s) },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),

@@ -6,7 +6,7 @@ import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessi
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
-import { gatherItems, KILL_SOURCES, LOC_SOURCES, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { gatherItems, KILL_SOURCES, LOC_SOURCES, NEAR_BLOCKED, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
@@ -1556,7 +1556,7 @@ export async function runSpawn(
                 }
                 const gathers = [{ id, count: n, how: spawnGatherHow(id) }];
                 triedGather = true;
-                last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near } : {})) ?? '';
+                last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near, near: opts.near } : {})) ?? '';
             }
             const got = held();
             if (!got) break;
@@ -1595,7 +1595,7 @@ export async function runSpawn(
         failed: !!failed,
         targetMet,
         held: failed ? 0 : held(),
-        gathered: triedGather && !blockedBeforeGather,
+        gathered: triedGather && !blockedBeforeGather && !last.startsWith(NEAR_BLOCKED),
     });
     return {
         ok: !failed && targetMet,

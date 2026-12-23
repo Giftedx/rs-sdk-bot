@@ -1283,6 +1283,16 @@ async function stepSpawn(ctx: GatherCtx, g: Gather, at: Tile, offlineRespawn: bo
     return 'wait';
 }
 
+/** The extra visits to a planned spawn (`near`) whose pickup was refused as blocked. */
+const NEAR_BLOCKED_RETRIES = 2;
+/** The error of a planned spawn that stayed blocked: a wait logged out does not open a path. */
+export const NEAR_BLOCKED = 'near spawn blocked';
+/**
+ * Whether the round trip from the planned spawn to another one costs more than a respawn at the planned one. A run covers
+ * two tiles a tick, so the round trip takes as many ticks as the distance has tiles (Aggie's tomato to Feldip Hills: 503). Bench: extra:errand-tomato-near.
+ */
+export const farFromNear = (near: Tile, at: Tile): boolean => near.level !== at.level || cheb(near, at) > SPAWN_WAIT_TICKS;
+
 // Walk to each source and take the item until the pack holds the planned count. The gathers run in plan order and each
 // takes the source the tour ranks first (ranksByTour); a ground spawn is waited on for its respawn, and a source out of
 // reach gives way to the next. `destination` is where the bot goes after the gathers.
@@ -1291,7 +1301,7 @@ export async function gatherItems(
     world: World,
     planned: readonly Gather[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = to => goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 }),
-    opts: { destination?: Tile; offlineRespawn?: boolean; offlineTravel?: boolean } = {},
+    opts: { destination?: Tile; offlineRespawn?: boolean; offlineTravel?: boolean; near?: Tile } = {},
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -1370,8 +1380,10 @@ export async function gatherItems(
         const bare: Tile[] = [];
         const gatherStart = held(g.id);
         let walks = 0, refused = 0;
+        let nearBlocked: Tile | null = null, nearRetries = 0;
         for (let k = 0; k < sources.length; k++) {
             const at = sources[k]!;
+            if (nearBlocked && farFromNear(opts.near!, at)) continue;
             // No walk to a source for a spare alone.
             if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS) break;
             if (bare.some(u => sameCluster(u, at))) continue;
@@ -1401,6 +1413,8 @@ export async function gatherItems(
                 continue;
             }
             noRoute?.delete(tileKey(at));
+            // Only the last visit counts: a spawn whose door opened and that a rival then took keeps its fallbacks.
+            if (nearBlocked && sameCluster(at, nearBlocked)) nearBlocked = null;
             // A kill series at one source is summed when the source is left: kills, drops, and the ticks it stood with no free
             // animal in sight, so a run that ends short says whether the animals or the budget ran out.
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
@@ -1431,7 +1445,15 @@ export async function gatherItems(
                         : await stepSpawn(ctx, g, at, !!opts.offlineRespawn, onArrival, rotate && walks === 1, floor);
                 if (typeof outcome === 'object') return outcome.error;
                 if (outcome === 'break') break;
-                if (outcome === 'unreachable') { unreachable.push(at); break; }
+                if (outcome === 'unreachable') {
+                    if (g.how === 'spawn' && opts.near && sameCluster(at, opts.near)) {
+                        nearBlocked = at;
+                        // The walk and the door again: a door can shut between the walk and the pickup.
+                        if (nearRetries < NEAR_BLOCKED_RETRIES) { nearRetries++; k--; break; }
+                    }
+                    unreachable.push(at);
+                    break;
+                }
                 if (outcome === 'depleted') {
                     bare.push(here());
                     const next = coalNext();
@@ -1446,7 +1468,7 @@ export async function gatherItems(
         // The route search plans from the ground floor: come down from an upstairs source.
         await climbDownToGround(s, st, here);
         console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target, ...(floor < target ? { floor } : {}) })}`);
-        if (held(g.id) < floor) return `gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
+        if (held(g.id) < floor) return `${nearBlocked ? `${NEAR_BLOCKED}: ` : ''}gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
     }
     return null;
 }
