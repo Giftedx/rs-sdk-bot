@@ -1340,7 +1340,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         return { shop: new RegExp('^' + MASTERS[key].name + '$', 'i'), pos: MASTERS[key].pos };
     };
     const buyFromMaster = (id: number) => { const m = nearestMaster(); return buy(m.shop, m.pos, id, 1); };
-    // Jiminua holds ten bottles at 288 coins and up. A Chaeldar crawler task needs eight, and the dagger leaves 500 coins in the pack.
+    // Jiminua holds ten bottles at 432 coins and up. A Chaeldar crawler task needs eight, and the dagger leaves 500 coins in the pack.
     const buyAntidotes = async (count: number) => {
         const price = ANTIDOTE_MAX_PRICE * count;
         if (held(995) < price + 60 && countById(s.bankView?.() ?? [], 995) > 0) {
@@ -2323,8 +2323,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         kills += count;
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
-        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before)
-            + ' ticks=' + (s.tick() - taskFrom) + ' at=' + (s.tick() - start));
+        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: s.tick() - taskFrom, at: s.tick() - start }));
         taskFrom = s.tick();
     }
     await leaveCamp(s, walk, stop);
