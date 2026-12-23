@@ -737,7 +737,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     expect = [...kept, ...missing]; expectAt = now;
                 } else {
                     for (const i of missing) { toggle(i); intents.set(i, { on: true, at: now }); }
-                    stats.repairs++;
+                    stats.repairs++; console.log('DBGREPAIR ' + now + ' ' + missing.join('+') + ' ' + dbgLines.slice(-8).join(' | '));
                     if (kept.length === 0) flickAt = now;
                     expect = [...missing]; expectAt = now;
                 }
@@ -808,7 +808,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         const dropped = active.filter(i => !prayers.activePrayers[i] && now - (intents.get(i)?.at ?? -Infinity) >= STATE_LAG);
         if (dropped.length) {
             for (const i of dropped) { toggle(i); intents.set(i, { on: true, at: now }); }
-            stats.repairs++;
+            stats.repairs++; console.log('DBGDROP ' + now + ' ' + dropped.join('+') + ' ' + dbgLines.slice(-8).join(' | '));
             flickAt = now;
             if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + resendSlots <= TICK_INPUTS) resend(st);
             else if (fights(now)) pendingResend = true;
@@ -870,7 +870,26 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         if ((sentAt === now ? sent : 0) + (inputTick === now ? inputs : 0) + rCost > TICK_INPUTS) return;
         resend(st);
     };
-    const off = s.onTick(() => { tickBody(); if (!flicksPaused) { flushPendingResend(); resendLost(); resendWatched(); } });
+    const hist = new Map<number, string>(), dbg: Record<string, number> = {}; let dbgEvent = -1, dbgXp = -1, dbgXpAt = -1; const dbgLines: string[] = [];
+    const dbgTick = () => {
+        const st = s.sdk.getState(), now = s.tick(); if (!st?.prayers) return;
+        const a = st.prayers.activePrayers; hist.set(now, (a[10] ? 'S' : '-') + (a[11] ? 'A' : '-') + (a[14] || a[13] ? 'P' : '-'));
+        const xp = (st.skills ?? []).filter((k: any) => /^(Attack|Strength|Defence|Hitpoints)$/.test(k.name)).reduce((q: number, k: any) => q + (k.experience ?? 0), 0);
+        if (dbgXp >= 0 && xp > dbgXp) dbgXpAt = now; dbgXp = xp;
+        let newest = dbgEvent;
+        for (const e of st.combatEvents ?? []) { if (e.tick <= dbgEvent) continue; newest = Math.max(newest, e.tick);
+            if (e.type !== 'damage_dealt' || e.sourceType !== 'player') continue;
+            if (e.damage > 0) dbg['xpOffset' + (e.tick - dbgXpAt)] = (dbg['xpOffset' + (e.tick - dbgXpAt)] ?? 0) + 1;
+            for (const o of [2, 1, 0]) { const k = 'm' + o + (hist.get(e.tick - o) ?? '?'); dbg[k] = (dbg[k] ?? 0) + 1; }
+            dbg.flickSince = (dbg.flickSince ?? 0); const f = 'since' + Math.min(9, now - flickAt); dbg[f] = (dbg[f] ?? 0) + 1;
+        }
+        dbgEvent = newest;
+        dbgLines.push(now + ':' + hist.get(now) + ':' + why + ':' + (flickAt === now ? 'F' : '') + (dbgEvent === now ? 'H' : ''));
+        if (dbgLines.length > 60) dbgLines.shift();
+        if (now % 2000 === 0) { console.log('DBGSWING ' + JSON.stringify(dbg)); console.log('DBGLINES ' + dbgLines.join(' | ')); }
+        hist.delete(now - 20);
+    };
+    const off = s.onTick(() => { tickBody(); dbgTick(); if (!flicksPaused) { flushPendingResend(); resendLost(); resendWatched(); } });
 
     const stop = () => {
         if (stopped) return;
