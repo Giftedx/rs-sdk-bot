@@ -2136,7 +2136,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
-                quest === 'fenk' || quest === 'grandtree' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
+                quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
+                    // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
+                    : quest === 'grandtree' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic'), { QUEST_CHAIN_NEXT: process.env.QUEST_CHAIN_NEXT }) }
                     : quest === 'scorpion' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')),
                         gliders: questFlags(s.client)?.find((f) => f.name === 'The Grand Tree')?.state === 'complete' } : undefined);
             const lawBuyable = lawShopCanSupply(

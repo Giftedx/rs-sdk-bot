@@ -66,7 +66,6 @@ import {
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
-import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -570,7 +569,7 @@ try {
         }
         const bankRows = (): Array<{ id: number; count: number }> => (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         const bankCoins = countById(bankRows(), 995);
-        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id), envReserveCounts()?.lawrune ?? 0);
+        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id));
         const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
         // Laws packed here cover every teleport, so Tutab's shelf is no stop.
         const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
