@@ -1,4 +1,5 @@
 // Travel, door exits, shop purchases, gathering helpers, and handOver session management for quest sweep.
+import { fileURLToPath } from 'node:url';
 import { clearShopItemDrained, DEFAULT_SHOP_DRAINED_COOLDOWN_MS, isShopItemDrained, markShopItemDrained, shopItemDrainedRemainingMs } from '../../../core/src/shop-memory';
 import { sellersByDistance, sellerShelf } from '../../../core/src/shop-index';
 import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
@@ -3399,6 +3400,16 @@ export async function talkOpener(
     return started() ? null : `opener ${npc.name}: journal not started after the talk`;
 }
 
+/**
+ * The import name that runs a quest script again in one process. Bun drops the query of a `file:` URL, so a second import
+ * of the same URL runs nothing and the step ends with no quest; a path keeps its query.
+ */
+export function freshScript(script: string, fresh?: string): string {
+    if (!fresh) return script;
+    const path = script.startsWith('file:') ? fileURLToPath(script) : script;
+    return `${path.replace(/\\/g, '/')}?${fresh}`;
+}
+
 let handoff: Promise<void> = Promise.resolve();
 export function handOver(s: Session, script: string, fresh?: string): Promise<unknown> {
     const g = globalThis as { QUEST_SESSION?: Session; QUEST_SESSION_TAKEN?: () => void; QUEST_SCRIPT_ID?: string };
@@ -3420,7 +3431,7 @@ export function handOver(s: Session, script: string, fresh?: string): Promise<un
                 g.QUEST_SESSION_TAKEN = done;
                 g.QUEST_SCRIPT_ID = questScriptId(script);
                 started(
-                    import(fresh ? `${script}?${fresh}` : script).finally(() => {
+                    import(freshScript(script, fresh)).finally(() => {
                         if (g.QUEST_SESSION_TAKEN === done) done();
                     }),
                 );

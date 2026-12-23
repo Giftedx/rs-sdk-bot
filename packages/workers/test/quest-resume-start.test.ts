@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { QUEST_RESUME, TBWT_HOBGOBLINS, tbwtStart } from '../src/quest/resume';
+import { QUEST_RESUME, TBWT_BANANA, TBWT_HOBGOBLINS, tbwtStart } from '../src/quest/resume';
 
 test('a Tai Bwo Wannai Trio resume at stage 3 with jogre bones and no spear starts at the peninsula hobgoblins', () => {
     const held = (items: Record<number, number>) => (id: number) => items[id] ?? 0;
@@ -11,6 +11,9 @@ test('a Tai Bwo Wannai Trio resume at stage 3 with jogre bones and no spear star
     expect(tbwtStart(3, held({ 3125: 1, 995: 500, 1241: 1 }))).toBeUndefined();
     expect(tbwtStart(3, held({ 3125: 1, 995: 59 }))).toBeUndefined();
     expect(tbwtStart(4, held({ 3125: 1, 995: 500 }))).toBeUndefined();
+    // Lubufu done on the potion walk (an empty vessel held): Musa Point first, until the banana rum is made.
+    expect(tbwtStart(3, held({ 3157: 1, 3159: 1, 995: 130 }))).toEqual(TBWT_BANANA);
+    expect(tbwtStart(3, held({ 3157: 1, 3164: 1 }))).toBeUndefined();
 });
 
 test("The Knight's Sword takes the squire talk before a prep that leaves Falador, then stages on the Reldo road", async () => {

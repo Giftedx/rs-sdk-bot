@@ -1368,7 +1368,8 @@ export function tbwtJournalStage(body: string): number | undefined {
     if (/QUEST COMPLETE!/i.test(text)) return TBWT_COMPLETE;
     if (/I must speak with Timfraku/i.test(text)) return 4;
     if (/I need to convince them to return to the village/i.test(text)) {
-        if (!/\b(?:Tiadeche|Tinsay|Tamayu|Lubufu):/i.test(text)) return 3;
+        // Lubufu alone can be done: the potion step serves him on its walk north (quest-tbwt.ts until 'lubufu').
+        if (!/\b(?:Tiadeche|Tinsay|Tamayu):/i.test(text) && (!/\bLubufu:/i.test(text) || /I have accepted Lubufu's offer/i.test(text))) return 3;
         const tamayuDone = /Tamayu has slain the Shaikahan/i.test(text);
         const manualAsked = /retrieve crafting instructions for Tiadeche/i.test(text);
         const manualHeld = /retrieved crafting instructions for Tiadeche/i.test(text);
@@ -1410,6 +1411,8 @@ export function tbwtLateTools(from: number, held: (id: number) => number): reado
 // karambwan vessel (3157) that Tinsay trades for the manual (3161).
 export function tbwtHeld(stage: number): readonly number[] {
     switch (stage) {
+        // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
+        case 3: return [3142, 3159, 3157, 3150];
         case TBWT_LATE.tinsayIntro:
         case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
         case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];
@@ -1425,7 +1428,10 @@ export function tbwtHeld(stage: number): readonly number[] {
 // resume starts at the hobgoblins, not at Timfraku and back across the sea.
 export const TBWT_HOBGOBLINS = { x: 2908, z: 3290, level: 0 } as const;
 const TBWT_SPEARS = [1239, 1241, 1243, 1245, 1247, 3171, 3172, 3173, 3174, 3175, 3176];
-export function tbwtStart(stage: number, held: (id: number) => number): typeof TBWT_HOBGOBLINS | undefined {
+// Lubufu done early (an empty vessel held): the script goes to Musa Point first, for the banana and Zambo's rum.
+export const TBWT_BANANA = { x: 2918, z: 3161, level: 0 } as const;
+export function tbwtStart(stage: number, held: (id: number) => number): typeof TBWT_HOBGOBLINS | typeof TBWT_BANANA | undefined {
+    if (stage === 3 && held(3157) > 0 && held(3164) === 0) return TBWT_BANANA;
     if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < 60) return undefined;
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
 }

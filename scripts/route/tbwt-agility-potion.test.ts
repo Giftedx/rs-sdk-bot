@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { tbwtEarlyCatch } from '../generated/quest-tbwt';
+import { lakeDrops, LAKE_FREE_SLOTS, tbwtLubufuOnTheWay, wantsLegsFirst, BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -151,4 +152,42 @@ describe('settleBrimhavenTrapLanding', () => {
         expect(dropIdx).toBeGreaterThan(-1);
         expect(openIdx).toBeGreaterThan(dropIdx);
     });
+});
+
+test("the toad's legs come before Tribal Totem only when the potion can then stay on Karamja", () => {
+    const ready = { totem: 'not started', trio: 'not started', junglePotion: 'complete', shiloBank: true, spiritTree: true, legs: 0, potions: 0 };
+    expect(wantsLegsFirst(ready)).toBe(true);
+    for (const no of [{ totem: 'complete' }, { trio: 'started' }, { junglePotion: 'started' }, { shiloBank: false }, { spiritTree: false }, { legs: 2 }, { potions: 1 }]) {
+        expect(wantsLegsFirst({ ...ready, ...no })).toBe(false);
+    }
+});
+
+test('the pack after Tribal Totem gives the lake its slots: food, the totem key and low runes go, laws and quest items stay', () => {
+    // NotHaggis plan-67 after Tribal Totem, with the net alone from the next quest's kit.
+    const inv = [
+        { id: 995, count: 1227 }, ...Array.from({ length: 11 }, () => ({ id: 329, count: 1 })), ...Array.from({ length: 5 }, () => ({ id: 373, count: 1 })),
+        ...Array.from({ length: 2 }, () => ({ id: 385, count: 1 })), { id: 556, count: 12 }, { id: 555, count: 2 }, { id: 563, count: 2 }, { id: 275, count: 1 }, { id: 1, count: 1 }, { id: 303, count: 1 }, { id: 2152, count: 1 }, { id: 2152, count: 1 },
+    ];
+    const drops = lakeDrops(inv);
+    expect(drops).not.toContain(563);
+    expect(drops).not.toContain(303);
+    expect(drops).not.toContain(2152);
+    expect(drops).not.toContain(995);
+    expect(28 - inv.filter(i => !drops.includes(i.id)).length).toBeGreaterThanOrEqual(LAKE_FREE_SLOTS);
+    expect(lakeDrops([{ id: 554, count: 5000 }])).toEqual([]);
+});
+
+test('the potion step serves Lubufu only on Karamja, before the quest starts and with the levels for a karambwan', () => {
+    const ready = {
+        onKaramja: true, toadflaxShort: 2, trio: 'not started', junglePotion: 'complete', nets: 1,
+        level: () => 99,
+    };
+    expect(tbwtLubufuOnTheWay(ready)).toBe(true);
+    for (const no of [{ onKaramja: false }, { toadflaxShort: 0 }, { trio: 'started' }, { trio: undefined }, { junglePotion: 'started' }, { nets: 0 },
+        { level: (s: string) => (s === 'Fishing' ? 64 : 99) }, { level: (s: string) => (s === 'Hitpoints' ? 89 : 99) }]) {
+        expect(tbwtLubufuOnTheWay({ ...ready, ...no })).toBe(false);
+    }
+    // Coins, net and 2 vials of water: 23 karambwanji and the seaweed fill the pack.
+    expect(tbwtEarlyCatch({ invLength: 4, hasSeaweed: false })).toBe(23);
+    expect(tbwtEarlyCatch({ invLength: 5, hasSeaweed: true })).toBe(23);
 });

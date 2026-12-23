@@ -741,6 +741,12 @@ describe('tbwt resume', () => {
         for (const brother of ['Tiadeche:', 'Tinsay:', 'Tamayu:', 'Lubufu:']) {
             expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
         }
+        // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3. A half-done Lubufu does not.
+        const lubufu = 'I need to find the three sons of Timfraku: I need to convince them to return to the village. Lubufu: Lubufu is a crochety old fisherman just south of Brimhaven.';
+        expect(tbwtJournalStage(`${lubufu} I have given Lubufu 20 Karambwanji. Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`)).toBe(3);
+        expect(tbwtJournalStage(`${lubufu} I need to give Lubufu 20 Karambwanji.`)).toBe(-1);
+        expect(tbwtJournalStage(`${lubufu} I have accepted Lubufu's offer. Tamayu: Nothing of interest.`)).toBe(-1);
+        expect(readFileSync(TBWT_JOURNAL, 'utf8')).toContain("I have accepted Lubufu's offer.");
         expect(tbwtJournalStage('I have found the three sons of Timfraku: I have convinced them to return to the village. I must speak with Timfraku.')).toBe(4);
         expect(tbwtJournalStage('As a reward Timfraku gave me a stack of gold coins. QUEST COMPLETE!')).toBe(TBWT_COMPLETE);
         expect(tbwtJournalStage('Tai Bwo Wannai Trio')).toBeUndefined();
@@ -753,7 +759,7 @@ describe('tbwt resume', () => {
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
-        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [], extra: [] });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [3142, 3159, 3157, 3150], extra: [] });
         expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 4)).toEqual({
             kind: 'resume', from: 4, spent: [233, 3032, 303, 401, 554, 556, 558], held: [], extra: [],
         });
@@ -809,7 +815,7 @@ describe('tbwt resume', () => {
         expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
-        expect(tbwtHeld(3)).toEqual([]);
+        expect(tbwtHeld(3)).toEqual([3142, 3159, 3157, 3150]);
     });
 
     test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {

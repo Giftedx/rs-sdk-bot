@@ -44,16 +44,16 @@ const posix = (p: string) => p.replaceAll('\\', '/');
 const LOADERS: Record<string, 'ts' | 'tsx' | 'js' | 'jsx'> = {
     '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx',
 };
-export const loaderOf = (path: string) => LOADERS[extname(path).toLowerCase()] ?? 'js';
+export const loaderOf = (path: string) => LOADERS[extname(path.replace(/\?.*$/, '')).toLowerCase()] ?? 'js';
 
 const regexText = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 // Each letter as both cases and each separator as either slash: Windows gives a path in any case.
 const pathPattern = (p: string) => [...posix(p)].map(c => c === '/' ? '[\\\\/]' : /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : regexText(c)).join('');
 
-/** The plugin filter: a code file under one of the pinned roots of the checkout, at a plain path (no import query). */
+/** The plugin filter: a code file under one of the pinned roots of the checkout, at a plain path or with the `?run=` of a quest script that runs again (freshScript in sweep-travel.ts). */
 export function pinFilter(root: string | readonly string[], roots: readonly string[]): RegExp {
     const base = ([] as string[]).concat(root).map(r => pathPattern(resolve(r))).join('|');
-    return new RegExp(`^(?:${base})[\\\\/](?:${roots.map(pathPattern).join('|')})[\\\\/][^?]*\\.(?:[cm]?[jt]s|[jt]sx)$`);
+    return new RegExp(`^(?:${base})[\\\\/](?:${roots.map(pathPattern).join('|')})[\\\\/][^?]*\\.(?:[cm]?[jt]s|[jt]sx)(?:\\?run=[^?]*)?$`);
 }
 
 /**

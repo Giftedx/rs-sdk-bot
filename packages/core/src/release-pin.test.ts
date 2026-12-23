@@ -124,6 +124,8 @@ describe('release pin', () => {
         if (win) expect(f.test('f:/DEV/repo/scripts/x.ts')).toBe(true);
         // An import with a query belongs to its owner's plugin (host.ts, plan-row-live.ts), which reads pinnedSource.
         expect(f.test(at('scripts', 'x.ts?hostfn=1'))).toBe(false);
+        // A quest script that runs again keeps its pinned bytes (freshScript in sweep-travel.ts).
+        expect(f.test(at('scripts', 'x.ts?run=one-1'))).toBe(true);
         expect(f.test(at('packages', 'core', 'src', 'bot.mjs'))).toBe(true);
         // A vendor module stays on disk: other plugins rewrite vendor modules, and drift() checks the vendor files.
         expect(f.test(at('vendor', 'rs-sdk', 'sdk', 'pathfinding.ts'))).toBe(false);
