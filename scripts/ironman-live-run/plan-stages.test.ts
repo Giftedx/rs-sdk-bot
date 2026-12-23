@@ -809,7 +809,7 @@ describe('the row runner rules', () => {
             LUNDAIL_FLOAT.law + BIOHAZARD_TELEPORT_LAWS + REGICIDE_BANK_LAWS + TROLL_CHAIN_LAWS + CREST_BIOHAZARD_LAWS
             + RUNE_MYSTERIES_LAWS + MORYTANIA_TELEPORT_LAWS + LATE_QP_FREE_LAWS + LEGENDS_BANK_LAWS + DWARF_CANNON_LAWS + LATE_QP_TAIL_LAWS,
         );
-        expect(ALCH_TRIP_LAWS).toBe(106);
+        expect(ALCH_TRIP_LAWS).toBe(107);
         expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
             .toBe(`scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS} RUNES_IF_FUNDED=555:118,556:200,557:126,562:50`);
         // The Legends laws cover the prep with an empty Magic Guild law shelf (live HaggisIron plan-61): the Yanille
