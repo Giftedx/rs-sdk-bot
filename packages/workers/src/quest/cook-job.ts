@@ -13,6 +13,7 @@ import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
 import { inSheepPen, SHEEP_PEN_GATE_ENTRY } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
+import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
 
@@ -285,6 +286,7 @@ export async function runQuestCookJob(
     routeWestFirst = false,
     routeWearPickaxe = process.env.COOK_ROUTE_WEAR_PICKAXE === '1',
     routeEndKitchen = process.env.COOK_ROUTE_END_KITCHEN === '1',
+    routeKnife = process.env.COOK_ROUTE_KNIFE === '1',
 ) {
     parseCookJobArgs([name], String(cap));
     const completeCook = await cookJobRuntime.completeCook();
@@ -461,6 +463,11 @@ export async function runQuestCookJob(
             await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
             if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
         };
+        const pickKnife = () => takeLumbridgeKnife(s, async (to) => {
+            const near = await walkPlanned(s, to, { deadline, stop: halt });
+            guard();
+            return near.ok;
+        });
         const walkDraynorEastWall = async () => {
             const toSouth = await walkPlanned(s, DRAYNOR_EAST_SOUTH, { deadline, stop: halt });
             guard();
@@ -617,6 +624,7 @@ export async function runQuestCookJob(
             console.log(`MILESTONE cook-pen ${s.tick()} wool=${wool() - start}`);
         };
         if (wearPickaxe) await startWearPickaxe();
+        const tookKnife = takesLumbridgeKnife(routeKnife && fromPack && !routeCheckpoint, entry.position, entry.pack, entry.equipment) && (await pickKnife());
         if (westFirst) {
             await visitUrhney();
             await bankKit(bankKitKeep(WEST_FIRST_KEEP));
@@ -730,7 +738,7 @@ export async function runQuestCookJob(
         } else if (routeCheckpoint || endKitchen) {
             before = { ...entry, bank: [], bankGeneration: 0 };
             after = { ...observeCookJobSnapshot(s, false), bank: [], bankGeneration: 0 };
-            checks = cookJobChecks(before, after, false, onion ? [1957] : []);
+            checks = cookJobChecks(before, after, false, [...(onion ? [1957] : []), ...(tookKnife ? [LUMBRIDGE_KNIFE.id] : [])]);
         } else {
             const generation = s.bankObservation?.()?.generation ?? 0;
             if (!(await s.bot.openBank()).success || !(await wait(() => (s.bankObservation?.()?.generation ?? 0) > generation, 12))) {

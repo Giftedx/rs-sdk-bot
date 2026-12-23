@@ -2,7 +2,31 @@ import type { Session } from '../../../core/src/inprocess';
 import { inWilderness } from '../../../core/src/danger';
 import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
+import { waitUntil } from '../../../core/src/ticks';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
+
+/** The Lumbridge knife (maps/m50_50.jm2). Its house is about 38 tiles off each road that passes it. */
+export const LUMBRIDGE_KNIFE = { x: 3224, z: 3202, id: 946 };
+export const LUMBRIDGE_KNIFE_REACH = 40;
+/** The knife is worth the stop when the account holds none, stands near it and has room for the kit of the quest. */
+export const takesLumbridgeKnife = (on: boolean, at: { x: number; z: number; level?: number }, pack: readonly { id: number }[], worn: readonly { id: number }[] = []): boolean =>
+    on && (at.level ?? 0) === 0 && Math.max(Math.abs(at.x - LUMBRIDGE_KNIFE.x), Math.abs(at.z - LUMBRIDGE_KNIFE.z)) <= LUMBRIDGE_KNIFE_REACH
+    && pack.length <= 24 && ![...pack, ...worn].some(i => i.id === LUMBRIDGE_KNIFE.id);
+
+/** Walk to the knife and take it. Another player can hold it, and no quest here needs it: with none in view, go on at once. */
+export async function takeLumbridgeKnife(s: Session, walk: (to: { x: number; z: number; tol: number }) => Promise<boolean>): Promise<boolean> {
+    const { x, z, id } = LUMBRIDGE_KNIFE;
+    const walked = await walk({ x, z, tol: 2 });
+    const seen = () => !!s.sdk.getState()?.groundItems.some(i => i.id === id && i.x === x && i.z === z);
+    const taken = () => s.sdk.getInventory().some(i => i.id === id);
+    if (walked && await waitUntil(s, seen, { timeoutTicks: 2 })) {
+        await s.direct({ type: 'pickupItem', x, z, itemId: id, reason: 'SDK' });
+        await waitUntil(s, () => taken() || !seen(), { timeoutTicks: 8 });
+        await waitUntil(s, taken, { timeoutTicks: 2 });
+    }
+    console.log('LUMBRIDGE_KNIFE ' + JSON.stringify({ taken: taken(), walk: walked, tick: s.tick() }));
+    return taken();
+}
 
 type Dock = { x: number; z: number };
 type ShipQuest = {

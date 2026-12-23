@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -509,9 +509,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
 }
 
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
-function arrowSupplyCoins(view: AccountView): number {
+function arrowSupplyCoins(view: AccountView, goal: number): number {
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-    return ironArrowSupplyCoins(IRON_ARROW_GOAL, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins);
+    return ironArrowSupplyCoins(goal, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins);
 }
 
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
@@ -545,11 +545,11 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'smith-iron-furnace' && view?.bankObserved) {
         // Price only the arrows the owned parts do not make. Keep the arrows-own reserve
         // and the Shilo furnace fares separate from the later quest kit.
-        const arrows = arrowSupplyCoins(view);
+        const arrows = arrowSupplyCoins(view, IRON_ARROW_GOAL);
         return Math.max(cost, arrows ? arrows + 2000 : 0);
     }
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
-    if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view);
+    if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL);
     // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
     // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
     if (row === 'slayer-99' && (view?.skills.Slayer ?? 0) > 0 && DRAGON_DAGGERS.some(id => (view!.ownedCounts?.get(id) ?? 0) > 0)) {

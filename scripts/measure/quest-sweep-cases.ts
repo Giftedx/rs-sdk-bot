@@ -359,6 +359,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:cook-job-spawn-kitchen', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1'],
       pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s),
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } },
+    // The same job from the ghost's coffin, as the plan row starts it: `knife` takes the Lumbridge knife on the way to the egg.
+    ...(['plain', 'knife'] as const).map(mode => ({ key: `extra:cook-job-coffin-${mode}`, script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1', ...(mode === 'knife' ? ['COOK_ROUTE_KNIFE=1'] : [])],
+      pass: s => ok(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
+      presetConfig: { position: { x: 3248, z: 3193, level: 0 }, coins: 25, inventory: [1351, 590, 303, 1925, 1931, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } } as BenchCase)),
+    // The first plan stage as a new account starts it: `knife` takes the Lumbridge knife between Aereck and Urhney.
+    ...(['plain', 'knife'] as const).map(mode => ({ key: `extra:ghost-fresh-${mode}`, script: 'scripts/generated/quest-priest.ts', preset: 'fresh_lumbridge',
+      scriptArgs: mode === 'knife' ? ['GHOST_ROUTE_KNIFE=1'] : [],
+      pass: s => ok(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 107: 0 } } } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
     ...(['gather', 'owned'] as const).map(mode => ({ key: `extra:sweep-ball-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
@@ -1403,6 +1413,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       ({ key: `extra:sweep-doric-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok,
         presetConfig: { ...PRESETS.quest_doric!, position: { x: 3092, z: 3243, level: 0 }, inventory: [...pack], skills: { Magic: 59 },
           bank: [{ id: 434, count: 6 }, { id: 436, count: 4 }, { id: 440, count: 2 }, ...runes] } } as BenchCase)),
+    // The Iron Man row dorics-quest at its live state: Mining 1, a bronze pickaxe, the Draynor bank. `knife` holds the knife and
+    // one log that cooks-assistant and fm-30-unlock leave, so each ore rolls every 3 ticks and not every 8 (knife-reset.ts).
+    ...([['plain', []], ['knife', [{ id: 946, count: 1 }, { id: 1511, count: 1 }]]] as const).map(([mode, trick]) =>
+      ({ key: `extra:sweep-doric-fresh-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok, timeoutMs: 600_000,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: PRESETS.quest_doric!.varps, equipment: [],
+          skills: { Attack: 1, Strength: 1, Defence: 1, Hitpoints: 10, Ranged: 1, Prayer: 15, Magic: 1, Cooking: 10, Woodcutting: 8, Fletching: 1, Fishing: 1, Firemaking: 31, Crafting: 1, Smithing: 1, Mining: 1, Herblore: 1, Agility: 1, Thieving: 1, Runecraft: 1 },
+          inventory: [{ id: 1265, count: 1 }, { id: 590, count: 1 }, ...trick], bank: [{ id: 995, count: 25 }] } } as BenchCase)),
     // Ironman row watchtower at the planner's levels for its step (ironman-cli --json: Attack 99, Strength 83,
     // Hitpoints 73, Defence 1, Magic 44, Mining 64, Herblore 28, Thieving 99, Agility 68, Prayer 47, Smithing 87,
     // Crafting 22): the kit of quest_itwatchtower, a mithril scimitar from a shop, no armour at Defence 1, no

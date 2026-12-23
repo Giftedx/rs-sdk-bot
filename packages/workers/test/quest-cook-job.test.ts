@@ -932,3 +932,13 @@ test('a live pack-only Cook job with routeEndKitchen hands in and ends at the ki
   }finally{for(const spy of [open,starter,gather,complete,walker,walk,plan,route,settle])spy.mockRestore();}
  }
 });
+
+test('the cook job takes the Lumbridge knife only from close by, with room and with none held', async () => {
+    const { takesLumbridgeKnife } = await import('../src/quest/helpers');
+    const coffin = { x: 3248, z: 3193, level: 0 };
+    expect(takesLumbridgeKnife(true, coffin, [{ id: 1925 }])).toBe(true);
+    expect(takesLumbridgeKnife(false, coffin, [])).toBe(false);
+    expect(takesLumbridgeKnife(true, coffin, [{ id: 946 }])).toBe(false);
+    expect(takesLumbridgeKnife(true, { x: 3092, z: 3243, level: 0 }, [])).toBe(false);
+    expect(takesLumbridgeKnife(true, coffin, Array.from({ length: 25 }, (_, i) => ({ id: 2000 + i })))).toBe(false);
+});

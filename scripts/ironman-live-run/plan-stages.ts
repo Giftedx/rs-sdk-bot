@@ -135,6 +135,11 @@ export const RANGED_DRAGONS_XP = 540_658;
 export const IRON_ARROWS_PER_KXP = 1.1;
 export const IRON_ARROW_NEED = Math.ceil(RANGED_DRAGONS_XP * IRON_ARROWS_PER_KXP / 1000) + 100;
 export const IRON_ARROW_GOAL = 750;
+// The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
+// (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
+// melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
+// drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
+export const ARROWS_OWN_GOAL = 1_000;
 const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
@@ -499,8 +504,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'logistics bank-all at Draynor, scripts/route/strict-wool.ts (ground shears, shorn and spun solo), then extra:ironman-sheep-sweep-bank-stage',
     },
     'restless-ghost': {
-        steps: [{ text: 'scripts/generated/quest-priest.ts', quest: 'The Restless Ghost' }],
-        evidence: 'route ironman-ghost-fresh 01-ghost',
+        steps: [{ text: 'scripts/generated/quest-priest.ts GHOST_ROUTE_KNIFE=1', quest: 'The Restless Ghost' }],
+        evidence: 'route ironman-ghost-fresh 01-ghost, extra:ghost-fresh-plain and extra:ghost-fresh-knife (42 ticks for the knife of the 3-tick pickaxe), extra:sweep-doric-fresh-plain and extra:sweep-doric-fresh-knife (its use saves about 200); extra:cook-job-coffin-plain and extra:cook-job-coffin-knife (80 ticks when the ghost quest left without it)',
     },
     waterfall: {
         steps: [WITCH_CHEESE_STEP, strictSweep('waterfall', 'Waterfall Quest', [WITCH_GLOVES_CARRY])],
@@ -882,7 +887,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99); extra:row-fletch-willow-resumed',
     },
     'arrows-own': {
-        steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000 ARROWS_NEED=${IRON_ARROW_NEED}` }],
+        steps: [{ text: `scripts/route/arrows-own.ts ${ARROWS_OWN_GOAL} CAP=20000 ARROWS_NEED=${IRON_ARROW_NEED}` }],
         evidence: 'extra:arrows-own (the owned parts made into arrows, Lowe iron arrows bought for the rest; Draynor shafts, Gerrant or Lumbridge feathers and own iron bars for what the shelf or the coins leave short)',
         checkSaves: (_before, after) => {
             const arrows = savedCount(after, IRON_ARROW);
@@ -1006,7 +1011,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'cooks-assistant': {
         steps: [
             // The job ends at the kitchen: the next Lumbridge rows start there, and a pack-only job needs no final bank.
-            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1', quest: "Cook's Assistant" },
+            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1 COOK_ROUTE_KNIFE=1', quest: "Cook's Assistant" },
         ],
         evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant',
     },
