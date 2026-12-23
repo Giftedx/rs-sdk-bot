@@ -939,6 +939,38 @@ export const HAUNTED_CASTS: Readonly<Record<number, { casts: number; air: number
     558: { casts: 100, air: 2, price: 0 },
 };
 /**
+ * The share of a full HAUNTED_CASTS kit that two owned rune stacks must give before the kit goes without a shop trip. A
+ * full kit deals about 265 of the boss's 100 hitpoints at the live 5.3 a Fire Blast cast (18 and 19 casts a kill), so 0.8
+ * is twice the boss.
+ */
+const HAUNTED_OWNED_SHARE = 0.8;
+/** The Haunted Mine cast runes, dearest spell first, with the Magic level of each. */
+const HAUNTED_CAST_LEVELS: readonly (readonly [rune: number, magic: number])[] = [[565, 75], [560, 59], [562, 35], [558, 13]];
+/**
+ * The best two owned cast runes for the Haunted Mine fight, or undefined when they give too few casts. The fight casts the
+ * dearest spell that it holds runes for and steps down when a stack ends (quest-hauntedmine.ts spellFor). Two stacks at
+ * most: the pack needs its last slots for the key and the fungus.
+ */
+export function hauntedMineOwnedCasts(magic: number, owned: (id: number) => number): { runes: Item[]; air: number } | undefined {
+    let best: { runes: Item[]; air: number; share: number } | undefined;
+    const ids = HAUNTED_CAST_LEVELS.filter(([, level]) => magic >= level).map(([id]) => id);
+    for (const first of ids) for (const second of ids.slice(ids.indexOf(first))) {
+        let air = owned(556), share = 0;
+        const runes: Item[] = [];
+        for (const id of new Set([first, second])) {
+            const spec = HAUNTED_CASTS[id]!;
+            const count = Math.min(spec.casts, owned(id), Math.floor(air / spec.air));
+            if (count <= 0) continue;
+            runes.push({ id, count });
+            air -= count * spec.air;
+            share += count / spec.casts;
+        }
+        if (!best || share > best.share) best = { runes, air: owned(556) - air, share };
+    }
+    return best && best.share >= HAUNTED_OWNED_SHARE ? { runes: best.runes, air: best.air } : undefined;
+}
+
+/**
  * The rune, its count and the air runes for the Haunted Mine fight; `presetBlood` is the preset's blood count.
  * `noShelf` marks a rune that no seller can supply now: coins buy it only when a shelf can. Live shop-seen: the Magic
  * Guild, the only blood seller, listed blood on 3 of 37 opens, and the death shelves of the guild, Betty and Aubury on
@@ -2203,11 +2235,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // A rune whose every seller the shop memory marks drained, or the world's open record shows camped, has
                 // no shelf: the fight takes the next spell down rather than wait logged out for a restock.
                 const noShelf = (id: number) => castShelfEmpty(account, id, HAUNTED_CASTS[id]!.casts, here());
-                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), (id) => countItems(ownedAll, id), countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
-                console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: cast.rune, count: cast.count, noShelf: [565, 560].filter(noShelf) })}`);
+                const ownedRune = (id: number) => countItems(ownedAll, id);
+                const cast = hauntedMineCastRunes(n, baseLevel('Magic'), ownedRune, countItems(pack(), COINS) + countItems(rows(), COINS), noShelf);
+                // Three live runs held 16 to 19 death runes and about 37 chaos runes, and walked to three rune shops for the
+                // rest: staged in 933 and 938 ticks.
+                const own = ownedRune(cast.rune) < cast.count ? hauntedMineOwnedCasts(baseLevel('Magic'), ownedRune) : undefined;
+                const kit = own ?? { runes: [{ id: cast.rune, count: cast.count }], air: cast.air };
+                console.log(`QUEST_SWEEP_HAUNTED_CAST ${JSON.stringify({ rune: kit.runes[0]!.id, count: kit.runes[0]!.count, noShelf: [565, 560].filter(noShelf), ...(own ? { owned: own.runes } : {}) })}`);
                 base.delete(565);
-                base.set(cast.rune, (base.get(cast.rune) ?? 0) + cast.count);
-                base.set(556, Math.max(base.get(556) ?? 0, cast.air));
+                for (const r of kit.runes) base.set(r.id, (base.get(r.id) ?? 0) + r.count);
+                base.set(556, own ? own.air : Math.max(base.get(556) ?? 0, cast.air));
             }
             if (quest === 'horror') {
                 const qFlags = questFlags(s.client);

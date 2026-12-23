@@ -7,7 +7,7 @@ import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -103,6 +103,18 @@ test('Haunted Mine stages 40 Fire Wave casts and 50 Fire Blast casts', () => {
     expect(hauntedMineCastRunes(40, 20, owned({}), 0)).toEqual({ rune: 558, count: 100, air: 200 });
     // The death floor keeps the live margin: 29 casts used, 50 staged.
     expect(HAUNTED_CASTS[560]!.casts).toBeGreaterThan(29 * 1.5);
+});
+
+test('Haunted Mine goes with two owned rune stacks instead of a shop trip', () => {
+    const owned = (m: Record<number, number>) => (id: number) => m[id] ?? 0;
+    // Live NotHaggis: 16 death, 37 chaos, 15 mind and 260 air runes. The third stack stays banked for the pack slots.
+    expect(hauntedMineOwnedCasts(99, owned({ 560: 16, 562: 37, 558: 15, 556: 260 }))).toEqual({ runes: [{ id: 560, count: 16 }, { id: 562, count: 37 }], air: 175 });
+    // Too few casts, by the runes or by the air runes that they need.
+    expect(hauntedMineOwnedCasts(99, owned({ 560: 16, 562: 20, 556: 260 }))).toBeUndefined();
+    expect(hauntedMineOwnedCasts(99, owned({ 560: 16, 562: 37, 556: 100 }))).toBeUndefined();
+    // A rune above the Magic level gives no cast.
+    expect(hauntedMineOwnedCasts(50, owned({ 560: 40, 562: 37, 556: 300 }))).toBeUndefined();
+    expect(hauntedMineOwnedCasts(99, owned({ 562: 80, 556: 260 }))).toEqual({ runes: [{ id: 562, count: 75 }], air: 225 });
 });
 
 test('Haunted Mine buys a cast rune only from a shelf that can supply it', () => {

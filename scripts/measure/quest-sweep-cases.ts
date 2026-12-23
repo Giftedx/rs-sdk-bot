@@ -1034,6 +1034,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 556, count: 200 }, { id: 2958, count: 4 }, ...[2963, 2347, 385, 385, 385, 385, 385, 385].map(id => ({ id, count: 1 }))],
         bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 556, count: 60 }, { id: 562, count: 80 }, { id: 385, count: 14 }, { id: 329, count: 20 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s) && /^RESULT ok qp=2 /m.test(s) },
+    // The runes that live NotHaggis banked in Canifis before the quest: 16 death and 37 chaos runes. -bought holds too few
+    // chaos runes, so the sweep walks to the rune shops for death runes as the live runs did.
+    ...([['owned', 37], ['bought', 10]] as const).map(([mode, chaos]) =>
+      ({ key: `extra:ironman-hauntedmine-runes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', scriptArgs: ['sweep', 'hauntedmine'], timeoutMs: 180_000,
+        presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
+          bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: chaos },
+            { id: 385, count: 14 }, { id: 329, count: 20 }] },
+        pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_HAUNTED_CAST .*"owned":\[/m.test(s) === (mode === 'owned') } as BenchCase)),
     // Haunted Mine from a started journal (resume.ts hauntedmineJournalStage), %hauntedmine is varp 382 and its bits
     // varp 383 (10 heard about the key, 22 the lift powered once). At 5 with nothing: no pickpocket and no valve, the
     // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the boss key gives
