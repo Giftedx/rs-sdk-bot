@@ -176,6 +176,7 @@ const PROFILE_GATES: Readonly<Record<string, { readonly requiresQuest?: string; 
     jukat: { ...SHOP_GATES.dragonswordshop!, requiresItems: [772, 1601] },
     jukat_dagger: { ...SHOP_GATES.dragonswordshop!, requiresItems: [772, 1601] },
     tenzing: { requiresQuest: 'Death Plateau' },
+    obli: { requiresQuest: 'Shilo Village' },
 };
 
 // Area-gated shops near newly indexed banks (Canifis, Shilo Village, Gu'Tanoth) that lack entries in SHOP_GATES.

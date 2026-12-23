@@ -1510,6 +1510,16 @@ and 5 unidentified irits in the pack, 112 three-dose restores in the bank, no vi
 takes 1,967 ticks and each decant recovers 0 vials.
 **Gap:** `tryOpenBankerNpc` and `ensureBankOpen` (`packages/core/src/bank-trip.ts`) have no range check of their own.
 
+**Claim:** after Shilo Village the vials of water for strict Herblore come from Obli's store in Shilo Village
+(npc 516, `buyObliVials` in `packages/workers/src/bank-artisan/herblore-druids.ts`): 50 vials in 251 ticks from the
+Falador west bank and back. The Wizards' Guild floor spawns serve an account without the quest or the teleport runes.
+**Conditions:** lockstep, `extra:herb-vials-obli`: Herblore 95 to 97, 60 irits and 60 eyes of newt banked, no vial.
+**Evidence:** 325 ticks for 125,000 XP with the store and 3,262 ticks for the same XP from the guild spawns (seed 7).
+`shop-seen` records of the live server show Obli's shelf full on each of 7 looks, and Jatix and Aemad with 0 or 1 vial on
+almost all looks. Live DeadHaggis paid 2,530 ticks for 40 vials in 7 guild trips.
+**Gap:** the shelf gives one vial back per 200 ticks, so a second visit waits 4,800 ticks. An earlier stage that stands in
+Shilo Village does not buy the vials yet.
+
 ### Contested respawns
 
 **Claim:** at a contested NPC spawn the first attack wins only from beside the spawn tile and only when it goes out
