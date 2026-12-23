@@ -19,7 +19,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
@@ -1121,7 +1121,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         const key = s.sdk.getInventory().find(i => i.id === DUSTY_KEY);
         if (!key) throw Error('Taverley gate needs Dusty key');
         for (let tries = 0; tries < 3 && !behindTaverleyDustyGate(p()) && !stop(); tries++) {
-            const gate = s.sdk.getState()?.nearbyLocs.find(l => l.id === TAVERLEY_ROUTE.DUSTY_GATE.id);
+            const gate = await locWhenShown(s, () => s.sdk.getState()?.nearbyLocs.find(l => l.id === TAVERLEY_ROUTE.DUSTY_GATE.id));
             if (gate && (await s.sdk.sendUseItemOnLoc(key.slot, gate.x, gate.z, gate.id)).success) {
                 if (await waitUntil(s, () => stop() || behindTaverleyDustyGate(p()), { timeoutTicks: 15 })) break;
             }

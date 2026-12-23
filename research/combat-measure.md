@@ -342,11 +342,11 @@ Ranged it adds is not needed at that point.
   **Gap.** Seed 7 shot its last arrow in the middle of a kill. Three seeds do not settle the mean.
 - **Claim.** The dragon row buys its arrows at Lowe before the camp, not at Dargaud during it. **Conditions.** `campArrowGoal`
   and `campArrowsPay` in `packages/workers/src/market/iron-arrow-supply.ts`: 24 arrows a kill, at least 200 short, coins for
-  100. Lowe's shelf holds 1,500 and stands beside the row's start; Dargaud's holds 500 and a restock there takes 106 to 547
+  100. Lowe's shelf holds 1,500; Dargaud's holds 500 and a restock there takes 106 to 547
   live ticks. The hobgoblin hunt before the row shoots up to 778 arrows. The step pays with
   the owned willow longbows too (`sellBowNotes`: 32 coins each at the Varrock general store, 50 a tick). Bench: `extra:arrows-own-camp`, 234 ticks from the
-  Falador bank for 187 longbows sold and 487 arrows bought (hosted run 51448988490). **Gap.** No live
-  run of the step.
+  Falador bank for 187 longbows sold and 487 arrows bought (hosted run 51448988490). Live from
+  Varrock: 340 ticks for 324 longbows sold (10,892 coins) and 825 arrows bought. **Gap.** One live run.
 - **Claim.** One bank-owned trip brings the hides home. **Conditions.** `packages/workers/src/combat/ranged-dragons.ts` without
   `STAGED`: the shared walker to the Falador west bank, then `combatTrip` kind `black` (everything worn and carried
   banked, the bow, 700 arrows, the key, one Varrock teleport's runes and 6 sharks taken), the ground walk to the

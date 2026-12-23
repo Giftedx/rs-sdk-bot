@@ -16,7 +16,7 @@ import { componentId } from '../../../core/src/logout';
 import { protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { defaultEatAt, startQuestSustain } from '../../../core/src/sustain';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { knownBanks } from '../../../core/src/trip';
 import { goTo, sessionWalker, walkPath, type PathDeps, type PathPoint, type PathTile } from '../../../core/src/walk';
 import { COW_BEAR_BOXES, guardCowWalker } from '../logistics/walk-helpers';
@@ -2529,7 +2529,7 @@ export function createTaverleyTravel() {
                     const key = s.sdk.getInventory().find(i => i.id === TAVERLEY_ROUTE.DUSTY_KEY_ID);
                     if (!key) throw Error('Dusty key (1590) required to unlock Taverley dragon gate');
                     for (let i = 0; i < 3 && !stop() && !behindDustyGate(pos()?.worldX ?? 9999, pos()?.worldZ ?? 0); i++) {
-                        const gate = findNearLoc(s, TAVERLEY_ROUTE.DUSTY_GATE.id, /gate/i, TAVERLEY_ROUTE.DUSTY_GATE.x, TAVERLEY_ROUTE.DUSTY_GATE.z);
+                        const gate = await locWhenShown(s, () => findNearLoc(s, TAVERLEY_ROUTE.DUSTY_GATE.id, /gate/i, TAVERLEY_ROUTE.DUSTY_GATE.x, TAVERLEY_ROUTE.DUSTY_GATE.z) ?? undefined);
                         if (!gate) {
                             await waitTicks(s, 1);
                             continue;
@@ -2556,7 +2556,7 @@ export function createTaverleyTravel() {
                     }
                     if (!(await ground(TAVERLEY_ROUTE.DUSTY_GATE.x - 1, TAVERLEY_ROUTE.DUSTY_GATE.z, 2))) return false;
                     for (let i = 0; i < 3 && !stop() && behindDustyGate(pos()?.worldX ?? 0, pos()?.worldZ ?? 0); i++) {
-                        const gate = findNearLoc(s, TAVERLEY_ROUTE.DUSTY_GATE.id, /gate/i, TAVERLEY_ROUTE.DUSTY_GATE.x, TAVERLEY_ROUTE.DUSTY_GATE.z);
+                        const gate = await locWhenShown(s, () => findNearLoc(s, TAVERLEY_ROUTE.DUSTY_GATE.id, /gate/i, TAVERLEY_ROUTE.DUSTY_GATE.x, TAVERLEY_ROUTE.DUSTY_GATE.z) ?? undefined);
                         if (!gate) {
                             await waitTicks(s, 1);
                             continue;
