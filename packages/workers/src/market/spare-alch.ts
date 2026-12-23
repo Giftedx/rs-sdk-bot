@@ -1,18 +1,23 @@
+// High Alchemy at the Magic Guild store (Yanille, Magic 66 at the door), which sells the nature runes for the casts.
+// runGuildRunes: one visit for the runes of later rows, paid by casts on noted platebodies and bows.
 // Spare gear for coins: one High Alchemy cast on each banked item that no later row needs pays 60% of its cost.
 // The coins replace a knight farm (plan-row-live.ts), so the plan runs only for a coin shortfall of a row that names it.
-import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
+import { withdrawManyFast } from '../../../core/src/bank-fast';
+import { ensureBankOpen, findNearestBank, walkFromBank } from '../../../core/src/bank-trip';
 import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
-import { countById } from '../../../core/src/inventory-count';
-import { objPack } from '../../../core/src/obj-pack';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
+import { certId, objPack } from '../../../core/src/obj-pack';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
-import { itemMagicRecipe, runItemMagic } from '../bank-artisan/magic';
+import { heldAlchRecipe, itemMagicRecipe, runItemMagic } from '../bank-artisan/magic';
+import { parseRunesHeld } from '../quest/lundail-runes';
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
+import { LUNDAIL_SHELF, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from './lundail-shelf';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 
@@ -78,11 +83,8 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
 export const affordableNatures = (want: number, stock: number, price: number, coins: number): number => price <= 0 ? 0
     : Math.max(0, Math.min(want, stock, Math.max(coins >= price ? 1 : 0, Math.floor(coins / (price * 1.2)))));
 
-/** Withdraws the planned items, buys the nature runes short of one a cast at the Magic Guild store, and casts. */
-export async function runSpareAlch(s: Session, ids: readonly number[], stop: () => boolean = () => false) {
-    const start = s.tick(), store = PROFILES.magic_guild!;
-    const items = ids.map(id => SPARE_ALCH_ITEMS.find(i => i.id === id) ?? (() => { throw Error('Not a spare item: ' + id); })());
-    if (!items.length) throw Error('Spare alchemy needs an item');
+/** The stop check, pack count and walk that both store visits use. */
+function storeTrip(s: Session, stop: () => boolean) {
     const born = s.sdk.getState()?.player;
     const over = () => { const p = s.sdk.getState()?.player; return stop() || !p || !born || sessionDied(born, p) || p.isDead; };
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -97,6 +99,15 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
             }
         } finally { off(); }
     };
+    return { over, held, walk };
+}
+
+/** Withdraws the planned items, buys the nature runes short of one a cast at the Magic Guild store, and casts. */
+export async function runSpareAlch(s: Session, ids: readonly number[], stop: () => boolean = () => false) {
+    const start = s.tick(), store = PROFILES.magic_guild!;
+    const items = ids.map(id => SPARE_ALCH_ITEMS.find(i => i.id === id) ?? (() => { throw Error('Not a spare item: ' + id); })());
+    if (!items.length) throw Error('Spare alchemy needs an item');
+    const { over, held, walk } = storeTrip(s, stop);
     for (const worn of s.sdk.getEquipment().filter(e => items.some(i => i.id === e.id))) await s.bot.unequipItem(worn);
     const p = s.sdk.getState()!.player!;
     const natures = held(NATURE_RUNE) + countById(s.bankView?.() ?? [], NATURE_RUNE);
@@ -155,4 +166,153 @@ export async function runSpareAlchCli(argv: readonly string[] = process.argv.sli
         detail = JSON.stringify(r);
     } catch (e) { detail = String(e); }
     return await finish([s], ok, 'spare-alch ' + detail);
+}
+
+// ---- The rune visit of the skilling rows ----
+
+const LAW_RUNE = 563, STAFF_OF_FIRE = 1387;
+/** The staff of fire in the store: 1,500 coins, and the second one costs 2% more a unit sold (magic_guild.inv stock12). */
+const STAFF_PRICE = 1_600;
+/** A cast takes 5 ticks and the shop rounds add a tenth. The knight farm of a row pays 20.5 coins a tick (live MoreHaggis
+ *  slayer-99: 39,900 coins in 1,957 ticks), so a cast pays while its coins less its nature rune are above this. */
+export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * 20.5);
+
+export interface GuildRunesOrder { staff: boolean; alch: boolean; laws: number; held: Readonly<Record<number, number>> }
+
+/** ITEMS of the step: STAFF=1 ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... */
+export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
+    const laws = Number(env.LAWS ?? 0);
+    if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
+    const held = parseRunesHeld(env.RUNES_HELD);
+    // The store sells no cosmic runes. Lundail does.
+    if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
+    return { staff: env.STAFF === '1', alch: env.ALCH === '1', laws, held };
+}
+
+/** The casts that pay more than the knight farm, dearest item first, with the owned nature runes and then the shelf. */
+export function guildAlchPlan(own: (id: number) => number): { id: number; name: string; count: number }[] {
+    let free = own(NATURE_RUNE), bought = 0;
+    return SELF_FUND_ALCH_ITEMS.map(i => {
+        let count = 0;
+        while (count < own(i.id)) {
+            if (free > 0) free--;
+            else if (bought < NATURE_STOCK && i.alchGp - naturePrice(bought) >= GUILD_CAST_MIN_GAIN) bought++;
+            else break;
+            count++;
+        }
+        return { id: i.id, name: i.name, count };
+    }).filter(i => i.count > 0);
+}
+
+/** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). */
+export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
+    return [[LAW_RUNE, o.laws] as const, ...Object.entries(o.held).map(([id, n]) => [Number(id), n] as const)]
+        .map(([id, n]) => ({ id, short: n - own(id) })).filter(l => l.short > 0);
+}
+
+/** The default count of a rune in the store (magic_guild.inv magicguildshop): laws, natures, deaths and chaos 1,000, the others 3,000. */
+const guildStock = (id: number) => [LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000;
+const guildPrice = (id: number, stock: number) => shopUnitPrice(LUNDAIL_SHELF[id]!.cost, 1000, 10, stock, guildStock(id));
+
+/** The coins that `lines` cost from a full store shelf. */
+export function guildRunesCost(lines: readonly { id: number; short: number }[]): number {
+    return lines.reduce((sum, l) => {
+        for (let k = 0; k < l.short; k++) sum += guildPrice(l.id, guildStock(l.id) - k);
+        return sum;
+    }, 0);
+}
+
+/** The units of rune `id` that `coins` buy from a shelf of `stock`, each dearer than the one before. */
+export function guildAffordable(id: number, want: number, stock: number, coins: number): number {
+    let n = 0;
+    while (n < want && n < stock && (coins -= guildPrice(id, stock - n)) >= 0) n++;
+    return n;
+}
+
+/** One visit to the Magic Guild store: the staff of fire, casts on noted platebodies and bows, then the runes short. */
+export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => boolean = () => false) {
+    const start = s.tick(), store = PROFILES.magic_guild!;
+    const { over, held, walk } = storeTrip(s, stop);
+    const worn = (id: number) => s.sdk.getEquipment().some(e => e.id === id);
+    if (!s.sdk.getState()?.bank.isOpen) await walk(store.bankSpot!, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Guild runes bank unavailable');
+    await depositPack(s, i => i.id === COINS);
+    const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+    const own = (id: number) => countById(rows, id) + held(id);
+    const plan = o.alch ? guildAlchPlan(own) : [];
+    const lines = guildRunesShort(own, o);
+    let staffId: number | undefined = SELF_FUND_FIRE_STAVES.find(id => worn(id) || own(id) > 0);
+    const take = [{ id: COINS, amount: countById(rows, COINS) },
+        ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),
+        ...(plan.length && staffId !== undefined && !worn(staffId) ? [{ id: staffId, amount: 1 }] : [])].filter(n => n.amount > 0);
+    if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Guild runes withdrawal short');
+    const notes = plan.map(i => ({ id: i.id, amount: i.count }));
+    if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Guild runes note withdrawal short');
+    await walkFromBank(s, () => walk(store.npcSpot!, 3));
+    const buy = async (id: number, want: number) => {
+        const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
+        const n = !row ? 0 : id === STAFF_OF_FIRE ? Number(row.count > 0 && held(COINS) >= STAFF_PRICE) : guildAffordable(id, want, row.count, held(COINS));
+        if (!row || n < 1) return 0;
+        const before = held(id);
+        await s.bot.buyFromShop(row, n);
+        await waitUntil(s, () => held(id) >= before + n, { timeoutTicks: 8 });
+        return held(id) - before;
+    };
+    const open = async () => (await s.bot.openShop(store.npc)).success;
+    let casts = 0, natures = 0;
+    const left = plan.map(i => ({ ...i }));
+    if ((o.staff || left.length) && staffId === undefined && await open()) {
+        try { if (await buy(STAFF_OF_FIRE, 1)) staffId = STAFF_OF_FIRE; } finally { await s.bot.closeShop(); }
+    }
+    if (left.length && staffId !== undefined) {
+        if (!worn(staffId)) await s.bot.equipItem(s.sdk.getInventory().find(i => i.id === staffId)!);
+        await waitUntil(s, () => worn(staffId!), { timeoutTicks: 5 });
+    }
+    while (left.length && staffId !== undefined && worn(staffId) && !over()) {
+        const want = sumCounts(left) - held(NATURE_RUNE);
+        if (!held(NATURE_RUNE)) {
+            if (!await open()) break;
+            let got = 0;
+            try { got = await buy(NATURE_RUNE, want); } finally { await s.bot.closeShop(); }
+            if (got < 1) break;
+            natures += got;
+        }
+        const item = left[0]!;
+        const recipe = heldAlchRecipe(itemMagicRecipe('high-alch', objPack().get(item.id)!), s.sdk.getInventory());
+        const count = Math.min(held(NATURE_RUNE), item.count, held(item.id) + held(certId(item.id)));
+        const r = count > 0 ? await runItemMagic(s, recipe, { count, cap: 1_500, stop: over }) : { casts: 0 };
+        casts += r.casts;
+        item.count -= r.casts;
+        if (item.count <= 0) left.shift();
+        else if (r.casts < 1) break;
+    }
+    const bought: Record<number, number> = {}, spentFrom = held(COINS);
+    if (lines.length && !over() && await open()) {
+        try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }
+    }
+    const endCoins = held(COINS);
+    // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts.
+    if (!over()) {
+        for (const w of s.sdk.getEquipment().filter(e => e.id === staffId)) await s.bot.unequipItem(w);
+        await walk(store.bankSpot!, 4);
+        if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok) throw Error('Guild runes bank unavailable after the visit');
+        try { await depositPack(s, () => false); } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+    }
+    const r = { ok: !over(), staff: staffId !== undefined, casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start };
+    console.log('GUILD_RUNES ' + JSON.stringify(r));
+    return r;
+}
+
+export async function runGuildRunesCli(account = process.argv[2], env = process.env) {
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [STAFF=1] [ALCH=1] [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
+    const order = guildRunesOrder(env), holds = stopFilePaths(account);
+    if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
+    const s = await openBot(account);
+    let detail: string, ok = false;
+    try {
+        const r = await runGuildRunes(s, order, () => isStopFilePresent(account, holds));
+        ok = r.ok;
+        detail = JSON.stringify(r);
+    } catch (e) { detail = String(e); }
+    return await finish([s], ok, 'guild-runes ' + detail);
 }

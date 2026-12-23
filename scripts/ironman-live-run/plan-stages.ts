@@ -82,6 +82,8 @@ export interface RowStep {
     legendsPick?: 'Prayer' | 'Herblore';
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
+    /** The row is complete without this step: its needsLevel is no gate of the planner row. */
+    extra?: true;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
     skipAtLevel?: { skill: string; level: number };
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
@@ -234,6 +236,19 @@ export const GOUTWEED_RUNES_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${tripStock(goutweedLaws)} RUNES_HELD=${goutweedElements.map(r => `${r.id}:${tripStock(r)}`).join(',')}`,
     skipAtLevel: { skill: 'Herblore', level: 99 },
     skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_XP, maxTrips: GOUTWEED_TRIPS, supplies: goutweedSupplies },
+};
+/**
+ * One visit to the Magic Guild store (workers/src/market/spare-alch.ts runGuildRunes). Its law shelf read 978 to 1,000 on
+ * the last 16 live visits and its price climbs 1% a rune, against 3% at Lundail, which five runs share: live HaggisBTW
+ * asked Lundail for 86 laws, found 95 and came away with 53, and FastHaggis had none left for craft-flax. The door needs
+ * Magic 66.
+ */
+const guildRunes = (args: string, laws: number, held: Readonly<Record<number, number>>): string =>
+    `scripts/route/guild-runes.ts ${args}LAWS=${laws} RUNES_HELD=${Object.entries(held).filter(([id]) => id !== '564').map(([id, n]) => `${id}:${n}`).join(',')}`;
+const GUILD_DOOR = { skill: 'Magic', level: 66 };
+export const GOUTWEED_GUILD_STEP: RowStep = {
+    ...GOUTWEED_RUNES_STEP, needsLevel: GUILD_DOOR, extra: true,
+    text: guildRunes('ALCH=1 ', tripStock(goutweedLaws), Object.fromEntries(goutweedElements.map(r => [r.id, tripStock(r)]))),
 };
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -430,6 +445,12 @@ export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fro
 export const HORROR_TRIP_RUNES: Readonly<Record<number, number>> = {
     555: 102 + ALCH_TRIP_RUNES[555]!, 556: LUNDAIL_SHELF[556]!.base, 557: 111 + ALCH_TRIP_RUNES[557]!, 562: 50,
 };
+/** The alch row's Guild visit: the staff of fire, the casts that pay, and every rune of the Lundail step but its cosmics.
+ *  The Lundail step after it then buys the cosmics, and the natures and laws only when the store ran short. */
+export const ALCH_GUILD_STEP: RowStep = {
+    text: guildRunes('STAFF=1 ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
+    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 10,
+};
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
@@ -486,6 +507,13 @@ export function telegrabAirMin(laws: number): number {
 export const TELEGRAB_AIR_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
     skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_AIR_MIN, skipIfOwnedCovers: { id: LAW_RUNE, spare: TELEGRAB_AIR_SPARE }, needsLevel: { skill: 'Magic', level: 33 },
+};
+/** A Grab saves about 20 ticks: live FastHaggis with 0 laws took 7,876 ticks for the glass, and DeadHaggis with 60 took 6,662.
+ *  The Guild visit costs about 250 ticks and 50 more for its coins, so it pays from 20 laws short. */
+export const GLASS_LAW_MIN = TELEGRAB_GLASS.law - 19;
+export const GLASS_RUNES_STEP: RowStep = {
+    text: guildRunes('', TELEGRAB_GLASS.law, { 556: TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS }),
+    needsLevel: GUILD_DOOR, extra: true, skipAtLevel: { skill: 'Crafting', level: 99 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: GLASS_LAW_MIN,
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
@@ -1046,10 +1074,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
     'craft-flax': {
         steps: [
+            GLASS_RUNES_STEP,
             { ...TELEGRAB_AIR_STEP, skipAtLevel: { skill: 'Crafting', level: 99 } },
             { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000 TELEGRAB=1', trains: { skill: 'Crafting', level: 99 } },
         ],
-        evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
+        evidence: 'extra:guild-runes-glass (the law runes); extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
     },
     'water-talisman': {
         steps: [{ text: 'scripts/aio-fighter.ts wizard BANK_PACK=1 "UNTIL_ITEM=water talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Water talisman'],
@@ -1088,13 +1117,14 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // bank first, so the knight farm covers them.
         fundingBank: 'nearest',
         steps: [
+            ALCH_GUILD_STEP,
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}` },
+            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}` },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
         ],
         // The nature stock caps the row at 250 casts. magic-curse-99, a later row in every order, trains the rest.
-        evidence: 'extra:magic-alch-platebody-banked (hosted run 48885279805) for the casts; lundail-laws.ts for the trip (live IronKilt Family Crest visit)',
+        evidence: 'extra:alch-row-farm (the whole row); extra:magic-alch-platebody-banked (hosted run 48885279805) for the casts; lundail-laws.ts for the trip (live IronKilt Family Crest visit)',
     },
     'magic-curse-99': {
         steps: [{ text: 'scripts/aio-skiller.ts magic own-curse 99 60000', trains: { skill: 'Magic', level: 99 } }],
@@ -1137,6 +1167,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // sites were contested on live HaggisIron (plan-69: about 1,359 ticks a herb). The runes come first (GOUTWEED_RUNES_STEP).
     'herb-druids': {
         steps: [
+            GOUTWEED_GUILD_STEP,
+            // Only for an account the store sold too few laws.
             GOUTWEED_RUNES_STEP,
             { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
         ],

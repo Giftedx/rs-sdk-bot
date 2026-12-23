@@ -222,6 +222,8 @@ test('forgingRingsPlan sizes Irksol ruby rings and Lvl-3 Enchant eligibility saf
         .toEqual({ use: true, ringsNeeded: 4, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 });
     expect(forgingRingsPlan({ ...base, fireRunesHave: 0, hasFireStaff: true }).use).toBe(true);
     expect(forgingRingsPlan({ ...base, ironBarsToSmelt: 139 }).use).toBe(false);
+    // A ring in stock costs no trip, so a short batch uses it.
+    expect(forgingRingsPlan({ ...base, ironBarsToSmelt: 54, forgingHave: 1 })).toMatchObject({ use: true, ringsNeeded: 1, enchantRings: 0 });
     expect(forgingRingsPlan({ ...base, ironBarsToSmelt: 701 }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, magicLevel: 48 }).use).toBe(false);
     expect(forgingRingsPlan({ ...base, lostCityDone: false }).use).toBe(false);

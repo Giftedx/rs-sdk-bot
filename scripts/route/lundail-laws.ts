@@ -4,6 +4,7 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 import {
@@ -14,7 +15,8 @@ import {
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { canSlashLundail, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { questFlags } from '../../packages/core/src/quest-status';
+import { pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -50,14 +52,15 @@ export function lundailRunesShort(
 }
 
 /** The nature runes short of High Alchemy casts from `magicXp` to `toLevel`, as a Lundail stock line; none without a
- *  slash item or a level (env NATURES_TO_LEVEL of the magic-alch-lundail stage). */
+ *  slash item or a level (env NATURES_TO_LEVEL of the magic-alch-lundail stage), and at most one for each of `items`. */
 export function lundailNaturesShort(
     bank: Readonly<Record<number, number>>,
     magicXp: number,
     toLevel: number | undefined,
+    items = Infinity,
 ): { id: number; pattern: RegExp; short: number }[] {
     if (toLevel === undefined || !canSlashLundail(bank)) return [];
-    const short = lundailAlchCasts(magicXp, toLevel) - (bank[NATURE] ?? 0);
+    const short = Math.min(items, lundailAlchCasts(magicXp, toLevel)) - (bank[NATURE] ?? 0);
     return short > 0 ? [{ id: NATURE, pattern: LUNDAIL_RUNES[NATURE]!, short }] : [];
 }
 
@@ -79,10 +82,11 @@ export function lundailTripRunes(
     magicXp: number,
     naturesTo: number | undefined,
     held: Readonly<Record<number, number>>,
+    items?: number,
 ): { id: number; pattern: RegExp; short: number }[] {
     return mergeRuneShort(
         Object.keys(held).length ? [] : lundailRunesShort(bank, presets),
-        lundailNaturesShort(bank, magicXp, naturesTo),
+        lundailNaturesShort(bank, magicXp, naturesTo, items),
         lundailHeldShort(bank, held),
     );
 }
@@ -187,11 +191,12 @@ if (import.meta.main) {
             bank = bankCounts(q.s);
         }
         const rawLawShort = lundailRawLawShort(bank, parsed.want);
+        const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
+        const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp((name) => flags.some((f) => f.name === name && f.state === 'complete')) : 0);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
-            : lundailTripRunes(bank, PRESETS as any, q.s.sdk.getSkillXp('Magic') ?? 0, naturesTo, held);
-        const magicXp = q.s.sdk.getSkillXp('Magic') ?? 0;
+            : lundailTripRunes(bank, PRESETS as any, magicXp, naturesTo, held, flags ? SELF_FUND_ALCH_ITEMS.reduce((n, i) => n + (bank[i.id] ?? 0), 0) : undefined);
         const travelLaws = lundailTravelLaws(bank);
         const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);

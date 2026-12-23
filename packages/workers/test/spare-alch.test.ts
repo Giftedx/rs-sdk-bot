@@ -1,8 +1,10 @@
 import { expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
 const xp99 = xpForLevel(99);
@@ -60,4 +62,46 @@ test('a short shelf or few coins still buy the rune of the dearest item', () => 
     expect(affordableNatures(6, 1, 120, 120)).toBe(1);
     expect(affordableNatures(6, 0, 120, 346)).toBe(0);
     expect(affordableNatures(6, 10, 120, 119)).toBe(0);
+});
+
+const owned = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+
+test('the Guild prices match the shop script and the store file', () => {
+    const inv = readFileSync(`${import.meta.dir}/../../../vendor/rs-sdk/server/content/scripts/areas/area_yanille/configs/magic_guild/magic_guild.inv`, 'utf8').split('[magicguildshop2]')[0]!;
+    for (const [name, stock] of [['firerune', 3000], ['waterrune', 3000], ['airrune', 3000], ['earthrune', 3000], ['naturerune', 1000], ['lawrune', 1000], ['deathrune', 1000], ['chaosrune', 1000]]) {
+        expect(inv).toContain(`=${name},${stock},`);
+    }
+    expect(inv).not.toContain('cosmicrune');
+    // The first law costs its base price, and 100 laws take the shelf 10% down: twice the base price.
+    const one = guildRunesCost([{ id: 563, short: 1 }]);
+    expect(guildRunesCost([{ id: 563, short: 107 }])).toBeGreaterThan(107 * one);
+    expect(guildRunesCost([{ id: 563, short: 107 }])).toBeLessThan(lundailShelfCost(563, 107));
+});
+
+test('the Guild visit buys what its coins pay for and no more', () => {
+    const cost = guildRunesCost([{ id: 563, short: 40 }]);
+    expect(guildAffordable(563, 62, 1000, cost)).toBe(40);
+    expect(guildAffordable(563, 62, 1000, cost - 1)).toBe(39);
+    expect(guildAffordable(563, 62, 5, 1_000_000)).toBe(5);
+    expect(guildAffordable(563, 62, 0, 1_000_000)).toBe(0);
+});
+
+test('the Guild casts stop where a cast pays less than the knight farm', () => {
+    // Live FastHaggis: 10 iron platebodies and 354 willow longbows.
+    const plan = guildAlchPlan(owned({ 1115: 10, 847: 354 }));
+    expect(plan[0]).toEqual({ id: 1115, name: 'iron_platebody', count: 10 });
+    const bows = plan[1]!.count;
+    expect(bows).toBeGreaterThan(200);
+    expect(bows).toBeLessThanOrEqual(354);
+    // Owned natures cost nothing, so they add casts.
+    expect(guildAlchPlan(owned({ 847: 1000, 561: 50 }))[0]!.count).toBe(guildAlchPlan(owned({ 847: 1000 }))[0]!.count + 50);
+    expect(guildAlchPlan(owned({}))).toEqual([]);
+});
+
+test('the Guild order buys the laws first and refuses cosmic runes', () => {
+    const o = guildRunesOrder({ STAFF: '1', ALCH: '1', LAWS: '107', RUNES_HELD: '554:70,556:200' });
+    expect(o).toEqual({ staff: true, alch: true, laws: 107, held: { 554: 70, 556: 200 } });
+    expect(guildRunesShort(owned({ 563: 7, 556: 200 }), o)).toEqual([{ id: 563, short: 100 }, { id: 554, short: 70 }]);
+    expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
+    expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
 });

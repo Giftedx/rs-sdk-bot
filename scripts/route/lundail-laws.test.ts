@@ -54,6 +54,9 @@ test('NATURES_TO_LEVEL buys the natures for High Alchemy casts to the level, at 
     expect(Math.ceil((xpForLevel(99) - 660_297) / 1625)).toBe(209);
     expect(lundailNaturesShort({ [axe]: 1, [nature]: 200 }, 660_297, 99).map((r) => r.short)).toEqual([9]);
     expect(lundailNaturesShort({ [axe]: 1, [nature]: 209 }, 660_297, 99)).toEqual([]);
+    // At most one nature for each item to cast on.
+    expect(lundailNaturesShort({ [axe]: 1, [nature]: 10 }, 660_297, 99, 60).map((r) => r.short)).toEqual([50]);
+    expect(lundailNaturesShort({ [axe]: 1 }, 660_297, 99, 0)).toEqual([]);
     // Magic 99,500: more casts than the shelf holds.
     expect(lundailNaturesShort({ [axe]: 1 }, 99_500, 99).map((r) => r.short)).toEqual([250]);
     expect(lundailNaturesShort({ [axe]: 1 }, xpForLevel(99), 99)).toEqual([]);

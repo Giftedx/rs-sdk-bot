@@ -49,7 +49,7 @@ const count = (rows: Stock, id: number) => {
 
 export type SmeltBonusGear =
     | { kind: 'goldsmith'; xpRate: number }
-    | { kind: 'forging'; xpRate: number; maximumRings: number; ringReserve: number };
+    | { kind: 'forging'; xpRate: number; maximumRings: number; ringReserve: number; spendWorn?: boolean };
 
 type SmeltTile = { x: number; z: number; level: number };
 
@@ -510,7 +510,9 @@ export async function runSmeltBatch(
             .getEquipment()
             .map(i => ({ id: i.id, count: i.count, slot: i.slot }))
             .sort((a, b) => a.slot - b.slot);
-    const originalWear = bonus || cannon ? wear() : [];
+    // A run that stopped in the smelt comes back with a spare ring of forging on: with spendWorn the ring is stock, not
+    // the account's own gear. Live FastHaggis smelted 54 bars at half success and mined 77 ores for them, with the ring on.
+    const originalWear = (bonus || cannon ? wear() : []).filter(i => !(bonus?.kind === 'forging' && bonus.spendWorn && i.slot === bonusSlot && i.id === bonusId));
     const originalBonusSlot = originalWear.find(i => i.slot === bonusSlot);
     const sameWear = (a: ReturnType<typeof wear>, b: ReturnType<typeof wear>) => JSON.stringify(a) === JSON.stringify(b);
     if ((bonus || cannon) && ((s.client as { membersAccount?: number }).membersAccount !== 1 || !equipmentObserved(s.client as object))) {
@@ -2940,11 +2942,13 @@ export function irksolRubyRingCost(count: number): number {
 /** Plan Ring of Forging (2568) usage for iron furnace smelting (140 guaranteed iron bars/ring, ring_of_forging.rs2). */
 export function forgingRingsPlan(input: ForgingRingsInput): ForgingRingsPlan {
     const off: ForgingRingsPlan = { use: false, ringsNeeded: 0, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 };
-    if (input.barType !== 'iron' || !input.members || input.ironBarsToSmelt < FORGING_MIN_BARS) return off;
+    if (input.barType !== 'iron' || !input.members || input.ironBarsToSmelt < 1) return off;
     const ringsNeeded = Math.ceil(input.ironBarsToSmelt / RING_OF_FORGING_CHARGES);
     if (ringsNeeded > IRKSOL_RUBY_RING_STOCK) return off;
     const shortRings = Math.max(0, ringsNeeded - input.forgingHave);
     if (shortRings === 0) return { use: true, ringsNeeded, buyRubyRings: 0, enchantRings: 0, irksolCoins: 0, irksolSpendCap: 0 };
+    // Rings in stock are free. A ring trip pays from FORGING_MIN_BARS.
+    if (input.ironBarsToSmelt < FORGING_MIN_BARS) return off;
     if (input.magicLevel < 49) return off;
     if (input.cosmicsHave < shortRings) return off;
     if (!input.hasFireStaff && input.fireRunesHave < shortRings * 5) return off;
@@ -3724,6 +3728,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                               xpRate: Number.isSafeInteger(smeltXpRate) && smeltXpRate >= 1 && smeltXpRate <= 1000 ? smeltXpRate : 25,
                               maximumRings: forgingRingsReady,
                               ringReserve: 0,
+                              spendWorn: true,
                           },
                       }
                     : {}),
