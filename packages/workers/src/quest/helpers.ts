@@ -1,4 +1,5 @@
 import type { Session } from '../../../core/src/inprocess';
+import { inWilderness } from '../../../core/src/danger';
 import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
@@ -350,6 +351,15 @@ export function corridorRouteTargets(point: PathPoint, at: { x: number; z: numbe
     if (target.level === 0) return [target];
     const far = !at || Math.max(Math.abs(at.x - target.x), Math.abs(at.z - target.z)) > CORRIDOR_GROUND_FIRST_TILES;
     return far ? [{ ...target, level: 0 }, target] : [target];
+}
+
+// A walk to one ground tile has no bend to skip, so the router can rescue it at any time in a run. The helpers of
+// NotHaggis and FastHaggis both failed "walk to baraek" at 3223,3470: the client refused the straight walk out of the
+// Varrock palace, and the routed walk of the next login came through its doors.
+export function routesMidRun(points: readonly PathPoint[], at: { x: number; z: number; level: number } | null | undefined): boolean {
+    const to = points.length === 1 ? points[0]! : undefined;
+    return !!to && !!at && at.level === 0 && (to.level ?? 0) === 0 && at.z < 6400 && to.z < 6400
+        && !inWilderness(at.x, at.z) && !inWilderness(to.x, to.z);
 }
 
 // A quest job that restarts after a failure starts where the last run stopped: underground, upstairs or away from the

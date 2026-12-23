@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, helperClaimsReward, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, helperClaimsReward, helperRestTarget, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -22,6 +22,12 @@ describe('Shield of Arrav quest script', () => {
         expect(arravPartnerRefusals('started', 0, 0, { black: 0, phoenix: 4, complete: false })).toEqual([]);
         expect(arravPartnerRefusals('started', 0, 0, { black: 0, phoenix: 9, complete: false })).toEqual([]);
         expect(arravPartnerRefusals('started', 0, 0, { black: 1, phoenix: 0, complete: false })).toHaveLength(1);
+    });
+
+    test('a weak helper rests to full before Jonny the Beard, and a strong one does not wait for its last hitpoints', () => {
+        expect(helperRestTarget(10)).toBe(10);
+        expect(helperRestTarget(9)).toBe(9);
+        expect(helperRestTarget(99)).toBe(10);
     });
 
     // Journal lines of quest_blackarmgang/scripts/blackarmgang_journal.rs2, as the client shows them.
