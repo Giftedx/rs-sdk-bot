@@ -5,7 +5,7 @@ import {
     keepBonePickup,
     rangedTrainOptions,
     selectRecoveredArrows,
-    shouldEndRangedTrainTrip,
+    lostInARow, shouldEndRangedTrainTrip,
     shouldEquipRecoveredArrows,
 } from '../src/combat/ranged';
 
@@ -71,4 +71,12 @@ describe('ranged-train RANGED_KEEP_BONES', () => {
         // Stays on trip when best owned bow and arrow match current trip gear
         expect(shouldEndRangedTrainTrip({ carriedAmmo: 20, activeKit: false, bowId: 841, arrowId: 882, nextBowId: 841, nextArrowId: 882 })).toBe(false);
     });
+});
+
+test('a kill clears the lost targets, so five lost chickens over a whole trip do not end it', () => {
+    let lost = 0;
+    for (const killed of [false, true, false, true, false, false, true, false, true]) lost = lostInARow(lost, killed);
+    expect(lost).toBe(0);
+    for (let i = 0; i < 5; i++) lost = lostInARow(lost, false);
+    expect(lost).toBe(5);
 });
