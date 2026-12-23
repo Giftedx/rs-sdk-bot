@@ -244,6 +244,16 @@ export const threadAndDigKitOrder = (count: number): RowStep => ({
     text: threadOrder(count).text.replace('ITEMS=^Thread$', 'ITEMS=^(Thread|Leather.(gloves|boots))$').replace(`MAX_ITEMS=${count} `, `MAX_ITEMS=${3 * count} `),
 });
 /**
+ * Bronze arrows for ranged-30-unlock from Lowe in Varrock, bought while qp-free-early walks from the palace to the thread
+ * shop. The row loses 23 to 52 arrows on its 24 chickens and the account starts with 25, so without this step the trainer
+ * leaves Falador for Lowe once or twice (420 to 1,080 ticks; RANGED_TRAIN_BUY lines of the live runs).
+ */
+export const RANGED_30_ARROWS = 65;
+export const RANGED_30_ARROW_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
+    skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
+};
+/**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
  * plan-row-live.ts superheatNatureStep sizes the live buys from the account's bank.
@@ -595,6 +605,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-logistics.ts bank-all 3185 3436 0', quest: 'Shield of Arrav' },
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
+            RANGED_30_ARROW_STEP,
             threadAndDigKitOrder(CURSE_KIT_THREAD + 1),
             DIG_OPAL_KIT_ORDER,
         ],

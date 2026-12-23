@@ -8,7 +8,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -1153,6 +1153,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: [step.text],
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
+    // The same visit from the palace, where Shield of Arrav ends, with and without Lowe's arrows on the way (plan-stages.ts
+    // RANGED_30_ARROW_STEP): the difference is the arrows' cost on the row.
+    ...([['thread-from-palace', []], ['arrows-thread-from-palace', [RANGED_30_ARROW_STEP]]] as const).map(([tag, first]) => ({
+      key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [...first, threadAndDigKitOrder(CURSE_KIT_THREAD + 1)].map(s => s.text),
+      presetConfig: { position: { x: 3221, z: 3476, level: 0 }, bank: [{ id: 995, count: 1000 }, { id: 882, count: 25 }] },
+      pass: (s: string) => new RegExp(`ok=${first.length + 1} failed=0`).test(s) && /boughtTotal=9 /.test(s) }) as BenchCase),
+    // ranged-30-unlock from the Falador west bank with the 25 starter arrows (the trainer walks to Lowe) and with the
+    // arrows of RANGED_30_ARROW_STEP (it stays at the chickens).
+    ...[25, RANGED_30_ARROWS].map(arrows => ({
+      key: `extra:ranged-30-row-arrows-${arrows}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [(PLAN_ROWS['ranged-30-unlock'] as { steps: { text: string }[] }).steps[0]!.text],
+      presetConfig: { position: { x: 2945, z: 3369, level: 0 }, skills: { Ranged: 1, Hitpoints: 99, Attack: 99, Strength: 99, Defence: 99 },
+        bank: [{ id: 995, count: 1000 }, { id: 841, count: 1 }, { id: 882, count: arrows }, { id: 333, count: 10 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /"targetMet":true/.test(s) }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
     // ticks plus the staged ticks against the sweep alone are the weapon's path cost.
