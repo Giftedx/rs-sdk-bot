@@ -497,6 +497,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
             stage, account, alt: alt ?? null, source, release: process.env.WORKER_RELEASE, exitCode: 0, state,
         });
         emit(`STAGE_RECEIPT ${JSON.stringify(receipt)}`);
+        if (receipt.evaluation.short) emit(`WARN STAGE_SIDE_99_SHORT ${JSON.stringify({ stage: stage.id, account, short: receipt.evaluation.short })}`);
         if (!receipt.evaluation.pass) throw new Error(`stage ${stage.id} outputs not met: ${receipt.evaluation.missing.join('; ')}`);
         return receipt;
     };

@@ -639,6 +639,29 @@ describe('planner row receipts', () => {
         expect(evaluateStage(ghost, state({ qp: qp - 1, skills, quests: ['The Restless Ghost'] })).missing).toEqual([`qp ${qp - 1} < ${qp}`]);
     });
 
+    // NotHaggis: the Lundail shelf held 138 natures of the 244 for Magic 99, so Watchtower's Magic XP ended 57,208 short.
+    // The quest was done, so each retry of the stage failed the same way.
+    test('a 99 that only side XP reaches warns until a row trains it or the plan ends', () => {
+        const stages = planStages();
+        const trains = (s: { id: string }) => planRowInfo(s.id)!.train;
+        for (const [i, s] of stages.entries()) for (const skill of s.outputs.side99 ?? []) {
+            expect(s.outputs.skillsAt99).toContain(skill);
+            const doneAt = stages.findIndex(x => x.outputs.skillsAt99?.includes(skill));
+            expect(stages.slice(doneAt, i + 1).some(x => trains(x)?.skill === skill && trains(x)?.level === 99)).toBe(false);
+        }
+        expect(stages.at(-1)!.outputs.side99).toBeUndefined();
+        const troll = stages.find(s => s.outputs.side99?.includes('Agility'))!;
+        const skills = Object.fromEntries((troll.outputs.skillsAt99 ?? []).map(k => [k, XP_99]));
+        const base = { qp: troll.outputs.qpAtLeast!, quests: [...troll.outputs.questsComplete ?? []] };
+        expect(evaluateStage(troll, state({ ...base, skills: { ...skills, Agility: 941_250 } })))
+            .toEqual({ pass: true, missing: [], short: [`Agility 941250 < ${XP_99}`] });
+        // A skill that a row trained to 99 fails the stage as before, and the last stage needs all 20.
+        expect(evaluateStage(troll, state({ ...base, skills: { ...skills, Mining: 941_250 } })).pass).toBe(false);
+        const last = stages.at(-1)!;
+        const all = Object.fromEntries(last.outputs.skillsAt99!.map(k => [k, XP_99]));
+        expect(evaluateStage(last, state({ qp: 147, quests: [...last.outputs.questsComplete ?? []], skills: { ...all, Agility: 941_250 } })).missing).toEqual([`Agility 941250 < ${XP_99}`]);
+    });
+
     test('a level row checks this server\'s XP curve; an item row checks the items held', () => {
         const fletch = planStages().find(s => s.id.endsWith('fletch-10-unlock'))!;
         // The rows before it in the plan: their quest points and their skills at 99.

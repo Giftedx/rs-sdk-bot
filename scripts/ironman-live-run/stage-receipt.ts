@@ -14,6 +14,12 @@ export interface StageOutputs {
     qpAtLeast?: number;
     /** Skills at 99 (998,458 XP) when the stage ends. */
     skillsAt99?: readonly string[];
+    /**
+     * The skills of skillsAt99 that no row trained to 99: the plan reaches 99 through quest rewards and other side XP. A
+     * shortage here warns and does not fail the stage, because a repeat of the stage cannot give the XP. A row that
+     * trains the skill to 99 and the last stage of the plan do need them.
+     */
+    side99?: readonly string[];
     /** Quests (journal names) complete when the stage ends. */
     questsComplete?: readonly string[];
     /** Skills at or above these levels (this server's XP curve) when the stage ends. */
@@ -112,17 +118,19 @@ export function parseStageState(logText: string): StageState | undefined {
 export interface StageEvaluation {
     pass: boolean;
     missing: string[];
+    /** Side skills (StageOutputs side99) still below 99. */
+    short?: string[];
 }
 
 /** A stage passes when its state is known and every declared output is met. */
 export function evaluateStage(stage: StageDef, state: StageState | undefined): StageEvaluation {
     if (!state) return { pass: false, missing: ['no STAGE_STATE or CHECKPOINT line'] };
-    const missing: string[] = [];
-    const { qpAtLeast, skillsAt99, questsComplete, levelsAtLeast, itemsHeld } = stage.outputs;
+    const missing: string[] = [], short: string[] = [];
+    const { qpAtLeast, skillsAt99, side99, questsComplete, levelsAtLeast, itemsHeld } = stage.outputs;
     if (qpAtLeast !== undefined && state.qp < qpAtLeast) missing.push(`qp ${state.qp} < ${qpAtLeast}`);
     for (const skill of skillsAt99 ?? []) {
         const xp = state.skills[skill] ?? 0;
-        if (xp < XP_99) missing.push(`${skill} ${xp} < ${XP_99}`);
+        if (xp < XP_99) (side99?.includes(skill) ? short : missing).push(`${skill} ${xp} < ${XP_99}`);
     }
     for (const [skill, level] of Object.entries(levelsAtLeast ?? {})) {
         const xp = state.skills[skill] ?? 0;
@@ -139,7 +147,7 @@ export function evaluateStage(stage: StageDef, state: StageState | undefined): S
         const held = new Set(Object.entries(state.items ?? {}).filter(([, n]) => n > 0).map(([name]) => name.toLowerCase()));
         for (const item of itemsHeld) if (!held.has(item.toLowerCase())) missing.push(`item ${item} not held`);
     }
-    return { pass: missing.length === 0, missing };
+    return { pass: missing.length === 0, missing, ...(short.length ? { short } : {}) };
 }
 
 export interface SourceRevision {
