@@ -442,6 +442,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-2f86345d-86b9-443d-998e-cb81a646e72e"
+  },
+  "HaggisBTW": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-f17e42f8-5025-4d4f-a9fe-c0bd83a0d6c0"
   }
  }
 }
