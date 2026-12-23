@@ -386,7 +386,7 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
  * buyer emptied), and the full hold then takes every teleport of the rows up to craft-flax. The Telekinetic Grab laws
  * are the only hold that a row can do without: with fewer, the glass worker takes the rest of the seaweed by hand, at
  * about 14 ticks a law (TELEGRAB_GLASS). So the walks keep LUNDAIL_FLOAT.law laws, and the Grab hold gets what is left
- * (bench: extra:shilo-law-hold, extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does
+ * (bench: extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does
  * not shrink, and with no bank read (`ownedLaws` undefined) nothing does.
  */
 export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined): Record<string, number> {
