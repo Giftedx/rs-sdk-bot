@@ -3035,6 +3035,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         : new RegExp(`^MORYTANIA_PREP_CHECK \\{"bank":\\{"x":${mode === 'stay' ? '3512,"z":3480' : '2613,"z":3092'},"level":0\\},"work":\\[\\],`, 'm').test(s)
           && /^RESULT ok morytania-prep \{"craftedSickle":false,"nails":\d+,"stayed":true,/m.test(s)),
     })),
+    // FastHaggis' restart in Shades of Mort'ton: at Catherby, the serums made, 5 sharks, no tarromin and no ashes. The prep
+    // fishes the missing sharks there and goes nowhere else.
+    {
+      key: 'extra:morytania-prep-resume-serum',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/morytania-prep.ts',
+      preset: 'fresh_lumbridge' as const,
+      scriptArgs: [],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME();
+        return { ...st, position: { x: 2850, z: 3470, level: 0 }, varps: { ...completeQuestVarps(['hauntedmine', 'mortton']), 339: 10 },
+          inventory: [{ id: 995, count: 990 }, { id: 1511, count: 1 }],
+          bank: [...st.bank.filter(i => ![385, 253, 3414].includes(i.id)), { id: 385, count: 5 }, { id: 3410, count: 1 }, { id: 3412, count: 1 }, { id: 2347, count: 1 }] };
+      })(),
+      pass: (s: string) => ok(s) && /^MORYTANIA_PREP_CHECK .*"work":\["meals"\],/m.test(s) && /^MORYTANIA_PREP_MEALS .*"only":true\}$/m.test(s),
+    },
     // The rest of the plan-70 qp-morytania-chain row from IronKilt's restart state: the prep stays, the 4 complete quests
     // skip, Haunted Mine runs with 19 sharks, and the exit step leaves Morytania to the Varrock east bank.
     {

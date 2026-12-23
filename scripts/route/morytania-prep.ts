@@ -12,6 +12,7 @@ import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
@@ -1197,6 +1198,15 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
     return slots;
 }
 
+/** Serum 207 by its doses. A cure lasts 200 ticks: one dose for Razmire and one for Ulsquire. */
+const SERUM_DOSES: readonly (readonly [number, number])[] = [[3408, 4], [3410, 3], [3412, 2], [3414, 1]];
+const MIN_SERUM_DOSES = 2;
+/** Whether Shades of Mort'ton has begun and its serums are made. */
+export const morttonSerumMade = (countOf: (id: number) => number, started: boolean): boolean =>
+    started && SERUM_DOSES.reduce((n, [id, doses]) => n + doses * countOf(id), 0) >= MIN_SERUM_DOSES;
+const morttonStarted = (s: Session): boolean =>
+    questFlags(s.client)?.some(f => f.name === 'Shades of Mortton' && f.state === 'started') === true;
+
 export interface MorytaniaPrepPlan {
     coins: number;
     haveSickle: boolean;
@@ -1237,6 +1247,7 @@ export function planMorytaniaPrep(
     done?: ReadonlySet<string>,
     canSupplySharks = false,
     hitpoints = 99,
+    morttonStarted = false,
 ): MorytaniaPrepPlan {
     const natureDone = done?.has('nature spirit') ?? false;
     const morttonDone = done?.has('shades of mortton') ?? false;
@@ -1252,7 +1263,10 @@ export function planMorytaniaPrep(
 
     const needFireStaff = !hauntedDone && countOf(STAFF_OF_FIRE) === 0;
     const needChisel = !hauntedDone && countOf(CHISEL) === 0;
-    const wantTinder = morttonDone ? (hauntedDone ? 0 : 1) : (countOf(592) >= 2 ? 1 : 2);
+    // The serums use up the tarromin, the vials and the ashes: a restart after them needs only the pyre's log and tinderbox.
+    const serumMade = morttonSerumMade(countOf, morttonStarted);
+    const ashesReady = serumMade || countOf(592) >= 2;
+    const wantTinder = morttonDone ? (hauntedDone ? 0 : 1) : (ashesReady ? 1 : 2);
     const needTinder = Math.max(0, wantTinder - countOf(TINDERBOX));
     const needLongsword = !myrequeDone && countOf(STEEL_LONGSWORD) === 0;
     const needSwords = myrequeDone ? 0 : Math.max(0, 2 - countOf(STEEL_SWORD));
@@ -1261,7 +1275,7 @@ export function planMorytaniaPrep(
     const needWarhammer = !myrequeDone && countOf(STEEL_WARHAMMER) === 0;
     const smithWarhammer = needWarhammer && smithingLevel >= 36;
     // Jatix is on the smithing loop. Without that trip use the two vials beside the diary.
-    const needVials = morttonDone || !(needNails || smithWarhammer) ? 0 : Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
+    const needVials = morttonDone || serumMade || !(needNails || smithWarhammer) ? 0 : Math.max(0, TARGET_VIALS - countOf(VIAL_WATER));
     const needAir = hauntedDone ? 0 : Math.max(0, TARGET_AIR_RUNES - countOf(AIR_RUNE));
     const haveDeath = countOf(DEATH_RUNE);
     const needDeath = !hauntedDone && magicLevel >= 59 ? Math.max(0, TARGET_DEATH_RUNES - haveDeath) : 0;
@@ -1281,14 +1295,14 @@ export function planMorytaniaPrep(
     const roadCoins = (needSickleMould ? 50 : 0) + (needMace ? 300 : 0) + vialCoinsNeeded(needVials);
 
     const bankLogs = countOf(NORMAL_LOG);
-    const extraMorttonLogs = morttonDone ? 0 : (countOf(592) >= 2 ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs));
+    const extraMorttonLogs = morttonDone ? 0 : (ashesReady ? Math.max(0, 1 - bankLogs) : Math.max(0, 3 - bankLogs));
     const needKnifeLog = (needNails && countOf(KNIFE) > 0 && bankLogs === 0) ? 1 : 0;
     const logsToChop = needKnifeLog + extraMorttonLogs;
 
     const decentMeals = QUEST_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const highMeals = HIGH_MEAL_IDS.reduce((n, id) => n + countOf(id), 0);
     const plainFood = PLAIN_FOOD.reduce((n, id) => n + countOf(id), 0);
-    const needTarromin = !morttonDone && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
+    const needTarromin = !morttonDone && !serumMade && !morttonTableAvailable(done) && countOf(CLEAN_TARROMIN) + countOf(GRIMY_TARROMIN) < TARGET_TARROMIN;
     // Treus can force several rounds without a bank, and the boss pack holds a fixed meal count. Owned cooked food
     // goes first: the trip fishes only the sharks that the worst measured fight still lacks, plus the meals of the
     // chain's earlier scripted fight (Priest in Peril), because the sweep stages sharks before salmon.
@@ -1367,7 +1381,7 @@ type SilverMode = 'fenk' | 'fenk-bar' | undefined;
 
 type PrepCheckOutcome =
     | { craftedSickle: boolean; nails: number; stayed: true; ticks: number }
-    | { stayed: false; openVarrockBank?: { x: number; z: number; level: number }; varrockSide?: VarrockBankSide };
+    | { stayed: false; openVarrockBank?: { x: number; z: number; level: number }; varrockSide?: VarrockBankSide; mealsOnly?: { target?: number } };
 
 async function prepStays(s: Session, start: number, mode: SilverMode): Promise<PrepCheckOutcome> {
     const here = () => s.sdk.getState()?.player;
@@ -1391,6 +1405,7 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         journal.names,
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
+        morttonStarted(s),
     );
     const work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
     if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
@@ -1411,13 +1426,19 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         const left = await leaveMorytania(s);
         if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
     }
-    return { stayed: false };
+    return { stayed: false, ...(work.length === 1 && work[0] === 'meals' ? { mealsOnly: { target: plan.fallbackMealTarget } } : {}) };
 }
 
 export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     const start = s.tick();
     const check = await prepStays(s, start, mode);
     if (check.stayed) return check;
+    if (check.mealsOnly) {
+        // The sharks come from Catherby alone: no Varrock stop first.
+        await ensureFallbackMeals(s, true, check.mealsOnly.target);
+        console.log(`MORYTANIA_PREP_MEALS ${JSON.stringify({ fished: true, target: check.mealsOnly.target ?? null, only: true })}`);
+        return { craftedSickle: false, nails: 0, ticks: s.tick() - start };
+    }
     const activeBank = check.openVarrockBank ?? VARROCK_EAST_BANK;
     const shopSide: VarrockBankSide = check.varrockSide ?? 'east';
     if (!check.openVarrockBank || !s.sdk.getState()?.bank?.isOpen) {
@@ -1444,6 +1465,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     }
     console.log(`MORYTANIA_PREP_DONE ${JSON.stringify({ source: journal.source, done: MORYTANIA_PREP_QUESTS.filter(q => done.has(q)) })}`);
     let tarrominReady = done.has('shades of mortton') || morttonTableAvailable(done)
+        || morttonSerumMade(id => bankCount(s, id), morttonStarted(s))
         || await ensureCleanTarrominAtOpenBank(s, activeBank);
 
     const plan = planMorytaniaPrep(
@@ -1453,6 +1475,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
         done,
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
+        morttonStarted(s),
     );
     const {
         haveSickle, needSickleMould, needNails,

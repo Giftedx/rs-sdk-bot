@@ -323,6 +323,19 @@ test('a restart in Morytania with the held kit and meals stays: the death rune t
     expect(morytaniaPrepTrip(planMorytaniaPrep(id => id === 1539 ? 0 : countOf(id), 99, 99, myrequeOpen, true, 99))).toContain('nails');
 });
 
+test('a restart in Shades of Mort\'ton after the serums asks for no tarromin, logs or second tinderbox', () => {
+    // Live FastHaggis, plan-59 restart at Razmire: 785 ticks went to Varrock, Draynor and Catherby.
+    const own = new Map<number, number>([[590, 1], [1511, 2], [3410, 1], [3412, 1], [3396, 5], [592, 1], [227, 2], [385, 6], [1755, 1], [1387, 1], [1539, 100],
+        [1295, 1], [1281, 2], [1207, 1], [1424, 1], [1339, 1], [995, 17_000]]);
+    const done = new Set(['priest in peril', 'nature spirit']);
+    const plan = (started: boolean) => planMorytaniaPrep(id => own.get(id) ?? 0, 99, 99, done, true, 99, started);
+    expect(morytaniaPrepTrip(plan(true))).toEqual(['meals']);
+    expect(plan(false)).toMatchObject({ needTinder: 1, logsToChop: 1, needTarromin: true });
+    own.delete(3410);
+    own.delete(3412);
+    expect(plan(true).needTarromin).toBe(true);
+});
+
 test('the Canifis restart reads the surface only; the cellar and the Haunted Mine leave by the scripted Paterdomus steps', () => {
     const at = (worldX: number, worldZ: number, level = 0) => ({ worldX, worldZ, level });
     expect(inMorytania(at(3502, 3477))).toBe(true);
