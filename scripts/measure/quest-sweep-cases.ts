@@ -22,6 +22,8 @@ export const STRICT_SWEEP_CASE_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
+const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 const mmDemonPreset = (id: number) => ({
   ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
@@ -727,6 +729,32 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_itgronigen!.inventory ?? []).filter(i => ![960, 2349, 1775].includes(i.id) || (items as readonly number[]).includes(i.id)),
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // The passing stops of quest/passing-stops.ts, at the skills and the bank of live MoreHaggis plan-31. 'stops' makes the
+    // Observatory's molten glass on Entrana and takes 4 planks by the Barbarian Outpost; the tick difference of the two
+    // cases is what the stops cost Holy Grail.
+    ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'stops' ? ['QUEST_PASSING_STOPS=1'] : [])],
+      presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 500, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0 },
+        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && (mode === 'stops'
+        ? /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"outpost-planks","item":960,"took":[34]/m.test(s)
+        : !/^QUEST_PASSING_STOP /m.test(s)) } as BenchCase)),
+    // What the stops save. The dragon-slayer row from the Holy Grail end with the 4 outpost planks in the bank or none:
+    // 'planks' takes the last 2 of the Observatory's 3 on Crandor, 'plain' walks to the outpost and takes 3 there.
+    ...(['plain', 'planks'] as const).map((mode) => ({ key: `extra:dragon-slayer-row-passing-${mode}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_dragon', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'dragon-slayer'],
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2763, z: 3513, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 176: 2, 184: 2, 186: 1, 187: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }, ...(mode === 'planks' ? [{ id: 960, count: 4 }] : [])] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s)
+        && new RegExp(`^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":${mode === 'planks' ? 2 : 3}`, 'm').test(s) } as BenchCase)),
+    // The qp-early-xp row from East Ardougne with the Observatory's planks and glass in the bank or none of them.
+    ...(['gather', 'banked'] as const).map((mode) => ({ key: `extra:qp-early-xp-row-observatory-${mode}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_murder', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-early-xp'],
+      presetConfig: { ...PRESETS.quest_murder!, position: { x: 2659, z: 3289, level: 0 }, inventory: [], equipment: [], coins: 0, skills: { ...LIVE_GRAIL_SKILLS, Crafting: 66 },
+        bank: [{ id: 995, count: 2000 }, { id: 2349, count: 1 }, { id: 1333, count: 1 }, { id: 329, count: 180 }, { id: 1925, count: 9 }, ...(mode === 'banked' ? [{ id: 960, count: 3 }, { id: 1775, count: 1 }] : [])] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE quest-sweep itgronigen staged /m.test(s)
+        && /^QUEST_SWEEP_GATHER .*"item":960,/m.test(s) === (mode === 'gather') } as BenchCase)),
     { key: 'extra:sweep-arena-resume-s3',script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
         equipment: [...(PRESETS.quest_arena!.equipment ?? []), { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],

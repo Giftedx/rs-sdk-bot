@@ -1,0 +1,136 @@
+// Passing stops: a quest script takes an item that a later quest row needs where it passes the source, because no plan
+// step can reach the place (Entrana lets no weapon in, Crandor has no way back, and the outpost walk ends in the quest's
+// own teleport). errand-stack.ts stacks the errands that a step of their own can run.
+//
+// Live runs staged the later quests like this (plan-32 and plan-34 logs of MoreHaggis, NotHaggis and DeadHaggis):
+// - Dragon Slayer: Falador to the 4 plank spawns by the Barbarian Outpost and back to Rimmington, about 650 of 1127 to
+//   1289 ticks.
+// - Observatory Quest: seaweed, the same planks, a range and a furnace, 855 to 1047 ticks for a 382-tick quest.
+// Holy Grail runs before both. It walks 40 tiles from Entrana's range, sandpit and furnace, and Sir Galahad's house is
+// the last walk before a Falador teleport, so the walk to the outpost has no way back. Dragon Slayer lands on Crandor
+// beside five planks.
+//
+// A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
+// (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
+import { accountOf, getWorld } from '../../../core/src/bot';
+import { gatherItems, type Gather } from '../../../core/src/gather';
+import { countById, sumCounts } from '../../../core/src/inventory-count';
+import { questFlags } from '../../../core/src/quest-status';
+import { goTo } from '../../../core/src/walk';
+import type { Tile } from '../../../core/src/world-types';
+import type { QuestPrepHandle } from './prep-utils';
+
+export const PASSING_ENV = 'QUEST_PASSING_STOPS';
+export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
+
+const PLANK = 960, GLASS = 1775, BUCKET = 1925, SAND = 1783, SEAWEED = 401, ASH = 1781;
+type Use = { quest: string; count: number };
+/** Units that each later quest takes (sweep-needs.ts needs() of its preset). */
+const DRAGON_PLANKS: Use = { quest: 'Dragon Slayer', count: 3 };
+const OBSERVATORY_PLANKS: Use = { quest: 'Observatory Quest', count: 3 };
+const OBSERVATORY_GLASS: Use = { quest: 'Observatory Quest', count: 1 };
+
+type Flags = readonly { name: string; state: string }[] | null | undefined;
+/** The units of `uses` that quests not yet started need and the account does not own. An unread quest list needs none. */
+export function passingShort(flags: Flags, owned: number, uses: readonly Use[]): number {
+    const need = sumCounts(uses.filter(u => flags?.find(f => f.name === u.quest)?.state === 'not started'));
+    return Math.max(0, need - owned);
+}
+
+/** Planks to take at the outpost: Dragon Slayer's, and the fourth spawn for the Observatory only when it is on hand. */
+export function outpostPlankPlan(flags: Flags, owned: number): { count: number; spare: number } | null {
+    const dragon = passingShort(flags, owned, [DRAGON_PLANKS]);
+    if (!dragon) return null;
+    const count = Math.min(OUTPOST_PLANKS.length, passingShort(flags, owned, [DRAGON_PLANKS, OBSERVATORY_PLANKS]));
+    return { count, spare: count - dragon };
+}
+
+/** The bank items that a host sweep withdraws for its stops: the bucket that Entrana's sandpit fills. */
+export function passingWithdraw(quest: string, flags: Flags, o: { pack: readonly { id: number; count: number }[]; bank: readonly { id: number; count: number }[]; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
+    if (quest !== 'grail' || !passingStopsOn(env)) return [];
+    const owned = countById(o.pack, GLASS) + countById(o.bank, GLASS);
+    // Slots: the bucket and the seaweed, then the glass and the four planks of the outpost stop.
+    if (!passingShort(flags, owned, [OBSERVATORY_GLASS]) || o.free < 6) return [];
+    if (countById(o.pack, BUCKET) + countById(o.pack, SAND) > 0) return [];
+    const id = [SAND, BUCKET].find(x => countById(o.bank, x) > 0);
+    return id === undefined ? [] : [{ id, count: 1 }];
+}
+
+type Handle = Pick<QuestPrepHandle, 's' | 'st' | 'cnt' | 'inv' | 'useOnLoc'> & {
+    T: () => number;
+    waitUntil: (done: () => boolean, ticks: number) => Promise<unknown>;
+};
+const flagsOf = (q: Handle): Flags => questFlags((q.s as any).client);
+const bankOf = (q: Handle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
+const owned = (q: Handle, id: number): number =>
+    q.cnt(id) + countById(bankOf(q), id) + countById(((q.st()?.equipment ?? []) as { id: number; count?: number }[]).map(e => ({ id: e.id, count: e.count ?? 1 })), id);
+const freeSlots = (q: Handle): number => 28 - q.inv().length;
+
+async function logged(stop: string, q: Handle, item: number, run: () => Promise<string | null>): Promise<void> {
+    const t0 = q.T(), had = q.cnt(item);
+    const why = await run().catch(e => String(e));
+    console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop, item, took: q.cnt(item) - had, owned: owned(q, item), ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
+}
+
+/**
+ * Takes the ground spawns around `at`: it walks there once and takes the ones in view. A dry spawn never sends the quest
+ * to the item's next place.
+ */
+async function takeSpawns(q: Handle, gather: Gather, at: Tile, reach: number): Promise<string | null> {
+    const world = await getWorld();
+    return gatherItems(q.s, world, [gather], async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach || to.level !== at.level
+        ? { ok: false, detail: 'outside the passing stop' }
+        : goTo(q.s, world, at, accountOf(q.s), { legTimeoutTicks: 200 }), { near: at });
+}
+
+const ENTRANA_WEED: Tile = { x: 2807, z: 3384, level: 0 };
+/**
+ * On Entrana, one molten glass for the Observatory Quest: seaweed (unless the pack holds it), soda ash at the range, sand
+ * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. `until` is
+ * the last tick for the next leg: the weapons left on the Port Sarim dock go after 300 ticks (drop.rs2).
+ */
+export async function entranaGlassStop(q: Handle, until: number): Promise<void> {
+    if (!passingStopsOn() || !passingShort(flagsOf(q), owned(q, GLASS), [OBSERVATORY_GLASS])) return;
+    if (!q.cnt(BUCKET) && !q.cnt(SAND)) return console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'entrana-glass', item: GLASS, why: 'no bucket' })}`);
+    const { ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC } = await import('../bank-artisan/crafting');
+    await logged('entrana-glass', q, GLASS, async () => {
+        const world = await getWorld();
+        const late = () => q.T() > until;
+        const make = async (from: number, to: number, stand: { x: number; z: number }, loc: { id: number; x: number; z: number }): Promise<string | null> => {
+            if (q.cnt(to)) return null;
+            if (late()) return `no time for item ${to}`;
+            const r = await goTo(q.s, world, { ...stand, level: 0 }, accountOf(q.s), { legTimeoutTicks: 100 });
+            if (!r.ok) return `no walk to ${stand.x},${stand.z}`;
+            for (let tries = 0; tries < 3 && !q.cnt(to) && q.cnt(from); tries++) {
+                await q.useOnLoc(from, loc);
+                await q.waitUntil(() => q.cnt(to) > 0, 6);
+            }
+            return q.cnt(to) ? null : `no item ${to}`;
+        };
+        if (!q.cnt(SEAWEED) && !q.cnt(ASH)) {
+            const why = await takeSpawns(q, { id: SEAWEED, count: 1, how: 'spawn' }, ENTRANA_WEED, 8);
+            if (why) return why;
+        }
+        return await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
+            ?? await make(BUCKET, SAND, ENTRANA_SANDPIT_STAND, ENTRANA_SANDPIT_LOC)
+            ?? await make(SAND, GLASS, ENTRANA_FURNACE_STAND, ENTRANA_FURNACE_LOC);
+    });
+}
+
+export const OUTPOST_PLANKS: readonly Tile[] = [{ x: 2556, z: 3573, level: 0 }, { x: 2554, z: 3574, level: 0 }, { x: 2553, z: 3575, level: 0 }, { x: 2552, z: 3574, level: 0 }];
+/** The planks by the Barbarian Outpost, for a caller that leaves by a teleport. */
+export async function outpostPlankStop(q: Handle): Promise<void> {
+    if (!passingStopsOn()) return;
+    const plan = outpostPlankPlan(flagsOf(q), owned(q, PLANK));
+    if (!plan || freeSlots(q) < plan.count) return;
+    await logged('outpost-planks', q, PLANK, () => takeSpawns(q, { id: PLANK, count: plan.count, how: 'spawn', ...(plan.spare ? { spare: plan.spare } : {}) }, OUTPOST_PLANKS[1]!, 4));
+}
+
+/** The planks that Dragon Slayer still has to take on Crandor for the Observatory Quest. */
+export const crandorPlanksShort = (q: Handle): number => passingStopsOn() ? passingShort(flagsOf(q), owned(q, PLANK), [OBSERVATORY_PLANKS]) : 0;
+/** A plank tile 4 tiles from where the boat crashes (quest_dragon.constant crandor_tele_coord), in view of the others. */
+const CRANDOR_PLANK: Tile = { x: 2851, z: 3239, level: 0 };
+export async function crandorPlankStop(q: Handle): Promise<void> {
+    const count = Math.min(crandorPlanksShort(q), freeSlots(q));
+    if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, { id: PLANK, count, how: 'spawn' }, CRANDOR_PLANK, 8));
+}

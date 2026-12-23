@@ -282,6 +282,10 @@ export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${STRICT_SWEEP_EMPTY_IDS.join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// The quest scripts of these sweeps take later quests' items where they pass the source (quest/passing-stops.ts): Holy
+// Grail the Observatory's glass on Entrana and Dragon Slayer's planks by the Barbarian Outpost, Dragon Slayer the
+// Observatory's planks on Crandor.
+const PASSING_STOPS = ['QUEST_PASSING_STOPS=1'];
 const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
     ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
 // A sweep that keeps its shop and gather plan but banks this side of the Al Kharid toll: the live Doric stage walked
@@ -553,7 +557,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
-    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
+    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail', PASSING_STOPS)], evidence: 'route ironman-board-order 20-holy-grail; passing stops extra:sweep-grail-passing-stops against extra:sweep-grail-passing-plain' },
     // The account smiths the ship's 12 steel nails and buys full cakes from the NPC baker.
     'dragon-slayer': {
         steps: [
@@ -565,9 +569,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
                 text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer',
                 skipIfOwnedIds: DRAGON_STALL_SKIP_FISH, skipIfOwnedMin: DRAGON_STALL_SKIP_MIN,
             },
-            strictSweep('dragon', 'Dragon Slayer'),
+            strictSweep('dragon', 'Dragon Slayer', PASSING_STOPS),
         ],
-        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',
+        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:dragon-slayer-row-passing-planks against extra:dragon-slayer-row-passing-plain',
         checkSaves: (_before, after) => {
             const p = after.position;
             if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
@@ -657,7 +661,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The three quests that give Crafting XP; the other six give XP in skills at 99 by then, or none: qp-early-late.
     'qp-early-xp': {
         steps: [sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('gobdip', 'Goblin Diplomacy')],
-        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy)',
+        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy); the Observatory kit in the bank extra:qp-early-xp-row-observatory-banked against extra:qp-early-xp-row-observatory-gather',
     },
     'qp-early-late': {
         steps: [
