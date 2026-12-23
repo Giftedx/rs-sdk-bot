@@ -1,5 +1,24 @@
 type Loc = { id: number; x: number; z: number };
 
+/** The sweep that the row runs after this one (QUEST_CHAIN_NEXT, set by plan-row-live.ts). */
+export const nextSweep = (env: Readonly<Record<string, string | undefined>> = process.env): string | undefined =>
+    env.QUEST_CHAIN_NEXT?.split(',')[0]?.trim() || undefined;
+
+const CLIMBING_BOOTS = 3105, SPIKED_BOOTS = 3107;
+/**
+ * Troll Stronghold needs climbing boots, and Tenzing sells them (12 coins) only after Death Plateau: its sweep walked from
+ * the Falador bank past Burthorpe to him and back (plan-55 staged 312 and 318 ticks). In Death Plateau he replaces lost
+ * boots at no cost while the account owns neither pair (death_sherpa.rs2 `^death_given_cert`, `~obj_gettotal`: pack, worn
+ * and bank). So the script puts the spiked pair on his floor for one talk. `bank` null: the bank is unknown, no talk.
+ */
+export function takesSpareBoots(next: string | undefined, pack: (id: number) => number, stored: ((id: number) => number) | null): boolean {
+    return next === 'troll' && !!stored && pack(SPIKED_BOOTS) === 1 && !pack(CLIMBING_BOOTS) && !stored(CLIMBING_BOOTS) && !stored(SPIKED_BOOTS);
+}
+
+/** True when Falador Teleport to the bank for the next quest's kit can be cast (Magic 37; 1 law, 3 air, 1 water). */
+export const castsFaladorExit = (magic: number, count: (id: number) => number): boolean =>
+    magic >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
+
 /** Dad's spawn coordinate in Troll Arena (`quest_troll.rs2:85` `0_45_56_32_29`), 15 tiles east of `ARENA_IN` (viewport edge). */
 export const TROLL_DAD_ARENA = { x: 2912, z: 3613 } as const;
 

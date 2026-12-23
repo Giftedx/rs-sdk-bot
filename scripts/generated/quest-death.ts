@@ -11,8 +11,10 @@
 // 187-210), Tenzing takes the food and boots 6 and draws the map 7 (death_sherpa.rs2:119-147,181-190), the zone on the
 // secret way 8 (quest_death.rs2:130-136). Denulth with the map and the combination completes the quest
 // (death_ig_commander.rs2:186-221).
+import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { deathJournalStage } from '../../packages/workers/src/quest/resume';
+import { castsFaladorExit, nextSweep, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
 import { openQuest, readQuestJournalStage } from './quest-lib';
 
 const DENULTH = { x: 2896, z: 3528 };
@@ -95,6 +97,18 @@ try {
         await q.walk('to tenzing door', [{ x: TENZING_DOOR.x + 1, z: TENZING_DOOR.z, tol: 0 }]);
         await q.step('tenzing door', async () => { if (q.dialogOpen()) return q.converse([/i'm not the milkman/i], () => !q.dialogOpen(), 8); return q.opLoc(loc(TENZING_DOOR), 1); }, () => (q.pos()?.worldX ?? 9999) <= TENZING_DOOR.x, 10, 6);
         await closeDlg();
+    };
+    const spareBoots = async () => {
+        const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
+        const worn = q.s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
+        if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)))) return;
+        const t0 = q.T();
+        await closeDlg();
+        await q.step('spiked boots down', () => q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.spiked)!, reason: 'SDK' }), () => !q.has(ITEM.spiked), 4, 3);
+        await npcTalk('tenzing spare boots', /^tenzing$/i, [], () => q.has(ITEM.boots), TENZING);
+        await closeDlg();
+        await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 4);
+        console.log(`DEATH_SPARE_BOOTS ${JSON.stringify({ ticks: q.T() - t0, held: q.cnt(ITEM.boots) })}`);
     };
     const outTenzing = async () => {
         await q.walk('to tenzing door in', [{ x: TENZING_DOOR.x, z: TENZING_DOOR.z, tol: 0 }]);
@@ -244,6 +258,9 @@ try {
         await npcTalk('dunstan 1', /^dunstan$/i, [], () => q.sawText(/bring an iron bar for the spikes/i), DUNSTAN);
     }
     if (map < 4 || (map === 4 && !q.has(ITEM.cert))) {
+        // The certificate takes a slot: a rune stack of the staging teleports gives way in a full pack.
+        const rune = q.inv().length >= 28 ? [557, 554, 555, 556].find((id) => q.has(id)) : undefined;
+        if (rune !== undefined) await q.step(`drop rune ${rune}`, () => q.s.direct({ type: 'dropItem', slot: q.slot(rune)!, reason: 'SDK' }), () => !q.has(rune), 4, 3);
         await npcTalk('denulth cert', /^denulth$/i, [], () => q.has(ITEM.cert), DENULTH);
         await closeDlg();
     }
@@ -264,6 +281,7 @@ try {
     if (map < 8 || !q.has(ITEM.map)) {
         await toTenzing();
         if (map < 7 || !q.has(ITEM.map)) {
+            await spareBoots();
             await npcTalk('tenzing 2', /^tenzing$/i, [], () => q.has(ITEM.map), TENZING);
             await closeDlg();
         }
@@ -294,5 +312,14 @@ try {
     await q.waitUntil(() => questDone, 10);
     q.milestone(100);
     off();
+    if (questDone && nextSweep() === 'troll' && castsFaladorExit(q.s.sdk.getSkill('Magic')?.level ?? 0, q.cnt)) {
+        await closeDlg();
+        if (q.st()?.modalOpen) {
+            await q.s.direct({ type: 'closeModal', reason: 'death exit close modal' });
+            await q.waitUntil(() => !q.st()?.modalOpen, 4);
+        }
+        await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 6);
+        await q.teleport('death falador exit', 'magic:falador_teleport', 2965, 3378, { noWalkFallback: true });
+    }
     await q.end(questDone, 'qp=1');
 } catch (e) { await q.fail(String(e)); }

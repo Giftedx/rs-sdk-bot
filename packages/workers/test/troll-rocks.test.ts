@@ -190,3 +190,25 @@ test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for trol
     expect(trollSrc).toContain("q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
     expect(eadgarSrc).toContain("q.teleport('eadgar camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
 });
+
+test('Death Plateau takes a second pair of climbing boots from Tenzing only for Troll Stronghold and with none owned', async () => {
+    const { nextSweep, takesSpareBoots, castsFaladorExit } = await import('../src/quest/troll-rocks');
+    const { withExitRunes } = await import('../src/quest/sweep-plan');
+    expect(nextSweep({ QUEST_CHAIN_NEXT: 'troll,eadgar,trolllove' })).toBe('troll');
+    expect(nextSweep({})).toBeUndefined();
+    const has = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
+    expect(takesSpareBoots('troll', has(3107), has())).toBe(true);
+    // Tenzing gives a pair only while the account owns neither, and a second talk with the same pair costs ticks.
+    expect(takesSpareBoots('troll', has(3107, 3105), has())).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), has(3105))).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), null)).toBe(false);
+    expect(takesSpareBoots('troll', has(), has())).toBe(false);
+    expect(takesSpareBoots('eadgar', has(3107), has())).toBe(false);
+    // The exit runes are optional: a bank without laws walks to Falador as before.
+    const exit = withExitRunes(new Map([[2351, 1]]), new Map(), 'death', 37);
+    expect([...exit.base]).toEqual([[2351, 1]]);
+    expect(Object.fromEntries(exit.food)).toEqual({ 563: 1, 556: 3, 555: 1 });
+    expect(castsFaladorExit(37, (id) => exit.food.get(id) ?? 0)).toBe(true);
+    expect(castsFaladorExit(36, (id) => exit.food.get(id) ?? 0)).toBe(false);
+    expect(castsFaladorExit(37, has(556, 556, 556, 555))).toBe(false);
+});

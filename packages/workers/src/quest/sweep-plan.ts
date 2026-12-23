@@ -778,6 +778,8 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
+    // Falador Teleport from Burthorpe to the bank of the Troll Stronghold kit.
+    death: { magic: 37, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], optional: true },
     troll: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
     eadgar: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
     trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
