@@ -728,6 +728,9 @@ export function rangedEntry(p: { worldX: number; worldZ: number; level: number }
     return null;
 }
 
+/** Arrows a ranged-train shop visit buys: none while the account owns `minArrows`, else the whole `buyArrows`. */
+export const arrowRestock = (owned: number, minArrows: number, buyArrows: number): number => owned < minArrows ? Math.max(0, buyArrows) : 0;
+
 export function preparationFunds(total: number, spent: number, maxSpend: number, reserve: number): number {
     return Math.max(0, Math.min(maxSpend - spent, total - reserve));
 }
@@ -1138,7 +1141,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
     };
     const restock = async (bowReq: number) => {
         if (o.buyArrows <= 0 || o.maxSpend <= coinsSpent) return;
-        const wanted = Math.min(o.buyArrows, Math.max(0, o.minArrows - sumCounts(owned(), usableArrows(bowReq, level()))));
+        // The walk to Lowe costs hundreds of ticks and an arrow about one coin: a visit buys the full BUY_ARROWS.
+        const wanted = arrowRestock(sumCounts(owned(), usableArrows(bowReq, level())), o.minArrows, o.buyArrows);
         if (!wanted) return;
         const arrow = ARROWS.find(a => a.id === o.buyArrowId)!;
         if (arrow.req > bowReq || arrow.req > level()) throw Error('ranged-train prerequisite: bought arrow unusable with chosen bow');

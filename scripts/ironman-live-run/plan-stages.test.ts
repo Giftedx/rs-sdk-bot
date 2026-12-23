@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -1480,9 +1480,16 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     // qp-free-early buys one more for Elemental Workshop's bellows (qp-mid-skilling), right after Shield of Arrav.
     const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
     // The bank walk takes the pair quester to Varrock first (it stalled on the walk from the Seers' bank).
-    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined]);
+    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined, undefined]);
     expect(early[0]!.text).toBe('scripts/aio-logistics.ts bank-all 3185 3436 0');
-    const afterArrav = early[2]!;
+    // Lowe's shop is between the palace and the thread shop: ranged-30-unlock needs more than the 25 starter arrows.
+    const arrows = early[2]!;
+    expect(arrows).toBe(RANGED_30_ARROW_STEP);
+    const quiver = (count: number) => parseStatusView({ name: 'Iron', bank: [{ id: 882, name: 'Bronze arrow', count }] }, 'Iron');
+    expect(stepDecision(arrows, quiver(25)).run).toBe(true);
+    expect(stepDecision(arrows, quiver(RANGED_30_ARROWS)).run).toBe(false);
+    expect(stepDecision(arrows, view({ skills: { Ranged: 1_000_000 } })).run).toBe(false);
+    const afterArrav = early[3]!;
     expect(afterArrav.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
     expect(afterArrav.text).toContain('shop-buy varrock_fancy_dress');
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');
