@@ -368,6 +368,22 @@ describe('goutweed trip', () => {
         } finally { f.done(); }
     });
 
+    test('a Falador teleport that the knock-out dropped is cast again, and the trip stops after 3 lost casts', async () => {
+        const start = { at: { x: 2865, z: 3800, level: 0 }, inv: [{ id: GOUTWEED_ID, count: 25 }], bank: [] };
+        for (const lost of [1, 3]) {
+            const f = fake(start);
+            let casts = 0;
+            const teleport = f.deps.teleport;
+            const trip = runGoutweedTrip(f.s, { ...f.deps, teleport: async spell => (++casts > lost ? teleport(spell) : false) },
+                { bank: { x: 2946, z: 3368, level: 0 }, stop: () => false, log: () => {} });
+            try {
+                if (lost < 3) expect((await trip).herbs).toBe(25);
+                else await expect(trip).rejects.toThrow('the Falador teleport did not move the player');
+                expect(casts).toBe(Math.min(3, lost + 1));
+            } finally { f.done(); }
+        }
+    });
+
     test('return Falador Teleport withdraws 0 extra slots and teleports back after Sanfew only when bank covers remaining trips + supply reserve', async () => {
         expect(GOUTWEED_TRIP_XP).toBe(12_000);
         expect(goutweedTripsRemaining(358_863)).toBe(30);
