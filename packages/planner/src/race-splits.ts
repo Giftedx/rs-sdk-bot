@@ -52,7 +52,8 @@ export interface RaceRun {
 }
 
 /** Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time. */
-export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[] }
+/** `faults` says in plain words which file could not be read and what is missing for that reason. */
+export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
 
 export interface FinishedRun { account: string; score: number; times: Record<string, number> }
 

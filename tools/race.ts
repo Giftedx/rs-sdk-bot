@@ -13,7 +13,8 @@ const signed = (v: number | null) => v === null ? '' : v === 0 ? '0' : `${v > 0 
 export function raceText(race: Race, only?: string): string {
     const out: string[] = [];
     const runs = only ? race.runs.filter(r => r.account.toLowerCase() === only.toLowerCase()) : race.runs;
-    if (only && !runs.length) return `No live run has the name ${only}. Runs: ${race.runs.map(r => r.account).join(', ') || 'none'}.`;
+    if (only && !runs.length) return [`No live run has the name ${only}. Runs: ${race.runs.map(r => r.account).join(', ') || 'none'}.`, ...race.faults].join('\n');
+    out.push(...race.faults.map(f => `WARN ${f}`));
     if (!runs.length) out.push('No run is in play.');
     for (const r of runs) {
         out.push(`${r.account}  ${r.state}  clock ${n(r.clock)}  boards ${r.done}/${r.splits.length}  score ${r.score === null ? 'not known' : n(r.score)}${r.delta === null ? '' : ` (${signed(r.delta)} against ${race.best!.account})`}`);

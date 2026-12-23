@@ -23,6 +23,8 @@ const dashboardServer = await bindRetry(() => Bun.serve({
     hostname: HOST,
     port: PORT,
     idleTimeout: 0,
+    // Bun's own error page shows source lines and file paths.
+    development: false,
     fetch: createFetchHandler(),
 }), { log: console.log });
 

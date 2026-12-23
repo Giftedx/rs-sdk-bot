@@ -40,13 +40,23 @@ git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules <this repo>
 cd rs-sdk-bot
 git -C vendor/rs-sdk config core.autocrlf false
 git -C vendor/rs-sdk config core.eol lf
-bun tools/worktree-setup.ts
+bun tools/worktree-setup.ts --bench
 bun run check-pin
 ```
 
-Setup installs dependencies and applies the bot's session observer. The SDK needs LF line endings for the content pack and local accounts.
+Setup installs the dependencies, applies the bot's session observer and prepares the practice server. Without it, each command stops with `Cannot find module '../../../vendor/rs-sdk/...'`. The SDK needs LF line endings for the content pack and local accounts.
 
 For an existing clone, preserve any local edits before switching SDK commits. Run `git submodule sync -- vendor/rs-sdk` to use the fork. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
+
+## Play your first bot
+
+```
+bun run bench skiller:woodcutting:fresh45
+```
+
+This starts a practice server on your PC and plays a new account from level 1 to 45 Woodcutting. It needs no login and touches no live account. The last table shows the logged-in ticks, the number that every change here tries to lower. The first run also builds the server, which takes about 2 minutes. It needs 5 GB of free memory.
+
+To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a quest name to `bun run bench`.
 
 ## Commands
 

@@ -329,3 +329,4 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
 .op-bill-card{margin-bottom:7px;display:grid;gap:4px}
 .op-bill-meta{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--fin-tx-2);flex-wrap:wrap}
 .good{color:var(--fin-good)}
+.op-first{display:grid;gap:8px;padding:12px;background:var(--fin-0,#1b1b1b);border-left:2px solid #dc8a00}.op-first strong{color:#dc8a00;font:16px RSBold,Tahoma}.op-first p{margin:0;line-height:1.45}.op-first code{padding:6px 8px;background:#111;color:#e8e8e8;font:12px Consolas,monospace;overflow-wrap:anywhere;user-select:all}

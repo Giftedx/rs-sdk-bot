@@ -345,3 +345,28 @@ test('the dashboard page forbids framing by other origins', async () => {
     expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'self'");
     expect(res.headers.get('x-frame-options')).toBe('SAMEORIGIN');
 });
+
+test('the server hides its errors, refuses a wrong method and lets only its own scripts run', async () => {
+    const from = { requestIP: () => ({ address: '127.0.0.1' }) }, base = 'http://127.0.0.1:3100';
+    const broken = createFetchHandler({ current: () => { throw Error('secret F:/path/file.ts'); } });
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+        const res = await broken(new Request(base + '/api/state'), from);
+        expect(res.status).toBe(500);
+        expect(await res.text()).not.toMatch(/secret|file\.ts/);
+    } finally { console.error = quiet; }
+    const handler = createFetchHandler();
+    // Bun hands a request with a bad Host over with a path as its URL.
+    expect((await handler({ url: '/api/state', method: 'GET', headers: new Headers() } as Request, from)).status).toBe(400);
+    for (const method of ['DELETE', 'PUT', 'POST']) expect((await handler(new Request(base + '/api/state', { method }), from)).status).toBe(405);
+    const page = await handler(new Request(base + '/'), from), csp = page.headers.get('content-security-policy')!;
+    expect(csp).toMatch(/^script-src 'self' 'sha256-[^']+'; object-src 'none'; base-uri 'none'/);
+    expect(csp).not.toMatch(/unsafe|https?:/);
+    const html = await page.text();
+    expect(html.match(/<script>/g)).toHaveLength(1);
+    // The page asks no other site for a file, so it works offline and tells nobody that it is open.
+    expect(html).not.toMatch(/<(?:link|script|img)[^>]+(?:href|src)="https?:/);
+    for (const path of ['/', '/race.js', '/client-assets/none.png', '/api/our-names']) expect((await handler(new Request(base + path), from)).headers.get('x-content-type-options')).toBe('nosniff');
+    expect((await handler(new Request(base + '/api/our-names'), from)).headers.get('cross-origin-resource-policy')).toBe('cross-origin');
+});
