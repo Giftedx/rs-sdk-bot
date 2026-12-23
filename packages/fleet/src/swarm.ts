@@ -1930,16 +1930,18 @@ export function syncDeathHolds(
     }
 }
 
+// The swarm does not start with an unreadable hold or end-state file, so both reach the disk before the rename: a power
+// cut after a rename with no flush can leave an empty file under the final name.
 export function persistHolds(file: string, holds: readonly ScriptHold[]): void {
     const temporary = `${file}.tmp-${process.pid}`;
-    try { writeFileSync(temporary, JSON.stringify(holds, null, 1)); renameRetry(temporary, file); }
+    try { writeFileSync(temporary, JSON.stringify(holds, null, 1), { flush: true }); renameRetry(temporary, file); }
     catch (e) { try { rmSync(temporary, { force: true }); } catch { /* retain the original error */ } throw e; }
 }
 
 export function persistEnded(file: string, ended: ReadonlyMap<string, EndRecord>): void {
     const temporary = `${file}.tmp-${process.pid}`;
     const normalized = dedupeEnded(ended);
-    try { writeFileSync(temporary, JSON.stringify(Object.fromEntries(normalized), null, 1)); renameRetry(temporary, file); }
+    try { writeFileSync(temporary, JSON.stringify(Object.fromEntries(normalized), null, 1), { flush: true }); renameRetry(temporary, file); }
     catch (e) { try { rmSync(temporary, { force: true }); } catch { /* retain the original error */ } throw e; }
 }
 

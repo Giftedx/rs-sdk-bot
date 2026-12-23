@@ -9,7 +9,7 @@ import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
 const SHARED_ASSETS_DIR=join(dashDir,'client-assets');
-const IMPORTED_TEXT_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt'] as const;
+const IMPORTED_TEXT_FILES=['index.html','xp-tracker.js','race.js','race.css','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','runelite-chrome.css','items.json','RUNELITE-LICENSE.txt'] as const;
 let importedTextCache:Map<string,string>|null=null;
 let rawShellSource:string|null=null;
 let linkedAssetsDirs:string[]=[];
@@ -20,7 +20,7 @@ function getImportedTexts(){
  for(const f of IMPORTED_TEXT_FILES){
   let text=readFileSync(join(dashDir,f),'utf8');
   if(/\.(html|css|js)$/i.test(f)){
-   text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|items|worldmap)\.(css|js|png|json)/g,'$1.$2')
+   text=text.replace(/\/(client-shell|client-viewer|map-shell|operations|xp-tracker|race|items|worldmap)\.(css|js|png|json)/g,'$1.$2')
     .replace(/['"]\/client-assets\//g,m=>m[0]+'client-assets/')
     .replace(/items\.png/g,'items.webp')
     .replace(/worldmap\.png/g,'worldmap.webp');
@@ -240,7 +240,7 @@ test('verifyStaticBundle confirms zero 404 asset links in dashboard sources and 
  const bundle=join(dir,'site');
  try{
   mkdirSync(bundle);
-  for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','runelite-chrome.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','items.png','worldmap.png']){
+  for(const f of ['index.html','client-shell.js','client-shell.css','operations.js','operations.css','runelite-chrome.css','map-shell.js','map-shell.css','client-viewer.css','xp-tracker.js','race.js','race.css','items.png','worldmap.png']){
    if(existsSync(join(dashDir,f)))cpSync(join(dashDir,f),join(bundle,f));
   }
   attachClientAssets(bundle);

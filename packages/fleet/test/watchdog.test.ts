@@ -9,6 +9,7 @@ import { QUALIFICATION_MISSING } from '../src/session-recovery';
 import {
     STALL_MS,
     publisherRepo,
+    publisherState,
     recoveryLog,
     restartCommand,
     runWatchdogPass,
@@ -38,6 +39,17 @@ afterAll(() => {
 });
 
 describe('fleet watchdog', () => {
+    test('the publisher is down when its lock names a process that started after the lock was written', () => {
+        const lock = join(scratch(), 'dashboard-publish.lock');
+        expect(publisherState(lock, () => false)).toEqual({ pid: 0, running: false });
+        writeFileSync(lock, String(process.pid));
+        expect(publisherState(lock, () => false)).toEqual({ pid: process.pid, running: true });
+        expect(publisherState(lock, (pid, at) => pid === process.pid && at > 0)).toEqual({ pid: process.pid, running: false });
+        // A lock cut short by a power loss names no process.
+        writeFileSync(lock, '');
+        expect(publisherState(lock, () => false).running).toBe(false);
+    });
+
     test('detects stalled progress, builds controller restart commands, parses publisher repo and recovery log', () => {
         const t0 = 1_000_000;
         expect(stalled([

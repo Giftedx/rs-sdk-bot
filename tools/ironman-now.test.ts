@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { currentStage, holdText, ironmanJobs, ironmanLines, OVERRUN_FACTOR, readIronmanRows, RUNNER_SCRIPT, stageTail, STATUS_FRESH_MS, type IronmanRow } from './ironman-now';
@@ -167,6 +167,17 @@ test('readIronmanRows reads the status, the state file, the stage log tail and t
             ['Held', false, false, 'plan-02-b', null, true, 'stop file .practice/stop-Held: "owner hold: wait"'],
         ]);
         expect(rows[0]!.planned).toBeGreaterThan(0);
+        // The next stage plays on with the RESULT line of the passed stage still in the status file: the account is online.
+        const status = join(root, '.practice', 'live', 'status', 'HaggisIron.json');
+        writeFileSync(status, JSON.stringify({ at: NOW - 3000, result: 'RESULT ok' }));
+        // A second attempt: the tail counts it alone, the stage ticks and the line count both.
+        appendFileSync(join(live, 'logs', 'HaggisIron', `${s}.log`), ['', header(s, 'HaggisIron'), planRow(s, 'wc-3t-draynor'), 'START 3083 3239 0', health(s, 50, 5), ''].join('\n'));
+        const again = readIronmanRows(root, null, NOW)[0]!;
+        expect([again.online, again.tail?.ticks, again.stageTicks]).toEqual([true, 50, 176]);
+        expect(ironmanLines([again]).lines.join(' ')).toContain('176 of');
+        // After the stage passed, the same result ends the session.
+        writeFileSync(join(live, 'state-HaggisIron-Mightyrod.json'), JSON.stringify({ stages: { [s]: { status: 'passed', startedAt: '2026-12-17T06:48:43.245Z' } } }));
+        expect(readIronmanRows(root, null, NOW)[0]!.online).toBe(false);
         expect(rows[1]!.seenAgoMs).toBeNull();
         expect(readIronmanRows(root, null, NOW).map(r => r.runner)).toEqual([null, null, null]);
         expect(readIronmanRows(join(root, 'none'), null, NOW)).toEqual([]);
@@ -175,7 +186,7 @@ test('readIronmanRows reads the status, the state file, the stage log tail and t
     }
 });
 
-test('readIronmanRows: a LOGOUT or a RESULT is offline, a --to stage that runs is not done, and the row comes from PLAN_ROW_START', () => {
+test('readIronmanRows: a LOGOUT, or a RESULT with no running stage, is offline, a --to stage that runs is not done, and the row comes from PLAN_ROW_START', () => {
     const root = mkdtempSync(join(tmpdir(), 'ironman-now-'));
     try {
         const live = join(root, '.practice', 'ironman-live-run');
@@ -187,7 +198,7 @@ test('readIronmanRows: a LOGOUT or a RESULT is offline, a --to stage that runs i
             { account: a, script: RUNNER_SCRIPT, enabled: true, args: ['--account', a, '--to', s] })) }));
         for (const a of ['Out', 'Ended', 'Runs']) {
             writeFileSync(join(status, `${a}.json`), JSON.stringify({ at: NOW - 1000, result: a === 'Ended' ? 'ok' : '' }));
-            writeFileSync(join(live, `state-${a}-Mightyrod.json`), JSON.stringify({ stages: { [s]: { status: 'running', startedAt: '2026-12-17T06:48:43.245Z' } } }));
+            writeFileSync(join(live, `state-${a}-Mightyrod.json`), JSON.stringify({ stages: { [s]: { status: a === 'Ended' ? 'failed' : 'running', startedAt: '2026-12-17T06:48:43.245Z' } } }));
         }
         writeFileSync(join(live, 'logs', `${s}.log`), [
             header(s, 'Out'), 'START 1 1 0', health(s, 50, 1), 'LOGOUT logged-out',

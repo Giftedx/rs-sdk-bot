@@ -16,6 +16,7 @@ import {syncSiteFiles} from './site-files';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
+import {pidStartedAfter} from '../core/src/proc';
 import {expandQuests} from './quest-pack';
 import {startLiveStream} from './live-stream';
 import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,pushDue,withoutClocksHashValue} from './publish-relay';
@@ -390,7 +391,7 @@ export function verifyStaticBundle(
 }
 
 // The hash of the page files in a site folder (null when it holds none): it changes when, and only when, the page does.
-const PAGE_HASH_FILES=['index.html','shim.js','config.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','xp-tracker.js','runelite-chrome.css'];
+const PAGE_HASH_FILES=['index.html','shim.js','config.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','xp-tracker.js','race.js','race.css','runelite-chrome.css'];
 let deployedPage:string|null|undefined;
 export function pageHash(dir:string):string|null{
  const h=createHash('sha1');let any=false;
@@ -548,7 +549,7 @@ if(import.meta.main){
   const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','publish.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,out],env:leanBunEnv({...process.env,PUBLISH_LOG_DIRECT:'1'})});
   closeSync(out);child.unref();console.log(`PUBLISH started pid ${child.pid} (log .practice/dashboard-publish.log)`);process.exit(0);
  }
- if(existsSync(lock)){const pid=Number(readFileSync(lock,'utf8'));if(pid>0&&pid!==process.pid&&alive(pid)){log(`PUBLISH already running pid ${pid}`);process.exit(0);}}
+ if(existsSync(lock)){const pid=Number(readFileSync(lock,'utf8'));if(pid>0&&pid!==process.pid&&alive(pid)&&!pidStartedAfter(pid,statSync(lock).mtimeMs)){log(`PUBLISH already running pid ${pid}`);process.exit(0);}}
  mkdirSync(prac,{recursive:true});writeFileSync(lock,String(process.pid));
  const release=()=>{try{if(readFileSync(lock,'utf8')===String(process.pid))rmSync(lock);}catch{/* gone */}};
  process.on('exit',release);process.on('SIGINT',()=>process.exit(0));process.on('SIGTERM',()=>process.exit(0));

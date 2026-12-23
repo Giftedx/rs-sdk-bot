@@ -18,7 +18,7 @@ import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, e
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
-import { gapHistory, gates, haggisPlan, race, requests, swarm, type SwarmJob } from './plans';
+import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
 import { events, flows, phaseSince, practiceNames, rate, readStatuses, spark } from './statuses';
 import { alerts, fleetSides, foodChain, roleView, tickHealthView, vaultTrend } from './views';
@@ -372,6 +372,7 @@ function buildState() {
         swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
         viewerTimings: viewerTimings.slice(0, 20),
+        splits: raceSplits(now),
         race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,
         pageVersion: every(5_000, 'pageVersion', () => {
             let maxMt = 0;

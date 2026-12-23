@@ -1,38 +1,35 @@
 # rs-sdk-bot
 
-This project uses the MIT-licensed rs-sdk for [Max Bittker’s live server](GLOSSARY.md) and a local practice server.
+A team of bots that speedruns a 2004 RuneScape world. **One clock, 22 boards.**
 
-Start with [the working guide](AGENTS.md), [current plan](docs/plans/joined-plan.md), [fleet operations runbook](docs/fleet-operations.md), and [research map](research/INDEX.md).
-Use the [swarm script contract](docs/script-contract.md) for reusable scripts, account admission, progress and recovery.
-Open the [Fleet System Map](docs/fleet-system-map.html) in a browser for the control paths, job choices, recovery and shared fleet data.
+Each Iron Man run races Overall, 20 skills and Quest Points at the same time, alone, with no help from another account. Every logged-in tick costs one tick on every board that is still open. So the project has one question for each change: does it save ticks on the board clock?
 
-## Game revision and SDK updates
+The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
 
-Revision 289 is the compatibility target for the server, client and game content. Max operates the live server.
-Our local server changes affect practice only.
+![The dashboard on a live run: the game world on the left, the Race panel with the board clock and the splits on the right](docs/images/race-panel.webp)
 
-The [public hiscore schema](packages/planner/src/public-hiscores.json) tracks Max's deployed content. Revision 289 alone does not identify the cache format or the enabled skills.
-Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains category 21. The SDK defaults to 10× XP for Slayer and 25× for other skills.
-Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
+## See the race
 
-Keep Ironman runs offline until the complete route passes practice with the live settings.
-Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
-Check the action and packet traces separately. Qualification never starts a live run.
+```
+bun tools/race.ts                 # every live run: clock, stage, next boards
+bun tools/race.ts DeadHaggis      # all 22 splits of one run
+bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
+```
 
-[MaxBittker/rs-sdk](https://github.com/MaxBittker/rs-sdk) is upstream.
-[Giftedx/rs-sdk](https://github.com/Giftedx/rs-sdk) is our fork.
-Merge upstream changes into the fork. Keep our optimizations and customizations on top.
-If a change conflicts with revision 289, resolve the conflict before release.
+A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a projected time: the clock now, plus the plan ticks before that board completes. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
 
-For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
-CI and practice use that commit and the same local patch.
-Advance both references together when the next SDK build passes its checks.
+## Find your way
 
-The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
-The [SDK notes](patches/rs-sdk.md) describe the local changes.
-Check both before an upgrade. When the fork supplies a local change, remove the duplicate patch after testing it.
-Run `bun run check-pin` to check the selected commit and observer patch.
-Compare the fork with upstream separately to find missing changes.
+| You want to | Read |
+|---|---|
+| Work on the project | [The working guide](AGENTS.md), then the [current plan](docs/plans/joined-plan.md) |
+| Write or reuse a script | [The script contract](docs/script-contract.md), for scripts, account admission, progress and recovery |
+| Run or repair the fleet | [The operations runbook](docs/fleet-operations.md) |
+| See how the parts connect | [The fleet system map](docs/fleet-system-map.html), in a browser: control paths, job choices, recovery and shared data |
+| Look up a finding | [The research map](research/INDEX.md) |
+| Look up a word | [The glossary](GLOSSARY.md) |
+
+The project uses the MIT-licensed rs-sdk for [Max Bittker’s live server](GLOSSARY.md) and a local practice server.
 
 ## Setup
 
@@ -56,6 +53,7 @@ For an existing clone, preserve any local edits before switching SDK commits. Ru
 | Command | What it does |
 |---|---|
 | `bun tools/now.ts` | Prints host headroom, heavy jobs, controllers, fleet state, and checkout status |
+| `bun tools/race.ts` | Prints the live Iron Man runs as splits: one clock, 22 boards, each against our best finished run |
 | `bun tools/typecheck-narrow.ts` | Narrow `< 3 min` TypeScript check on changed files and 1-hop reverse importers (full `bun run typecheck` runs on CI) |
 | `bun test <changed-files>` | Focused `< 3 min` unit tests (full `bun test ./scripts ./packages ./tools` runs via `gh workflow run CI --ref <branch>`) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
@@ -89,6 +87,34 @@ The Fleet Brain (`packages/brain/`) owns deterministic account planning, supply 
 - `vendor/` - third-party reference clones (`vendor/rs-sdk` is the tracked submodule; others are created by `scripts/clone-vendor.sh`)
 - `docs/` and `research/` - design architecture, contract, operations runbook, plans, and measured results (`research/INDEX.md`)
 - `patches/rs-sdk.md` - how we work around rs-sdk behaviour
+
+## Game revision and SDK updates
+
+Revision 289 is the compatibility target for the server, client and game content. Max operates the live server.
+Our local server changes affect practice only.
+
+The [public hiscore schema](packages/planner/src/public-hiscores.json) tracks Max's deployed content. Revision 289 alone does not identify the cache format or the enabled skills.
+Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains category 21. The SDK defaults to 10× XP for Slayer and 25× for other skills.
+Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
+
+Keep Ironman runs offline until the complete route passes practice with the live settings.
+Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
+Check the action and packet traces separately. Qualification never starts a live run.
+
+[MaxBittker/rs-sdk](https://github.com/MaxBittker/rs-sdk) is upstream.
+[Giftedx/rs-sdk](https://github.com/Giftedx/rs-sdk) is our fork.
+Merge upstream changes into the fork. Keep our optimizations and customizations on top.
+If a change conflicts with revision 289, resolve the conflict before release.
+
+For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
+CI and practice use that commit and the same local patch.
+Advance both references together when the next SDK build passes its checks.
+
+The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
+The [SDK notes](patches/rs-sdk.md) describe the local changes.
+Check both before an upgrade. When the fork supplies a local change, remove the duplicate patch after testing it.
+Run `bun run check-pin` to check the selected commit and observer patch.
+Compare the fork with upstream separately to find missing changes.
 
 ## Fleet operations
 

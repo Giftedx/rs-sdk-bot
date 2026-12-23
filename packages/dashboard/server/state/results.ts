@@ -124,7 +124,9 @@ function scripts(proofs: Map<string,ProofEntry>) {
     }).sort((a, b) => b.last - a.last);
 }
 
-type LeaseDiagnostic = { side: string; host: string | null; pid: number | null; at: number | null; ageMs: number | null; stale: boolean | null };
+type LeaseDiagnostic = { side: string; host: string | null; pid: number | null; at: number | null; ageMs: number | null; stale: boolean | null; retired?: boolean };
+// A side with no lease write for this long runs no controller any more. It is history, not a fault to look at.
+const LEASE_RETIRED_MS = 7 * 86_400_000;
 function readLeaseDiagnostics(dir: string, now: number): LeaseDiagnostic[] {
     if (!existsSync(dir)) return [];
     try {
@@ -156,7 +158,7 @@ function fleetDiagnostics(now: number) {
         leaseDiagCache = { dir: leaseDir, at: now, leases: readLeaseDiagnostics(leaseDir, now) };
     }
     const leases = leaseDiagCache.leases
-        .map(l => ({ ...l, ageMs: l.at !== null ? now - l.at : null, stale: l.at !== null ? now - l.at >= LEASE_MAX_AGE_MS : null }));
+        .map(l => ({ ...l, ageMs: l.at !== null ? now - l.at : null, stale: l.at !== null ? now - l.at >= LEASE_MAX_AGE_MS : null, retired: l.at !== null && now - l.at >= LEASE_RETIRED_MS }));
     const head = allResults[0];
     const tail = allResults.length ? allResults[allResults.length - 1] : undefined;
     if (

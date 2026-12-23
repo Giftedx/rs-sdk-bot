@@ -2,7 +2,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateView, requestEvidence } from '../../evidence';
 import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
-import { append, cached, FILES, NL, practice, root, tailJsonl } from '../config';
+import type { Race } from '../../../planner/src/race-splits';
+import { append, cached, FILES, NL, practice, root, sourceRoot, tailJsonl } from '../config';
 import { leanBunEnv } from '../../../core/src/lean-bun-env';
 import { ALL_BOARDS } from '../world';
 
@@ -232,6 +233,25 @@ function race() {
         return value;
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
 }
+// The live Iron Man runs as splits (packages/planner/src/race-splits.ts). The reader needs the stage plan of scripts/, so
+// it runs as its own process, about 0.4 s of CPU for each read. A failed read keeps the last good race.
+const SPLITS_MS = 15_000;
+let splits: Race | null = null, splitsAt = 0, splitsReading = false;
+async function readSplits(): Promise<void> {
+    const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
+        { cwd: sourceRoot, stdout: 'pipe', stderr: 'pipe', env: leanBunEnv(process.env), windowsHide: true, timeout: 30_000 });
+    const [text, error] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+    if (await p.exited !== 0) throw Error(error.trim().slice(-200) || `exit ${p.exitCode}`);
+    splits = JSON.parse(text) as Race;
+}
+function raceSplits(now: number): Race | null {
+    if (!splitsReading && now - splitsAt >= SPLITS_MS && existsSync(join(practice, 'ironman-live-run'))) {
+        splitsReading = true;
+        splitsAt = now;
+        void readSplits().catch(e => console.error(`race splits not read: ${String(e)}`)).finally(() => { splitsReading = false; });
+    }
+    return splits;
+}
 // Readiness report only: no --authorize here. A dashboard refresh must never authorize login.
 async function runGate() {
     if (process.env.DASH_READ_ONLY === '1') return;
@@ -250,6 +270,7 @@ export {
     gates,
     haggisPlan,
     race,
+    raceSplits,
     requests,
     runGate,
     swarm,
