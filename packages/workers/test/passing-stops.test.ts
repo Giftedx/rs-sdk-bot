@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { CHOMPY_SEASONINGS, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
-import { presetFor } from '../src/quest/sweep-plan';
+import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
 const flags = (dragon: string, observatory: string) => [{ name: 'Dragon Slayer', state: dragon }, { name: 'Observatory Quest', state: observatory }];
 const NEW = flags('not started', 'not started');
@@ -47,6 +47,20 @@ describe('passing stops', () => {
         expect(passingWithdraw('grail', NEW, { pack: [{ id: BUCKET, count: 1 }], bank, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('grail', NEW, { pack, bank: [...bank, { id: GLASS, count: 1 }], free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('grail', flags('not started', 'complete'), { pack, bank, free: 19 }, ON)).toEqual([]);
+    });
+
+    test('the Scorpion Catcher sweep takes coins for the Chompy seasonings at Hudo', () => {
+        const kit = needs(presetFor('chompybird'), false, 'chompybird');
+        for (const { id } of CHOMPY_SEASONINGS) expect(kit.get(id)).toBe(1);
+        for (const id of CHOMPY_NEVER_ASKED) expect(kit.has(id)).toBe(false);
+        const chompy = (state: string) => [{ name: 'Big Chompy Bird Hunting', state }], TOMATO = 1982, COINS = 995;
+        expect(hudoShort(chompy('not started'), id => id === TOMATO ? 1 : 0).map(i => i.id)).toEqual([2128, 1957]);
+        expect(hudoShort(chompy('complete'), () => 0)).toEqual([]);
+        const rich = [{ id: COINS, count: 2_000 }], pack: { id: number; count: number }[] = [];
+        expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, ON)).toEqual([{ id: COINS, count: HUDO_COINS }]);
+        expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('scorpion', chompy('complete'), { pack, bank: rich, free: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, {})).toEqual([]);
     });
 
     test('Crandor gives the Observatory at most the 2 planks in reach', () => {

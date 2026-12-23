@@ -1080,7 +1080,11 @@ Findings:
   `fycie.rs2:54`), and `random(n)` pushes `scriptRandom() * n` as an int (engine
   `script/handlers/NumberOps.ts:32-35`), so it is always 0: Rantz onion, Bugs equa leaves, Fycie tomato in all 3 proof
   runs. The script still reads each pick from the dialog and logs `cooked with onion, equa leaves, tomato (asked onion,
-  equa leaves, tomato)` from the inventory counts. Only those 3 seasonings are needed; the preset carries all 6.
+  equa leaves, tomato)` from the inventory counts. Only those 3 seasonings are needed; the preset carries all 6, and
+  the sweep takes 3 (`packages/workers/src/quest/sweep-plan.ts` `CHOMPY_NEVER_ASKED`).
+- Hudo in the Grand Tree sells the 3 seasonings, and the Scorpion Catcher tour passes him (`hudoStop`, 34 to 35 ticks,
+  bench `extra:sweep-scorpion-hudo`). With them in the pack the quest stages in 357 ticks from Thormac (bench
+  `extra:sweep-hudo-chompybird`, seeds 7 to 9). Without them two live runs staged in 588 and 643 ticks from Seers.
 - The tick spread is the chompy spawn: each placed toad rolls 1 in 5 every 25 ticks for 4 rolls
   (`bloated_toad.rs2:89-118`). Run 2 placed a second toad for the bot's own chompy (583 ticks).
 - Trial 1 failed at the swamp bubbles: the nearest bubbles were out of reach in the swamp (`I can't reach that!`). The

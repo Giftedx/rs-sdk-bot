@@ -512,6 +512,23 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
+    // The plan row's order: Scorpion Catcher before Big Chompy Bird Hunting, from Seers, so the tour buys the Chompy
+    // seasonings at Hudo. -hudo-chompybird: Big Chompy Bird Hunting from Thormac with those seasonings.
+    { key: 'extra:sweep-scorpion-hudo', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62', 'QUEST_PASSING_STOPS=1'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1982, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '') },
+    { key: 'extra:sweep-hudo-chompybird', script: 'scripts/aio-quester.ts', preset: 'quest_chompybird', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'chompybird', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      presetConfig: { ...PRESETS.quest_chompybird!, position: { x: 2701, z: 3404, level: 3 },
+        inventory: [[995, 150], [2128, 1], [1957, 1]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 1700], [563, 100], [556, 120], [555, 5], [554, 30], [557, 5], [558, 60], [329, 170], [841, 1], [882, 39], [1351, 1], [946, 1], [1982, 1], [314, 200]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: ok },
     // The same account stopped in the tour at Varrock, before the Seer (journal stage 1): the card signed by the Rising Sun
     // (%barcrawl 77 = 1 plus bit 11) and the cage with scorpion C (462). It goes on in place and still needs the Seer.
     { key: 'extra:sweep-scorpion-resume-tour', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,

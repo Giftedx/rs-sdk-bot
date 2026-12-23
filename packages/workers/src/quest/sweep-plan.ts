@@ -29,6 +29,9 @@ export { BUCKET, gatherPlan, LOC_SOURCES, MILK, SEA, type Gather, type Pt };
 type Item = { id: number; count: number };
 export type Walked = { ok: boolean; reason?: string; detail?: string; ticks?: number };
 
+/** The potato, the cabbage and the doogle leaves: no ogre asks for them (passing-stops.ts CHOMPY_SEASONINGS). */
+export const CHOMPY_NEVER_ASKED: readonly number[] = [1942, 1965, 1573];
+
 export const BANKS: Array<Tile & { site?: string }> = knownBankRecords();
 
 export const countItems = (rows: readonly Item[], id: number) => {
@@ -65,7 +68,7 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
         ...(quest === 'mortton' ? { coins: 4000 } : {}),
         ...(quest === 'chompybird'
-            ? { inventory: [...(p.inventory ?? []).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
+            ? { inventory: [...(p.inventory ?? []).filter((i) => !CHOMPY_NEVER_ASKED.includes(i.id)).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
             : {}),
         // Death Plateau accepts both homemade (2064, unsold) and premade Blurberry Special (2028, Blurberry Bar).
         ...(quest === 'death'

@@ -778,8 +778,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // the current kit for the wolves in Feldip first. Lost City is last, and the quest worker leaves through Lumbridge.
     'qp-mid-skilling': {
         steps: [
-            sweep('elemental', 'Elemental Workshop'), sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('scorpion', 'Scorpion Catcher'),
-            sweep('zanaris', 'Lost City'),
+            // Scorpion Catcher first: Thormac's tower is by Seers, and its Barcrawl passes Hudo, who sells the onion, the
+            // equa leaves and the tomato of Big Chompy Bird Hunting (passing-stops.ts hudoStop).
+            sweep('elemental', 'Elemental Workshop'), sweep('scorpion', 'Scorpion Catcher', PASSING_STOPS),
+            sweep('chompybird', 'Big Chompy Bird Hunting'), sweep('zanaris', 'Lost City'),
         ],
         evidence: 'research/quest-points-board.md (Elemental Workshop, Big Chompy Bird Hunting, Scorpion Catcher, Lost City)',
     },
