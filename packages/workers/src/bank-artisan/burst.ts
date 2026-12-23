@@ -493,8 +493,14 @@ export async function tryDirectBankOpen(
     if (!hasDirectChannel(s)) return false;
     const state = () => s.sdk.getState();
     const requireObs = opts.requireObservation !== false && typeof s.bankObservation === 'function';
-    if (state()?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
     const bankTarget = { x: targetBank.x, z: targetBank.z, level: targetBank.level ?? 0 };
+    // walkCloseBank does not wait for the close, so the bank the player leaves still reads open for a tick.
+    // From this far no booth or banker of the target is in reach: the caller walks first.
+    const at = state()?.player;
+    const reach = Math.max(opts.rangeRadius ?? 14, 14) + (opts.boundsRadius ?? 2);
+    if (at && ((at.level ?? 0) !== bankTarget.level
+        || Math.max(Math.abs(at.worldX - bankTarget.x), Math.abs(at.worldZ - bankTarget.z)) > reach)) return false;
+    if (state()?.bank?.isOpen && (!requireObs || s.bankObservation?.())) return true;
     if (await tryOpenBankerNpc(s as FastBankSession, {
         targetBank: bankTarget,
         boundsRadius: Math.max(opts.boundsRadius ?? 2, 3),

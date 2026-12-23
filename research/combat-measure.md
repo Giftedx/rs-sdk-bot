@@ -1501,6 +1501,15 @@ ticks (runs 47423733171 and 47424074784) or stopped at its HP floor (21-24 of 99
 cannot cost less than about 20 ticks; at that cost and the measured trip overhead (about 360 ticks for 25 goutweed)
 a herb would cost about 35 ticks against the druids' 58.4-63.4.
 
+**Claim:** after `walkCloseBank` the client still shows the old bank as open for a tick. `tryDirectBankOpen`
+(`packages/workers/src/bank-artisan/burst.ts`) accepts an open bank only when the player is in reach of the wanted bank.
+With the range check a vial trip from the Falador bank decants at Yanille and takes one trip in place of five.
+**Conditions:** lockstep, `extra:herb-vials-from-falador` (`scripts/measure/skiller-bench-cases.ts`): Herblore 98, coins
+and 5 unidentified irits in the pack, 112 three-dose restores in the bank, no vials.
+**Evidence:** 590 ticks and 4 full decants on seeds 7, 8 and 9 (hosted run 51203038042). Without the range check, seed 7
+takes 1,967 ticks and each decant recovers 0 vials.
+**Gap:** `tryOpenBankerNpc` and `ensureBankOpen` (`packages/core/src/bank-trip.ts`) have no range check of their own.
+
 ### Contested respawns
 
 **Claim:** at a contested NPC spawn the first attack wins only from beside the spawn tile and only when it goes out
