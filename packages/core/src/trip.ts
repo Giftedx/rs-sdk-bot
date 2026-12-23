@@ -108,16 +108,24 @@ export function runesSpent(legs: readonly Leg[], worn?: readonly string[], heldI
 // a record whose every requirement set is non-empty (Fishing Guild, Zanaris, Canifis, ...) needs a skill, quest or
 // item that callers outside that area do not check, and a walk there fails or wastes a route search.
 // Standing on the Morytania surface already implies Priest in Peril access, so knownBankRecordsFor / knownBanksFor
-// include Canifis Bank (bank:canifis-bank:0) for departures from Morytania surface.
+// include Canifis Bank (bank:canifis-bank:0) for departures from Morytania surface. Shilo Village works the same way: its
+// gates open only after the quest, so an account inside the walls can use its bank (live HaggisBTW plan-25 stood at that
+// bank and went 172 ticks to Draynor).
 export const isMorytaniaSurfaceTile = (t: Tile): boolean =>
     t.level === 0 && ((t.x >= 3423 && t.x <= 3720 && t.z >= 3150 && t.z <= 3600) ||
         // The ground floor of the Slayer Tower extends west of the Paterdomus exit (m53_55.jm2).
         (t.x >= 3408 && t.x < 3423 && t.z >= 3536 && t.z <= 3579));
+/** Inside the walls of Shilo Village: its bank, shops, river and gem mine stairs. */
+export const inShiloVillage = (t: Tile): boolean => t.level === 0 && t.x >= 2818 && t.x <= 2866 && t.z >= 2948 && t.z <= 3002;
+/** Banks that need a quest, with the area where the account has proved that quest. */
+const LOCAL_BANKS: readonly { site: string; from: (t: Tile) => boolean }[] = [
+    { site: 'bank:canifis-bank:0', from: isMorytaniaSurfaceTile },
+    { site: 'bank:shilo-village-bank:0', from: inShiloVillage },
+];
 let bankRecordsCache: Array<Tile & { site?: string }> | undefined;
-let bankRecordsWithCanifisCache: Array<Tile & { site?: string }> | undefined;
-let canifisBankCache: (Tile & { site?: string }) | null | undefined;
 let banks: Tile[] | undefined;
-let banksWithCanifis: Tile[] | undefined;
+const localBanks = new Map<string, Tile & { site?: string }>();
+const withLocal = new Map<string, { records: Array<Tile & { site?: string }>; tiles: Tile[] }>();
 type BankRecordRow = Tile & { site?: string; requires?: unknown };
 const openBank = (b: BankRecordRow) => !Array.isArray(b.requires) || b.requires.some(r => Array.isArray(r) && r.length === 0);
 export function knownBankRecords(): Array<Tile & { site?: string }> {
@@ -128,25 +136,33 @@ export function knownBankRecords(): Array<Tile & { site?: string }> {
         const inner = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? (parsed as { banks?: unknown }).banks ?? parsed : undefined;
         const rows = Array.isArray(inner) ? inner as BankRecordRow[] : inner && typeof inner === 'object' ? Object.values(inner as Record<string, BankRecordRow>) : undefined;
         if (rows) {
-            canifisBankCache = rows.find(r => r.site === 'bank:canifis-bank:0') ?? null;
+            for (const { site } of LOCAL_BANKS) {
+                const row = rows.find(r => r.site === site);
+                if (row) localBanks.set(site, row);
+            }
             return bankRecordsCache = rows.filter(openBank);
         }
     }
-    canifisBankCache = null;
     return bankRecordsCache = Object.values((JSON.parse(readFileSync(join(repoRoot, 'packages', 'planner', 'src', 'haggis-travel.json'), 'utf8')) as { banks: Record<string, Tile & { site?: string }> }).banks);
 }
 export function knownBankRecordsFor(from?: Tile): Array<Tile & { site?: string }> {
+    return withLocalBank(from)?.records ?? knownBankRecords();
+}
+function withLocalBank(from?: Tile) {
     const open = knownBankRecords();
-    if (!from || !isMorytaniaSurfaceTile(from) || !canifisBankCache) return open;
-    return bankRecordsWithCanifisCache ??= [...open, canifisBankCache];
+    const site = from && LOCAL_BANKS.find(b => b.from(from))?.site, row = site && localBanks.get(site);
+    if (!row) return undefined;
+    const seen = withLocal.get(site);
+    if (seen) return seen;
+    const made = { records: [...open, row], tiles: [...knownBanks(), { x: row.x, z: row.z, level: row.level }] };
+    withLocal.set(site, made);
+    return made;
 }
 export function knownBanks(): Tile[] {
     return banks ??= knownBankRecords().map(b => ({ x: b.x, z: b.z, level: b.level }));
 }
 export function knownBanksFor(from?: Tile): Tile[] {
-    const open = knownBanks();
-    if (!from || !isMorytaniaSurfaceTile(from) || !canifisBankCache) return open;
-    return banksWithCanifis ??= [...open, { x: canifisBankCache.x, z: canifisBankCache.z, level: canifisBankCache.level }];
+    return withLocalBank(from)?.tiles ?? knownBanks();
 }
 
 export type PlanFailureReason = 'no_route' | 'budget';
