@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798012278672,
+ "at": 1798012904750,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -226,7 +226,9 @@
     "--plan",
     "optimized",
     "--resume",
-    "--ready-only"
+    "--ready-only",
+    "--retry-repeat",
+    "plan-00-start:1"
    ],
    "enabled": true,
    "repeat": false,
