@@ -462,6 +462,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_fenk!.inventory!.filter(i => stage === 1 || i.id === 379), ...kit.map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s),
     } as BenchCase)),
+    // Live FastHaggis: the kit without the 6 planks, west of Paterdomus with the runes in the bank. The Barbarian Outpost has 4.
+    { key: 'extra:sweep-routequest-planks-outpost', script: 'scripts/aio-quester.ts', preset: 'quest_routequest', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_routequest!, position: { x: 3379, z: 3486, level: 0 },
+        inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 6], [2957, 1]]
+            .flatMap(([id, count]) => id === 385 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
+        bank: [[556, 257], [554, 80], [555, 68], [557, 97], [563, 28], [385, 2]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: ok } as BenchCase,
     // In Search of the Myreque from a started journal (resume.ts routequestJournalStage), %routequest is varp 387,
     // %routequestmulti 388 (bits 20-22 the fixed bridge rungs, quest_routequest.varbit), %routequest_myreque_bits 389.
     // Each case starts at the Canifis inn. Below 52 the bot takes Cyreg's boat back to the Hollows; from 52 it walks

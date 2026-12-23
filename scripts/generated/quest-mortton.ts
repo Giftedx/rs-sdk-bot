@@ -463,6 +463,21 @@ try {
         q.milestone(60);
     };
 
+    // Razmire sells the planks of In Search of the Myreque: the next plank spawns are at the Barbarian Outpost.
+    const nextQuestPlanks = async () => {
+        const planks = razmirePlanks(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.inv(), q.s.bankView?.());
+        if (!planks || (q.T() >= curedUntil.razmire && !serum())) return;
+        const had = q.cnt(ITEM.plank);
+        await open('Myreque planks', 'razmire', 4);
+        if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
+        if (q.st()?.shop?.isOpen) {
+            try { await q.s.bot.buyFromShop(/^plank$/i, planks); }
+            finally { await q.s.bot.closeShop(); }
+            await q.waitUntil(() => q.cnt(ITEM.plank) >= had + planks, 4);
+        }
+        console.log(`MORTTON_PLANKS requested=${planks} held=${q.cnt(ITEM.plank)}`);
+    };
+
     // 8. The altar lit with the tinderbox (flamtaer_temple.rs2:167-234); olive oil from Razmire's general store,
     // sanctified in the flame (65, :280-304); the sacred oil on the logs (70, mortton_pyre.rs2:1-42).
     if (STAGE < 65 && !first(ITEM.sacred)) {
@@ -477,6 +492,8 @@ try {
                 await q.s.bot.closeShop();
                 await q.waitTicks(1);
                 if (!first(ITEM.olive)) await q.fail('no olive oil at Razmire');
+                // The cure of this visit pays for the planks too: a resumed quest may hold no dose for a visit at the end.
+                await nextQuestPlanks();
             }
             if (!altar()) await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
             if (altarState() === 'broken' || sanctityP() < 10) { await repairTemple(); await shut(); }
@@ -525,15 +542,6 @@ try {
     await shut();
     q.milestone(85);
     off();
-    const planks = razmirePlanks(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.inv(), q.s.bankView?.());
-    if (questDone && planks && (q.T() < curedUntil.razmire || serum())) {
-        await open('Myreque planks', 'razmire', 4);
-        if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
-        if (q.st()?.shop?.isOpen) {
-            try { await q.s.bot.buyFromShop(/^plank$/i, planks); }
-            finally { await q.s.bot.closeShop(); }
-        }
-        console.log(`MORTTON_PLANKS requested=${planks} held=${q.cnt(ITEM.plank)}`);
-    }
+    if (questDone) await nextQuestPlanks();
     await q.end(questDone, `qp=3 ops=${ops} trips=${trips}`);
 } catch (e) { await q.fail(String(e)); }
