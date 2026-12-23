@@ -1846,6 +1846,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     })),
+    // The ice dungeon with the bow, as the live NotHaggis and FastHaggis played it: Ranged 75, 1,000 iron arrows and no
+    // root banked. A wall parts the two rooms of hobgoblins, so a root in the other room is a walk of up to 14 ticks.
+    {
+      key: 'extra:ikov-limps-bow-ice-dungeon', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=9000', 'HOB_SITE=ice-dungeon'],
+      pass: (s: string) => ok(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
+      timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 75, Magic: 90, Prayer: 81, Agility: 85 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }],
+        bank: [{ id: 861, count: 1 }, { id: 884, count: 1000 }, { id: 1329, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
+          { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    },
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {
