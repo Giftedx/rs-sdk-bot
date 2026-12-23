@@ -1435,6 +1435,24 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_hero_assist!.varps, 188: 5 } },
       timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('assist side room exit: cannot cast') && s.includes('sideRoom=1 key=1') },
+    // The plan row heroes-quest through the live path (plan-row-live.ts: funding bank read, knight farm, hero-prep, quest)
+    // from the end of flax-bowstrings at the Seers bank, with the staged partner. `no-air` is live NotHaggis's bank there
+    // (STAGE_STATE plan-38-flax-bowstrings); `row-live` is live DeadHaggis's, whose Lundail trip had kept 117 air runes.
+    ...([['extra:hero-row-live', { 995: 1786, 563: 102, 554: 30, 556: 117 }],
+      ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }]] as const).map(([key, stacks]): BenchCase => ({
+      key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest', '--staged-helper', 'quest_hero_assist_staged'],
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
+      presetConfig: {
+        // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row.
+        varps: Object.fromEntries(Object.entries(PRESETS.quest_hero!.varps ?? {}).filter(([id]) => id !== '165')),
+        position: { x: 2727, z: 3493, level: 0 }, coins: 0, equipment: [], inventory: [],
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 47, Prayer: 81, Magic: 67, Cooking: 99, Woodcutting: 99, Fletching: 40, Fishing: 99, Firemaking: 99, Crafting: 87, Smithing: 91, Mining: 99, Herblore: 61, Agility: 82, Thieving: 99 },
+        bank: [...Object.entries(stacks).map(([id, count]) => ({ id: Number(id), count })),
+          ...[[1511, 3], [590, 1], [1265, 1], [1329, 1], [35, 1], [229, 1], [1590, 1], [329, 176], [333, 319], [772, 1]].map(([id, count]) => ({ id: id!, count: count! }))],
+      },
+    })),
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('helperPrep=preset') && s.includes('helperDone=true') },
