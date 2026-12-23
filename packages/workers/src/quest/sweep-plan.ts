@@ -707,7 +707,8 @@ export function elvargApproach(
 }
 
 // Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
-// fish-3t-shilo and cook-catherby, which bank about 190 salmon and 320 trout (live receipts of plan-30-cook-catherby).
+// fish-3t-shilo and cook-catherby, which bank about 510 cooked trout and salmon from the Catherby range, or about 265 from
+// the river fires (extra:fish-cook-shilo-fire); two of five are salmon.
 // The Draynor repack fills the slots that no gnome meal or cake takes with them.
 export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
 // The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor

@@ -713,11 +713,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fish-3t-shilo': {
         // A resumed trip at Fishing 99 must still check the Cooking supply at the bank.
-        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1' }],
-        evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
+        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1 FISH_COOK_FIRE=1' }],
+        evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99); river fires extra:fish-cook-shilo-fire against extra:fish-cook-shilo-bank',
     },
     'cook-catherby': {
         steps: [
+            // The river fires of fish-3t-shilo reach Cooking 99. This step cooks the fish of a run that had no log or tinderbox.
             { text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } },
             // Arhein is beside the range. The glass worker can go straight from Draynor bank to the monks.
             { text: 'scripts/aio-market.ts ITEMS=^Bucket$ STOCK_TARGET=10 STOP_AT_TARGET=1 MAX_ITEMS=10 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:arheinstore 600', skipIfOwnedIds: [1925, 1783], skipIfOwnedMin: 10 },
