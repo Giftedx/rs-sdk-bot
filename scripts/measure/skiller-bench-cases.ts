@@ -369,7 +369,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The strict Ironman's own magic shortbow for ranged-dragons (no shop sells one): one magic log at the Seers' grove
     // with the steel axe of wc-3t-draynor, cut at Fletching 80 (cut_logs.dbrow), strung with a bow string (bows.dbrow).
     // `-rune`: the same log with a rune axe (no route row gives the strict account one yet).
-    ...([['', 1353], ['-rune', 1359]] as const).map(([tag, axe]) =>
+    ...([['', 1353], ['-mithril', 1355], ['-rune', 1359]] as const).map(([tag, axe]) =>
       skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=native-processing', 'MAX_TRIPS=1'], {
         key: `extra:wc-magic-log-1${tag}`, timeoutMs: 600_000, output: /logs?=(\d+)/,
         presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: axe, count: 1 }] },
@@ -1397,6 +1397,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 85, Fletching: 40, Attack: 40, Strength: 40, Defence: 40, Hitpoints: 40, Magic: 59 }, inventory: [{ id: 1359, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 1777, count: 348 }] },
       pass: s => ok(s) && / died=false /.test(s),
     }),
+    // The ironman row fletch-willow from NotHaggis's bank at Fletching 73, with the axe it has when other players hold the
+    // Heroes' Guild runite rocks (mithril) and with the rune axe (contested-defer.ts SPEED_ONLY_REQUIRES).
+    ...([['mithril', 1355], ['rune', 1359]] as const).map(([axe, id]) =>
+      skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_STRING_RESERVE=2', 'FLETCH_TARGET=99', 'CAP=80000'], {
+        key: `extra:fletch-willow-73-${axe}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 73, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74 },
+          bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 148 }] },
+        pass: s => ok(s) && / died=false /.test(s) && new RegExp(`axe=${axe} `).test(s),
+      })),
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
