@@ -112,6 +112,9 @@ export const freeSlotsShort = (
 // One Draynor bank stop, only when it is needed: it banks what the chop and the burn do not use when the pack is too
 // full for the logs (the knight thieving stint before this row fills it: route run 47656663895 seed 9 stopped "pack full
 // at 6 of 8 logs"), and it takes the best axe when the pack and the worn items hold none.
+/** Logs to hold before the burn: with a knife one log stays for the 3-tick mining of the next row (knife-reset.ts). */
+export const chopGoal = (want: number, knifeHeld: boolean): number => want + (knifeHeld ? 1 : 0);
+
 async function prepare(s: Session, want: number) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
     if (hasAxe(s) && short() === 0) return;
@@ -190,8 +193,9 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
     let burnt = 0;
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         const want = logsFor(fmXp(s), level);
-        await prepare(s, want);
-        await chop(s, want);
+        const goal = chopGoal(want, held(s, KNIFE) > 0);
+        await prepare(s, goal);
+        await chop(s, goal);
         const p = s.sdk.getState()?.player;
         if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
             if (p.level === 0 && p.worldX >= 3130 && p.worldZ >= 3220 && p.worldZ <= 3275) {

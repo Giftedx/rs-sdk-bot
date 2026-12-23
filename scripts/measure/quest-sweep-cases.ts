@@ -359,6 +359,11 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:cook-job-spawn-kitchen', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1'],
       pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s),
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } },
+    // The same job from the ghost's coffin, as the plan row starts it: `knife` takes the Lumbridge knife on the way to the egg.
+    ...(['plain', 'knife'] as const).map(mode => ({ key: `extra:cook-job-coffin-${mode}`, script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1', ...(mode === 'knife' ? ['COOK_ROUTE_KNIFE=1'] : [])],
+      pass: s => ok(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s) && (mode === 'plain' || /^QUEST_COOK_JOB_KNIFE \{"taken":true/m.test(s)),
+      presetConfig: { position: { x: 3248, z: 3193, level: 0 }, coins: 25, inventory: [1351, 590, 303, 1925, 1931, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
     ...(['gather', 'owned'] as const).map(mode => ({ key: `extra:sweep-ball-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,

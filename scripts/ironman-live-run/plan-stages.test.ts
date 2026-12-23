@@ -1406,6 +1406,7 @@ test("the Waterfall row picks the Witch's House cheese and carries its gloves; C
     expect(sweep!.quest).toBe('Waterfall Quest');
     const [cook] = (PLAN_ROWS['cooks-assistant'] as { steps: RowStep[] }).steps;
     expect(parseStep(cook!.text).env.COOK_ROUTE_END_KITCHEN).toBe('1');
+    expect(parseStep(cook!.text).env.COOK_ROUTE_KNIFE).toBe('1');
 });
 
 test("the bench cases run the Waterfall row's cheese step and the strict sweep environment", async () => {

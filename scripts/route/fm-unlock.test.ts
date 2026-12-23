@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -128,4 +128,9 @@ test('every chop stand the zones allow and the north corridor lie outside the re
         }
     }
     for (const w of DRAYNOR_NORTH_BURN_ROUTE) expect(danger.has(`${w.x},${w.z}`)).toBe(false);
+});
+
+test('a held knife keeps one log for the 3-tick mining of the next row', () => {
+    expect(chopGoal(8, true)).toBe(9);
+    expect(chopGoal(8, false)).toBe(8);
 });

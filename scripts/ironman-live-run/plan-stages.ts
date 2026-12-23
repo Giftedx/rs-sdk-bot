@@ -1006,7 +1006,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'cooks-assistant': {
         steps: [
             // The job ends at the kitchen: the next Lumbridge rows start there, and a pack-only job needs no final bank.
-            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1', quest: "Cook's Assistant" },
+            { text: 'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1 COOK_ROUTE_KNIFE=1', quest: "Cook's Assistant" },
         ],
         evidence: 'route ironman-strict 01-cook; route ironman-board-order 08-cooks-assistant',
     },
