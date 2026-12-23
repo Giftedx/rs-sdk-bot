@@ -193,7 +193,7 @@ export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
 /** Coins for a Chaeldar task: a cave crawler roll buys eight bottles of antipoison. */
-const CHAELDAR_MIN_COINS = 4_500;
+export const CHAELDAR_MIN_COINS = 4_500;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
