@@ -25,8 +25,8 @@ describe('prayerBonesTarget', () => {
     });
 
     test('every quest name with Prayer XP is a journal name', () => {
-        const names = questDefinitions().map(q => q.name.toLowerCase().replace(/[^a-z ]/g, ''));
-        for (const name of Object.keys(QUEST_PRAYER_XP)) expect(names).toContain(name.toLowerCase().replace(/[^a-z ]/g, ''));
+        const names = questDefinitions().map(q => q.name);
+        for (const name of Object.keys(QUEST_PRAYER_XP)) expect(names).toContain(name);
     });
 
     test('nothing short gives 0', () => {

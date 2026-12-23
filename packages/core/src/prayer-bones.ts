@@ -17,16 +17,15 @@ export const QUEST_PRAYER_XP: Readonly<Record<string, number>> = {
     'Holy Grail': (110_000 * XP_RATE) / 10,
     'Priest in Peril': (14_060 * XP_RATE) / 10,
     'Nature Spirit': (3 * 300 * XP_RATE) / 10,
-    "Legends' Quest": 3 * 191_250,
+    'Legends Quest': 3 * 191_250,
 };
 
 /** Prayer XP still to come from quests. A quest that is not seen complete counts as open, so an unread journal asks for
  *  too few bones (pray-finish makes the rest) and never for hundreds. */
 export function pendingQuestPrayerXp(flags: readonly { name: string; state: string }[] | null | undefined): number {
-    const done = new Set((flags ?? []).filter(f => f.state === 'complete').map(f => questKey(f.name)));
-    return Object.entries(QUEST_PRAYER_XP).reduce((sum, [name, xp]) => sum + (done.has(questKey(name)) ? 0 : xp), 0);
+    const done = new Set((flags ?? []).filter(f => f.state === 'complete').map(f => f.name));
+    return Object.entries(QUEST_PRAYER_XP).reduce((sum, [name, xp]) => sum + (done.has(name) ? 0 : xp), 0);
 }
-const questKey = (name: string) => name.toLowerCase().replace(/[^a-z ]/g, '').replace(/^the /, '');
 
 /**
  * Dragon bones for Prayer 99: the Prayer XP still short after the XP still to come (pendingXp, such as the Legends Quest
