@@ -1429,7 +1429,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fletch-willow'], timeoutMs: 600_000,
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /"made":346/.test(s), engineEnv: { NODE_MEMBERS: 'true' },
       presetConfig: { position: { x: 2935, z: 9885, level: 0 }, varps: completeQuestVarps(['legendsquest']),
-        skills: { Woodcutting: 99, Fletching: 92, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74, Prayer: 81, Mining: 99, Agility: 82 },
+        skills: { Woodcutting: 99, Fletching: 93, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74, Prayer: 81, Mining: 99, Agility: 82, Thieving: 99, Firemaking: 99, Fishing: 99, Cooking: 99, Crafting: 99, Smithing: 99 },
         inventory: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }],
         bank: [{ id: 1355, count: 1 }, { id: 946, count: 2 }, { id: 1511, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 346 }] },
     },
