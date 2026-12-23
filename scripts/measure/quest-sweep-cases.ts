@@ -1988,8 +1988,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     // -55-temple: the repair, with no remains left, so one more shade for the pyre. -65-sacred: the sacred oil banked,
     // so the pyre logs, the pyre and Ulsquire. -75-relog: the pyre lost its logs after 49 ticks, the pyre logs and the
     // remains banked, so the logs go on again. -75-oil: the pyre logs lost too, so the sacred oil makes them again.
+    // -10-remains: five remains in the pack with no task from Razmire, so five more kills must count.
     // Before the reader, the sweep refused any started Shades of Mort'ton.
     ...([
+        ['10-remains', 10, [3396, 3396, 3396, 3396, 3396], []],
         ['25-remains', 25, [3396, 3396], []],
         ['55-temple', 55, [], []],
         ['65-sacred', 65, [], [3432, 3396]],

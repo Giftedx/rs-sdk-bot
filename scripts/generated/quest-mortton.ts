@@ -13,7 +13,10 @@
 import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
-import { morttonNpcOption, razmirePlanks } from '../../packages/workers/src/quest/sweep-plan';
+import {
+    MORTTON_AFFLICTED_TALK, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+} from '../../packages/workers/src/quest/sweep-plan';
+import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
@@ -69,7 +72,11 @@ try {
         return ok();
     };
     const npcOf = (who: 'razmire' | 'ulsquire') => q.npc(who === 'razmire' ? /razmire/i : /ulsquire/i);
-    const visible = (who: 'razmire' | 'ulsquire') => !/^afflicted/i.test(npcOf(who)?.name ?? 'Afflicted');
+    const curedUntil = { razmire: -1, ulsquire: -1 };
+    const afflictedTalk = () => {
+        const d: any = q.s.sdk.getDialog();
+        return !!d?.isOpen && [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].some(t => MORTTON_AFFLICTED_TALK.test(t));
+    };
     // Opens a talk: the serum on the afflicted form (the NPC turns for 200 ticks, razmire_keelgan.rs2:33-48), or
     // Talk-to while the serum still works.
     const open = async (label: string, who: 'razmire' | 'ulsquire', requested: 1 | 3 | 4 = 1) => {
@@ -86,7 +93,7 @@ try {
                 n = npcOf(who);
                 if (!n) { await q.waitTicks(1); continue; }
             }
-            const op = morttonNpcOption(n.name, requested);
+            const op = morttonNpcOption(n.name, requested, q.T() < curedUntil[who]);
             if (op === null) {
                 const sv = serum();
                 if (!sv) await q.fail(`${label}: no serum`);
@@ -94,7 +101,15 @@ try {
             } else {
                 await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: op, reason: 'SDK' });
             }
-            const r: any = await q.waitUntil(() => q.dialogOpen() || !!q.st()?.shop?.isOpen, 20);
+            const sentAt = q.T();
+            await q.waitUntil(() => q.dialogOpen() || !!q.st()?.shop?.isOpen, 20);
+            if (afflictedTalk()) {
+                console.log(`MORTTON_AFFLICTED_TALK ${label} npc=${n.name} op=${op} at ${q.T()}`);
+                curedUntil[who] = -1;
+                await shut();
+                continue;
+            }
+            if (op === null && q.dialogOpen()) curedUntil[who] = sentAt + MORTTON_CURE_TICKS;
             if (!q.dialogOpen() && !q.st()?.shop?.isOpen) console.log(`WARN open ${label} try ${i}: npc=${n.name}@${n.x},${n.z} d=${n.distance} serum=${serum()} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text} op=${JSON.stringify(q.st()?.opFeedback ?? {}).slice(0, 120)}`);
         }
         if (!q.dialogOpen() && !q.st()?.shop?.isOpen) await q.fail(`open ${label}`);
@@ -165,17 +180,24 @@ try {
     const STAGE = q.stageFrom('MT_STAGE');
     // 4. Five Loar shades (a Loar Shadow turns when attacked, mortton_shades.rs2:81-111) and their remains (20-40,
     // :7-46). Auto retaliate is off, so the bot attacks each one that is on it.
-    const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && n.targetIndex >= 0 && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
-    const shadow = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shad(ow|e)$/i.test(n.name) && n.reachable !== false && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const self = () => resolveSelfSlot(q.st(), client);
+    const onMe = (n: any) => isNpcTargetingMe(q.st(), n, self());
+    const shadeOn = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^loar shade$/i.test(n.name) && onMe(n) && (n.hp ?? 1) > 0).sort((a: any, b: any) => a.distance - b.distance)[0];
+    const shadeTarget = (): any => morttonShadeTarget<any>(q.st()?.nearbyNpcs ?? [], onMe, n => isNpcTargetingOtherPlayer(q.st(), n, self()));
     let kills = 0, patrol = 0;
     // The shadows wander 30 tiles from their spawns (mortton_shades.npc) and drift to the temple (proof logs).
     const PATROL = [{ x: 3488, z: 3285 }, { x: 3487, z: 3274 }, { x: 3480, z: 3280 }, { x: 3484, z: 3297 }, { x: 3497, z: 3292 }, { x: 3499, z: 3306 }, { x: 3500, z: 3316 }, { x: 3496, z: 3279 }];
     const badLoot = new Set<string>();
     // A shade drops its remains at any stage (mortton_shades.rs2:7-13): Razmire wants 5 until 45, the pyre 1 until 80.
-    const killShades = async (want: number) => {
-        for (let i = 0; i < 80 && q.cnt(ITEM.remains) < want; i++) {
+    // `toCount` more kills must count for the quest: remains of kills before Razmire's task do not.
+    const killShades = async (want: number, toCount = 0) => {
+        const counted0 = q.msgCount(MORTTON_SHADE_COUNTED);
+        const short = () => q.cnt(ITEM.remains) < want;
+        const uncounted = () => Math.max(0, toCount - (q.msgCount(MORTTON_SHADE_COUNTED) - counted0));
+        const mine = (g: any) => g.id === ITEM.remains && !badLoot.has(`${g.x},${g.z}`) && canSessionLootGroundItem(q.s, g);
+        for (let i = 0; i < 80 && (short() || uncounted() > 0); i++) {
             await q.guard('shades');
-            const ground = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.remains && g.distance <= 8 && !badLoot.has(`${g.x},${g.z}`));
+            const ground = short() ? (q.st()?.groundItems ?? []).find((g: any) => g.distance <= 8 && mine(g)) : undefined;
             if (ground) {
                 const r0 = q.cnt(ITEM.remains);
                 const pr = await q.s.bot.pickupItem(ground);
@@ -184,7 +206,7 @@ try {
                 }
                 continue;
             }
-            const t = shadeOn() ?? shadow();
+            const t = shadeTarget();
             if (!t) {
                 // No shade in view: walk the next point of a loop through the town's spawns (maps/m54_51.jm2).
                 const pt = PATROL[patrol++ % PATROL.length]!;
@@ -195,11 +217,11 @@ try {
             }
             await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
             const idx = t.index;
-            const lootReady = (dist: number) => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.remains && g.distance <= dist && !badLoot.has(`${g.x},${g.z}`));
+            const lootReady = (dist: number) => short() && (q.st()?.groundItems ?? []).some((g: any) => g.distance <= dist && mine(g));
             await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
             kills++;
             // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
-            await q.waitUntil(() => lootReady(4), 6);
+            if (short()) await q.waitUntil(() => lootReady(4), 6);
             if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
         }
     };
@@ -293,12 +315,20 @@ try {
         // 3. Razmire: "What are all these shadow creatures?", "Yes, I'll dispatch those dark and evil creatures." (15,
         // razmire_keelgan.rs2:85-93,149-184).
         if (STAGE < 15) {
-            await open('razmire 1', 'razmire');
-            await chat([/what are all these shadow/i, /yes, i'll dispatch/i], () => q.sawText(/that's what i wanted to hear/i) && !q.dialogOpen(), 80);
+            const taken = () => q.sawText(/that's what i wanted to hear/i);
+            for (let t = 0; t < 3 && !taken(); t++) {
+                await open(`razmire 1.${t}`, 'razmire');
+                let closed = 0;
+                await chat([/what are all these shadow/i, /yes, i'll dispatch/i], () => {
+                    closed = q.dialogOpen() ? 0 : closed + 1;
+                    return taken() ? closed > 0 : closed >= 3;
+                }, 80);
+            }
+            if (!taken()) await q.fail('Razmire did not give the task of the five shades');
             q.milestone(15);
         }
 
-        if (STAGE < 45) await killShades(5);
+        if (STAGE < 45) await killShades(5, morttonShadesToKill(STAGE, 0));
         if (STAGE < 45) {
             if (q.cnt(ITEM.remains) < 5) await q.fail(`remains ${q.cnt(ITEM.remains)}`);
             console.log(`SHADES remains=${q.cnt(ITEM.remains)} tries=${kills} at ${q.T()}`);
@@ -478,7 +508,7 @@ try {
     q.milestone(85);
     off();
     const planks = razmirePlanks(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.inv(), q.s.bankView?.());
-    if (questDone && planks && (visible('razmire') || serum())) {
+    if (questDone && planks && (q.T() < curedUntil.razmire || serum())) {
         await open('Myreque planks', 'razmire', 4);
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (q.st()?.shop?.isOpen) {

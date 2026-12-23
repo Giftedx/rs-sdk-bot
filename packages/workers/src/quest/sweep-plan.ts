@@ -2868,8 +2868,29 @@ export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: r
 }
 // Re-read the NPC after walking. Serum can expire during the approach and
 // the afflicted form has neither shop option. A null option means use serum.
-export function morttonNpcOption(name: string, requested: 1 | 3 | 4) {
-    return /^afflicted/i.test(name) ? null : requested;
+// The healed form shows to every player, but the NPC talks sense only to a player whose own serum works (`cured`,
+// razmire_keelgan.rs2:71-83). With an own cure, Talk-to works on the afflicted form too and saves the dose.
+export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
+    if (!cured) return null;
+    return /^afflicted/i.test(name) ? 1 : requested;
+}
+/** Ticks that a serum 207 lets its user talk with Razmire or Ulsquire (longqueue razmire_reset, ulsquire_reset). */
+export const MORTTON_CURE_TICKS = 200;
+export const MORTTON_AFFLICTED_TALK = /doesn't make any sense at all|^\s*afflicted\s*\(/i;
+/** The server counts a Loar kill only from Razmire's task (15) on, each with this message (mortton_shades.rs2:35-52). */
+export const MORTTON_SHADE_COUNTED = /^that's (?:one shade|(?:two|three|four|all five) shades)!/i;
+export const morttonShadesToKill = (stage: number, counted: number): number =>
+    Math.max(0, Math.min(5, (40 - Math.max(15, stage)) / 5) - counted);
+/** Tiles that a risen Loar Shade costs more than a Loar Shadow: another player woke it, and may get its drop. */
+const MORTTON_RISEN_SHADE_TILES = 15;
+export function morttonShadeTarget<T extends { name: string; hp?: number | null; distance: number; reachable?: boolean }>(
+    npcs: readonly T[], onMe: (n: T) => boolean, onOther: (n: T) => boolean,
+): T | undefined {
+    const live = npcs.filter(n => /^loar shad(ow|e)$/i.test(n.name) && (n.hp ?? 1) > 0);
+    const cost = (n: T) => n.distance + (/shade$/i.test(n.name) ? MORTTON_RISEN_SHADE_TILES : 0);
+    const best = (list: readonly T[], by: (n: T) => number) => [...list].sort((a, b) => by(a) - by(b))[0];
+    return best(live.filter(n => /shade$/i.test(n.name) && onMe(n)), n => n.distance)
+        ?? best(live.filter(n => n.reachable !== false && !onOther(n)), cost);
 }
 
 export function razmirePlanks(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {

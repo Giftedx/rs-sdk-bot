@@ -150,10 +150,34 @@ test('Mortton uses serum when the shopkeeper changes form on the way back from U
     const { morttonNpcOption } = await import('../src/quest/sweep-plan');
     for (const requested of [1, 3, 4] as const) {
         const forms = ['Razmire Keelgan', 'Afflicted(Razmire)', 'Razmire Keelgan'];
-        expect(forms.map(name => morttonNpcOption(name, requested))).toEqual([requested, null, requested]);
+        expect(forms.map(name => morttonNpcOption(name, requested, true))).toEqual([requested, 1, requested]);
+        // Another player's serum shows the healed form to all, but he talks nonsense to a player with no cure of their own.
+        expect(forms.map(name => morttonNpcOption(name, requested, false))).toEqual([null, null, null]);
     }
-    expect(morttonNpcOption('Afflicted(Ulsquire)', 1)).toBeNull();
-    expect(morttonNpcOption('Ulsquire Shauncy', 1)).toBe(1);
+    expect(morttonNpcOption('Afflicted(Ulsquire)', 1, false)).toBeNull();
+    expect(morttonNpcOption('Ulsquire Shauncy', 1, true)).toBe(1);
+});
+
+test('Mortton knows the nonsense talk and counts only the kills that the server counts', async () => {
+    const { MORTTON_AFFLICTED_TALK, MORTTON_SHADE_COUNTED, morttonShadesToKill } = await import('../src/quest/sweep-plan');
+    // Live FastHaggis, plan-59: both pages came while Razmire stood in his healed form for another player.
+    for (const page of ['Afflicted(Razmire)', "@dbl@~ This person doesn't make any sense at all. ~"]) expect(MORTTON_AFFLICTED_TALK.test(page)).toBe(true);
+    for (const page of ['Razmire Keelgan', "Ah, it's you, how's it going?"]) expect(MORTTON_AFFLICTED_TALK.test(page)).toBe(false);
+    for (const m of ["That's one Shade!", "That's two Shades!", "That's all five Shades!"]) expect(MORTTON_SHADE_COUNTED.test(m)).toBe(true);
+    expect(MORTTON_SHADE_COUNTED.test("That's one Ghast, 2 more to kill.")).toBe(false);
+    expect([5, 10, 15, 20, 25, 35, 40, 45].map(stage => morttonShadesToKill(stage, 0))).toEqual([5, 5, 5, 4, 3, 1, 0, 0]);
+    expect(morttonShadesToKill(15, 2)).toBe(3);
+});
+
+test('Mortton takes a near Loar Shadow before the shades that another player woke at the temple', async () => {
+    const { morttonShadeTarget } = await import('../src/quest/sweep-plan');
+    const n = (index: number, name: string, distance: number, target = -1, hp: number | undefined = undefined) => ({ index, name, distance, target, hp, reachable: true });
+    const pick = (...npcs: ReturnType<typeof n>[]) => morttonShadeTarget(npcs, x => x.target === 352, x => x.target >= 0 && x.target !== 352)?.index;
+    expect(pick(n(1, 'Loar Shade', 1), n(2, 'Loar Shadow', 9))).toBe(2);
+    expect(pick(n(1, 'Loar Shade', 1), n(2, 'Loar Shadow', 20))).toBe(1);
+    expect(pick(n(1, 'Loar Shade', 4, 352), n(2, 'Loar Shadow', 1))).toBe(1);
+    expect(pick(n(1, 'Loar Shade', 1, 198), n(2, 'Loar Shade', 5))).toBe(2);
+    expect(pick(n(1, 'Loar Shade', 1, 198), n(2, 'Loar Shadow', 1, -1, 0))).toBeUndefined();
 });
 
 test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
