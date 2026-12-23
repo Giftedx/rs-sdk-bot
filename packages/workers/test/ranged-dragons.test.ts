@@ -39,7 +39,9 @@ import {
     tripFailureContinues,
     combineStock,
     computeTripArrowWithdraw,
+    CAMP_KILL_ARROWS,
     campMinArrows,
+    campShootableArrows,
     needsCampArrowWalk,
     ensureRangedRapidStyle,
     findRecoverableDragonLoot,
@@ -147,6 +149,14 @@ describe('ranged-dragons helpers', () => {
         expect(needsCampArrowWalk(650, undefined)).toBe(true);
     });
 
+    test('the camp counts only the arrows it can shoot, and starts a kill with 30', () => {
+        const held = new Map([[888, 1], [886, 1], [884, 99]]), of = (id: number) => held.get(id) ?? 0;
+        expect(campShootableArrows([888, 886, 884], 884, of)).toBe(99);
+        expect(campShootableArrows([888, 886, 884], 886, of)).toBe(100);
+        expect(campShootableArrows([], 884, of)).toBe(99);
+        expect(campMinArrows(CAMP_KILL_ARROWS, undefined)).toBe(30);
+        expect(campMinArrows(CAMP_KILL_ARROWS, 50_000)).toBe(30);
+    });
     test('campMinArrows lowers the floor for the final 1-2 kills while preserving minArrows for full trips and bone goals', () => {
         expect(campMinArrows(100, undefined)).toBe(100);
         expect(campMinArrows(100, 3_000)).toBe(30);
