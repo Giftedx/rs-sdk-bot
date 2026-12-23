@@ -36,7 +36,7 @@ import {
     knifeDelay,
     lootCapacity,
     mineEssenceBatch,
-    mineRock,
+    mineItem, mineRock,
     miningEffect,
     miningProfiles,
     oreDamageEvidence,
@@ -934,6 +934,33 @@ test('our ore+XP wins over simultaneous depletion; publication can settle one ti
         expect(await mineRock(f.s, rock(), () => false)).toMatchObject({ ore: 1, xp: 437, ticks: 3, reason: 'mined' });
     } finally {
         f.close();
+    }
+});
+
+test('mineItem stays at one rock past a failed swing run, and goes on to the next rock when it runs out', async () => {
+    const near = rock(2096, 1), far = { ...rock(2096, 6), x: 3295 };
+    let tick = 0, coal = 0, xp = 0, rocks = [near, far];
+    const clicks: number[] = [];
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        if (tick === 40) { coal = 1; xp = 1250; rocks = [far]; }
+        if (tick === 60) { coal = 2; xp = 2500; rocks = []; }
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const s = {
+        tick: () => tick, ended: new Promise(() => {}), onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        sdk: {
+            getState: () => ({ nearbyLocs: rocks, gameMessages: [] }), getSkillXp: () => xp,
+            getInventory: () => Array.from({ length: coal }, (_, slot) => ({ slot, id: 453, name: 'Coal', count: 1 })),
+            sendInteractLoc: async (x: number) => { clicks.push(x); return { success: true }; },
+        },
+    } as unknown as Session;
+    try {
+        expect(await mineItem(s, { rocks: [2096], item: 453, product: /^coal$/i, want: 2, stop: () => tick > 400 })).toBe(true);
+        expect(clicks).toEqual([near.x, far.x]);
+    } finally {
+        clearInterval(timer);
     }
 });
 

@@ -1000,6 +1000,40 @@ export async function mineRock(s: Session, rock: NearbyLoc, over: () => boolean,
     };
 }
 
+/**
+ * Mines until the pack holds `want` of `item`, from the nearest open rock of `rocks`. It stays at a rock until the rock
+ * gives the item or runs out: a hard rock fails most swings (coal 39% at Mining 99), and a bronze pickaxe swings every
+ * 7 ticks, so a rock left early gives a walk and about one swing. A knife and normal logs in the pack swing every 3
+ * ticks (mineRock). False when `stop` is true first.
+ */
+export async function mineItem(s: Session, o: {
+    rocks: readonly number[]; item: number; product: RegExp; want: number; stop: () => boolean;
+    within?: { x0: number; x1: number; z0: number; z1: number }; guard?: () => Promise<unknown>;
+}): Promise<boolean> {
+    const have = () => countById(s.sdk.getInventory(), o.item);
+    const refused = new Set<string>();
+    while (have() < o.want && !o.stop()) {
+        await o.guard?.();
+        const b = o.within;
+        const rock = (s.sdk.getState()?.nearbyLocs ?? [])
+            .filter(l => o.rocks.includes(l.id) && l.reachable !== false && !refused.has(`${l.x},${l.z}`)
+                && (!b || (l.x >= b.x0 && l.x <= b.x1 && l.z >= b.z0 && l.z <= b.z1))
+                && l.optionsWithIndex.some(x => /^mine$/i.test(x.text)))
+            .sort((x, y) => x.distance - y.distance)[0];
+        if (!rock) {
+            refused.clear();
+            await waitTicks(s, 1);
+            continue;
+        }
+        const r = await mineRock(s, rock, o.stop, 60, o.product);
+        if (r.ore <= 0 && !/^(rock-gone|stopped|timeout)$/.test(r.reason)) {
+            refused.add(`${rock.x},${rock.z}`);
+            await waitTicks(s, 1);
+        }
+    }
+    return have() >= o.want;
+}
+
 export function oreStalled(ticksWaited: number, limit: number): boolean {
     return ticksWaited >= limit;
 }

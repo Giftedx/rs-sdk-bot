@@ -10,6 +10,8 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { waitUntil } from '../../packages/core/src/ticks';
+import { mineItem } from '../../packages/workers/src/gather/mining';
+import { KNIFE, NORMAL_LOGS } from '../../packages/workers/src/gather/knife-reset';
 import { runThievingSession } from '../../packages/workers/src/gather/thieving';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { gatherItems } from '../../packages/core/src/gather';
@@ -301,34 +303,23 @@ async function tryRegicideDirectTeleport(q: QuestPrepHandle, spell: keyof typeof
     return landed && !!p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14;
 }
 
+/** The knife and log that make a slow pickaxe swing every 3 ticks (gather/knife-reset.ts), when the bank holds both. */
+export function coalKnifeKit(bank: Readonly<Record<number, number>>, needCoal: number): Array<{ id: number; amount: number }> {
+    return needCoal > 0 && (bank[KNIFE] ?? 0) > 0 && (bank[NORMAL_LOGS] ?? 0) > 0 ? [{ id: KNIFE, amount: 1 }, { id: NORMAL_LOGS, amount: 1 }] : [];
+}
+
 async function mineCoal(q: QuestPrepHandle, needCoal: number, exitTeleport?: keyof typeof REGICIDE_TELE_DEST): Promise<void> {
     const miningLevel = q.s.sdk.getSkill('Mining')?.baseLevel ?? q.s.sdk.getSkill('Mining')?.level ?? 1;
     const site = regicideCoalMineSite(needCoal, miningLevel);
     await q.travel(site.guild ? 'to mining guild ladder' : 'to dwarven mine ladder', site.surfaceLadder);
     await climbLadder(q, site.guild ? 'mining guild down' : 'dwarven mine down', 'down', () => (q.pos()?.worldZ ?? 0) > 9000);
     await q.walk(site.guild ? 'to mining guild coal' : 'to dwarven coal', [site.approach]);
-    let miss = 0;
-    for (let i = 0; i < 150 && q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal; i++) {
-        await q.guard('mine coal');
-        await drainDialogs(q);
-        const before = q.cnt(REGICIDE_PREP_ITEMS.coal);
-        const rocks = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => [2096, 2097, 4985, 4986].includes(l.id)
-                && l.x >= site.bounds.x0 && l.x <= site.bounds.x1
-                && l.z >= site.bounds.z0 && l.z <= site.bounds.z1
-                && l.reachable !== false
-                && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
-            .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
-        const rock = rocks[miss % Math.max(1, Math.min(4, rocks.length))];
-        if (rock) {
-            await q.opLoc(rock, q.opIndex(rock, /mine/i));
-            const got = await q.waitUntil(() => q.cnt(REGICIDE_PREP_ITEMS.coal) > before || q.dialogOpen(), 14);
-            if (got && q.cnt(REGICIDE_PREP_ITEMS.coal) > before) miss = 0;
-            else miss++;
-        } else {
-            await q.waitTicks(2);
-        }
-    }
+    const deadline = q.s.tick() + 1500;
+    await mineItem(q.s, {
+        rocks: [2096, 2097, 4985, 4986], item: REGICIDE_PREP_ITEMS.coal, product: /^coal$/i, want: needCoal, within: site.bounds,
+        stop: () => q.s.tick() >= deadline,
+        guard: async () => { await q.guard('mine coal'); await drainDialogs(q); },
+    });
     if (q.cnt(REGICIDE_PREP_ITEMS.coal) < needCoal) await q.fail(`failed to mine ${needCoal} coal`);
     if (exitTeleport && await tryRegicideDirectTeleport(q, exitTeleport)) return;
     await q.walk(site.guild ? 'to mining guild exit ladder' : 'to dwarven mine exit ladder', [site.exitLadder]);
@@ -521,6 +512,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         const requests: Array<{ id: number; amount: number }> = [
             { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
             ...(pickId && !needDruidLaws && (needLimestone || needCoal > 0) ? [{ id: pickId, amount: 1 }] : []),
+            ...(!needDruidLaws ? coalKnifeKit(bank, needCoal) : []),
             ...(!needDruidLaws ? buildTravelRuneRequests(bank, 6) : []),
         ];
         appendFoodRequests(requests, bank, 4);
@@ -551,6 +543,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         const requests: Array<{ id: number; amount: number }> = [
             { id: REGICIDE_PREP_ITEMS.coins, amount: Math.min(bank[REGICIDE_PREP_ITEMS.coins] ?? 0, 3000) },
             ...(falPickId && (needLimestone || needCoal > 0) ? [{ id: falPickId, amount: 1 }] : []),
+            ...coalKnifeKit(bank, needCoal),
             ...buildTravelRuneRequests(bank, 4),
         ];
         appendFoodRequests(requests, bank, 4);

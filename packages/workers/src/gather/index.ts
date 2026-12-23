@@ -125,7 +125,7 @@ export {
     isEssenceKnifeSideTile,
     LAVA_MAZE_RUNITE_ROCKS,
     mineEssenceBatch,
-    mineRock,
+    mineItem, mineRock,
     miningEffect,
     miningProfiles,
     mixedOreCombatProblem,

@@ -28,7 +28,7 @@ import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
-import { runMiningSession } from '../../packages/workers/src/gather/mining';
+import { mineItem, runMiningSession } from '../../packages/workers/src/gather/mining';
 import {
     SNIPE_LEAD_TICKS,
     SNIPE_ONLINE_MAX_TICKS,
@@ -561,22 +561,10 @@ async function acquirePerfectBars(
 
         await q.walk('to perfect gold rocks', [{ x: 2737, z: 9687, tol: 2 }]);
         const deadline = q.s.tick() + 240;
-        let miss = 0;
-        while (q.cnt(CREST_PREP_ITEMS.perfectOre) < needOre && q.s.tick() < deadline) {
-            await q.guard('mine perfect gold');
-            const before = q.cnt(CREST_PREP_ITEMS.perfectOre);
-            const rocks = (q.st()?.nearbyLocs ?? [])
-                .filter((l: any) => l.id === 2099 && (l.optionsWithIndex ?? []).some((o: any) => /^mine$/i.test(o.text)))
-                .sort((a: any, b: any) => a.distance - b.distance);
-            const rock = rocks[miss % Math.max(1, rocks.length)];
-            if (rock) {
-                await q.opLoc(rock, q.opIndex(rock, /^mine$/i));
-                const got = await q.waitUntil(() => q.cnt(CREST_PREP_ITEMS.perfectOre) > before, 16);
-                miss = got ? 0 : miss + 1;
-            } else {
-                await q.waitTicks(2);
-            }
-        }
+        await mineItem(q.s, {
+            rocks: [2099], item: CREST_PREP_ITEMS.perfectOre, product: /gold ore/i, want: needOre,
+            stop: () => q.s.tick() >= deadline, guard: () => q.guard('mine perfect gold'),
+        });
         if (q.cnt(CREST_PREP_ITEMS.perfectOre) < needOre) await q.fail('crest-prep failed to mine 2 perfect gold ore');
 
         let teleportedOut = false;
@@ -1134,8 +1122,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     if ((needCutRubies > 0 || needMineRuby) && !q.has(CREST_PREP_ITEMS.chisel) && (bank[CREST_PREP_ITEMS.chisel] ?? 0) > 0) {
         reqs.push({ id: CREST_PREP_ITEMS.chisel, amount: 1 });
     }
-    // The knife kit (gather/knife-reset.ts) rolls a gem rock every 3 ticks, not every 7 with a bronze pickaxe.
-    if (needMineRuby && (q.has(KNIFE) || (bank[KNIFE] ?? 0) > 0) && (q.has(NORMAL_LOGS) || (bank[NORMAL_LOGS] ?? 0) > 0)) {
+    // The knife kit (gather/knife-reset.ts) rolls a gem or gold rock every 3 ticks, not every 7 with a bronze pickaxe.
+    if ((needMineRuby || haveBars < 2) && (q.has(KNIFE) || (bank[KNIFE] ?? 0) > 0) && (q.has(NORMAL_LOGS) || (bank[NORMAL_LOGS] ?? 0) > 0)) {
         if (!q.has(KNIFE)) reqs.push({ id: KNIFE, amount: 1 });
         if (!q.has(NORMAL_LOGS)) reqs.push({ id: NORMAL_LOGS, amount: 1 });
     }

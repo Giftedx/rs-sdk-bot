@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
+import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 0, 12500)).toBe(true);
@@ -229,4 +229,11 @@ test('a Lundail visit buys the cheap runes before the laws and the natures after
     const ids = (rows: readonly { id: number }[]) => rows.map(r => r.id);
     expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 561 }, { id: 556 }, { id: 557 }, { id: 564 }, { id: 560 }]))).toEqual([556, 557, 564, 563, 561, 560]);
     expect(ids(lundailBuyOrder([], [{ id: 561 }]))).toEqual([561]);
+});
+
+test('the coal trip takes the knife and a log only when the bank holds both and coal is short', () => {
+    expect(coalKnifeKit({ 946: 1, 1511: 4 }, 8)).toEqual([{ id: 946, amount: 1 }, { id: 1511, amount: 1 }]);
+    expect(coalKnifeKit({ 946: 1 }, 8)).toEqual([]);
+    expect(coalKnifeKit({ 1511: 4 }, 8)).toEqual([]);
+    expect(coalKnifeKit({ 946: 1, 1511: 4 }, 0)).toEqual([]);
 });

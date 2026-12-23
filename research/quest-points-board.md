@@ -1986,6 +1986,8 @@ under `rival-dialogue-burst`). `quests-rest` loses one very long quest: 7 -> 6 q
 measured best run is above the 2,500 very-long estimate. `haggis-cli.ts research/hiscores-live.json --levers`: Quest
 Points WIN at 101,946 / 116,684 -> 103,159 / 116,577; QP at end 145. `bun test packages/planner`: 42 pass, 0 fail.
 
+**Claim:** the prep with its 8 coal and the travel takes 161, 155 and 189 ticks when the bot stays at its rock and carries a knife and a log, against 321, 295 and 208 when it leaves each rock after 14 ticks (MEASURED practice, seeds 7, 8, 9). Conditions: the Mining Guild, a bronze pickaxe, Mining 99. Evidence: bench case `extra:regicide-prep-coal`, hosted runs 51403473811 and 51403473768. Coal gives 39% of the swings at Mining 99 (`mine.dbrow` `coal_rock_table` 16,100), and a bronze pickaxe swings every 7 ticks, so 14 ticks with the walk hold about one swing. On the live server FastHaggis clicked 33 rocks for 8 coal in 606 ticks. `mineItem` in `packages/workers/src/gather/mining.ts` stays at the nearest rock; the perfect gold of `crest-prep.ts` uses it too.
+
 ### Eadgar's Ruse
 
 `RESULT ok qp=1 xp=magic=3600,firemaking=1000,herblore=276937 ... ticks=2175 hpMin=38 eats=1 ... died=false` (runs:
