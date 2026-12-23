@@ -28,6 +28,7 @@ import {
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
+import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
@@ -304,7 +305,7 @@ describe('the optimized-order stage plan', () => {
         expect(rowIdle(spec.steps, arrows)).toBe(true);
     });
 
-    test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', async () => {
+    test('the Superheat row buys one nature a bar it still makes, and the farm pays the staff and the capped natures', () => {
         // HaggisIron at row 40 in practice (route chain 50023135676 seed 7 at row 37): Smithing 573,122, 19 iron ore.
         const v = parseStatusView({
             name: 'Solo', skills: [{ name: 'Smithing', xp: 573_122 }, { name: 'Magic', xp: 100_525 }, { name: 'Thieving', xp: XP_99 }],
@@ -323,7 +324,6 @@ describe('the optimized-order stage plan', () => {
         v.ownedCounts!.set(1387, 1);
         v.ownedCounts!.set(561, 100);
         expect(purchaseCost('smith-superheat-shop-99', 0, v)).toBe(price(n - 100));
-        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const zaff = PROFILES.zaff!;
         expect(ZAFF_FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(zaff.npc, zaff.npcSpot)));
     });
@@ -379,10 +379,12 @@ describe('the optimized-order stage plan', () => {
         }, 'Solo')!;
         const spec = PLAN_ROWS['smith-superheat-shop-99'] as { steps: RowStep[] };
         const sup = forgingSupplyForRow(v, () => 250);
-        expect(sup).toMatchObject({ use: true, ringsNeeded: 4, shortRings: 4, buyRubyRings: 4, needCosmics: 4, needFire: 21, needEarth: 1, irksolSpendCap: 4 * 1093 + 200 });
-        expect(sup.runeCoins).toBe(lundailShelfCost(564, 4) + lundailShelfCost(554, 18) + lundailShelfCost(557, 1));
+        expect(sup).toMatchObject({ use: true, ringsNeeded: 4, shortRings: 4, buyRubyRings: 4, needCosmics: 4, needFire: 21, needEarth: 1, needLaws: 2, needAirs: 6, irksolSpendCap: 4 * 1093 + 200 });
+        expect(sup.runeCoins).toBe(lundailShelfCost(564, 4) + lundailShelfCost(554, 18) + lundailShelfCost(557, 1) + lundailShelfCost(563, 2) + lundailShelfCost(556, 6));
         const step = superheatNatureStep('smith-superheat-shop-99', spec.steps[0]!, v, () => 250);
-        expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:21,557:1' });
+        expect(parseStep(step.text).env).toMatchObject({ NATURES_LEAVE: '250', RUNES_HELD: '564:4,554:21,557:1,556:6' });
+        // The 2 laws of the Lumbridge and Varrock Teleports: live NotHaggis came with no runes for them and walked.
+        expect(parseStep(step.text).args[0]).toBe('2');
         expect(step.skipIfOwnedIds).toBeUndefined();
         expect(stepDecision(step, v).run).toBe(true);
         // Once cosmics + enchant fire runes are owned and the Lundail shelf is reserved (leave=250), skip the 326t empty Wilderness trip
@@ -1160,7 +1162,6 @@ describe('the row runner rules', () => {
     });
 
     test('magic-alch-lundail farms for its staff of fire and every rune its Lundail step buys before the row', async () => {
-        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         const p = PROFILES.magic_guild!;
         expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
@@ -1280,7 +1281,6 @@ describe('the row runner rules', () => {
     });
 
     test('a fresh curse-kit session prices the missing staff and thread after checking its bank', async () => {
-        const { PROFILES, shopRules, unitBound } = await import('../../packages/workers/src/market');
         const price = (shop: string, name: string, baseCost: number) => {
             const p = PROFILES[shop]!;
             return unitBound({ name, baseCost }, undefined, undefined, shopRules(p.npc, p.npcSpot));
