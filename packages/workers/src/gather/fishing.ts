@@ -44,6 +44,7 @@ import {
     knifeCut,
     protectedLogSlot,
 } from './knife-reset';
+import { BURN_LOGS, canBurn } from './wc-burn';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 
 const ROOT = resolve(import.meta.dir, '../../../..');
@@ -4351,6 +4352,70 @@ export function shiloCookingShort(cookingXp: number, trout: number, salmon: numb
     return Math.max(0, Math.ceil(remaining / 1750));
 }
 
+/**
+ * Cooking beside the Shilo river (FISH_COOK_FIRE=1): a full pack of raw fish is cooked on a fire of a banked log at the
+ * spot and dropped, in place of the walk to the bank and the later Catherby range trips. A fire and a range cook at the
+ * same rate and the same 3 ticks a fish (cooking.rs2 cook_item p_delay(1)); a fire burns 100 to 199 ticks, a pack takes
+ * at most 66. Bench: extra:fish-cook-shilo-fire against extra:fish-cook-shilo-bank.
+ */
+export const RIVER_FIRE_LOAD = 12;
+export const RIVER_TINDERBOX = 590;
+/** Rod, feathers, knife, reset log and tinderbox. */
+const RIVER_KIT_SLOTS = 5;
+/** At Firemaking 43 the light roll (stat_random 64, 512) always passes. */
+const RIVER_FIRE_LEVEL = 43;
+export const RIVER_COOKED = [333, 329] as const;
+const RIVER_BURNT = 343;
+
+/** The log the bank holds the most of, among the logs that are no knife reset log. */
+export function riverFireLog(bank: readonly { id: number; count: number }[], firemaking: number): number | undefined {
+    if (firemaking < RIVER_FIRE_LEVEL) return undefined;
+    return Object.keys(BURN_LOGS).map(Number)
+        .filter(id => canBurn(id, firemaking) && countById(bank, id) > 0)
+        .sort((a, b) => countById(bank, b) - countById(bank, a))[0];
+}
+
+/** Raw fish still to cook for Cooking 99 when every cook is a trout. */
+export const riverCooksLeft = (cookingXp: number) => Math.max(0, Math.ceil((xpForLevel(99) - cookingXp) / 1750));
+
+/** Logs for the next load: each log lit frees a slot, so `n` logs cook the packs of 28 - kit - n to 28 - kit - 1 fish. */
+export function riverFireLogs(cooksLeft: number, owned: number, load = RIVER_FIRE_LOAD): number {
+    const most = Math.min(owned, load);
+    for (let n = 1; n <= most; n++) {
+        let fish = 0;
+        for (let left = n; left >= 1; left--) fish += 28 - RIVER_KIT_SLOTS - left;
+        if (fish >= cooksLeft) return cooksLeft > 0 ? n : 0;
+    }
+    return most;
+}
+
+/**
+ * The tile to light on. The fire pushes the player to the first free tile west, east, south or north of it
+ * (firemaking.rs2 push_player), so the best tile is one whose push lands the player beside the spot, off the spot's own
+ * stand tiles. Each step to the tile and each step from the landing to the spot costs one.
+ */
+export function planRiverFire(
+    me: { x: number; z: number },
+    spot: { x: number; z: number } | undefined,
+    blocked: (x: number, z: number) => boolean,
+    radius = 2,
+): { x: number; z: number; land: { x: number; z: number } } | undefined {
+    const beside = (t: { x: number; z: number }) => !!spot && Math.abs(t.x - spot.x) + Math.abs(t.z - spot.z) === 1;
+    let best: { x: number; z: number; land: { x: number; z: number }; cost: number } | undefined;
+    for (let dx = -radius; dx <= radius; dx++) {
+        for (let dz = -radius; dz <= radius; dz++) {
+            const t = { x: me.x + dx, z: me.z + dz };
+            if (blocked(t.x, t.z)) continue;
+            const land = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([x, z]) => ({ x: t.x + x!, z: t.z + z! })).find(l => !blocked(l.x, l.z));
+            if (!land) continue;
+            const back = spot && !beside(land) ? Math.max(Math.abs(land.x - spot.x), Math.abs(land.z - spot.z)) : 0;
+            const cost = Math.max(Math.abs(dx), Math.abs(dz)) + back + (beside(t) ? 2 : 0);
+            if (!best || cost < best.cost) best = { ...t, land, cost };
+        }
+    }
+    return best && { x: best.x, z: best.z, land: best.land };
+}
+
 /** Close an open bank via fast direct closeModal with BotActions.closeInterface/closeBank fallback. */
 async function closeSessionBank(s: Session, fastDirect: boolean, over: () => boolean): Promise<void> {
     if (!s.sdk.getState()?.bank?.isOpen) return;
@@ -4380,20 +4445,22 @@ export async function searchShiloFishing(s: Session, method: FishMethod, pass: n
  * withdraw, close) and the fishing loop (packages/core/src/tick-split.ts). The rest of the run (kit, feathers) is
  * `ticks` less the three parts.
  */
-export type ShiloTickPart = 'walk' | 'bank' | 'fish';
+export type ShiloTickPart = 'walk' | 'bank' | 'fish' | 'cook';
 export function shiloTickSplit(clock: () => number) {
-    return tickSplit<ShiloTickPart>(['walk', 'bank', 'fish'], clock);
+    return tickSplit<ShiloTickPart>(['walk', 'bank', 'fish', 'cook'], clock);
 }
 
 /** The RESULT text of a Shilo fishing run: the walk, bank and fish ticks show where a trip's ticks went. */
 export function shiloResultLine(r: {
     method: string; ok: boolean; level: number; banked: number; bankedByProduct: Readonly<Record<number, number>>;
-    target: string | number; trips: number; ticks: number; split: Readonly<Record<ShiloTickPart, number>>; failure?: string;
+    target: string | number; trips: number; ticks: number; split: Readonly<Record<Exclude<ShiloTickPart, 'cook'>, number>>; failure?: string;
+    river?: { cooked: number; burnt: number; fires: number; ticks: number };
 }): string {
     const { walk, bank, fish } = r.split;
     return `shilo_${r.method} ok=${r.ok} level=${r.level} banked=${r.banked} trout=${r.bankedByProduct[335] ?? 0} salmon=${r.bankedByProduct[331] ?? 0}`
         + ` target=${r.target} trips=${r.trips} ticks=${r.ticks} walkTicks=${walk} bankTicks=${bank} fishTicks=${fish}`
-        + ` otherTicks=${Math.max(0, r.ticks - walk - bank - fish)}${r.failure ? ` failure=${r.failure}` : ''}`;
+        + ` otherTicks=${Math.max(0, r.ticks - walk - bank - fish - (r.river?.ticks ?? 0))}`
+        + `${r.river ? ` cooked=${r.river.cooked} burnt=${r.river.burnt} fires=${r.river.fires} cookTicks=${r.river.ticks}` : ''}${r.failure ? ` failure=${r.failure}` : ''}`;
 }
 
 /** Banked Shilo 3-tick fly/bait fishing: keeps trout/salmon in Shilo bank with optional Lumbridge feather/kit prep. */
@@ -4600,12 +4667,37 @@ export async function runShiloFlyFishing(
     const bankedByProduct: Record<number, number> = {};
     let trips = 0;
     let failure = '';
+    // Set at the first bank read when the account can cook at the river (FISH_COOK_FIRE=1).
+    let river: { log: number; cooked: number; burnt: number; fires: number } | undefined;
+    const riverWanted = forCooking && resolveSetting(cfg, 'FISH_COOK_FIRE') === '1';
+    const noFireTiles = new Set<string>();
+    const cookingXp = () => s.sdk.getSkillXp('Cooking') ?? 0;
+    const cooksLeft = () => riverCooksLeft(cookingXp());
+    const riverFood = () => inv().filter(i => (RIVER_COOKED as readonly number[]).includes(i.id) || i.id === RIVER_BURNT);
+    const stockRiverFires = async () => {
+        if (!riverWanted || cooksLeft() < 1) return;
+        if (!river) {
+            const log = riverFireLog([...bankObsItems()], s.sdk.getSkill('Firemaking')?.baseLevel ?? 0);
+            // Salmon needs Cooking 25.
+            const canCook = (s.sdk.getSkill('Cooking')?.baseLevel ?? 0) >= 25;
+            if (log === undefined || !canCook || held(RIVER_TINDERBOX) + bankCount(RIVER_TINDERBOX) < 1) return;
+            river = { log, cooked: 0, burnt: 0, fires: 0 };
+            keepFishingSet.add(log);
+            keepFishingSet.add(RIVER_TINDERBOX);
+        }
+        const logs = riverFireLogs(cooksLeft(), held(river.log) + bankCount(river.log)) - held(river.log);
+        await withdrawBatch([
+            { id: RIVER_TINDERBOX, amount: held(RIVER_TINDERBOX) > 0 ? 0 : 1 },
+            { id: river.log, amount: Math.min(logs, bankCount(river.log)) },
+        ]);
+    };
 
     const creditBankedDeposit = async (retainIds: ReadonlySet<number> = keepFishingSet) => {
         const beforeByProduct = new Map(profile.products.map(id => [id, held(id)]));
         try {
             await depositFiltered(retainIds, preserveKnifeReset);
-            if (forCooking) cookingShort = shiloCookingShort(s.sdk.getSkillXp('Cooking') ?? 0, bankCount(335), bankCount(331));
+            if (forCooking) cookingShort = shiloCookingShort(cookingXp(), bankCount(335), bankCount(331));
+            if (river) cookingShort = Math.min(cookingShort, cooksLeft());
         } finally {
             for (const id of profile.products) {
                 const delta = Math.max(0, (beforeByProduct.get(id) ?? 0) - held(id));
@@ -4824,13 +4916,80 @@ export async function runShiloFlyFishing(
 
         if (s.sdk.getState()?.bank?.isOpen) {
             await depositFiltered(keepFishingSet, preserveKnifeReset);
+            await stockRiverFires();
             await closeBank();
         } else if (inv().some(i => !keepFishingSet.has(i.id) && !(preserveKnifeReset && i.id === NORMAL_LOGS)) || held(NORMAL_LOGS) > (preserveKnifeReset ? 1 : 0)) {
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
             await depositFiltered(keepFishingSet, preserveKnifeReset);
+            await stockRiverFires();
             await closeBank();
         }
+    };
+
+    const isFireAt = async () => {
+        const { nativeHeatSources } = await import('../bank-artisan/cooking');
+        return (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).find(l => l.x === x && l.z === z && nativeHeatSources().get(l.id) === 'fire');
+    };
+    /** Light one log beside the spot and cook the raw fish of the pack on it. False when no fire was lit. */
+    const cookAtRiver = async (): Promise<boolean> => {
+        const fire = river!;
+        const t0 = s.tick();
+        const fireAt = await isFireAt();
+        const locAt = (x: number, z: number) => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === x && l.z === z);
+        const make1 = componentId('skill_multi3:make1_a');
+        let lit: { x: number; z: number } | undefined;
+        for (let tries = 0; tries < 5 && !lit && !over(); tries++) {
+            const st = s.sdk.getState();
+            const p = st?.player;
+            if (!st || !p) return false;
+            const spot = pickShiloFishSpot(st, method, 40);
+            const tile = planRiverFire({ x: p.worldX, z: p.worldZ }, spot, (x, z) => noFireTiles.has(`${x},${z}`) || tileKnownBlocked(p.level, x, z) || locAt(x, z));
+            if (!tile) return false;
+            // The cut sets %action_delay to 2 ticks ahead, so the light rolls on that tick and not 3 ticks after its click.
+            const cut = (knifeCut(inv(), make1) ?? []).map(a => s.direct({ ...a, reason: 'SDK' }));
+            if (p.worldX !== tile.x || p.worldZ !== tile.z) {
+                await Promise.all([...cut, s.direct({ type: 'walkTo', x: tile.x, z: tile.z, running: true, reason: 'SDK' })]);
+                const there = () => pos()?.worldX === tile.x && pos()?.worldZ === tile.z;
+                if (!(await waitUntil(s, () => over() || there(), { timeoutTicks: 5 })) || !there()) {
+                    noFireTiles.add(`${tile.x},${tile.z}`);
+                    continue;
+                }
+            } else await Promise.all(cut);
+            const tinder = inv().find(i => i.id === RIVER_TINDERBOX);
+            const log = inv().find(i => i.id === fire.log);
+            if (!tinder || !log) return false;
+            const sent = s.tick();
+            await s.direct({ type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: log.slot, reason: 'SDK' });
+            const refused = () => (s.sdk.getState()?.gameMessages ?? []).some(m => m.tick >= sent && /can't light a fire here/i.test(m.text));
+            await waitUntil(s, () => over() || refused() || !!fireAt(tile.x, tile.z), { timeoutTicks: 14 });
+            if (fireAt(tile.x, tile.z)) lit = tile;
+            else noFireTiles.add(`${tile.x},${tile.z}`);
+        }
+        if (!lit) return false;
+        fire.fires++;
+        // The food of the last fire goes to the bank with the trip that follows; the food of the others is dropped.
+        const last = () => held(fire.log) < 1 || (fishingLevel() >= (untilLevel ?? 99) && cooksLeft() <= fishHeld());
+        const drops = () => (last() ? [] : riverFood().slice(0, USER_EVENT_CAP - 1)).map(i => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' }));
+        for (let miss = 0; miss < 3 && !over() && fishHeld() > 0 && cooksLeft() > 0;) {
+            const loc = fireAt(lit.x, lit.z);
+            const raw = inv().find(i => (profile.products as readonly number[]).includes(i.id));
+            if (!loc || !raw) break;
+            const before = fishHeld();
+            const xp = cookingXp();
+            // A drop clears the pending action, so the drops of the last cook go out before the next one.
+            await Promise.all([...drops(), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: loc.x, z: loc.z, locId: loc.id, reason: 'SDK' })]);
+            await waitUntil(s, () => over() || fishHeld() < before, { timeoutTicks: 6 });
+            if (fishHeld() < before) {
+                miss = 0;
+                if (cookingXp() > xp) fire.cooked++;
+                else fire.burnt++;
+            } else miss++;
+        }
+        await Promise.all(drops());
+        cookingShort = cooksLeft();
+        console.log(`RIVER_FIRE ${JSON.stringify({ at: lit, ticks: s.tick() - t0, cooked: fire.cooked, burnt: fire.burnt, logs: held(fire.log), cooksLeft: cookingShort })}`);
+        return true;
     };
 
     try {
@@ -4842,9 +5001,13 @@ export async function runShiloFlyFishing(
         if (!reached() && held(profile.bait) < 1) throw Error(`next acquisition: bait ${profile.bait} required`);
 
         const baseDriver = createFishingDriver(s, over);
+        const fireAt = riverWanted ? await isFireAt() : undefined;
+        const withFires = (level: number, x: number, z: number) => tileKnownBlocked(level, x, z) || !!fireAt?.(x, z);
         const shiloDriver: FishDriver = {
             ...baseDriver,
-            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40, n => pickFishingApproachTile(s, n)?.steps ?? null),
+            // A fire blocks its tile, which can be a stand tile of the spot.
+            approachTile: spot => pickFishingApproachTile(s, spot, withFires),
+            pickSpot: (st, m) => pickShiloFishSpot(st, m, 40, n => pickFishingApproachTile(s, n, withFires)?.steps ?? null),
             search: (pass, guard) => searchShiloFishing(s, method, pass, () => over() || guard()),
             stand: async (spot: NearbyNpc) => {
                 const p = s.sdk.getState()?.player;
@@ -4883,10 +5046,13 @@ export async function runShiloFlyFishing(
         };
 
         while (!over() && banked < target && !reached()) {
-            if (freeSpace() < 1) {
+            // Cooking is 99: the fish of the rest of the level are dropped in the knife cycle.
+            const fishOnly = !!river && cooksLeft() < 1 && !cookingShort;
+            if (freeSpace() < 1 && !(fishOnly && fishHeld() > 0)) {
                 await travel(SHILO_FISH_BANK, 'shilo bank');
                 await openShiloBank(SHILO_FISH_BANK);
                 await creditBankedDeposit();
+                await stockRiverFires();
                 trips++;
                 if (banked >= target || reached() || over()) {
                     await closeBank();
@@ -4935,13 +5101,13 @@ export async function runShiloFlyFishing(
                 await travel(SHILO_RIVER_SPOT, 'shilo river');
             }
             const topUp = forCooking && fishingLevel() >= 99;
-            const tripAmount = topUp ? Math.min(cookingShort, target - banked, freeSpace())
+            const tripAmount = fishOnly ? Math.max(1, held(profile.bait)) : topUp ? Math.min(cookingShort, target - banked, freeSpace())
                 : untilLevel !== undefined ? freeSpace() : Math.min(target - banked, freeSpace());
             if (tripAmount < 1) continue;
             const remainingTicks = Math.max(1, cap - used());
             const knife =
                 preserveKnifeReset && hasKnifeAndLogs(inv())
-                    ? { make1: componentId('skill_multi3:make1_a'), drop: false }
+                    ? { make1: componentId('skill_multi3:make1_a'), drop: fishOnly }
                     : undefined;
             try {
                 await split.time('fish', () => runStagedFishing(shiloDriver, {
@@ -4960,14 +5126,21 @@ export async function runShiloFlyFishing(
                 const baitOut = /fishing bait exhausted/i.test(msg) && fishHeld() > 0;
                 if (!packFull && !baitOut) throw fishErr;
             }
+            if (fishOnly) continue;
+            if (river && held(river.log) > 0 && fishHeld() > 0 && (await split.time('cook', cookAtRiver)) && !over()) {
+                // The next pack cooks on the next log. Without one the trip banks the food and takes more logs.
+                if (reached() || cooksLeft() < 1 || held(river.log) > 0) continue;
+            }
 
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
             await creditBankedDeposit();
+            await stockRiverFires();
             trips++;
         }
 
-        if (!over() && fishHeld() > 0) {
+        if (river) for (const id of [river.log, RIVER_TINDERBOX]) keepFishingSet.delete(id);
+        if (!over() && (fishHeld() > 0 || (river && riverFood().length > 0))) {
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
             await creditBankedDeposit();
@@ -4978,9 +5151,10 @@ export async function runShiloFlyFishing(
     }
 
     const doneByLevel = untilLevel === undefined || reached();
-    const ok = !failure && doneByLevel && (banked > 0 || (forCooking && startLevel >= 99)) && !sessionDied(firstPlayer, s.sdk.getState()?.player);
+    const ok = !failure && doneByLevel && (banked > 0 || !!river?.cooked || (forCooking && startLevel >= 99)) && !sessionDied(firstPlayer, s.sdk.getState()?.player);
     const line = shiloResultLine({
         method, ok, level: fishingLevel(), banked, bankedByProduct, target: untilLevel ? `L${untilLevel}` : target, trips, ticks: used(), split: split.ticks,
+        ...(river ? { river: { ...river, ticks: split.ticks.cook } } : {}),
         ...(failure ? { failure } : {}),
     });
     return {
