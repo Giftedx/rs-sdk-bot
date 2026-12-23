@@ -2811,7 +2811,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => /^RESULT (?:ok|fail) coal-gather \{"held":\d+,/m.test(s),
     },
-    ...([['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']]] as const).map(([name, extra]) => ({
+    // -no-hammer: the end of The Knight's Sword. The account owns no hammer and buys one on the walk to the anvil.
+    ...([
+      ['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']], ['steel-nails-12-mithril-axe-no-hammer', ['MITHRIL_AXE=1']],
+    ] as const).map(([name, extra]) => ({
       key: `extra:${name}`,
       script: 'scripts/route/steel-nails.ts',
       preset: 'fresh_lumbridge',
@@ -2821,7 +2824,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: {
         position: { x: 2946, z: 3368, level: 0 },
         skills: { Mining: 56, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
-        bank: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
+        bank: [{ id: 1265, count: 1 }, name.endsWith('-no-hammer') ? { id: 995, count: 200 } : { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
         varps: { 31: 100 },
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || /"mithrilAxe":true/.test(s)),

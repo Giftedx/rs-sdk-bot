@@ -131,6 +131,21 @@ async function openFaladorGeneralStore(s: Session) {
     if (!s.sdk.getState()?.shop?.isOpen) throw Error('Falador General Store did not open');
 }
 
+/** Whether the trip buys its hammer: none in the pack, worn or banked. */
+export const needsHammer = (ownedIds: Iterable<number>) => ![...ownedIds].includes(HAMMER);
+
+/** Buys one hammer (1 coin). The store stands on the walk from the Falador furnace to Doric's anvil. */
+async function buyHammer(s: Session) {
+    await walk(s, FALADOR_GENERAL_STORE, 'Falador general store');
+    await openFaladorGeneralStore(s);
+    const row = s.sdk.getState()?.shop?.shopItems.find(i => i.id === HAMMER && i.count > 0);
+    if (!row) throw Error('no hammer in the Falador General Store');
+    const bought = await s.bot.buyFromShop(row, 1);
+    await s.bot.closeInterface();
+    if (held(s, HAMMER) === 0) throw Error(`hammer not bought: ${bought.message}`);
+    console.log(`STEEL_NAILS_HAMMER ${JSON.stringify({ bought: true, tick: s.tick() })}`);
+}
+
 async function topUpCoinsFromBankPlates(s: Session) {
     for (let trip = 0; trip < 4; trip++) {
         const totalCoins = held(s, COINS) + bankCount(s, COINS);
@@ -163,6 +178,15 @@ async function withdraw(s: Session, id: number, what: string) {
     if (!row) throw Error(`no ${what} in the bank`);
     if (!(await s.bot.withdrawItem(row, 1)).success) throw Error(`${what} withdraw refused`);
     await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
+}
+
+const HAMMER_COINS = 5;
+async function withdrawHammerCoins(s: Session) {
+    if (held(s, COINS) >= HAMMER_COINS) return;
+    const row = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
+    if (!row) throw Error('no hammer and no coins in the bank');
+    if (!(await s.bot.withdrawItem(row, HAMMER_COINS)).success) throw Error('hammer coins withdraw refused');
+    await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
 }
 
 // smithing.rs2 [proc,smithing_anvil] takes 5 ticks per item inside Make 5 / Make 10 (p_delay(1) = 2t, inv_del/inv_add,
@@ -338,7 +362,8 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         await s.bot.closeBank();
         return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
     }
-    await withdraw(s, HAMMER, 'hammer');
+    if (needsHammer(ownedIds(true))) await withdrawHammerCoins(s);
+    else await withdraw(s, HAMMER, 'hammer');
     if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
         if (!row) throw Error('no pickaxe in the bank');
@@ -430,6 +455,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
         if (need > 0) await smelt(s, 'steel', COAL, need, STEEL_BAR);
     }
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
+    if (needsHammer([...s.sdk.getInventory(), ...s.sdk.getEquipment()].map(i => i.id))) await buyHammer(s);
     await walk(s, DORIC_ANVIL_STAND, "Doric's anvil");
     const made = bars > 0 ? await smithNails(s, bars) : 0;
     if (held(s, STEEL_NAILS) < nails) throw Error(`${held(s, STEEL_NAILS)} steel nails of ${nails} (made ${made})`);
