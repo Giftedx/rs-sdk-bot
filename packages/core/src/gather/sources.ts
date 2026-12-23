@@ -3,6 +3,7 @@ import { loadNpcs } from '../../../knowledge/src/catalog-npcs';
 import { wildernessLevel } from '../prayer-guard';
 import { onEntrana } from '../danger';
 import { countById } from '../inventory-count';
+import { CROWD_TILES, type Crowd } from './crowd';
 
 // `spare`: how many of `count` cover a use that can fail (USE_SOURCES `spare`, gatherPlan). The account takes a spare
 // only when it is on hand: a shelf in stock, a spawn in view, inputs in the pack. A spare never waits for a restock or
@@ -242,9 +243,11 @@ export const denseSpawns = (tiles: readonly Tile[], min = SERIES_CLUSTER): Tile[
 // flees when hurt, so many shots miss or fall short).
 // `each`: the mean count of one drop, for a drop that lands as a stack (default 1).
 // `chanceBy`: a higher chance for some of the NPC ids (their own drop table); `chance` stays the lowest, for the budget.
+// `series`: the ticks of one kill with its walk (`killTicksBy` for some of the NPC ids) and the NPC's respawn, for a place
+// priced by its spawns and by the players there (seriesTicks). Without it a kill of a series takes SERIES_KILL_TICKS.
 // `magic`, `magicDefence`: the first NPC's magic level (default 1) and magicdefence param (default 0) in all.npc, for the
 // strike's hit chance (castsPerKill).
-export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number }> = {
+export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat: number; hp: number; chance: number; chanceBy?: Readonly<Record<number, number>>; each?: number; arrows?: number; minAttempts?: number; magic?: number; magicDefence?: number; series?: { killTicks: number; killTicksBy?: Readonly<Record<number, number>>; respawnTicks: number } }> = {
     2132: { npcs: [81], name: 'cow', combat: 2, hp: 8, chance: 1, magicDefence: -21 },
     2138: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
@@ -265,8 +268,11 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     1476: { npcs: [708], name: 'imp', combat: 2, hp: 8, chance: 5 / 128, magicDefence: -42 },
     // Bat bones from a giant bat every kill (all.npc [bat] death_drop); they roost around Keep Le Faye and Hemenster.
     530: { npcs: [78], name: 'giant bat', combat: 27, hp: 32, chance: 1, arrows: 15, magicDefence: 10 },
-    // Unidentified ranarr weed from Chaos druids (chaos_druid.rs2: 35/128 1x + 11/128 2x randomherb; 11/128 ranarr).
-    207: { npcs: [181], name: 'chaos druid', combat: 13, hp: 20, chance: (57 / 128) * (11 / 128), minAttempts: 120, magic: 10 },
+    // Unidentified ranarr weed (11 of 128 herbs): 57 of 128 herbs from a Chaos druid (chaos_druid.rs2: 35/128 1x + 11/128
+    // 2x randomherb), 23 of 128 from a man or a woman (man.rs2 man_drop_table; npcs 1 to 6 and the Al Kharid men, 16). A
+    // man takes 2.4 times the kills and has 7 hitpoints, and few other players want him, where the druids are crowded.
+    207: { npcs: [181, 1, 2, 3, 4, 5, 6, 16], name: 'chaos druid or man', combat: 13, hp: 20, chance: (23 / 128) * (11 / 128),
+        chanceBy: { 181: (57 / 128) * (11 / 128) }, minAttempts: 280, magic: 10, series: { killTicks: 9, killTicksBy: { 181: 16 }, respawnTicks: 50 } },
 };
 export const EASY_KILL = 6;
 
@@ -306,40 +312,56 @@ export const killSpawns = (id: number): Tile[] => {
     return cached;
 };
 
+// A value that some NPC ids of a source have by themselves, at one spawn tile: the NPC that spawns there, else undefined.
+const npcTiles = new Map<number, Map<string, number>>();
+const npcAt = (id: number, t: Tile): number | undefined => {
+    let byTile = npcTiles.get(id);
+    if (!byTile) {
+        byTile = new Map();
+        for (const npc of KILL_SOURCES[id]!.npcs) for (const s of npcSpawns([npc])) byTile.set(`${s.x},${s.z},${s.level}`, npc);
+        npcTiles.set(id, byTile);
+    }
+    return byTile.get(`${t.x},${t.z},${t.level}`);
+};
 // The drop chance of a kill at one spawn tile: the chanceBy rate of the NPC that spawns there, else the source's chance.
-const chanceTiles = new Map<number, Map<string, number>>();
 export const killChanceAt = (id: number, t: Tile): number => {
     const src = KILL_SOURCES[id];
     if (!src) return 0;
-    if (!src.chanceBy) return src.chance;
-    let byTile = chanceTiles.get(id);
-    if (!byTile) {
-        byTile = new Map();
-        for (const [npc, chance] of Object.entries(src.chanceBy)) for (const s of npcSpawns([Number(npc)])) byTile.set(`${s.x},${s.z},${s.level}`, chance);
-        chanceTiles.set(id, byTile);
-    }
-    return byTile.get(`${t.x},${t.z},${t.level}`) ?? src.chance;
+    return src.chanceBy?.[npcAt(id, t) ?? -1] ?? src.chance;
 };
 
 // Ticks one kill of a series takes, the wait for a free animal included: 100 Lumbridge goblin kills took 1,957 ticks
 // (IronHaggis plan-29 QUEST_SWEEP_KILLS, idle 370).
 export const SERIES_KILL_TICKS = 20;
+/** The spawns of one place: each other player there takes this share of our own part of its respawns (slayer-crowd.ts CROWD_SHARE). */
+export const SERIES_CROWD_SHARE = 0.8;
+/**
+ * The expected ticks of the kills of a series at one spawn tile. A source with `series` is priced by its place: a kill
+ * takes its own ticks, and no less than one respawn over the spawns within CROWD_TILES, longer with other players there.
+ * Live FastHaggis in the Ardougne tower: 12 druid kills in 800 ticks beside 4 other players, 67 each (the price gives 53).
+ */
+export const seriesTicks = (id: number, count: number, t: Tile, crowd?: Crowd): number => {
+    const src = KILL_SOURCES[id]!, kills = count / (killChanceAt(id, t) * (src.each ?? 1));
+    if (!src.series) return SERIES_KILL_TICKS * kills;
+    const near = killSpawns(id).filter(u => u.level === t.level && Math.abs(u.x - t.x) <= CROWD_TILES && Math.abs(u.z - t.z) <= CROWD_TILES).length;
+    const share = src.series.respawnTicks / Math.max(1, near) * (1 + SERIES_CROWD_SHARE * (crowd?.(t) ?? 0));
+    return kills * Math.max(src.series.killTicksBy?.[npcAt(id, t) ?? -1] ?? src.series.killTicks, share);
+};
 // The spawn tiles of a series of kills for a drop by chance, best first: the walk (a tile a tick) plus the kills the
 // drops expect there. Three goblin mail take 38 Goblin Village kills against 77 at Lumbridge, about 780 ticks less, so
 // the village wins from anywhere within about 780 tiles; one mail saves about 260 ticks, so a goblin cluster nearer by
 // more than that wins. Only dense clusters count (denseSpawns).
-export const seriesSpawns = (id: number, count: number, at: Tile, dest?: Tile): Tile[] => {
-    const each = KILL_SOURCES[id]?.each ?? 1;
+export const seriesCosts = (id: number, count: number, at: Tile, dest?: Tile, crowd?: Crowd): { t: Tile; c: number }[] => {
     const scored: { t: Tile; c: number }[] = [];
     for (const t of denseSpawns(killSpawns(id))) {
-        if (t.level !== at.level) continue;
-        const chance = killChanceAt(id, t);
-        if (!(chance > 0)) continue;
+        if (t.level !== at.level || !(killChanceAt(id, t) > 0)) continue;
         const toDest = dest && dest.level === t.level ? Math.max(Math.abs(t.x - dest.x), Math.abs(t.z - dest.z)) : 0;
-        scored.push({ t, c: Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + toDest + SERIES_KILL_TICKS * count / (chance * each) });
+        scored.push({ t, c: Math.max(Math.abs(t.x - at.x), Math.abs(t.z - at.z)) + toDest + seriesTicks(id, count, t, crowd) });
     }
-    return scored.sort((a, b) => a.c - b.c).map(x => x.t);
+    return scored.sort((a, b) => a.c - b.c);
 };
+export const seriesSpawns = (id: number, count: number, at: Tile, dest?: Tile, crowd?: Crowd): Tile[] =>
+    seriesCosts(id, count, at, dest, crowd).map(x => x.t);
 
 let cowTiles: Tile[] | undefined;
 export const cows = () => cowTiles ??= npcSpawns([COW]);
