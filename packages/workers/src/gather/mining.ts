@@ -1770,7 +1770,14 @@ export function essencePickWieldLevel(id: number): number | undefined {
     return gearById(id)?.requires.skills.attack ?? 1;
 }
 
-export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => Promise<void>; stop: () => boolean }) {
+/** Trips below this many essence keep the worn weapon: a swap costs about 15 ticks and saves about 0.45 ticks an essence. */
+const WEAPON_SWAP_MIN_ESSENCE = 112;
+/** A long essence run wears the pickaxe in place of a weapon. A pickaxe in the pack costs its own slot, and the knife reset takes two more (extra:essence-worn-sword). */
+export const essenceRunSwapsWeapon = (o: { maxTrips?: number; bankTarget?: number }, bankEssence = 0): boolean =>
+    (o.maxTrips === undefined || o.maxTrips * 28 >= WEAPON_SWAP_MIN_ESSENCE)
+    && (o.bankTarget === undefined || o.bankTarget - bankEssence >= WEAPON_SWAP_MIN_ESSENCE);
+
+export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => Promise<void>; stop: () => boolean; swapWeapon?: () => boolean }) {
     const p = s.sdk.getState()?.player;
     const life = p?.lifeId;
     const respawns = p?.respawnCount ?? 0;
@@ -1825,7 +1832,7 @@ export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => P
     const requiredAttack = essencePickWieldLevel(candidate.id);
     const refused = refusedPickWields.get(s) ?? new Set<number>();
     refusedPickWields.set(s, refused);
-    if (!eq().some(i => i.slot === 3 && i.id === candidate.id) && (!weapon || PICKAXES.includes(weapon.id)) && requiredAttack !== undefined && attackStat >= requiredAttack && !refused.has(candidate.id)) {
+    if (!eq().some(i => i.slot === 3 && i.id === candidate.id) && (!weapon || PICKAXES.includes(weapon.id) || o.swapWeapon?.()) && requiredAttack !== undefined && attackStat >= requiredAttack && !refused.has(candidate.id)) {
         if (stop()) throw Error('essence stopped before pick equip');
         const item = inv().find(i => i.id === candidate.id);
         if (!item) throw Error('owned pick vanished');
@@ -1855,8 +1862,8 @@ export async function upgradeOwnedEssencePick(s: Session, o: { openBank: () => P
     if (stop()) throw Error('essence pick upgrade stopped after dispatch');
     const worn = eq().some(i => i.slot === 3 && i.id === candidate.id);
     if (worn) {
-        for (const item of [...inv()].filter(i => PICKAXES.includes(i.id) && i.id !== candidate.id)) {
-            if (stop()) throw Error('essence stopped before inferior pick bank');
+        for (const item of [...inv()].filter(i => (PICKAXES.includes(i.id) || i.id === weapon?.id) && i.id !== candidate.id)) {
+            if (stop()) throw Error('essence stopped before the replaced weapon bank');
             await depositObserved(s, item);
         }
     }
@@ -2696,7 +2703,7 @@ export async function runEssenceGatherer(
                 await openBank();
                 const spareCoins = inv().find(i => i.id === 995);
                 if (spareCoins && !over()) await depositObserved(s, spareCoins);
-                await upgradeOwnedEssencePick(s, { openBank, stop: over });
+                await upgradeOwnedEssencePick(s, { openBank, stop: over, swapWeapon: () => essenceRunSwapsWeapon(o, bankEssence) });
             }
         } else {
             recordShopAttempt(shopGate, tierNow, s.tick(), true);
@@ -2710,7 +2717,7 @@ export async function runEssenceGatherer(
 
     const checkPickaxe = async () => {
         active();
-        await upgradeOwnedEssencePick(s, { openBank, stop: over });
+        await upgradeOwnedEssencePick(s, { openBank, stop: over, swapWeapon: () => essenceRunSwapsWeapon(o, bankEssence) });
         captureBankItems();
         pickCheckedSignature = currentPickSignature();
         active();

@@ -112,6 +112,7 @@ export {
     escortProvokedByThreat,
     essenceKnifeStand,
     essencePickWieldLevel,
+    essenceRunSwapsWeapon,
     essenceBankTargetMet,
     essenceRockFootprintDist,
     essenceTeleportProblem,
