@@ -80,7 +80,7 @@ try {
     // knock-back stops it, troll_champion.rs2:42-82).
     // The NPC list covers about 15 tiles: a route that leaves it (the stronghold door to the west hall goes south by
     // 2839,10057, 29 tiles from the generals) ends with no target, so the bot walks back to `home`.
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }) => {
+    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks: number, home?: { x: number; z: number }, recall?: () => Promise<unknown>) => {
         await q.strengthStyle(label);
         const flick = createMeleeBossFlick({
             st: () => q.st() as any,
@@ -89,7 +89,7 @@ try {
             togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
         });
         const t1 = q.T();
-        let lastAtk = -10;
+        let lastAtk = -10, waited = 0;
         const knockbackState = { prevFlyback: false, until: -1 };
         try {
             while (!done() && q.T() - t1 < maxTicks) {
@@ -103,10 +103,16 @@ try {
                 const n = q.npc(re);
                 if (!n) {
                     flick.release();
-                    if (home && trollMissingTargetAction(q.pos(), home) === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
-                    else await q.waitTicks(1);
+                    const action = trollMissingTargetAction(q.pos(), home, 4, recall ? waited : 0);
+                    if (home && action === 'walk') await q.walk(`${label} home`, [{ ...home, tol: 4 }]);
+                    else if (recall && action === 'recall') {
+                        console.log(`WARN ${label} left with no win at ${q.T()}: called again`);
+                        waited = 0;
+                        await recall();
+                    } else { waited++; await q.waitTicks(1); }
                     continue;
                 }
+                waited = 0;
                 const isDad = label === 'dad';
                 const knockback = isDad && dadKnockbackBlocked(q.pos()?.animId, q.T(), knockbackState);
                 const delay = trollAttackDelay(isDad, q.pos(), n.index, guardAttackSentAt(q.s.sdk) === q.s.tick());
@@ -175,14 +181,15 @@ try {
         if (from('arena') || R === 10) {
             // The entrance adds Dad only on the first entry (%troll_told, quest_troll.rs2:76-84); the exit adds him while
             // %troll_quest < 20 (:89-99). A resumed run that sees no Dad opens the exit.
-            if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) {
+            const callDad = async () => {
                 await q.walk('to arena exit for dad', [{ x: ARENA_OUT.x, z: ARENA_OUT.z - 1, tol: 0 }]);
                 await q.opLoc(loc(ARENA_OUT), 1);
                 await q.waitUntil(() => !!q.npc(/^dad$/i), 6);
                 await closeDlg();
-            }
+            };
+            if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) await callDad();
             await pfm(true);
-            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA);
+            await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA, callDad);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);
             await pfm(false);
             q.milestone(20);

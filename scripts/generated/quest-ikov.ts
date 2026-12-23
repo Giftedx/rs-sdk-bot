@@ -287,43 +287,52 @@ try {
         // (skill_combat/scripts/npc/npc_combat.rs2:169); his fire blasts (max 8) go under Protect from Magic. 4 in 5
         // arrows fall under him (player_ranged.rs2:123-133), so the bot picks them up when the quiver is low.
         await q.walk('to warrior door', [{ x: FW_DOOR.x, z: FW_DOOR.z - 1, tol: 0 }]);
-        await q.opLoc(loc(FW_DOOR), 1);
-        await q.waitUntil(() => !!q.npc(/fire warrior/i), 12);
-        await q.waitUntil(() => z() <= 9868, 12);
-        await q.waitTicks(2);
-        await prayer(true);
-        const fwMagic = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MAGIC) : null;
         const fw = () => q.npc(/fire warrior/i);
-        try {
-            for (let k = 0; k < 80 && fw(); k++) {
-                await q.guard('fire warrior');
-                if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
-                    if (!ground(ITEM.arrow) && !worn(ITEM.arrow)) await q.waitUntil(() => !!ground(ITEM.arrow), 3);
-                    for (let j = 0; j < 6 && ground(ITEM.arrow); j++) {
-                        const g = ground(ITEM.arrow);
-                        const before = q.cnt(ITEM.arrow);
-                        await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' });
-                        await q.waitUntil(() => q.cnt(ITEM.arrow) > before || !ground(ITEM.arrow), 4);
+        const through = () => z() >= 9871;
+        for (let round = 0; round < 6 && !through(); round++) {
+            if (round > 1) console.log(`WARN fire warrior's door shut at ${q.T()}: called again`);
+            await q.opLoc(loc(FW_DOOR), 1);
+            // His kill opens the door. A warrior that another player called can leave mid-fight with no kill for us
+            // (npc_find serves him, ikov_dungeon.rs2:186-191): the shut door then calls the next one.
+            if (round && await q.waitUntil(through, 6)) break;
+            await q.waitUntil(() => through() || !!fw(), 12);
+            if (!fw()) continue;
+            await q.waitUntil(() => z() <= 9868, 12);
+            await q.waitTicks(2);
+            await prayer(true);
+            const fwMagic = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MAGIC) : null;
+            try {
+                for (let k = 0; k < 80 && fw(); k++) {
+                    await q.guard('fire warrior');
+                    if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
+                        if (!ground(ITEM.arrow) && !worn(ITEM.arrow)) await q.waitUntil(() => !!ground(ITEM.arrow), 3);
+                        for (let j = 0; j < 6 && ground(ITEM.arrow); j++) {
+                            const g = ground(ITEM.arrow);
+                            const before = q.cnt(ITEM.arrow);
+                            await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: ITEM.arrow, reason: 'SDK' });
+                            await q.waitUntil(() => q.cnt(ITEM.arrow) > before || !ground(ITEM.arrow), 4);
+                        }
+                        if (q.has(ITEM.arrow)) await wear(ITEM.arrow);
+                        if (!worn(ITEM.arrow)) await q.fail('out of ice arrows');
                     }
-                    if (q.has(ITEM.arrow)) await wear(ITEM.arrow);
-                    if (!worn(ITEM.arrow)) await q.fail('out of ice arrows');
+                    const n = fw();
+                    if (!n) break;
+                    const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                    if (!engaged) {
+                        if (n.distance > 7) await walkPath(await sessionWalker(q.s as any), [{ x: n.x, z: n.z, tol: 6 }], { maxTicks: 15 });
+                        await q.attack(fw() ?? n);
+                    }
+                    await q.waitUntil(() => !fw(), 6);
                 }
-                const n = fw();
-                if (!n) break;
-                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-                if (!engaged) {
-                    if (n.distance > 7) await walkPath(await sessionWalker(q.s as any), [{ x: n.x, z: n.z, tol: 6 }], { maxTicks: 15 });
-                    await q.attack(fw() ?? n);
-                }
-                await q.waitUntil(() => !fw(), 6);
+                if (fw()) await q.fail('fire warrior alive');
+            } finally {
+                fwMagic?.release();
             }
-            if (fw()) await q.fail('fire warrior alive');
-        } finally {
-            fwMagic?.release();
+            await prayer(false);
+            await q.waitTicks(2);
         }
-        await prayer(false);
+        if (!through()) await q.fail('fire warrior door shut');
         q.milestone(40);
-        await q.waitTicks(2);
     }
     if (from('teleport')) {
         // A resume at 40-60 stands at the trap-lever door; the Fire Warrior's door opens from 40 (ikov_dungeon.rs2:177-180).
@@ -331,7 +340,8 @@ try {
             await door('trap lever door', TRAP_DOOR, () => z() >= 9858);
             await q.walk('to warrior door', [{ x: FW_DOOR.x, z: FW_DOOR.z - 1, tol: 0 }]);
         }
-        await door('warrior door', FW_DOOR, () => z() >= 9871);
+        if (z() < 9871) await door('warrior door', FW_DOOR, () => z() >= 9871);
+        else await closeDlg();
         // 9. Winelda: "Yes I do!" (50); the 20 roots (60) and her teleport over the lava (winelda.rs2:1-71). At 50 she
         // takes the roots at the first talk, and from 60 she teleports again for nothing (winelda.rs2:3-12,36-39).
         if (from('winelda')) await q.talk('winelda', /^winelda$/i, [/^yes i do/i], () => q.sawText(/get winelda 20 limpwurt roots/i), WINELDA, 60);
