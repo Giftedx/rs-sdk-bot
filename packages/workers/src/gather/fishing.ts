@@ -1,7 +1,7 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
-import { tileKnownBlocked } from '../../../core/src/world/pathfinding';
+import { tileKnownBlocked } from '../../../core/src/world';
 import { packObserved } from '../../../core/src/container-observation';
 import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

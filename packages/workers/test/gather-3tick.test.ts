@@ -1098,19 +1098,19 @@ test('pickFishingApproachTile picks shortest expanded-step cardinal tile and rea
             client: { var: { 173: var173 } },
         }) as unknown as Session;
 
-    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
         runOn: true,
     });
-    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
         runOn: false,
     });
-    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
