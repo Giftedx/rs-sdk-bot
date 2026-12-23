@@ -6,7 +6,9 @@ import { unwrapGuarded } from '../worker-execution';
 // A prayer button toggles its prayer (content skill_prayer/scripts/prayers/*.rs2). Two senders that each turn on a
 // prayer that their view shows off send two toggles, and the prayer goes off again.
 type PrayerHold = () => { release(): void };
-type PrayerProtect = (prayerIndex: number, mode?: 'steady') => { release(): void };
+// `steady` keeps the protection on with no flick. `offence` flicks it with the best Strength and the best Attack prayer.
+export type PrayerProtectMode = 'steady' | 'offence';
+type PrayerProtect = (prayerIndex: number, mode?: PrayerProtectMode) => { release(): void };
 const sessionPrayers = new WeakMap<object, PrayerHold>();
 const sessionProtects = new WeakMap<object, PrayerProtect>();
 export const registerSessionPrayer = (sdk: object, hold: PrayerHold, protect?: PrayerProtect): void => {
@@ -28,7 +30,7 @@ const guardAttackTicks = new WeakMap<object, number>();
 export const markGuardAttackSent = (sdk: object, tick: number): void => { guardAttackTicks.set(unwrapGuarded(sdk), tick); };
 export const guardAttackSentAt = (sdk: object | null | undefined): number | undefined =>
     sdk && typeof sdk === 'object' ? guardAttackTicks.get(unwrapGuarded(sdk)) : undefined;
-export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: 'steady'): { release(): void } =>
+export const protectSessionPrayer = (sdk: object, prayerIndex: number, mode?: PrayerProtectMode): { release(): void } =>
     sessionProtects.get(unwrapGuarded(sdk))?.(prayerIndex, mode) ?? { release() {} };
 
 export const MELEE_PROTECT_PRAYER = 14;

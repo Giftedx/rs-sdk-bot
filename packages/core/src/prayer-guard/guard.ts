@@ -32,7 +32,7 @@ import {
 import { isGameText } from '../game-messages';
 import { clientHasNpcMatch, splatReader } from '../own-hitsplats';
 import { isInputDelayed, opHeldActionInputDelay, postDelayActionInTick, postDelayActionPending, recordOpHeldInputDelay } from '../sustain';
-import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer } from './hold';
+import { markGuardAttackSent, registerSessionPrayer, unregisterSessionPrayer, type PrayerProtectMode } from './hold';
 import { assessThreat, attackTarget, autoAttackOf, damageSourceName, findDamageSourceNpc, npcDead, protectsActiveThreat, QuietHunters } from './threats';
 import type { Action, GuardSession, Pending, PrayerGuardOptions, PrayerGuardStats, PrayerIntent } from './types';
 
@@ -97,7 +97,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let holders = 0;
     let flicksPaused = false;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
-    const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
+    const forcedProtects: { index: number; steady: boolean; bothOffence: boolean; startedOff: boolean }[] = [];
     const heldProtections = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
@@ -539,7 +539,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
                 if (!stunned && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
-            if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
+            // The second hit of a dragon dagger special comes one tick after the first and starts no new cooldown.
+            if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick >= swingAt + 3) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
         }
         if (protectsNow && wornNow >= 12) lastProtectedAt.set(wornNow, now);
@@ -647,7 +648,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                 : threat;
             const effectiveOpts = forced !== undefined ? { ...o, protect: () => forced } : o;
             if (forced !== undefined) threatNow = true;
-            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined);
+            wanted = chooseWantedPrayers(st, prayers, effectiveOpts, effectiveThreat, pending, forced !== undefined, forcedProtects.at(-1)?.bothOffence);
         }
         for (const i of wanted) keep.set(i, prayerKeepExpiry(i, now, calm));
 
@@ -828,13 +829,15 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             return;
         }
         // Three or four prayers flick every 4 ticks, the longest gap the timer allows: the prayers of the second tick
-        // are off for one tick. The server reads an input one tick after the guard sends it, so a flick that starts
-        // one tick before the player's next hit would leave that hit without its Strength and Attack prayers. Such a
-        // flick starts one tick early.
+        // are off for one tick. The server reads an input one tick after the guard sends it, and it shows the damage of
+        // a swing one tick after the swing (npc_queue in player_melee.rs2, and NPCs run before players). So a flick
+        // that starts two ticks before the next damage would leave that swing without its Strength and Attack prayers.
+        // Such a flick starts one tick early. The mode `offence` (hold.ts) flicks each 3 ticks, which leaves a tick for
+        // a late input, and waits one more tick when the third tick would leave the swing without its prayers.
         const gap = swingAt - swingBefore, nextSwing = gap >= 3 && gap <= 8 ? swingAt + gap : -1;
-        const unbuffed = (start: number) => start + 1 === nextSwing;
+        const unbuffed = (start: number) => start + 2 === nextSwing;
         const since = now - flickAt;
-        if (every <= 3 ? since < every : (since < 3 || (since === 3 && !unbuffed(now + 1)) || (since === 3 && unbuffed(now)))) return;
+        if (forcedProtects.at(-1)?.bothOffence ? since < 3 || (since === 3 && unbuffed(now)) : every <= 3 ? since < every : (since < 3 || (since === 3 && !unbuffed(now + 1)) || (since === 3 && unbuffed(now)))) return;
         const order = [...active].sort((a, b) => backFirst(a) - backFirst(b));
         // Keep enough room in this tick to turn off all prayers AND re-enable at least protection (order[0]).
         if (order.length + 1 + used > TICK_INPUTS) return;
@@ -912,9 +915,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             heldProtections.clear();
         } };
     };
-    const protectGuard = (prayerIndex: number, mode?: 'steady') => {
+    const protectGuard = (prayerIndex: number, mode?: PrayerProtectMode) => {
         const active = s.sdk.getState()?.prayers?.activePrayers;
-        const scope = { index: prayerIndex, steady: mode === 'steady', startedOff: !!active && !active[prayerIndex] };
+        const scope = { index: prayerIndex, steady: mode === 'steady', bothOffence: mode === 'offence', startedOff: !!active && !active[prayerIndex] };
         forcedProtects.push(scope);
         if (scope.steady) { expect = null; resume = []; }
         threatNow = true;

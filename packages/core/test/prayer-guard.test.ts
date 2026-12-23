@@ -211,6 +211,41 @@ test('three and four prayers in an attack: 5 inputs at most in a tick, the attac
     }
 });
 
+test('mode offence flicks protection, Strength and Attack at no drain, and no 4-tick swing misses a prayer', () => {
+    // The player swings after the prayer inputs of the same tick, and its damage shows one tick later.
+    const run = (mode: 'offence' | undefined, phase: number) => {
+        const { w, s, client, advance } = world({ prayers: [], level: 99, points: 99 });
+        w.npcs = [cow(32768 + 7)];
+        startPrayerGuard(s, { offence: true, protect: () => PROTECT.melee });
+        const scope = protectSessionPrayer(s.sdk, PROTECT.melee, mode);
+        advance(phase);
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        let ready = 0, swings = 0, strength = 0, attack = 0;
+        for (let i = 0; i < 400; i++) {
+            advance();
+            if (i > 4) expect(w.active[PROTECT.melee]).toBe(true);
+            if (w.interaction !== 'interactNpc:3' || s.tick() < ready) continue;
+            ready = s.tick() + 4;
+            w.events.push({ tick: s.tick() + 1, type: 'damage_dealt', sourceType: 'player', targetType: 'npc', targetIndex: 3, damage: 1 });
+            if (i < 40) continue;
+            swings++;
+            if (w.active[10]) strength++;
+            if (w.active[11]) attack++;
+        }
+        expect(w.drains).toBe(0);
+        expect(w.most).toBeLessThanOrEqual(5);
+        scope.release();
+        return { swings, strength, attack };
+    };
+    for (const phase of [1, 2, 3, 4, 5]) {
+        const both = run('offence', phase);
+        expect(both.swings).toBeGreaterThanOrEqual(89);
+        expect(both).toMatchObject({ strength: both.swings, attack: both.swings });
+        const one = run(undefined, phase);
+        expect(one).toMatchObject({ strength: one.swings, attack: 0 });
+    }
+});
+
 test('a script prayer input between the two ticks of a flick: the prayers the script chose come back', () => {
     const { w, s, client, advance } = world({ prayers: [9, 10, PROTECT.melee] });
     startPrayerGuard(s, { protect: false });

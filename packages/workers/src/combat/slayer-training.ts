@@ -1857,7 +1857,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     };
     // Leave PRAYER_GUARD unforced during travel for Slayer Tower L1 (auto-prays Magic past Aberrant Spectres) and
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
-    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
+    let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection, 'offence');
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
     try {
@@ -1866,7 +1866,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
-        prayer ??= protectSessionPrayer(s.sdk, protection);
+        prayer ??= protectSessionPrayer(s.sdk, protection, 'offence');
         const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
@@ -1932,7 +1932,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     activeSite = site;
                     skipNpcUntil.clear();
                     emptySince = undefined;
-                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
+                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection, 'offence');
                     since = s.tick();
                     continue;
                 }
@@ -1957,7 +1957,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) throw Error('Slayer dagannoth food shortage after resupply');
                 await enterSite();
-                prayer = protectSessionPrayer(s.sdk, protection);
+                prayer = protectSessionPrayer(s.sdk, protection, 'offence');
                 victim = undefined;
                 lostAt = undefined;
                 since = s.tick();
