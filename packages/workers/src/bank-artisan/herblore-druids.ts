@@ -29,6 +29,7 @@ import {
 } from '../combat/tick-combat';
 import { combatEntryNoFood, combatFoodHeld, createYanilleTravel, inYanilleDungeon, runGenericCombatSession, withdrawCombatFood } from '../combat/melee-gather';
 import { createEdgevilleTravel, fleetNames } from '../combat/survivability';
+import { reconcileCombatLoadout } from '../combat/gear';
 import { ARDY_DRUID_STAND, ardyDruidRoomWalk, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 import { depositItemsBatchFast, hasDirectChannel, tryDirectBankOpen, trySingleTickBankTurnaround, withdrawItemsBatchFast } from './burst';
 import { decantInventoryPotions, waypointChain } from './herblore';
@@ -281,7 +282,7 @@ export type StrictHerbloreAction =
     | { kind: 'done' }
     | { kind: 'identify'; dirtyIds: number[] }
     | { kind: 'grind'; rawId: number; secId: number; count: number }
-    | { kind: 'brew'; recipe: BrewRecipe }
+    | { kind: 'brew'; recipe: BrewRecipe; max?: number }
     | { kind: 'gather_vials'; want: number }
     | { kind: 'gather_secondary'; secId: number; method: SecondarySourceKind; want: number }
     | { kind: 'gather_druids'; site: DruidSite };
@@ -307,7 +308,18 @@ export type HerbloreDruidsOptions = {
     reserveHighHerbsFor34: boolean;
     dropGuams: boolean;
     maxDruidTrips: number;
+    // SLAYER_STRENGTH=<n>: super strength potions to own for the Slayer row (planSlayerStrength).
+    slayerStrength?: number;
+    rootCamp?: RootCamp;
     stop?: () => boolean;
+};
+
+/** The hobgoblins around the Rimmington snape grass: a snape trip kills them for limpwurt roots. */
+export type RootCamp = {
+    spot: { x: number; z: number; level: number };
+    box: { minX: number; maxX: number; minZ: number; maxZ: number };
+    /** Other players at the camp, or null with no answer. */
+    others: () => Promise<number | null>;
 };
 
 export type HerbloreDruidsResult = {
@@ -554,6 +566,57 @@ export function planStrictHerbloreAction(ctx: {
     };
 }
 
+const SUPER_STRENGTH_DOSES: readonly (readonly [id: number, doses: number])[] = [[2440, 4], [157, 3], [159, 2], [161, 1]];
+/** A trip looks for roots at most twice. After that the kwuarm without a root goes to weapon poison. */
+const ROOT_HUNTS = 2;
+const ROOT_HUNT_MIN_HP = 50;
+/** Below this Herblore XP the stage can end before the next snape trip, so no kwuarm waits for a root. */
+const ROOT_HUNT_MIN_XP = 40_000;
+/** Kwuarm comes at about one for each 17,000 XP of the goutweed stage; this is the cautious rate. */
+const XP_PER_KWUARM = 25_000;
+/** The hunt ends after this many ticks for each root it wants: 104 alone and 221 with three other players. */
+const ROOT_TICKS_CAP = 180;
+/** With three other players a root costs about what one potion saves in the Slayer row. */
+const ROOT_CAMP_MAX_OTHERS = 2;
+
+export const rootCampOpen = (others: number | null): boolean => (others ?? 0) <= ROOT_CAMP_MAX_OTHERS;
+
+/**
+ * The split of the kwuarm between super strength for the Slayer row and weapon poison. Owned potions, roots and kwuarm
+ * count, so a restart makes only the rest. `hold` is the kwuarm that weapon poison must leave, `brew` the potions that
+ * the stock makes now, `vials` the potions that lack only water, and `roots` the limpwurt roots that the next snape trip hunts.
+ */
+export function planSlayerStrength(o: {
+    goal: number;
+    slayerXp: number;
+    level: number;
+    stock: Stock;
+    remXp: number;
+    hunts: number;
+}): { hold: number; brew: number; vials: number; roots: number } {
+    const rec = RECIPES.super_str!;
+    const own = (id: number) => o.stock[id] ?? 0;
+    const potions = Math.floor(SUPER_STRENGTH_DOSES.reduce((n, [id, doses]) => n + own(id) * doses, 0) / 3);
+    const need = o.goal - potions;
+    if (need <= 0 || o.level < rec.level || o.slayerXp >= xpForLevel(99)) return { hold: 0, brew: 0, vials: 0, roots: 0 };
+    const base = own(rec.unf) + own(rec.clean);
+    const kwuarm = base + own(rec.dirty);
+    const huntable = o.hunts > 0 && o.remXp >= ROOT_HUNT_MIN_XP;
+    const short = Math.min(need, kwuarm + Math.floor(o.remXp / XP_PER_KWUARM)) - own(rec.sec);
+    const roots = huntable && short >= 3 ? short : 0;
+    const paired = Math.min(need, own(rec.sec), base);
+    const brew = Math.min(paired, own(rec.unf) + own(VIAL_WATER_ID));
+    return { hold: Math.min(need, kwuarm, own(rec.sec) + roots), brew, vials: paired - brew, roots };
+}
+
+/** The stock without the kwuarm that waits for super strength. Grimy kwuarm stays: the plan identifies it first. */
+export function stockWithoutHeldKwuarm(stock: Stock, hold: number): Stock {
+    if (hold <= 0) return stock;
+    const { clean, unf } = RECIPES.super_str!;
+    const fromClean = Math.min(hold, stock[clean] ?? 0);
+    return { ...stock, [clean]: (stock[clean] ?? 0) - fromClean, [unf]: Math.max(0, (stock[unf] ?? 0) - (hold - fromClean)) };
+}
+
 const SECONDARY_EST_XP: Readonly<Record<SecondarySourceKind, number>> = {
     scales: 3437.5,
     snape: 2187.5,
@@ -764,6 +827,8 @@ export function parseHerbloreDruidsOptions(
     const reserveHighHerbsFor34 = env.RESERVE_HIGH_HERBS === '1' || targetLevel <= 34;
     const dropGuams = env.DROP_GUAMS === '1';
     const maxDruidTrips = Number(env.MAX_DRUID_TRIPS ?? 400);
+    const slayerStrength = Number(env.SLAYER_STRENGTH ?? 0);
+    if (!Number.isSafeInteger(slayerStrength) || slayerStrength < 0) throw Error('invalid herblore-druids options (SLAYER_STRENGTH is a potion count)');
     const herbSource = env.HERB_SOURCE === undefined || env.HERB_SOURCE === '' ? undefined : env.HERB_SOURCE;
     if (herbSource !== undefined && herbSource !== 'druids' && herbSource !== 'goutweed') throw Error('invalid herblore-druids options (HERB_SOURCE druids or goutweed)');
     if (
@@ -786,6 +851,7 @@ export function parseHerbloreDruidsOptions(
         reserveHighHerbsFor34,
         dropGuams,
         maxDruidTrips,
+        ...(slayerStrength > 0 ? { slayerStrength } : {}),
     };
 }
 
@@ -1409,9 +1475,10 @@ async function brewAtBank5PerTick(
     targetXp: number,
     stop: () => boolean,
     keepBankOpen = false,
+    max = Infinity,
 ): Promise<number> {
     let brewed = 0;
-    while (!stop() && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
+    while (!stop() && brewed < max && (s.sdk.getSkillXp('Herblore') ?? 0) < targetXp) {
         await openBankAt(s, bankTile, 'brew bank', stop);
         if (!hasDirectChannel(s)) await depositPack(s);
         const stock = currentStock(s);
@@ -1422,7 +1489,7 @@ async function brewAtBank5PerTick(
         if (secAvail <= 0) break;
 
         if (unfAvail > 0) {
-            const batch = Math.min(14, unfAvail, secAvail);
+            const batch = Math.min(14, unfAvail, secAvail, max - brewed);
             const uRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.unf);
             const sRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.sec);
             if (!uRow || !sRow) break;
@@ -1469,7 +1536,7 @@ async function brewAtBank5PerTick(
         }
 
         if (cleanAvail <= 0 || vialAvail <= 0) break;
-        const batch = Math.min(9, cleanAvail, vialAvail, secAvail);
+        const batch = Math.min(9, cleanAvail, vialAvail, secAvail, max - brewed);
         if (batch <= 0) break;
         const cRow = s.sdk.getState()?.bank.items.find(i => i.id === recipe.clean);
         const vRow = s.sdk.getState()?.bank.items.find(i => i.id === VIAL_WATER_ID);
@@ -1835,6 +1902,8 @@ async function gatherGroundSpawns(
         returnTeleBank?: { x: number; z: number; level: number };
         returnTeleRunes?: readonly { id: number; amount: number }[];
         outboundTele?: { spell: 'varrock'; runes: readonly { id: number; amount: number }[] };
+        /** Runs at the spawns before the pickups. What it picks up of the item counts. */
+        hunt?: (stop: () => boolean) => Promise<void>;
     },
 ): Promise<number> {
     const start = s.tick();
@@ -1903,7 +1972,8 @@ async function gatherGroundSpawns(
             await walkToTile(s, targetSpot, `spawn ${o.itemId}`, localStop, 2, { noSpells: useReturnTele });
         }
 
-        let collected = 0;
+        if (o.hunt) await o.hunt(localStop);
+        let collected = held(s, o.itemId);
         let idx = 0;
         let lastPickupTick = s.tick();
         const failedSpawnUntil = new Map<string, number>();
@@ -2856,8 +2926,10 @@ async function runFastDruidRoomLoop(
         onCycle?: () => Promise<'continue' | 'done'>;
         // Red spiders' eggs the trip picks up on the way (Edgeville); 0 or absent picks none.
         eggWant?: number;
+        npc?: RegExp;
     },
 ): Promise<{ kills: number; identified: number; eggs: number }> {
+    const npcName = opts.npc ?? /^chaos druid$/i;
     const start = s.tick();
     const localStop = () => opts.stop() || s.tick() - start >= opts.cap || (s.sdk.getSkillXp('Herblore') ?? 0) >= opts.targetXp;
     const prevBotAttack = s.bot.attack;
@@ -2928,7 +3000,7 @@ async function runFastDruidRoomLoop(
                 : undefined;
             const druid = attacker ?? nearby
                 .filter(n =>
-                    /^chaos druid$/i.test(n.name)
+                    npcName.test(n.name)
                     && !n.inCombat
                     && n.reachable !== false
                     && (unreachableNpcUntil.get(n.index) ?? 0) <= now
@@ -3963,9 +4035,56 @@ export async function runHerbloreDruids(
             ? new Set<string>(['prayer', 'super_attack', 'super_antipoison', 'fishing', 'super_str', 'weapon_poison', 'super_def', 'antifire', 'ranging', 'magic'])
             : undefined;
 
+        let rootHunts = 0;
+        const strengthPlan = (stock: Stock) => planSlayerStrength({
+            goal: opts.slayerStrength ?? 0,
+            slayerXp: s.sdk.getSkillXp('Slayer') ?? 0,
+            level: currentLevel(),
+            stock,
+            remXp: Math.max(0, targetXp - currentXp()),
+            hunts: opts.rootCamp ? ROOT_HUNTS - rootHunts : 0,
+        });
+        /** The hunt of the next snape trip, or undefined for a plain trip. It wields the melee kit at the Falador bank. */
+        const prepareRootHunt = async (camp: RootCamp, roots: number): Promise<((stop: () => boolean) => Promise<void>) | undefined> => {
+            rootHunts++;
+            let others: number | null = null, read = false;
+            void camp.others().then(n => { others = n; read = true; }, () => { read = true; });
+            await openBankAt(s, FALADOR_WEST_BANK, 'root hunt kit', stop);
+            await waitUntil(s, () => read || stop(), { timeoutTicks: 10 });
+            if (stop() || !rootCampOpen(others)) {
+                console.log('HERB_ROOT_HUNT ' + JSON.stringify({ skipped: 'crowded', others, want: roots, tick: s.tick() }));
+                return undefined;
+            }
+            await depositPackFastOrBot(s, stop);
+            await reconcileCombatLoadout(s, { style: 'melee', trainSkill: 'Strength', bankOpen: true, leaveBankOpen: true, label: 'root hunt', stop });
+            return async huntStop => {
+                const from = s.tick();
+                const snapeRoom = 27 - s.sdk.getInventory().length - roots;
+                const res = await runFastDruidRoomLoop(s, {
+                    npc: /^hobgoblin$/i,
+                    spot: camp.spot,
+                    roomBounds: camp.box,
+                    lootIds: new Set([LIMPWURT_ROOT_ID, SNAPE_GRASS_ID]),
+                    ignoreIds: id => id === SNAPE_GRASS_ID && held(s, SNAPE_GRASS_ID) >= snapeRoom,
+                    targetXp,
+                    cap: roots * ROOT_TICKS_CAP,
+                    dropJunk: false,
+                    stop: huntStop,
+                    onCycle: async () => held(s, LIMPWURT_ROOT_ID) >= roots ? 'done' : 'continue',
+                });
+                console.log('HERB_ROOT_HUNT ' + JSON.stringify({
+                    want: roots, roots: held(s, LIMPWURT_ROOT_ID), snape: held(s, SNAPE_GRASS_ID), kills: res.kills, others, ticks: s.tick() - from, tick: s.tick(),
+                }));
+            };
+        };
+
         const runSecondaryGather = async (method: SecondarySourceKind, want: number): Promise<void> => {
             const rem = Math.max(200, opts.cap - (s.tick() - start));
             const remXp = Math.max(0, targetXp - currentXp());
+            const roots = method === 'snape' ? strengthPlan(currentStock(s)).roots : 0;
+            const hunt = opts.rootCamp && roots > 0 && (s.sdk.getSkill('Hitpoints')?.level ?? 0) >= ROOT_HUNT_MIN_HP
+                ? await prepareRootHunt(opts.rootCamp, roots)
+                : undefined;
             const stockNow = currentStock(s);
             const readyXp = readyStockBrewXp(currentLevel(), stockNow, reserveExclude);
             const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
@@ -4005,8 +4124,9 @@ export async function runHerbloreDruids(
                     bankTile: FALADOR_WEST_BANK,
                     spawns: RIMMINGTON_SNAPE_SPAWNS,
                     want: wantBatch,
-                    cap: Math.min(1800, rem),
+                    cap: Math.min(1800 + (hunt ? roots * ROOT_TICKS_CAP : 0), rem),
                     stop,
+                    ...(hunt ? { hunt } : {}),
                     ...(faladorTeleRunes.length > 0 ? { returnTeleBank: FALADOR_WEST_BANK, returnTeleRunes: faladorTeleRunes } : {}),
                 });
             } else {
@@ -4112,11 +4232,12 @@ export async function runHerbloreDruids(
             const preferredSite = opts.sites
                 ? chooseContestAwareSite({ order: opts.sites, eligible: siteEligible, memory: siteMemory, trip: druidTrips, tick: s.tick(), from: lastSite, herbsLeft, census: siteCensus }) ?? opts.site
                 : opts.site;
-            const action = planStrictHerbloreAction({
+            const strength = strengthPlan(stock);
+            let action = planStrictHerbloreAction({
                 level: currentLevel(),
                 xp: currentXp(),
                 targetXp,
-                stock,
+                stock: stockWithoutHeldKwuarm(stock, strength.hold),
                 magic: s.sdk.getSkill('Magic')?.baseLevel ?? 1,
                 agility: s.sdk.getSkill('Agility')?.baseLevel ?? 1,
                 thieving: s.sdk.getSkill('Thieving')?.baseLevel ?? 1,
@@ -4125,6 +4246,13 @@ export async function runHerbloreDruids(
                 reserveHighHerbsFor34: opts.reserveHighHerbsFor34,
                 preferredSite,
             });
+            if (action.kind !== 'done' && action.kind !== 'identify' && strength.brew > 0) {
+                action = { kind: 'brew', recipe: RECIPES.super_str!, max: strength.brew };
+            } else if ((action.kind === 'gather_secondary' || action.kind === 'gather_druids') && strength.vials > 0 && targetXp - currentXp() < 45_000
+                && opts.useWizardsVials && (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 66 && (stock[VIAL_WATER_ID] ?? 0) === 0) {
+                // The last trips of the stage can need no other vial.
+                action = { kind: 'gather_vials', want: strength.vials };
+            }
             console.log('HERBLORE_DRUIDS_PLAN ' + JSON.stringify({ kind: action.kind, level: currentLevel(), xp: currentXp(), tick: s.tick() }));
 
             if (action.kind === 'done') break;
@@ -4142,7 +4270,9 @@ export async function runHerbloreDruids(
                 continue;
             }
             if (action.kind === 'brew') {
-                brewed += await brewAtBank5PerTick(s, action.recipe, activeBank, targetXp, stop, true);
+                const made = await brewAtBank5PerTick(s, action.recipe, activeBank, targetXp, stop, true, action.max);
+                brewed += made;
+                if (action.max !== undefined) console.log('HERB_SLAYER_STRENGTH ' + JSON.stringify({ made, want: action.max, tick: s.tick() }));
                 continue;
             }
             if (action.kind === 'gather_vials') {
@@ -4173,7 +4303,9 @@ export async function runHerbloreDruids(
                 // Snape grass and blue dragon scales both bank at Falador west: take the other one while there
                 // instead of a second Yanille-Falador round trip later.
                 const remXpAfter = Math.max(0, targetXp - currentXp());
-                const chained = opts.reserveHighHerbsFor34 ? null : faladorChainedSecondary(action.method, currentLevel(), currentStock(s), remXpAfter);
+                const chained = opts.reserveHighHerbsFor34 ? null : faladorChainedSecondary(
+                    action.method, currentLevel(), stockWithoutHeldKwuarm(currentStock(s), strengthPlan(currentStock(s)).hold), remXpAfter,
+                );
                 if (chained && currentXp() < targetXp && !stop()) {
                     console.log('HERBLORE_DRUIDS_CHAIN ' + JSON.stringify({ after: action.method, method: chained.method, want: chained.want, tick: s.tick() }));
                     await runSecondaryGather(chained.method, chained.want);
@@ -4338,6 +4470,7 @@ export async function runHerbloreDruidsCli(
     defaultTarget: number,
     argv: readonly string[] = process.argv.slice(2),
     env: Record<string, string | undefined> = process.env,
+    rootCamp?: (account: string) => RootCamp,
 ): Promise<void> {
     const [account, ...rest] = argv;
     if (!account) throw Error(`Usage: bun scripts/route/${defaultTarget <= 34 ? 'herb-34-unlock' : 'herb-druids'}.ts <account> [targetLevel=${defaultTarget}]`);
@@ -4348,6 +4481,7 @@ export async function runHerbloreDruidsCli(
         opts.site = opts.sites[0];
         if (census.others) opts.siteCensus = census.others;
     }
+    if (opts.slayerStrength && rootCamp) opts.rootCamp = rootCamp(account);
     let stopped = false;
     const onSig = () => { stopped = true; };
     process.once('SIGINT', onSig);

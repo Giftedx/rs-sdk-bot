@@ -185,17 +185,12 @@ export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const; // (4),(3),(2),(
 export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const; // (4),(3),(2),(1)
 const SUPER_ATTACK_DRINK_ORDER = [149, 147, 145, 2436] as const;
 const SUPER_STRENGTH_DRINK_ORDER = [161, 159, 157, 2440] as const;
-export const STRENGTH_IDS = [113, 115, 117, 119] as const; // (4),(3),(2),(1)
-const STRENGTH_DRINK_ORDER = [119, 117, 115, 113] as const;
-const BOOST_POTION_IDS: ReadonlySet<number> = new Set([...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS, ...STRENGTH_IDS]);
+const BOOST_POTION_IDS: ReadonlySet<number> = new Set([...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS]);
 const BOOST_POTION_NEXT: Record<number, number> = {
     2436: 145, 145: 147, 147: 149, 149: 229,
     2440: 157, 157: 159, 159: 161, 161: 229,
-    113: 115, 115: 117, 117: 119, 119: 229,
 };
 const SLAYER_BOOST_REDRINK_DELTA = 6;
-/** A Strength potion gives 12 levels at 99, so its next dose waits longer. */
-const SLAYER_STRENGTH_REDRINK_DELTA = 3;
 const SLAYER_MAX_AIR_RUNES = 450;
 const SLAYER_MAX_WATER_RUNES = 60;
 const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
@@ -291,14 +286,8 @@ export function pickSlayerBoostPotion(
             if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
         }
     }
-    if (strength && strength.level <= strength.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
+    if (strength && taskName !== 'hellhounds' && strength.level <= strength.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
         for (const id of SUPER_STRENGTH_DRINK_ORDER) {
-            const item = inv.find(i => i.id === id);
-            if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
-        }
-    }
-    if (strength && strength.level <= strength.baseLevel + SLAYER_STRENGTH_REDRINK_DELTA) {
-        for (const id of STRENGTH_DRINK_ORDER) {
             const item = inv.find(i => i.id === id);
             if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
         }
@@ -2311,16 +2300,17 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         need -= take(id, need);
     }
     // Withdraw already-banked Super Attack / Super Strength vials into spare slots (<= 20 total slots) for free combat DPS.
-    const takeBoosts = (ids: readonly number[], maxVials: number) => {
+    // Super strength comes first and may fill 22 slots, the most that a pack holds without a bank stop before the next task.
+    const takeBoosts = (ids: readonly number[], maxVials: number, maxSlots: number) => {
         const heldVials = countById(pack, ids);
-        let want = Math.min(maxVials - heldVials, Math.max(0, 20 - usedSlots));
+        let want = Math.min(maxVials - heldVials, Math.max(0, maxSlots - usedSlots));
         for (const id of ids) {
             if (want <= 0) break;
             want -= take(id, want);
         }
     };
-    takeBoosts(SUPER_ATTACK_IDS, 4);
-    takeBoosts(SUPER_STRENGTH_IDS, 2);
+    takeBoosts(SUPER_STRENGTH_IDS, 2, 22);
+    takeBoosts(SUPER_ATTACK_IDS, 4, 20);
     return requests;
 }
 
@@ -2337,6 +2327,18 @@ export function slayerMinCoinReserve(ownedIds: ReadonlySet<number>): number {
     return hasTier1 && ownedIds.has(MIRROR_SHIELD) ? 100 : 500;
 }
 
+const provisionKeeps = (id: number): boolean =>
+    [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(id) || BOOST_POTION_IDS.has(id);
+/**
+ * Whether a bank stop puts super strength in a pack that has none. The stop costs about 120 ticks and two potions save
+ * about 850. A pack whose kit leaves no room gets none, so it does not stop.
+ */
+export function strengthStopPays(pack: Stock, bank: Stock, magic: number, maxCasts: number): boolean {
+    if (countById(pack, SUPER_STRENGTH_IDS) > 0 || countById(bank, SUPER_STRENGTH_IDS) === 0) return false;
+    const kept = pack.filter(i => provisionKeeps(i.id));
+    return slayerWithdrawals(kept, [...bank, ...pack.filter(i => !provisionKeeps(i.id))], magic, maxCasts)
+        .some(r => (SUPER_STRENGTH_IDS as readonly number[]).includes(r.id));
+}
 async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank = false, maxCasts = 15, poison?: PoisonState) {
     const inv = () => s.sdk.getInventory();
     const ownedIds = (bank: Stock = s.bankView?.() ?? []) =>
@@ -2348,7 +2350,8 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
+    const strengthBanked = maxCasts > 30 && strengthStopPays(inv(), bankSnap, magic, maxCasts);
+    if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && !strengthBanked && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
@@ -2358,7 +2361,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id));
+        await depositPack(s, i => provisionKeeps(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });

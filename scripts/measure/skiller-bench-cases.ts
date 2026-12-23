@@ -1664,9 +1664,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
     })),
     // One long task inside its camp in the kit of a strict run, to price a boost potion: alone, with super strength, with
-    // super attack too, and with the strength potion of tarromin. Every arm makes the same number of kills, so the FIGHT_TICKS lines and the total ticks compare.
-    ...([['fire-giants', 16, 100, 67, 1110, 2565, 9886], ['hellhounds', 31, 100, 68, 1160, 2868, 9833], ['lesser-demons', 28, 100, 62, 790, 2838, 9559]] as const)
-      .flatMap(([name, task, left, target, xp, x, z]) => ([['', []], ['-strength', [157, 157, 157]], ['-both', [157, 157, 157, 145, 145, 145]], ['-tarromin', [115, 115, 115]]] as const).map(([arm, vials]): BenchCase => ({
+    // super attack too. Every arm makes the same number of kills, so the FIGHT_TICKS lines and the total ticks compare.
+    ...([['fire-giants', 16, 100, 67, 1110, 2565, 9886], ['lesser-demons', 28, 100, 62, 790, 2838, 9559]] as const)
+      .flatMap(([name, task, left, target, xp, x, z]) => ([['', []], ['-strength', [157, 157, 157]], ['-both', [157, 157, 157, 145, 145, 145]]] as const).map(([arm, vials]): BenchCase => ({
       key: 'extra:slayer-boost-' + name + arm, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=15000'], timeoutMs: 300_000,
       pass: (s: string) => ok(s) && Number(/MILESTONE slayer task=[a-z ]+ credited=(\d+) /.exec(s)?.[1]) >= Math.floor(xpForLevel(target) / xp),
@@ -1721,9 +1721,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
     })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
-    // and the 55,000 coins of its budget, levels 1 to 99.
-    {
-      key: 'extra:slayer-ironman-full', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+    // and the 55,000 coins of its budget, levels 1 to 99. -strength adds the 8 super strength potions of the row herb-druids.
+    ...(['', '-strength'] as const).map((arm): BenchCase => ({
+      key: 'extra:slayer-ironman-full' + arm, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes('"level":99'),
       output: /Slayer .*"ticks":(\d+)/,
@@ -1733,8 +1733,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         bank: [{ id: 995, count: 55_000 }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: 84 }, { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
-          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 }] },
-    },
+          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 }, ...(arm ? [{ id: 157, count: 8 }] : [])] },
+    })),
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     {
@@ -1962,6 +1962,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 995, count: 3000 }, { id: 227, count: 90 }, { id: 259, count: 40 }, { id: 249, count: 20 }, { id: 1540, count: 1 }, { id: 1590, count: 1 },
           { id: 329, count: 60 }, { id: 333, count: 100 }, { id: 563, count: 142 }, { id: 556, count: 234 }, { id: 555, count: 78 }, { id: 554, count: 78 }] },
     },
+    // Herblore 98 to 99 of a goutweed run from the Falador bank with ranarr, kwuarm and one snape trip due. The plain
+    // arm makes weapon poison from the kwuarm. -strength hunts limpwurt roots on the snape trip and makes 8 super strength.
+    ...(['', '-strength'] as const).map((arm): BenchCase => ({
+      key: 'extra:herb-slayer-potions' + arm, script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=9000', 'HERB_SOURCE=goutweed', 'WIZARDS_VIALS=1', ...(arm ? ['SLAYER_STRENGTH=8'] : [])],
+      pass: (s: string) => ok(s) && /herblore-druids herblore=98->99 /.test(s) && /HERB_SLAYER_STRENGTH \{"made":[1-9]/.test(s) === !!arm,
+      output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 600_000,
+      presetConfig: { position: { x: 2946, z: 3369, level: 0 }, varps: { 314: 80, 315: 8, 317: 50, 318: 63, 335: 110, 336: 2055 },
+        skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Slayer: 1 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1731, count: 1, slot: 2 }],
+        bank: [{ id: 995, count: 3000 }, { id: 227, count: 90 }, { id: 257, count: 45 }, { id: 263, count: 8 }, { id: 241, count: 8 }, { id: 233, count: 1 },
+          { id: 1590, count: 1 }, { id: 329, count: 60 }, { id: 563, count: 142 }, { id: 556, count: 234 }, { id: 555, count: 78 }, { id: 554, count: 78 }] },
+    })),
     // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts

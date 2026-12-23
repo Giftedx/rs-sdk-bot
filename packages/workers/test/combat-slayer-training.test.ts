@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, strengthStopPays, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -1311,4 +1311,19 @@ test('a dropped Trade click is sent again, and a shop that stays shut names the 
     const held = session([open]);
     expect((await openShopAgain(held.s, /^Jiminua$/i, () => true)).success).toBe(false);
     expect(held.calls()).toBe(0);
+});
+
+test('super strength is withdrawn before super attack, and a pack without it stops at the bank only when it fits', () => {
+    const bank = [{ id: 157, count: 8 }, { id: 145, count: 7 }];
+    const pack = (n: number) => Array.from({ length: n }, (_, slot) => ({ id: 4155, count: 1, slot }));
+    expect(slayerWithdrawals(pack(17), bank, 99, 90)).toEqual([{ id: 157, amount: 2 }, { id: 145, amount: 1 }]);
+    expect(slayerWithdrawals(pack(21), bank, 99, 90)).toEqual([{ id: 157, amount: 1 }]);
+    expect(strengthStopPays(pack(17), bank, 99, 90)).toBe(true);
+    expect(strengthStopPays(pack(22), bank, 99, 90)).toBe(false);
+    expect(strengthStopPays([...pack(10), { id: 161, count: 1 }], bank, 99, 90)).toBe(false);
+    expect(strengthStopPays(pack(10), [{ id: 145, count: 7 }], 99, 90)).toBe(false);
+    const full = { level: 99, baseLevel: 99 }, held = [{ slot: 4, id: 157 }];
+    expect(pickSlayerBoostPotion('lesser demons', full, full, held)).toEqual({ slot: 4, id: 157, next: 159 });
+    // The hellhound tasks gain the least, so the doses stay for the other tasks.
+    expect(pickSlayerBoostPotion('hellhounds', full, full, held)).toBeNull();
 });

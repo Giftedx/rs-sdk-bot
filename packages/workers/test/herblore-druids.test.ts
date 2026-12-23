@@ -43,6 +43,9 @@ import {
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
     planStrictHerbloreAction,
+    planSlayerStrength,
+    rootCampOpen,
+    stockWithoutHeldKwuarm,
     prepareSecondaryBank,
     readyStockBrewXp,
     secondaryKeepsBankOpen,
@@ -705,4 +708,66 @@ test('obliVialOrder buys the vials of water at Obli only when one trip beats the
     expect(obliVialOrder({ ...base, remaining: 44_999 })).toBeUndefined();
     expect(obliVialOrder({ ...base, sinceVisit: OBLI_REVISIT_TICKS - 1 })).toBeUndefined();
     expect(obliVialOrder({ ...base, sinceVisit: OBLI_REVISIT_TICKS })).toBeDefined();
+});
+
+describe('super strength for the Slayer row', () => {
+    const KWUARM = 263, DIRTY = 213, DUST = 241, SUPER_STR_3 = 157;
+    const base = { goal: 8, slayerXp: 0, level: 95, remXp: 200_000, hunts: 2 };
+    const strict = (stock: Record<number, number>) => planStrictHerbloreAction({
+        level: 95, xp: 800_000, targetXp: 998_458, stock, magic: 99, agility: 99, thieving: 99, hasLockpick: true, useWizardsVials: true,
+    });
+
+    test('splits the kwuarm: the goal waits for roots and the rest makes weapon poison', () => {
+        const stock = { [KWUARM]: 12, [DUST]: 12, [VIAL_WATER_ID]: 28 };
+        const plan = planSlayerStrength({ ...base, stock });
+        expect(plan).toEqual({ hold: 8, brew: 0, vials: 0, roots: 8 });
+        const left = stockWithoutHeldKwuarm(stock, plan.hold);
+        expect(left[KWUARM]).toBe(4);
+        expect(strict(left)).toMatchObject({ kind: 'brew', recipe: { key: 'weapon_poison' } });
+        expect(strict(stockWithoutHeldKwuarm({ ...stock, [KWUARM]: 8 }, 8)).kind).not.toBe('brew');
+    });
+
+    test('grimy kwuarm counts and stays in the stock for the identify step', () => {
+        const stock = { [DIRTY]: 5, [KWUARM]: 1 };
+        const plan = planSlayerStrength({ ...base, stock });
+        expect(plan.hold).toBe(6);
+        expect(stockWithoutHeldKwuarm(stock, plan.hold)).toMatchObject({ [DIRTY]: 5, [KWUARM]: 0 });
+    });
+
+    test('a restart counts owned potions, roots and kwuarm', () => {
+        expect(planSlayerStrength({ ...base, stock: { [SUPER_STR_3]: 3, [LIMPWURT_ROOT_ID]: 5, [KWUARM]: 6, [VIAL_WATER_ID]: 28 } }))
+            .toEqual({ hold: 5, brew: 5, vials: 0, roots: 0 });
+        // Six 4-dose potions hold the 24 doses of eight 3-dose potions.
+        expect(planSlayerStrength({ ...base, stock: { 2440: 6, [KWUARM]: 6 } })).toEqual({ hold: 0, brew: 0, vials: 0, roots: 0 });
+        expect(planSlayerStrength({ ...base, stock: { [LIMPWURT_ROOT_ID]: 8, [KWUARM]: 8, [VIAL_WATER_ID]: 3 } })).toMatchObject({ brew: 3, vials: 5, roots: 0 });
+    });
+
+    test('a crowded camp or a late stage releases the kwuarm that has no root', () => {
+        expect([null, 0, 2, 3, 9].map(rootCampOpen)).toEqual([true, true, true, false, false]);
+        const stock = { [LIMPWURT_ROOT_ID]: 2, [KWUARM]: 9 };
+        expect(planSlayerStrength({ ...base, hunts: 0, stock })).toMatchObject({ hold: 2, roots: 0 });
+        expect(planSlayerStrength({ ...base, remXp: 39_000, stock })).toMatchObject({ hold: 2, roots: 0 });
+    });
+
+    test('hunts only for the kwuarm that the rest of the stage can give', () => {
+        expect(planSlayerStrength({ ...base, remXp: 100_000, stock: { [KWUARM]: 1 } }).roots).toBe(5);
+        expect(planSlayerStrength({ ...base, remXp: 50_000, stock: {} }).roots).toBe(0);
+    });
+
+    test('does nothing at Slayer 99, with no goal or below Herblore 55', () => {
+        const stock = { [KWUARM]: 9, [LIMPWURT_ROOT_ID]: 9, [VIAL_WATER_ID]: 9 }, none = { hold: 0, brew: 0, vials: 0, roots: 0 };
+        expect(planSlayerStrength({ ...base, slayerXp: 998_458, stock })).toEqual(none);
+        expect(planSlayerStrength({ ...base, goal: 0, stock })).toEqual(none);
+        expect(planSlayerStrength({ ...base, level: 54, stock })).toEqual(none);
+    });
+
+    test('SLAYER_STRENGTH sets the goal and refuses a bad count', () => {
+        expect(parseHerbloreDruidsOptions(['99', 'SLAYER_STRENGTH=8'], {}).slayerStrength).toBe(8);
+        expect(parseHerbloreDruidsOptions(['99'], {}).slayerStrength).toBeUndefined();
+        expect(() => parseHerbloreDruidsOptions(['99', 'SLAYER_STRENGTH=x'], {})).toThrow('SLAYER_STRENGTH');
+    });
+
+    test('the vial decant leaves super strength alone', () => {
+        expect(druidDecantLoad({ [SUPER_STR_3]: 8 }, 7)).toEqual([]);
+    });
 });

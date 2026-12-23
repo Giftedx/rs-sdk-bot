@@ -1174,7 +1174,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             GOUTWEED_GUILD_STEP,
             // Only for an account the store sold too few laws.
             GOUTWEED_RUNES_STEP,
-            { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
+            { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1 SLAYER_STRENGTH=8', trains: { skill: 'Herblore', level: 99 } },
         ],
         evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries; extra:herb-eyes-betty (the pestle from Jatix, the eyes of newt from Betty)',
     },
