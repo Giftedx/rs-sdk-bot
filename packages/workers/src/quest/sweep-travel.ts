@@ -1586,6 +1586,10 @@ export function crossesWilderness(a: { x: number; z: number }, b: { x: number; z
     return false;
 }
 
+/** A line over the Wilderness between two tiles outside it (Barbarian Outpost to Paterdomus): a plan may pass it by teleport. */
+export const passesOverWilderness = (a: { x: number; z: number }, b: { x: number; z: number }): boolean =>
+    crossesWilderness(a, b) && !crossesWilderness(a, a) && !crossesWilderness(b, b);
+
 function reserveCountMap(reserve?: ReadonlyMap<number, number>): Record<string, number> | undefined {
     if (!reserve?.size) return undefined;
     const out: Record<string, number> = {};
@@ -1893,7 +1897,7 @@ async function walkFarLegs(
             : (world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()));
         const planTo = transports ? approachOf(transports, to) : to;
         const planStraight = cheb(curPos, planTo);
-        if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && !crossesWilderness(curPos, planTo)) {
+        if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && (!crossesWilderness(curPos, planTo) || passesOverWilderness(curPos, planTo))) {
             const hops = hopsTo(curPos, planTo);
             const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
                 sweepPlanShortcut(o.plan, curPos, planTo, hops);
@@ -1901,7 +1905,7 @@ async function walkFarLegs(
             // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
             // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
             // keep their own walks.
-            const early = routerOverride || (curPos.z < 3383 && isGrandTreeTrunkApproach(planTo)) || eastOfArdougne(curPos, planTo, acct)
+            const early = routerOverride || (curPos.z < 3383 && isGrandTreeTrunkApproach(planTo)) || eastOfArdougne(curPos, planTo, acct) || passesOverWilderness(curPos, planTo)
                 ? { kind: 'plan' as const, plan: await planning }
                 : await walkWhilePlanning({
                     planned: planning,
