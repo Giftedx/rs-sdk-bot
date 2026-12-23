@@ -61,6 +61,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
+     *  outputs for all but `spare` of the partner it holds. */
+    skipIfOwnedCovers?: { id: number; spare: number };
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
@@ -464,10 +467,16 @@ export const DIG_ROPE_STEP: RowStep = {
 export const FORGING_TELEPORT_AIRS = 6;
 // An air short costs one Grab, about 14 ticks (shortBankHolds), so the 169-tick stop pays from 13 airs short. FastHaggis
 // came with 54 airs and 307 coins, farmed 100 coins in Ardougne and bought 14 airs: 515 ticks for 8 Grabs.
-export const TELEGRAB_AIR_MIN = TELEGRAB_GLASS.air - Math.floor(169 / 14);
+const TELEGRAB_AIR_SPARE = Math.floor(169 / 14);
+export const TELEGRAB_AIR_MIN = TELEGRAB_GLASS.air - TELEGRAB_AIR_SPARE;
+/** The owned airs from which the stop does not pay: a Grab takes one law too, so an account short of laws needs fewer
+ *  (live FastHaggis bought airs with 0 laws and made 0 Grabs). */
+export function telegrabAirMin(laws: number): number {
+    return Math.min(TELEGRAB_AIR_MIN, laws - TELEGRAB_AIR_SPARE);
+}
 export const TELEGRAB_AIR_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
-    skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_AIR_MIN, needsLevel: { skill: 'Magic', level: 33 },
+    skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_AIR_MIN, skipIfOwnedCovers: { id: LAW_RUNE, spare: TELEGRAB_AIR_SPARE }, needsLevel: { skill: 'Magic', level: 33 },
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks

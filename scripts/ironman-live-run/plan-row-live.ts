@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -466,6 +466,11 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         }
     }
     const ownedMin = step.skipIfOwnedMin ?? 1;
+    if (step.skipIfOwnedCovers && view.bankObserved && view.ownedCounts) {
+        const { id, spare } = step.skipIfOwnedCovers, partner = view.ownedCounts.get(id) ?? 0;
+        const have = (step.skipIfOwnedIds ?? []).reduce((n, i) => n + (view.ownedCounts!.get(i) ?? 0), 0);
+        if (have >= partner - spare) return { run: false, why: `items ${step.skipIfOwnedIds?.join(',')} owned ${have} cover ${partner} of item ${id} less ${spare}` };
+    }
     if (step.skipIfOwnedIds?.length && ownedMin > 1) {
         const min = ownedMin;
         const have = view.ownedCounts ? step.skipIfOwnedIds.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0) : 0;
@@ -625,7 +630,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The glass row's coins only pay Betty's air runes (TELEGRAB_AIR_STEP), at 4.9 each for all 68 from a full shelf.
     if (row === 'craft-flax' && view?.bankObserved) {
         const airs = view.ownedCounts?.get(556) ?? 0;
-        return airs >= TELEGRAB_AIR_MIN ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
+        return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
