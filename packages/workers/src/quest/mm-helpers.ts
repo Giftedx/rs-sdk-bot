@@ -167,8 +167,18 @@ export function gardenEntryHp(maxHp: number): number {
     return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
 }
 
-export function gardenCrossingReady(hp: number, minimum: number, points: number, missiles: boolean): boolean {
-    return hp >= minimum && points > 0 && missiles;
+export function gardenCrossingReady(hp: number, minimum: number, points: number, protectedNow: boolean): boolean {
+    return hp >= minimum && points > 0 && protectedNow;
+}
+
+/**
+ * The protection of the way from the temple yard to the garden: Melee while a Monkey Guard that targets the bot is
+ * within 3 tiles, also on the walk itself, else Missiles for the archers. With Missiles on beside the guard, each hit
+ * (max 28) forces a meal, and each meal stops the walk: the bot stood at 2787,2788 until its meals ran out
+ * (bench: extra:ironman-tree-mm-held, extra:ironman-tree-mm-held-walk).
+ */
+export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
+    return guardOnMe ? 14 : 13;
 }
 
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
