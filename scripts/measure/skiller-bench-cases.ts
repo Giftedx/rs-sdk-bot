@@ -2484,7 +2484,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'], timeoutMs: 900_000,
       pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
         && ['Staff.of.fire', 'lundail-laws.ts'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
-      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(109),
+      presetConfig: { position: { x: 3188, z: 3427, level: 0 }, varps: questPointVarps(109),
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 70, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
         bank: [{ id: 995, count: 465 }, { id: 1329, count: 1 }, { id: 1115, count: 10 }, { id: 847, count: 354 }, { id: 556, count: 68 }, { id: 333, count: 20 }] } },
