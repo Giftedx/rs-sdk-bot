@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798016664158,
+ "at": 1798017923432,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -235,6 +235,24 @@
    "enabled": true,
    "repeat": false,
    "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis and FastHaggis: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
+   "role": "rehearsal"
+  },
+  {
+   "account": "HaggisBTW",
+   "script": "scripts/ironman-live-run/live-runner.ts",
+   "args": [
+    "--account",
+    "HaggisBTW",
+    "--alt",
+    "Mightyrod",
+    "--plan",
+    "optimized",
+    "--resume",
+    "--ready-only"
+   ],
+   "enabled": true,
+   "repeat": false,
+   "goal": "Official Iron Man multi-hiscore speedrun, fresh run alongside DeadHaggis, NotHaggis, FastHaggis and HaggisAgain: plays only the stages in scripts/ironman-live-run/ready-rows.json (--ready-only) and waits logged out at the first stage that is not ready",
    "role": "rehearsal"
   }
  ],
