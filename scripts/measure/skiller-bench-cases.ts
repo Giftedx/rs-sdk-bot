@@ -1920,7 +1920,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Herblore: 55, Agility: 60, Thieving: 99, Magic: 66, Attack: 85, Strength: 85, Defence: 80, Hitpoints: 85, Prayer: 60 },
         bank: [{ id: 1333, count: 1 }, { id: 1523, count: 1 }, { id: 233, count: 1 }, { id: 385, count: 10 }] },
     },
-    // No water, empty vials or shop supply. Four packs of three-dose restores yield the 28 vials for the irit.
+    // No water, empty vials or shop supply. Four packs of three-dose prayer potions yield the 28 vials for the irit.
     {
       key: 'extra:herb-reuse-vials', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=1600', 'DRUID_SITE=yanille', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
@@ -1929,7 +1929,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 180_000,
       presetConfig: { position: { x: 2612, z: 3093, level: 0 },
         skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
-        bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 28 }, { id: 221, count: 28 }] },
+        bank: [{ id: 1333, count: 1 }, { id: 139, count: 112 }, { id: 259, count: 28 }, { id: 221, count: 28 }] },
     },
     // The vial trip right after an identify at the Falador bank, coins in the pack. The close packet leaves that bank open
     // in the client for a tick, and the trip must still walk to Yanille before it banks and decants.
@@ -1942,7 +1942,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3369, level: 0 },
         skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
         inventory: [{ id: 995, count: 1000 }, { id: 209, count: 5 }],
-        bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 23 }, { id: 221, count: 28 }] },
+        bank: [{ id: 1333, count: 1 }, { id: 139, count: 112 }, { id: 259, count: 23 }, { id: 221, count: 28 }] },
+    },
+    // Live NotHaggis went from the Falador bank to the Wizards' Guild for vials, 6 to 10 a trip, with 80 used-up potions in
+    // the bank. The run pours them out and fills the 28 vials at the Falador fountain.
+    {
+      key: 'extra:herb-vials-pour-out', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=2500', 'DRUID_SITE=taverley', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
+      pass: s => ok(s) && /^DRUID_POUR_OUT vials=28 /m.test(s) && !/^DRUID_DECANT/m.test(s)
+        && /"level":99,.*"druidTrips":0,"vialsPicked":0,"vialsFilled":28/.test(s),
+      output: /herblore-druids herblore=98->99 .*ticks=(\d+)/, timeoutMs: 240_000,
+      presetConfig: { position: { x: 2946, z: 3369, level: 0 },
+        skills: { Herblore: 98, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        inventory: [{ id: 995, count: 1000 }, { id: 209, count: 5 }],
+        bank: [{ id: 1333, count: 1 }, { id: 121, count: 20 }, { id: 2430, count: 12 }, { id: 139, count: 5 }, { id: 259, count: 23 }, { id: 221, count: 28 }] },
     },
     // 50 herbs with their eyes of newt and no vial, from the Falador bank after Shilo Village: one trip to Obli's store
     // brings the vials of water, and no Wizards' Guild trip starts.
