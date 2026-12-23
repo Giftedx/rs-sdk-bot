@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied, settle } from '../../../core/src/bot';
-import { bankTravelTolerance, fittingBankBatch, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
+import { bankTravelTolerance, canWriteOwnTileWalk, fittingBankBatch, ownTileWalk, validateBankRouteJob, type BankProfile, type BankRouteJob } from '../../../core/src/bank-trip';
 import { objId } from '../../../core/src/content-facts';
 import { certId } from '../../../core/src/obj-pack';
 import { equipmentObserved } from '../../../core/src/container-observation';
@@ -826,35 +826,9 @@ export function stagedSpellCasts(
 
 // Closes an open bank synchronously on the server via MOVE_GAMECLICK to the player's current tile.
 export async function walkCloseBank(s: Session, opts: { reserve?: boolean } = {}): Promise<boolean> {
-    const p = s.sdk.getState()?.player;
-    if (!p) return false;
-    const reserve = opts.reserve !== false;
-    const c = s.client as
-        | {
-              writeOpcode?: (opcode: number) => void;
-              out?: { p1: (v: number) => void; p2: (v: number) => void };
-              flush?: () => void;
-          }
-        | undefined;
-    if (typeof c?.writeOpcode === 'function' && c.out && typeof c.flush === 'function') {
-        if (reserve) await reserveUserEvents(s, 1);
-        // ClientProt.MOVE_GAMECLICK (234), length 5, ctrlHeld=1, 1 self-tile waypoint.
-        // MoveClickHandler.ts:30-32 (!opClick) runs clearPendingAction() -> closeModal()
-        // synchronously in processClientsIn(), whereas LiteClient.walkTo(self) elides 0-tile paths.
-        c.writeOpcode(234);
-        c.out.p1(5);
-        c.out.p1(1);
-        c.out.p2(p.worldX);
-        c.out.p2(p.worldZ);
-        c.flush();
-        return true;
-    }
-    if (hasDirectChannel(s)) {
-        if (reserve) await reserveUserEvents(s, 1);
-        await s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: true, reason: 'SDK' });
-        return true;
-    }
-    return false;
+    if (!s.sdk.getState()?.player || (!canWriteOwnTileWalk(s) && !hasDirectChannel(s))) return false;
+    if (opts.reserve !== false) await reserveUserEvents(s, 1);
+    return ownTileWalk(s);
 }
 
 // Opens a bank in reach, banks the named products, and withdraws whole casts of the inputs.

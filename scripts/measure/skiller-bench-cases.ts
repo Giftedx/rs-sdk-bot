@@ -734,6 +734,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
       },
     }),
+    // A Fire-phase restart at the Castle Wars chest with a full pack and a part-used ring: each bank visit deposits,
+    // withdraws, closes the bank and rubs the ring in one tick (bank-craft.ts shouldBurstDuelingRub).
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['60', 'CAP=4000', 'FINISH_AT_ALTAR=1'], {
+      key: 'extra:rc-fire-ring-burst',
+      presetConfig: {
+        position: { x: 2443, z: 3083, level: 0 },
+        varps: { 63: 6, 101: 91, 165: 30, 281: 1000 },
+        skills: { Runecraft: 50, Magic: 99, Mining: 99, Smithing: 99, Crafting: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        inventory: [{ id: 1442, count: 1 }, { id: 2558, count: 1 }, ...Array.from({ length: 26 }, () => ({ id: 1436, count: 1 }))],
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1436, count: 600 }, { id: 2552, count: 3 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        const bursts = (s.match(/"action":"bank-turnaround","phase":"end"/g) ?? []).length;
+        return r.ok === true && r.level >= 60 && r.mined === 0 && bursts >= 5 && !s.includes('RUNE_BANK_BURST_OPEN');
+      },
+    }),
     // Post-Air-Altar Falador East Bank state with MoreHaggis supplies (4 banked emeralds, 7 cosmics, 3 diamonds, 80gp):
     // proves direct 7-ring prep via Ardy Gem Stall (Diamond self-fund) -> Brimhaven 10-rock gold -> Al Kharid Gem Trader -> 28 CW Fire trips.
     skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['80', 'CAP=4000'], {
