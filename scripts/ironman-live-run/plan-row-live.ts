@@ -46,7 +46,7 @@ import { activePin, pinnedSource } from '../../packages/core/src/release-pin-loa
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
-import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
+import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
@@ -1874,12 +1874,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
-                const out = await fetch(`http://127.0.0.1:${port}/offline/${wait}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
-                if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
-                const { start, tick } = await out.json() as { start: number; tick: number };
-                if (tick - start !== wait) throw Error('Incorrect offline world tick count');
-                const { advancePracticeShopWait } = await import('../../packages/core/src/shop-memory');
-                advancePracticeShopWait(offlineWaitMs(wait));
+                const { start, tick } = await practiceOfflineWait(port, wait);
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.

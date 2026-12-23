@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { RELOG_REOPEN, canRelog, relogSession, setRelogHook } from '../../packages/core/src/bot';
+import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
+import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
 import { borrowSession, lendRelog, releaseSpentBait } from './plan-row-live';
 
@@ -87,4 +88,32 @@ describe('stun relog through a borrowed live session', () => {
         expect(loggedOut).toBe(false);
         handle.cleanup();
     });
+});
+
+test('the logged-out wait is set for the login only, runs again on a retry and is dropped after it', async () => {
+    const { real } = fakeReal('Waiter');
+    let waits = 0, tries = 0;
+    setRelogHook(real, RELOG_LOGOUT, async () => { expect(loginWaitOf('waiter')).toBeUndefined(); });
+    setRelogHook(real, RELOG_REOPEN, async () => {
+        await loginWaitOf('Waiter')?.();
+        if (++tries < 7) throw Error('login: try again');
+        return fakeReal('Waiter').real;
+    });
+    const quick = { sleep: async () => {} };
+    await expect(relogSession(real, { ...quick, beforeLogin: async () => { waits++; } })).rejects.toThrow('try again');
+    expect([tries, waits]).toEqual([5, 5]);
+    expect(loginWaitOf('waiter')).toBeUndefined();
+    await relogSession(real, { ...quick, attempts: 40, beforeLogin: async () => { waits++; } });
+    expect([tries, waits]).toEqual([7, 7]);
+    expect(loginWaitOf('waiter')).toBeUndefined();
+});
+
+test('relogAllowed asks the live release gate before the logout', async () => {
+    const { real } = fakeReal();
+    expect(await relogAllowed(real)).toBe(true);
+    setRelogHook(real, RELOG_GATE, async () => { throw Error('no worker progress: release build in progress; live starts paused'); });
+    expect(await relogAllowed(real)).toBe(true);
+    setRelogHook(real, RELOG_GATE, async () => { throw Error('worker release changed'); });
+    expect(await relogAllowed(real)).toBe(false);
+    expect(await relogAllowed({ name: 'x' } as unknown as Session)).toBe(false);
 });

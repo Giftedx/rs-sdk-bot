@@ -15,13 +15,18 @@ import {
     gardenWalkPrayer,
     GARDEN_BEND,
     templeEdgeStall,
+    AUNT_LAP_TICKS,
     auntGardenExitTicks,
+    auntLoginWait,
     auntTicksToGarden,
     bridgeStagingWaypoints,
     inAuntGarden,
     JAIL_FALLBACK_ITER,
     jailDashBranch,
+    jailExitNarrow,
+    jailExitTicks,
     jailPickBranch,
+    jailRelogPays,
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
@@ -52,7 +57,14 @@ import {
     templeBlockingGuards,
     canReturnViaVarrock,
     mmTeleportRunes,
-    templeStepTicks,
+    templeBoxTicks,
+    templeMove,
+    mmPlace,
+    mmJournal,
+    mmResumeFrom,
+    mmResumeKit,
+    mmCastsLeft,
+    mmPackWeapon,
     restockTripFits,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
@@ -74,10 +86,11 @@ describe('Monkey Madness pure helpers', () => {
         expect(travel(2, false)).toBe(false);
         expect(travel(1, true)).toBe(false);
         expect(travel(2, true)).toBe(true);
-        // The teleport and the way back through the third jail take about 370 ticks: the steps get their turn first.
-        expect(templeStepTicks(true)).toBeGreaterThan(30);
-        expect(templeStepTicks(true)).toBeLessThan(370);
-        expect(templeStepTicks(false)).toBeGreaterThan(templeStepTicks(true));
+        // The teleport and the way back through the third jail take about 290 ticks: the box gets its turn first.
+        expect(templeBoxTicks('spare')).toBeGreaterThan(30);
+        expect(templeBoxTicks('spare')).toBeLessThan(290);
+        expect(templeBoxTicks('last')).toBeGreaterThan(templeBoxTicks('spare'));
+        expect(templeBoxTicks('none')).toBeGreaterThan(templeBoxTicks('last'));
     });
 
     test('the bank stop packs three Varrock Teleports, short of the pack, also below the laws a later row holds', () => {
@@ -555,6 +568,64 @@ describe('Monkey Madness pure helpers', () => {
         expect(jailPickBranch([{ x: 2772, z: 2797, prevX: 2772, prevZ: 2798 }, REST], JAIL_FALLBACK_ITER)).toBe('wait');
     });
 
+    test('jailExitTicks counts the rest of the guard shift that the live tick record shows', () => {
+        // FastHaggis, second jail wait: in at 2770,2799 on tick 616, down on 628, out of the lane on 708.
+        expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2798, stood: 0 }, REST])).toEqual([92]);
+        expect(jailExitTicks([{ x: 2772, z: 2801, prevX: 2771, prevZ: 2801, stood: 0 }, REST])).toEqual([88]);
+        // The two rounds of the lane look the same: 40 ticks apart.
+        expect(jailExitTicks([{ x: 2772, z: 2800, prevX: 2772, prevZ: 2801, stood: 0 }, REST])).toEqual([40, 80]);
+        expect(jailExitTicks([{ x: 2771, z: 2796, prevX: 2772, prevZ: 2796, stood: 3 }, REST])).toEqual([25, 65]);
+        expect(jailExitTicks([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800, stood: 7 }, REST])).toEqual([1, 41]);
+        // First seen standing: the least that fits. Leaving or resting guards: a whole shift. No guard: nothing known.
+        expect(jailExitTicks([{ x: 2771, z: 2796 }, REST])[0]).toBe(21);
+        expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2800, stood: 0 }, REST])).toEqual([94]);
+        expect(jailExitTicks([])).toEqual([]);
+    });
+
+    test('jailExitNarrow keeps what an earlier look at the guards rules out', () => {
+        // Hosted run 51321955230 melee seed 7: exits 4 or 44, a login 42 ticks later, and a guard first seen standing.
+        expect(jailExitNarrow([13, 29, 53, 69], [4, 44], 42)).toEqual([76]);
+        expect(jailExitNarrow([21, 61], [76], 11)).toEqual([65]);
+        // The guard goes down the lane again and does not leave: the first of 4 and 44 is out.
+        expect(jailExitNarrow([40, 80], [4, 44], 4)).toEqual([40]);
+        // A failed pick: the next exit is one period after the one that the bot saw.
+        expect(jailExitNarrow([94], [1], 7)).toEqual([108]);
+        // Nothing known, or nothing that agrees.
+        expect(jailExitNarrow([40, 80], [], 0)).toEqual([40, 80]);
+        expect(jailExitNarrow([88], [30], 5)).toEqual([88]);
+    });
+
+    test('a jail relog waits out only what costs more than the relog', () => {
+        expect(jailRelogPays([88], 17)).toBe(true);
+        expect(jailRelogPays([19], 17)).toBe(false);
+        expect(jailRelogPays([5, 45], 17)).toBe(false);
+        expect(jailRelogPays([20, 60], 17)).toBe(true);
+        expect(jailRelogPays([], 17)).toBe(false);
+        // A near exit is waited out: past it, the other one is certain.
+        expect(jailRelogPays([4, 44], 3)).toBe(false);
+        expect(jailRelogPays([44], 3)).toBe(true);
+    });
+
+    test('auntLoginWait lands in the garden only while the aunt stays away', () => {
+        const need = 14;
+        // Live FastHaggis: the bananas go at 1580 with the aunt in her house, and she is away for 76 ticks more.
+        for (const [x, z, stood] of [[2733, 2792, 0], [2742, 2794, 3], [2743, 2792, 30], [2737, 2794, 10], [2741, 2786, 1]] as const) {
+            for (const dial of [3, 17]) for (const elapsed of [1, 45, 120]) {
+                const wait = auntLoginWait({ x, z }, stood, elapsed, dial, need);
+                expect(wait).toBeLessThan(AUNT_LAP_TICKS);
+                // Her place on each arrival tick, played forward from the forecast that the garden jobs use.
+                const ahead = (t: number): number => (elapsed + wait + t) % AUNT_LAP_TICKS;
+                const toGarden = auntTicksToGarden({ x, z }, stood)!;
+                if (toGarden > 0) {
+                    const due = toGarden % AUNT_LAP_TICKS, first = ahead(Math.floor(dial / 4)), last = ahead(dial + need);
+                    if (first <= last) expect(due < first || due > last).toBe(true);
+                }
+            }
+        }
+        // Off her patrol there is no forecast: log in at once.
+        expect(auntLoginWait({ x: 2750, z: 2790 }, 0, 10, 17, need)).toBe(0);
+    });
+
     test('jailDashBranch runs west only when no guard can come within 1 tile of the run', () => {
         // Both guards in the rest room: the walker's way along z 2799.
         expect(jailDashBranch([{ x: 2767, z: 2801, prevX: 2767, prevZ: 2800 }, REST])).toBe('direct');
@@ -789,4 +860,118 @@ test('cutscene hold helpers match Rev 289 Ape Atoll knockout, Bervirius handhold
     expect(mmSrc).toContain('if (knockedOut()) return true;');
     expect(mmSrc).toContain('for (let i = 0; i < 6 && z() >= 2764 && !inCell() && !knockedOut(); i++)');
     expect(mmSrc).toContain('return battleWieldReady(q.T(), readyAt, visible);');
+});
+
+describe('the temple box', () => {
+    const at = (x: number, z: number) => ({ x, z });
+    test('live HaggisAgain landing 2806,2786: the ladder one step away comes before the floor four steps away', () => {
+        // Tick 7351: the run to the floor ended on 2804,2786 between the guards and held the bot there for 640 ticks.
+        const guards = [at(2805, 2786), at(2805, 2783), at(2802, 2785)];
+        expect(templeMove(at(2806, 2786), guards)).toEqual({ kind: 'ladder', path: [at(2806, 2785)] });
+        // On the ladder's tile the climb starts at once (live IronKilt landed there and stepped away).
+        expect(templeMove(at(2806, 2785), guards)).toEqual({ kind: 'ladder', path: [] });
+    });
+
+    test('the floor comes first when one run tick reaches it, and when the ladder is shut off', () => {
+        expect([templeMove(at(2803, 2787), []).kind, templeMove(at(2804, 2787), []).kind]).toEqual(['floor', 'floor']);
+        expect(templeMove(at(2805, 2787), []).kind).toBe('ladder');
+        const shut = templeMove(at(2807, 2783), [at(2805, 2784)]);
+        expect(shut.kind).toBe('floor');
+        expect(shut.path.length).toBeGreaterThan(2);
+    });
+
+    test('with no way out the trapdoor gives a new landing; the pocket west of the ladder reaches nothing', () => {
+        // Live HaggisAgain tick 7366 on: guards on 2804,2783, 2804,2786 and 2802,2785.
+        const pocket = [at(2804, 2783), at(2804, 2786), at(2802, 2785)];
+        expect(templeMove(at(2804, 2785), pocket)).toEqual({ kind: 'wait', path: [] });
+        const beside = [at(2805, 2785), at(2805, 2783), at(2805, 2787)];
+        expect(templeMove(at(2807, 2784), [...beside, at(2806, 2781)]).kind).toBe('trapdoor');
+    });
+});
+
+describe('a stopped Monkey Madness goes on', () => {
+    const src = readFileSync(new URL('../../../vendor/rs-sdk/server/content/scripts/quests/quest_mm/scripts/mm_journal.rs2', import.meta.url), 'utf8')
+        .replace(/"\);\s*(?:\/\/[^\n]*\n\s*)*\$text = append\(\$text, "/g, '');
+    /** The journal line that holds `phrase`, as the server sends it (colour tags and | line breaks included). */
+    const line = (phrase: string): string => {
+        const plain = (t: string) => t.replace(/@\w+@/g, '').replace(/\|/g, ' ').replace(/\s+/g, ' ');
+        const found = [...src.matchAll(/"([^"]*)"/g)].map(m => m[1]!).find(t => plain(t).includes(phrase));
+        if (!found) throw new Error(`no journal line: ${phrase}`);
+        return found;
+    };
+    const body = (...phrases: string[]): string => phrases.map(line).join('||');
+    const stage = (...phrases: string[]) => mmJournal(body(...phrases))?.stage;
+    const ch2 = ['Chapter 1:', 'Chapter 2:', 'Zooknock is capable of transforming'];
+    const collecting = [...ch2, 'I am collecting items for Zooknock'];
+
+    test('each journal text names its milestone', () => {
+        expect(stage('to start this quest')).toBe(0);
+        expect(stage('Chapter 1:', 'I have agreed to investigate the')).toBe(0);
+        expect(stage('Chapter 1:', 'given me a copy of the Royal Seal', 'I have agreed to investigate the')).toBe(10);
+        expect(stage('Chapter 1:', 'given me a copy of the Royal Seal', 'I have investigated the Karamjan shipyard')).toBe(20);
+        const orders = ['Chapter 1:', 'I have investigated the Karamjan shipyard', 'given me some handwritten orders'];
+        expect(stage(...orders)).toBe(30);
+        expect(stage(...orders, 'taken to the Underground Military Glider Hangar')).toBe(30);
+        expect(stage(...orders, 'I cannot go on the mission until reinitialisation has been')).toBe(40);
+        expect(stage(...orders, 'I have completed reinitialisation')).toBe(50);
+        expect(stage(...orders, 'I have completed reinitialisation', 'Waydar and I landed our glider')).toBe(60);
+        expect(stage('Chapter 1:', 'Chapter 2:')).toBe(70);
+        expect(stage('Chapter 1:', 'Chapter 2:', 'I must see the squad mage')).toBe(80);
+        expect(stage(...collecting)).toBe(90);
+        expect(stage(...ch2, 'Chapter 3:', 'I must disguise myself as a Karamjan monkey')).toBe(110);
+        expect(stage('Chapter 2:', 'Chapter 3:', 'I have been asked to rescue one')).toBe(115);
+        expect(stage('Chapter 2:', 'Chapter 3:', 'I have rescued one of the monkeys')).toBe(118);
+        expect(stage('Chapter 3:', 'I have rescued one of the monkeys', 'not to wear the sigil')).toBe(120);
+        expect(stage('Chapter 3:', 'I must now report to')).toBe(140);
+        expect(stage('Chapter 3:', 'I have reported to King Narnode')).toBe(150);
+        expect(stage('I have reported to King Narnode', 'QUEST COMPLETE!', 'I should find Daero')).toBe(160);
+        expect(stage('QUEST COMPLETE!', 'I found Daero and enrolled')).toBe(170);
+        expect(mmJournal('')).toBeUndefined();
+    });
+
+    test('the items name the steps between the two spells', () => {
+        const j = mmJournal(body(...collecting))!;
+        const from = (place: Parameters<typeof mmResumeFrom>[2], ...ids: number[]) => mmResumeFrom(j, id => ids.filter(i => i === id).length, place);
+        // Live HaggisAgain, logged out in Varrock with the strung amulet and the mould.
+        expect(from('mainland', 4021, 4020)).toBe(107);
+        expect(from('fire', 4021)).toBe(105);
+        expect(from('temple', 4021)).toBe(105);
+        expect(from('mainland', 4007, 4020)).toBe(100);
+        expect(from('mainland', 4022)).toBe(100);
+        expect(from('mainland')).toBe(90);
+        const met = mmJournal(body('Chapter 2:', 'I must see the squad mage'))!;
+        expect(met.garkorMet).toBe(true);
+        expect(mmResumeFrom(met, id => id === 4006 || id === 4020 ? 1 : 0, 'dungeon')).toBe(90);
+        expect(mmResumeFrom(met, () => 0, 'village')).toBe(80);
+    });
+
+    test('the struck lines are what Zooknock holds, and the kit is what the rest still needs', () => {
+        const open = mmJournal(body(...collecting) + '|@dre@ - A gold bar.|@dre@ - An authentic magical monkey talisman.')!;
+        const struck = mmJournal(body(...collecting) + '|@str@ - A gold bar.|@str@ - An authentic magical monkey talisman.')!;
+        expect([open.goldBarGiven, open.talismanGiven, struck.goldBarGiven, struck.talismanGiven]).toEqual([false, false, true, true]);
+        const none = () => 0;
+        expect(mmResumeKit(90, open, none)).toEqual([2357, 1759]);
+        expect(mmResumeKit(100, struck, none)).toEqual([1759]);
+        expect(mmResumeKit(107, struck, id => id === 4021 ? 1 : 0)).toEqual([]);
+        expect([90, 107, 118, 140, 150].map(mmCastsLeft)).toEqual([3, 2, 1, 1, 0]);
+    });
+
+    test('the place decides the way back', () => {
+        const place = (x: number, z: number, level = 0) => mmPlace({ x, z, level });
+        expect(place(3211, 3425)).toBe('mainland');
+        expect(place(2802, 2707)).toBe('landing');
+        expect([place(2735, 2729), place(2721, 2753), place(2720, 2763)]).toEqual(['landing', 'landing', 'landing']);
+        expect([place(2746, 2800), place(2791, 2747), place(2764, 2763), place(2803, 2728, 2), place(2794, 2772)]).toEqual(Array(5).fill('village'));
+        expect(place(2771, 2794)).toBe('cell');
+        expect([place(2806, 2786), place(2804, 2785)]).toEqual(['temple', 'temple']);
+        expect([place(2807, 9201), place(2782, 9171), place(2804, 9145), place(2702, 9170, 1)]).toEqual(['fire', 'cellar', 'dungeon', 'battle']);
+        expect([place(2393, 9892), place(2649, 4507), place(2893, 2725), place(2393, 3466), place(2956, 3025)])
+            .toEqual(['hangar', 'hangar', 'crash', 'stronghold', 'yard']);
+    });
+
+    test('a start with the greegree worn finds the melee weapon in the pack', () => {
+        const wield = [{ text: 'Wield' }];
+        expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }, { id: 1387, optionsWithIndex: wield }, { id: 1329, optionsWithIndex: wield }])).toBe(1329);
+        expect(mmPackWeapon([{ id: 4031, optionsWithIndex: wield }])).toBeUndefined();
+    });
 });

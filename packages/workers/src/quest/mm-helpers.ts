@@ -1,5 +1,7 @@
 // Pure spatial and patrol helpers for Monkey Madness (scripts/generated/quest-mm.ts):
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
+import { journalText } from '../../../core/src/quest-journal';
+import { relogTicksPerBoard } from '../../../core/src/relog-cost';
 
 export interface Point2D {
     x: number;
@@ -281,14 +283,24 @@ const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
 export const MM_VARROCK_CASTS = 3;
 
 /** The banked runes to pack for the quest's Varrock Teleports. They come before a later row's rune hold (sweep-plan.ts
- *  GRAND_TREE_CASTS). */
-export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number): { id: number; amount: number }[] {
-    const casts = Math.min(MM_VARROCK_CASTS, ...VARROCK_CAST.map(([id, n]) => Math.floor((held(id) + banked(id)) / n)));
+ *  GRAND_TREE_CASTS). `want`: the casts that the rest of the quest has a use for (mmCastsLeft). */
+export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, want = MM_VARROCK_CASTS): { id: number; amount: number }[] {
+    const casts = Math.min(want, ...VARROCK_CAST.map(([id, n]) => Math.floor((held(id) + banked(id)) / n)));
     return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 
-/** The ticks a boxed temple landing steps and fights toward the floor before the Varrock Teleport, or without one. */
-export const templeStepTicks = (canTeleport: boolean): number => canTeleport ? 120 : 600;
+/** The game ticks for the whole temple box, fights included, before the Varrock Teleport and back (about 290 ticks to the
+ *  village again). A spare law ends it soonest. The last law costs the teleport after the demon too. With no cast the box
+ *  has no other way out. */
+export const templeBoxTicks = (law: 'spare' | 'last' | 'none'): number => law === 'spare' ? 120 : law === 'last' ? 240 : 600;
+
+/** Ticks on one tile with only the trapdoor in reach before the bot climbs down and up the rope for a new landing (about
+ *  14 ticks): the guards stand still beside the player that they fight. */
+export const TEMPLE_REROLL_STILL = 4;
+/** Ticks with no way to the floor, the ladder or the trapdoor before the teleport on a spare law. The guards that shut the
+ *  bot in stay there: one held 130 hitpoints for 640 ticks against a mithril scimitar at Strength 85, since it heals 24 at
+ *  30 or less (aa_monkey_guard.rs2). */
+export const TEMPLE_POCKET_TICKS = 20;
 
 /** Whether a trip back to the Gnome Waiter can bring the pack to the crossing's 8 meals: a pack of bananas and toys with
  *  no room buys none and ends the quest at the crossing, so it goes on with the meals it has, as an account with no runes. */
@@ -361,10 +373,12 @@ export function templeEscapePath(pos: { x: number; z: number }, guards: readonly
     return templeEscapeSearch(pos, guards).path;
 }
 
+type Tile = { x: number; z: number };
+
 function templeEscapeSearch(
     pos: { x: number; z: number },
     guards: readonly GuardFootprint[],
-): { plan: TempleEscapePlan; path: { x: number; z: number }[] } {
+): { plan: TempleEscapePlan; path: Tile[]; ladder?: Tile[]; trapdoor?: Tile[] } {
     if (isCorridor(pos.x, pos.z)) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: [] };
     if (pos.x < TEMPLE_MIN_X || pos.x > TEMPLE_MAX_X || pos.z < TEMPLE_MIN_Z || pos.z > TEMPLE_MAX_Z) {
         return { plan: { kind: 'floor', target: { x: 2801, z: Math.max(TEMPLE_MIN_Z, Math.min(TEMPLE_MAX_Z, pos.z)) } }, path: [] };
@@ -395,6 +409,7 @@ function templeEscapeSearch(
     let floorTarget: { x: number; z: number; xScore: number; dist: number } | null = null;
     let ladderReached = pos.x === LADDER_APPROACH.x && pos.z === LADDER_APPROACH.z;
     let corridorReached = false;
+    let trapdoorFrom: Tile | null = null;
 
     for (let head = 0; head < queue.length; head++) {
         const cur = queue[head]!;
@@ -407,6 +422,7 @@ function templeEscapeSearch(
         }
         if (cur.x === LADDER_APPROACH.x && cur.z === LADDER_APPROACH.z) ladderReached = true;
         if (cur.x === CORRIDOR_TOP.x && cur.z === CORRIDOR_TOP.z) corridorReached = true;
+        if (!trapdoorFrom && cur.x <= TEMPLE_MAX_X && Math.max(Math.abs(cur.x - TRAPDOOR_TILE.x), Math.abs(cur.z - TRAPDOOR_TILE.z)) <= 1) trapdoorFrom = cur;
 
         for (const [dx, dz] of dirs) {
             const nx = cur.x + dx;
@@ -426,16 +442,39 @@ function templeEscapeSearch(
         for (let c = t; c.x !== pos.x || c.z !== pos.z; c = parent.get(key(c.x, c.z))!) path.unshift({ x: c.x, z: c.z });
         return path;
     };
+    const ways = { ...(ladderReached ? { ladder: pathTo(LADDER_APPROACH) } : {}), ...(trapdoorFrom ? { trapdoor: pathTo(trapdoorFrom) } : {}) };
     if (floorTarget) {
         const target = { x: floorTarget.x, z: floorTarget.z };
-        return { plan: { kind: 'floor', target }, path: pathTo(target) };
+        return { plan: { kind: 'floor', target }, path: pathTo(target), ...ways };
     }
-    if (ladderReached) return { plan: { kind: 'ladder' }, path: pathTo(LADDER_APPROACH) };
-    if (corridorReached) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: pathTo(CORRIDOR_TOP) };
+    if (ladderReached) return { plan: { kind: 'ladder' }, path: pathTo(LADDER_APPROACH), ...ways };
+    if (corridorReached) return { plan: { kind: 'floor', target: CORRIDOR_TOP }, path: pathTo(CORRIDOR_TOP), ...ways };
     if (Math.max(Math.abs(pos.x - TRAPDOOR_TILE.x), Math.abs(pos.z - TRAPDOOR_TILE.z)) <= 1) {
-        return { plan: { kind: 'trapdoor' }, path: [] };
+        return { plan: { kind: 'trapdoor' }, path: [], ...ways };
     }
-    return { plan: { kind: 'wait' }, path: [] };
+    return { plan: { kind: 'wait' }, path: [], ...ways };
+}
+
+export type TempleMove =
+    | { kind: 'floor'; path: Tile[]; target: Tile }
+    | { kind: 'ladder' | 'trapdoor' | 'wait'; path: Tile[] };
+
+/** Steps that a run covers in one tick: a way that short is taken before the guards move. */
+const RUN_STEPS = 2;
+
+/**
+ * The next move out of the temple box. The floor starts 3 steps or more from each rope landing, and the guards close in
+ * on the first tick: 6 of 7 live runs that ran for it were boxed (10 to 640 ticks). The ladder beside the trapdoor is at
+ * most 2 steps from a landing, and its climb holds no guard off. So the ladder comes first unless the floor is one run
+ * tick away; then the longer floor way, then the trapdoor (a new landing), else wait.
+ */
+export function templeMove(pos: Tile, guards: readonly GuardFootprint[]): TempleMove {
+    const { plan, path, ladder, trapdoor } = templeEscapeSearch(pos, guards);
+    // The box ends at x 2802: the path's last tile (2801) keeps the run clear of the guards there.
+    const steps = path.findIndex(t => t.x <= 2802) + 1 || path.length;
+    if (plan.kind === 'floor' && (steps <= RUN_STEPS || !ladder || ladder.length > steps)) return { kind: 'floor', path, target: plan.target };
+    if (ladder) return { kind: 'ladder', path: ladder };
+    return trapdoor ? { kind: 'trapdoor', path: trapdoor } : { kind: 'wait', path: [] };
 }
 
 /**
@@ -474,6 +513,8 @@ export interface PatrolGuardState {
     z: number;
     prevX?: number;
     prevZ?: number;
+    /** Ticks it has stood on its tile (0 on the tick it arrived); undefined when its arrival was not seen. */
+    stood?: number;
 }
 
 export type JailPickBranch = 'outbound' | 'fallback' | 'wait';
@@ -521,6 +562,86 @@ export function jailPickBranch(guards: readonly PatrolGuardState[], iter: number
     if (out && guards.every(g => g === out || inRestRoom(g))) return 'outbound';
     if (iter >= JAIL_FALLBACK_ITER && !guards.some(g => cheb(g, 2771, 2796) <= 4)) return 'fallback';
     return 'wait';
+}
+
+/**
+ * One shift of the active guard: each SW tile from its first step off route stop 0 to the lane top it leaves by, and
+ * the ticks on it (route 1 to 10 of quest_mm.enum mm_jail_patrol_route, a pause of 6 and the timer=2 rounding at the lane
+ * stops). FastHaggis' tick record holds three shifts of exactly these ticks, and its three exits are 228 and 684 ticks
+ * apart, 2 and 6 periods, also with nobody in the jail in between.
+ */
+const JAIL_SHIFT: readonly (readonly [x: number, z: number, ticks: number])[] = (() => {
+    const top = [2772, 2801, 8] as const;
+    const down = [2800, 2799, 2798, 2797].map(z => [2772, z, 1] as const);
+    const low = [[2772, 2796, 8], [2771, 2796, 8], [2772, 2796, 8]] as const;
+    const up = [2797, 2798, 2799, 2800].map(z => [2772, z, 1] as const);
+    return [
+        [2769, 2798, 1], [2770, 2798, 1], [2770, 2799, 1], [2770, 2800, 1], [2770, 2801, 1], [2771, 2801, 1],
+        top, ...down, ...low, ...up, top, ...down, ...low, ...up, top,
+    ];
+})();
+export const JAIL_SHIFT_TICKS = JAIL_SHIFT.reduce((n, [, , t]) => n + t, 0);
+/** Ticks from one exit window of the jail to the next. The other guard's walk to route stop 0 can add a few. */
+export const JAIL_PERIOD_TICKS = 114;
+
+/**
+ * Ticks until the active guard leaves the lane, which is when jailPickBranch picks: one value for each place of the
+ * shift that fits its tile, its last tile and its time there. The two rounds of the lane look the same, so there can be
+ * two values, 40 ticks apart. With no guard on shift the next shift starts, at the earliest, on the next tick. Empty with
+ * no guard in view. jailExitNarrow adds what an earlier look at the guards rules out.
+ */
+export function jailExitTicks(guards: readonly PatrolGuardState[]): number[] {
+    if (!guards.length) return [];
+    const out: number[] = [];
+    for (const g of guards) {
+        for (let i = 0; i < JAIL_SHIFT.length; i++) {
+            const [x, z, ticks] = JAIL_SHIFT[i]!;
+            if (g.x !== x || g.z !== z) continue;
+            const before = JAIL_SHIFT[i - 1];
+            if (g.prevX !== undefined && before && (before[0] !== g.prevX || before[1] !== g.prevZ)) continue;
+            if (g.prevX !== undefined && !before && g.prevX > x) continue; // on its way out, west of the column
+            let left = ticks - Math.min(g.stood ?? ticks - 1, ticks - 1);
+            for (let k = i + 1; k < JAIL_SHIFT.length; k++) left += JAIL_SHIFT[k]![2];
+            out.push(left);
+        }
+    }
+    if (out.length) return [...new Set(out)].sort((a, b) => a - b);
+    return [JAIL_SHIFT_TICKS];
+}
+
+/**
+ * The exits of `seen` (jailExitTicks now) that agree with `before`, the exits known `elapsed` ticks ago, of this shift or
+ * of a later one. The guards can run up to 6 ticks late in a period, and a guard first seen standing can have up to 8
+ * ticks more than `seen` says. With both guards off shift the next exit is between one shift and one period away.
+ * All of `seen` when nothing agrees.
+ */
+export function jailExitNarrow(seen: readonly number[], before: readonly number[], elapsed: number): number[] {
+    const rest = seen.length === 1 && seen[0] === JAIL_SHIFT_TICKS;
+    const out = new Set<number>();
+    for (const e of before) {
+        for (let due = e - elapsed; due <= JAIL_PERIOD_TICKS; due += JAIL_PERIOD_TICKS) {
+            const s = seen.find(x => due >= x - 6 && due <= x + (rest ? JAIL_PERIOD_TICKS - JAIL_SHIFT_TICKS : 8));
+            if (s !== undefined) out.add(Math.abs(due - s) <= 2 ? s : Math.max(due, s));
+        }
+    }
+    return out.size ? [...out].sort((x, y) => x - y) : [...seen];
+}
+
+/** The new session needs this many ticks in the cell before the guard leaves: its last tile and the step to the door. */
+export const JAIL_READY_TICKS = 2;
+/** A bound on the relogs of one jail wait: the wrong round of the lane, then failed picks. */
+export const JAIL_RELOG_MAX = 4;
+
+/**
+ * Whether a relog costs each open board fewer ticks than the rest of the jail wait. The price is the relog, the ticks the
+ * login is early (half the dial spread, on average) and, when two exits fit, half of a second relog. An exit that can
+ * come before that is waited out: when it does not come, the other one is certain.
+ */
+export function jailRelogPays(exits: readonly number[], dialTicks: number): boolean {
+    if (!exits.length) return false;
+    const price = relogTicksPerBoard() + JAIL_READY_TICKS + dialTicks / 2;
+    if (Math.min(...exits) <= price) return false;
+    return exits.reduce((n, e) => n + e, 0) / exits.length > price * (exits.length > 1 ? 1.5 : 1);
 }
 
 export type JailDashBranch = 'direct' | 'south' | 'hold';
@@ -612,6 +733,36 @@ export function auntTicksToGarden(at: { x: number; z: number }, stood?: number):
         }
     }
     return best;
+}
+
+// The aunt's tile on each tick of one lap of her patrol, from her arrival at stop 0.
+const AUNT_LAP: readonly { x: number; z: number; stood: number }[] = AUNT_PATROL.flatMap((stop, i) => [
+    ...Array.from({ length: stop.wait }, (_, stood) => ({ x: stop.x, z: stop.z, stood })),
+    ...auntLeg(i).slice(0, -1).map(p => ({ ...p, stood: 0 })),
+]);
+export const AUNT_LAP_TICKS = AUNT_LAP.length;
+
+/**
+ * The logged-out ticks to wait before a login into her garden, so that the aunt is out of it when the bot arrives and
+ * stays out for `need` ticks. `at` and `stood` are her place when the clock started, `elapsed` the ticks since then. The
+ * login ends `dialTicks` / 4 to `dialTicks` ticks after the wait. 0 when she is off her patrol: no forecast.
+ */
+export function auntLoginWait(at: { x: number; z: number }, stood: number | undefined, elapsed: number, dialTicks: number, need: number): number {
+    const onTile = AUNT_LAP.flatMap((p, i) => p.x === at.x && p.z === at.z ? [i] : []);
+    if (!onTile.length) return 0;
+    const longest = Math.max(...onTile.map(i => AUNT_LAP[i]!.stood));
+    const places = stood === undefined ? onTile : onTile.filter(i => AUNT_LAP[i]!.stood === Math.min(stood, longest));
+    const inGarden = (from: number, t: number): boolean => {
+        const p = AUNT_LAP[(from + Math.round(t)) % AUNT_LAP_TICKS]!;
+        return inAuntGarden(p.x, p.z);
+    };
+    const clear = (wait: number): boolean => {
+        const from = elapsed + wait + Math.floor(dialTicks / 4), to = elapsed + wait + dialTicks + need;
+        for (let t = from; t <= to; t++) if (places.some(i => inGarden(i, t))) return false;
+        return true;
+    };
+    for (let wait = 0; wait < AUNT_LAP_TICKS; wait++) if (clear(wait)) return wait;
+    return 0;
 }
 
 /** Ticks the bot needs to leave the aunt's garden from (x,z): run to 2746,2799 (the garden's way out, 2746,2796) plus 1. */
@@ -860,4 +1011,109 @@ export function canAttackNazastarool(
 ): boolean {
     if (!npc || npc.hp === 0) return false;
     return tick - seenAt >= NAZASTAROOL_SPAWN_DELAY_TICKS;
+}
+
+/** The part of the world that a Monkey Madness session stands in. */
+export type MMPlace =
+    | 'battle' | 'dungeon' | 'cellar' | 'fire' | 'temple' | 'cell' | 'village' | 'landing'
+    | 'crash' | 'hangar' | 'stronghold' | 'yard' | 'mainland';
+
+/** `village`: the atoll inside the gates and north of the bridge (a flood fill of the collision map from 2746,2800).
+ *  `landing`: the atoll outside, from which a human gets in only through the jail. */
+export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2688, 2815, 9152, 9215)) return p.level > 0 ? 'battle' : p.z >= 9185 ? 'fire' : p.x >= 2752 ? 'cellar' : 'dungeon';
+    if (within(2688, 2815, 9024, 9151)) return 'dungeon';
+    if (within(2368, 2431, 9856, 9919) || within(2624, 2687, 4480, 4543)) return 'hangar';
+    if (within(2880, 2943, 2688, 2751)) return 'crash';
+    if (within(2688, 2815, 2688, 2815)) {
+        if (p.level > 0) return 'village';
+        if (within(2770, 2776, 2793, 2795)) return 'cell';
+        if (Math.max(Math.abs(p.x - LADDER_APPROACH.x), Math.abs(p.z - LADDER_APPROACH.z)) <= 3) return 'temple';
+        return p.z >= 2765 || (p.z >= 2730 && p.x >= 2740) || (p.z >= 2739 && p.x <= 2710) ? 'village' : 'landing';
+    }
+    if (within(2880, 3007, 2944, 3071)) return 'yard';
+    if (within(2368, 2495, 3384, 3519)) return 'stronghold';
+    return 'mainland';
+}
+
+/** What the journal of a started Monkey Madness says (mm_journal.rs2). `stage` is a milestone of quest-mm.ts. */
+export interface MMJournal {
+    stage: number;
+    /** Garkor has sent the player to Zooknock: his first talk does not come again. */
+    garkorMet: boolean;
+    waydarMet: boolean;
+    lumdoMet: boolean;
+    /** Zooknock holds the child's talisman. */
+    talismanGiven: boolean;
+    /** Zooknock holds the gold bar. */
+    goldBarGiven: boolean;
+    /** Awowogei has the zoo monkey. */
+    rescued: boolean;
+}
+
+export function mmJournal(body: string): MMJournal | undefined {
+    const t = journalText(body);
+    const says = (re: RegExp): boolean => re.test(t);
+    const collecting = says(/I am collecting items for Zooknock/i);
+    const garkorMet = collecting || says(/I must see the squad mage|I have seen Zooknock about the so called/i);
+    const rescued = says(/I have rescued one of the monkeys from the zoo/i);
+    const waydarMet = says(/Waydar and I landed our glider/i);
+    const lumdoMet = says(/Lumdo said the 10th squad were blown/i);
+    const stage = says(/I found Daero and enrolled/i) ? 170
+        : says(/QUEST COMPLETE/i) ? 160
+        : says(/I have reported to King Narnode/i) ? 150
+        : says(/I must now report to King Narnode/i) ? 140
+        : says(/not to wear the sigil/i) ? 120
+        : rescued ? 118
+        : says(/I have been asked to rescue one/i) ? 115
+        : says(/Chapter 3:/i) ? 110
+        : says(/Chapter 2:/i) ? (collecting ? 90 : garkorMet ? 80 : 70)
+        : waydarMet || says(/I found Lumdo standing/i) ? 60
+        : says(/I have completed reinitialisation/i) ? 50
+        : says(/until reinitialisation has been completed/i) ? 40
+        : says(/given me some handwritten orders/i) ? 30
+        : says(/I have investigated the Karamjan shipyard/i) ? 20
+        : says(/given me a copy of the Royal Seal/i) ? 10
+        : says(/Chapter 1:|to start this quest/i) ? 0
+        : undefined;
+    if (stage === undefined) return undefined;
+    const given = (item: RegExp): boolean => new RegExp(`@str@\\s*- ${item.source}`, 'i').test(body);
+    return {
+        stage, garkorMet, waydarMet, lumdoMet, rescued,
+        talismanGiven: given(/An authentic magical monkey talisman/),
+        goldBarGiven: given(/A gold bar/),
+    };
+}
+
+/**
+ * The milestone that a stopped quest goes on from. The journal does not name the steps between Zooknock's two spells, nor
+ * the crates before him: the items do. `held` counts the pack and the worn items.
+ */
+export function mmResumeFrom(journal: MMJournal, held: (id: number) => number, place: MMPlace): number {
+    const { stage } = journal;
+    if (stage === 50 && place === 'crash') return 60;
+    if (stage === 80 && held(4006) > 0 && held(4020) > 0) return 90;
+    if (stage !== 90) return stage;
+    if (held(4021) > 0) return place === 'fire' || place === 'temple' ? 105 : 107;
+    return held(4007) > 0 || held(4022) > 0 ? 100 : 90;
+}
+
+/** The Varrock Teleports that the quest still has a use for from a milestone. */
+export const mmCastsLeft = (from: number): number => from < 105 ? 3 : from < 115 ? 2 : from < 150 ? 1 : 0;
+
+/** The items that only this quest gives: a resume takes back each one that is in the bank. */
+export const MM_QUEST_ITEMS: readonly number[] = [4006, 4007, 4020, 4021, 4022, 4023, 4031, 4035, 3183];
+
+/** The bank items that a resume cannot go on without. */
+export function mmResumeKit(from: number, journal: MMJournal, held: (id: number) => number): number[] {
+    const kit: number[] = [];
+    if (from < 100 && !journal.goldBarGiven && !held(2357)) kit.push(2357);
+    if (from < 105 && !held(4021) && !held(1759)) kit.push(1759);
+    return kit;
+}
+
+/** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
+export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {
+    return pack.find(i => i.id !== 4031 && i.id !== 1387 && (i.optionsWithIndex ?? []).some(o => /^wield$/i.test(o.text)))?.id;
 }

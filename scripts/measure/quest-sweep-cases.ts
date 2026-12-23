@@ -25,6 +25,14 @@ export const STRICT_SWEEP_CASE_ENV = [
 // STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
 const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
+// Live HaggisAgain at its stop in Varrock after the temple: the levels, the pack and the bank that the quest uses.
+const MM_VARROCK_SKILLS = { Attack: 99, Defence: 50, Strength: 85, Hitpoints: 76, Prayer: 47, Magic: 62, Agility: 82, Thieving: 99,
+  Woodcutting: 99, Firemaking: 99, Smithing: 87, Fishing: 74, Mining: 62, Cooking: 33, Crafting: 25, Fletching: 12, Herblore: 28 };
+const MM_MEALS = [2231, 2231, 2229, 2229, 2229, 2233, 2233, 2233, 2235, 2235, 2235, 2227, 2227, 2227];
+const MM_VARROCK_PACK = [{ id: 563, count: 1 }, { id: 556, count: 157 }, { id: 4021, count: 1 }, { id: 554, count: 1 }, { id: 4020, count: 1 },
+  { id: 995, count: 561 }, ...MM_MEALS.map(id => ({ id, count: 1 }))];
+const MM_VARROCK_BANK = [{ id: 563, count: 48 }, { id: 554, count: 26 }, { id: 995, count: 4108 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 1277, count: 1 }];
+const VARROCK_TELEPORT = { x: 3211, z: 3425, level: 0 };
 const mmDemonPreset = (id: number) => ({
   ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
   inventory: [{ id: 4035, count: 1 }, { id: 4031, count: 1 }],
@@ -1347,25 +1355,51 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
     // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
-    { key: 'extra:ironman-mm-melee', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
+    { key: 'extra:ironman-mm-melee', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
-    { key: 'extra:ironman-mm-direct', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
+    { key: 'extra:ironman-mm-direct', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
         inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // Two parts of that quest at that state, each with the patrol trace (MM_TRACE): the Ape Atoll landing to the first
     // knockout and the jail lock (stage 80), and the monkey child's garden from 2746,2800 to the talisman (stage 108).
-    { key: 'extra:ironman-mm-jail', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s70', scriptArgs: ['mm', 'MM_FROM=70', 'MM_STOP=80', 'MM_TRACE=1'], timeoutMs: 300_000,
+    { key: 'extra:ironman-mm-jail', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s70', scriptArgs: ['mm', 'MM_FROM=70', 'MM_STOP=80', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s70!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
         inventory: [{ id: 4004, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 2227, count: 1 }))] },
       pass: (s: string) => ok(s) && /^NOTE jail1 out at \d+ wait=\d+/m.test(s) },
-    { key: 'extra:ironman-mm-garden', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
+    { key: 'extra:ironman-mm-garden', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s107!, skills: IRONMAN_MM_SKILLS },
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
+    // Out of the trapdoor room above the temple's fire room, up the rope to a random tile between three 2x2 guards.
+    { key: 'extra:ironman-mm-temple', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s105', scriptArgs: ['mm', 'MM_FROM=105', 'MM_STOP=107'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_mm_s105!, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }],
+        inventory: [...MM_VARROCK_PACK.filter(i => i.id !== 563), { id: 563, count: 2 }] },
+      pass: ok },
+    // A stopped quest that goes on from its journal (no MM_FROM). varrock: live HaggisAgain, logged out in Varrock after
+    // the temple with this pack and bank, to the end of the quest. The others stop after the first milestone that the
+    // resume adds: before the hangar puzzle, before the first jail, before Zooknock with the dentures and the mould, in the village with the
+    // greegree, on the mainland with Awowogei's mission, outside the zoo
+    // with the monkey, and with the sigil.
+    ...([
+      ['varrock', PRESETS.quest_mm_s105!, MM_VARROCK_PACK, MM_VARROCK_BANK, VARROCK_TELEPORT, undefined, 107],
+      ['hangar', PRESETS.quest_mm_s40!, [4004, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 50, 40],
+      ['landing', PRESETS.quest_mm_s70!, [4004, ...MM_MEALS], [], { x: 2801, z: 2707, level: 0 }, 80, 70],
+      ['zooknock', PRESETS.quest_mm_s90!, [4006, 4020, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 100, 90],
+      ['greegree', PRESETS.quest_mm_s110!, [4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 115, 110],
+      ['mission', PRESETS.quest_mm_s115!, [4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, 120, 115],
+      ['captive', PRESETS.quest_mm_s115!, [4033, 4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, { x: 2604, z: 3280, level: 0 }, 120, 115],
+      ['sigil', PRESETS.quest_mm_s130!, [4035, 4031, 4021, ...MM_MEALS], MM_VARROCK_BANK, VARROCK_TELEPORT, undefined, 120],
+    ] as const).map(([name, preset, pack, bank, position, stop, from]) => ({
+      key: `extra:ironman-mm-resume-${name}`, offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s105', timeoutMs: 900_000,
+      scriptArgs: ['mm', ...(stop ? [`MM_STOP=${stop}`] : [])],
+      presetConfig: { ...preset, position, skills: MM_VARROCK_SKILLS, equipment: [{ id: 1329, count: 1, slot: 3 }], bank: [...bank],
+        inventory: pack.map(i => typeof i === 'number' ? { id: i, count: 1 } : { ...i }) },
+      pass: (s: string) => ok(s) && new RegExp(`^MM_RESUME \\{"from":${from},`, 'm').test(s),
+    }) as BenchCase),
     // From Awowogei to the zoo. Collect the monkey and get the minder to let the player out.
     { key: 'extra:ironman-mm-zoo', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s115', scriptArgs: ['mm', 'MM_FROM=115', 'MM_STOP=117'], timeoutMs: 90_000,
       presetConfig: { ...PRESETS.quest_mm_s115!, skills: IRONMAN_MM_SKILLS },

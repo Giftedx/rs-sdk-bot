@@ -23,6 +23,18 @@ export const markRelogEnded = (s: Session): void => { relogEnded.add(s); };
 export const isRelogPending = (s: Session): boolean => pending.has(s);
 export const setRelogPending = (s: Session, on: boolean): void => { if (on) pending.add(s); else pending.delete(s); };
 
+// The logged-out wait of a relog, by account name (relogSession `beforeLogin`). The login takes it after its fleet claim
+// (inprocess/connect.ts), so the claim's own seconds pass inside the wait and do not move the login tick.
+const loginWaits = new Map<string, () => Promise<void>>();
+
+export function setLoginWait(name: string, wait: (() => Promise<void>) | null): void {
+    if (wait) loginWaits.set(name.toLowerCase(), wait);
+    else loginWaits.delete(name.toLowerCase());
+}
+
+/** The wait that the next login of this account must hold before it dials, or undefined. */
+export const loginWaitOf = (name: string): (() => Promise<void>) | undefined => loginWaits.get(name.toLowerCase());
+
 /** Logged-in ticks of `s` and every session that replaced it: a new session counts its ticks from 0. */
 export function chainTick(s: Session): number {
     let total = 0;

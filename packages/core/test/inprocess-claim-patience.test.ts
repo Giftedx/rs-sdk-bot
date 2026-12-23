@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
+import { setLoginWait } from '../src/relog-chain';
 import { botsInThisProcess, soloProcess, startInProcessSession, type Session } from '../src/inprocess';
 
 // A fake lite session and a fake login claim. The claim records the options of each call.
@@ -95,3 +96,25 @@ test('a login claim waits for a slow Git authority only in a process that is dec
         expect(botsInThisProcess()).toBe(before);
     } finally { if (leaked) await end(leaked); rmSync(base, { recursive: true, force: true, maxRetries: 5 }); }
 }, 30_000);
+
+test('a relog wait runs after the fleet claim, and the stop files are read again after it', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'login-wait-')), order: string[] = [];
+    const claimSwarm = (() => {
+        order.push('claim');
+        return { nonce: '00000000-0000-4000-8000-000000000001', armNetwork() { order.push('network'); }, abortBeforeNetwork() {}, releaseAfterLogout() {} };
+    }) as any;
+    setLoginWait('Ivy', async () => { order.push('wait'); });
+    try {
+        const s = await startInProcessSession({ name: 'Ivy', password: SECRET, server: 'localhost:8888' }, {
+            startSession: fakeStart(), sdk: new BotSDK({ botUsername: 'Ivy', password: SECRET, autoLaunchBrowser: false, autoReconnect: false } as any), Actions: FakeActions as any,
+            cacheDir: base, lifecycle: { root: join(base, 'lifecycle') }, recordOwned: () => {}, sharedAccount: { root: base, side: 'local' }, claimSwarm,
+            beforeConnect: () => { order.push('check'); },
+        });
+        expect(order).toEqual(['check', 'claim', 'wait', 'check', 'network']);
+        (s.client as any).end('logged-out');
+        await s.ended;
+    } finally {
+        setLoginWait('Ivy', null);
+        rmSync(base, { recursive: true, force: true });
+    }
+});

@@ -2,34 +2,37 @@
 // The pickpocket stun is a temporary varp that a relog clears (research/thieving-ladder.md "Other ways to skip the
 // stun"). A relog costs each open board the 6-tick relog penalty plus the login's logged-in ticks (relog-cost.ts).
 //
-// Two hooks on the session object own the relog (symbol keys, so a session proxy forwards or overrides them):
+// Three hooks on the session object own the relog (symbol keys, so a session proxy forwards or overrides them):
 // - RELOG_REOPEN: how to log in again. openBot (open.ts) sets it to the same openBot call; a bot host that lends
 //   sessions (scripts/ironman-live-run/plan-row-live.ts) sets it to its own openBot, so the new session is tracked.
 // - RELOG_LOGOUT: how to log this session out. Without it, relogLogout below runs on the session itself. A borrowed
 //   session (plan-row-live.ts borrowSession) defers its logout click, so its host sets this hook to log out the
 //   real session.
+// - RELOG_GATE: the live release gate of the next login (open.ts), for a caller that asks before it logs out.
 // The planned logout does not reach the script's onSessionEnd or onStop (the session is marked as settling), and
 // the session's LEDGER line is printed first, so the stage ledger still counts every logged-in tick.
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
-import { isRelogEnded, latestSession, markRelogEnded, setRelogPending, setSuccessor } from '../relog-chain';
+import { isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
 
 export { chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
 
 export const RELOG_REOPEN = Symbol.for('rsbot.relogReopen');
 export const RELOG_LOGOUT = Symbol.for('rsbot.relogLogout');
+export const RELOG_GATE = Symbol.for('rsbot.relogGate');
 export const BORROWED_FROM = Symbol.for('rsbot.borrowedFrom');
 export const borrowedFrom = (s: Session) => (s as Session & { [BORROWED_FROM]?: Session })[BORROWED_FROM];
 
 type Reopen = () => Promise<Session>;
 type Logout = () => Promise<void>;
-const hooksOf = (s: Session) => s as unknown as { [RELOG_REOPEN]?: Reopen; [RELOG_LOGOUT]?: Logout };
+const hooksOf = (s: Session) => s as unknown as { [RELOG_REOPEN]?: Reopen; [RELOG_LOGOUT]?: Logout; [RELOG_GATE]?: () => Promise<void> };
 
 /** Sets one relog hook on a session object. A frozen or sealed test double keeps no hook. */
 export function setRelogHook(s: Session, key: typeof RELOG_REOPEN, fn: Reopen): void;
 export function setRelogHook(s: Session, key: typeof RELOG_LOGOUT, fn: Logout): void;
-export function setRelogHook(s: Session, key: typeof RELOG_REOPEN | typeof RELOG_LOGOUT, fn: Reopen | Logout): void {
+export function setRelogHook(s: Session, key: typeof RELOG_GATE, fn: () => Promise<void>): void;
+export function setRelogHook(s: Session, key: typeof RELOG_REOPEN | typeof RELOG_LOGOUT | typeof RELOG_GATE, fn: Reopen | Logout): void {
     try {
         (hooksOf(s) as Record<symbol, unknown>)[key] = fn;
     } catch { /* non-extensible double */ }
@@ -68,6 +71,21 @@ export async function relogLogout(
     stopSessionMonitors(s);
 }
 
+/**
+ * Whether the next login of this session's account passes the live release gate now. A script that cannot resume after a
+ * failed login (a quest leg) asks this before it logs out. A refusal that relogSession waits out (RELOG_GATE_WAIT) counts
+ * as open. A session with no reopen hook cannot relog.
+ */
+export async function relogAllowed(s: Session): Promise<boolean> {
+    if (!canRelog(s)) return false;
+    try {
+        await hooksOf(s)[RELOG_GATE]?.();
+        return true;
+    } catch (error) {
+        return RELOG_GATE_WAIT.test(String(error));
+    }
+}
+
 /** A login refusal that a short wait clears: the server still holds the old player or GitHub locked the claim ref briefly. */
 export const RELOG_CLAIM_RETRY = /fleet swarm claim authority (?:unavailable|timed out)|etimedout|gitcredentialmanager/i;
 export const RELOG_RETRY = /already logged in|try again|econnreset|timeout|etimedout|fleet swarm claim authority (?:unavailable|timed out)|gitcredentialmanager/i;
@@ -86,8 +104,15 @@ export const RELOG_GATE_WAIT_MS = 180_000;
 /**
  * Logs `s` out and in again and returns the new session. The caller goes on with the returned session; the old one
  * is ended. latestSession(s) gives the new session to code that kept the old one.
+ *
+ * `beforeLogin` runs logged out, after the login's fleet claim and before it dials: a caller that waits for a world
+ * event (a patrol, a respawn) spends the wait there. A login try that fails after it runs it again, so it must read
+ * the clock on each call. `attempts` replaces RELOG_ATTEMPTS for a caller that cannot resume after a failed login.
  */
-export async function relogSession(s: Session, opts: { sleep?: (ms: number) => Promise<unknown> } = {}): Promise<Session> {
+export async function relogSession(
+    s: Session,
+    opts: { sleep?: (ms: number) => Promise<unknown>; beforeLogin?: () => Promise<void>; attempts?: number } = {},
+): Promise<Session> {
     const reopen = hooksOf(s)[RELOG_REOPEN];
     if (typeof reopen !== 'function') throw new Error(`relog: no reopen hook on ${s.name}`);
     const logout = hooksOf(s)[RELOG_LOGOUT];
@@ -98,6 +123,8 @@ export async function relogSession(s: Session, opts: { sleep?: (ms: number) => P
         if (typeof logout === 'function') await logout();
         else await relogLogout(s);
         const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
+        const attempts = opts.attempts ?? RELOG_ATTEMPTS;
+        if (opts.beforeLogin) setLoginWait(s.name, opts.beforeLogin);
         let gateMs = 0;
         for (let attempt = 1; ; attempt++) {
             try {
@@ -112,11 +139,13 @@ export async function relogSession(s: Session, opts: { sleep?: (ms: number) => P
                     await sleep(RELOG_GATE_PAUSE_MS);
                     continue;
                 }
-                if (attempt >= RELOG_ATTEMPTS || !RELOG_RETRY.test(String(error))) throw error;
-                await sleep(RELOG_CLAIM_RETRY.test(String(error)) ? 1000 * attempt : 100 * attempt);
+                if (attempt >= attempts || !RELOG_RETRY.test(String(error))) throw error;
+                const step = Math.min(attempt, 10);
+                await sleep(RELOG_CLAIM_RETRY.test(String(error)) ? 1000 * step : 100 * step);
             }
         }
     } finally {
+        if (opts.beforeLogin) setLoginWait(s.name, null);
         setRelogPending(s, false);
     }
 }

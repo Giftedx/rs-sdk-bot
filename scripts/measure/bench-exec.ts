@@ -18,7 +18,7 @@ import { applyPreset, type SaveConfig } from '../../packages/practice/src/preset
 import { proveInProcess } from '../../packages/practice/src/prove';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { resolveQuestScript } from '../../packages/workers/src/quest/modes';
-import type { BenchCase } from './bench-case-types';
+import { needsSavePort, type BenchCase } from './bench-case-types';
 import { DEP_CACHE_VERSION, mergeModuleParts } from './dep-cache';
 
 const require = createRequire(import.meta.url);
@@ -591,7 +591,7 @@ export async function runBenchCase(
             env: {
               ...process.env,
               TICK_RECORD: process.env.TICK_RECORD ?? '0',
-              ...(process.env.SIM_LOCKSTEP === '1' && c.key.startsWith('extra:route:ironman-plan-stages:') ? { BENCH_SNAPSHOT_PORT: String(enginePort + 4) } : {}),
+              ...(process.env.SIM_LOCKSTEP === '1' && needsSavePort(c) ? { BENCH_SNAPSHOT_PORT: String(enginePort + 4) } : {}),
               ...(opts.ackFile ? { SIM_ACK_FILE: opts.ackFile } : {}),
               ...(process.env.BENCH_PACKET_COUNTS === '1' && opts.ackFile && seenMains.has(name)
                 ? { SIM_PACKET_MAIN: name, SIM_PACKET_PARTNERS: (c.companions ?? []).map(k => name + k.suffix).join(',') }

@@ -43,6 +43,7 @@ import {BENCH_CASE_GB, FLEET_STOP_EXIT, LIVE_MAX_ENGINES, START_REFUSED_EXIT, ad
 import {BUDGET_EXIT, BUDGET_MIN, budgetRefusal, estimateRun, parseAckStats, parseSimStat, readElapsed, readSince, recordElapsed} from './bench-budget';
 import {benchHarnessHash, computeCaseHashWith, resolveCaseEntries, runBenchCase} from './bench-exec';
 import type { BenchCase } from './aio-bench-cases';
+import { needsSavePort } from './bench-case-types';
 
 export { benchHarnessHash, resolveCaseEntries };
 
@@ -517,7 +518,7 @@ async function main() {
                 await releaseWarm();
               }
               if (!own) {
-                const savePort = canWarm || (LOCKSTEP && c.key.startsWith('extra:route:ironman-plan-stages:')) ? slotPort(slot) + 4 : undefined;
+                const savePort = canWarm || (LOCKSTEP && needsSavePort(c)) ? slotPort(slot) + 4 : undefined;
                 own = await tracker.engine(() => start(c.key, slot, c.engineEnv, savePort), () => stopStack(instanceOf(slot)));
                 if (!own) return; // the run stopped for the fleet while this engine started: the engine is ended, no account is made and no worker starts
                 if (canWarm && savePort !== undefined) warm = { engine: own, envKey, savePort };

@@ -209,18 +209,18 @@ describe('talk-plans.json integrity', () => {
         expect(bridge).toMatch(/await q\.guard\('rungs'\)[\s\S]*await q\.climb\('tree down'.*\);\s*\} finally \{\s*cover\?\.release\(\);\s*\}/);
     });
 
-    test('both Lumdo crossings confirm steady melee protection before the delayed teleport through Waydar', () => {
+    test('each Lumdo crossing confirms steady melee protection before the delayed teleport through Waydar', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
         const cover = src.slice(src.indexOf('const withCrashIslandCover ='), src.indexOf('const returnWithWaydar ='));
         expect(cover).toContain("protectSessionPrayer(q.s.sdk, PFM, 'steady')");
         expect(cover).toMatch(/try \{[\s\S]*!await q\.waitUntil\(pfmOn, 4\).*q\.fail\([\s\S]*await cross\(\);\s*\} finally \{\s*cover\?\.release\(\);/);
-        const crossings = [...src.matchAll(/await withCrashIslandCover\(async \(\) => \{\s*await talk1\('(lumdo out|lumdo exit)'.*\);\s*await returnWithWaydar\(\);\s*\}\);/g)];
-        expect(crossings.map(match => match[1])).toEqual(['lumdo out', 'lumdo exit']);
+        const crossings = [...src.matchAll(/await withCrashIslandCover\(async \(\) => \{\s*(?:if \(place\(\) === 'landing'\) )?await talk1\('(lumdo \w+)'.*\);\s*await returnWithWaydar\(\);\s*\}\);/g)];
+        expect(crossings.map(match => match[1])).toEqual(['lumdo out', 'lumdo exit', 'lumdo report']);
     });
 
-    test('both Crash Island departures use the verified Waydar home plan and clear interruptions per attempt', () => {
+    test('each Crash Island departure uses the verified Waydar home plan and clear interruptions per attempt', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
-        expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(2);
+        expect(src.match(/await returnWithWaydar\(\)/g)).toHaveLength(3);
         expect(src).toMatch(/await crashClear\(\);\s+await talk1\('waydar home'/);
     });
 

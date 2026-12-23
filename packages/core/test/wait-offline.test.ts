@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineRespawnAsk, offlineWaitMs, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineClock, offlineRespawnAsk, offlineWaitMs, waitForEvent, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -114,4 +114,39 @@ test('a contested respawn wait keeps polling on the same result, up to its own c
     expect(isContestedWait(shop)).toBe(false);
     expect(should(shop, 1, shop)).toBeNull();
     expect(isContestedWait('uncontested wait_offline=10')).toBe(false);
+});
+
+test('waitForEvent aims the first tick of the new session at the next event it can reach', () => {
+    expect(waitForEvent([88], 114, 10, 17)).toBe(61);
+    // Two places fit: the nearest one that the dial still reaches.
+    expect(waitForEvent([40, 80], 114, 10, 17)).toBe(13);
+    expect(waitForEvent([40, 80], 114, 30, 17)).toBe(33);
+    // The claim took longer than the wait: the next repeat, logged out.
+    expect(waitForEvent([40], 114, 60, 17)).toBe(77);
+    expect(waitForEvent([], 114, 60, 17)).toBe(0);
+});
+
+test('offlineClock runs on the wall clock live and on the save port in a lockstep bench', async () => {
+    let now = 1_000;
+    const slept: number[] = [];
+    const live = offlineClock({ live: true, tick: () => 0, now: () => now, sleep: async ms => { slept.push(ms); now += ms; } })!;
+    now += 4_000;
+    expect(live.elapsed()).toBe(10);
+    await live.wait(5);
+    await live.wait(0);
+    expect(slept).toEqual([2_000]);
+    expect(live.elapsed()).toBe(15);
+
+    const asked: string[] = [];
+    const fetchFn = (async (url: string) => { asked.push(url); return Response.json({ start: 100, tick: 130 }); }) as unknown as typeof fetch;
+    let tick = 50;
+    const env = { SIM_LOCKSTEP: '1', BENCH_SNAPSHOT_PORT: '9004' };
+    const bench = offlineClock({ live: false, tick: () => tick, env, fetchFn })!;
+    tick = 58;
+    await bench.wait(30);
+    expect(asked).toEqual(['http://127.0.0.1:9004/offline/30']);
+    expect(bench.elapsed()).toBe(38);
+    // No port, or NPCs that stop with no player near: the world cannot be timed logged out.
+    expect(offlineClock({ live: false, tick: () => 0, env: { SIM_LOCKSTEP: '1' } })).toBeNull();
+    expect(offlineClock({ live: false, tick: () => 0, env: { ...env, SIM_NPC_NEAR: '96' } })).toBeNull();
 });
