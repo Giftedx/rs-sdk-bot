@@ -317,6 +317,8 @@ export function kitFindings(
 export interface LedgerSum { ticks: number; idle: number; move: number; standStill: number; idleBy: Record<string, number> }
 /** A session tick in a stage log line: `[LIVE_HEALTH] tick=N` (live-runner.ts) or a receipt's `"tick":N` (DEPOSIT_RECEIPT). */
 const TICK_SAMPLE = /\[LIVE_HEALTH\] tick=(\d+)|^[A-Z_]+ \{.*?"tick":(\d+)/;
+/** Lines whose `"tick"` counts from the start of a trip or a wait (combat/ranged-dragons.ts, combat/ranged-train.ts), not from the login. */
+const TRIP_CLOCK = /^(?:COMBAT_TRIP|RANGED_DRAGONS_WAIT|RANGED_TRAIN_[A-Z]+) \{/;
 export interface StageLive {
     stage: string; row: string; ticks: number; logins: number; attempts: number; ledger: LedgerSum | null;
     /** The stage log the evidence names, below the checkout; the shared `logs/<stage>.log` when not set. */
@@ -328,7 +330,8 @@ export interface StageLive {
  * `=== [time] START <stage> account=<account>`. A login is a `START x z level` line (packages/core/src/bot/open.ts) and
  * starts a session at tick 0. A session carried in from the stage before starts at its first tick sample here. The
  * session's LEDGER line (packages/core/src/ledger.ts, every logged-in tick since login) ends it; a session that the
- * stage hands on ends at its last tick sample, so up to one sample gap of it is not counted. The waste counters sum
+ * stage hands on ends at its last tick sample, so up to one sample gap of it is not counted, unless a STAGE_LEDGER line
+ * (live-runner.ts) gives the stage's own ticks of its last session. The waste counters sum
  * the LEDGER lines of the sessions that logged in here (`deps.ledgers`: route-chain.ts parseLedgers).
  */
 export function parseStageLog(
@@ -340,38 +343,68 @@ export function parseStageLog(
     const kept: string[] = [];
     // One session at a time: `base` is the session tick where this stage's part starts (0 after a login here, the first
     // sample for a session carried in), `last` the newest tick seen.
-    let session: { base: number; last: number; fresh: boolean; health?: number; action?: number } | null = null;
+    type LogSession = { base: number; last: number; fresh: boolean; health?: number };
+    let session: LogSession | null = null;
+    // The ticks that the newest ended session of this section added: its STAGE_LEDGER line comes after its LEDGER line.
+    let ended = 0;
+    // The session that a START line followed with no LEDGER line between: a worker of the same session prints START too.
+    let open: LogSession | null = null;
     const endSession = () => {
-        if (session) ticks += Math.max(0, session.last - session.base);
+        const own = session ? Math.max(0, session.last - session.base) : 0;
+        // A health line after the LEDGER line opens an empty session: the closed one stays the last.
+        if (own) ticks += ended = own;
         session = null;
+        open = null;
     };
     for (const line of text.split(/\r?\n/)) {
         const head = /^=== \[[^\]]+\] START (\S+) account=(\S+)/.exec(line);
         if (head) {
             endSession();
+            ended = 0;
             inSection = head[1] === stage && head[2]!.toLowerCase() === want;
             if (inSection) attempts++;
             continue;
         }
         if (!inSection) continue;
         if (/^START -?\d+ -?\d+ \d+\s*$/.test(line)) {
+            const before: LogSession | null = session;
             endSession();
             logins++;
             session = { base: 0, last: 0, fresh: true };
+            open = before;
             continue;
         }
-        const sample = TICK_SAMPLE.exec(line);
+        if (line.startsWith('STAGE_LEDGER {')) {
+            let own: { stage?: string; bot?: string; ticks?: number };
+            try { own = JSON.parse(line.slice('STAGE_LEDGER '.length)); } catch { continue; }
+            if (own.stage !== stage || own.bot?.toLowerCase() !== want || !Number.isFinite(own.ticks)) continue;
+            endSession();
+            ticks += own.ticks! - ended;
+            ended = own.ticks!;
+            continue;
+        }
+        const sample = TRIP_CLOCK.test(line) ? null : TICK_SAMPLE.exec(line);
         if (sample) {
             const t = Number(sample[1] ?? sample[2]);
-            // The health snapshot can trail a worker action. Only a rewind of the
-            // same clock indicates a child session without an explicit START.
-            const stream = sample[1] === undefined ? 'action' : 'health';
-            if (session && t < (session[stream] ?? 0)) {
+            // The health snapshot can trail a worker action, and a worker line can carry a clock of its own. Only a rewind
+            // of the health clock indicates a child session without an explicit START.
+            const health = sample[1] !== undefined;
+            const earlier = open as LogSession | null;
+            if (health && earlier) {
+                // The health clock goes on past the START line: the same session, so take its end and its login back.
+                if (t >= (earlier.health ?? Infinity)) {
+                    ticks -= Math.max(0, earlier.last - earlier.base);
+                    logins--;
+                    session = earlier;
+                }
+                open = null;
+            }
+            if (health && session && t < (session.health ?? 0)) {
                 endSession();
                 session = { base: 0, last: t, fresh: true };
             }
             session ??= { base: t, last: t, fresh: false };
-            session[stream] = t;
+            if (health) session.health = t;
             session.last = Math.max(session.last, t);
             continue;
         }
