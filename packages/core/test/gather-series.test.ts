@@ -46,7 +46,11 @@ test('seriesSpawns ranks dense clusters by walk-to + walk-to-destination when de
 // water_sources.rs2: a sink or fountain fills an empty vial; a well fills only a bucket.
 test('an empty vial fills at a sink or fountain, not at the Rimmington well', () => {
     expect(USE_SOURCES[VIAL_OF_WATER]!.uses).toEqual([VIAL]);
-    expect(USE_SOURCES[VIAL_OF_WATER]!.tiles).not.toContainEqual({ x: 2956, z: 3212, level: 0 });
+    for (const well of [{ x: 2956, z: 3212, level: 0 }, { x: 2639, z: 3369, level: 0 }]) expect(USE_SOURCES[VIAL_OF_WATER]!.tiles).not.toContainEqual(well);
+    // The house of the sink at 2675,3310 has only locked doors.
+    expect(USE_SOURCES[1929]!.tiles).not.toContainEqual({ x: 2675, z: 3310, level: 0 });
+    // The fountain 4 tiles from the Camelot teleport.
+    expect(USE_SOURCES[VIAL_OF_WATER]!.tiles).toContainEqual({ x: 2761, z: 3479, level: 0 });
     expect(USE_SOURCES[1929]!.tiles).toContainEqual({ x: 2956, z: 3212, level: 0 });
     const ardougne = { x: 2655, z: 3283, level: 0 };
     const plan = gatherPlan([{ id: VIAL_OF_WATER, count: 2 }], ardougne, () => [], (id) => (id === VIAL ? 50 : Infinity));

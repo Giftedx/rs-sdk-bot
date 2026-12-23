@@ -2051,6 +2051,8 @@ research/hiscores-live.json --levers`: QP at end 145; Quest Points WIN. `bun tes
 
 ### Troll Romance
 
+**Claim:** the walk from the Trollheim teleport to the stronghold door is about 19 ticks shorter over the climbing rock at 2885,3683 (MEASURED practice, 3 seeds each). Conditions: Agility 15, Trollheim Teleport. Evidence: bench case `extra:troll-chain-row`, hosted runs 51412912207 (old: stage 30 to 35 in 172, 166 and 167 ticks) and 51412911908 (new: 146, 148 and 153). The rock is `troll_mountain_shortcut_climbingrocks1`: 122 tiles over it and 167 around it.
+
 `RESULT ok qp=2 xp=attack=14000,strength=100000,hitpoints=4637,magic=5100,agility=201250 ... ticks=1092 hpMin=97
 eats=0 ... died=false` (runs: 1,092, 1,138, 1,084 ticks), each with `Congratulations! You've helped a lonely troll find
 love. Quest complete!`; the 3 proof saves hold `%troll_love` (varp 385) = 45. Script
