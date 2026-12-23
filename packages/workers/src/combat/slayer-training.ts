@@ -15,6 +15,7 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
+import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
@@ -25,6 +26,7 @@ import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
@@ -1757,9 +1759,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
     let lastSpecAt = -99;
+    let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
     try {
         await enterSite();
         if (stop()) return 0;
+        // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
+        fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+            away: () => !near(s, site, 45) });
         prayer ??= protectSessionPrayer(s.sdk, protection);
         const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
@@ -1976,6 +1982,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         throw Error('Slayer hunt stopped');
     } finally {
         prayer?.release();
+        if (fightTicks) {
+            fightTicks.dispose();
+            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0));
+        }
         if (leafBlade && !stop() && prevWeaponId !== undefined && prevWeaponId !== LEAF_BLADED_SPEAR) {
             const restoreIds = [prevWeaponId, ...(prevShieldId ? [prevShieldId] : [])].filter(id => countById(s.sdk.getInventory(), id) > 0);
             if (restoreIds.length > 0) await equipBatchFastOrBot(s, restoreIds, { stop });
@@ -2125,7 +2135,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, taskFrom = start;
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
@@ -2207,7 +2217,9 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!stop()) await maybeCurePoison(s, poison);
         kills += count;
         tasks++;
-        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
+        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before)
+            + ' ticks=' + (s.tick() - taskFrom) + ' at=' + (s.tick() - start));
+        taskFrom = s.tick();
     }
     await leaveCamp(s, walk, stop);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
