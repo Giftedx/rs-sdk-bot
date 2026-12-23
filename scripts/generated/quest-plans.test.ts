@@ -589,3 +589,12 @@ describe('talk-plans.json integrity', () => {
         expect(zq!.crawl).toEqual(['R', 2461]);
     });
 });
+
+test('Monkey Madness holds Protect from Missiles on the whole walk from the jungle edge to the ravine archers', () => {
+    const src = readFileSync(join(import.meta.dir, 'quest-mm.ts'), 'utf8');
+    const knockout = src.slice(src.indexOf('const knockout = async'), src.indexOf('no knockout`'));
+    const hold = knockout.indexOf('q.protectPrayer(PFMISS)');
+    expect(hold).toBeGreaterThan(knockout.indexOf('to jungle edge`'));
+    expect(hold).toBeLessThan(knockout.indexOf('to ravine`'));
+    expect(knockout.indexOf('ravinePfm?.release()')).toBeGreaterThan(knockout.indexOf('to ravine`'));
+});
