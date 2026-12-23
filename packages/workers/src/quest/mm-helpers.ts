@@ -56,6 +56,23 @@ export function opClickDropped(
     return Math.max(Math.abs(now.x - loc.x), Math.abs(now.z - loc.z)) > 1;
 }
 
+// A hit closes an open page and ends its script (Player.processQueues closes the modal for a strong queue entry). A hit
+// that lands in the p_delay of a crate search closes the page in the tick it opens, so the client never shows it. The
+// bot then stands beside the loc with no page: 2 ticks after a hit that landed there show it. `standing` is the tick
+// the player stopped on its tile, and `hit` the tick of the last hit, both on the clock of `now`.
+export function opPageClosedByHit(
+    at: { x: number; z: number } | undefined,
+    loc: { x: number; z: number },
+    standing: number,
+    hit: number | undefined,
+    now: number,
+    anim: number,
+    open: boolean,
+): boolean {
+    if (!at || open || anim > 0 || hit === undefined || hit < standing || now - hit < 2 || now - standing < 4) return false;
+    return Math.max(Math.abs(at.x - loc.x), Math.abs(at.z - loc.z)) <= 1;
+}
+
 // The cage gate (2601,3275) is the one gap in the south side of the zoo cage: the locs on 2602,3276 and 2603,3276
 // close the rest. The minder's Talk-to fires from range only with line of sight (Player.ts:1334 inApproachDistance,
 // GameMap.ts:569 hasLineOfSight). From the call tile 2601,3276 it fired with the minder at 2601,3274, 2602,3274 and

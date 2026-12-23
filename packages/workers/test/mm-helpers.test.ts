@@ -44,6 +44,7 @@ import {
     minderApproach,
     minderInSight,
     opClickDropped,
+    opPageClosedByHit,
     planTempleEscape,
     ropeExitMove,
     WAREHOUSE_DOOR_FRONT,
@@ -277,6 +278,19 @@ describe('Monkey Madness pure helpers', () => {
         expect(opClickDropped(door, door, throne, 2, -1, true)).toBe(false);
         // Beside the loc, the op runs where the player stands.
         expect(opClickDropped(door, door, { x: 2802, z: 2760 }, 3, -1, false)).toBe(false);
+    });
+    test('a hit in a crate search that closes the page before it shows counts as closed', () => {
+        // Seed 8 of quester:quest:mm: the denture crate op ran at tick 524, a warehouse spider hit at 526, and no page showed.
+        const at = { x: 2768, z: 2769 }, crate = { x: 2767, z: 2769 };
+        expect(opPageClosedByHit(at, crate, 524, 526, 528, -1, false)).toBe(true);
+        expect(opPageClosedByHit(at, crate, 524, 526, 527, -1, false)).toBe(false);
+        expect(opPageClosedByHit(at, crate, 524, 526, 528, -1, true)).toBe(false);
+        expect(opPageClosedByHit(at, crate, 524, 526, 528, 828, false)).toBe(false);
+        // A hit before the player stopped, or no hit, closes nothing.
+        expect(opPageClosedByHit(at, crate, 524, 520, 530, -1, false)).toBe(false);
+        expect(opPageClosedByHit(at, crate, 524, undefined, 530, -1, false)).toBe(false);
+        // Out of reach, the op has not run yet.
+        expect(opPageClosedByHit({ x: 2770, z: 2769 }, crate, 524, 526, 528, -1, false)).toBe(false);
     });
     test('the minder talk waits for a minder south of the cage gate', () => {
         const call = { x: 2601, z: 3276 };

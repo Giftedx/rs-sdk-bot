@@ -387,8 +387,7 @@ async function installFromEngine(engineRoot: string, port: number) {
     }
     const GameMap = (await load('src/engine/GameMap.ts')).default as new (members: boolean) => {init(): void};
     const Environment = (await load('src/util/Environment.ts')).default as {node: {members: boolean}};
-    const JavaRandom = (await load('src/util/JavaRandom.ts')).default as {setSeed(seed: number): void};
-    const simseedMod = (await load('src/simseed.ts')) as SimDrawSource & {simSeed: number | null; simReseed(n: number): number};
+    const simseedMod = (await load('src/simseed.ts')) as SimDrawSource & {simSeed: number | null; simReseed(n: number): void};
     const currentRandDraws = simDrawCounter(simseedMod);
     const routefinderMod = (await load('src/engine/routefinder/index.ts')) as { default: { collisionFlags: unknown } };
     const CollisionEngine = (await load('src/engine/routefinder/CollisionEngine.ts')).default as new () => unknown;
@@ -436,7 +435,7 @@ async function installFromEngine(engineRoot: string, port: number) {
             const store = marketMod.playerSaveStore();
             if (store) resetMarketDatabase(store.db);
         },
-        reseed: () => { if (simseedMod.simSeed !== null) JavaRandom.setSeed(simseedMod.simReseed(0)); },
+        reseed: () => { if (simseedMod.simSeed !== null) simseedMod.simReseed(0); },
         currentRandDraws,
         // Match World.start(): lockstep boots by executing tick 0 before parking simAwaitAcks at tick 1.
         // Wall-clock engines keep their existing setTimeout cycle loop so we do not start a second timer.

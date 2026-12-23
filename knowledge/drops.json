@@ -30737,11 +30737,11 @@
     "item": "ashes",
     "count": 1,
     "conditional": true,
-    "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:380"
+    "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:381"
    }
   ],
   "rolls": [],
-  "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:377"
+  "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:378"
  },
  {
   "trigger": "mm_skeleton",

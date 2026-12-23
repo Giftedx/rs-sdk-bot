@@ -931,7 +931,7 @@
    "quest": "Waterfall Quest",
    "item": "glarials_amulet_waterfall_quest",
    "id": 295,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:151"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:152"
   },
   {
    "quest": "Lost City",

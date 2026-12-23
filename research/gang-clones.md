@@ -1124,8 +1124,9 @@ success.
 
 The engine:
 
-- Each PvP hit is a normal queue on its target: `.queue(pvp_damage, $delay, $damage)`
-  (`content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`, `[proc,.pvp_damage]`).
+- Each PvP hit is a strong queue on its target: `.strongqueue(pvp_damage, $delay, $damage)`
+  (`content/scripts/skill_combat/scripts/pvp/pvp_combat.rs2`, `[proc,.pvp_damage]`). An open menu does not hold it: the
+  engine closes the menu on each tick that the hit is in the queue (`engine/entity/Player.ts`, `processQueues`).
 - A queued script runs only when `canAccess()` is true and its delay is spent (`engine/entity/Player.ts`, `processQueue`).
   `canAccess()` is false while the player is `delayed`. The delay of each request still counts down.
 - The teleport spells run `p_delay(1)`, then `p_delay(0)`, then the jump (`skill_magic/scripts/spells/teleport.rs2`,

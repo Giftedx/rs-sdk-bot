@@ -38,6 +38,7 @@ import {
     minderApproach,
     minderInSight,
     opClickDropped,
+    opPageClosedByHit,
     JAIL_FALLBACK_ITER,
     planTempleEscape,
     ropeExitMove,
@@ -1296,6 +1297,7 @@ try {
             if (!l) { console.log(`WARN ${label}: no loc at ${at.x},${at.z} near=${q.locs().filter((k: any) => Math.max(Math.abs(k.x - at.x), Math.abs(k.z - at.z)) <= 4).map((k: any) => `${k.name}@${k.x},${k.z}[${(k.optionsWithIndex ?? []).map((o: any) => o.text).join("/")}]`).join(" ")}`); await walkStop(`${label} approach`, [{ x: at.x, z: at.z, tol: 3 }], inCell); if (inCell()) throw new Jailed(label); continue; }
             // The quest's meal handlers hold from here: a banana each time mealBusy() ends (3 t) kept the op 4 t behind
             // the last meal until mealFree timed out (route chain 50293320617 seed 7, bananas t=27323/27326/27329).
+            let hitClosed = false;
             locOpPending = true;
             let sentAt = q.T();
             let dropped = false;
@@ -1305,12 +1307,16 @@ try {
                 const p0 = q.pos();
                 const from = { x: p0?.worldX ?? 0, z: p0?.worldZ ?? 0 };
                 await q.opLoc(l, q.opIndex(l, op));
+                let tile = from, standing = q.s.tick();
                 await q.waitUntil(() => {
                     if (q.dialogOpen() || ok() || inCell() || mealSentSince(sentAt)) return true;
                     if (knockedOut()) return true;
                     const p = q.pos();
                     dropped = opClickDropped(from, p ? { x: p.worldX, z: p.worldZ } : undefined, l, q.T() - sentAt, q.st()?.player?.animId ?? -1, q.dialogOpen());
-                    return dropped;
+                    if (p && (p.worldX !== tile.x || p.worldZ !== tile.z)) { tile = { x: p.worldX, z: p.worldZ }; standing = q.s.tick(); }
+                    // Only an op that expects a choice page: a second op on a door would shut it again.
+                    hitClosed = pats.length > 0 && opPageClosedByHit(tile, l, standing, q.st()?.player?.combat?.lastDamageTick, q.s.tick(), q.st()?.player?.animId ?? -1, q.dialogOpen());
+                    return dropped || hitClosed;
                 }, 15);
             } finally {
                 locOpPending = false;
@@ -1318,11 +1324,12 @@ try {
             if (knockedOut()) await q.waitUntil(() => inCell(), 10);
             if (inCell()) throw new Jailed(label);
             if (ok()) break;
-            // The server dropped the click (a script held the player): send it again now, not after the 15 t wait.
-            if (dropped && resent < 2) {
+            // The server dropped the click (a script held the player), or a hit closed the page before the client showed it:
+            // send it again now, not after the 15 t wait.
+            if ((dropped || hitClosed) && resent < 2) {
                 resent++;
                 i--;
-                console.log(`NOTE ${label} op dropped at ${q.T()}`);
+                console.log(`NOTE ${label} op ${dropped ? 'dropped' : 'page closed by a hit'} at ${q.T()}`);
                 continue;
             }
             // A meal of the HP floor cleared the op: op the loc again when that meal is done (mealFree above). Route chain

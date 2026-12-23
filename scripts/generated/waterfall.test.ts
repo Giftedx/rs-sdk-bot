@@ -167,10 +167,10 @@ test('waterfallPreRaftMissing blocks empty or partial rune/rope inventories befo
 });
 
 test("Glarial's tombstone refuses weapons, tools, armour, arrows and runes; quest items and food pass", () => {
-    for (const name of ['Bronze axe', 'Bronze pickaxe', 'Bronze dagger', 'Bronze sword', 'Wooden shield', 'Shortbow', 'Bronze arrows', 'Air rune', 'Body rune', 'Knife', 'Arrow shaft', 'Bow string', 'Leather gloves', 'Staff of air', 'Ball of wool', 'Needle', 'Thread', 'Leather', 'Logs', 'Willow logs', 'Clue scroll']) {
+    for (const name of ['Bronze axe', 'Bronze pickaxe', 'Bronze dagger', 'Bronze sword', 'Wooden shield', 'Shortbow', 'Bronze arrows', 'Air rune', 'Body rune', 'Knife', 'Arrow shaft', 'Bow string', 'Leather gloves', 'Staff of air', 'Ball of wool', 'Needle', 'Thread', 'Leather', 'Logs', 'Willow logs', 'Clue scroll', 'Mystic robe top', 'Mystic boots', 'Bronze boots', 'Adamant boots', 'Rune boots', 'Splitbark greaves', 'Mirror shield']) {
         expect(tombBanned(name)).toBe(true);
     }
-    for (const name of ["Glarial's pebble", "Glarial's amulet", 'Rope', 'Lobster', 'Shears', 'Bowl', 'Coins', 'Ghostspeak amulet', 'Book on baxtorian', undefined]) {
+    for (const name of ["Glarial's pebble", "Glarial's amulet", 'Rope', 'Lobster', 'Shears', 'Bowl', 'Coins', 'Ghostspeak amulet', 'Book on baxtorian', 'Climbing boots', undefined]) {
         expect(tombBanned(name)).toBe(false);
     }
 });

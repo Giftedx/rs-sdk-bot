@@ -224,21 +224,21 @@
   },
   "1987:1": {
    "loc": "lograft_waterfall_quest",
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:166",
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:156",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:167",
    "delay": 5
   },
   "2010:1": {
    "loc": "waterfall_ledge_door",
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:282",
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:266",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:283",
    "delay": 2,
    "free": true
   },
   "2020:1": {
    "loc": "overhanging_tree1_waterfall_quest",
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:245",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:251",
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:246",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:252",
    "delay": 2
   },
   "2048:1": {
@@ -1730,62 +1730,62 @@
   },
   "4729:1": {
    "loc": "loc_4729",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:419",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:420",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4730:1": {
    "loc": "loc_4730",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:423",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:424",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4731:1": {
    "loc": "loc_4731",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:427",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:428",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4732:1": {
    "loc": "loc_4732",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:431",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:432",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4733:1": {
    "loc": "loc_4733",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:435",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:436",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4734:1": {
    "loc": "loc_4734",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:439",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:440",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4739:1": {
    "loc": "loc_4739",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:448",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:449",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4740:1": {
    "loc": "loc_4740",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:452",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:453",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4741:1": {
    "loc": "loc_4741",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:456",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:457",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4742:1": {
    "loc": "loc_4742",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:460",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:475",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:461",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:476",
    "delay": 4
   },
   "4787:1": {
@@ -2181,7 +2181,7 @@
   "npc:905:1": {
    "loc": "arenamage1",
    "src": "scripts/areas/area_mage_arena/scripts/kolodion.rs2:1",
-   "delaySrc": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:184",
+   "delaySrc": "scripts/areas/area_mage_arena/scripts/mage_arena.rs2:185",
    "dialogDelay": 1,
    "dialogFree": true
   },
@@ -2242,8 +2242,8 @@
   },
   "npc:1426:1": {
    "loc": "mm_zooknock_final_battle",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:506",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:524",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:507",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:525",
    "dialogDelay": 2
   },
   "npc:1441:1": {
@@ -2260,8 +2260,8 @@
   },
   "npc:1468:1": {
    "loc": "mm_bonzara",
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:530",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:544",
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:531",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:545",
    "dialogDelay": 2
   }
  },
@@ -2378,8 +2378,8 @@
   },
   "A large boulder hits you on the head!": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:412",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:434"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:413",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:435"
   },
   "A nearby guard spots you!": {
    "delay": 3,
@@ -2700,8 +2700,8 @@
   },
   "Inside you find an urn full of ashes.": {
    "delay": 1,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:126",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:136"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:127",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:137"
   },
   "Inside you see a dwarf child, tied up!": {
    "delay": 0,
@@ -2733,8 +2733,8 @@
   },
   "It fits perfectly.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:112"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:104",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:113"
   },
   "It grows at a remarkable rate...": {
    "delay": 1,
@@ -2928,7 +2928,7 @@
   "One of your bloated toads manages to escape.": {
    "delay": 1,
    "src": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:24",
-   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:58"
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:59"
   },
   "One railing is broken and needs to be replaced.": {
    "delay": 2,
@@ -3039,8 +3039,8 @@
   },
   "Suddenly the corridor floods...": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:277"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:266",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:278"
   },
   "The <oc_name(struct_param($struct, product))> hardens in the oven.": {
    "delay": 2,
@@ -3074,8 +3074,8 @@
   },
   "The barrel falls of the ledge.": {
    "delay": 1,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:292",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:297"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:293",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:298"
   },
   "The bartender gives you a glass of Liverbane Ale.": {
    "delay": 2,
@@ -3155,8 +3155,8 @@
   },
   "The door begins to open.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:267"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:266",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:268"
   },
   "The door refuses to open...": {
    "delay": 1,
@@ -3280,8 +3280,8 @@
   },
   "The key fits the gate": {
    "delay": 3,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:332",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:363"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:333",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:364"
   },
   "The key fits the gate.": {
    "delay": 3,
@@ -3340,8 +3340,8 @@
   },
   "The raft is pulled down stream by strong currents.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:166"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:156",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:167"
   },
   "The raft soons breaks up.": {
    "delay": 1,
@@ -3395,8 +3395,8 @@
   },
   "The stone slab slides back revealing a ladder down.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:119"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:104",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:120"
   },
   "The swamp seems to cling to your legs.": {
    "delay": 0,
@@ -3515,8 +3515,8 @@
   },
   "Water floods into the cavern.": {
    "delay": 10,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:452"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:443",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:453"
   },
   "Well done - you've finished the skullball course!!!": {
    "delay": 3,
@@ -3626,8 +3626,8 @@
   },
   "You board the small raft": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:161"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:156",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:162"
   },
   "You bravely cling on to the death slide by your teeth ...": {
    "delay": 1,
@@ -3686,8 +3686,8 @@
   },
   "You carefully pour the ashes into the chalice": {
    "delay": 0,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:473"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:462",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:474"
   },
   "You carefully search the doll...": {
    "delay": 1,
@@ -3721,8 +3721,8 @@
   },
   "You climb down the trapdoor.": {
    "delay": 8,
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:448",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:473"
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:449",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:474"
   },
   "You climb down the tree.": {
    "delay": 0,
@@ -3736,8 +3736,8 @@
   },
   "You climb in the barrel and start rocking.": {
    "delay": 1,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:292",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:294"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:293",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:295"
   },
   "You climb into the well..": {
    "delay": 0,
@@ -3851,8 +3851,8 @@
   },
   "You crash into a small land mound": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:168"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:156",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:169"
   },
   "You crawl back out from the cavern...": {
    "delay": 2,
@@ -3973,8 +3973,8 @@
   },
   "You enter the crack in the wall.": {
    "delay": 8,
-   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:419",
-   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:473"
+   "src": "scripts/quests/quest_mm/scripts/mm_demon.rs2:420",
+   "delaySrc": "scripts/quests/quest_mm/scripts/mm_demon.rs2:474"
   },
   "You eventually manage to force your way through the door, but you are quite badly cut up as a result.": {
    "delay": 2,
@@ -4100,12 +4100,12 @@
   "You find a trap on the chest, ": {
    "delay": 1,
    "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:19",
-   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:144"
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:148"
   },
   "You find treasure inside!": {
    "delay": 2,
    "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:19",
-   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:158"
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:165"
   },
   "You find your bottle of rum amongst the bananas.": {
    "delay": 1,
@@ -4211,7 +4211,7 @@
   "You have activated a trap on the chest.": {
    "delay": 0,
    "src": "scripts/skill_thieving/scripts/chest/trapped_chest.rs2:1",
-   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:134"
+   "delaySrc": "scripts/skill_thieving/scripts/thieving.rs2:138"
   },
   "You have fallen through a trap!": {
    "delay": 2,
@@ -4230,13 +4230,13 @@
   },
   "You hear a loud creak.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:103",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:117"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:104",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:118"
   },
   "You hear a loud rumble from beneath...": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:412",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:421"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:413",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:422"
   },
   "You hear a noise from below.": {
    "delay": 0,
@@ -4245,8 +4245,8 @@
   },
   "You hear the gushing of water.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:442",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:448"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:443",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:449"
   },
   "You hear the witch groan in dismay.": {
    "delay": 2,
@@ -4362,7 +4362,7 @@
   "You manage to catch the toad and inflate it with the swamp gas.": {
    "delay": 3,
    "src": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:24",
-   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:64"
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/swamp_toad.rs2:65"
   },
   "You manage to climb back out again!": {
    "delay": 1,
@@ -4596,8 +4596,8 @@
   },
   "You search the books...": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:301",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:303"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:302",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:304"
   },
   "You search the boxes...": {
    "delay": 2,
@@ -4621,8 +4621,8 @@
   },
   "You search the coffin": {
    "delay": 1,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:126",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:128"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:127",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:129"
   },
   "You search the contents of the tray...": {
    "delay": 1,
@@ -4631,8 +4631,8 @@
   },
   "You search the crate": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:316",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:319"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:317",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:320"
   },
   "You search the crate.": {
    "delay": 1,
@@ -4751,8 +4751,8 @@
   },
   "You slip and tumble over the water fall.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:245",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:251"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:246",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:252"
   },
   "You slip off the rope and fall...": {
    "delay": 3,
@@ -4818,7 +4818,7 @@
   "You start plucking the chompy bird.": {
    "delay": 1,
    "src": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:77",
-   "delaySrc": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:80"
+   "delaySrc": "scripts/quests/quest_chompybird/scripts/chompy_bird.rs2:81"
   },
   "You start to climb the precarious rocks.": {
    "delay": 1,
@@ -4967,8 +4967,8 @@
   },
   "You tie the rope to the tree": {
    "delay": 1,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:255",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:261"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:256",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:262"
   },
   "You tie the rope to the tree...": {
    "delay": 2,
@@ -5032,8 +5032,8 @@
   },
   "You tumble over the waterfall...": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:265",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:282"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:266",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:283"
   },
   "You unlock the chest with your key.": {
    "delay": 0,
@@ -5222,8 +5222,8 @@
   },
   "and you push off down stream.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:155",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:163"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:156",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:164"
   },
   "as the ground begins to shake...": {
    "delay": 1,
@@ -5232,8 +5232,8 @@
   },
   "as you remove the Treasure of Baxtorian.": {
    "delay": 2,
-   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:461",
-   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:475"
+   "src": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:462",
+   "delaySrc": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:476"
   },
   "as you slay Irvig Senay.": {
    "delay": 1,

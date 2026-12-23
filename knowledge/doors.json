@@ -844,7 +844,7 @@
   "need": {
    "item": "golrie_key_waterfall_quest"
   },
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:332",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:333",
   "src": "maps/m39_149.jm2:4720"
  },
  {
@@ -867,7 +867,7 @@
   "z": 9900,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m39_154.jm2:6713"
  },
  {
@@ -877,7 +877,7 @@
   "z": 9892,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m39_154.jm2:6732"
  },
  {
@@ -2112,7 +2112,7 @@
   "z": 9901,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m40_154.jm2:4845"
  },
  {
@@ -2122,7 +2122,7 @@
   "z": 9893,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m40_154.jm2:4921"
  },
  {
@@ -2132,7 +2132,7 @@
   "z": 9861,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:288",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:289",
   "src": "maps/m40_154.jm2:5279"
  },
  {
@@ -2202,7 +2202,7 @@
   "z": 9900,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m40_154.jm2:7046"
  },
  {
@@ -2212,7 +2212,7 @@
   "z": 9892,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:381",
+  "trigger": "scripts/quests/quest_waterfall/scripts/quest_waterfall.rs2:382",
   "src": "maps/m40_154.jm2:7133"
  },
  {

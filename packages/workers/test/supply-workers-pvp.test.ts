@@ -331,6 +331,8 @@ describe('Runecraft PvP altars, nearest banks, and Entrana safety', () => {
                 [{ id: 2503, name: "Black d'hide body" }],
             ).map(i => i.name),
         ).toEqual(['Rune scimitar', "Black d'hide body"]);
+        const refused = ['Mystic hat', 'Mystic robe top', 'Mystic robe bottom', 'Mystic gloves', 'Mystic boots', 'Rune boots', 'Splitbark greaves', 'Mirror shield'];
+        expect(entranaContraband(refused.map((name, i) => ({ id: 4089 + i, name })), []).map(i => i.name)).toEqual(refused);
     });
 });
 

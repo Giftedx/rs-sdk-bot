@@ -22635,7 +22635,7 @@
   "members": true,
   "tradeable": true,
   "cost": 120000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:25"
+  "src": "scripts/skill_slayer/configs/slayer.obj:26"
  },
  {
   "id": 4093,
@@ -22668,7 +22668,7 @@
   "members": true,
   "tradeable": true,
   "cost": 80000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:49"
+  "src": "scripts/skill_slayer/configs/slayer.obj:51"
  },
  {
   "id": 4095,
@@ -22701,7 +22701,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:72"
+  "src": "scripts/skill_slayer/configs/slayer.obj:75"
  },
  {
   "id": 4097,
@@ -22734,7 +22734,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:93"
+  "src": "scripts/skill_slayer/configs/slayer.obj:97"
  },
  {
   "id": 4099,
@@ -22767,7 +22767,7 @@
   "members": true,
   "tradeable": true,
   "cost": 15000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:115"
+  "src": "scripts/skill_slayer/configs/slayer.obj:120"
  },
  {
   "id": 4101,
@@ -22802,7 +22802,7 @@
   "members": true,
   "tradeable": true,
   "cost": 120000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:149"
+  "src": "scripts/skill_slayer/configs/slayer.obj:155"
  },
  {
   "id": 4103,
@@ -22835,7 +22835,7 @@
   "members": true,
   "tradeable": true,
   "cost": 80000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:179"
+  "src": "scripts/skill_slayer/configs/slayer.obj:186"
  },
  {
   "id": 4105,
@@ -22868,7 +22868,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:212"
+  "src": "scripts/skill_slayer/configs/slayer.obj:220"
  },
  {
   "id": 4107,
@@ -22901,7 +22901,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:237"
+  "src": "scripts/skill_slayer/configs/slayer.obj:246"
  },
  {
   "id": 4109,
@@ -22934,7 +22934,7 @@
   "members": true,
   "tradeable": true,
   "cost": 15000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:261"
+  "src": "scripts/skill_slayer/configs/slayer.obj:271"
  },
  {
   "id": 4111,
@@ -22969,7 +22969,7 @@
   "members": true,
   "tradeable": true,
   "cost": 120000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:295"
+  "src": "scripts/skill_slayer/configs/slayer.obj:306"
  },
  {
   "id": 4113,
@@ -23002,7 +23002,7 @@
   "members": true,
   "tradeable": true,
   "cost": 80000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:325"
+  "src": "scripts/skill_slayer/configs/slayer.obj:337"
  },
  {
   "id": 4115,
@@ -23035,7 +23035,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:358"
+  "src": "scripts/skill_slayer/configs/slayer.obj:371"
  },
  {
   "id": 4117,
@@ -23068,7 +23068,7 @@
   "members": true,
   "tradeable": true,
   "cost": 10000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:383"
+  "src": "scripts/skill_slayer/configs/slayer.obj:397"
  },
  {
   "id": 4119,
@@ -23097,7 +23097,7 @@
   "members": true,
   "tradeable": true,
   "cost": 24,
-  "src": "scripts/skill_slayer/configs/slayer.obj:407"
+  "src": "scripts/skill_slayer/configs/slayer.obj:422"
  },
  {
   "id": 4121,
@@ -23126,7 +23126,7 @@
   "members": true,
   "tradeable": true,
   "cost": 84,
-  "src": "scripts/skill_slayer/configs/slayer.obj:435"
+  "src": "scripts/skill_slayer/configs/slayer.obj:451"
  },
  {
   "id": 4123,
@@ -23158,7 +23158,7 @@
   "members": true,
   "tradeable": true,
   "cost": 300,
-  "src": "scripts/skill_slayer/configs/slayer.obj:463"
+  "src": "scripts/skill_slayer/configs/slayer.obj:480"
  },
  {
   "id": 4125,
@@ -23190,7 +23190,7 @@
   "members": true,
   "tradeable": true,
   "cost": 576,
-  "src": "scripts/skill_slayer/configs/slayer.obj:489"
+  "src": "scripts/skill_slayer/configs/slayer.obj:507"
  },
  {
   "id": 4127,
@@ -23222,7 +23222,7 @@
   "members": true,
   "tradeable": true,
   "cost": 780,
-  "src": "scripts/skill_slayer/configs/slayer.obj:517"
+  "src": "scripts/skill_slayer/configs/slayer.obj:536"
  },
  {
   "id": 4129,
@@ -23254,7 +23254,7 @@
   "members": true,
   "tradeable": true,
   "cost": 1920,
-  "src": "scripts/skill_slayer/configs/slayer.obj:545"
+  "src": "scripts/skill_slayer/configs/slayer.obj:565"
  },
  {
   "id": 4131,
@@ -23286,7 +23286,7 @@
   "members": true,
   "tradeable": true,
   "cost": 12500,
-  "src": "scripts/skill_slayer/configs/slayer.obj:574"
+  "src": "scripts/skill_slayer/configs/slayer.obj:595"
  },
  {
   "id": 4151,
@@ -23324,7 +23324,7 @@
   "tradeable": true,
   "cost": 100000,
   "slashes": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:751"
+  "src": "scripts/skill_slayer/configs/slayer.obj:772"
  },
  {
   "id": 4153,
@@ -23364,7 +23364,7 @@
   "members": true,
   "tradeable": true,
   "cost": 50000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:787"
+  "src": "scripts/skill_slayer/configs/slayer.obj:808"
  },
  {
   "id": 4156,
@@ -23397,7 +23397,7 @@
   "members": true,
   "tradeable": true,
   "cost": 1000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:851"
+  "src": "scripts/skill_slayer/configs/slayer.obj:872"
  },
  {
   "id": 4158,
@@ -23434,7 +23434,7 @@
   "tradeable": true,
   "cost": 31000,
   "slashes": true,
-  "src": "scripts/skill_slayer/configs/slayer.obj:877"
+  "src": "scripts/skill_slayer/configs/slayer.obj:899"
  },
  {
   "id": 4160,
@@ -23468,7 +23468,7 @@
   "members": true,
   "tradeable": true,
   "cost": 120,
-  "src": "scripts/skill_slayer/configs/slayer.obj:914"
+  "src": "scripts/skill_slayer/configs/slayer.obj:936"
  },
  {
   "id": 4162,
@@ -23498,7 +23498,7 @@
   "members": true,
   "tradeable": true,
   "cost": 500,
-  "src": "scripts/skill_slayer/configs/slayer.obj:958"
+  "src": "scripts/skill_slayer/configs/slayer.obj:980"
  },
  {
   "id": 4164,
@@ -23532,7 +23532,7 @@
   "members": true,
   "tradeable": true,
   "cost": 200,
-  "src": "scripts/skill_slayer/configs/slayer.obj:978"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1000"
  },
  {
   "id": 4166,
@@ -23564,7 +23564,7 @@
   "members": true,
   "tradeable": true,
   "cost": 200,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1006"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1028"
  },
  {
   "id": 4168,
@@ -23596,7 +23596,7 @@
   "members": true,
   "tradeable": true,
   "cost": 200,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1034"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1056"
  },
  {
   "id": 4170,
@@ -23630,7 +23630,7 @@
   "members": true,
   "tradeable": true,
   "cost": 21000,
-  "src": "scripts/skill_slayer/configs/slayer.obj:1058"
+  "src": "scripts/skill_slayer/configs/slayer.obj:1080"
  },
  {
   "id": 4181,

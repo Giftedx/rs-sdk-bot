@@ -212,7 +212,7 @@ In the `SPAR_FIRST=b` batch of seed 5 both sides of a pair attacked alike (pair 
 dealt 2.0 to 2.6 damage for each attack against 1.3 to 1.8, so the edge is in what the attacks hit, not in how often
 they go out. It is not the lockstep acknowledgement: every account acknowledged every tick on its own script's
 wait (`ACK_STAT` `scriptTicks` equal to `ticks`, `listenersLow` 0, for all 16 accounts under both login orders). It
-is not the per-tick reseed: the first 8 draws after `simReseed` average 0.500 for JavaRandom and Math.random over
+is not the per-tick reseed: the first 8 draws after `simReseed` average 0.500 for the script stream and the engine stream over
 200,000 ticks on each of 5 seeds. A batch repeats exactly on one seed (3 runs of seed 1), but any change of wall
 time in the logins gives a different batch: with the engine trace on (`BENCH_TRACE`) the default logins gave the
 `SPAR_FIRST=b` pattern on seed 1 (pair 0 -39.6, side A of pairs 1 to 7 7 of 7), with the login ticks in the engine's
