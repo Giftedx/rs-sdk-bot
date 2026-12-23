@@ -1108,7 +1108,8 @@ async function talkThroughLoc(
 async function leaveZanaris(s: Session, stop: () => boolean) {
     const realm = PROFILES.jukat_dagger!.realm!;
     const p = () => s.sdk.getState()?.player;
-    if (!p() || !inZanarisRealm(p()!)) return;
+    // The walker's own ladder (3222,9588) serves the side west of the toll door. Only the market side needs this exit.
+    if (!p() || !inZanarisRealm(p()!) || p()!.worldX < realm.toll!.x) return;
     await walkLocal(s, { x: realm.ladder.x, z: realm.ladder.z - 2, level: 0 }, 2, stop, 120);
     await talkThroughLoc(s, realm.ladder, realm.ladder.say, () => !p() || !inZanarisRealm(p()!), stop, 100);
 }
@@ -1219,6 +1220,7 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
 }
 
 const PASS = 1854;
+const ANTIDOTE_MAX_PRICE = 520; // cost 288, sold at 432 from a full shelf, and the price climbs as it empties
 // anti_poison.rs2 grants 20 or 5 timers of 30 ticks. Allow one in-flight timer,
 // six ticks to renew and three ticks for consume_effects.rs2 before the next attack.
 const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((ids, strength) =>
@@ -1277,6 +1279,15 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         return { shop: new RegExp('^' + MASTERS[key].name + '$', 'i'), pos: MASTERS[key].pos };
     };
     const buyFromMaster = (id: number) => { const m = nearestMaster(); return buy(m.shop, m.pos, id, 1); };
+    // Jiminua holds ten bottles at 288 coins and up. A Chaeldar crawler task needs eight, and the dagger leaves 500 coins in the pack.
+    const buyAntidotes = async (count: number) => {
+        const price = ANTIDOTE_MAX_PRICE * count;
+        if (held(995) < price + 60 && countById(s.bankView?.() ?? [], 995) > 0) {
+            const amount = Math.min(price + 500 - held(995), countById(s.bankView?.() ?? [], 995));
+            await withdrawFromNearestBank(s, walk, stop, [{ id: 995, amount }], 'Slayer antipoison coins');
+        }
+        await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + count);
+    };
     const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
         const amount = total - held(id);
         if (amount <= 0) return;
@@ -1286,7 +1297,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = held(995);
             if (stop() || !item || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
-                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id);
+                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id + ': want ' + amount + ' stock ' + (item?.count ?? 0) + ' price ' + (item?.buyPrice ?? 0) + ' coins ' + cash + ' pack ' + s.sdk.getInventory().length);
             await s.bot.buyFromShop(item, amount);
             if (!await waitUntil(s, () => held(id) >= total && held(995) < cash, { timeoutTicks: 8 })) throw Error('Slayer purchase unobserved ' + id);
         } finally { await s.bot.closeShop(); }
@@ -1357,7 +1368,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
-        if (deficit() > 0) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + deficit());
+        if (deficit() > 0) await buyAntidotes(deficit());
         if (deficit() > 0) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
@@ -1413,7 +1424,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (needAntipoison()) {
             await leaveCamp(s, walk, stop);
             const deficit = Math.ceil((antiBudget - cover(s.sdk.getInventory())) / bottle);
-            if (deficit > 0) await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + deficit);
+            if (deficit > 0) await buyAntidotes(deficit);
         }
         if (!held(DUSTY_KEY) || (!held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD))) {
             throw Error('Slayer Taverley kit (Dusty key + Anti-dragon shield) unavailable');
