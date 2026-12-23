@@ -433,6 +433,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
       timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
       pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
+    // Witch's Potion from the castle where Creature of Fenkenstrain ends: the job leaves through Paterdomus first.
+    { key: 'extra:hetty-from-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
+      scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
+      presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3549, z: 3552, level: 0 }, inventory: [{ id: 995, count: 37 }, ...[385, 385, 385, 385].map(id => ({ id, count: 1 }))],
+        bank: [{ id: 995, count: 10_000 }] },
+      pass: s => ok(s) && /QUEST_COOK_JOB_RESULT \{"ok":true/.test(s) && /^QUEST_COOK_JOB_MORYTANIA_EXIT .*"ok":true/m.test(s) },
     // Direct worker checkpoints exercise later interactions without repeating the bank sweep.
     // Bits 0..7 are the four parts, needle and five threads, 8 the coffin and 21/22 the locks.
     ...([
