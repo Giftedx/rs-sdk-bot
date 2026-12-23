@@ -64,6 +64,7 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -2016,6 +2017,20 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (inspected !== 'RESULT ok') throw Error(inspected.slice('RESULT fail '.length));
         curView = sessionView();
         if (!curView?.bankObserved) throw Error(`PLAN_ROW_BANK ${stage.id}: missing funding observation`);
+        quote = price(curView);
+    }
+    // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
+    const sale = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    if (sale) {
+        const step = `scripts/route/spare-alch.ts ${sale.items.join(' ')}`;
+        emit(`PLAN_ROW_SPARE_ALCH ${JSON.stringify({ stage: stage.id, short: quote.farm && !('error' in quote.farm) ? quote.farm.short : 0, ...sale })}`);
+        try {
+            await runStep(step);
+        } catch (error) {
+            if (!(error instanceof Error) || !error.message.startsWith('PLAN_ROW_STEP_FAILED')) throw error;
+            emit(`PLAN_ROW_SPARE_ALCH_FAILED ${JSON.stringify({ stage: stage.id, error: error.message.slice(0, 200) })}`);
+        }
+        curView = observedView() ?? curView;
         quote = price(curView);
     }
     const { cost, itemOnlySatisfied, supply, farm } = quote;

@@ -3701,19 +3701,24 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
 });
 
 test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from owned runes only', async () => {
-    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
-    const staged = (magic: number, laws: number, bank: { id: number; count: number }[]) => {
+    const { stageQuestTeleRunes, fenkRuneHolds, sweepReserveLaws } = await import('../src/quest/sweep');
+    const staged = (magic: number, laws: number, bank: { id: number; count: number }[], reserve = new Map<number, number>()) => {
         const base = new Map<number, number>();
-        stageQuestTeleRunes('grandtree', magic, laws, 1000, base, new Map(), { pack: [], bank, reserve: new Map() });
+        stageQuestTeleRunes('grandtree', magic, laws, 1000, base, new Map(), { pack: [], bank, reserve });
         return base;
     };
     const runes = (law: number, fire: number, air: number) => [{ id: 563, count: law }, { id: 554, count: fire }, { id: 556, count: air }];
     // 86 laws with 62 held for a later row: both casts.
     expect(staged(44, 24, runes(86, 31, 169))).toEqual(new Map([[563, 2], [556, 6], [554, 2]]));
-    expect(staged(44, 1, runes(63, 31, 169))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
-    // No fire rune, no spendable law, or no spell level: nothing is staged, so no shop trip is made for a rune.
+    expect(staged(44, 1, runes(1, 31, 169))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    // Live FastHaggis: 52 laws with 62 held for craft-flax leave no spendable law, and the 2 casts come before the hold.
+    expect(Math.max(0, 52 - sweepReserveLaws([], 44, { WALK_RESERVE_COUNTS: 'lawrune:62' }))).toBe(0);
+    expect(staged(44, 0, runes(52, 31, 169), fenkRuneHolds(44, { QUEST_CHAIN_NEXT: undefined }))).toEqual(new Map([[563, 2], [556, 6], [554, 2]]));
+    // The exit laws of the chain's next quest stay.
+    expect(staged(44, 0, runes(52, 31, 169), new Map([[563, 51]]))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    // No fire rune, no law, or no spell level: nothing is staged, so no shop trip is made for a rune.
     expect(staged(44, 24, runes(86, 0, 169)).size).toBe(0);
-    expect(staged(44, 0, runes(62, 31, 169)).size).toBe(0);
+    expect(staged(44, 0, runes(0, 31, 169)).size).toBe(0);
     expect(staged(24, 24, runes(86, 31, 169)).size).toBe(0);
 });
 
@@ -3829,6 +3834,44 @@ test('resolveHorrorCastRunes avoids depleted live Death/Blood shelves and preser
         { liveServer: false, reserveDeaths: 0 },
     );
     expect(Object.fromEntries(localKeep)).toEqual({ 556: 200, 560: 40 });
+});
+
+test('the Horror bolt kit takes the elemental runes the account owns from the floor up', async () => {
+    const { HORROR_CHAOS_FLOOR, horrorElementalNeed, resolveHorrorCastRunes } = await import('../src/quest/sweep');
+    const live = { liveServer: true, reserveDeaths: 25, coins: 10000 };
+    const base = new Map([[565, 40], [556, 200], [555, 100], [557, 100], [554, 100]]);
+    // The Lundail buy less the teleports of the steel nails, the gold ring and the lighthouse: no rune is short.
+    const owned = [{ id: 562, count: 50 }, { id: 556, count: 189 }, { id: 555, count: 116 }, { id: 557, count: 114 }];
+    const need = resolveHorrorCastRunes(new Map(base), owned, 91, live);
+    expect(need.get(562)).toBe(50);
+    for (const [id, n] of need) if (id !== 554) expect(owned.find((i) => i.id === id)!.count).toBeGreaterThanOrEqual(n);
+    // Below the floor the shop buy fills the pack to the full count.
+    expect(horrorElementalNeed(556, 200, HORROR_CHAOS_FLOOR[556]! - 1, true)).toBe(200);
+    expect(horrorElementalNeed(556, 200, HORROR_CHAOS_FLOOR[556]!, true)).toBe(HORROR_CHAOS_FLOOR[556]!);
+    expect(horrorElementalNeed(556, 200, 400, true)).toBe(200);
+    // One earth rune spent by a teleport after the shop (live DeadHaggis: `withdraw short 557:1`) starts no second trip.
+    expect(horrorElementalNeed(557, 100, 99, true)).toBe(96);
+    // Fire has no floor (a staff supplies it), and the mind rune kit keeps its full counts.
+    expect(horrorElementalNeed(554, 120, 119, true)).toBe(120);
+    expect(horrorElementalNeed(556, 200, 189, false)).toBe(200);
+});
+
+test('Throne of Miscellania banks on Etceteria from Rellekka and takes its coins and exit runes there', async () => {
+    const { ETCETERIA_BANK, MISC_ISLE_COINS, miscIsleBankNeeds, questIsleBank } = await import('../src/quest/sweep');
+    const { FLOWER_TARGET_COINS } = await import('../../../scripts/generated/quest-misc');
+    expect(questIsleBank('misc', { x: 2660, z: 3670, level: 0 })).toEqual(ETCETERIA_BANK);
+    expect(questIsleBank('misc', { x: 2506, z: 3866, level: 1 })).toEqual(ETCETERIA_BANK);
+    // The Al Kharid bank, Seers' Village and a cellar below Rellekka keep the nearest bank; so does each other quest.
+    for (const at of [{ x: 3269, z: 3166, level: 0 }, { x: 2727, z: 3493, level: 0 }, { x: 2665, z: 10040, level: 0 }]) {
+        expect(questIsleBank('misc', at)).toBeUndefined();
+    }
+    expect(questIsleBank('viking', { x: 2660, z: 3670, level: 0 })).toBeUndefined();
+    expect(MISC_ISLE_COINS).toBeGreaterThanOrEqual(FLOWER_TARGET_COINS + 30);
+    const base = new Map([[1635, 1], [995, 30]]);
+    const bank = [{ id: 995, count: 9000 }, { id: 563, count: 81 }, { id: 556, count: 150 }];
+    expect(Object.fromEntries(miscIsleBankNeeds(base, [], bank, 95, { lawrune: 80 }))).toEqual({ 1635: 1, 995: MISC_ISLE_COINS, 563: 1, 556: 5 });
+    expect(Object.fromEntries(miscIsleBankNeeds(base, [], bank, 95, { lawrune: 81 }))).toEqual({ 1635: 1, 995: MISC_ISLE_COINS });
+    expect(Object.fromEntries(miscIsleBankNeeds(base, [], [{ id: 995, count: 500 }], 95, undefined))).toEqual({ 1635: 1, 995: 30 });
 });
 
 test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHouse without re-triggering inHouse', async () => {

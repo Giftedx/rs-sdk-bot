@@ -17,7 +17,7 @@ import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, l
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
-import { LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
@@ -104,13 +104,15 @@ export type RowSpec =
         stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
         prayerBank?: readonly [number, number];
+        /** Alch banked gear that no later row needs before the knight farm (workers/src/market/spare-alch.ts). */
+        spareAlch?: true;
         items?: string[];
         checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     }
     | { gap: string };
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
-const DRAGON_BONES = 536;
+const DRAGON_BONES = 536, GOLD_RING = 1635;
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
@@ -386,8 +388,8 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
  * buyer emptied), and the full hold then takes every teleport of the rows up to craft-flax. The Telekinetic Grab laws
  * are the only hold that a row can do without: with fewer, the glass worker takes the rest of the seaweed by hand, at
  * about 14 ticks a law (TELEGRAB_GLASS). So the walks keep LUNDAIL_FLOAT.law laws, and the Grab hold gets what is left
- * (bench: extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does
- * not shrink, and with no bank read (`ownedLaws` undefined) nothing does.
+ * (bench: extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does not shrink, and with
+ * no bank read (`ownedLaws` undefined) nothing does.
  */
 export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined): Record<string, number> {
     const out = { ...reserve };
@@ -398,11 +400,19 @@ export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: s
     if (!out.lawrune) delete out.lawrune;
     return out;
 }
+const runeArg = (runes: Readonly<Record<number, number>>) => Object.entries(runes).map(([id, n]) => `${id}:${n}`).join(',');
 /** The laws the alch row's Lundail step holds after its buy: the teleport float and every hold that starts there. */
 export const ALCH_TRIP_LAWS = LUNDAIL_FLOAT.law + countWhere(RUNE_HOLDS, h => h.name === 'lawrune' && h.from[0] === 'magic-alch-lundail');
 /** The alch row's other Lundail runes: the Family Crest and Biohazard preset runes and the Legends cosmics (with the
  *  ring of dueling cosmic of rc-fire-yanille). RUNES_HELD names the whole list, so the presets are listed. */
 export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fromEntries(lundailPresetRunes(QUEST_PRESETS as never)), 564: REGICIDE_FLOAT_COSMICS };
+/** The runes of Horror from the Deep's casts (sweep.ts resolveHorrorCastRunes: 50 chaos, 100 water, 100 earth, 200 air)
+ *  on top of ALCH_TRIP_RUNES, with those of the teleports before it: the next row's sweep walked to Betty for them and
+ *  back (staged in 607 and 664 ticks live). RUNES_IF_FUNDED: the alch coins pay, no farm does. Air stops at the shelf's
+ *  200; HORROR_CHAOS_FLOOR covers the airs the teleports spend. */
+export const HORROR_TRIP_RUNES: Readonly<Record<number, number>> = {
+    555: 102 + ALCH_TRIP_RUNES[555]!, 556: LUNDAIL_SHELF[556]!.base, 557: 111 + ALCH_TRIP_RUNES[557]!, 562: 50,
+};
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
@@ -739,11 +749,12 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fish-3t-shilo': {
         // A resumed trip at Fishing 99 must still check the Cooking supply at the bank.
-        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1' }],
-        evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99)',
+        steps: [{ text: 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1 FISH_COOK_FIRE=1' }],
+        evidence: 'fishing:staged Shilo 3t fly fishing (FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99); river fires extra:fish-cook-shilo-fire against extra:fish-cook-shilo-bank',
     },
     'cook-catherby': {
         steps: [
+            // The river fires of fish-3t-shilo reach Cooking 99. This step cooks the fish of a run that had no log or tinderbox.
             { text: 'scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99', trains: { skill: 'Cooking', level: 99 } },
             // Arhein is beside the range. The glass worker can go straight from Draynor bank to the monks.
             { text: 'scripts/aio-market.ts ITEMS=^Bucket$ STOCK_TARGET=10 STOP_AT_TARGET=1 MAX_ITEMS=10 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:arheinstore 600', skipIfOwnedIds: [1925, 1783], skipIfOwnedMin: 10 },
@@ -818,16 +829,20 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: [3092, 3243],
         steps: [
             { text: 'scripts/route/steel-nails.ts 8 -- QUEST=horror', quest: 'Horror from the Deep' },
+            // The gold ring before the walk north: from Falador it costs a Lumbridge Teleport, Dommik and the Al Kharid
+            // furnace, and the Camelot Teleport to the lighthouse follows in any case. After the Fremennik Trials the
+            // same trip left Rellekka and came back to it (740 ticks from the quest's end to the throne room live).
+            { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Horror from the Deep', skipIfOwnedIds: [GOLD_RING] },
             sweep('horror', 'Horror from the Deep'),
             { text: 'scripts/route/frem-ikov-misc-prep.ts sharks', quest: 'The Fremennik Trials' },
             sweep('viking', 'The Fremennik Trials'),
-            { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Throne of Miscellania' },
+            { text: 'scripts/route/frem-ikov-misc-prep.ts misc', quest: 'Throne of Miscellania', skipIfOwnedIds: [GOLD_RING] },
             sweep('misc', 'Throne of Miscellania'),
             MAGIC_LOG_STEP,
             { text: 'scripts/route/frem-ikov-misc-prep.ts ikov', quest: 'Temple of Ikov' },
             sweep('ikov', 'Temple of Ikov'),
         ],
-        evidence: 'research/quest-points-board.md (the 4 quests of the row)',
+        evidence: 'research/quest-points-board.md (the 4 quests of the row), extra:row-frem-ikov-misc and extra:row-frem-ikov-misc-lundail',
     },
     'flax-bowstrings': {
         steps: [{ text: 'scripts/aio-skiller.ts crafting bowstrings 15000 PICK_FLAX=1 PRODUCT_TARGET=348 RAW_RESERVE=0 DEPOSIT_CLUTTER=1' }],
@@ -955,6 +970,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'slayer-99': {
+        // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank.
+        spareAlch: true,
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
         evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
@@ -1030,7 +1047,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=${Object.entries(ALCH_TRIP_RUNES).map(([id, n]) => `${id}:${n}`).join(',')}` },
+            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}` },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
         ],

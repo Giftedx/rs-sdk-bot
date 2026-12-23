@@ -8,7 +8,7 @@ import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tier
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
-import { crossesSea, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
+import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
 import { isMorytaniaSurfaceTile, knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
@@ -105,7 +105,12 @@ export function scorpionBarcrawlNeeds(
     return staged;
 }
 
-/** The Varrock Teleports of The Grand Tree (bench: extra:ironman-tree-mm-old against extra:ironman-tree-mm-full). */
+/**
+ * The Varrock Teleports of The Grand Tree (bench: extra:ironman-tree-mm-old against extra:ironman-tree-mm-full). They
+ * come before a later row's rune hold (WALK_RESERVE_COUNTS), as the casts of Monkey Madness do (mm-helpers.ts
+ * MM_VARROCK_CASTS): 5 laws save more ticks here than 5 Telekinetic Grabs. Every walk still keeps the hold
+ * (bench: extra:ironman-tree-mm-held against extra:ironman-tree-mm-held-walk).
+ */
 export const GRAND_TREE_CASTS = 2;
 
 /**
@@ -124,7 +129,7 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean },
 ): void {
-    if (spendableLaws <= 0 || (quest !== 'fenk' && coinsOwned < 500)) return;
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -173,9 +178,9 @@ export function stageQuestTeleRunes(
     }
     if (quest === 'grandtree') {
         // Varrock Teleport from Hazelmere and from the shipyard (quest-grandtree.ts). A cast that lacks an owned rune is
-        // not staged: the walk is the fallback, never a shop trip.
-        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0);
-        const casts = magicLevel < 25 ? 0 : Math.min(GRAND_TREE_CASTS, spendableLaws, owned(563), owned(554), Math.floor(owned(556) / 3));
+        // not staged: the walk is the fallback, never a shop trip. `stock.reserve` holds the chain's exit laws only.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const casts = magicLevel < 25 ? 0 : Math.min(GRAND_TREE_CASTS, owned(563), owned(554), Math.floor(owned(556) / 3));
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
@@ -718,7 +723,8 @@ export function elvargApproach(
 }
 
 // Cooked fish, best heal first (shark 20 .. salmon 9, trout 7). In the Ironman `next` order Dragon Slayer comes after
-// fish-3t-shilo and cook-catherby, which bank about 190 salmon and 320 trout (live receipts of plan-30-cook-catherby).
+// fish-3t-shilo and cook-catherby, which bank about 510 cooked trout and salmon from the Catherby range, or about 265 from
+// the river fires (extra:fish-cook-shilo-fire); two of five are salmon.
 // The Draynor repack fills the slots that no gnome meal or cake takes with them.
 export const DRAGON_FISH = [385, 373, 379, 365, 361, 329, 333];
 // The fish that make the baker's stall cakes unnecessary: 22 fish that heal 9 or more fill the 22 slots the Draynor
@@ -1403,6 +1409,43 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
     const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + directWalkDist(t.to, bank)));
     const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
     return pool.filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
+}
+
+/** The bank on Etceteria (banker misc_banker 1360 at 2621,3895 across the counter). The bank records do not list it. */
+export const ETCETERIA_BANK: Tile = { x: 2619, z: 3895, level: 0 };
+
+/**
+ * The bank on the far side of the boat for Throne of Miscellania: from Rellekka the way to the quest start passes no
+ * other bank, and the nearest one on the mainland (Seers' Village) is about 180 tiles back. Only from Rellekka or from
+ * the isles; from anywhere else the nearest bank is on the way.
+ */
+export function questIsleBank(quest: string, at: Tile): Tile | undefined {
+    if (quest !== 'misc') return undefined;
+    if (landmass(at) === 'isles') return ETCETERIA_BANK;
+    const inRellekka = at.z < UNDERGROUND && at.x >= 2590 && at.x <= 2720 && at.z >= 3620 && at.z <= 3740;
+    return inRellekka ? ETCETERIA_BANK : undefined;
+}
+
+/** The coins the Flower Girl approval takes (quest-misc.ts FLOWER_TARGET_COINS), with the flowers and the sickle. */
+export const MISC_ISLE_COINS = 3345;
+
+/**
+ * Throne of Miscellania's need at the Etceteria bank: the coins of the Flower Girl approval and the runes of the
+ * Camelot Teleport at the end, so that quest-misc.ts makes no second trip to the same bank. Coins come only when the
+ * account owns them all, and runes only beyond the reserve of the later rows.
+ */
+export function miscIsleBankNeeds(
+    base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], magic: number,
+    reserve: Readonly<Record<string, number>> | undefined,
+): Map<number, number> {
+    const out = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (owned(COINS) >= MISC_ISLE_COINS) out.set(COINS, Math.max(out.get(COINS) ?? 0, MISC_ISLE_COINS));
+    if (magic >= 45 && owned(563) - (reserve?.lawrune ?? 0) >= 1 && owned(556) - (reserve?.airrune ?? 0) >= 5) {
+        out.set(563, Math.max(out.get(563) ?? 0, 1));
+        out.set(556, Math.max(out.get(556) ?? 0, 5));
+    }
+    return out;
 }
 
 export function eatAtFor(maxHp: number): number {

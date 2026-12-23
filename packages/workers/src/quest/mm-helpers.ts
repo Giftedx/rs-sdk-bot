@@ -167,8 +167,18 @@ export function gardenEntryHp(maxHp: number): number {
     return Math.max(14 + 12 + 2 + 1, Math.min(maxHp, 14 + 3 * 12 + 2 + 1));
 }
 
-export function gardenCrossingReady(hp: number, minimum: number, points: number, missiles: boolean): boolean {
-    return hp >= minimum && points > 0 && missiles;
+export function gardenCrossingReady(hp: number, minimum: number, points: number, protectedNow: boolean): boolean {
+    return hp >= minimum && points > 0 && protectedNow;
+}
+
+/**
+ * The protection of the way from the temple yard to the garden: Melee while a Monkey Guard that targets the bot is
+ * within 3 tiles, also on the walk itself, else Missiles for the archers. With Missiles on beside the guard, each hit
+ * (max 28) forces a meal, and each meal stops the walk: the bot stood at 2787,2788 until its meals ran out
+ * (bench: extra:ironman-tree-mm-held, extra:ironman-tree-mm-held-walk).
+ */
+export function gardenWalkPrayer(guardOnMe: boolean): 13 | 14 {
+    return guardOnMe ? 14 : 13;
 }
 
 // The 74 triggers in m42_142 and m43_142 sample landing tiles. Reversing
@@ -270,10 +280,10 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
 const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
 export const MM_VARROCK_CASTS = 3;
 
-/** The banked runes to pack for the quest's Varrock Teleports. The laws of `reserveLaws` stay banked for a later row. */
-export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, reserveLaws = 0): { id: number; amount: number }[] {
-    const usable = (id: number) => held(id) + Math.max(0, banked(id) - (id === 563 ? reserveLaws : 0));
-    const casts = Math.min(MM_VARROCK_CASTS, ...VARROCK_CAST.map(([id, n]) => Math.floor(usable(id) / n)));
+/** The banked runes to pack for the quest's Varrock Teleports. They come before a later row's rune hold (sweep-plan.ts
+ *  GRAND_TREE_CASTS). */
+export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number): { id: number; amount: number }[] {
+    const casts = Math.min(MM_VARROCK_CASTS, ...VARROCK_CAST.map(([id, n]) => Math.floor((held(id) + banked(id)) / n)));
     return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 

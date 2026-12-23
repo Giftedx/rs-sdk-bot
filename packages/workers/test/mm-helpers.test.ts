@@ -12,6 +12,7 @@ import {
     gardenEntryHp,
     atollEatAt,
     gardenCrossingReady,
+    gardenWalkPrayer,
     GARDEN_BEND,
     templeEdgeStall,
     auntGardenExitTicks,
@@ -79,13 +80,18 @@ describe('Monkey Madness pure helpers', () => {
         expect(templeStepTicks(false)).toBeGreaterThan(templeStepTicks(true));
     });
 
-    test('the bank stop packs three Varrock Teleports, short of the pack and of the laws a later row holds', () => {
-        const plan = (pack: Record<number, number>, bank: Record<number, number>, reserve = 0) =>
-            mmTeleportRunes(id => pack[id] ?? 0, id => bank[id] ?? 0, reserve);
-        expect(plan({}, { 563: 84, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 3 }, { id: 554, amount: 3 }, { id: 556, amount: 9 }]);
-        expect(plan({ 563: 1, 554: 1, 556: 3 }, { 563: 84, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 2 }, { id: 554, amount: 2 }, { id: 556, amount: 6 }]);
-        expect(plan({}, { 563: 63, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }]);
-        expect(plan({}, { 563: 62, 554: 29, 556: 163 }, 62)).toEqual([]);
+    test('the bank stop packs three Varrock Teleports, short of the pack, also below the laws a later row holds', () => {
+        const plan = (pack: Record<number, number>, bank: Record<number, number>) => mmTeleportRunes(id => pack[id] ?? 0, id => bank[id] ?? 0);
+        const all = [{ id: 563, amount: 3 }, { id: 554, amount: 3 }, { id: 556, amount: 9 }];
+        expect(plan({}, { 563: 84, 554: 29, 556: 163 })).toEqual(all);
+        // Live FastHaggis after The Grand Tree's 2 casts of 52 laws, with 62 held for craft-flax.
+        const env = process.env.WALK_RESERVE_COUNTS;
+        try {
+            process.env.WALK_RESERVE_COUNTS = 'lawrune:62';
+            expect(plan({}, { 563: 50, 554: 29, 556: 163 })).toEqual(all);
+        } finally { if (env === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = env; }
+        expect(plan({ 563: 1, 554: 1, 556: 3 }, { 563: 84, 554: 29, 556: 163 })).toEqual([{ id: 563, amount: 2 }, { id: 554, amount: 2 }, { id: 556, amount: 6 }]);
+        expect(plan({}, { 563: 1, 554: 29, 556: 163 })).toEqual([{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }]);
         expect(plan({}, { 556: 19 })).toEqual([]);
     });
 
@@ -215,6 +221,8 @@ describe('Monkey Madness pure helpers', () => {
         expect(gardenCrossingReady(floor, floor, 46, true)).toBe(true);
         expect(gardenCrossingReady(77, floor, 0, true)).toBe(false);
         expect(gardenCrossingReady(77, floor, 46, false)).toBe(false);
+        expect(gardenWalkPrayer(true)).toBe(14);
+        expect(gardenWalkPrayer(false)).toBe(13);
     });
 
     test('lower HP entrants cannot count an unobserved heal or just one protected hit', () => {

@@ -1198,6 +1198,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 83, Defence: 50, Prayer: 47, Hitpoints: 75, Magic: 44, Agility: 68, Thieving: 99, Smithing: 87, Mining: 99, Woodcutting: 99, Firemaking: 99, Cooking: 33, Crafting: 6, Fletching: 12, Herblore: 57, Runecraft: 1 },
         bank: [[1329, 1], [558, 15], [559, 2], [556, 19], [995, 22_369], [2357, 4], [1759, 1], [1601, 2], [589, 1], [946, 1], [2347, 1], [590, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => new RegExp(`ok=${casts ? 3 : 2} failed=0`).test(s) && (s.match(/QUEST_TELEPORT .*varrock_teleport/g) ?? []).length >= casts }) as BenchCase),
+    // The same two rows after a short Lundail buy (live FastHaggis: 52 laws, 7,328 coins, 62 laws held for craft-flax).
+    // `held` casts below the hold (sweep-plan.ts GRAND_TREE_CASTS); `held-walk` has no law, as when the hold comes first.
+    ...([['held', 52, 5], ['held-walk', 0, 0]] as const).map(([tag, laws, casts]) => ({
+      key: `extra:ironman-tree-mm-${tag}`, script: 'scripts/chain.ts', preset: 'quest_grandtree', timeoutMs: 900_000,
+      scriptArgs: ['grand-tree', 'monkey-madness'].map(row =>
+        `${(PLAN_ROWS[row] as { steps: { text: string }[] }).steps.at(-1)!.text} WALK_RESERVE_COUNTS=lawrune:62`),
+      presetConfig: { position: { x: 2615, z: 3332, level: 0 }, varps: { 111: 9 }, inventory: [], equipment: [],
+        skills: { Attack: 99, Strength: 83, Defence: 50, Prayer: 47, Hitpoints: 75, Magic: 44, Agility: 68, Thieving: 99, Smithing: 87, Mining: 99, Woodcutting: 99, Firemaking: 99, Cooking: 33, Crafting: 6, Fletching: 12, Herblore: 57, Runecraft: 1 },
+        bank: [[1329, 1], [558, 15], [559, 2], [554, 31], [555, 7], [556, 169], [557, 5], [564, 4], [563, laws], [995, 7328], [2357, 4], [1759, 1], [1601, 2], [589, 1], [946, 1], [2347, 1], [590, 1]]
+          .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && (s.match(/QUEST_TELEPORT .*varrock_teleport/g) ?? []).length >= casts }) as BenchCase),
     // The Monkey Madness jungle demon in melee (quest-mm.ts kiteDemon) at the strict state below the row's gates: The
     // Grand Tree's Attack 99, Agility 82 and Magic 61, Waterfall's Strength 83, Prayer 47, Hitpoints 37; the starter
     // bronze sword, the sigil and the Karamjan greegree, no runes, no prayer potions, no food. With no law rune the bot
