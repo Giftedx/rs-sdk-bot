@@ -1763,6 +1763,18 @@ Steps (proof run 1 MILESTONE ticks):
 - Varrock Teleport; the pendant of Armadyl worn and the bow off; Lucien (level 14, 3176,3476) killed with fists
   (`quest_ikov.rs2:141-157`, `lucien.rs2:108-122`) 947.
 
+The 20 roots of a strict account come from hobgoblins (`scripts/route/frem-ikov-misc-prep.ts ikov`):
+- An unarmed hobgoblin (29 hitpoints) drops a root in 22 of 128 kills, an armed one (49 hitpoints) in 21 of 128: about
+  116 kills. Cockatrices (21 of 128) need a mirror shield and Slayer, hill giants give 11 of 128, and no shop sells roots.
+- With the bow, 20 roots cost about 800 iron arrows, so the hunt carries all arrows (`HUNT_ARROW_CARRY`).
+- In the ice dungeon a wall parts the two rooms. The walk to a root in the other room takes up to 14 ticks and can pass
+  out of its view (15 tiles).
+- The engine takes 5 clicks a tick (`ClientGameProtCategory.USER_EVENT`). A prayer flick, an attack and a pickup in one
+  tick can part the walk of the pickup from its item click: the player stands. `pickupFastOrBot` with `walkTicks` clicks again.
+- Bench cases: `extra:ikov-limps-bow-ice-dungeon`, `extra:ikov-limps-hobgoblins` (bow, peninsula),
+  `extra:ikov-limps-melee-peninsula` and `extra:ikov-limps-melee-ice-dungeon`. Compare ticks a kill, because the number
+  of kills is luck.
+
 Findings:
 - A coord varp starts at -1 (null) in the engine (`engine/entity/Player.ts:490-497`), but the practice save generator
   writes 0 for every varp below 309. With 0, `%ikov_icearrowchest_coord` matches no chest and is never randomised

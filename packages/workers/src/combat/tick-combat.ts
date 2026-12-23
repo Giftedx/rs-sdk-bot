@@ -979,11 +979,18 @@ export async function unequipBatchFastOrBot(
     return true;
 }
 
+/** Ground items are listed to this distance (StateCollector.collectGroundItems). */
+const GROUND_ITEM_VIEW = 15;
+const PICKUP_RESEND_TICKS = 2;
+
 /**
  * Picks up a ground item at `(x, z)` via direct `pickupItem` (0-delay floor pickup, 1t/item pipelined
  * without `s.bot.pickupItem`'s unconditional `waitForTicks(1)` stall). Falls back to `s.bot.pickupItem`
- * on legacy mock sessions. With `walkTicks`, `timeoutTicks` counts from the player's last step and the wait goes on
- * for up to `walkTicks` while the player walks: an item behind a wall can be 14 ticks away at a distance of 13 tiles.
+ * on legacy mock sessions. `walkTicks` is for an item behind a wall, 14 ticks away at a distance of 13 tiles:
+ * - `timeoutTicks` counts from the player's last step, and the wait goes on for up to `walkTicks` while the player walks.
+ * - The way round can pass out of the item's view. The item counts as gone only when its tile is in view.
+ * - A player that stands for 2 ticks gets the click again. The engine takes 5 clicks a tick, so a prayer flick and an
+ *   attack in the same tick can part the walk from its pickup, and the server answers "I can't reach that!".
  */
 export async function pickupFastOrBot(
     s: CombatSession,
@@ -1005,13 +1012,14 @@ export async function pickupFastOrBot(
         const success = r?.success !== false && (gained > 0 || r?.success === true);
         return { success, gained, ...(!success && isOwnKillLootBlockedResult(r) ? { blockedOwn: true } : {}) };
     }
-    const reply = (await s.direct({
+    const click = async () => (await s.direct!({
         type: 'pickupItem',
         x: item.x,
         z: item.z,
         itemId: item.id,
         reason: 'SDK',
     })) as { success?: boolean; reason?: string; message?: string } | undefined;
+    const reply = await click();
     if (reply?.success === false) {
         return { success: false, gained: 0, ...(isOwnKillLootBlockedResult(reply) ? { blockedOwn: true } : {}) };
     }
@@ -1020,22 +1028,32 @@ export async function pickupFastOrBot(
         const p = s.sdk.getState()?.player;
         return p ? `${p.worldX},${p.worldZ}` : '';
     };
-    let at = tile(), lastStep = opts.walkTicks === undefined ? 0 : s.tick();
+    let at = tile(), lastStep = opts.walkTicks === undefined ? 0 : s.tick(), lastClick = lastStep;
     const stoodStill = () => {
         if (opts.walkTicks === undefined) return false;
-        const here = tile();
+        const here = tile(), now = s.tick();
         if (here !== at) {
             at = here;
-            lastStep = s.tick();
+            lastStep = now;
         }
-        return s.tick() - lastStep >= timeoutTicks;
+        if (now - lastStep >= timeoutTicks) return true;
+        if (now - Math.max(lastStep, lastClick) >= PICKUP_RESEND_TICKS) {
+            lastClick = now;
+            void click();
+        }
+        return false;
+    };
+    const inView = () => {
+        const p = s.sdk.getState()?.player;
+        return opts.walkTicks === undefined || !p
+            || Math.max(Math.abs(p.worldX - item.x), Math.abs(p.worldZ - item.z)) <= GROUND_ITEM_VIEW;
     };
     await waitUntil(
         s as TickSource,
         () =>
             countInv(item.id) > before
             || !!opts.stop?.()
-            || !(s.sdk.getState()?.groundItems ?? []).some(g => g.id === item.id && g.x === item.x && g.z === item.z)
+            || (inView() && !(s.sdk.getState()?.groundItems ?? []).some(g => g.id === item.id && g.x === item.x && g.z === item.z))
             || stoodStill(),
         { timeoutTicks: Math.max(timeoutTicks, opts.walkTicks ?? 0) },
     );
