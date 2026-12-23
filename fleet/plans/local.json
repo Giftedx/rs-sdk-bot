@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1797983561135,
+ "at": 1797984815745,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -147,7 +147,7 @@
     "--resume",
     "--ready-only",
     "--retry-repeat",
-    "plan-47-qp-frem-ikov-misc"
+    "plan-70-herb-druids:1"
    ],
    "enabled": true,
    "repeat": false,
