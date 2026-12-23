@@ -1400,18 +1400,23 @@ export function planStages(): readonly StageDef[] {
     };
     add(0, START_ROW, { qpAtLeast: 0 });
     let qp = 0;
-    const at99 = new Set<string>();
+    const at99 = new Set<string>(), side99 = new Set<string>();
     const placed = new Map(schedule.order.map(step => [step.id, step]));
     order.forEach((id, i) => {
         const step = placed.get(id) ?? (id === 'slayer-99' ? { id, qpGained: 0, skillsCompletedHere: ['slayer'] }
             : id === 'qp-fenkenstrain' ? { id, qpGained: 2, skillsCompletedHere: [] } : undefined);
         if (!step) throw Error(`No placement for ${id}`);
-        qp += step.qpGained;
-        for (const s of step.skillsCompletedHere) at99.add(gameSkill(s));
         const act = byId.get(step.id);
+        qp += step.qpGained;
         const spec = PLAN_ROWS[step.id];
         const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel }
             : id === 'slayer-99' ? { skill: 'Slayer', level: 99 } : undefined;
+        for (const s of step.skillsCompletedHere) {
+            at99.add(gameSkill(s));
+            side99.add(gameSkill(s));
+        }
+        if (train?.level === 99) side99.delete(train.skill);
+        if (i === order.length - 1) side99.clear();
         const quests = spec && 'steps' in spec ? [...new Set(spec.steps.flatMap(s => (s.quest ? [s.quest] : [])))] : [];
         const items = spec && 'steps' in spec ? spec.items ?? [] : [];
         const skipLevels = spec && 'steps' in spec ? spec.steps.map(s => s.skipAtLevel) : [];
@@ -1420,6 +1425,7 @@ export function planStages(): readonly StageDef[] {
         add(i + 1, step.id, {
             qpAtLeast: qp,
             ...(at99.size ? { skillsAt99: [...at99] } : {}),
+            ...(side99.size ? { side99: [...side99] } : {}),
             ...(quests.length ? { questsComplete: quests } : {}),
             ...(train && train.level < 99 ? { levelsAtLeast: { [train.skill]: train.level } } : {}),
             ...(items.length ? { itemsHeld: items, ...(itemsUnlessLevel ? { itemsUnlessLevel } : {}) } : {}),
