@@ -154,7 +154,8 @@ jobs:
   # the newer push run covers both. Any error, doubt or manual rerun gives skip=false, and the push run tests everything.
   # - Only record-pass of a successful ci.yml pull request run whose branch is in this repository counts. A fork can
   #   upload an artifact with the same name, but its head repository has another id.
-  # - Only push runs save the caches that pull requests restore. A push that changes a file of a cache key always runs.
+  # - Only push runs save the caches that pull requests restore. A push that changes a file of a cache key, or
+  #   the split of the test files over the parts (each part has its own cache), always runs.
   reuse:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -178,7 +179,7 @@ jobs:
             const { GH_TOKEN, REPO, SHA, GITHUB_API_URL, GITHUB_RUN_ATTEMPT } = process.env;
             const repoId = Number(process.env.REPO_ID);
             const sha40 = /^[0-9a-f]{40}$/;
-            const cacheInput = /^(knowledge\/.*\.json|\.gitmodules|patches\/[^/]*\.patch|tsconfig\.json|package\.json|bun\.lock|tools\/fast-tsc\.mjs)$/;
+            const cacheInput = /^(knowledge\/.*\.json|\.gitmodules|patches\/[^/]*\.patch|tsconfig\.json|package\.json|bun\.lock|tools\/fast-tsc\.mjs|tools\/test-shards(\.times\.json|\.ts))$/;
             const get = async path => {
               const r = await fetch(`${GITHUB_API_URL}/repos/${REPO}/${path}`, {
                 headers: { authorization: `Bearer ${GH_TOKEN}`, accept: "application/vnd.github+json" },
@@ -1439,7 +1440,8 @@ jobs:
   # ci-ok and its failure fails nothing: without the artifact the push run tests everything.
   record-pass:
     needs: [changes, linux, windows, route-key-parity]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' && github.event.pull_request.head.repo.id == github.repository_id
+    # Without a status function, GitHub skips this job because reuse, which linux and windows need, is skipped here.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.repository_id && needs.changes.outputs.docs_only != 'true' && needs.changes.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.route-key-parity.result == 'success' }}
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 2

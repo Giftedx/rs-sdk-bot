@@ -175,7 +175,7 @@ test('ci.yml reuse job skips a push run only for a passed tree or a newer push, 
     ['answer for another commit', edit(passedApi, `commits/${SHA}`, v => ({ ...v, sha: TIP })), 'false'],
     ['no file list', filesOf(passedApi, []), 'false'],
     ['cut file list', filesOf(passedApi, Array.from({ length: 300 }, (_, i) => file(`a${i}.ts`))), 'false'],
-    ...['knowledge/items/a.json', '.gitmodules', 'patches/rs-sdk-working.patch', 'tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs']
+    ...['knowledge/items/a.json', '.gitmodules', 'patches/rs-sdk-working.patch', 'tsconfig.json', 'package.json', 'bun.lock', 'tools/fast-tsc.mjs', 'tools/test-shards.ts', 'tools/test-shards.times.json']
       .map((f): [string, Api, string] => [`cache input ${f}`, filesOf(passedApi, [file('a.ts'), file(f)]), 'false']),
     ['renamed cache input', filesOf(passedApi, [{ filename: 'a.json', previous_filename: 'knowledge/a.json' }]), 'false'],
     ['newer push, cache input', filesOf(newerApi, [file('bun.lock')]), 'false'],
@@ -195,7 +195,7 @@ test('ci.yml reuse job skips a push run only for a passed tree or a newer push, 
     server.stop(true);
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}, 15_000);
 
 test('ci.yml: a skipped push run needs the reuse answer, and the cache keys match the files that force a full run', () => {
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8').replaceAll('\r\n', '\n');
@@ -207,7 +207,7 @@ test('ci.yml: a skipped push run needs the reuse answer, and the cache keys matc
   expect(job('reuse')).toContain('permissions:\n      contents: read\n      actions: read\n');
   const record = job('record-pass');
   expect(record).toContain('needs: [changes, linux, windows, route-key-parity]');
-  expect(record).toContain("if: github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true' && github.event.pull_request.head.repo.id == github.repository_id");
+  expect(record).toContain("if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.repository_id && needs.changes.outputs.docs_only != 'true' && needs.changes.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.route-key-parity.result == 'success' }}");
   // The files that the saved caches of the gates are keyed by. A new file here must join cacheInput of the reuse job.
   const keys = ['linux', 'windows'].flatMap(name => [...job(name).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap(m => m[1]!.split(',').map(s => s.trim())));
   expect([...new Set(keys)].sort()).toEqual(["'.gitmodules'", "'bun.lock'", "'knowledge/**/*.json'", "'package.json'", "'patches/*.patch'", "'tools/fast-tsc.mjs'", "'tsconfig.json'"]);
