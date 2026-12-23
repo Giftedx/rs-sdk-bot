@@ -1253,6 +1253,18 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
     return skill.baseLevel >= target && skill.experience >= xpForLevel(target);
 }
 
+/** Opens a shop, and sends Trade again when the server dropped the click (actions.ts openShop ends its wait for that). */
+export async function openShopAgain(s: Session, shop: RegExp, stop: () => boolean, tries = 4) {
+    let r: { success: boolean; message: string } = { success: false, message: 'stopped' };
+    for (let i = 0; i < tries && !stop(); i++) {
+        r = await s.bot.openShop(shop);
+        if (r.success) return r;
+        console.log('SLAYER_SHOP_RETRY ' + JSON.stringify({ shop: shop.source, try: i + 1, message: r.message }));
+        if (i + 1 < tries) await waitTicks(s, 2);
+    }
+    return r;
+}
+
 /** The bottles that the shelf, the coins and the free pack slots allow. The price climbs with each bottle. */
 export const affordableBottles = (want: number, stock: number, price: number, coins: number, freeSlots: number): number =>
     Math.max(0, Math.min(want, stock, freeSlots, Math.max(coins - 60 >= price ? 1 : 0, Math.floor((coins - 60) / (price * 1.2)))));
@@ -1356,7 +1368,8 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (want <= 0) return;
         if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop);
         await walk(where, 3);
-        if (stop() || !(await s.bot.openShop(shop)).success) throw Error('Slayer supply shop unavailable ' + shop.source);
+        const opened = await openShopAgain(s, shop, stop);
+        if (!opened.success) throw Error('Slayer supply shop unavailable ' + shop.source + ': ' + opened.message);
         try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = held(995);
@@ -1598,7 +1611,7 @@ async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Pro
             if (!passed || stop()) return false;
         }
         await walkLocal(s, { x: profile.npcSpot.x, z: profile.npcSpot.z, level: 0 }, 3, stop, 120);
-        if (stop() || !(await s.bot.openShop(profile.npc)).success) return false;
+        if (stop() || !(await openShopAgain(s, profile.npc, stop)).success) return false;
         try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === DRAGON_DAGGER);
             const cash = countById(s.sdk.getInventory(), 995);
@@ -1640,7 +1653,7 @@ async function buyRuneSword(s: Session, walk: Walk, stop: () => boolean): Promis
     }
     await walkLocal(s, { x: 3191, z: 3351, level: 1 }, 2, stop, 40);
     let bought = false;
-    if (!stop() && (await s.bot.openShop(/^scavvo$/i)).success) {
+    if (!stop() && (await openShopAgain(s, /^scavvo$/i, stop)).success) {
         try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === RUNE_SWORD);
             const cash = countById(s.sdk.getInventory(), 995);
@@ -1690,7 +1703,7 @@ async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, s
     if (countById(inv, 995) < 2_140 || inv.length >= 28) return;
     await leaveCamp(s, walk, stop);
     await walk(VARROCK_SWORDS, 3);
-    if (stop() || !(await s.bot.openShop(/^Shop (?:keeper|assistant)$/i)).success) return;
+    if (stop() || !(await openShopAgain(s, /^Shop (?:keeper|assistant)$/i, stop)).success) return;
     try {
         const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === ADAMANT_SWORD);
         const cash = countById(s.sdk.getInventory(), 995);
@@ -1719,7 +1732,7 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     if (inv.length + extraSlots > 28) return false;
     await leaveCamp(s, walk, stop);
     await walk(AUBURY_RUNES, 3);
-    if (stop() || !(await s.bot.openShop(/^Aubury$/i)).success) return false;
+    if (stop() || !(await openShopAgain(s, /^Aubury$/i, stop)).success) return false;
     let bought = false;
     try {
         for (const [id, want] of [[556, plan.air], [555, plan.water]] as const) {

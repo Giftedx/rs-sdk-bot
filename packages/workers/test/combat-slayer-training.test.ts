@@ -1202,3 +1202,26 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
     expect(slayerSrc).toContain('shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)');
     expect(slayerSrc).toContain('g.id === 563 && g.reachable !== false && g.distance <= 5 && canSessionLootGroundItem(s, g)');
 });
+
+test('a dropped Trade click is sent again, and a shop that stays shut names the reason', async () => {
+    const { openShopAgain } = await import('../src/combat/slayer-training');
+    const session = (results: { success: boolean; message: string }[]) => {
+        let calls = 0;
+        const s = {
+            sdk: { getState: () => null }, tick: () => 0, ended: new Promise(() => {}),
+            onTick: (f: () => void) => { const t = setInterval(f, 0); return () => clearInterval(t); },
+            bot: { openShop: async () => results[Math.min(calls++, results.length - 1)]! },
+        };
+        return { s: s as unknown as Session, calls: () => calls };
+    };
+    const dropped = { success: false, message: 'Cannot reach Jiminua' }, open = { success: true, message: 'Opened shop' };
+    const second = session([dropped, open]);
+    expect(await openShopAgain(second.s, /^Jiminua$/i, () => false)).toEqual(open);
+    expect(second.calls()).toBe(2);
+    const shut = session([dropped]);
+    expect(await openShopAgain(shut.s, /^Jiminua$/i, () => false)).toEqual(dropped);
+    expect(shut.calls()).toBe(4);
+    const held = session([open]);
+    expect((await openShopAgain(held.s, /^Jiminua$/i, () => true)).success).toBe(false);
+    expect(held.calls()).toBe(0);
+});
