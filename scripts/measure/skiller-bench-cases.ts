@@ -1422,6 +1422,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 148 }] },
         pass: s => ok(s) && / died=false /.test(s) && new RegExp(`axe=${axe} `).test(s),
       })),
+    // The row fletch-willow stopped after its cut step, through the live path from the Heroes' Guild basement with NotHaggis's
+    // bank there: the banked bows reach Fletching 99, so the row strings them at the nearest bank (skipIfStringsCover).
+    {
+      key: 'extra:row-fletch-willow-resumed', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fletch-willow'], timeoutMs: 600_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /"made":346/.test(s), engineEnv: { NODE_MEMBERS: 'true' },
+      presetConfig: { position: { x: 2935, z: 9885, level: 0 }, varps: completeQuestVarps(['legendsquest']),
+        skills: { Woodcutting: 99, Fletching: 92, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74, Prayer: 81, Mining: 99, Agility: 82 },
+        inventory: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }],
+        bank: [{ id: 1355, count: 1 }, { id: 946, count: 2 }, { id: 1511, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 346 }] },
+    },
     { key: 'fighter:giant', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '1500', 'giant'], pass: ok, output: /kills=(\d+)/,
       presetConfig: { position: { x: 2545, z: 3144, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1113, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }], inventory: Array.from({ length: 5 }, () => ({ id: 379, count: 1 })) } },
     { key: 'fighter:ranged-gather', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['ranged-gather', 'CAP=1500', 'MAX_KILLS=2', 'AMMO=90', 'FOOD=3', 'FOOD_ID=333'], pass: s => ok(s) && s.includes('RANGED_BANK'),
