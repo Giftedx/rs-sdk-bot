@@ -21,6 +21,7 @@ import { questFlags, questJournalNames } from '../../packages/core/src/quest-sta
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
 import { allStageTables, PLAN_ROW_SCRIPT, STAGE_GUARDS, STAGED_HELPER, stagedHelperEnv, stageGameplay, stageProfile, planStages, assertStageGuards } from './plan-stages';
 import type { OpenQuestOpts, QuestCtx, RunnerContext } from './session-safety';
+import { STAGE_OUTPUTS_ENV, withEnvOutputs } from './contested-defer';
 import { buildReceipt, lastReceiptState, sourceRevisionAsync, stageDrift, stageForScript, type SourceRevision, type StageDef, type StageReceipt, type StageState } from './stage-receipt';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 
@@ -464,11 +465,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     const emitStageReceipt = async (preferredSession?: Session | null, offline = false): Promise<StageReceipt | undefined> => {
-        const stage = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
-        if (!stage) {
+        const planned = stageForScript(ROOT, scriptArg, process.env, args, allStageTables());
+        if (!planned) {
             emit(`STAGE_RECEIPT_SKIPPED ${JSON.stringify({ script: scriptArg, reason: 'not a stage in plan-stages.ts' })}`);
             return undefined;
         }
+        const stage = withEnvOutputs(planned, process.env[STAGE_OUTPUTS_ENV]);
         const source = await (sourceAtStart ?? sourceRevisionAsync(ROOT));
         const q = mainQuest;
         const session = preferredSession ?? q?.s ?? trackedSessions.find(t => t.name === account) ?? trackedSessions[0];

@@ -70,6 +70,21 @@ export function withoutWaiting(stage: StageDef, stages: readonly StageDef[], wai
     } };
 }
 
+/**
+ * The outputs of a stage that goes before a waiting one, for the module that plays it. run-module.ts finds its stage again
+ * in the planned order and judges it before the runner does, so it needs the same outputs as the runner.
+ */
+export const STAGE_OUTPUTS_ENV = 'IRONMAN_STAGE_OUTPUTS';
+/** The value of STAGE_OUTPUTS_ENV: undefined for a stage that keeps its planned outputs. */
+export const stageOutputsEnv = (stage: StageDef, planned: StageDef): string | undefined =>
+    stage === planned ? undefined : JSON.stringify({ stage: stage.id, outputs: stage.outputs });
+/** `planned` with the outputs that the runner set for this stage id, else as planned. */
+export function withEnvOutputs(planned: StageDef, value: string | undefined): StageDef {
+    if (!value) return planned;
+    const set = JSON.parse(value) as { stage: string; outputs: StageDef['outputs'] };
+    return set.stage === planned.id ? { ...planned, outputs: set.outputs } : planned;
+}
+
 /** The other players at `site`; none when the world is not live or the feed gives no roster, so the row plays as planned. */
 export async function siteCrowd(o: {
     site: ResourceSite; account: string; server: string | undefined; owned: (server: string) => Iterable<string>;
