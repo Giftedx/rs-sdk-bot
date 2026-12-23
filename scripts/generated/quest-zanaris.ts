@@ -7,7 +7,7 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { ENTRANA_VIAL, VIAL_IDS, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_VIAL, VIAL_IDS, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
@@ -254,7 +254,7 @@ try {
             const retaliate = () => q.s.direct({ type: 'clickComponent', componentId: 151, reason: 'SDK' });
             await retaliate();
             const spiritPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
-            let spiritDead = false;
+            let spiritDead = false, gone = 0;
             try {
                 for (let t = 0; t < 600 && !spiritDead; t++) {
                     await q.guard('tree spirit');
@@ -262,6 +262,14 @@ try {
                     await keepPrayer();
                     for (const i of fightPrayers) if (!prayOn(i) && points() > 0) await setPrayer(i, true);
                     const n = q.npc(/^tree spirit$/i);
+                    gone = n ? 0 : gone + 1;
+                    if (callSpiritAgain(gone)) {
+                        await q.step('tree again', () => q.opLoc(TREE, 1), () => !!q.npc(/^tree spirit$/i) || q.has(ITEM.branch) || q.sawText(/tree spirit defeated/i), 10, 4);
+                        // The tree gives its branch only after the server counted the kill.
+                        if (q.has(ITEM.branch)) { spiritDead = true; break; }
+                        gone = 0;
+                        continue;
+                    }
                     if (n && windBolt && q.cnt(562) > 0) {
                         if (t % 5 === 0) await castWindBolt(n.index);
                     } else if (n && t % 4 === 0 && !q.engaged(n)) await attack(n);

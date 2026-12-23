@@ -1245,6 +1245,11 @@ under Protect from Melee (3, `quest_zanaris.rs2:28-55`, `tree_spirit.rs2`) 298-4
 (5, `:56-87`) 422-433; the staff worn, the magic door (2407 at 2874,9750) to 3250,3772 (`entrana_dungeon.rs2:59-62`)
 433-446; the walk south to 3250,3676, a Lumbridge teleport, the walk to the swamp shed, the door (2406 at 3202,3169)
 with the staff worn queues the completion (`quest_zanaris.rs2:89-106`) 446-595.
+
+A tree spirit lives 1,000 ticks from its call, and the tree calls no second one while one stands there. A spirit that
+another player called can leave in the middle of the fight: live HaggisAgain saw one go at 41 of 85 hitpoints. The fight
+chops the tree again after 3 ticks without a spirit (`callSpiritAgain`; the resume beside the tree is bench
+`extra:zanaris-spirit-resume`).
 Findings:
 - No axe passes the Entrana monk: `weapon_axe` is on his list with every weapon and armour class
   (`monk_of_entrana.rs2:26-53`, `axes.obj` category). Shamus's tree needs an axe too (`quest_zanaris.rs2:16`). So the

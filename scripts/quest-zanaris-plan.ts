@@ -22,3 +22,11 @@ export function lostCityRoute(value: string | undefined) {
     if (value === 'wind-bolt') return windBoltRoute;
     throw new Error('Invalid LOST_CITY_ROUTE');
 }
+
+/** Ticks without a tree spirit and without its death message before the tree is chopped again. */
+export const SPIRIT_GONE_TICKS = 3;
+/**
+ * A tree spirit lives 1,000 ticks (quest_zanaris.rs2 npc_add), and the tree calls no new one while one stands there. So a
+ * spirit that another player called can leave in the middle of the fight, and only a new chop calls the next one.
+ */
+export const callSpiritAgain = (goneTicks: number): boolean => goneTicks >= SPIRIT_GONE_TICKS;
