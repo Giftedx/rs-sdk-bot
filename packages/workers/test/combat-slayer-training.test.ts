@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { affordableBottles, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { affordableBottles, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -210,6 +210,24 @@ test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, 
     const session = { sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: [npc(1, 1338, 1), npc(2, 1342, 5)] }) } } as unknown as Session;
     expect(slayerTarget(session, site)?.index).toBe(2);
     expect(slayerTarget(session, site, 1)?.index).toBe(1);
+});
+
+test('a dagannoth task banks the kit of other tasks for food, and keeps the runes, the gem, the key and the boosts', () => {
+    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448]) expect(dagannothSpare(id)).toBe(true);
+    for (const id of [995, 4155, 556, 563, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
+    const pack = [995, 4155, 954, 1854, 4166, 4168, 4156, 295, 175, 175, 554, 555, 556, 557, 563, 1590, 145, 145].map(id => ({ id, count: 1 }));
+    const bank = [{ id: 329, count: 66 }];
+    const food = (items: typeof pack) => dagannothFood(items, bank, 45)[0]!.amount;
+    expect(food(pack)).toBe(9);
+    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(17);
+});
+
+test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {
+    for (const id of [1215, 1231, 1305, 1333, 4151]) expect(wantsDroppedScimitar(id)).toBe(false);
+    for (const id of [undefined, 1287, 1289]) expect(wantsDroppedScimitar(id)).toBe(true);
+    expect(daggerPoisonSlots([{ id: 187, slot: 3 }, { id: 1215, slot: 9 }])).toEqual({ poison: 3, dagger: 9 });
+    expect(daggerPoisonSlots([{ id: 187, slot: 3 }, { id: 1231, slot: 9 }])).toBeUndefined();
+    expect(daggerPoisonSlots([{ id: 1215, slot: 9 }])).toBeUndefined();
 });
 
 test('a missing skill, boost or partial XP cannot close Slayer', async () => {
