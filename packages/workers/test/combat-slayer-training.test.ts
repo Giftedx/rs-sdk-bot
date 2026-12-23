@@ -237,6 +237,14 @@ test('the cavern exit teleports with a law and five air runes, and the last kill
     expect(dagannothRestockDue(50, [], 1)).toBe(true);
 });
 
+test('a food stop also covers the HP already lost, so a few last kills need one trip', () => {
+    const bank = [{ id: 329, count: 200 }];
+    expect(dagannothFood(salmonPack(2), bank, 6)).toEqual([{ id: 329, amount: 3 }]);
+    expect(dagannothFood(salmonPack(2), bank, 6, 39)).toEqual([{ id: 329, amount: 10 }]);
+    expect(dagannothFood(salmonPack(2), bank, 80, 39)).toEqual([{ id: 329, amount: 25 }]);
+});
+const salmonPack = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 }));
+
 test('the antidote stock takes two bottles at most, and a banked task kit asks for the next bank stop', () => {
     const doses = [{ id: 179, count: 13 }];
     expect(antidoteWithdrawals([], doses, 900).reduce((n, r) => n + r.amount, 0)).toBeGreaterThan(2);

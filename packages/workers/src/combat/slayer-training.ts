@@ -609,9 +609,11 @@ const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65, DAGANNOTH_END_HP =
 const DAGANNOTH_EXIT_HEAL = 20;
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
-/** The strongest banked food for `left` dagannoths, in the free pack slots less one. */
-export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: number; amount: number }[] {
-    let need = left * DAGANNOTH_HEAL_PER_KILL + DAGANNOTH_EXIT_HEAL - slayerFoodHeal(pack), slots = 27 - pack.length;
+/** The strongest banked food for `left` dagannoths, in the free pack slots less one. With `lostHp`, the amount for one bank
+ *  stop: the food first restores that HP, and an unlucky task loses 8 HP a kill (extra:slayer-dagannoth-trout seed 7). */
+export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: number): { id: number; amount: number }[] {
+    const perKill = lostHp === undefined ? DAGANNOTH_HEAL_PER_KILL : 2 * DAGANNOTH_HEAL_PER_KILL;
+    let need = left * perKill + DAGANNOTH_EXIT_HEAL + (lostHp ?? 0) - slayerFoodHeal(pack), slots = 27 - pack.length;
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -1480,7 +1482,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer dagannoth bank unavailable');
         try {
             if (s.sdk.getInventory().some(i => dagannothSpare(i.id))) await depositPack(s, i => !dagannothSpare(i.id));
-            await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left));
+            await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left, 99 - (s.sdk.getState()?.player?.hp ?? 99)));
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
     if (TAVERLEY_TASKS.has(name)) {
