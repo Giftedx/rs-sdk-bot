@@ -751,7 +751,9 @@ describe('the row runner rules', () => {
         expect(parseStep(airs!.text)).toMatchObject({ args: ['shop-buy', 'betty', '600'], env: { ITEMS: '^Air.rune$', STOCK_TARGET: '68', MAX_ITEMS: '68' } });
         const holds = (n: number, crafting = 228_000) => view({ skills: { Magic: 99_500, Crafting: crafting }, ownedCounts: new Map([[556, n]]), ownedIds: new Set(n ? [556] : []) });
         expect(stepDecision(airs!, holds(36)).run).toBe(true);
-        expect(stepDecision(airs!, holds(62)).run).toBe(false);
+        // The round trip costs more than the forging teleport saves, so the 6 extra airs alone start no stop.
+        expect(stepDecision(airs!, holds(TELEGRAB_GLASS.air - 1)).run).toBe(true);
+        expect(stepDecision(airs!, holds(TELEGRAB_GLASS.air)).run).toBe(false);
         expect(stepDecision(airs!, holds(0, xpForLevel(99))).run).toBe(false);
         // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
