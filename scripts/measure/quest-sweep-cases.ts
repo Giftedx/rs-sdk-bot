@@ -1189,8 +1189,8 @@ export function buildQuestSweepCases(): BenchCase[] {
     }) as BenchCase),
     // The Grand Tree and Monkey Madness rows from the strict state at the end of sea-slug (FastHaggis: Magic 44, no law or
     // fire rune, 22,369 coins). `old` runs the two rows. `full` runs the lundail-runes row first, for the casts of
-    // quest-grandtree.ts viaVarrock and mm-helpers.ts mmTeleportRunes. `tree` holds the laws back from Monkey Madness.
-    ...([['old', 0, 0], ['full', 62, 5], ['tree', 250, 2]] as const).map(([tag, mmHold, casts]) => ({
+    // quest-grandtree.ts viaVarrock and mm-helpers.ts mmTeleportRunes.
+    ...([['old', 0, 0], ['full', 62, 5]] as const).map(([tag, mmHold, casts]) => ({
       key: `extra:ironman-tree-mm-${tag}`, script: 'scripts/chain.ts', preset: 'quest_grandtree', timeoutMs: 900_000,
       scriptArgs: [...(casts ? [LUNDAIL_FLOAT_STEP.text] : []), ...([['grand-tree', 62], ['monkey-madness', mmHold]] as const).map(([row, hold]) =>
         `${(PLAN_ROWS[row] as { steps: { text: string }[] }).steps.at(-1)!.text}${casts ? ` WALK_RESERVE_COUNTS=lawrune:${hold}` : ''}`)],

@@ -105,7 +105,7 @@ export function scorpionBarcrawlNeeds(
     return staged;
 }
 
-/** The Varrock Teleports of The Grand Tree. */
+/** The Varrock Teleports of The Grand Tree (bench: extra:ironman-tree-mm-old against extra:ironman-tree-mm-full). */
 export const GRAND_TREE_CASTS = 2;
 
 /**
