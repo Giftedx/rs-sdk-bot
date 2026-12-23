@@ -188,6 +188,8 @@ try {
                 await closeDlg();
             };
             if (R === 10 && !(await q.waitUntil(() => !!q.npc(/^dad$/i), 4))) await callDad();
+            await q.waitTicks(985);
+            console.log(`BENCH dad late start ${q.T()} seen=${!!q.npc(/^dad$/i)}`);
             await pfm(true);
             await fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA, callDad);
             await q.converse([/i'll be going now/i], () => !q.dialogOpen(), 12);

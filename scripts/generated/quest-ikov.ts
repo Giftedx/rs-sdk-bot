@@ -297,6 +297,14 @@ try {
             if (round && await q.waitUntil(through, 6)) break;
             await q.waitUntil(() => through() || !!fw(), 12);
             if (!fw()) continue;
+            if (!round) {
+                const seenAt = q.T();
+                await q.waitUntil(() => z() <= 9868, 12);
+                await q.walk('bench away', [{ x: FW_DOOR.x, z: FW_DOOR.z - 9, tol: 1 }]);
+                await q.waitTicks(975 - (q.T() - seenAt));
+                await q.walk('bench back', [{ x: FW_DOOR.x, z: FW_DOOR.z - 4, tol: 1 }]);
+                console.log(`BENCH warrior late start ${q.T()} seen=${!!fw()} hp=${q.st()?.player?.hp ?? '?'}`);
+            }
             await q.waitUntil(() => z() <= 9868, 12);
             await q.waitTicks(2);
             await prayer(true);
