@@ -168,6 +168,13 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
           { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 385, count: 10 }, { id: 995, count: 5000 }, { id: 536, count: 6 }, { id: 532, count: 400 }] },
       pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && /^FILLER \{"reason":"regicide-messenger","task":"prayer-bury".*"xp":[1-9]/m.test(s) },
+    // The same wait on a live Iron Man stage with no rune pickaxe and 1,900 coins: the knight farm steals until the
+    // messenger comes (live NotHaggis plan-54: 50 coins in 591 ticks with three lone clicks).
+    { key: 'extra:regicide-prep-messenger-coins', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: ['EADGAR_GRAIN=10', 'IRONMAN_LIVE_STAGE=1'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, varps: { ...PRESETS.quest_regicide!.varps, 328: 0 }, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
+          { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 329, count: 60 }, { id: 995, count: 1900 }] },
+      pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && !/relogs=[1-9]/.test(s) && Number(s.match(/^REGICIDE_FUNDING .*"coins":(\d+)/m)?.[1] ?? 0) >= 3000 },
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS: the Lundail float and the Legends laws)
     // from live IronKilt's bank before plan-59: 1 law, 100 air, 0 cosmic, 49,317 coins. It holds the float laws and
     // Regicide's 5, 107 air and 4 cosmics after Lundail and keeps the 32,000 pickaxe coins.

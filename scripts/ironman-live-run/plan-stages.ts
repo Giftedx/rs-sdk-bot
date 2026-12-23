@@ -961,7 +961,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: `scripts/route/regicide-prep.ts EADGAR_GRAIN=10 ${REGICIDE_FLOAT_ARGS}`, quest: 'Regicide' },
             sweep('regicide', 'Regicide'),
         ],
-        evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts',
+        evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts; extra:regicide-prep-messenger-coins (coins in the messenger wait)',
     },
     'qp-troll-chain': {
         steps: [

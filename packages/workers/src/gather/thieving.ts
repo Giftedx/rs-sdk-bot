@@ -3060,6 +3060,13 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 if (!r.ok) {
                     lastFail = `walk:${r.detail ?? ''}`;
                     if (/random[_ ]event/i.test(r.detail ?? '')) break;
+                    // The straight walk opens no gate: from the wheat field north of the market it never moved
+                    // (hosted run 51346078995, 606 ticks). The route walker opens it.
+                    const q = pos();
+                    if (p && q && p.worldX === q.worldX && p.worldZ === q.worldZ && !died && !ended && !stop()) {
+                        const routed = await defaultWalkTargetPersist(s, { x: t.x, z: t.z, level: 0 }, tol, cfg.deps);
+                        if (!routed.ok) lastFail = `walkRoute:${routed.reason ?? ''} ${routed.detail ?? ''}`.trim();
+                    }
                 }
                 continue;
             }

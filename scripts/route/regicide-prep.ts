@@ -3,15 +3,15 @@
 // are ready at East Ardougne South Bank for sweep('regicide').
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
-import { canRelog, finish, getWorld, openBot, randomEventsOf, relogSession } from '../../packages/core/src/bot';
+import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
 import { componentId } from '../../packages/core/src/logout';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { declarePlannedWait } from '../../packages/core/src/status';
 import { waitUntil } from '../../packages/core/src/ticks';
-import { isAnyWindowOpen } from '../../packages/core/src/windows';
-import { createPickpocketTickTracker, DMG, KNIGHT, KNIGHT_SPOT, knightGuardFloor, knightPickSafe } from '../../packages/workers/src/gather/thieving';
+import { runThievingSession } from '../../packages/workers/src/gather/thieving';
+import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { gatherItems } from '../../packages/core/src/gather';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
@@ -393,40 +393,37 @@ export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: num
 }
 
 // The messenger must reach the player. Stay in the market on the way back from the grain field.
-// Only fund the outstanding Nurmof purchase. A pick cannot consume the message's last slot.
-export function summonsPickAllowed(level: number, hp: number, max: number, slots: number, held: number, banked: number): boolean {
-    return level === 99 && max > 0 && knightPickSafe(hp, Math.max(knightGuardFloor(max), Math.ceil(max * 0.8))) &&
-        slots + (held > 0 ? 0 : 1) < 28 && held + banked < 32_000;
+// Only fund the outstanding Nurmof purchase: the rune pickaxe.
+const PICKAXE_COINS = 32_000;
+export function summonsPickAllowed(level: number, held: number, banked: number): boolean {
+    return level === 99 && held + banked < PICKAXE_COINS;
 }
 
-export function summonsKnight(q: QuestPrepHandle, banked: number) {
-    const s = q.s;
-    const tracker = createPickpocketTickTracker(s, {
-        dmg: DMG, hp: () => q.hp(), foodCount: () => 0,
-        maxMsgCursor: () => Math.max(-1, ...(q.st()?.gameMessages ?? []).map((m: any) => m.observationId ?? m.tick ?? -1)),
-        active: () => true, targetNpcRe: KNIGHT,
-    });
-    const coins = () => q.cnt(REGICIDE_PREP_ITEMS.coins);
-    let last = -100, progress = s.tick(), previous = coins(), attempts = 0;
-    return async () => {
-        tracker.stepTick();
-        const st = q.st(), events = randomEventsOf(s);
-        if (coins() > previous) { progress = s.tick(); previous = coins(); attempts = 0; }
-        if (s.tick() < Math.max(last + 2, tracker.readyTick()) || (attempts >= 3 && s.tick() - progress > 24) ||
-            !summonsPickAllowed(s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
-                q.inv().length, coins(), banked) || isAnyWindowOpen(st) || st?.player?.combat?.inCombat || events?.busy() ||
-            q.has(REGICIDE_PREP_ITEMS.summons) || st?.nearbyNpcs?.some((n: any) => /messenger/i.test(n.name))) return;
-        const avoid = events?.avoid().npcs;
-        const npc = (st?.nearbyNpcs ?? []).filter((n: any) => KNIGHT.test(n.name) && !n.inCombat && n.reachable !== false &&
-            !avoid?.has(n.index) && n.distance <= 8 &&
-            Math.max(Math.abs((n.tileX ?? n.x) - KNIGHT_SPOT.x), Math.abs((n.tileZ ?? n.z) - KNIGHT_SPOT.z)) <= 8)
-            .sort((a: any,b: any) => a.distance - b.distance)[0];
-        const op = npc?.optionsWithIndex?.find((o: any) => /^pickpocket$/i.test(o.text))?.opIndex;
-        if (op === undefined) return;
-        last = s.tick();
-        attempts++;
-        await s.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: op, reason: 'SDK' });
-    };
+/** The coin job of the messenger wait. STUN_RELOG=0: a login starts the messenger timer again (login.rs2). */
+export const summonsFundingJob = (held: number, banked: number, maxTicks: number) => normalizeGatherConfig({
+    skill: 'thieving', method: 'knights',
+    env: { TARGET_COINS: String(PICKAXE_COINS - held - banked), TICKS: String(maxTicks), STUN_RELOG: '0' },
+});
+
+/**
+ * Steals coins from the Ardougne knights with the knight farm's own worker (about 20 coins a tick) until `until` fires.
+ * `again` is true when the wait's condition ended it, so the caller may fund again. It is false when the coins are there
+ * or the farm cannot go on: the caller then takes the wait filler. `coins` is the gain in the pack and the bank.
+ */
+export async function fundSummonsWait(
+    s: Session, o: { held: number; banked: number; maxTicks: number; until: () => boolean }, run: typeof runThievingSession = runThievingSession,
+): Promise<{ again: boolean; coins: number }> {
+    let fired = false, coins = 0;
+    const stop = () => (fired ||= o.until());
+    try {
+        const r = await run(s, summonsFundingJob(o.held, o.banked, o.maxTicks), stop);
+        coins = r.delta?.coins ?? 0;
+        console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: r.ok, stopped: fired, detail: r.detail?.slice(0, 160), last: r.detail?.match(/ last=(.*)$/)?.[1] }));
+    } catch (e) {
+        console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: false, stopped: fired, detail: String(e).slice(0, 160) }));
+    }
+    if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank().catch(() => undefined);
+    return { again: fired, coins };
 }
 
 /** The Kings messenger's npc id (quest_regicide.npc regicide_kings_messenger; pack/npc.pack 1210). */
@@ -692,19 +689,19 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         // eliminates the 523t Observatory log walk in Eadgar's Ruse + 95t 1511 foraging errand in Vampire Slayer.
         await chopLogsNearArdyBank();
         const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+        let funded = 0;
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
-            summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, q.hp(), q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 0,
-                q.inv().length, before, stored);
-        const waitSpot = fund ? { x: KNIGHT_SPOT.x, z: KNIGHT_SPOT.z, tol: 2 } : { x: 2653, z: 3288, tol: 2 };
-        if (!received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger', waitSpot);
-        const pick = fund ? summonsKnight(q, stored) : undefined;
+            summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, before, stored);
+        const waitSpot = { x: 2653, z: 3288, tol: 2 };
+        // The knight farm walks to its own spot.
+        if (!fund && !received() && !q.dialogOpen()) await q.travel('outside ardy bank for messenger', waitSpot);
         const waiting = q.s.tick();
         // A declared wait (packages/core/src/planned-wait.ts): the live stall guard holds for its bound only.
         const endWait = declarePlannedWait(q.s, 'regicide-messenger', MESSENGER_WAIT_TICKS + 20);
         const messenger = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === KINGS_MESSENGER || /messenger/i.test(n.name ?? ''));
         // Without the knight funding, the wait fills its ticks with bank-standing work for an open board
         // (packages/workers/src/wait-filler.ts). The messenger, a dialog or the summons ends the filler.
-        let filling = !pick;
+        let funding = fund, filling = true;
         let talkedAt = -99;
         while (!received() && q.s.tick() - waiting < MESSENGER_WAIT_TICKS) {
             if (q.dialogOpen()) {
@@ -712,7 +709,14 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             } else {
                 const msg = messenger();
                 if (msg && q.s.tick() - talkedAt >= 4) { talkedAt = q.s.tick(); await q.talkTo(msg); }
-                else if (!msg && pick) await pick();
+                else if (!msg && funding) {
+                    const farm = await fundSummonsWait(q.s, {
+                        held: before + funded, banked: stored,
+                        maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), until: () => received() || q.dialogOpen() || !!messenger(),
+                    });
+                    funding = farm.again;
+                    funded += farm.coins;
+                }
                 else if (!msg && filling) {
                     const r = await fillPlannedWait(q.s, {
                         reason: 'regicide-messenger', until: () => received() || q.dialogOpen() || !!messenger(),
@@ -726,7 +730,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await q.waitTicks(1);
         }
         endWait(received() ? 'received' : 'timeout');
-        if (pick) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: q.cnt(REGICIDE_PREP_ITEMS.coins) - before }));
+        if (fund) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: funded }));
         await drainDialogs(q);
     } else if (wantLogs > 0) {
         await chopLogsNearArdyBank();
