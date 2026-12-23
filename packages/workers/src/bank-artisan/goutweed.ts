@@ -554,6 +554,8 @@ export interface GoutweedTripDeps {
     replenishRunes?(missing: readonly { id: number; amount: number }[], bank: readonly { id: number; count: number }[]): Promise<boolean>;
 }
 
+const TELEPORT_TRIES = 3;
+
 export interface GoutweedTripResult { goutweed: number; herbs: number; crate: CrateResult | null; ticks: number; phases: Record<string, number> }
 
 /**
@@ -578,6 +580,15 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
     const herbsNow = () => countById(s.sdk.getInventory(), [...SANFEW_HERB_IDS]);
     const herbs0 = herbsNow();
     let crate: CrateResult | null = null;
+    // The guard's knock-out can fall on the tick of the cast after the last take and drop it, with the runes still in the
+    // pack (live NotHaggis plan-70: the same click worked 8 ticks later).
+    const castAgain = async (spell: 'trollheim' | 'falador'): Promise<boolean> => {
+        for (let i = 0; i < TELEPORT_TRIES; i++) {
+            if (await deps.teleport(spell)) return true;
+            log(`GOUTWEED_TELEPORT_AGAIN ${JSON.stringify({ tick: s.tick(), spell, tries: i + 1 })}`);
+        }
+        return false;
+    };
     const wornWeapon = () => s.sdk.getEquipment().find(e => e.slot === 3)?.id;
 
     if (!inStoreroom(player()) && held(GOUTWEED_ID) === 0) {
@@ -630,7 +641,7 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
             await deps.leaveBank();
         }
         phase('bank');
-        if (!(await deps.teleport('trollheim'))) throw Error('goutweed trip: the Trollheim teleport did not move the player');
+        if (!(await castAgain('trollheim'))) throw Error('goutweed trip: the Trollheim teleport did not move the player');
         await deps.walk(STORE_DOOR_SOUTH, 'goutweed storeroom door');
         for (let i = 0; i < 6 && !inStoreroom(player()) && !o.stop(); i++) {
             await s.sdk.sendInteractLoc(STORE_DOOR.x, STORE_DOOR.z, STORE_DOOR.id, 1);
@@ -645,7 +656,7 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
     }
     const goutweed = held(GOUTWEED_ID);
     if (goutweed > 0 && !o.stop()) {
-        if (!(await deps.teleport('falador'))) throw Error('goutweed trip: the Falador teleport did not move the player');
+        if (!(await castAgain('falador'))) throw Error('goutweed trip: the Falador teleport did not move the player');
         await deps.walk(SANFEW_TILE, 'sanfew');
         for (let i = 0; i < 3 && held(GOUTWEED_ID) > 0 && !o.stop(); i++) {
             const talk = await s.bot.talkTo(/^sanfew$/i);
