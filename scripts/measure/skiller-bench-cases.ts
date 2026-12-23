@@ -963,6 +963,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => /^ {2}\| ESSENCE_SHOP_PICKAXE .*"bought":true/m.test(s) && /^ {2}\| RESULT ok essence /m.test(s),
     },
+    // The plan row qp-frem-ikov-misc through the live path, from NotHaggis's bank at the end of its Smithing rows, with
+    // the quest runes of the Lundail step (plan-stages.ts HORROR_TRIP_RUNES) and without them. The four quests are open.
+    ...([['', []], ['-lundail', [[555, 118], [556, 200], [557, 126], [562, 50]]]] as const).map(([tag, runes]) => ({
+      key: `extra:row-frem-ikov-misc${tag}`, engineEnv: { NODE_MEMBERS: 'true' }, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-frem-ikov-misc'], timeoutMs: 1_200_000,
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s),
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 }, varps: completeQuestVarps(['viking', 'misc_quest', 'ikov', 'legendsquest']),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 62, Prayer: 81, Magic: 74, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 67, Agility: 82, Thieving: 99 },
+        equipment: [{ id: 1265, count: 1, slot: 3 }],
+        bank: [...[[995, 20000], [303, 1], [1601, 4], [2357, 4], [558, 15], [299, 40], [2349, 6], [946, 2], [1511, 2], [1735, 1], [1931, 4], [1059, 3], [806, 6], [233, 1], [1061, 3], [1734, 2],
+          [1353, 1], [1355, 1], [554, 7], [555, 9], [556, 2], [557, 1], [563, 21], [2309, 9], [331, 46], [333, 318], [329, 176], [35, 1], [1540, 1], [1733, 1], [1939, 2], [1755, 1], [1942, 1], [314, 77],
+          [590, 1], [1925, 10], [1785, 1], [1775, 1], [1329, 1], [772, 1], [2351, 119], [440, 27], [453, 8], [2347, 1], [40, 750], [1777, 2], [841, 1], [2568, 1]], ...runes]
+          .reduce((all, [id, count]) => { const has = all.find(i => i.id === id); if (has) has.count += count!; else all.push({ id: id!, count: count! }); return all; }, [] as { id: number; count: number }[]),
+      },
+    })),
     // The plan row rune-pickaxe through the live path (plan-row-live.ts: funding bank read, then the aio-market
     // shop-buy nurmof step) from the druid site banks that end herb-druids, with IronKilt's bank before the row: 54,146
     // coins and the runes of 24 Falador Teleports (1 law, 3 air, 1 water). The stage receipt needs 145 quest points
