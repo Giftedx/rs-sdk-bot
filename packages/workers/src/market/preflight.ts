@@ -292,6 +292,16 @@ export const PROFILES: Record<string, ShopProfile> = {
             { re: /pestle and mortar/i, buyPerTick: 1 },
         ],
     },
+    // Shilo Village: the account needs the quest (PROFILE_GATES in packages/brain/src/acquire.ts).
+    obli: {
+        npc: /^obli$/i,
+        npcSpot: { x: 2824, z: 2959 },
+        bankSpot: { x: 2852, z: 2955 },
+        items: [
+            { re: /^vial of water$/i, buyPerTick: 25 },
+            { re: /^vial$/i, buyPerTick: 10 },
+        ],
+    },
     dommik: {
         npc: /^dommik$/i,
         npcSpot: { x: 3320, z: 3194 },

@@ -30,7 +30,7 @@ import {
     yanilleTripFoodWithdraw,
     druidTripPrayerWithdraw,
     druidTripReady,
-    druidSupplyOrder,
+    OBLI_REVISIT_TICKS, obliVialOrder, druidSupplyOrder,
     druidSupplyBank,
     shouldBuyJatixPestle,
     DRUID_SUPPLY_SELLER,
@@ -668,4 +668,17 @@ test('identifyPackHerbs5PerTick walks toward the bank while identifying Sanfew h
     } finally {
         clearInterval(pump);
     }
+});
+
+test('obliVialOrder buys the vials of water at Obli only when one trip beats the Wizards Guild', () => {
+    const base = { shiloDone: true, stock: { 995: 5000 }, remaining: 230_000 };
+    expect(obliVialOrder(base)).toMatchObject({ profile: 'obli', items: '^vial of water$', stockTarget: 50, maxItems: 50, bankPack: true });
+    expect(obliVialOrder({ ...base, remaining: 60_000 })).toMatchObject({ stockTarget: 30, maxItems: 30 });
+    expect(obliVialOrder({ ...base, stock: { 995: 5000, 227: 20 } })).toMatchObject({ maxItems: 30 });
+    expect(obliVialOrder({ ...base, shiloDone: false })).toBeUndefined();
+    expect(obliVialOrder({ ...base, stock: { 995: 699 } })).toBeUndefined();
+    expect(obliVialOrder({ ...base, stock: { 995: 5000, 227: 40 } })).toBeUndefined();
+    expect(obliVialOrder({ ...base, remaining: 44_999 })).toBeUndefined();
+    expect(obliVialOrder({ ...base, sinceVisit: OBLI_REVISIT_TICKS - 1 })).toBeUndefined();
+    expect(obliVialOrder({ ...base, sinceVisit: OBLI_REVISIT_TICKS })).toBeDefined();
 });

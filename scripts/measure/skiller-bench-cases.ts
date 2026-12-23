@@ -1697,6 +1697,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 995, count: 1000 }, { id: 209, count: 5 }],
         bank: [{ id: 1333, count: 1 }, { id: 127, count: 112 }, { id: 259, count: 23 }, { id: 221, count: 28 }] },
     },
+    // 50 herbs with their eyes of newt and no vial, from the Falador bank after Shilo Village: one trip to Obli's store
+    // brings the vials of water, and no Wizards' Guild trip starts.
+    {
+      key: 'extra:herb-vials-obli', script: 'scripts/route/herb-druids.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['97', 'CAP=4000', 'DRUID_SITE=taverley', 'WIZARDS_VIALS=1', 'HERB_SHOP_SUPPLIES=0'],
+      pass: s => ok(s) && /^DRUID_SUPPLY obli_vials bought=(4[5-9]|50) /m.test(s) && /"level":97,.*"druidTrips":0,"vialsPicked":0,"vialsFilled":0/.test(s),
+      output: /herblore-druids herblore=95->97 .*ticks=(\d+)/, timeoutMs: 240_000,
+      presetConfig: { position: { x: 2946, z: 3369, level: 0 }, varps: { 116: 15 },
+        skills: { Herblore: 95, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
+        bank: [{ id: 1333, count: 1 }, { id: 995, count: 5000 }, { id: 259, count: 60 }, { id: 221, count: 60 },
+          { id: 563, count: 12 }, { id: 555, count: 20 }, { id: 556, count: 30 }, { id: 557, count: 20 }] },
+    },
     // Druid site lists (druid-site-contest.ts) with an IronHaggis-like kit at Herblore 92, to Herblore 93: vials of
     // water and secondaries banked so a trip's herbs brew. `-to-taverley` starts in the Yanille druid room (a restart
     // mid-trip) with Taverley first in the list: the walk out, Taverley trips and their brews. `-contest-switch` counts

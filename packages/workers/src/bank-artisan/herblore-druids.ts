@@ -6,6 +6,7 @@ import { accountOf, borrowedFrom, finish, getWorld, openBot } from '../../../cor
 import { depositPack } from '../../../core/src/deposit';
 import { accountServer } from '../../../core/src/quest-complete';
 import { isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { questFlags } from '../../../core/src/quest-status';
 import type { ShopBuyConfig } from '../market/types';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -2646,6 +2647,67 @@ async function stockDruidSupplies(
     return 'done';
 }
 
+/** Obli (npc 516, Shilo Village) stocks 50 vials of water at one per 200 ticks; the Shilo bank is 28 tiles away. */
+export const OBLI_NPC_ID = 516;
+const OBLI_WATER_SHELF = 50;
+const SHILO_BANK = { x: 2852, z: 2955, level: 0 };
+// The next visit waits until 24 vials are back on the shelf.
+export const OBLI_REVISIT_TICKS = 24 * 200;
+const obliVisits = new WeakMap<object, number>();
+
+/**
+ * The vial of water order for Obli's store, or nothing when the Wizards' Guild serves better: Shilo Village is not
+ * done, the coins do not cover the vials and the fares, or the run needs fewer vials than one guild load.
+ */
+export function obliVialOrder(o: { shiloDone: boolean; stock: Stock; remaining: number; sinceVisit?: number }): ShopBuyConfig | undefined {
+    const coins = o.stock[995] ?? 0;
+    if (!o.shiloDone || coins < 700 || o.remaining < 45_000 || (o.sinceVisit ?? Infinity) < OBLI_REVISIT_TICKS) return;
+    // Goutweed herbs give about 2,000 XP a potion with their identify.
+    const target = Math.min(OBLI_WATER_SHELF, Math.ceil(o.remaining / 2000));
+    const missing = target - (o.stock[VIAL_WATER_ID] ?? 0);
+    if (missing < 12) return;
+    return {
+        mode: 'shop-buy', profile: 'obli', items: '^vial of water$', stockTarget: target, maxItems: missing,
+        stopAtTarget: true, bankPack: true, bankAt: 0, maxSpend: 400, float: 700, noBuyTicks: 1, cap: 900,
+    };
+}
+
+/** Buys the vials at Obli's. False when the store cannot serve: the caller goes to the Wizards' Guild. */
+async function buyObliVials(s: Session, targetXp: number, stop: () => boolean): Promise<boolean> {
+    const visit = obliVisits.get(s.sdk);
+    const order = obliVialOrder({
+        shiloDone: questFlags(s.client)?.some(q => q.name === 'Shilo Village' && q.state === 'complete') === true,
+        stock: currentStock(s), remaining: targetXp - (s.sdk.getSkillXp('Herblore') ?? 0),
+        ...(visit !== undefined ? { sinceVisit: s.tick() - visit } : {}),
+    });
+    // The Shilo bank gives the runes of the way back. Without them the walk out needs a cart and a boat fare.
+    const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
+    const homeRunes = () => goutweedSupplyFaladorRunes(wornWeapon, currentStock(s), 0, 1);
+    if (!order || stop() || homeRunes().length === 0) return false;
+    const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
+    if (skipDruidSupplyShop({
+        npcId: OBLI_NPC_ID, itemId: VIAL_WATER_ID, want: 12, otherSource: true,
+        camped: campedFor(s.name), seenShort: seenShortFor(s.name),
+    })) return false;
+    const { runShopBuy } = await import('../market/shop-buy');
+    const start = s.tick();
+    const result = await runShopBuy(s, order, stop);
+    if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+    obliVisits.set(s.sdk, s.tick());
+    if (result.strandedOnDeck || result.stop === 'combat-blocked') throw Error(result.summary);
+    if (!stop()) {
+        await openBankAt(s, SHILO_BANK, 'obli vials bank', stop);
+        await depositPackFastOrBot(s, stop, new Set());
+        captureOpenBank(s);
+        await withdrawItemsBatchFast(s, [...homeRunes()], { stop, timeoutTicks: 8 });
+        captureOpenBank(s);
+        await closeBankForWalk(s);
+        await castFaladorTeleport(s, stop);
+    }
+    console.log(`DRUID_SUPPLY obli_vials bought=${result.boughtTotal} ticks=${s.tick() - start} ${result.summary}`);
+    return result.boughtTotal > 0;
+}
+
 async function prepareHerbloreCombatGear(
     s: Session,
     bankTile: { x: number; z: number; level: number },
@@ -4035,6 +4097,7 @@ export async function runHerbloreDruids(
             }
             if (action.kind === 'gather_vials') {
                 if (s.sdk.getState()?.bank?.isOpen) await closeBankForWalk(s);
+                if (await buyObliVials(s, targetXp, stop)) continue;
                 const remXp = Math.max(0, targetXp - currentXp());
                 const targetVials = vialsNeededForTargetXp(currentLevel(), currentStock(s), remXp, reserveExclude);
                 const vRes = await gatherWizardsGuildVials(s, {
