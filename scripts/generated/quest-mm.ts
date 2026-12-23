@@ -1088,9 +1088,13 @@ try {
                 ravineArrival ??= q.T();
                 return true;
             };
-            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], reachedCell);
+            // Protect from Missiles from the jungle edge on, not only at the ravine: the server reads the prayer when the
+            // arrow leaves the bow and then blocks all of it (npc_combat_ranged.rs2 playerhit_n_ranged). Hosted run
+            // 51275334345 seed 11 took 29 and 35 from the archers in 4 ticks at 2724,2749, before the bot stood at the
+            // ravine. A snake or a spider on the way hits 1 to 3.
             const ravinePfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
             try {
+                await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], reachedCell);
                 for (let t = 0; t < 400 && !reachedCell(); t++) {
                     await q.guard(label);
                     await q.waitTicks(1);
