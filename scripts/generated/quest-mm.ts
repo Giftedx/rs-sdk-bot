@@ -48,6 +48,8 @@ import {
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
+    mmTeleportRunes,
+    MM_VARROCK_CASTS,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -62,6 +64,7 @@ import {
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -565,13 +568,17 @@ try {
         }
         const bankRows = (): Array<{ id: number; count: number }> => (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         const bankCoins = countById(bankRows(), 995);
-        const extra = process.env.MM_TRAVEL_RUNES === '1' ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id), envReserveCounts()?.lawrune ?? 0);
+        const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
+        // Laws packed here cover every teleport, so Tutab's shelf is no stop.
+        const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
         const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra - q.cnt(995)));
         const batch: { id: number; amount: number }[] = [];
         let addedSlots = 0;
         for (const k of kit) {
             if (countById(bankRows(), k.id) > 0) { batch.push({ id: k.id, amount: 1 }); addedSlots++; }
         }
+        for (const r of runes) { batch.push(r); if (!q.has(r.id)) addedSlots++; }
         if (takeCoins > 0) {
             batch.push({ id: 995, amount: takeCoins });
             if (!q.has(995)) addedSlots++;

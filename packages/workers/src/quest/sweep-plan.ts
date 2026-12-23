@@ -105,6 +105,9 @@ export function scorpionBarcrawlNeeds(
     return staged;
 }
 
+/** The Varrock Teleports of The Grand Tree. */
+export const GRAND_TREE_CASTS = 2;
+
 /**
  * Stages optional teleport runes for quests that already teleport when runes are held (Scorpion Catcher post-barcrawl
  * Falador/Camelot legs, Gertrude's Cat, Pirate's Treasure, Murder Mystery, Black Knights' Fortress, Fremennik Trials
@@ -166,6 +169,14 @@ export function stageQuestTeleRunes(
         if (magicLevel >= 45 && extraLaws >= 3) add([[563, 3], [556, 11], [555, 2]]);
         else if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [555, 2]]);
         else if (magicLevel >= 37 && extraLaws >= 1) add([[563, 1], [556, 3], [555, 1]]);
+        return;
+    }
+    if (quest === 'grandtree') {
+        // Varrock Teleport from Hazelmere and from the shipyard (quest-grandtree.ts). A cast that lacks an owned rune is
+        // not staged: the walk is the fallback, never a shop trip.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0);
+        const casts = magicLevel < 25 ? 0 : Math.min(GRAND_TREE_CASTS, spendableLaws, owned(563), owned(554), Math.floor(owned(556) / 3));
+        if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
     if (quest === 'fluffs' && magicLevel >= 25 && extraLaws >= 1) {

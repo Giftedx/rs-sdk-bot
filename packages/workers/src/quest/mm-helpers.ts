@@ -266,6 +266,17 @@ export function ropeExitMove(guards: readonly { x: number; z: number }[]): 'hold
     return outside ? 'hold' : 'door';
 }
 
+// Three Varrock Teleports: out of the dungeon after each Zooknock visit, and the return after the demon.
+const VARROCK_CAST = [[563, 1], [554, 1], [556, 3]] as const;
+export const MM_VARROCK_CASTS = 3;
+
+/** The banked runes to pack for the quest's Varrock Teleports. The laws of `reserveLaws` stay banked for a later row. */
+export function mmTeleportRunes(held: (id: number) => number, banked: (id: number) => number, reserveLaws = 0): { id: number; amount: number }[] {
+    const usable = (id: number) => held(id) + Math.max(0, banked(id) - (id === 563 ? reserveLaws : 0));
+    const casts = Math.min(MM_VARROCK_CASTS, ...VARROCK_CAST.map(([id, n]) => Math.floor(usable(id) / n)));
+    return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
+}
+
 /** Keep one law for the final return from Ape Atoll. */
 export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }): boolean {
     return q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport');
