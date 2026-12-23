@@ -420,12 +420,12 @@ test('a reserve shortfall refuses preparation before purchases or attacks',async
  try{const r=await f.run({coinReserve:999999});expect(r.ok).toBe(false);expect(r.failure).toContain('coin reserve short');expect(r.coinsSpent).toBe(0);expect(f.attacks).toHaveLength(0);expect(r.preserved).toBe(true);}finally{f.close();}
 });
 
-test('lost targets give no kill credit, continue the trip, and bank at five losses per trip',async()=>{
+test('lost targets give no kill credit, continue the trip, and bank at five losses in a row',async()=>{
  const f=trainingFixture(['lost','lost','lost','lost','kill','lost','lost','lost','lost','lost','kill']);
  try{
   const r=await f.run();
   expect(r).toMatchObject({ok:true,kills:2,trips:2,accounting:true,preserved:true});
-  expect(f.attacks.map(a=>a.trip)).toEqual([1,1,1,1,1,1,2,2,2,2,2]);
+  expect(f.attacks.map(a=>a.trip)).toEqual([1,1,1,1,1,1,1,1,1,1,2]);
  }finally{f.close();}
 });
 
