@@ -1167,12 +1167,13 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 995, count: 15_000 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS .*"item":207/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // The same with Thieving 45, which leaves the druid tower shut: the herb comes from the men and women of Seers' Village.
-    { key: 'extra:sweep-eadgar-ranarr-men', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
-      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2757, z: 3478, level: 0 }, inventory: [], coins: 0,
+    // The strict sweep of the live runs, on a retry: the pack still holds the vial of water, and the sweep must use it.
+    { key: 'extra:sweep-eadgar-ranarr-men', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar', ...STRICT_SWEEP_CASE_ENV], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2757, z: 3478, level: 0 }, inventory: [{ id: 227, count: 1 }], coins: 0,
         skills: { ...PRESETS.quest_eadgar!.skills, Thieving: 45 },
-        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
+        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 1329, count: 1 },
           { id: 995, count: 15_000 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS .*"item":207,"at":\{"x":2(?:69|70|71)/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS .*"item":207,"at":\{"x":2(?:69|70|71)/m.test(s) && !/^QUEST_SWEEP_GATHER .*"item":227/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-71', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
