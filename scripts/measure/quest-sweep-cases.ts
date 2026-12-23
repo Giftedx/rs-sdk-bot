@@ -337,6 +337,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217', 'scripts/aio-quester.ts sweep imp'],
       presetConfig: { position: { x: 2625, z: 3217, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 60, Hitpoints: 70, Prayer: 47, Agility: 50 }, coins: 200, inventory: [{ id: 1277, count: 1 }, { id: 1171, count: 1 }] },
       pass: s => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /strict-imp-beads .*beads=1\/1\/1\/1/.test(s) },
+    // Imp Catcher and smith-15-unlock from the Ardougne bank, where thieve-knights ends, with no knife owned. 'carry' takes
+    // the Musa Point knife on the boat route (QUEST_SWEEP_CARRY); 'plain' leaves it to smith-unlock.ts at Lumbridge.
+    ...(['plain', 'carry'] as const).map(mode => ({ key: `extra:imp-smith-knife-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
+      scriptArgs: [`scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1${mode === 'carry' ? ' QUEST_SWEEP_CARRY=946:1' : ''}`, 'scripts/route/smith-unlock.ts'],
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99, Mining: 33, Smithing: 13 }, inventory: [],
+        bank: [{ id: 995, count: 20_000 }, { id: 1265, count: 1 }, ...[1470, 1472, 1474, 1476].map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && (mode === 'carry') === /^QUEST_SWEEP_CARRY .*"held":\[\{"id":946,"count":1\}\]/m.test(s) } as BenchCase)),
     { key: 'quester:mode:chain', script: 'scripts/aio-quester.ts', preset: 'quest_cook', scriptArgs: ['chain', 'cook'], pass: ok },
     { key: 'quester:mode:order', script: 'scripts/aio-quester.ts', preset: 'fresh_lumbridge', scriptArgs: ['order', 'cook', '--save={save}', '--timeout-ms=300000'], pass: s => ok(s) && /QUEST_ORDER_RESULT \{"ok":true/.test(s),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, inventory: [{ id: 1944, count: 1 }, { id: 1927, count: 1 }, { id: 1933, count: 1 }, { id: 1351, count: 1 }, { id: 995, count: 37 }], bank: [{ id: 1351, count: 2 }, { id: 995, count: 100 }, { id: 1511, count: 8 }], equipment: [{ id: 1205, count: 1, slot: 3 }] } },
