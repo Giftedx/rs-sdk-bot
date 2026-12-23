@@ -3183,6 +3183,28 @@ export function planFirstBankedStandardTeleport(
     return { ok: false };
 }
 
+/**
+ * The withdrawals of a banked trip: the teleport runes of `teleport` (none when no teleport is affordable) and the kit.
+ * A kit rune that the spell also burns comes on top of the spell's cost; any other kit item is topped up to its amount.
+ * A kit item that the bank cannot cover stays out.
+ */
+export function bankedKitWithdrawals(
+    teleport: { spell: Pick<NativeTeleport, 'runes'>; withdraw: readonly { id: number; amount: number }[] } | null,
+    kit: readonly { id: number; amount: number }[],
+    inventory: Stock,
+    bank: Stock,
+): { id: number; amount: number }[] {
+    const merged = new Map<number, number>();
+    for (const r of teleport?.withdraw ?? []) merged.set(r.id, (merged.get(r.id) ?? 0) + r.amount);
+    for (const r of kit) {
+        if (r.amount <= 0) continue;
+        const planned = merged.get(r.id) ?? 0;
+        const need = teleport?.spell.runes[r.id] !== undefined ? r.amount : Math.max(0, r.amount - count(inventory, r.id) - planned);
+        if (need > 0 && count(bank, r.id) >= planned + need) merged.set(r.id, planned + need);
+    }
+    return [...merged.entries()].map(([id, amount]) => ({ id, amount }));
+}
+
 export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOptions) {
     const start = s.tick();
     const targetLevel = opts.targetLevel ?? 99;
@@ -3433,26 +3455,18 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             extraWithdrawIds,
             reserveRunes,
         });
-        if (!tp.ok) {
+        // The walk needs the kit as much as the teleport does: without it the shop trip stops at a second bank for its coins
+        // and the enchant needs a bank trip of its own (408 ticks against 169 for the same 4 rings).
+        const kit = extraOpts?.extraWithdrawAmounts ?? [];
+        if (!tp.ok && kit.length === 0) {
             await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
             return false;
         }
-        const merged = new Map<number, number>();
-        for (const r of tp.withdraw) merged.set(r.id, (merged.get(r.id) ?? 0) + r.amount);
-        for (const r of extraOpts?.extraWithdrawAmounts ?? []) {
-            if (r.amount <= 0) continue;
-            const have = held(r.id);
-            const alreadyPlanned = merged.get(r.id) ?? 0;
-            // For rune IDs shared with the teleport spell, add on top; otherwise top up held(r.id) to r.amount.
-            const need = tp.spell.runes[r.id] !== undefined ? r.amount : Math.max(0, r.amount - have - alreadyPlanned);
-            if (need > 0 && countById(bankRows, r.id) >= alreadyPlanned + need) {
-                merged.set(r.id, alreadyPlanned + need);
-            }
-        }
-        const withdrawList = [...merged.entries()].map(([id, amount]) => ({ id, amount }));
+        const staffKit = tp.ok ? [] : extraWithdrawIds.filter(id => !worn.some(e => e.id === id)).map(id => ({ id, amount: 1 }));
+        const withdrawList = bankedKitWithdrawals(tp.ok ? tp : null, [...kit, ...staffKit], inv(), bankRows);
         const slotsNeeded = withdrawList.reduce((n, r) => n + (held(r.id) > 0 ? 0 : 1), 0);
         if (28 - inv().length < slotsNeeded) {
-            const keep = new Set<number>([...Object.keys(tp.spell.runes).map(Number), ...extraWithdrawIds, ...withdrawList.map(r => r.id)]);
+            const keep = new Set<number>([...(tp.ok ? Object.keys(tp.spell.runes).map(Number) : []), ...extraWithdrawIds, ...kit.map(r => r.id), ...withdrawList.map(r => r.id)]);
             const clutterIds = inv().filter(i => !keep.has(i.id)).map(i => i.id);
             if (clutterIds.length) await split.time('bank', () => depositPackIds(clutterIds));
         }
@@ -3464,6 +3478,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
             }
         }
         await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
+        if (!tp.ok) return false;
         const comp = componentId(tp.spell.component);
         if (hasDirectChannel(s)) {
             await s.direct({ type: 'clickComponent', componentId: comp, reason: 'SDK' });
@@ -3564,8 +3579,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
                     { [FIRE_RUNE]: enchantFiresReserve },
                     { extraWithdrawAmounts, alreadyOpen: true },
                 ));
-                preStagedEnchant = teleported
-                    && canPreStageEnchant
+                preStagedEnchant = canPreStageEnchant
                     && held(COSMIC_RUNE) >= plannedEnchant
                     && (snapForging.hasFireStaff || held(FIRE_RUNE) >= enchantFireNeed);
             }

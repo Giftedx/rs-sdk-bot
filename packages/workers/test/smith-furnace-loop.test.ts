@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { bankedKitWithdrawals, IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
 import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
@@ -347,4 +347,17 @@ test('planBankedStandardTeleport plans Lumbridge + Dramen staff and Varrock tele
             { id: 563, amount: 1 },
         ]);
     }
+});
+
+test('the forging ring trip takes its coins, diamond and enchant runes from the bank also when no teleport is affordable', () => {
+    const kit = [{ id: 995, amount: 4572 }, { id: 1601, amount: 1 }, { id: 564, amount: 4 }, { id: 554, amount: 20 }, { id: 772, amount: 1 }];
+    const bank = [{ id: 995, count: 23470 }, { id: 1601, count: 2 }, { id: 564, count: 4 }, { id: 554, count: 21 }, { id: 772, count: 1 }, { id: 556, count: 2 }];
+    // Live NotHaggis: 2 air runes, so no teleport. The walk still carries the whole kit.
+    expect(bankedKitWithdrawals(null, kit, [], bank)).toEqual(kit);
+    // Coins in the pack count; an item the bank cannot cover stays out.
+    expect(bankedKitWithdrawals(null, [{ id: 995, amount: 4572 }, { id: 564, amount: 5 }], [{ id: 995, count: 4000 }], bank)).toEqual([{ id: 995, amount: 572 }]);
+    // A kit rune that the spell burns comes on top of the spell's cost.
+    const tp = { spell: { runes: { 554: 1, 556: 3, 563: 1 } }, withdraw: [{ id: 554, amount: 1 }, { id: 556, amount: 3 }, { id: 563, amount: 1 }] };
+    expect(bankedKitWithdrawals(tp, [{ id: 554, amount: 20 }], [], [{ id: 554, count: 21 }])).toEqual([{ id: 554, amount: 21 }, { id: 556, amount: 3 }, { id: 563, amount: 1 }]);
+    expect(bankedKitWithdrawals(tp, [{ id: 554, amount: 20 }], [], [{ id: 554, count: 20 }])).toEqual(tp.withdraw);
 });

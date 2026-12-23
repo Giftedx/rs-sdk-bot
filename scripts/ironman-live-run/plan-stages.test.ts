@@ -23,7 +23,8 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
@@ -743,9 +744,11 @@ describe('the row runner rules', () => {
         expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
         const [airs, glass] = spec.steps;
         expect(parseStep(glass!.text).env.TELEGRAB).toBe('1');
+        // The buy leaves the 6 airs of the forging ring trip's two teleports.
+        expect(FORGING_TELEPORT_AIRS).toBe(2 * nativeTeleport('varrock').runes[556]!);
         // Live DeadHaggis cast 60 for its 299 glass. Betty tops up the airs of an account that comes with fewer.
         expect(entranaTelegrabRunes(299, 10, 66, 500)).toBe(TELEGRAB_GLASS.law);
-        expect(parseStep(airs!.text)).toMatchObject({ args: ['shop-buy', 'betty', '600'], env: { ITEMS: '^Air.rune$', STOCK_TARGET: '62', MAX_ITEMS: '62' } });
+        expect(parseStep(airs!.text)).toMatchObject({ args: ['shop-buy', 'betty', '600'], env: { ITEMS: '^Air.rune$', STOCK_TARGET: '68', MAX_ITEMS: '68' } });
         const holds = (n: number, crafting = 228_000) => view({ skills: { Magic: 99_500, Crafting: crafting }, ownedCounts: new Map([[556, n]]), ownedIds: new Set(n ? [556] : []) });
         expect(stepDecision(airs!, holds(36)).run).toBe(true);
         expect(stepDecision(airs!, holds(62)).run).toBe(false);
