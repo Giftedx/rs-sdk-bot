@@ -465,7 +465,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Live FastHaggis: the kit without the 6 planks, west of Paterdomus with the runes in the bank. The Barbarian Outpost has 4.
     { key: 'extra:sweep-routequest-planks-outpost', script: 'scripts/aio-quester.ts', preset: 'quest_routequest', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { ...PRESETS.quest_routequest!, position: { x: 3379, z: 3486, level: 0 },
+      presetConfig: { ...PRESETS.quest_routequest!, position: { x: 3379, z: 3486, level: 0 }, skills: { ...PRESETS.quest_routequest!.skills, Magic: 99, Ranged: 99 },
         inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 6], [2957, 1]]
             .flatMap(([id, count]) => id === 385 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
         bank: [[556, 257], [554, 80], [555, 68], [557, 97], [563, 28], [385, 2]].map(([id, count]) => ({ id: id!, count: count! })) },
