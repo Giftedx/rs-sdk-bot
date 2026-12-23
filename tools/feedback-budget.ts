@@ -550,6 +550,15 @@ export function pickPreviousRun(run: RawWorkflowRun, candidates: readonly RawWor
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
 }
 
+/** The job rows of the newest earlier run that ran the gates: a push run that the reuse job of ci.yml skipped has no check times. */
+export function previousGateRows(run: RawWorkflowRun, candidates: readonly RawWorkflowRun[], jobsOf: (r: RawWorkflowRun) => readonly RawWorkflowJob[]): JobTelemetry[] {
+  for (let r = pickPreviousRun(run, candidates); r; r = pickPreviousRun(r, candidates)) {
+    const rows = summarizeRunJobs(r, jobsOf(r));
+    if (rows.some(row => row.loop.startsWith('linux'))) return rows;
+  }
+  return [];
+}
+
 /** Confirms a transient check breach by running the check once more alone; returns null if the rerun fits inside cap. */
 export function confirmCheckBreach(
   breach: CheckBreach,
@@ -846,9 +855,8 @@ if (import.meta.main) {
     let previousRows: JobTelemetry[] = [];
     if (evaluateStepCheckBudgets(rows, yml, budget).length) {
       const branch = encodeURIComponent(run.head_branch);
-      const recent = ghJson<{ workflow_runs: RawWorkflowRun[] }>(`repos/${slug}/actions/workflows/ci.yml/runs?branch=${branch}&event=${run.event}&per_page=10`).workflow_runs;
-      const previous = pickPreviousRun(run, recent);
-      if (previous) previousRows = summarizeRunJobs(previous, ghJson<{ jobs: RawWorkflowJob[] }>(`repos/${slug}/actions/runs/${previous.id}/jobs?per_page=100`).jobs);
+      const recent = ghJson<{ workflow_runs: RawWorkflowRun[] }>(`repos/${slug}/actions/workflows/ci.yml/runs?branch=${branch}&event=${run.event}&per_page=50`).workflow_runs;
+      previousRows = previousGateRows(run, recent, r => ghJson<{ jobs: RawWorkflowJob[] }>(`repos/${slug}/actions/runs/${r.id}/jobs?per_page=100`).jobs);
     }
     const breaches = evaluateAuditBreaches(rows, budget, yml, cacheUsage, previousRows);
     const { fatal, warnings } = splitAuditBreaches(breaches, argv.includes('--warn-cache'));
