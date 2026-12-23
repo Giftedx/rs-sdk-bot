@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
 import type { Race } from '../packages/planner/src/race-splits';
-import { joinLogs, loggedAt, readRace } from '../scripts/ironman-live-run/race-read';
+import { joinLogs, loggedAt, readRace, stageLogNames } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
@@ -64,6 +64,11 @@ test('the text names each run, and says so when there is none', () => {
     const race: Race = { at: 0, snapshotAt: null, best: null, finished: [], runs: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No live run has the name Nobody. Runs: none.');
+});
+
+test('the stage logs come in plan order and without the logs of a helper', () => {
+    expect(stageLogNames(['plan-14-witchs-house.log', 'notes.txt', 'plan-19-qp-free-early.partner-prestage.log', 'plan-01-cooks-assistant.log']))
+        .toEqual(['plan-01-cooks-assistant.log', 'plan-14-witchs-house.log']);
 });
 
 test('readRace joins the job, the passed rows, the logs of all stages and the relogs into one clock', () => {
