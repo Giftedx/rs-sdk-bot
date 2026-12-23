@@ -1787,6 +1787,13 @@ test('accountPlanSchedule and planRowTicks(row, account) read the account its ow
 test('the goutweed rune step covers the crate, Sanfew, return teleports and extra supply teleports together', () => {
     const runes = GOUTWEED_RUNES_STEP;
     expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps.slice(0, 2)).toEqual([GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP]);
+    // The bank of live NotHaggis on the rerun of plan-70 at Herblore 95: runes for the 20 trips left cost no coins.
+    const rerun = (laws: number) => parseStatusView({
+        name: 'Solo', skills: [{ name: 'Herblore', level: 95, xp: 766_847 }, { name: 'Magic', level: 99, xp: XP_99 }], inventory: [],
+        bank: [[563, laws], [554, 73], [555, 70], [556, 202], [995, 9303]].map(([id, count]) => ({ id: id!, name: String(id), count: count! })),
+    }, 'Solo');
+    expect(purchaseCost('herb-druids', 22_000, rerun(109))).toBe(0);
+    expect(purchaseCost('herb-druids', 22_000, rerun(60))).toBeGreaterThan(0);
     expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
     expect(runes.text).toContain('lundail-laws.ts 142 RUNES_HELD=556:234,554:78,555:78');
     const at = (xp: number, laws: number, air = 234, fire = 78, water = 78) => parseStatusView({
