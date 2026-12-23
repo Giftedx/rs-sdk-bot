@@ -24,7 +24,7 @@ import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
@@ -982,6 +982,15 @@ describe('the row runner rules', () => {
         expect(stepDecision(steps[0], bones(0))).toEqual({ run: false, why: 'item 536 not owned' });
         expect(stepDecision(steps[0], bones(16)).run).toBe(true);
         expect(stepDecision(steps[1], bones(0)).run).toBe(true);
+        // The dragon camp goes before the giants when 5 or more dragon bones are short and the bow is owned.
+        const camp = steps[2];
+        expect(camp.text).toBe(PRAYER_DRAGON_STEP);
+        const owns = (prayerXp: number, ids: number[]) => parseStatusView({ name: 'Iron', skills: [{ name: 'Prayer', xp: prayerXp }], bank: ids.map(id => ({ id, count: 1 })) }, 'Iron');
+        expect(stepDecision(camp, owns(XP_99 - 46_000, [861]))).toEqual({ run: true, why: 'Prayer 99 needs 26 more dragon bones' });
+        expect(stepDecision(camp, owns(XP_99 - 7_200, [861]))).toEqual({ run: false, why: 'Prayer 99 needs 4 more dragon bones, fewer than 5' });
+        expect(stepDecision(camp, owns(XP_99 - 46_000, [884]))).toEqual({ run: false, why: 'item 861 not owned' });
+        expect(stepDecision(camp, owns(XP_99, [861])).run).toBe(false);
+        expect((PLAN_ROWS['ranged-dragons'] as { steps: RowStep[] }).steps.map(st => st.text)).toContain(PRAYER_DRAGON_STEP);
     });
 
     test('Legends takes a fourth Prayer pick when the Prayer the owned bones leave short costs more board-ticks than the Herblore pick', () => {

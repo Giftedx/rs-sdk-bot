@@ -71,6 +71,8 @@ export interface RowStep {
     skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
+    /** With prayerBones: the step runs only when at least this many dragon bones are short (default 1). */
+    prayerBonesMin?: number;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
     needsOwnedId?: number;
     /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
@@ -123,6 +125,9 @@ const DRAGON_BONES = 536, GOLD_RING = 1635;
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
+/** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
+ *  still to come. */
+export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow PRAYER_99_BONES=1 PRAYER_PENDING_XP=quests';
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
@@ -918,13 +923,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
-            { text: 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow', trains: { skill: 'Ranged', level: 99 } },
+            // The camp goes on past Ranged 99 until the bones cover Prayer 99 with the quest XP still to come: 1,800 Prayer
+            // XP a kill, buried on the spot (live DeadHaggis: 49 bones and 534,700 Ranged XP in 5,092 ticks).
+            { text: PRAYER_DRAGON_STEP, trains: { skill: 'Ranged', level: 99 } },
             // ranged-dragons finishes at Falador West Bank (2945,3368), 80 tiles from Hobgoblin Peninsula's Snape grass
             // spawns (2906,3297); banking 3 here feeds Plague City (1) and Legends prep (2) so Plague City skips its
             // Falador->Sindarpos detour and family-crest skips SNAPE_GRASS_STEP after Troll Romance.
             SNAPE_GRASS_STEP,
         ],
-        evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-blue-dragons-99, and extra:snape-grass-from-falador',
+        evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-dragons-97, extra:ranged-dragons-prayer-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
         steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
@@ -956,12 +963,15 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         prayerBank: [2615, 3332],
         steps: [
             // The owned dragon and big bones first, then Edgeville dungeon hill giants with melee, each big bone buried where
-            // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick; the
-            // blue dragon camp is 8.2 on the bench and 3.8-5.4 live (three spawns, shared with other players). Each giant step
-            // is 900 kills (about 33k ticks at 37 a kill) inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
+            // it drops, to Prayer 99. Hosted run 48753437453 (extra:giant-bury-big-bones-99): 9.2-10.3 Prayer XP a tick, live
+            // 7.6 (MoreHaggis) and 4.3 (IronHaggis). The blue dragon camp buries on the spot and gives 12.9 (NotHaggis) and
+            // 17.3 (DeadHaggis) live with its walk, so it goes first when 5 or more dragon bones are short: below that the
+            // walk to the camp costs more than the giants. Each giant step is 900 kills (about 33k ticks at 37 a kill)
+            // inside its 40k cap; PRAYER_TARGET ends it at 99 and the next steps skip.
             // BONE_RESERVE=1 keeps the dragon bone that Watch Tower gives Toban.
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, needsOwnedMin: 2 },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
+            { text: PRAYER_DRAGON_STEP, trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 861, prayerBones: true, prayerBonesMin: 5 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },

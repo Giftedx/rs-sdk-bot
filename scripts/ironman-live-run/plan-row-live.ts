@@ -429,7 +429,9 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         return { run: false, why: `every quest that uses the item is complete (${step.skipIfQuestsDone.join(', ')})` };
     }
     if (step.prayerBones) {
-        const short = prayerBonesShort(view);
+        const short = prayerBonesShort(view), min = step.prayerBonesMin ?? 1;
+        if (short > 0 && short < min) return { run: false, why: `Prayer 99 needs ${short} more dragon bones, fewer than ${min}` };
+        if (short > 0 && step.needsOwnedId !== undefined && !view.ownedCounts?.get(step.needsOwnedId)) return { run: false, why: `item ${step.needsOwnedId} not owned` };
         return short > 0 ? { run: true, why: `Prayer 99 needs ${short} more dragon bones` } : { run: false, why: 'Prayer 99 dragon bones owned' };
     }
     if (step.trains) {
