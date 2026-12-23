@@ -9,7 +9,7 @@
 // areas/area_varrock/scripts/curator.rs2. Map: maps/m52_52.jm2, m52_53.jm2 (surface), m52_153.jm2 (caves before the
 // blast), m52_152.jm2 (after).
 // DIG_FROM=errands|e2|e3|talisman|cave starts at that stage (debug presets quest_dig_<stage>).
-import { npcMayShow, openQuest, spareSlots, type Loc } from './quest-lib';
+import { npcMayShow, openQuest, ownItems, spareSlots, type Loc } from './quest-lib';
 import { redberryStop } from '../../packages/workers/src/quest/passing-stops';
 
 const ITEM = {
@@ -63,10 +63,16 @@ const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, 
 // 50379890971 seed 7 kept 15 pairs, the pack filled after 120 digs with no talisman, and the server refused each dig
 // after that ("You don't have enough space"), so the sweep stopped on no progress.
 const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.boots]: 1, [ITEM.rope]: 2 };
+// What the digs, the pans, the workmen, the bush and the skeletons give (area_digsite.rs2 inv_add lines) and KEEP does not hold.
+const FINDS = new Set<number>([1925, 952, 687, 694, 674, 688, 710, 436, 695, 1984, 690, 686, 526, 697, 698, 1923, 689, 1627, 1935, 1931, 434, 684,
+    1151, 1237, 863, 1733, 2313, 1203, 407, 680]);
 
 const q = await openQuest({ cap: 6000, burst: true });
 try {
     let questDone = false;
+    // The account's own items stay. Live HaggisAgain came from the Shilo fishing with its knife, log, fly fishing rod and
+    // feathers in the pack and lost them here, so mine-zoo-iron failed with no knife.
+    const own = ownItems(q.inv(), FINDS);
     // Every game message once, with the script tick it was seen (gameMessages is a short rolling list).
     const seen = new Set<string>();
     const mlog: Array<{ t: number; text: string }> = [];
@@ -95,7 +101,7 @@ try {
     const closeDialog = () => q.converse([], () => !q.dialogOpen(), 10);
     const dropJunk = async (keepFree = 4): Promise<void> => {
         if (free() >= keepFree) return;
-        for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX)) void q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+        for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), KEEP_MAX)) void q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
         await q.waitTicks(1);
     };
     const nearestSpawn = (id: number) => [...(SPAWNS[id] ?? [])].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;

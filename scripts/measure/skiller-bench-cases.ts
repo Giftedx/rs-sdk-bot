@@ -1120,6 +1120,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('foraging', 'spawn', 'fresh_lumbridge', ['1059', '1', 'TICKS=600'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 } } }),
     // The Waterfall row's Witch's House cheese step (plan-stages.ts WITCH_CHEESE_STEP) from Doric's tile at 10 HP, where the
     // Doric row ends: the cheese spawn in Draynor and the bank 18 tiles from it.
+    // Live HaggisAgain plan-28-mine-zoo-iron: no knife, at the Ardougne south bank with its levels and runes.
+    ...([['knife-from-ardougne', 'scripts/aio-skiller.ts', ['foraging', 'spawn', '946', '1', 'TICKS=800']], ['knife-from-ardougne-ensure', 'scripts/route/ensure-knife.ts', []]] as const).map(([key, script, args]) => ({
+        key: `extra:${key}`, script, preset: 'fresh_lumbridge' as const, scriptArgs: [...args], timeoutMs: 600_000, output: /ticks[=":]+(\d+)/,
+        engineEnv: { NODE_MEMBERS: 'true' },
+        presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Magic: 65, Agility: 84 },
+            varps: { 147: 6 }, inventory: [{ id: 1265, count: 1 }],
+            bank: [{ id: 563, count: 39 }, { id: 556, count: 123 }, { id: 557, count: 3 }, { id: 554, count: 22 }, { id: 555, count: 6 }, { id: 995, count: 8212 }] },
+        pass: (s: string) => /RESULT ok/.test(s),
+    })),
     { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1985', '1', 'TICKS=800'], { presetConfig: { position: { x: 2952, z: 3451, level: 0 } } }), key: 'extra:witch-cheese-from-doric' },
     // family-crest picks the snape grass of Plague City and Legends prep from the Falador West bank it starts at.
     // qp-free-early's garlic step (plan-stages.ts GARLIC_STEP) from the Draynor Manor door, where Ernest the Chicken

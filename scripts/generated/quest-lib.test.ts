@@ -14,7 +14,7 @@ import {
  advancePlanTail,
  clickDialoguePage,
  killSettled,
- spareSlots,
+ ownItems, spareSlots,
  converseDialogue,
  createDialogueBurster,
  createQuestEngagement,
@@ -1598,6 +1598,14 @@ test('spareSlots drops the copies of a kept item past its cap, and every item no
     expect(spareSlots([...inv].reverse(), keep, { 670: 1 })).toEqual([3, 4]);
 });
 
+test('the Dig Site drop leaves the items the account held at the start', () => {
+    // Live HaggisAgain plan-25-dig-site: knife 946, log 1511, fly fishing rod 309 and feathers 314 held at the start.
+    const own = ownItems([{ id: 946 }, { id: 1511 }, { id: 995 }, { id: 309 }, { id: 314 }, { id: 526 }], new Set([526, 687]));
+    expect([...own]).toEqual([946, 1511, 995, 309, 314]);
+    const pack = [946, 1511, 995, 309, 314, 526, 687, 676].map((id, slot) => ({ id, slot }));
+    expect(spareSlots(pack, new Set([676, 995, ...own]))).toEqual([5, 6]);
+});
+
 test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and the boots a dig finds', () => {
     const { readFileSync } = require('node:fs') as typeof import('node:fs');
     const src = readFileSync(resolve(import.meta.dir, 'quest-dig.ts'), 'utf8');
@@ -1608,7 +1616,7 @@ test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and th
     const keep = new Set([954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 973, 670]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 1061: 1, 954: 2 }).length).toBe(14);
-    expect(src).toContain('for (const slot of spareSlots(q.inv(), KEEP, KEEP_MAX))');
+    expect(src).toContain('for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), KEEP_MAX))');
 });
 
 test('talk returns on the state before a plan last batch reaches the server (route chain 50268828597 seed 7, Mizgog t487-490)', async () => {
