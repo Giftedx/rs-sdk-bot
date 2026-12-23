@@ -1,6 +1,7 @@
 // Owned-transfer admission, account/order leases, and handoff argument parsing.
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { acquireExclusiveLease, ownerAlive } from '../../../core/src/exclusive-lease';
 import { fleetStateFile, simStatusDir } from '../../../core/src/practice-paths';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { ownedAccounts } from '../../../core/src/tradeguard';
@@ -9,37 +10,8 @@ import { ACCOUNT_NAME_RE, parseHandoff, type Handoff, type HandoffItem } from '.
 import { REPO_ROOT } from './types';
 import { sumCounts } from '../../../core/src/inventory-count';
 
+export { acquireExclusiveLease, ownerAlive };
 export { ACCOUNT_NAME_RE, parseHandoff, type Handoff, type HandoffItem };
-
-export const ownerAlive = (pid: number) => {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (e: any) {
-        return e.code !== 'ESRCH';
-    }
-};
-
-export function acquireExclusiveLease(file: string, runId: string): () => void {
-    mkdirSync(dirname(file), { recursive: true });
-    const value = JSON.stringify({ pid: process.pid, runId, token: crypto.randomUUID() });
-    try {
-        writeFileSync(file, value, { flag: 'wx' });
-    } catch (e: any) {
-        if (e.code !== 'EEXIST') throw e;
-        const raw = readFileSync(file, 'utf8'), old = JSON.parse(raw);
-        if (!Number.isSafeInteger(old.pid) || old.pid <= 0 || !/^[a-f0-9-]{36}$/.test(old.token) || ownerAlive(old.pid)) {
-            throw Error('account/order lease conflict: ' + file);
-        }
-        writeFileSync(file + '.reaped-' + old.token, value, { flag: 'wx' });
-        if (readFileSync(file, 'utf8') !== raw) throw Error('lease changed during takeover: ' + file);
-        unlinkSync(file);
-        writeFileSync(file, value, { flag: 'wx' });
-    }
-    return () => {
-        if (existsSync(file) && readFileSync(file, 'utf8') === value) unlinkSync(file);
-    };
-}
 
 export function assertAccountOwnership(names: string[], state: any, jobs: any[], stopped: (name: string) => boolean, runId: string) {
     if (stopped('coordinator')) throw Error('existing stop-coordinator; preserve owner pause');

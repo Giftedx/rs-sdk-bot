@@ -42,7 +42,6 @@
  ],
  "near": [
   "acquireAccountLeases",
-  "acquireExclusiveLease",
   "actionSessionOwner",
   "activeContinueDialog",
   "arrowCompatibility",

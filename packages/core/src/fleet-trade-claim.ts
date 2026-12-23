@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
-import { sleepSync } from './atomic-file';
+import { createExclusiveAtomic, sleepSync, writeAtomicFile } from './atomic-file';
 import { SIDE_NAME } from './fleet';
 import { commitFleetGitRecord, commitFleetGitRecordAsync, fleetGitRetryable, fleetPushRetryable, pushFleetGitRecord, pushFleetGitRecordAsync, fleetCheckoutId, fleetCheckoutLastSeen, fleetCheckoutLastSeenAsync, fleetGitWindow, fleetGitWindowAsync, fleetLeaseLastSeen, fleetLeaseLastSeenAsync, readFleetGitRefs, readFleetGitRefsAsync, recoveryHostLease, recoveryHostLeaseAsync, fleetLeaseAllowsWorker, FLEET_LEASE_TTL_MS, type FleetGitAsync } from './fleet-lease';
 import {assertSpentRecoveryConnection,type RecoveryConnectionAdmission} from './session-recovery-permit';
@@ -341,7 +341,9 @@ function abandonedPending(root: string, claim: FleetAccountClaim, target: ClaimI
 
 function writePending(root: string, claim: FleetAccountClaim, inherited?: FleetSwarmClaim, inheritedHead?:string) {
     mkdirSync(pendingDir(root), {recursive: true});
-    writeFileSync(pendingPath(root, claim.nonce), JSON.stringify({claim: JSON.stringify(claim), inherited, inheritedHead}), {flag: 'wx'});
+    // A marker cut in half would block every later claim of the account, so no reader ever sees part of one.
+    const file = pendingPath(root, claim.nonce);
+    if (!createExclusiveAtomic(file, JSON.stringify({claim: JSON.stringify(claim), inherited, inheritedHead}))) throw Error('trade claim marker already exists: ' + file);
 }
 
 function markPendingAbandoned(root: string, nonce: string, now: () => number = Date.now) {
@@ -349,7 +351,7 @@ function markPendingAbandoned(root: string, nonce: string, now: () => number = D
     try {
         if (!existsSync(file)) return;
         const parsed = JSON.parse(readFileSync(file, 'utf8'));
-        writeFileSync(file, JSON.stringify({ ...parsed, abandoned: true, abandonedAt: now() }));
+        writeAtomicFile(file, JSON.stringify({ ...parsed, abandoned: true, abandonedAt: now() }));
     } catch { /* best-effort marker update; dead-PID fallback remains intact */ }
 }
 
