@@ -473,6 +473,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             // Koschei's 4th form (viking_enemy4 = 1293) drains all prayer to 0 on spawn (viking_thorvald.rs2:298).
             const koscheiForm4 = prayers.prayerPoints === 0 && (st.nearbyNpcs ?? []).some((n: any) => n.id === 1293);
             if (!koscheiForm4) stats.spent += drop - spiderCut;
+            console.log('DBGPT ' + now + ' ' + drop + ' since=' + (now - flickAt) + ' ' + dbgLines.slice(-9).join(' | '));
         }
         pointsFirst ??= prayers.prayerPoints; pointsLast = prayers.prayerPoints;
         if (o.trace) traceTick(st, p, now, pending, lastEvent);
