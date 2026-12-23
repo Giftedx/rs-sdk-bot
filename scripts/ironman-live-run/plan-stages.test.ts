@@ -108,6 +108,7 @@ describe('the optimized-order stage plan', () => {
             expect([...own].sort()).toEqual(rows);
             expect(own.slice(0, played)).toEqual(shared.slice(0, played));
         }
+        for (const account of ['FastHaggis', 'HaggisAgain']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
@@ -742,7 +743,9 @@ describe('the row runner rules', () => {
         // (Magic 44) makes the trip between sea-slug and grand-tree, both ends at Ardougne.
         expect(53_750).toBeGreaterThan(xpForLevel(45));
         const fast = loadIronmanAccountOrder('FastHaggis')!;
-        expect(fast.slice(fast.indexOf('sea-slug'), fast.indexOf('sea-slug') + 4)).toEqual(['sea-slug', 'lundail-runes', 'grand-tree', 'monkey-madness']);
+        for (const o of [fast, loadIronmanAccountOrder('HaggisAgain')!]) {
+            expect(o.slice(o.indexOf('sea-slug'), o.indexOf('sea-slug') + 4)).toEqual(['sea-slug', 'lundail-runes', 'grand-tree', 'monkey-madness']);
+        }
         // The held Grab laws leave the 5 casts of the two quests.
         expect(LUNDAIL_ROW_BUY.law - runeHolds('grand-tree', fast).lawrune!).toBeGreaterThanOrEqual(GRAND_TREE_CASTS + MM_VARROCK_CASTS);
         // A rerun after the trip holds the laws.
@@ -1426,9 +1429,11 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     // The Knight's Sword gives Smithing 82, so its row makes the nails and the axe first; FastHaggis chops after it.
     expect(stepsOf('knights-sword').at(-1)).toEqual({ text: dragonNails.text });
     expect(stepsOf('knights-sword').flatMap(s => s.quest ?? [])).toEqual(["The Knight's Sword"]);
-    const fast = loadIronmanAccountOrder('FastHaggis')!;
-    expect(fast.indexOf('smith-15-unlock')).toBeLessThan(fast.indexOf('knights-sword'));
-    expect(fast.indexOf('knights-sword')).toBeLessThan(fast.indexOf('wc-3t-draynor'));
+    for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisBTW']) {
+        const own = loadIronmanAccountOrder(account)!;
+        expect(own.indexOf('smith-15-unlock')).toBeLessThan(own.indexOf('knights-sword'));
+        expect(own.indexOf('knights-sword')).toBeLessThan(own.indexOf('wc-3t-draynor'));
+    }
     const horrorNails = stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(parseStep(horrorNails.text).args).toEqual(['8', 'QUEST=horror']);
     expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('last');
