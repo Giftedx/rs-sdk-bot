@@ -392,7 +392,8 @@ export const LATE_QP_TAIL_LAWS = 16;
  * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
  * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
-export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string }
+/** `optional`: teleports that a later row can also walk, so a short bank gives them to the row that runs (shortBankHolds). */
+export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string; optional?: true }
 export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: TELEGRAB_GLASS.law, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
     { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
@@ -402,10 +403,10 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: CREST_BIOHAZARD_LAWS, from: ['magic-alch-lundail'], until: 'family-crest', why: 'Family Crest Lundail step' },
     { name: 'lawrune', count: RUNE_MYSTERIES_LAWS, from: ['magic-alch-lundail'], until: 'rune-mysteries', why: 'Rune Mysteries Varrock + Lumbridge teleports (Aubury round-trip)' },
     { name: 'lawrune', count: MORYTANIA_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'qp-morytania-chain', why: 'Morytania chain teleports (morytania-prep, Priest in Peril, Haunted Mine exit)' },
-    { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock/Lumbridge across rj, demon, haunted, prince, cog)' },
+    { name: 'lawrune', count: LATE_QP_FREE_LAWS, from: ['magic-alch-lundail'], until: 'qp-free-late', why: 'qp-free-late quest sweep teleports (Varrock/Lumbridge across rj, demon, haunted, prince, cog)', optional: true },
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
-    { name: 'lawrune', count: DWARF_CANNON_LAWS, from: ['magic-alch-lundail'], until: 'dwarf-cannon', why: 'Dwarf Cannon Falador + Camelot teleports (Nulodion round-trip)' },
-    { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)' },
+    { name: 'lawrune', count: DWARF_CANNON_LAWS, from: ['magic-alch-lundail'], until: 'dwarf-cannon', why: 'Dwarf Cannon Falador + Camelot teleports (Nulodion round-trip)', optional: true },
+    { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)', optional: true },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
@@ -429,12 +430,21 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
  * are the only hold that a row can do without: with fewer, the glass worker takes the rest of the seaweed by hand, at
  * about 14 ticks a law (TELEGRAB_GLASS). So the walks keep LUNDAIL_FLOAT.law laws, and the Grab hold gets what is left
  * (bench: extra:qp-early-xp-law-hold, extra:scorpion-law-hold). A hold for a quest's own laws does not shrink, and with
- * no bank read (`ownedLaws` undefined) nothing does.
+ * no bank read (`ownedLaws` undefined) nothing does. The optional holds of the late rows leave SHORT_BANK_FREE_LAWS to each
+ * row: a teleport now saves as much as one later. FastHaggis held 28 laws against 40 before In Search of the Myreque, whose
+ * plank trip takes 565 ticks with two teleports and about 1,200 without.
  */
+export const SHORT_BANK_FREE_LAWS = 6;
 export function shortBankHolds(reserve: Readonly<Record<string, number>>, row: string, order: readonly string[], ownedLaws: number | undefined): Record<string, number> {
     const out = { ...reserve };
     const grab = runeHolds(row, order, RUNE_HOLDS.filter(h => h.until === 'craft-flax')).lawrune ?? 0;
-    if (ownedLaws === undefined || !grab || out.lawrune === undefined) return out;
+    if (ownedLaws === undefined || out.lawrune === undefined) return out;
+    const optional = Math.min(out.lawrune, runeHolds(row, order, RUNE_HOLDS.filter(h => h.optional)).lawrune ?? 0);
+    if (optional) {
+        const needed = out.lawrune - optional;
+        out.lawrune = needed + Math.max(0, Math.min(optional, ownedLaws - SHORT_BANK_FREE_LAWS - needed));
+    }
+    if (!grab) return out;
     const others = out.lawrune - grab;
     out.lawrune = others + Math.max(0, Math.min(grab, ownedLaws - LUNDAIL_FLOAT.law - others));
     if (!out.lawrune) delete out.lawrune;

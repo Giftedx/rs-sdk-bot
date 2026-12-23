@@ -462,9 +462,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_fenk!.inventory!.filter(i => stage === 1 || i.id === 379), ...kit.map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s),
     } as BenchCase)),
-    // Live FastHaggis: the kit without the 6 planks, west of Paterdomus with the runes in the bank. The Barbarian Outpost has 4.
+    // Live FastHaggis: the kit without the 6 planks, west of Paterdomus with the runes in the bank and 22 of the 28 laws held
+    // (plan-stages.ts shortBankHolds). The Barbarian Outpost has 4 spawns.
     { key: 'extra:sweep-routequest-planks-outpost', script: 'scripts/aio-quester.ts', preset: 'quest_routequest', timeoutMs: 900_000,
-      scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=hauntedmine', 'WALK_RESERVE_COUNTS=lawrune:22'],
       presetConfig: { ...PRESETS.quest_routequest!, position: { x: 3379, z: 3486, level: 0 }, skills: { ...PRESETS.quest_routequest!.skills, Magic: 99, Ranged: 99 },
         inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 6], [2957, 1]]
             .flatMap(([id, count]) => id === 385 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
