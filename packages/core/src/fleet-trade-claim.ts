@@ -638,14 +638,21 @@ export function acquireFleetSwarmClaim(root: string, input: ClaimIdentity, { rec
                     markPendingAbandoned(root, record.nonce, now);
                     throw error;
                 }
-                cleanPending(root, record.nonce);
                 wait(SWARM_CLAIM_PAUSE_MS);
-                const after = again(() => loadClaim(gitWindow(root, authority, SWARM_CLAIM_READ_MS), account, server));
-                if (after.head !== head && after.claim && isSwarmClaim(after.claim) && after.claim.phase === 'released'
-                    && owningCheckout(root, after.claim, side) && current && isSwarmClaim(current) && after.claim.nonce === current.nonce) {
-                    continue;
+                let after: ReturnType<typeof loadClaim>;
+                try { after = again(() => loadClaim(gitWindow(root, authority, SWARM_CLAIM_READ_MS), account, server)); }
+                catch { markPendingAbandoned(root, record.nonce, now); throw error; }
+                // The first push can land and lose its answer; the same commit pushed again can then fail on the ref lock.
+                // The remote holds exactly this record, so the claim is won. Without this check the account refused itself.
+                if (after.head !== owned) {
+                    if (after.head === head) markPendingAbandoned(root, record.nonce, now); // The remote can still show this record late.
+                    else cleanPending(root, record.nonce);
+                    if (after.head !== head && after.claim && isSwarmClaim(after.claim) && after.claim.phase === 'released'
+                        && owningCheckout(root, after.claim, side) && current && isSwarmClaim(current) && after.claim.nonce === current.nonce) {
+                        continue;
+                    }
+                    throw error;
                 }
-                throw error;
             }
         }
         if (pending && current) cleanPending(root, current.nonce);
@@ -1005,14 +1012,21 @@ export async function acquireFleetSwarmClaimAsync(
                         markPendingAbandoned(root, record.nonce, now);
                         throw error;
                     }
-                    cleanPending(root, record.nonce);
                     await wait(SWARM_CLAIM_PAUSE_MS);
-                    const after = await again(() => loadClaimAsync(gitWindow(root, authority, SWARM_CLAIM_READ_MS), account, server));
-                    if (after.head !== head && after.claim && isSwarmClaim(after.claim) && after.claim.phase === 'released'
-                        && owningCheckout(root, after.claim, side) && current && isSwarmClaim(current) && after.claim.nonce === current.nonce) {
-                        continue;
+                    let after: Awaited<ReturnType<typeof loadClaimAsync>>;
+                    try { after = await again(() => loadClaimAsync(gitWindow(root, authority, SWARM_CLAIM_READ_MS), account, server)); }
+                    catch { markPendingAbandoned(root, record.nonce, now); throw error; }
+                    // The first push can land and lose its answer; the same commit pushed again can then fail on the ref lock.
+                    // The remote holds exactly this record, so the claim is won. Without this check the account refused itself.
+                    if (after.head !== owned) {
+                        if (after.head === head) markPendingAbandoned(root, record.nonce, now); // The remote can still show this record late.
+                        else cleanPending(root, record.nonce);
+                        if (after.head !== head && after.claim && isSwarmClaim(after.claim) && after.claim.phase === 'released'
+                            && owningCheckout(root, after.claim, side) && current && isSwarmClaim(current) && after.claim.nonce === current.nonce) {
+                            continue;
+                        }
+                        throw error;
                     }
-                    throw error;
                 }
             }
             if (pending && current) cleanPending(root, current.nonce);

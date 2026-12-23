@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { settle } from '../src/bot';
-import { fleetGitWindowAsync } from '../src/fleet-lease';
-import { acquireFleetSwarmClaimAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
+import { fleetGitWindow, fleetGitWindowAsync } from '../src/fleet-lease';
+import { acquireFleetSwarmClaim, acquireFleetSwarmClaimAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { startInProcessSession } from '../src/inprocess';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
@@ -239,3 +239,60 @@ test.concurrent('startInProcessSession and settle await async swarm claim acquir
         }
     });
 }, 30_000);
+
+// Live FastHaggis: the claim push landed, its answer was lost, and the same commit pushed again failed on the ref lock.
+// The login then deleted its own marker and refused its own claim for as long as the process lived.
+const lockLost = "To origin\n ! [rejected] x -> fleet-trade-claim/lost (cannot lock ref 'refs/heads/fleet-trade-claim/lost': is at a but expected b)";
+function landedThenLocked(rereadFails: boolean): { window: typeof fleetGitWindowAsync; pushes: () => number } {
+    let pushes = 0;
+    return {
+        pushes: () => pushes,
+        window: (root, authority, budgetMs) => {
+            const run = fleetGitWindowAsync(root, authority, budgetMs);
+            return async (args, input) => {
+                if (rereadFails && pushes > 1) throw Error(authority + ' unavailable or changed: no answer');
+                if (!args.includes('push')) return run(args, input);
+                if (++pushes > 1) throw Error(authority + ' unavailable or changed: ' + lockLost);
+                await run(args, input);
+                throw Error(authority + ' timed out');
+            };
+        },
+    };
+}
+
+test.concurrent('a patient claim whose push landed without an answer is won when the second push meets the ref lock', async () => {
+    await withRepos(async (a, b) => {
+        const target = { account: 'Lost', server, side: 'local' }, git1 = landedThenLocked(false);
+        const claim = await acquireFleetSwarmClaimAsync(a, target, { patient: true, gitWindow: git1.window, wait: () => {} });
+        expect(git1.pushes()).toBe(2);
+        expect(readFleetAccountClaim(b, target)).toMatchObject({ phase: 'held', nonce: claim.nonce });
+        await expect(acquireFleetSwarmClaimAsync(b, target)).rejects.toThrow('held by swarm');
+
+        // The claim of the synchronous twin has the same rule.
+        const syncTarget = { ...target, account: 'LostSync' };
+        let pushes = 0;
+        const syncWindow: typeof fleetGitWindow = (root, authority, budgetMs) => {
+            const run = fleetGitWindow(root, authority, budgetMs);
+            return (args, input) => {
+                if (!args.includes('push')) return run(args, input);
+                if (++pushes > 1) throw Error(authority + ' unavailable or changed: ' + lockLost);
+                run(args, input);
+                throw Error(authority + ' timed out');
+            };
+        };
+        const twin = acquireFleetSwarmClaim(a, syncTarget, { patient: true, gitWindow: syncWindow, wait: () => {} });
+        expect(readFleetAccountClaim(b, syncTarget)).toMatchObject({ phase: 'held', nonce: twin.nonce });
+    });
+}, 20_000);
+
+test.concurrent('a patient claim that cannot read back its landed push leaves a marker, so the next login of the same process takes it', async () => {
+    await withRepos(async (a, b) => {
+        const target = { account: 'Lost', server, side: 'local' }, git1 = landedThenLocked(true);
+        await expect(acquireFleetSwarmClaimAsync(a, target, { patient: true, gitWindow: git1.window, wait: () => {} })).rejects.toThrow('cannot lock ref');
+        const stale = readFleetAccountClaim(b, target)!;
+        expect(stale.phase).toBe('held');
+        await expect(acquireFleetSwarmClaimAsync(b, target)).rejects.toThrow('held by swarm');
+        const next = await acquireFleetSwarmClaimAsync(a, target);
+        expect(next.nonce).not.toBe(stale.nonce);
+    });
+}, 20_000);
