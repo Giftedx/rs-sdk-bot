@@ -1515,10 +1515,18 @@ a herb would cost about 35 ticks against the druids' 58.4-63.4.
 (`packages/workers/src/bank-artisan/burst.ts`) accepts an open bank only when the player is in reach of the wanted bank.
 With the range check a vial trip from the Falador bank decants at Yanille and takes one trip in place of five.
 **Conditions:** lockstep, `extra:herb-vials-from-falador` (`scripts/measure/skiller-bench-cases.ts`): Herblore 98, coins
-and 5 unidentified irits in the pack, 112 three-dose restores in the bank, no vials.
+and 5 unidentified irits in the pack, 112 three-dose prayer potions in the bank, no vials.
 **Evidence:** 590 ticks and 4 full decants on seeds 7, 8 and 9 (hosted run 51203038042). Without the range check, seed 7
 takes 1,967 ticks and each decant recovers 0 vials.
 **Gap:** `tryOpenBankerNpc` and `ensureBankOpen` (`packages/core/src/bank-trip.ts`) have no range check of their own.
+
+**Claim:** a potion gives its vial back. Every potion has the option Empty (`iop4`, server `emptying/empty_vial.rs2`), which
+has no delay and takes 5 potions a tick, also on a walk. `pourOutVials` in `packages/workers/src/bank-artisan/herblore-druids.ts`
+takes the potions that no later stage drinks to the Falador fountain, 13 tiles from the west bank, before it uses a shop.
+**Conditions:** lockstep, `extra:herb-vials-pour-out`: Herblore 98, 28 irits with their eyes of newt, 32 used-up potions.
+**Evidence:** VIALEVIDENCE Live vial trips to the Wizards' Guild cost MoreHaggis 7,870 ticks in 23 trips and
+DeadHaggis 3,299 in 10 (`HERBLORE_DRUIDS_PLAN` lines of `plan-70-herb-druids.log`).
+**Gap:** no live trip yet. The 24 super attack potions kept for Slayer are an estimate.
 
 **Claim:** after Shilo Village the vials of water for strict Herblore come from Obli's store in Shilo Village
 (npc 516, `buyObliVials` in `packages/workers/src/bank-artisan/herblore-druids.ts`): 50 vials in 251 ticks from the

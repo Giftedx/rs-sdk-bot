@@ -39,6 +39,8 @@ import {
     druidSiteMemoryFile,
     skipDruidSupplyShop,
     druidDecantLoad,
+    pourOutLoad,
+    POUR_OUT_POTIONS,
     taverleySkipHerbs,
     druidDrinkPrayerDose,
     pickBestMeleeWeapon,
@@ -182,6 +184,20 @@ test('the site memory file of a borrowed plan-row session comes from the lending
     expect(druidSiteMemoryFile({ lifecycle: undefined } as unknown as typeof real)).toBeUndefined();
     const practice = { lifecycle: { ...lifecycle, server: 'localhost:8888', domain: 'practice' } } as unknown as typeof real;
     expect(druidSiteMemoryFile(practice)).toBeUndefined();
+});
+
+test('a vial trip pours out the potions that no later stage drinks', () => {
+    // Live NotHaggis: 55 attack, 17 restore, 8 fishing and 15 super attack potions.
+    const stock = { 121: 55, 2430: 12, 127: 5, 151: 2, 2438: 6, 145: 3, 2436: 12, 139: 5, 2434: 6, 2454: 4 };
+    expect(pourOutLoad(stock, 28)).toEqual([{ id: 121, amount: 28 }]);
+    // Banked empty vials go first, then the fewest doses of each kind. The 15 super attacks are under the Slayer reserve.
+    expect(pourOutLoad({ ...stock, 229: 3, 121: 4 }, 28)).toEqual([
+        { id: 229, amount: 3 }, { id: 121, amount: 4 }, { id: 127, amount: 5 }, { id: 2430, amount: 12 }, { id: 151, amount: 2 }, { id: 2438, amount: 2 },
+    ]);
+    expect(pourOutLoad({ 145: 20, 2436: 10 }, 28)).toEqual([{ id: 145, amount: 6 }]);
+    expect(pourOutLoad({ 139: 50, 2434: 50, 157: 50, 2454: 9, 175: 9 }, 28)).toEqual([]);
+    const ids = POUR_OUT_POTIONS.flatMap(p => p.ids);
+    for (const kept of [139, 141, 143, 2434, 157, 159, 161, 2440, 2454, 175, 181, 227]) expect(ids).not.toContain(kept);
 });
 
 test('vial recovery takes whole groups of four identical three-dose potions up to one pack', () => {

@@ -1221,6 +1221,37 @@ async function batchSend5PerTick<T>(
     }
 }
 
+/** The item options of the held-item packet: Identify is the first, Empty the fourth. */
+const IDENTIFY_OPTION = 1, EMPTY_OPTION = 4;
+
+/**
+ * Uses `option` on the pack items, 5 a tick. OpHeldHandler.clearPendingAction() preserves userPath, so on the way to
+ * `walkToward` (e.g. Falador Teleport landing -> Falador West Bank after Sanfew) it costs zero extra ticks.
+ */
+async function useHeldOnTheWay(
+    s: Session,
+    items: readonly { slot: number }[],
+    option: number,
+    stop: () => boolean,
+    walkToward?: { x: number; z: number; level: number },
+    done: () => boolean = () => false,
+): Promise<void> {
+    const pos = s.sdk.getState()?.player;
+    const distToWalk = walkToward && pos && pos.level === walkToward.level
+        ? Math.max(Math.abs(pos.worldX - walkToward.x), Math.abs(pos.worldZ - walkToward.z))
+        : 0;
+    const use = (item: { slot: number }) => done() ? Promise.resolve()
+        : s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: option, reason: 'SDK' });
+    let rest = items;
+    if (walkToward && distToWalk > 2 && distToWalk <= 35 && hasDirectChannel(s)) {
+        await s.direct({ type: 'walkTo', x: walkToward.x, z: walkToward.z, running: true, reason: 'SDK' }).catch(() => undefined);
+        await Promise.allSettled(items.slice(0, 4).map(use));
+        await waitTicks(s, 1);
+        rest = items.slice(4);
+    }
+    await batchSend5PerTick(s, rest, stop, use);
+}
+
 export async function identifyPackHerbs5PerTick(
     s: Session,
     dirtySet: ReadonlySet<number>,
@@ -1232,34 +1263,7 @@ export async function identifyPackHerbs5PerTick(
     if (herbs.length === 0 || stop() || (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return 0;
     if (s.sdk.getState()?.bank.isOpen) await closeBankForWalk(s);
     const before = herbs.length;
-    const pos = s.sdk.getState()?.player;
-    const distToWalk = walkToward && pos && pos.level === walkToward.level
-        ? Math.max(Math.abs(pos.worldX - walkToward.x), Math.abs(pos.worldZ - walkToward.z))
-        : 0;
-    // OpHeldHandler.clearPendingAction() preserves userPath, so identifying herbs while running toward the bank
-    // (e.g. Falador Teleport landing -> Falador West Bank after Sanfew) costs zero extra ticks.
-    if (walkToward && distToWalk > 2 && distToWalk <= 35 && hasDirectChannel(s)) {
-        let idx = 0;
-        const firstChunk = herbs.slice(0, 4);
-        idx += firstChunk.length;
-        await s.direct({ type: 'walkTo', x: walkToward.x, z: walkToward.z, running: true, reason: 'SDK' }).catch(() => undefined);
-        await Promise.allSettled(firstChunk.map(item => {
-            if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
-            return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-        }));
-        await waitTicks(s, 1);
-        if (idx < herbs.length && !stop()) {
-            await batchSend5PerTick(s, herbs.slice(idx), stop, item => {
-                if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
-                return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-            });
-        }
-    } else {
-        await batchSend5PerTick(s, herbs, stop, item => {
-            if ((s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp) return Promise.resolve();
-            return s.direct({ type: 'useInventoryItem', slot: item.slot, optionIndex: 1, reason: 'SDK' });
-        });
-    }
+    await useHeldOnTheWay(s, herbs, IDENTIFY_OPTION, stop, walkToward, () => (s.sdk.getSkillXp('Herblore') ?? 0) >= targetXp);
     let after = s.sdk.getInventory().filter(i => dirtySet.has(i.id)).length;
     if (after === before && !stop()) {
         await waitTicks(s, 1);
@@ -1601,6 +1605,96 @@ export function druidDecantLoad(stock: Stock, missing: number) {
     return load;
 }
 
+/** Potions from this stage that Slayer drinks (slayer-training.ts takeBoosts); the rest of the super attacks are poured out. */
+const SLAYER_SUPER_ATTACKS = 24;
+/**
+ * The potions that a vial trip pours out, in this order, the fewest doses first. The Empty option (server
+ * emptying/empty_vial.rs2, no delay) leaves the vial of any potion, so each brewed potion gives its vial back. Prayer,
+ * super strength, antifire and antipoison potions stay for the later stages.
+ */
+export const POUR_OUT_POTIONS: readonly { ids: readonly number[]; keep?: number }[] = [
+    { ids: [125, 123, 121, 2428] }, // attack
+    { ids: [119, 117, 115, 113] }, // strength
+    { ids: [137, 135, 133, 2432] }, // defence
+    { ids: [131, 129, 127, 2430] }, // restore
+    { ids: [3014, 3012, 3010, 3008] }, // energy
+    { ids: [155, 153, 151, 2438] }, // fishing
+    { ids: [149, 147, 145, 2436], keep: SLAYER_SUPER_ATTACKS }, // super attack
+];
+const POUR_OUT_IDS: ReadonlySet<number> = new Set(POUR_OUT_POTIONS.flatMap(p => p.ids));
+/** The water beside a herb bank: 13 tiles from Falador West, 46 from Yanille. */
+const VIAL_WATER = [
+    { bank: FALADOR_WEST_BANK, stand: { x: 2949, z: 3380, level: 0 } },
+    { bank: YANILLE_BANK, stand: WIZARDS_GUILD_VIALS.sinkStand },
+] as const;
+/** Fewer vials than this do not pay a trip, unless they finish the level. */
+const POUR_OUT_MIN = 6;
+
+/** The banked empty vials and potions to take for `want` vials. */
+export function pourOutLoad(stock: Stock, want: number): { id: number; amount: number }[] {
+    const load: { id: number; amount: number }[] = [];
+    let left = Math.min(28, want);
+    const take = (id: number, spare: number) => {
+        const amount = Math.min(left, spare);
+        if (amount <= 0) return 0;
+        load.push({ id, amount });
+        left -= amount;
+        return amount;
+    };
+    take(VIAL_EMPTY_ID, stock[VIAL_EMPTY_ID] ?? 0);
+    for (const { ids, keep = 0 } of POUR_OUT_POTIONS) {
+        let spare = ids.reduce((n, id) => n + (stock[id] ?? 0), 0) - keep;
+        for (const id of ids) spare -= take(id, Math.min(spare, stock[id] ?? 0));
+    }
+    return load;
+}
+
+/** Uses every empty vial of the pack on the sink or fountain beside `stand`; gives the vials of water made. */
+async function fillPackVials(s: Session, stand: { x: number; z: number; level: number }, stop: () => boolean): Promise<number> {
+    const start = held(s, VIAL_WATER_ID);
+    await walkToTile(s, stand, 'vial water', stop, 0);
+    while (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
+        const vial = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY_ID);
+        const water = s.sdk.getState()?.nearbyLocs.find(l => /^(sink|fountain)$/i.test(l.name) && Math.abs(l.x - stand.x) <= 3 && Math.abs(l.z - stand.z) <= 3);
+        if (!vial || !water) break;
+        const before = held(s, VIAL_WATER_ID);
+        await s.sdk.sendUseItemOnLoc(vial.slot, water.x, water.z, water.id);
+        if (!(await waitUntil(s, () => held(s, VIAL_WATER_ID) > before || stop(), { timeoutTicks: 8 }))) break;
+        // water_sources.rs2 ends fill_container_water with p_delay(0); wait 1 tick before next vial.
+        await waitTicks(s, 1);
+    }
+    return held(s, VIAL_WATER_ID) - start;
+}
+
+/** Turns banked potions into vials of water at the water nearest to the player. 0 when the bank holds too few. */
+async function pourOutVials(s: Session, want: number, stop: () => boolean): Promise<number> {
+    if (!hasDirectChannel(s)) return 0;
+    const enough = (stock: Stock) => pourOutLoad(stock, want).reduce((n, l) => n + l.amount, 0) >= Math.min(want, POUR_OUT_MIN);
+    if (!enough(currentStock(s))) return 0;
+    const start = s.tick();
+    const p = s.sdk.getState()?.player;
+    const dist = (b: { x: number; z: number }) => (p ? Math.abs(b.x - p.worldX) + Math.abs(b.z - p.worldZ) : 0);
+    const { bank, stand } = [...VIAL_WATER].sort((a, b) => dist(a.bank) - dist(b.bank))[0]!;
+    await openBankAt(s, bank, 'pour out bank', stop);
+    const load = pourOutLoad(captureOpenBank(s), want);
+    if (stop() || !load.length) return 0;
+    const turn = await trySingleTickBankTurnaround(s, {
+        depositIds: [...new Set(s.sdk.getInventory().map(i => i.id))], withdraws: load, closeBank: true, stop, timeoutTicks: 8,
+    });
+    if (turn !== 'ok') {
+        await depositPackFastOrBot(s, stop, new Set());
+        if (!(await withdrawItemsBatchFast(s, load, { stop, timeoutTicks: 8 })).ok) return 0;
+        await closeBankForWalk(s);
+    }
+    await useHeldOnTheWay(s, s.sdk.getInventory().filter(i => POUR_OUT_IDS.has(i.id)), EMPTY_OPTION, stop, stand);
+    const filled = await fillPackVials(s, stand, stop);
+    await openBankAt(s, bank, 'pour out deposit', stop);
+    await depositPackFastOrBot(s, stop, new Set());
+    captureOpenBank(s);
+    console.log(`DRUID_POUR_OUT vials=${filled} want=${want} ticks=${s.tick() - start} load=${JSON.stringify(load)}`);
+    return filled;
+}
+
 async function reuseDruidVials(s: Session, target: number, stop: () => boolean) {
     if (!hasDirectChannel(s)) return;
     // Called with the Yanille bank open. Bank the full bottles before taking
@@ -1724,17 +1818,7 @@ export async function gatherWizardsGuildVials(
         }
 
         if (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
-            await walkToTile(s, WIZARDS_GUILD_VIALS.sinkStand, 'Yanille sink', stop, 0);
-            while (held(s, VIAL_EMPTY_ID) > 0 && !stop()) {
-                const vial = s.sdk.getInventory().find(i => i.id === VIAL_EMPTY_ID);
-                const sink = s.sdk.getState()?.nearbyLocs.find(l => l.id === WIZARDS_GUILD_VIALS.sink.id || (/sink/i.test(l.name) && Math.abs(l.x - WIZARDS_GUILD_VIALS.sink.x) <= 2 && Math.abs(l.z - WIZARDS_GUILD_VIALS.sink.z) <= 2));
-                if (!vial || !sink) break;
-                const before = held(s, VIAL_WATER_ID);
-                await s.sdk.sendUseItemOnLoc(vial.slot, sink.x, sink.z, sink.id);
-                if (!(await waitUntil(s, () => held(s, VIAL_WATER_ID) > before || stop(), { timeoutTicks: 8 }))) break;
-                // water_sources.rs2 ends fill_container_water with p_delay(0); wait 1 tick before next vial.
-                await waitTicks(s, 1);
-            }
+            await fillPackVials(s, WIZARDS_GUILD_VIALS.sinkStand, stop);
         }
 
         const waterNow = held(s, VIAL_WATER_ID);
@@ -4146,13 +4230,16 @@ export async function runHerbloreDruids(
                 continue;
             }
             if (action.kind === 'gather_vials') {
-                if (s.sdk.getState()?.bank?.isOpen) await closeBankForWalk(s);
-                if (await buyObliVials(s, targetXp, stop)) continue;
                 const remXp = Math.max(0, targetXp - currentXp());
                 const targetVials = vialsNeededForTargetXp(currentLevel(), currentStock(s), remXp, reserveExclude);
+                const reusePotions = opts.targetLevel === 99 && !opts.reserveHighHerbsFor34;
+                const poured = reusePotions ? await pourOutVials(s, targetVials, stop) : 0;
+                vialsFilled += poured;
+                if (poured > 0) continue;
+                if (s.sdk.getState()?.bank?.isOpen) await closeBankForWalk(s);
+                if (await buyObliVials(s, targetXp, stop)) continue;
                 const vRes = await gatherWizardsGuildVials(s, {
-                    targetVials, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop,
-                    reusePotions: opts.targetLevel === 99 && !opts.reserveHighHerbsFor34,
+                    targetVials, cap: Math.min(3500, opts.cap - (s.tick() - start)), stop, reusePotions,
                 });
                 vialsPicked += vRes.vialsEmptyPicked;
                 vialsFilled += vRes.vialsWaterBanked;
