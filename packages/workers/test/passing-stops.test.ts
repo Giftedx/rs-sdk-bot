@@ -38,15 +38,15 @@ describe('passing stops', () => {
 
     test('the Holy Grail sweep withdraws one bucket for the Entrana glass, and only then', () => {
         const bank = [{ id: BUCKET, count: 10 }], pack: { id: number; count: number }[] = [];
-        expect(passingWithdraw('grail', NEW, { pack, bank, free: 19 }, ON)).toEqual([{ id: BUCKET, count: 1 }]);
-        expect(passingWithdraw('grail', NEW, { pack, bank: [...bank, { id: SAND, count: 1 }], free: 19 }, ON)).toEqual([{ id: SAND, count: 1 }]);
-        expect(passingWithdraw('grail', NEW, { pack, bank, free: 19 }, {})).toEqual([]);
-        expect(passingWithdraw('merlin', NEW, { pack, bank, free: 19 }, ON)).toEqual([]);
-        expect(passingWithdraw('grail', NEW, { pack, bank: [], free: 19 }, ON)).toEqual([]);
-        expect(passingWithdraw('grail', NEW, { pack, bank, free: 5 }, ON)).toEqual([]);
-        expect(passingWithdraw('grail', NEW, { pack: [{ id: BUCKET, count: 1 }], bank, free: 19 }, ON)).toEqual([]);
-        expect(passingWithdraw('grail', NEW, { pack, bank: [...bank, { id: GLASS, count: 1 }], free: 19 }, ON)).toEqual([]);
-        expect(passingWithdraw('grail', flags('not started', 'complete'), { pack, bank, free: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', NEW, { pack, bank, free: 19, empty: 19 }, ON)).toEqual([{ id: BUCKET, count: 1 }]);
+        expect(passingWithdraw('grail', NEW, { pack, bank: [...bank, { id: SAND, count: 1 }], free: 19, empty: 19 }, ON)).toEqual([{ id: SAND, count: 1 }]);
+        expect(passingWithdraw('grail', NEW, { pack, bank, free: 19, empty: 19 }, {})).toEqual([]);
+        expect(passingWithdraw('merlin', NEW, { pack, bank, free: 19, empty: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', NEW, { pack, bank: [], free: 19, empty: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', NEW, { pack, bank, free: 5, empty: 5 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', NEW, { pack: [{ id: BUCKET, count: 1 }], bank, free: 19, empty: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', NEW, { pack, bank: [...bank, { id: GLASS, count: 1 }], free: 19, empty: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', flags('not started', 'complete'), { pack, bank, free: 19, empty: 19 }, ON)).toEqual([]);
     });
 
     test('Crandor gives the Observatory at most the 2 planks in reach', () => {
@@ -89,14 +89,15 @@ describe('passing stops', () => {
 
     test('Dragon Slayer withdraws the berries and the leaves together or not at all; Holy Grail withdraws the coins for Wyson', () => {
         const both = [{ id: REDBERRY, count: 3 }, { id: WOAD, count: 2 }];
-        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10 }, ON)).toEqual(both);
-        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: [both[0]!], free: 10 }, ON)).toEqual([]);
-        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 5 }, ON)).toEqual([]);
-        expect(passingWithdraw('dragon', GOB('complete'), { pack: [], bank: both, free: 10 }, ON)).toEqual([]);
-        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10 }, {})).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10, empty: 10 }, ON)).toEqual(both);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 3, empty: 11 }, ON)).toEqual(both);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: [both[0]!], free: 10, empty: 10 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 9, empty: 9 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('complete'), { pack: [], bank: both, free: 10, empty: 10 }, ON)).toEqual([]);
+        expect(passingWithdraw('dragon', GOB('started'), { pack: [], bank: both, free: 10, empty: 10 }, {})).toEqual([]);
         const glassOwned = [{ id: GLASS, count: 1 }, { id: COINS, count: 500 }];
-        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: [...glassOwned, both[0]!], free: 19 }, ON)).toEqual([{ id: COINS, count: 20 }]);
-        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: glassOwned, free: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: [...glassOwned, both[0]!], free: 19, empty: 19 }, ON)).toEqual([{ id: COINS, count: 20 }]);
+        expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: glassOwned, free: 19, empty: 19 }, ON)).toEqual([]);
     });
 
     test('no stop runs without the plan row flag', () => {

@@ -2622,7 +2622,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 p.withdraw.push(...hubBank);
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
-            const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots() });
+            const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots(), empty: 28 - stays - slotsFor([...p.withdraw, ...extraSupplyItems], pack()) });
             if (passing.length) {
                 for (const item of passing) {
                     hubIds.add(item.id);

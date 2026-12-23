@@ -783,18 +783,18 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...(['plain', 'redberries'] as const).map((mode) => ({ key: `extra:dig-to-varrock-${mode}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
       scriptArgs: [`scripts/aio-quester.ts sweep dig${mode === 'redberries' ? ' QUEST_PASSING_STOPS=1' : ''}`, 'scripts/aio-logistics.ts bank-all 3185 3436 0'],
       presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [...(PRESETS.quest_dig!.inventory ?? []), { id: 995, count: 2000 }] },
-      pass: (s: string) => /ok=2 failed=0/.test(s) && /^QUEST_PASSING_STOP .*"stop":"redberries","item":1951,"took":3/m.test(s) === (mode === 'redberries') } as BenchCase)),
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_PASSING_STOP .*"stop":"redberries","item":1951,"took":3/m.test(s) === (mode === 'redberries') } as BenchCase)),
     // Holy Grail with the stops of extra:sweep-grail-passing-stops in both arms: 'stops' owns the redberries, so it also
     // buys the woad leaves and starts Goblin Diplomacy; 'plain' has it started and owns none.
     ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1'],
-      presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 0, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0, ...(mode === 'plain' ? { 62: 1 } : {}) },
+      presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 0, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0, 62: mode === 'plain' ? 1 : 0 },
         bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 },
           ...(mode === 'stops' ? [{ id: 1951, count: 3 }] : [])] },
       pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"woad","item":1793,"took":2/m.test(s) === (mode === 'stops')
         && /^QUEST_PASSING_STOP \{"stop":"bartender","ticks":\d+\}/m.test(s) === (mode === 'stops') } as BenchCase)),
-    // Dragon Slayer as extra:sweep-dragon-passing-planks, with the redberries and the woad leaves in the bank or not.
+    // Dragon Slayer as extra:sweep-dragon-passing-planks (whose preset has Goblin Diplomacy complete), with the redberries and the woad leaves in the bank or not.
     ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-dragon-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'dragon', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2951, z: 3451, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 62: 1 },

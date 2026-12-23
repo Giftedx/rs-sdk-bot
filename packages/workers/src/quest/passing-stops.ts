@@ -73,17 +73,21 @@ export function dyeStopCount(stop: DyeStop, flags: Flags, owned: (id: number) =>
     return pack(ONION) >= 2 && pack(COINS) >= DYE_COINS ? 1 : 0;
 }
 
+/** 3 redberries, the woad stack and the 2 onions of the next stop. */
+const DYE_CHAIN_SLOTS = 6;
+/** What Dragon Slayer itself picks up at one time: Melzar's key, one maze key, a map part and the Duke's shield. */
+const DRAGON_PICKUP_SLOTS = 4;
 type Rows = readonly { id: number; count: number }[];
 /**
  * The bank items that a host sweep withdraws for its stops: for Holy Grail the bucket that Entrana's sandpit fills and
- * Wyson's coins, for Dragon Slayer the redberries and the woad leaves that Aggie takes.
+ * Wyson's coins, for Dragon Slayer the redberries and the woad leaves that Aggie takes. `free` leaves out the slots that
+ * the sweep reserves for pickups and food; `empty` counts them.
  */
-export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
+export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number; empty: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
     if (!passingStopsOn(env)) return [];
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id), pack = (id: number) => countById(o.pack, id);
     if (quest === 'dragon') {
-        // Slots: 3 redberries, the woad stack and the 2 onions of the next stop.
-        if (o.free < 6 || !gobdipDyesOwed(flags, owned) || owned(REDBERRY) < 3 || owned(WOAD) < 2) return [];
+        if (o.empty < DYE_CHAIN_SLOTS + DRAGON_PICKUP_SLOTS || !gobdipDyesOwed(flags, owned) || owned(REDBERRY) < 3 || owned(WOAD) < 2) return [];
         return [{ id: REDBERRY, count: 3 - pack(REDBERRY) }, { id: WOAD, count: 2 - pack(WOAD) }].filter(i => i.count > 0);
     }
     const glass = glassWithdraw(quest, flags, o);
