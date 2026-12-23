@@ -7,7 +7,7 @@
 import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
-import {leaveGhostBasement,retainedGhostSkull} from '../../packages/workers/src/quest/helpers';
+import {leaveGhostBasement,retainedGhostSkull,takeLumbridgeKnife,takesLumbridgeKnife} from '../../packages/workers/src/quest/helpers';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {readSkullResume,validateSkullResume,SKULL_WAIT_TICKS} from '../ghost-skull-entry';
 
@@ -35,7 +35,7 @@ export const COFFIN_COMPLETE_PLAN = ['R', 'R', 'R'] as const;
 // Hetty then skips the Rimmington field (Wydin -> field -> range 129 against 58).
 const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
 const ONION = 1957;
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean } = {}) {
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     try {
@@ -85,6 +85,11 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
     const amuletOwned = q.has(ITEM.amulet) || (q.s.sdk.getEquipment() ?? []).some((i: any) => i.id === ITEM.amulet);
     if (!amuletOwned) {
         await q.openDoor('church door', 3238, 3210);
+        // GHOST_ROUTE_KNIFE=1: the knife of the 3-tick pickaxe (gather/knife-reset.ts), 76 planner tiles on each leg of
+        // this quest against 162 on the way from the coffin to the Cook's egg.
+        const at = q.pos();
+        if (at && takesLumbridgeKnife(!!options.knife, { x: at.worldX, z: at.worldZ, level: at.level }, q.inv(), q.s.sdk.getEquipment()))
+            await takeLumbridgeKnife(q.s, async to => { await q.walk('knife', [to]); return q.near(to.x, to.z, 3); });
         if (!q.near(3234, 3157, 6)) await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 6 }]);
         await q.openDoor('urhney door', 3234, 3156);
         await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
@@ -150,7 +155,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
     // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
     const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
-        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first') });
+        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: process.env.GHOST_ROUTE_KNIFE === '1' || process.argv.includes('GHOST_ROUTE_KNIFE=1') });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));

@@ -934,11 +934,11 @@ test('a live pack-only Cook job with routeEndKitchen hands in and ends at the ki
 });
 
 test('the cook job takes the Lumbridge knife only from close by, with room and with none held', async () => {
-    const { cookTakesKnife } = await import('../src/quest/cook-job');
+    const { takesLumbridgeKnife } = await import('../src/quest/helpers');
     const coffin = { x: 3248, z: 3193, level: 0 };
-    expect(cookTakesKnife(true, coffin, [{ id: 1925 }])).toBe(true);
-    expect(cookTakesKnife(false, coffin, [])).toBe(false);
-    expect(cookTakesKnife(true, coffin, [{ id: 946 }])).toBe(false);
-    expect(cookTakesKnife(true, { x: 3092, z: 3243, level: 0 }, [])).toBe(false);
-    expect(cookTakesKnife(true, coffin, Array.from({ length: 25 }, (_, i) => ({ id: 2000 + i })))).toBe(false);
+    expect(takesLumbridgeKnife(true, coffin, [{ id: 1925 }])).toBe(true);
+    expect(takesLumbridgeKnife(false, coffin, [])).toBe(false);
+    expect(takesLumbridgeKnife(true, coffin, [{ id: 946 }])).toBe(false);
+    expect(takesLumbridgeKnife(true, { x: 3092, z: 3243, level: 0 }, [])).toBe(false);
+    expect(takesLumbridgeKnife(true, coffin, Array.from({ length: 25 }, (_, i) => ({ id: 2000 + i })))).toBe(false);
 });

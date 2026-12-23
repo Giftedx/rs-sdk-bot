@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
@@ -1100,22 +1100,22 @@ describe('the row runner rules', () => {
     test('arrows-own prices the Lowe arrows for those its owned parts do not make, so owned arrows or parts farm nothing', () => {
         const raw = { name: 'Solo', inventory: [], skills: [{ name: 'Thieving', xp: XP_99 }] };
         const bank = (extra: { id: number; name: string; count: number }[]) => parseStatusView({ ...raw, bank: [{ id: 995, name: 'Coins', count: 100 }, ...extra] }, 'Solo')!;
-        // 750 arrows: bought in one pass from Lowe's full shelf of 1,500 with zero Gerrant feather buy.
-        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(loweArrowCost(IRON_ARROW_GOAL));
+        // ARROWS_OWN_GOAL arrows (the limpwurt hunt and the dragons): bought in one pass from Lowe's shelf of 1,500.
+        expect(purchaseCost('arrows-own', 15555, bank([]))).toBe(loweArrowCost(ARROWS_OWN_GOAL));
         // Feathers without shafts or tips make no arrow.
-        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(loweArrowCost(IRON_ARROW_GOAL));
-        expect(purchaseCost('arrows-own', 15555, bank([{ id: 884, name: 'Iron arrow', count: IRON_ARROW_GOAL }]))).toBe(0);
-        const parts = [{ id: 314, name: 'Feather', count: IRON_ARROW_GOAL }, { id: 52, name: 'Arrow shaft', count: IRON_ARROW_GOAL }, { id: 40, name: 'Iron arrowtips', count: IRON_ARROW_GOAL }];
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 314, name: 'Feather', count: 105 }]))).toBe(loweArrowCost(ARROWS_OWN_GOAL));
+        expect(purchaseCost('arrows-own', 15555, bank([{ id: 884, name: 'Iron arrow', count: ARROWS_OWN_GOAL }]))).toBe(0);
+        const parts = [{ id: 314, name: 'Feather', count: ARROWS_OWN_GOAL }, { id: 52, name: 'Arrow shaft', count: ARROWS_OWN_GOAL }, { id: 40, name: 'Iron arrowtips', count: ARROWS_OWN_GOAL }];
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, bank(parts)), bank([]))).toBeNull();
-        // Coins covering IRON_ARROW_NEED (695) but slightly shy of IRON_ARROW_GOAL (750) spend available coins without
+        // Coins covering IRON_ARROW_NEED (695) but shy of ARROWS_OWN_GOAL (1,000) spend available coins without
         // walking to Ardougne to farm the small margin.
         const live = parseStatusView({ ...raw, inventory: [
             { id: 40, name: 'Iron arrowtips', count: 750 }, { id: 884, name: 'Iron arrow', count: 90 }, { id: 52, name: 'Arrow shaft', count: 495 },
             { id: 995, name: 'Coins', count: 2_000 }, { id: 314, name: 'Feather', count: 270 },
         ], bank: [{ id: 995, name: 'Coins', count: 1000 }] }, 'Solo')!;
         expect(IRON_ARROW_NEED).toBe(695);
-        expect(IRON_ARROW_GOAL).toBe(750);
-        expect(loweArrowCost(IRON_ARROW_GOAL - 360)).toBe(3_256);
+        expect(ARROWS_OWN_GOAL).toBe(1_000);
+        expect(loweArrowCost(750 - 360)).toBe(3_256);
         expect(loweArrowCost(IRON_ARROW_NEED - 360)).toBeLessThanOrEqual(3_000);
         expect(purchaseCost('arrows-own', 15555, live)).toBe(3_000);
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, live), live)).toBeNull();
