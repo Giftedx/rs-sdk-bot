@@ -183,11 +183,13 @@ const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
-export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false): MasterKey {
+/** Coins for a Chaeldar task: a cave crawler roll buys eight bottles of antipoison. */
+const CHAELDAR_MIN_COINS = 4_500;
+export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
     // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips carry the same XP.
-    return reachesChaeldar ? 'chaeldar' : 'vannaka';
+    return reachesChaeldar && coins >= CHAELDAR_MIN_COINS ? 'chaeldar' : 'vannaka';
 }
 
 export function shouldSkipSlayerTask(
@@ -1301,13 +1303,16 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
 }
 
 
+const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
+    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+    kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
+};
+/** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
+export const spareForTask = (name: SlayerTaskName, id: number): boolean =>
+    id === 229 || BOOST_POTION_IDS.has(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
+
 /** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
 async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
-    const uses: Partial<Record<SlayerTaskName, readonly number[]>> = {
-        banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
-        kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
-    };
-    const spare = TASK_KIT.filter(id => !uses[name]?.includes(id));
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
@@ -1315,7 +1320,7 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
     try {
         const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
-        await depositPack(s, i => i.id !== 229 && !BOOST_POTION_IDS.has(i.id) && !spare.includes(i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
+        await depositPack(s, i => !spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
         if (foods.length > 6) await withdrawFastOrBot(s, [{ id: foods[0]!.id, amount: 6 }]);
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
@@ -1465,7 +1470,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const canTeleExit = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
         const antiBudget = taverleyAntipoisonBudget(name, canTeleExit);
         const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
-        if (needKey || needShield || (needAntipoison() && cover(s.bankView?.() ?? []) > 0)) {
+        if (needKey || needShield || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer Taverley bank start unknown');
@@ -1473,11 +1478,15 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
             try {
                 const reqs: { id: number; amount: number }[] = [];
+                // One-dose bottles and the kit of other tasks leave no room for the key, the shield and full bottles.
+                if (s.sdk.getInventory().length > 20) {
+                    await depositPack(s, i => !spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id)));
+                }
                 if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
                 if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
                 if (needAntipoison()) {
                     const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
-                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget));
+                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, 24 - s.sdk.getInventory().length))));
                 }
                 if (reqs.length) await withdrawFastOrBot(s, reqs);
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -2193,7 +2202,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id) || BOOST_POTION_IDS.has(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -2268,7 +2277,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
-        const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity);
+        const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
+            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995));
         let task = await assignment(s, walk, stop, tasks === 0, preferred);
         const eq = s.sdk.getEquipment();
         const inv = s.sdk.getInventory();
