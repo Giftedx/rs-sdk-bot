@@ -641,14 +641,17 @@ export async function runGoutweedTrip(s: Session, deps: GoutweedTripDeps, o: {
             await deps.leaveBank();
         }
         phase('bank');
-        if (!(await castAgain('trollheim'))) throw Error('goutweed trip: the Trollheim teleport did not move the player');
-        await deps.walk(STORE_DOOR_SOUTH, 'goutweed storeroom door');
-        for (let i = 0; i < 6 && !inStoreroom(player()) && !o.stop(); i++) {
-            await s.sdk.sendInteractLoc(STORE_DOOR.x, STORE_DOOR.z, STORE_DOOR.id, 1);
-            await waitUntil(s, () => inStoreroom(player()), { timeoutTicks: 6 });
+        // Banked goutweed that fills the pack goes straight to Sanfew. Live NotHaggis took 24 to the crate and had no slot.
+        if (held(GOUTWEED_ID) === 0 || takes - held(GOUTWEED_ID) >= GOUTWEED_MIN_TAKES) {
+            if (!(await castAgain('trollheim'))) throw Error('goutweed trip: the Trollheim teleport did not move the player');
+            await deps.walk(STORE_DOOR_SOUTH, 'goutweed storeroom door');
+            for (let i = 0; i < 6 && !inStoreroom(player()) && !o.stop(); i++) {
+                await s.sdk.sendInteractLoc(STORE_DOOR.x, STORE_DOOR.z, STORE_DOOR.id, 1);
+                await waitUntil(s, () => inStoreroom(player()), { timeoutTicks: 6 });
+            }
+            if (!inStoreroom(player())) throw Error('goutweed trip: the storeroom door did not let the player in (Eadgar\'s Ruse done?)');
+            phase('to-crate');
         }
-        if (!inStoreroom(player())) throw Error('goutweed trip: the storeroom door did not let the player in (Eadgar\'s Ruse done?)');
-        phase('to-crate');
     }
     if (inStoreroom(player())) {
         crate = await runGoutweedCrate(s, { stop: o.stop, log, canStep: o.canStep, ...(o.want ? { want: o.want } : {}) });
