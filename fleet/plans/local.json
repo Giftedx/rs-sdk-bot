@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798024579778,
+ "at": 1798031862145,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -205,7 +205,9 @@
     "--retry-repeat",
     "plan-47-qp-frem-ikov-misc:2",
     "--retry-repeat",
-    "plan-48-qp-frem-ikov-misc:3"
+    "plan-48-qp-frem-ikov-misc:3",
+    "--retry-repeat",
+    "plan-51-watchtower:1"
    ],
    "enabled": true,
    "repeat": false,
