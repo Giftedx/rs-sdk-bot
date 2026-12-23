@@ -29,7 +29,7 @@ test('a walk failure with no detail keeps the plain text', () => {
 
 test('inPlaceResumeStepIndex skips pre-quest prep steps when resuming Dragon Slayer inside Elvarg lair', () => {
     const steps = [
-        { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
+        { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1', quest: 'Dragon Slayer' },
         { text: 'scripts/route/stall-cakes.ts 15', quest: 'Dragon Slayer' },
         { text: 'scripts/aio-quester.ts sweep dragon', quest: 'Dragon Slayer' },
     ];

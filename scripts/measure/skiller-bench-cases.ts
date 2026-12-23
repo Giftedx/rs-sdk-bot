@@ -2985,6 +2985,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // -no-hammer: the end of The Knight's Sword. The account owns no hammer and buys one on the walk to the anvil.
     ...([
       ['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']], ['steel-nails-12-mithril-axe-no-hammer', ['MITHRIL_AXE=1']],
+      ['steel-nails-12-adamant-axe-no-hammer', ['MITHRIL_AXE=1', 'ADAMANT_AXE=1']],
     ] as const).map(([name, extra]) => ({
       key: `extra:${name}`,
       script: 'scripts/route/steel-nails.ts',
@@ -2998,7 +2999,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1265, count: 1 }, name.endsWith('-no-hammer') ? { id: 995, count: 200 } : { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
         varps: { 31: 100 },
       },
-      pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || /"mithrilAxe":true/.test(s)),
+      pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
     // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs:
     // with no coins it buys no arrow at Lowe.

@@ -476,7 +476,7 @@ export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
 ];
 // The 12 steel nails of Dragon Slayer's ship and the mithril axe, on one Dwarven Mine pass. No nail trip when the bank or the
 // pack holds both.
-const DRAGON_NAIL_STEP: RowStep = { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1' };
+const DRAGON_NAIL_STEP: RowStep = { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1' };
 export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
@@ -580,7 +580,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // dragon-slayer then takes the 12 nails from the bank. The step names no quest: a named quest is an output of its row.
     'knights-sword': {
         steps: [strictSweep('squire', "The Knight's Sword"), DRAGON_NAIL_STEP],
-        evidence: 'route ironman-board-order 12-knights-sword; extra:steel-nails-12-mithril-axe',
+        evidence: 'route ironman-board-order 12-knights-sword; extra:steel-nails-12-adamant-axe-no-hammer',
     },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     // The planner row takes one Agility and one Smithing pick (ironman-boards.json tourist-trap).

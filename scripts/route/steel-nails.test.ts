@@ -26,6 +26,8 @@ import {
     needsHammer,
     tripDone,
     wantsMithrilAxe,
+    wantedAxe,
+    trainMiningOnIron,
 } from './steel-nails';
 import {
     SMITHING_INTERFACE,
@@ -263,8 +265,9 @@ test('DWARVEN_MINE_IRON is walkable beside the (3044,9769) iron rock and norther
     expect(Math.max(Math.abs(DWARVEN_MINE_IRON.x - 3044), Math.abs(DWARVEN_MINE_IRON.z - 9769))).toBe(1);
 
     // Northern-chamber iron & mithril must precede coal so guild coal never forces backtracking north through 3046,9756.
-    expect(steelMineGoals(6, true)).toEqual([[IRON_ORE, 6], [MITHRIL_ORE, 1], [COAL, 16]]);
-    expect(steelMineGoals(6, false)).toEqual([[IRON_ORE, 6], [COAL, 12]]);
+    expect(steelMineGoals(6, 'mithril')).toEqual([[IRON_ORE, 6], [MITHRIL_ORE, 1], [COAL, 16]]);
+    expect(steelMineGoals(6, 'adamant')).toEqual([[IRON_ORE, 6], [449, 1], [COAL, 18]]);
+    expect(steelMineGoals(6, null)).toEqual([[IRON_ORE, 6], [COAL, 12]]);
 
     const cleared: Array<[number, number, number, number | undefined]> = [];
     const sdk = { blockDoorTemporarily: (l: number, x: number, z: number, ttl?: number) => { cleared.push([l, x, z, ttl]); return true; } };
@@ -272,4 +275,43 @@ test('DWARVEN_MINE_IRON is walkable beside the (3044,9769) iron rock and norther
     expect(cleared).toEqual([]);
     clearMiningGuildDoorBlock(sdk, 60);
     expect(cleared).toEqual([[MINING_GUILD_DOOR.level, MINING_GUILD_DOOR.x, MINING_GUILD_DOOR.z, 0]]);
+});
+
+test('an adamant axe needs Smithing 71 and chopping left to do; an owned mithril axe ends the wish', () => {
+    const fresh = { mining: 62, smithing: 83, woodcutting: 12 }, asked = { mithrilAxe: true, adamantAxe: true };
+    expect(wantedAxe(asked, [1353], fresh)).toBe('adamant');
+    expect(wantedAxe({ mithrilAxe: true }, [1353], fresh)).toBe('mithril');
+    expect(wantedAxe(asked, [1353], { ...fresh, smithing: 70 })).toBe('mithril');
+    expect(wantedAxe(asked, [1353], { ...fresh, woodcutting: 99 })).toBe('mithril');
+    for (const axe of [1355, 1357, 1359]) expect(wantedAxe(asked, [axe], fresh)).toBeNull();
+    expect(wantedAxe({}, [1353], fresh)).toBeNull();
+});
+
+test('the iron pass for Mining 70 keeps the nail ore, drops the rest with the gems, and gives up on empty rocks', async () => {
+    for (const [perCall, done] of [[Infinity, true], [0, false]] as const) {
+        let tick = 0, xp = 130_000;
+        let pack = [...Array(6).fill(IRON_ORE), 946, 1511].map((id: number) => id);
+        const asked: number[] = [];
+        const s = {
+            tick: () => tick,
+            onTick: (fn: () => void) => { const t = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(t); },
+            direct: async (a: { slot: number }) => { pack = pack.map((id, i) => i === a.slot ? 0 : id); return { success: true }; },
+            sdk: {
+                getState: () => ({ tick }),
+                getSkill: () => ({ baseLevel: xp >= 133_230 ? 70 : 69, experience: xp }),
+                getInventory: () => pack.flatMap((id, slot) => id ? [{ id, slot, count: 1 }] : []),
+            },
+        } as unknown as Parameters<typeof trainMiningOnIron>[0];
+        const dig = async (_s: unknown, gathers: { count: number }[]) => {
+            asked.push(gathers[0]!.count);
+            const n = Math.min(perCall, gathers[0]!.count);
+            for (let i = 0; i < n; i++) { xp += 875; pack.push(IRON_ORE); }
+            if (n) pack.push(1623);
+            if (!n) throw Error('mining: gathered 0');
+        };
+        expect(await trainMiningOnIron(s, 70, 6, dig as never)).toBe(done);
+        expect(asked).toEqual(done ? [4] : [4, 4]);
+        expect(pack.filter(id => id === IRON_ORE)).toHaveLength(6);
+        expect(pack).not.toContain(1623);
+    }
 });
