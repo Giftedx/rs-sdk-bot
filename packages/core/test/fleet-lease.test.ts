@@ -4,6 +4,7 @@ import { appendFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { acquireFleetLease, fleetGitRetryable, fleetPushRetryable, fleetGitWindow, fleetGitWindowAsync, fleetLeaseAllowsWorker, gitErrorDetail, writeFence, FLEET_LEASE_RENEW_MS, FLEET_LEASE_TTL_MS } from '../src/fleet-lease';
+import { rejection } from './fixtures/rejection';
 
 const git = (cwd: string, ...args: string[]) => fleetGitWindow(cwd, 'fleet lease fixture', 5000)([
     '-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', '-c', 'init.templateDir=', ...args,
@@ -512,7 +513,7 @@ test('fleetGitWindowAsync executes real git commands concurrently while keeping 
         // must abort near budgetMs, keep the 25 ms timer ticking throughout, and leave zero surviving descendants.
         const t0 = performance.now();
         const slow = fleetGitWindowAsync(process.cwd(), 'timeout-test', 1200);
-        await expect(slow(['-c', `alias.hang=!bun -e "await Bun.sleep(20000)" -- ${tag}`, 'hang'])).rejects.toThrow(/ETIMEDOUT|timed out|unavailable or changed/);
+        expect((await rejection(slow(['-c', `alias.hang=!bun -e "await Bun.sleep(20000)" -- ${tag}`, 'hang']))).message).toMatch(/ETIMEDOUT|timed out|unavailable or changed/);
         const elapsed = performance.now() - t0;
         expect(elapsed).toBeLessThan(6000);
         expect(ticks).toBeGreaterThanOrEqual(10);
