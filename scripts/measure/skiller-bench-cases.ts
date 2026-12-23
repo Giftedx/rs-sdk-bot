@@ -970,7 +970,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-frem-ikov-misc'], timeoutMs: 1_200_000,
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s),
       presetConfig: {
-        position: { x: 3092, z: 3243, level: 0 }, varps: completeQuestVarps(['viking', 'misc_quest', 'ikov', 'legendsquest']),
+        position: { x: 3092, z: 3243, level: 0 }, varps: { ...completeQuestVarps(['viking', 'misc_quest', 'ikov', 'legendsquest']), 77: 2, 28: -1 }, // the bar crawl done, no ice arrow chest yet
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 62, Prayer: 81, Magic: 74, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 67, Agility: 82, Thieving: 99 },
         equipment: [{ id: 1265, count: 1, slot: 3 }],
         bank: [...[[995, 20000], [303, 1], [1601, 4], [2357, 4], [558, 15], [299, 40], [2349, 6], [946, 2], [1511, 2], [1735, 1], [1931, 4], [1059, 3], [806, 6], [233, 1], [1061, 3], [1734, 2],
