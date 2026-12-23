@@ -437,6 +437,11 @@
    "side": "local",
    "server": "rs-sdk-demo.fly.dev",
    "reservation": "task-d3fc46f3-0a45-4208-a23f-4aa8b623e8aa"
+  },
+  "HaggisAgain": {
+   "side": "local",
+   "server": "rs-sdk-demo.fly.dev",
+   "reservation": "task-2f86345d-86b9-443d-998e-cb81a646e72e"
   }
  }
 }
