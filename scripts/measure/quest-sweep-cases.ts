@@ -952,6 +952,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter(i => ![379, 960, 1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1542, count: 1 },
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_SWEEP_BANK_DONE \{[^\r\n]*"buys":\[[0-9]/m.test(s) },
+    // A run that ended in the closet of the boots (the web shut, the kit in the pack) goes on in it, with no bank pass.
+    { key: 'extra:sweep-ikov-closet', script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2654, z: 9767, level: 0 }, varps: { ...PRESETS.quest_ikov!.varps, 26: 10 },
+        equipment: [...(PRESETS.quest_ikov!.equipment ?? []), { id: 86, count: 1, slot: 2 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10,.*"inPlace":true/m.test(s) && /^MILESTONE 100 /m.test(s) } as BenchCase,
     ...([['resume-s10', [{ id: 36, count: 1 }, { id: 590, count: 1 }], /^QUEST_SWEEP_LIGHT .*"made":\{"33":1\},"tinderbox":"banked again"/m, /^QUEST_SWEEP_GATHER .*"item":33,/m],
       ['resume-s10-spawn', [{ id: 590, count: 1 }], /^QUEST_SWEEP_GATHER .*"item":33,"how":"spawn"/m, /^QUEST_SWEEP_LIGHT /m]] as const).map(([mode, banked, has, hasNot]) =>
       ({ key: `extra:sweep-ikov-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,

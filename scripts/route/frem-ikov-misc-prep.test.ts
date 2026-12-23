@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { ikovPrepDone, hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -331,4 +331,13 @@ test('a bow hunt buys no sword', () => {
     expect(hunterBuysSword({ style: 'melee', ownsFastMelee: false, coins: 9000 })).toBe(true);
     expect(hunterBuysSword({ style: 'melee', ownsFastMelee: true, coins: 9000 })).toBe(false);
     expect(hunterBuysSword({ style: 'melee', ownsFastMelee: false, coins: 2149 })).toBe(false);
+});
+
+test('a session that ended inside the Temple of Ikov with the kit has no prep left', () => {
+    // Live NotHaggis plan-48: the prep ran again at (2654,9767) and found no route to Seers.
+    const kit = (id: number) => (id === 225 ? 20 : [86, 946, 33].includes(id) ? 1 : 0);
+    expect(ikovPrepDone({ worldX: 2654, worldZ: 9767, level: 0 }, kit)).toBe(true);
+    expect(ikovPrepDone({ worldX: 2654, worldZ: 9767, level: 0 }, () => 0)).toBe(false);
+    expect(ikovPrepDone({ worldX: 2727, worldZ: 3492, level: 0 }, kit)).toBe(false);
+    expect(ikovPrepDone(null, kit)).toBe(false);
 });

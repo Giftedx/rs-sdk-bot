@@ -14,6 +14,7 @@
 // lucien.rs2:89-95), climbs down the Hemenster cellar ladder and walks to its stage's first tile. Boots of lightness
 // or a lever piece in the pack skip the trip that gets them.
 import { openQuest } from './quest-lib';
+import { CONTESTED_WORD, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { countWhere } from '../../packages/core/src/inventory-count';
 
@@ -162,18 +163,30 @@ try {
             // pocket whose one way out is ikov_darkstairs back up (2638,9740, maps/m41_152.jm2); the web is reached only
             // from the lit landing 2641,9764 (:5). Live: 3 accounts landed in the pocket and failed "walk to web".
             if (!LIGHTS.some(id => q.has(id))) await q.fail('dark stairs: no lit light source in the pack');
-            await door('dark stairs down', DARK_DOWN, () => z() >= 9750 && z() < 9790);
+            // The closet of the boots: x 2653-2654, z 9767-9768. A run that ended in it starts in it again.
+            const inCloset = () => x() >= 2652 && x() <= 2655 && z() >= 9767 && z() <= 9769;
+            if (!inCloset()) await door('dark stairs down', DARK_DOWN, () => z() >= 9750 && z() < 9790);
             // The boots lie in a closet behind a slashable web (bigweb_slashable 2654,9766); the knife cuts it 1 time in
             // 2 (general_use/scripts/web.rs2:10-30). Trial 1: the pickup without this was "I can't reach that!".
-            await q.walk('to web', [{ x: WEB.x, z: WEB.z - 1, tol: 0 }]);
-            for (let i = 0; i < 16 && q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z); i++) {
-                await q.guard('web');
-                const fail0 = q.msgCount(/fail to cut through/i);
-                await q.useOnLoc(ITEM.knife, loc(WEB));
-                await q.waitUntil(() => !q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z) || q.msgCount(/fail to cut through/i) > fail0, 4);
+            const webShut = () => q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z);
+            const cutWeb = async () => {
+                for (let i = 0; i < 16 && webShut(); i++) {
+                    await q.guard('web');
+                    const fail0 = q.msgCount(/fail to cut through/i);
+                    await q.useOnLoc(ITEM.knife, loc(WEB));
+                    await q.waitUntil(() => !webShut() || q.msgCount(/fail to cut through/i) > fail0, 4);
+                }
+                if (webShut()) await q.fail('web');
+            };
+            if (!inCloset()) {
+                await q.walk('to web', [{ x: WEB.x, z: WEB.z - 1, tol: 0 }]);
+                await cutWeb();
             }
-            if (q.findLoc((k: any) => k.id === WEB.id && k.x === WEB.x && k.z === WEB.z)) await q.fail('web');
+            // Another player can take the boots: they grow back within 100 ticks (obj respawnrate default). The run waits
+            // for them logged out, where no board ticks, and goes on in the temple (quest/resume.ts ikovInPlace).
+            if (!ground(ITEM.boots) && !await q.waitUntil(() => !!ground(ITEM.boots), 2)) await q.fail(`boots taken by another player, ${CONTESTED_WORD} ${waitOfflineText(100)}`);
             await pickup('boots', ITEM.boots, BOOTS.x, BOOTS.z);
+            await cutWeb();
             await drop([ITEM.candle]);
             await wear(ITEM.boots, ITEM.bootsWorn);
             await door('dark stairs up', DARK_UP, () => z() > 9790);

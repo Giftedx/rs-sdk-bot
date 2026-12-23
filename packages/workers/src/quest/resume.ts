@@ -484,6 +484,17 @@ export function ikovSpent(stage: number): readonly number[] {
     return [];
 }
 
+/** The temple under Hemenster and its dark lower rooms, down to the closet of the boots (maps/m41_152.jm2, m41_153.jm2). */
+export const inIkovTemple = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 0 && p.x >= 2630 && p.x <= 2670 && p.z >= 9760 && p.z <= 9814;
+
+/**
+ * At stage 10 the script goes on inside the temple with its whole kit. The closet of the boots is shut by a web that grows
+ * back 100 ticks after a cut (general_use/scripts/web.rs2), so the walker has no way from it to a bank.
+ */
+export const ikovInPlace = (stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined =>
+    stage === 10 && inIkovTemple(here) && held(PENDANT_LUCIEN) > 0 && held(IKOV_KNIFE) > 0 && held(IKOV_LIT_CANDLE) > 0 && held(IKOV_LIMPWURT) >= 20 ? 1 : undefined;
+
 // Dragon Slayer: %dragonquest (varp 176; quests/quest_dragon/configs/quest_dragon.constant, complete 10 at
 // quest.constant:18). The journal also shows the side varps %dragon_oracle, %dragon_shield and %dragon_goblin (184, 186,
 // 187), the map pieces in the pack (inv only: dragon_journal.rs2:103, 110, 121) and the shield (:151-153). The stage is
@@ -1853,7 +1864,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
-    ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent },
+    ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
     gobdip: {
         key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld,

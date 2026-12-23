@@ -435,6 +435,13 @@ describe('ikov journal stage', () => {
         expect(resumeStart(ikov, 'Temple of Ikov', 10)).toEqual({ kind: 'resume', from: 1, spent: [], held: [86], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 20)).toEqual({ kind: 'resume', from: 2, spent: [33, 946], held: [86, 78], extra: [] });
         expect(resumeStart(ikov, 'Temple of Ikov', 90)).toEqual({ kind: 'refuse', reason: 'refused: Temple of Ikov journal stage 90 is complete' });
+        // Inside the temple with the whole kit (live NotHaggis plan-48: 2654,9767 behind the web) it goes on in place.
+        const kit = (id: number) => ({ 86: 1, 946: 1, 33: 1, 225: 20 } as Record<number, number>)[id] ?? 0;
+        const closet = { x: 2654, z: 9767, level: 0 };
+        expect(resumeStart(ikov, 'Temple of Ikov', 10, { here: closet, held: kit })).toEqual({ kind: 'resume', from: 1, spent: [], held: [], extra: [], inPlace: true });
+        expect(resumeStart(ikov, 'Temple of Ikov', 10, { here: closet, held: id => (id === 225 ? 19 : kit(id)) })).not.toHaveProperty('inPlace');
+        expect(resumeStart(ikov, 'Temple of Ikov', 10, { here: { x: 2574, z: 3321, level: 0 }, held: kit })).not.toHaveProperty('inPlace');
+        expect(resumeStart(ikov, 'Temple of Ikov', 20, { here: closet, held: kit })).not.toHaveProperty('inPlace');
         // quest-ikov.ts names its stages in this order.
         expect(readFileSync(join(REPO_ROOT, 'scripts/generated/quest-ikov.ts'), 'utf8')).toContain("const STAGES = ['start', 'low', 'arrows', 'warrior', 'winelda', 'teleport', 'lucien'] as const;");
     });

@@ -18,6 +18,7 @@ import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
+import { ikovInPlace } from '../../packages/workers/src/quest/resume';
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
@@ -1555,12 +1556,20 @@ export function ikovResumeBank(p: { worldX: number; worldZ: number; level: numbe
     return (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).some(k => hobgoblinInBounds(k, { x: p.worldX, z: p.worldZ })) ? FALADOR_WEST_BANK : undefined;
 }
 
+export const ikovPrepDone = (p: { worldX: number; worldZ: number; level: number } | null | undefined, has: (id: number) => number): boolean =>
+    !!p && ikovInPlace(10, { x: p.worldX, z: p.worldZ, level: p.level }, has) !== undefined;
+
 async function prepIkov(s: Session, deadlineTick: number, forcedSite?: HobgoblinSite) {
     // The feed read takes about 4 seconds. It starts here, so the farm does not wait for it.
     const crowd = forcedSite ? Promise.resolve(null) : hobgoblinCrowd(s.name, accountServer(s.name));
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
     const resumed = ikovResumeBank(s.sdk.getState()?.player);
+    // A session that ended inside the temple holds the whole kit: the quest goes on where it stands (resume.ts ikovInPlace).
+    if (ikovPrepDone(s.sdk.getState()?.player, id => held(s, id) + (equipped(s, id) ? 1 : 0))) {
+        console.log('NOTE ikov-prep-done inside the temple with the kit');
+        return;
+    }
     await openBankAt(s, resumed || SEERS_BANK, resumed ? 'Ikov resume bank' : 'Seers bank');
     let bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     const owned = (id: number) => held(s, id) + banked(s, id);
