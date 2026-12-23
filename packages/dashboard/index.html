@@ -77,7 +77,7 @@ body{background:radial-gradient(ellipse at top,#343023,#171613 70%)}
 @media(min-width:1000px){.fleet-columns,.fleet-row{grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr) 58px 45px 42px}.work-metric{font-size:12px;color:var(--gold);white-space:nowrap}}
 #latest-gain{color:var(--win);border-color:#68745a;max-width:30%;font-size:11px;padding:2px 6px;flex:none}
 @media(max-width:1199px){#latest-gain{display:none}}
-</style><link rel="stylesheet" href="/map-shell.css"><link rel="stylesheet" href="/client-shell.css"><link rel="stylesheet" href="/operations.css"><link rel="stylesheet" href="runelite-chrome.css"></head><body><div class="app">
+</style><link rel="stylesheet" href="/map-shell.css"><link rel="stylesheet" href="/client-shell.css"><link rel="stylesheet" href="/operations.css"><link rel="stylesheet" href="/race.css"><link rel="stylesheet" href="runelite-chrome.css"></head><body><div class="app">
 <header class="mast"><div class="brand">Swarm Atlas<small>OPERATIONS / SIX GOALS / ONE CLOCK</small></div><span id="pause" class="pause">PLAN UNKNOWN</span><div class="live"><span class="wide">Active <b id="k-win">?</b></span><span id="k-diag" class="wide" hidden></span><span id="connection" role="status">Connecting</span><a href="https://rs-sdk-demo.fly.dev/hiscores" target="_blank" rel="noreferrer">Hiscores ↗</a></div></header>
 <nav class="goals" id="goals" aria-label="All six project goals"></nav>
 <main class="bodygrid">
@@ -104,7 +104,9 @@ const PLACES=[['Lumbridge',3222,3218],['Varrock',3212,3428],['Draynor',3093,3244
 const WILD_OVERLAY={bounds:{xMin:2944,xMax:3392,zMin:3520,zMax:3968},bands:[{id:'tele',label:'Lvl 1–20 (Tele)',zMin:3520,zMax:3680,colour:'#86c862',fill:'rgba(134,200,98,0.09)'},{id:'glory',label:'Lvl 21–30 (Glory)',zMin:3680,zMax:3760,colour:'#e8a844',fill:'rgba(232,168,68,0.12)'},{id:'deep',label:'Lvl 31+ (Deep Wild)',zMin:3760,zMax:3968,colour:'#e05347',fill:'rgba(224,83,71,0.14)'}],hotspots:[{id:'edgeville-ditch',label:'Wilderness Edge',x:3094,z:3520,level:0,wild:1,band:'tele',note:'Lvl 1 Wilderness edge'},{id:'chaos-temple',label:'Chaos Temple',x:3236,z:3610,level:0,wild:12,band:'tele',note:'Lvl 12 Chaos Temple altar'},{id:'green-dragons',label:'Green Dragons',x:3092,z:3810,level:0,wild:37,band:'deep',note:'Lvl 37 Green Dragons'},{id:'lava-maze',label:'Lava Maze',x:3067,z:3856,level:0,wild:43,band:'deep',note:'Lvl 43 Lava Maze & runite'},{id:'rogues-castle',label:"Rogue's Castle",x:3285,z:3930,level:0,wild:52,band:'deep',note:"Lvl 52 Rogue's Castle"},{id:'mage-bank',label:'Mage Bank / Arena',x:3098,z:3955,level:0,wild:55,band:'deep',note:'Lvl 55 Mage Arena & bank cellar'}]};
 const resolveWildTarget=b=>{if(!b||typeof b!=='object')return null;for(const c of [b.target,b.dest,b.destination,b.progressionContext?.target]){if(!c||typeof c!=='object')continue;const tx=Array.isArray(c)?c[0]:c.x,tz=Array.isArray(c)?c[1]:c.z,tl=Array.isArray(c)?c[2]:c.level;if(Number.isFinite(tx)&&Number.isFinite(tz))return{x:Math.trunc(tx),z:Math.trunc(tz),level:Number.isFinite(tl)?Math.trunc(tl):0,label:typeof c.label==='string'&&c.label.trim()?c.label.trim():typeof b.targetLabel==='string'&&b.targetLabel.trim()?b.targetLabel.trim():'Target'};}const txt=[b.targetLabel,b.phase,b.goal].filter(x=>typeof x==='string').join(' ');for(const h of WILD_OVERLAY.hotspots)if(new RegExp(h.label.replace(/['’/]/g,'.?').replace(/\s+/g,'\\s+'),'i').test(txt))return{x:h.x,z:h.z,level:h.level,label:h.label};if(/\bmage\s*(?:bank|arena)\b/i.test(txt))return{x:3098,z:3955,level:0,label:'Mage Bank / Arena'};if(/\brogue'?s?\s*castle\b/i.test(txt))return{x:3285,z:3930,level:0,label:"Rogue's Castle"};if(/\brunite\b/i.test(txt))return{x:3058,z:3884,level:0,label:'Lava Maze runite'};if(/\bedgeville\b/i.test(txt))return{x:3094,z:3494,level:0,label:'Edgeville'};return null;};
 window.atlasWildOverlay={...WILD_OVERLAY,resolveTarget:resolveWildTarget};
-const st=b=>b.operation==='active-stale'?['wd','process active · status stale']:b.operation==='died'?['off','died']:b.operation==='paused'?['off','paused']:b.operation==='failed'?['off','failed']:b.operation==='blocked'?['off','blocked']:b.operation==='unobserved'?['wd','status stale']:b.operation==='ended'?['off','ended']:b.reserved&&!b.inWorld?['off','reserved']:b.inWorld&&b.fresh&&b.action==='idle'?['wd','idle']:b.inWorld&&b.fresh?['on','playing']:b.inWorld?['wd','in world']:b.fresh?['wd',b.practice?'practice':'status only']:['off','offline'];
+// One sampled tick with no action is normal play: a working account waits for a tree or a door. It is idle after this many.
+const IDLE_TICKS=10;
+const st=b=>b.operation==='active-stale'?['wd','process active · status stale']:b.operation==='died'?['off','died']:b.operation==='paused'?['off','paused']:b.operation==='failed'?['off','failed']:b.operation==='blocked'?['off','blocked']:b.operation==='unobserved'?['wd','status stale']:b.operation==='ended'?['off','ended']:b.reserved&&!b.inWorld?['off','reserved']:b.inWorld&&b.fresh&&(b.tickStats?b.tickStats.currentStandStill>=IDLE_TICKS:b.action==='idle')?['wd','idle']:b.inWorld&&b.fresh?['on','playing']:b.inWorld?['wd','in world']:b.fresh?['wd',b.practice?'practice':'status only']:['off','offline'];
 const running=b=>['observed','active-stale'].includes(b.operation);
 const skills=b=>(b.skills||[]).filter(k=>!/^Stat\d+$/.test(k.name));
 const ledger=b=>{const l=b.ledger;if(!l)return null;const t=Object.values(l).reduce((a,c)=>a+c,0);if(!t)return null;return{t,p:Object.fromEntries(Object.values(K).map(n=>[n,100*(l[n]||0)/t]))}};
@@ -271,7 +273,7 @@ function capacityView(){
   const active=c.fresh===true?number(c.active):null,cap=number(c.cap),queued=c.fresh===true?number(c.queued):null;
   const unused=active!==null&&cap!==null?Math.max(0,cap-active):null;
   const free=number(c.freeGB)??number(sys.freeGB),headroom=c.fresh===true?number(c.headroomGB):null;
-  const loops=Array.isArray(diag.failLoops)?diag.failLoops:[],staleLeases=Array.isArray(diag.leases)?diag.leases.filter(l=>l.stale===true):[];
+  const loops=Array.isArray(diag.failLoops)?diag.failLoops:[],staleLeases=Array.isArray(diag.leases)?diag.leases.filter(l=>l.stale===true&&!l.retired):[];
   const value=v=>v===null?'?':v;
   put('#k-win',`${value(active)}<small>/ ${value(cap)}${unused!==null?' · '+unused+' free':''}</small>`);
   const diagEl=$('#k-diag');
@@ -686,4 +688,4 @@ else{
   setInterval(()=>{if(!native||!document.hidden)connectionState();},2000);
 }
 
-</script><script src="/map-shell.js"></script><script src="/xp-tracker.js"></script><script src="/client-shell.js"></script><script src="/operations.js"></script></body></html>
+</script><script src="/map-shell.js"></script><script src="/xp-tracker.js"></script><script src="/race.js"></script><script src="/client-shell.js"></script><script src="/operations.js"></script></body></html>

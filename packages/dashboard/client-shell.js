@@ -11,13 +11,13 @@
   window.atlasHousekeeping=text=>/^(?:read-bank|recover-|chain-)/.test(String(text??''));
   window.atlasJobName=text=>String(text??'').replace(/([a-z])-(?=[a-z])/g,'$1 ').replace(/(?:\s+at)?\s+\d{3,4},\s?\d{3,4}\b/g,'');
   // Owner-only: commands, jobs, banks, host resources, the plan (goals) and the private repository's pull requests.
-  const OPERATOR_PLUGINS=['operations','dispatch','raw','jobs','machine','stock','goals','prs'];
+  const OPERATOR_PLUGINS=['race','operations','dispatch','raw','jobs','machine','stock','goals','prs'];
   // One home per fact for a spectator: the open row in Fleet holds the account summary and its last run, so these two
   // plugins stay off the public toolbar.
   const PUBLIC_HIDDEN=['account','activity'];window.atlasPublicHidden=PUBLIC_HIDDEN;
   // A plugin with nothing to show a spectator now stays off the toolbar until it has: the XP Tracker needs an account
   // that plays with XP in its snapshot (the other machines share levels only).
-  window.atlasPluginIdle=id=>id==='xp'&&!window.atlasOperator()&&typeof S!=='undefined'&&!!S&&!S.bots.some(b=>!b.practice&&!b.reserved&&(b.fresh&&!b.remote||b.xpPerHour>0));
+  window.atlasPluginIdle=id=>id==='race'&&!(typeof S!=='undefined'&&window.atlasRace?.has(S))||id==='xp'&&!window.atlasOperator()&&typeof S!=='undefined'&&!!S&&!S.bots.some(b=>!b.practice&&!b.reserved&&(b.fresh&&!b.remote||b.xpPerHour>0));
   // Only the tabs with observed data and no plugin that shows the same: Fleet holds the stopped accounts (the old
   // Ignore List) and Account overview the account summary (the old Account Management tab).
   const tabs=[['skills','Skills'],['quests','Quest Journal'],['inventory','Inventory'],['equipment','Worn Equipment'],['prayer','Prayer'],['magic','Magic'],['friends','Friends List'],['logout','Logout'],['settings','Game Options']];
@@ -42,11 +42,11 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const plugin=document.createElement('aside');plugin.className='client-plugin';plugin.setAttribute('aria-label','RuneLite plugins');plugin.innerHTML='<div class="client-plugin-title"><span id="client-plugin-name">Fleet</span><select id="client-more" aria-label="More plugins" hidden><option value="">⋮</option><option value="raw">Raw evidence</option></select><button id="client-share" aria-label="Copy a link to this view" title="Copy a link to this view">⧉</button><button aria-label="Close plugin">×</button></div><div class="client-plugin-body"></div>';app.append(plugin);
   const body=plugin.querySelector('.client-plugin-body'),rail=document.createElement('nav');rail.className='client-rail';rail.setAttribute('aria-label','RuneLite plugin toolbar');
   const oldRail=document.querySelector('.plugin-rail');
-  const plugins=[['fleet','Fleet'],['xp','XP Tracker'],['gear','Gear Advisor'],['boards','Hiscores'],['world','World'],['ge','Grand Exchange'],['prs','Pull requests'],['jobs','Agents & jobs'],['goals','Project goals'],['account','Account overview'],['stock','Supply ledger'],['activity','Activity'],['machine','Host resources'],['info','Info']];
+  const plugins=[['race','Race'],['fleet','Fleet'],['xp','XP Tracker'],['gear','Gear Advisor'],['boards','Hiscores'],['world','World'],['ge','Grand Exchange'],['prs','Pull requests'],['jobs','Agents & jobs'],['goals','Project goals'],['account','Account overview'],['stock','Supply ledger'],['activity','Activity'],['machine','Host resources'],['info','Info']];
   const fallback='<svg viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8m-8 5h8"/></svg>';
   // RuneLite's own sidebar icons (client-assets/rl-*.png, see ATTRIBUTION.txt), one per plugin.
   const RAIL_ICONS=['fleet','xp','hiscore','loot','worlds','ge','prs','jobs','goals','account','boards','activity','world','machine','settings','operations','dispatch','alerts','library'],RAIL_FILE={boards:'hiscore',info:'machine',machine:'library',activity:'loot'};
-  const railIcon=id=>{if(id==='gear')return `<img src="${asset('tab-equipment.png')}" alt="">`;const f=RAIL_FILE[id]||id;return RAIL_ICONS.includes(f)?`<img src="${asset('rl-'+f+'.png')}" alt="">`:null;};window.atlasRailIcon=railIcon;
+  const railIcon=id=>{if(id==='race')return '<svg viewBox="0 0 24 24"><path d="M10 2h4M12 2v4M18 6l1.500-1.500M12 13l3.500-3.500M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16z"/></svg>';if(id==='gear')return `<img src="${asset('tab-equipment.png')}" alt="">`;const f=RAIL_FILE[id]||id;return RAIL_ICONS.includes(f)?`<img src="${asset('rl-'+f+'.png')}" alt="">`:null;};window.atlasRailIcon=railIcon;
   const icons={xp:railIcon('xp')};
   rail.innerHTML=plugins.filter(([id])=>window.atlasOperator()||!(OPERATOR_PLUGINS.includes(id)||PUBLIC_HIDDEN.includes(id))).map(([id,label])=>`<button data-client-plugin="${id}" aria-label="${label}" title="${label}">${railIcon(id)||oldRail.querySelector(`[data-plugin="${id}"]`)?.innerHTML||fallback}</button>`).join('')+'<span class="rail-gap"></span><button data-client-plugin="manager" aria-label="Configuration" title="Configuration">'+railIcon('settings')+'</button>';app.append(rail);
   const fleet=$('#fleet-panel'),inspect=$('#inspect-panel'),boards=$('.boards'),allocation=$('#allocation-panel'),journal=$('.map-dock'),places=$('.map-place');
@@ -2085,7 +2085,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const cap=S.capacity||{},diag=S.diagnostics||{},loops=Array.isArray(diag.failLoops)?diag.failLoops:[],leases=Array.isArray(diag.leases)?diag.leases:[];
     const active=cap.fresh===true&&Number.isFinite(cap.active)?cap.active:null,capMax=Number.isFinite(cap.cap)?cap.cap:null,unused=active!==null&&capMax!==null?Math.max(0,capMax-active):null;
     const headroom=cap.fresh===true&&Number.isFinite(cap.headroomGB)?cap.headroomGB:null;
-    const staleLeases=leases.filter(l=>l.stale===true);
+    const staleLeases=leases.filter(l=>l.stale===true&&!l.retired);
     const chips=[];
     if(capMax!=null)chips.push(`<button class="title-chip" data-open-plugin="operations" title="Active / cap bot slots (${unused!=null?unused+' unused':'controller stale'}${cap.queued!=null?', '+cap.queued+' queued':''})">Bots <b>${active??'?'}/${capMax}</b>${unused!=null?' <span class="diag-hide-sm">('+unused+' free)</span>':''}</button>`);
     if(headroom!=null)chips.push(`<button class="title-chip ${headroom<0?'bad':headroom<1?'warn':'good'}" data-open-plugin="machine" title="RAM headroom above host floor and startup reserves (free ${Number.isFinite(cap.freeGB)?cap.freeGB.toFixed(1):'?'} GiB)">RAM <b>${headroom>=0?'+':''}${headroom.toFixed(1)}G</b></button>`);
@@ -2383,8 +2383,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     };
     const sess=sessionOf(b),seenAt=Number.isFinite(b.lastSeen)&&b.lastSeen>0?b.lastSeen:b.at;
     const seenAge=seenAt?((typeof S!=='undefined'&&S?.now&&seenAt>S.now)?ago(Math.max(0,Date.now()-seenAt)):age(seenAt)):'';
+    const raceLines=window.atlasRace?.lines(S,b.name)??[];
     const goalText=(b.goalSkill&&!(b.goalNow>=b.goalLevel)?b.goalSkill+' '+b.goalLevel:'')||String(b.goal||'').slice(0,60);
-    set('<h4>'+E(safeName(b.name))+'</h4>'+(b.practice?line('World','practice · 2D'):'')+line('Status',state)+(goalText||window.atlasOperator()?line('Goal',goalText||'—'):'')+(b.phaseShort?line('Phase',String(b.phaseShort).slice(0,60)):'')+(b.xpPerHour?line('XP/hr',nf(Math.round(b.xpPerHour))):'')+(b.eta&&b.xpLeft>0?line('To target',b.eta):'')+(sess?line('Session',dur(sess.ms)+(sess.stale?' (stale)':'')):'')+(!b.inWorld&&seenAt?line('Last seen',seenAge+' ago'):'')+sessionLine(b)+wildLine(b)+race);
+    set('<h4>'+E(safeName(b.name))+'</h4>'+(b.practice?line('World','practice · 2D'):'')+line('Status',state)+(raceLines.length?raceLines.map(([k,v])=>line(k,v)).join(''):goalText||window.atlasOperator()?line('Goal',goalText||'—'):'')+(b.phaseShort?line('Phase',String(b.phaseShort).slice(0,60)):'')+(b.xpPerHour?line('XP/hr',nf(Math.round(b.xpPerHour))):'')+(b.eta&&b.xpLeft>0?line('To target',b.eta):'')+(sess?line('Session',dur(sess.ms)+(sess.stale?' (stale)':'')):'')+(!b.inWorld&&seenAt?line('Last seen',seenAge+' ago'):'')+sessionLine(b)+wildLine(b)+race);
   }
   // Skills tab tooltip (2004): XP, next level at, remaining.
   hud.addEventListener('mouseover',e=>{const sk=e.target.closest('[data-skill]');const tip=hud.querySelector('.game-tip');if(!sk){tip.hidden=true;return;}const s=level(sk.dataset.skill),X=window.atlasXp;if(!s||!X){tip.hidden=true;return;}const lvl=Math.min(99,s.level),next=X.xpForLevel(Math.min(99,lvl+1));

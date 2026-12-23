@@ -4,13 +4,13 @@
 // planner's ticks for the row (plan-stages.ts planRowTicks), the idle share of its last LIVE_HEALTH line, and the hold
 // that stops it (owner-hold.ts liveHold). It reads the runner state file and only the tail of the stage log.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
 import { currentStage, stateFileFor, type CurrentStage as StageState } from '../scripts/ironman-live-run/stage-receipt';
-import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
+import { stageLogPath, stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 
 export { RUNNER_SCRIPT };
 // A status file written less than this long ago belongs to a logged-in session.
@@ -45,6 +45,8 @@ export type IronmanRow = {
     done: boolean;
     tail: StageTail | null;
     planned: number | null;
+    /** The stage's logged-in ticks over all of its attempts; the tail counts the last attempt only. */
+    stageTicks?: number | null;
 };
 
 const flag = (args: readonly unknown[], name: string): string | null => {
@@ -132,9 +134,10 @@ export function ironmanLines(rows: readonly IronmanRow[]): { lines: string[]; al
             const t = r.tail;
             let stage = `${r.stage.stage} ${r.stage.status}`;
             if (t && t.stage === r.stage.stage) {
-                stage += `, ${t.partial ? '>=' : ''}${t.ticks}`;
+                const ticks = Math.max(t.ticks, r.stageTicks ?? 0);
+                stage += `, ${t.partial ? '>=' : ''}${ticks}`;
                 if (r.planned) {
-                    const ratio = t.ticks / r.planned;
+                    const ratio = ticks / r.planned;
                     stage += ` of ${r.planned} plan ticks (${ratio.toFixed(1)}x)`;
                     if (ratio > OVERRUN_FACTOR) over.push(`${r.account} ${r.stage.stage} ${ratio.toFixed(1)}x`);
                 } else stage += ' ticks (no plan ticks for the row)';
@@ -158,6 +161,47 @@ function ageText(ms: number): string {
     if (s < 90) return `${Math.round(s)} s`;
     if (s < 5400) return `${Math.round(s / 60)} min`;
     return `${(s / 3600).toFixed(1)} h`;
+}
+
+/** The logged-in ticks of one stage log, counted line by line, so a later read takes only the new bytes. */
+export interface LogCount { size: number; rest: string; ticks: number; logins: number; last: number | undefined }
+export const emptyCount = (): LogCount => ({ size: 0, rest: '', ticks: 0, logins: 0, last: undefined });
+
+const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
+/**
+ * Adds `text` to the count. A login starts a session at tick 0. A health line adds the ticks since the line before it.
+ * The first health line of a session that an earlier stage logged in has no line before it and adds nothing.
+ */
+export function countLog(count: LogCount, text: string): void {
+    const lines = (count.rest + text).split('\n');
+    count.rest = lines.pop()!;
+    for (const raw of lines) {
+        const line = raw.trim();
+        if (LOGIN.test(line)) { count.logins++; count.last = 0; continue; }
+        const tick = HEALTH.exec(line)?.[1];
+        if (tick === undefined) continue;
+        const t = Number(tick);
+        if (count.last !== undefined) count.ticks += t >= count.last ? t - count.last : t;
+        count.last = t;
+    }
+}
+
+const counts = new Map<string, LogCount>();
+/** The count of a stage log, with only the bytes read that a call before did not read. */
+export function countFile(file: string): LogCount {
+    const size = statSync(file).size;
+    let count = counts.get(file);
+    if (!count || size < count.size) counts.set(file, count = emptyCount());
+    if (size === count.size) return count;
+    const fd = openSync(file, 'r');
+    try {
+        const buf = Buffer.alloc(size - count.size);
+        const read = readSync(fd, buf, 0, buf.length, count.size);
+        // Stage logs are written a line at a time; a cut inside a character can only hit text that no count reads.
+        countLog(count, buf.toString('utf8', 0, read));
+        count.size += read;
+    } finally { closeSync(fd); }
+    return count;
 }
 
 function readTail(file: string, bytes: number): string {
@@ -187,12 +231,14 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         let state: unknown = null;
         try { state = JSON.parse(readFileSync(stateFileFor(liveDir, job.account, job.alt), 'utf8')); } catch { /* no run yet */ }
         const stage = currentStage(state);
-        let tail: StageTail | null = null;
+        let tail: StageTail | null = null, stageTicks: number | null = null;
         if (stage) {
             // The account's own stage log, or the shared log of the runs before per-account logs (stage-logs.ts).
             try {
                 const log = stageLogsFor(liveDir, job.account, stage.stage).at(-1);
                 if (log) tail = stageTail(readTail(log, LOG_TAIL_BYTES), job.account);
+                // Only the account's own log holds no other account's attempts.
+                if (log === stageLogPath(liveDir, job.account, stage.stage)) stageTicks = countFile(log).ticks;
             } catch { /* unreadable log */ }
         }
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;
@@ -201,7 +247,10 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         const hold = holdText(liveHold(job.account, undefined, () => swarmText, f => stopped(f, main)), file => {
             try { return readFileSync(file, 'utf8').split(/\r?\n/)[0]!.trim() || null; } catch { return null; }
         });
-        const online = at !== null && now - at < STATUS_FRESH_MS && !status?.result && tail?.session !== 'out';
+        // The status file keeps the RESULT line of a passed stage while the next stage plays on in the same session, so a
+        // result ends the session only when no stage runs.
+        const ended = !!status?.result && stage?.status !== 'running';
+        const online = at !== null && now - at < STATUS_FRESH_MS && !ended && tail?.session !== 'out';
         return {
             account: job.account,
             runner: runnerAccounts === null ? null : runnerAccounts.has(job.account.toLowerCase()),
@@ -212,6 +261,7 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
             done: !!job.to && !!stage && stage.stage === job.to && stage.status === 'passed',
             tail,
             planned,
+            stageTicks,
         };
     });
 }

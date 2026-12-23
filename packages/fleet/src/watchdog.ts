@@ -3,7 +3,7 @@
 // Usage: bun packages/fleet/src/watchdog.ts
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONTROLLERS, controllerState, readLaunch, type Controller, type Launch } from '../../core/src/controllers';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
@@ -78,6 +78,12 @@ export function recoveryLog(stdout: string, stderr: string, exitCode: number | n
     return lines;
 }
 
+/** The publisher writes its lock once, at its start, so a process that started later only got the same id. */
+export function publisherState(lock: string, reused: typeof pidStartedAfter = pidStartedAfter): { pid: number; running: boolean } {
+    const pid = existsSync(lock) ? Number(readFileSync(lock, 'utf8')) : 0;
+    return { pid, running: pid > 0 && alive(pid) && !reused(pid, statSync(lock).mtimeMs) };
+}
+
 export function publisherRepo(remote: string): string | null {
     const m = /github\.com[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote.trim());
     return m ? m[1]! : null;
@@ -123,8 +129,8 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
     }
 
     if (!stopped('dashboard-publish') && existsSync(join(clone, '.git'))) {
-        const pid = existsSync(pubLock) ? Number(readFileSync(pubLock, 'utf8')) : 0;
-        if (!pid || !alive(pid)) {
+        const { pid, running } = publisherState(pubLock, deps.reused);
+        if (!running) {
             const remote = Bun.spawnSync(['git', '-C', clone, 'remote', 'get-url', 'origin'], { stdout: 'pipe', stderr: 'ignore', timeout: 15_000, windowsHide: true }).stdout.toString();
             const repo = publisherRepo(remote);
             if (!repo) log(`publisher not restarted: no GitHub origin in ${clone}`);
