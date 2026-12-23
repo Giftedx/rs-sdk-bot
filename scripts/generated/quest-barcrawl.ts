@@ -11,7 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
-import { hudoStop } from '../../packages/workers/src/quest/passing-stops';
+import { coalStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
 import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
@@ -269,6 +269,7 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
     // The guard with all ten signatures.
     // A resumed card can finish upstairs at Blurberry.
     if (q.lvl() !== 0) await q.travel('to guard', { ...GUARD, level: 0, tol: 4 });
+    await coalStop(q);
     await q.talk('guard end', /^barbarian guard$/i, [], () => q.sawText(/you can come in now/i), GUARD, 40);
     await q.converse([], () => !q.dialogOpen(), 10);
     const done = q.sawText(/you can come in now/i) && !q.has(CARD);

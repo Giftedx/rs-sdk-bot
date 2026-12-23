@@ -20,6 +20,7 @@
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
 import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather';
+import { PICKAXES } from '../../../core/src/gather/sources';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
@@ -86,7 +87,10 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
     if (quest === 'scorpion') {
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
-        return hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
+        const seasonings = hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
+        // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
+        const pickaxe = coalShort(flags, owned(COAL)) && !PICKAXES.some(id => countById(o.pack, id) > 0) ? PICKAXES.findLast(id => countById(o.bank, id) > 0) : undefined;
+        return pickaxe === undefined ? seasonings : [...seasonings, { id: pickaxe, count: 1 }];
     }
     if (quest !== 'grail') return [];
     const glass = glassWithdraw(flags, o);
@@ -211,7 +215,7 @@ async function gatherNear(q: Handle, gathers: readonly Gather[], at: Tile, reach
     const world = await getWorld();
     return gatherItems(q.s, world, gathers, async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach
         ? { ok: false, detail: 'outside the passing stop' }
-        : goTo(q.s, world, to, accountOf(q.s), { legTimeoutTicks: 150 }), { near: at });
+        : goTo(q.s, world, to, accountOf(q.s), { legTimeoutTicks: 150 }), { near: at, passing: true });
 }
 
 const WYSON: Tile = { x: 3027, z: 3379, level: 0 };
@@ -259,6 +263,23 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
         const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
         return missing.length ? `not bought ${missing.join(',')}` : null;
     });
+}
+
+const COAL = 453;
+const COAL_TRUCKS: Tile = { x: 2590, z: 3476, level: 0 };
+/** The dungeon of Scorpion Catcher gives the jail key and the dusty key after the coal stop. */
+const SCORPION_KEY_SLOTS = 2;
+/** The coal that Elemental Workshop still needs. */
+export const coalShort = (flags: Flags, owned: number): number => passingShort(flags, owned, [{ quest: 'Elemental Workshop', count: 4 }]);
+/**
+ * On the Barcrawl's last walk, Seers to the Barbarian Outpost: the 18 coal rocks of the Coal Trucks. The Elemental
+ * Workshop sweep staged in 496 ticks (live FastHaggis) when three other coal sites were bare.
+ */
+export async function coalStop(q: Handle): Promise<void> {
+    if (!passingStopsOn() || !PICKAXES.some(id => q.cnt(id) > 0)) return;
+    const count = coalShort(flagsOf(q), owned(q, COAL));
+    if (count === 0 || freeSlots(q) < count + SCORPION_KEY_SLOTS) return;
+    await logged('coal-trucks', q, COAL, () => gatherNear(q, [{ id: COAL, count, how: 'mine' }], COAL_TRUCKS, 18));
 }
 
 const RIMMINGTON_ONIONS: Tile = { x: 2950, z: 3251, level: 0 };
