@@ -2250,6 +2250,14 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start;
+    let dbg: string[] = [];
+    s.onTick(() => {
+        const t = s.tick(), p = s.sdk.getState()?.player;
+        if (!p || t % 5) return;
+        dbg.push([t - start, p.worldX, p.worldZ, p.level, Math.round(p.runEnergy ?? -1), p.hp, points(), p.animId > 0 ? 1 : 0].join(','));
+        if (dbg.length >= 20) { console.log('DBGPOS ' + dbg.join(';')); dbg = []; }
+        if (t % 100 === 0) console.log('DBGPACK ' + (t - start) + ' ' + s.sdk.getInventory().map(i => i.id + 'x' + i.count).join(' '));
+    });
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
