@@ -964,6 +964,62 @@ test('engaged hunt fires Dragon dagger special attack cleanly without touching p
     } finally { guard.stop(); }
 });
 
+test('engaged hunt adds the strength and attack prayers with an attack after each prayer click, and turns them off at the end', async () => {
+    let tick = 0, xp = 0, attacks = 0;
+    const active = new Array<boolean>(18).fill(false);
+    active[14] = true;
+    const ops: { type: string; tick: number }[] = [];
+    const pages = [
+        { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
+        { options: [{ index: 0, text: 'Continue' }] },
+        { text: '', options: [{ index: 6, text: "That's all thanks." }] },
+    ];
+    const targetGoblin = { ...goblin, hp: 50, maxHp: 50 };
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        direct: async (a: { type: string; prayerIndex?: number }) => {
+            ops.push({ type: a.type, tick });
+            if (a.type === 'togglePrayer') active[a.prayerIndex!] = !active[a.prayerIndex!];
+            if (a.type === 'interactNpc' && ++attacks === 4) xp = 120;
+            return { success: true };
+        },
+        sdk: {
+            getState: () => ({
+                player: {
+                    combatLevel: 100, hp: 99, worldX: 2954, worldZ: 3500, level: 0,
+                    combat: tick >= 4 ? { targetType: 'npc', targetIndex: 17 } : undefined,
+                },
+                skills: [{ name: 'Prayer', baseLevel: 99, experience: 0 }, { name: 'Strength', baseLevel: 99, experience: 0 }],
+                recentDialogs: tick >= 2 ? [{ observationId: 22, text: ["You're currently assigned to kill goblins; only 15 more to go."] }] : [],
+                nearbyNpcs: [targetGoblin],
+                prayers: { prayerPoints: 99, activePrayers: [...active] },
+            }),
+            getSkill: (name: string) => name === 'Slayer' ? { baseLevel: xp ? 2 : 1, experience: xp } : { baseLevel: 99, experience: 1_000_000 },
+            getEquipment: () => [{ slot: 3, id: 1333, name: 'Rune scimitar' }],
+            getInventory: () => [{ slot: 1, id: 4155 }, { slot: 0, id: 385 }, { slot: 2, id: 995, count: 1100 }],
+            sendUseItem: async () => ({ success: true }),
+            getDialog: () => pages[tick] ? { ...pages[tick], isOpen: true, pageId: String(tick) } : null,
+            clickDialogByText: async () => ({ success: true }),
+            sendClickDialog: async () => ({ success: true }),
+        },
+        bot: { attack: async () => ({ success: true }) },
+    } as unknown as Session;
+    const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
+    try {
+        const res = await runSlayerTraining(session, 2, 20, () => false);
+        expect(res.kills).toBe(1);
+        const ticks = [...new Set(ops.filter(o => o.type === 'togglePrayer').map(o => o.tick))];
+        expect(ticks.length).toBeGreaterThanOrEqual(4);
+        for (const at of ticks.slice(0, -1)) { // the last one is the release after the kill
+            const sent = ops.filter(o => o.tick === at).map(o => o.type);
+            expect(sent.length).toBeLessThanOrEqual(5);
+            expect(sent.at(-1)).toBe('interactNpc');
+        }
+        expect(active.flatMap((on, i) => on ? [i] : [])).toEqual([14]);
+    } finally { guard.stop(); }
+});
+
 test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 tick without delaying normal hits', async () => {
     let tick = 100;
     let specialEnergy = 1000;
