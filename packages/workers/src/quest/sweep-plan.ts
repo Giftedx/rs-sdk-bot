@@ -791,7 +791,9 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
     // Falador Teleport from Burthorpe to the bank of the Troll Stronghold kit.
     death: { magic: 37, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], optional: true },
-    troll: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
+    // Camelot Teleport, or Ardougne Teleport (2 law, 2 water) to the zoo when the bank holds the Grand Tree part of the
+    // Eadgar's Ruse kit (troll-rocks.ts exitsToArdougne).
+    troll: { magic: 45, items: [{ id: 563, count: 2 }, { id: 556, count: 5 }, { id: 555, count: 2 }], optional: true },
     eadgar: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
     trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };

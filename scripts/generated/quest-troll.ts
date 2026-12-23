@@ -9,7 +9,8 @@
 // 300), so at level 99 a climb fails at most 1 time in 256 and a pickpocket never fails.
 // Server truth: quests/quest_troll/scripts/*.rs2, quests/quest_death/scripts/death_ig_commander.rs2, death_smithy.rs2.
 // TS_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
-import { TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { exitsToArdougne, nextSweep, TROLL_BERRY_STAND, TROLL_DAD_ARENA, TROLL_TWIG_STAND, trollLocationStep, trollMissingTargetAction, trollPickpocketOp, trollPickpocketStandTile, unlockTrollCell } from '../../packages/workers/src/quest/troll-rocks';
+import { countById } from '../../packages/core/src/inventory-count';
 import { trollAttackDelay } from '../../packages/workers/src/quest/helpers';
 import { createMeleeBossFlick, dadKnockbackBlocked } from '../../packages/workers/src/quest/mm-helpers';
 import { guardAttackSentAt, holdSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -257,13 +258,16 @@ try {
     off();
     if (!questDone) await q.fail('no quest complete message');
     q.milestone(50);
-    if (q.cnt(563) >= 1 && q.cnt(556) >= 5 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 45) {
+    const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
+    const ardougne = exitsToArdougne(nextSweep(), bank && ((id) => countById(bank, id))) && q.canCast('magic:ardougne_teleport');
+    if (ardougne || (q.cnt(563) >= 1 && q.cnt(556) >= 5 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 45)) {
         if (q.st()?.modalOpen) {
             await q.s.direct({ type: 'closeModal', reason: 'troll exit close modal' });
             await q.waitUntil(() => !q.st()?.modalOpen, 4);
         }
         await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 6);
-        await q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true });
+        if (ardougne) await q.teleport('troll ardougne exit', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
+        else await q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true });
     }
     await q.end(true, 'qp=1');
 } catch (e) {
