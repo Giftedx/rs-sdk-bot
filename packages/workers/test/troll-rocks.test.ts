@@ -99,13 +99,9 @@ test('trollMissingTargetAction walks into Dad arena from ARENA_IN when Dad wande
     // Already within tol=4 of TROLL_DAD_ARENA: wait a tick instead of 0-tick spin.
     expect(trollMissingTargetAction({ worldX: 2909, worldZ: 3615 }, TROLL_DAD_ARENA)).toBe('wait');
     expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, undefined)).toBe('wait');
-    // A Dad that left with no win is called again after 8 ticks at the arena, not on the way to it.
-    expect(trollMissingTargetAction({ worldX: 2909, worldZ: 3615 }, TROLL_DAD_ARENA, 4, 7)).toBe('wait');
-    expect(trollMissingTargetAction({ worldX: 2909, worldZ: 3615 }, TROLL_DAD_ARENA, 4, 8)).toBe('recall');
-    expect(trollMissingTargetAction({ worldX: 2897, worldZ: 3618 }, TROLL_DAD_ARENA, 4, 8)).toBe('walk');
 
     const src = await Bun.file(new URL('../../../scripts/generated/quest-troll.ts', import.meta.url)).text();
-    expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA, callDad)");
+    expect(src).toContain("fight('dad', /^dad$/i, () => q.sawText(/stop! you win/i), 400, TROLL_DAD_ARENA)");
 });
 
 test('trollPickpocketStandTile steps onto a cardinally reachable tile outside Twig/Berry 2x2 footprints and trollPickpocketOp skips awake guards', async () => {

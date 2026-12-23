@@ -103,22 +103,15 @@ export function trollPickpocketOp(
     return npc?.optionsWithIndex?.find(o => /pickpocket/i.test(o.text))?.opIndex;
 }
 
-/** Ticks at the arena with no Dad and no win before the exit calls him again. The server serves an idle Dad of another
- *  player, and each Dad leaves 1,000 ticks after his own call (quest_troll.rs2:95-96), so he can leave mid-fight. */
-export const TROLL_RECALL_TICKS = 8;
-
-/** Decide whether a missing target in Troll Stronghold combat should walk to `home`, wait a tick (avoiding 0-tick spin when
- *  already at `home`) or be called again after `waited` ticks there. */
+/** Decide whether a missing target in Troll Stronghold combat should walk to `home` or wait a tick (avoiding 0-tick spin when already at `home`). */
 export function trollMissingTargetAction(
     pos: { worldX: number; worldZ: number } | undefined,
     home: { x: number; z: number } | undefined,
     tol = 4,
-    waited = 0,
-): 'walk' | 'wait' | 'recall' {
+): 'walk' | 'wait' {
     if (!home) return 'wait';
     if (!pos) return 'walk';
-    if (Math.max(Math.abs(pos.worldX - home.x), Math.abs(pos.worldZ - home.z)) > tol) return 'walk';
-    return waited >= TROLL_RECALL_TICKS ? 'recall' : 'wait';
+    return Math.max(Math.abs(pos.worldX - home.x), Math.abs(pos.worldZ - home.z)) > tol ? 'walk' : 'wait';
 }
 
 /** 4-tick one-handed melee weapons for Troll Stronghold (Dad, Troll General) & Troll Romance (Arrg), Attack-level-gated. */

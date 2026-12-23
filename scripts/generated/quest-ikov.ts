@@ -290,13 +290,13 @@ try {
         const fw = () => q.npc(/fire warrior/i);
         const through = () => z() >= 9871;
         for (let round = 0; round < 6 && !through(); round++) {
-            if (round > 1) console.log(`WARN fire warrior's door shut at ${q.T()}: called again`);
             await q.opLoc(loc(FW_DOOR), 1);
             // His kill opens the door. A warrior that another player called can leave mid-fight with no kill for us
             // (npc_find serves him, ikov_dungeon.rs2:186-191): the shut door then calls the next one.
             if (round && await q.waitUntil(through, 6)) break;
             await q.waitUntil(() => through() || !!fw(), 12);
             if (!fw()) continue;
+            if (round) console.log(`WARN fire warrior left with no kill at ${q.T()}: called again`);
             await q.waitUntil(() => z() <= 9868, 12);
             await q.waitTicks(2);
             await prayer(true);
