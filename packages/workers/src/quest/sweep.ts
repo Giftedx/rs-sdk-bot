@@ -30,7 +30,7 @@ import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl'
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1644,6 +1644,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const entry = questEntry(quest, questName, journal(), questPoints);
             console.log(`QUEST_SWEEP_ENTRY ${JSON.stringify({ quest, journal: journal(), questPoints: questPoints ?? 'unknown', entry: entry.kind })}`);
             if (entry.kind === 'refuse') return fail(entry.reason);
+            const holds = [...(st()?.inventory ?? []), ...(s.sdk?.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count }));
+            const stands = st()?.player;
+            if (stands && selfResumesHere(quest, entryJournal, { x: stands.worldX, z: stands.worldZ }, id => countItems(holds, id))) {
+                console.log(`QUEST_SWEEP_RESUME ${JSON.stringify({ quest, inPlace: true, at: { x: stands.worldX, z: stands.worldZ, level: stands.level } })}`);
+                observeQuestFlags(s);
+                handed = true;
+                await applyOpenBoardStyle(s.sdk, `quest ${quest}`);
+                await handOver(s, script, fresh);
+                return;
+            }
             if (entry.kind === 'resume') {
                 const r = entry.resume;
                 if (s.sdk?.getDialog?.()?.isOpen) {
@@ -1662,7 +1672,6 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     return;
                 }
                 const p = st()?.player;
-                const holds = [...(st()?.inventory ?? []), ...s.sdk.getEquipment()].map((i: any) => ({ id: i.id, count: i.count }));
                 const at = p ? { here: { x: p.worldX, z: p.worldZ, level: p.level }, held: (id: number) => countItems(holds, id) } : undefined;
                 const start = resumeStart(r, questName, stage, at);
                 const logged = start.kind === 'resume'

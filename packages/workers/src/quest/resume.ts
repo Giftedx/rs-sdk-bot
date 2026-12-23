@@ -2021,6 +2021,15 @@ export function openerFirst(slug: string, state: QuestJournalState, prep: { read
     return prep.buys + prep.gathers > 0 ? resume : undefined;
 }
 
+const KNIFE = 946;
+/**
+ * A self-resuming quest that goes on where the account stands. Entrana's dungeon lets no weapon in, and its way out is
+ * the magic door to the Wilderness: a bank pass costs the boat, the monk and the bronze axe of the zombies again.
+ */
+export function selfResumesHere(slug: string, state: QuestJournalState, here: { x: number; z: number }, held: (id: number) => number): boolean {
+    return slug === 'zanaris' && state === 'started' && here.z > 9000 && here.x >= 2795 && here.x < 2900 && held(KNIFE) > 0;
+}
+
 export function questEntry(slug: string, name: string, state: QuestJournalState, questPoints?: number): QuestEntry {
     const qpNeed = QUEST_POINTS_REQUIRED[slug];
     if (qpNeed !== undefined && state === 'not started' && questPoints !== undefined && questPoints < qpNeed) {
