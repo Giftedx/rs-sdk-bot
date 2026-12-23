@@ -505,7 +505,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'restless-ghost': {
         steps: [{ text: 'scripts/generated/quest-priest.ts GHOST_ROUTE_KNIFE=1', quest: 'The Restless Ghost' }],
-        evidence: 'route ironman-ghost-fresh 01-ghost, extra:ghost-fresh-knife (the knife of the 3-tick pickaxe) and extra:sweep-doric-fresh-knife (its use)',
+        evidence: 'route ironman-ghost-fresh 01-ghost, extra:ghost-fresh-plain and extra:ghost-fresh-knife (42 ticks for the knife of the 3-tick pickaxe), extra:sweep-doric-fresh-plain and extra:sweep-doric-fresh-knife (its use saves about 200); extra:cook-job-coffin-plain and extra:cook-job-coffin-knife (80 ticks when the ghost quest left without it)',
     },
     waterfall: {
         steps: [WITCH_CHEESE_STEP, strictSweep('waterfall', 'Waterfall Quest', [WITCH_GLOVES_CARRY])],
