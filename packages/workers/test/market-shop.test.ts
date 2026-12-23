@@ -1087,6 +1087,23 @@ test('runShopBuy breaks aggro via leaveCombat on combat-blocked openShop and fai
     }
 });
 
+test('a shopkeeper behind a shut inner door gets the door opened', async () => {
+    const { openShopRoomDoor } = await import('../src/market/shop-buy');
+    const door = (x: number, z: number, distance: number, text: string) => ({ id: 1530, name: 'Door', x, z, level: 0, distance, optionsWithIndex: [{ text, opIndex: 1 }] });
+    const opened: string[] = [];
+    const session = (locs: unknown[]) => ({
+        sdk: { getState: () => ({ nearbyLocs: locs }) },
+        bot: { openDoor: async (d: { x: number; z: number }) => { opened.push(`${d.x},${d.z}`); return { success: true }; } },
+    }) as unknown as Session;
+    // The live tick of HaggisBTW at 3234,3425: the street door open, the side room shut, another house's door far off.
+    const lowe = [door(3233, 3427, 2, 'Close'), door(3248, 3411, 14, 'Open'), door(3234, 3426, 1, 'Open')];
+    expect(await openShopRoomDoor(session(lowe), 'Cannot reach Lowe')).toBe(true);
+    expect(opened).toEqual(['3234,3426']);
+    expect(await openShopRoomDoor(session(lowe), 'Timed out waiting for shop to open')).toBe(false);
+    expect(await openShopRoomDoor(session(lowe.slice(0, 2)), 'Cannot reach Lowe')).toBe(false);
+    expect(opened).toHaveLength(1);
+});
+
 describe('planShopStartupTeleport', () => {
     const nurmof = PROFILES.nurmof!;
     const ardyBank = { worldX: 2655, worldZ: 3283, level: 0 };
