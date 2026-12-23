@@ -1096,6 +1096,11 @@ Findings:
 - Haunted Mine goes with two owned rune stacks when they give 80 % of a full kit (`hauntedMineOwnedCasts`; bench
   `extra:ironman-hauntedmine-runes-owned` against `extra:ironman-hauntedmine-runes-bought`). Two live runs held 16 and
   19 death runes and walked to Aubury, Betty and the Magic Guild for the rest, so the quest staged in 933 and 938 ticks.
+- A restart of the Morytania chain with Serum 207 made needs no tarromin, vials or ashes (`morttonSerumMade` in
+  `morytania-prep.ts`; bench `extra:morytania-prep-resume-serum`: 219 to 264 ticks for the 3 sharks that Haunted Mine
+  still lacks). A live restart that asked for the used kit was stopped after 785 ticks.
+- Another player's Serum 207 shows Razmire and Ulsquire healed to all, but they talk sense only to a player with an own
+  cure (`morttonNpcOption`), and a Loar kill counts only after Razmire's task (`morttonShadesToKill`).
 - Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
   bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
   `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).
