@@ -110,6 +110,7 @@ describe('the optimized-order stage plan', () => {
         }
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
+        expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
     });
 
     test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {
