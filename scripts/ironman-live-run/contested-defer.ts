@@ -13,6 +13,18 @@ import type { StageDef } from './stage-receipt';
  */
 export const DEFER_SITES: ReadonlySet<ResourceSite> = new Set<ResourceSite>(['heroes-runite']);
 
+/**
+ * The rows that ironman-boards.json puts after the rune axe only for its speed. Each one plays with the axe that the
+ * account holds: the server takes the best axe in the pack or worn, bronze to rune (woodcut.rs2 woodcutting_axe_checker),
+ * and the worker withdraws the best banked axe. fletch-willow cuts Draynor willows (extra:fletch-willow-73-mithril
+ * against extra:fletch-willow-73-rune). ranged-dragons cuts one magic log (extra:wc-magic-log-1-mithril), and
+ * qp-frem-ikov-misc banks that log first. The order drops this need only while other players hold the rocks.
+ */
+export const SPEED_ONLY_REQUIRES: Readonly<Record<string, readonly string[]>> = {
+    'fletch-willow': ['rune-axe'],
+    'ranged-dragons': ['rune-axe'],
+};
+
 /** Set for a stage that the runner can defer: its lost respawn race ends the stage (plan-row-live.ts), with no wait. */
 export const DEFER_SITE_ENV = 'IRONMAN_DEFER_SITE';
 /** The text of the stage failure that defers the row. It is not a fault and does not count as a repeat. */

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
-import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, siteCrowd, withoutWaiting } from './contested-defer';
+import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, SPEED_ONLY_REQUIRES, siteCrowd, withoutWaiting } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -27,22 +27,27 @@ describe('NotHaggis with both runite rocks held', () => {
     const at = order.indexOf('rune-axe');
     const needs = new Map(loadIronmanActivities().map(a => [a.id, a.requires ?? []]));
 
-    test('each deferral keeps an order that the planner accepts, until only rows that need the axe are left', () => {
+    test('each deferral keeps an order that the planner accepts, and the rows that only cut faster with the axe go first', () => {
         const rows = [...order];
         const played: string[] = [];
         let i = at;
         for (; i < rows.length; i++) {
-            const t = deferTarget(rows, i, orderPlays);
+            const t = deferTarget(rows, i, o => orderPlays(o, SPEED_ONLY_REQUIRES));
             if (t < 0) break;
             const [row] = rows.splice(t, 1);
             rows.splice(i, 0, row!);
             played.push(row!);
-            expect(needs.get(row!)).not.toContain('rune-axe');
+            if (!SPEED_ONLY_REQUIRES[row!]) expect(needs.get(row!)).not.toContain('rune-axe');
         }
         expect(rows[i]).toBe('rune-axe');
-        expect(played.slice(0, 3)).toEqual(['fletch-banked-willows', 'craft-flax', 'smith-superheat-shop-99']);
-        for (const user of ['fletch-willow', 'ranged-dragons']) expect(played).not.toContain(user);
-        expect(orderPlays(rows)).toBe(true);
+        expect(played.slice(0, 3)).toEqual(['fletch-banked-willows', 'fletch-willow', 'craft-flax']);
+        for (const user of Object.keys(SPEED_ONLY_REQUIRES)) {
+            expect(needs.get(user)).toContain('rune-axe');
+            expect(played).toContain(user);
+        }
+        // The planned order keeps the axe first: without the exception the same order does not play.
+        expect(orderPlays(rows, SPEED_ONLY_REQUIRES)).toBe(true);
+        expect(orderPlays(rows)).toBe(false);
         expect([...rows].sort()).toEqual([...order].sort());
     });
 
@@ -56,8 +61,12 @@ describe('NotHaggis with both runite rocks held', () => {
                 const d = rowDeferral(plan, 0, stages);
                 expect(d?.site).toBe('heroes-runite');
                 expect(d!.target).toBeGreaterThan(0);
-                expect(plan[d!.target]!.id).not.toMatch(/fletch-willow$|ranged-dragons$/);
+                expect(plan[d!.target]!.id).toMatch(/-fletch-banked-willows$/);
             }
+            // With the rows that need no axe played, the next stage edge plays the willows, not a later quest row.
+            const played = /-(fletch-banked-willows|craft-flax|smith-superheat-shop-99|smith-iron-furnace|qp-frem-ikov-misc)$/;
+            const left = stages.slice(first).filter(s => !played.test(s.id));
+            expect(left[rowDeferral(left, 0, stages)!.target]!.id).toMatch(/-fletch-willow$/);
             expect(rowDeferral(stages.slice(first), 1, stages)).toBeNull();
             expect(rowDeferral([stages[first]!], 0, stages)).toBeNull();
         } finally {
