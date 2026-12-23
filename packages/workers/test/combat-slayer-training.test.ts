@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { affordableBottles, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -183,13 +183,28 @@ test('all Turael camps avoid the Wilderness and have distinct task IDs', () => {
     expect(names.get(tasks.get('turael_goblins')!)).toBe('goblins');
 });
 
-test('a dagannoth task takes 4 HP of food for each kill, strongest first, and kills the melee kind first', () => {
+test('an antipoison trip buys what the coins, the shelf and the pack allow', () => {
+    expect(affordableBottles(8, 10, 432, 20_000, 12)).toBe(8);
+    // Bench seeds stopped here with "want 4, price 432, coins 1689" and "want 2, coins 3069, pack 27".
+    expect(affordableBottles(4, 10, 432, 1_689, 4)).toBe(3);
+    expect(affordableBottles(2, 10, 432, 3_069, 1)).toBe(1);
+    expect(affordableBottles(1, 10, 432, 500, 5)).toBe(1);
+    expect(affordableBottles(1, 10, 432, 470, 5)).toBe(0);
+    expect(affordableBottles(4, 0, 432, 5_000, 5)).toBe(0);
+});
+
+test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, strongest first, and kills the melee kind first', () => {
     const slots = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1 + i, count: 1 }));
     expect(slayerFoodHeal([{ id: 385, count: 2 }, { id: 329, count: 1 }, { id: 995, count: 50 }])).toBe(49);
-    expect(dagannothFood(slots(8), [{ id: 329, count: 137 }, { id: 333, count: 288 }], 40)).toEqual([{ id: 329, amount: 18 }]);
-    expect(dagannothFood(slots(8), [{ id: 385, count: 2 }, { id: 329, count: 137 }], 20)).toEqual([{ id: 385, amount: 2 }, { id: 329, amount: 5 }]);
+    expect(dagannothFood(slots(8), [{ id: 329, count: 137 }, { id: 333, count: 288 }], 40)).toEqual([{ id: 329, amount: 19 }]);
+    expect(dagannothFood(slots(8), [{ id: 385, count: 2 }, { id: 329, count: 137 }], 20)).toEqual([{ id: 385, amount: 2 }, { id: 329, amount: 7 }]);
     expect(dagannothFood(slots(20), [{ id: 333, count: 288 }], 47)).toEqual([{ id: 333, amount: 7 }]);
-    expect(dagannothFood([{ id: 385, count: 8 }], [{ id: 385, count: 90 }], 40)).toEqual([]);
+    expect(dagannothFood([{ id: 385, count: 9 }], [{ id: 385, count: 90 }], 40)).toEqual([]);
+    // The trip for more food starts while the food for the way out is still in the pack, and a full trip does not repeat it.
+    expect(dagannothRestockDue(48, [{ id: 329, count: 2 }])).toBe(true);
+    expect(dagannothRestockDue(48, [{ id: 329, count: 3 }])).toBe(false);
+    expect(dagannothRestockDue(65, [])).toBe(false);
+    for (const left of [1, 5, 40]) expect(dagannothRestockDue(30, dagannothFood([], [{ id: 329, count: 200 }], left).map(f => ({ id: f.id, count: f.amount })))).toBe(false);
     const site = ALL_SLAYER_CAMPS.dagannoth;
     const npc = (index: number, id: number, distance: number) => ({ id, index, x: site.x, z: site.z, distance, hp: null, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
     const session = { sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: [npc(1, 1338, 1), npc(2, 1342, 5)] }) } } as unknown as Session;
@@ -401,7 +416,9 @@ test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered do
     expect(await supplies(50, [181])).toEqual([]);
     expect(await supplies(12, [175, 177])).toEqual([]);
     expect(await supplies(1, [179])).toEqual([]);
-    await expect(supplies(50, [176], 4)).rejects.toThrow('stock');
+    // A short shelf sells what it holds. An empty shelf stops the task.
+    expect(await supplies(50, [], 4)).toEqual([4]);
+    await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
 });
 
 for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Slayer credit pulls the next eligible NPC' : 'during combat re-engages the active NPC'} without clicking dialog`, async () => {
