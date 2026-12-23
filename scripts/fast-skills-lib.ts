@@ -5,6 +5,7 @@ import { accountOf, finish, getWorld, openBot } from '../packages/core/src/bot';
 import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
+import { onStarterIsland } from '../packages/workers/src/logistics/walk-helpers';
 import {
     assertCatalogItems,
     clearBlockingModal,
@@ -242,7 +243,7 @@ type TutorialBurstClient = {
 };
 
 function isOffTutorialIsland(p: { worldX: number; worldZ: number } | null | undefined): boolean {
- return !!p && p.worldX >= 3160 && p.worldZ >= 3180;
+ return !!p && !onStarterIsland(p);
 }
 
 function currentDialogText(client: TutorialBurstClient | undefined, st: any): string {
