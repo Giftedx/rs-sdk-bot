@@ -80,16 +80,16 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     expect(calls).toEqual([6, 45, 1]);
 });
 
-test('extra:slayer-port-sarim-rats targets the two giant rat spawns on the Druidic Ritual route', () => {
+test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the swamp rats, which a walk from Turael and to the shed reaches', () => {
     const site = SLAYER_CAMPS.rats;
-    expect(site.ids).toEqual([87, 47]);
-    const path = findLongPath(0, 2934, 3535, site.x, site.z, 650)!;
-    expect(path?.at(-1)).toMatchObject({ x: site.x, z: site.z });
-    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m46_49.jm2'), 'utf8');
+    expect(site.ids).toEqual([47, 86]);
+    for (const [x, z] of [[2934, 3535], [3222, 3218]] as const) expect(findLongPath(0, x, z, site.x, site.z, 900)?.at(-1)).toMatchObject({ x: site.x, z: site.z });
+    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m50_50.jm2'), 'utf8');
     const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
-    const close = [...section.matchAll(/^0 (\d+) (\d+): 87\r?$/gm)].filter(m =>
-        Math.max(Math.abs(46 * 64 + Number(m[1]) - site.x), Math.abs(49 * 64 + Number(m[2]) - site.z)) <= 4);
-    expect(close).toHaveLength(2);
+    const spawns = [...section.matchAll(/^0 (\d+) (\d+): 47\r?$/gm)].map(m => ({ x: 50 * 64 + Number(m[1]), z: 50 * 64 + Number(m[2]) }))
+        .filter(p => Math.max(Math.abs(p.x - site.x), Math.abs(p.z - site.z)) <= 15);
+    expect(spawns.length).toBeGreaterThanOrEqual(6);
+    for (const p of spawns) expect(findLongPath(0, site.x, site.z, p.x, p.z, 40)?.at(-1)).toMatchObject(p);
 });
 
 test('extra:slayer-full-skeletons reaches six fast respawns without crossing the Wilderness or needing Crandor', () => {
@@ -842,6 +842,8 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     // 6. Taverley Hellhounds Poison spider protection: require Antipoison doses and detect poison messages.
     expect(taverleyAntipoisonBudget('hellhounds', false)).toBe(222);
     expect(taverleyAntipoisonBudget('hellhounds', true)).toBe(111);
+    expect(taverleyAntipoisonBudget('hellhounds', true, true)).toBe(0);
+    expect(taverleyAntipoisonBudget('hellhounds', false, true)).toBe(222);
     expect(taverleyAntipoisonBudget('blue dragons', false)).toBe(0);
     expect(sawPoisonMessage([{ tick: 10, text: 'You have been poisoned!' }], 10)).toBe(-1);
     expect(sawPoisonMessage([{ tick: 11, text: 'You have been poisoned!' }], 10)).toBe(11);

@@ -13,7 +13,7 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '3016,3448': [16, 5.0], // dwarves
     '2586,3475': [32, 10.0], // bats
     '2703,3337': [27, 11.1], // bears
-    '2465,3220': [20, 16.7], // ghosts
+    '2905,9849': [25, 13.3], // ghosts
     '3493,9510': [40, 8.3], // kalphite
     '2659,3478': [49, 12.5], // dogs
     '2954,3500': [12, 4.1], // goblins
@@ -22,7 +22,7 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '3417,3570': [17, 2.0], // crawling hands
     '3433,3552': [22, 3.8], // banshees
     '3485,3489': [60, 4.5], // werewolves
-    '2999,3194': [10, 30.0], // rats
+    '3201,3202': [2, 0.3], // rats
     '3029,3305': [8, 12.9], // cows
     '3018,3294': [3, 8.3], // birds
     '3292,3297': [17, 7.1], // scorpions
@@ -42,7 +42,8 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '3417,3565': [120, 6.0], // bloodveld
     '2701,9775': [67, 5.5], // shadow warriors
     '2848,3678': [90, 12.5], // trolls
-    '2896,9766': [50, 20.0], // blue dragons
+    '2903,9799': [68, 6.7], // blue dragons
+    '2896,9766': [50, 20.0], // blue dragons, baby room
     '2860,9840': [116, 14.8], // hellhounds
     '2722,10008': [77, 1.4], // turoth
     '2694,9997': [97, 6.0], // kurask
