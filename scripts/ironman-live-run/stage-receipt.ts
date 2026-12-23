@@ -418,10 +418,21 @@ export function isReleaseHoldStageEnd(exitCode: number, text: string): boolean {
     return exitCode !== 0 && /PLAN_ROW_RELEASE_MOVED [\s\S]*no worker progress: release source changed; live starts paused/.test(text);
 }
 
+/**
+ * True when the server logged the account out in play and the step ended on that: a restart of the live server logs out
+ * every player in one tick. The bot's own logouts (a stop file, an anomaly abort, a death) end with another result. The
+ * logout is confirmed, so no board clock runs, and the swarm starts the run again in a new process after its backoff
+ * (fleet live-repair.ts transient-stage, at most LIVE_REPAIR_MAX_ATTEMPTS in a row with no progress).
+ */
+export function isServerLogout(exitCode: number, text: string): boolean {
+    if (exitCode === 0 || /LIVE_ANOMALY_ABORT/.test(text)) return false;
+    return /^RESULT fail session ended: logged-out\b/.test(text.match(/^RESULT .*$/gm)?.at(-1) ?? '');
+}
+
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     if (exitCode === 0) return false;
-    // A release hold can come after play, so the play markers below do not make it a gameplay failure.
-    if (isReleaseHoldStageEnd(exitCode, text)) return true;
+    // Both can come after play, so the play markers below do not make them a gameplay failure.
+    if (isReleaseHoldStageEnd(exitCode, text) || isServerLogout(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
     return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager|game socket failed before the session opened/i.test(text);
 }

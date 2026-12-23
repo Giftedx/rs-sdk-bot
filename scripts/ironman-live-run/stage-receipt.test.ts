@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
-    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
+    EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
     stageForScript, stateFileFor, writeFileAtomic, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
@@ -275,6 +275,20 @@ test('a session that the server dropped in play is a rerun at once, not a stage 
     expect(isDroppedSession(1, 'RESULT fail session ended: logged-out')).toBe(false);
     expect(isDroppedSession(1, 'RESULT fail session ended: fled at low hitpoints: hp=3 max=40')).toBe(false);
     expect(isDroppedSession(1, 'RESULT fail script threw: Error: fleet account claim held by swarm (haggisiron by pid 824; logout held)')).toBe(false);
+});
+
+// Live DeadHaggis plan-73 and NotHaggis plan-34 (.practice/swarm-logs): a restart of the live server logged out both runs
+// in one second, and the swarm held each as a stage fault until an operator marked it.
+test('a logout by the server in play is safe to retry; an own logout and a later fault are not', () => {
+    const restart = 'LOOP_LAG {"ms":120}\n[lite] DeadHaggis: session ended (logged-out) \nLOGOUT logged-out\n'
+        + 'RESULT fail session ended: logged-out\nPLAN_ROW_STEP {"stage":"plan-73-rc-fire-yanille","result":"RESULT fail session ended: logged-out"}\n'
+        + '[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-73-rc-fire-yanille: RESULT fail session ended: logged-out';
+    expect(isServerLogout(1, restart)).toBe(true);
+    expect(isTransientStageFailure(1, restart)).toBe(true);
+    expect(isServerLogout(0, restart)).toBe(false);
+    expect(isServerLogout(1, `${restart}\nRESULT fail step water on cog`)).toBe(false);
+    expect(isServerLogout(1, `${restart}\nLIVE_ANOMALY_ABORT: STALL_HIGH_IDLE`)).toBe(false);
+    for (const own of ['stop file', 'died', 'session ended: disconnected']) expect(isServerLogout(1, `RESULT fail ${own}`)).toBe(false);
 });
 
 // Live IronKilt, plan-61 (.practice/swarm-logs/IronKilt.log): `ERROR script threw: WebSocket {}` and
