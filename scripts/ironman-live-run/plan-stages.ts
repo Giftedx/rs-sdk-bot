@@ -247,6 +247,8 @@ export const threadAndDigKitOrder = (count: number): RowStep => ({
  * Bronze arrows for ranged-30-unlock from Lowe in Varrock, bought while qp-free-early walks from the palace to the thread
  * shop. The row loses 23 to 52 arrows on its 24 chickens and the account starts with 25, so without this step the trainer
  * leaves Falador for Lowe once or twice (420 to 1,080 ticks; RANGED_TRAIN_BUY lines of the live runs).
+ * Benches: extra:ranged-30-row-arrows-25 against extra:ranged-30-row-arrows-65 for the row, and
+ * extra:qp-free-early-thread-from-palace against extra:qp-free-early-arrows-thread-from-palace for the detour.
  */
 export const RANGED_30_ARROWS = 65;
 export const RANGED_30_ARROW_STEP: RowStep = {
