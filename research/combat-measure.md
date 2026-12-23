@@ -340,6 +340,13 @@ Ranged it adds is not needed at that point.
   arrows (516 for 38, 567 for 50, 141 for 6). `extra:ranged-dragons-few-arrows` (250 iron arrows, 26 bones), seeds 7 to 9:
   3,848, 3,140 and 3,163 ticks with 30 (hosted run 51390292082), 3,505, 3,605 and 3,540 with 100 (51390291763).
   **Gap.** Seed 7 shot its last arrow in the middle of a kill. Three seeds do not settle the mean.
+- **Claim.** `pray-finish` needs no arrow step before the blue dragons. **Conditions.** Ranged 99, 92 iron arrows and
+  13,000 coins at the Ardougne bank, 11 dragon bones short. The camp step stops at Dargaud and buys 320 arrows in 113 ticks.
+  **Evidence.** `extra:ranged-dragons-pray-finish-few-arrows`, seeds 7 to 9: 1,652, 1,706 and 1,651 ticks (hosted run 51459137700).
+  **Gap.** The practice shelf is full. Dargaud can have fewer arrows on the live server.
+- **Claim.** The walk from the Taverley ladder to the dusty key gate is the shortest one. **Conditions.** The waypoints of
+  `blueDungeonEntry` in `packages/workers/src/combat/trip-kit.ts`. **Evidence.** They sum to 234 tiles, and the route search
+  gives 233. The dungeon map has one door and one gate on the way, and no other passage.
 - **Claim.** The dragon row buys its arrows at Lowe before the camp, not at Dargaud during it. **Conditions.** `campArrowGoal`
   and `campArrowsPay` in `packages/workers/src/market/iron-arrow-supply.ts`: 24 arrows a kill, at least 200 short, coins for
   100. Lowe's shelf holds 1,500; Dargaud's holds 500 and a restock there takes 106 to 547
