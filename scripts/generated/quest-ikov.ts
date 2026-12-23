@@ -300,10 +300,13 @@ try {
             if (!round) {
                 const seenAt = q.T();
                 await q.waitUntil(() => z() <= 9868, 12);
-                await q.walk('bench away', [{ x: FW_DOOR.x, z: FW_DOOR.z - 9, tol: 1 }]);
+                for (const until of [400, 800]) {
+                    await q.walk('bench away', [{ x: FW_DOOR.x, z: FW_DOOR.z - 4 - (until === 400 ? 6 : 0), tol: 0 }]);
+                    await q.waitTicks(until - (q.T() - seenAt));
+                }
+                await q.walk('bench back', [{ x: FW_DOOR.x, z: FW_DOOR.z - 9, tol: 0 }]);
                 await q.waitTicks(975 - (q.T() - seenAt));
-                await q.walk('bench back', [{ x: FW_DOOR.x, z: FW_DOOR.z - 4, tol: 1 }]);
-                console.log(`BENCH warrior late start ${q.T()} seen=${!!fw()} hp=${q.st()?.player?.hp ?? '?'}`);
+                console.log(`BENCH warrior late start ${q.T()} seen=${!!fw()}`);
             }
             await q.waitUntil(() => z() <= 9868, 12);
             await q.waitTicks(2);
@@ -311,6 +314,7 @@ try {
             const fwMagic = q.prayerGuardOn() ? q.protectPrayer(PROTECT_MAGIC) : null;
             try {
                 for (let k = 0; k < 80 && fw(); k++) {
+                    console.log(`BENCH warrior k=${k} t=${q.T()} idx=${fw()?.index}`);
                     await q.guard('fire warrior');
                     if (wornCount(ITEM.arrow) < 2 || !worn(ITEM.arrow)) {
                         if (!ground(ITEM.arrow) && !worn(ITEM.arrow)) await q.waitUntil(() => !!ground(ITEM.arrow), 3);

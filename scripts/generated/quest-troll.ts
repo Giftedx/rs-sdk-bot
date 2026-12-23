@@ -89,7 +89,7 @@ try {
             togglePrayer: (prayerIndex) => q.s.direct({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
         });
         const t1 = q.T();
-        let lastAtk = -10, waited = 0;
+        let lastAtk = -10, waited = 0, benchIdx = -2;
         const knockbackState = { prevFlyback: false, until: -1 };
         try {
             while (!done() && q.T() - t1 < maxTicks) {
@@ -101,6 +101,7 @@ try {
                     continue;
                 }
                 const n = q.npc(re);
+                if ((n?.index ?? -1) !== benchIdx) { benchIdx = n?.index ?? -1; console.log(`BENCH ${label} idx=${benchIdx} t=${q.T()} at=${x()},${z()}`); }
                 if (!n) {
                     flick.release();
                     const action = trollMissingTargetAction(q.pos(), home, 4, recall ? waited : 0);
