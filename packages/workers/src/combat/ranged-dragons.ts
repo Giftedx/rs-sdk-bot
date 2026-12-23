@@ -10,7 +10,7 @@ import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { setCombatStyleSeen } from '../../../core/src/open-board-style';
 import { goTo } from '../../../core/src/walk';
 import { envReserveCounts } from '../../../core/src/walk-leg';
-import { BIG_BONES, prayerBonesTarget } from '../../../core/src/prayer-bones';
+import { BIG_BONES, pendingQuestPrayerXp, prayerBonesTarget } from '../../../core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../../core/src/xp-curve';
 import { questFlags } from '../../../core/src/quest-status';
 import { runDustyKey } from '../quest/helpers';
@@ -47,6 +47,10 @@ export const BLUE_DRAGON_FOOD_TIERS: readonly { id: number; native: string }[] =
 ];
 const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TIERS.map(t => t.id));
 export const BLUE_DRAGONHIDE_ID = 1751;
+/** The dragon bone that Watch Tower gives Toban, kept from every burial. */
+const WATCHTOWER_BONES = 1;
+/** Ranged XP of one blue dragon kill: 105 Hitpoints at 4 XP each and XP_RATE 25. */
+const BLUE_DRAGON_RANGED_XP = 105 * 4 * XP_RATE;
 /** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
 export const MITHRIL_SPEAR_ID = 1243;
 /** Unidentified guam (blue_dragon.rs2:39 ~randomherb) — pre-loot for Watch Tower so watchtower-prep skips Chaos Druids. */
@@ -153,7 +157,7 @@ export type RangedDragonsOptions = {
     keepAllHides?: boolean;
     /** Bury excess dragon bones on-site during idle respawn waits / buffer cap (keeping Watch Tower's 1 bone). */
     buryExcessBones?: boolean;
-    prayerBones?: { pendingXp: number };
+    prayerBones?: { pendingXp: number | 'quests' };
     /** Keep doing trips until the account owns at least this many dragon bones (a quest item such as Watch Tower's). */
     dragonBonesMin?: number;
     stop?: () => boolean;
@@ -767,9 +771,10 @@ export function parseRangedDragonsOptions(
     const rawArrow = env.ARROW?.trim().toLowerCase() as BlueArrowName | undefined;
     const makeMsbIfMissing = env.MAKE_MSB !== '0';
     // PRAYER_99_BONES=1: keep doing trips past the Ranged target until the account owns the dragon bones that Prayer 99
-    // needs (prayerBonesTarget). PRAYER_PENDING_XP is the Prayer XP still to come before the bones are buried.
+    // needs (prayerBonesTarget). PRAYER_PENDING_XP is the Prayer XP still to come before the bones are buried; `quests`
+    // reads it from the account's own quest journal.
     const prayerBones = env.PRAYER_99_BONES === '1';
-    const prayerPendingXp = Number(env.PRAYER_PENDING_XP ?? 0);
+    const prayerPendingXp = env.PRAYER_PENDING_XP === 'quests' ? 'quests' as const : Number(env.PRAYER_PENDING_XP ?? 0);
     // DRAGON_BONES_MIN=N: keep doing trips past the Ranged target until the account owns N dragon bones.
     const dragonBonesMin = Number(env.DRAGON_BONES_MIN ?? 0);
     if (
@@ -783,7 +788,7 @@ export function parseRangedDragonsOptions(
         || !Number.isSafeInteger(killsPerTrip) || killsPerTrip < 1 || killsPerTrip > 26
         || !Number.isSafeInteger(minArrows) || minArrows < 100
         || (rawArrow && !(BLACK_ARROWS as readonly string[]).includes(rawArrow))
-        || !Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0
+        || (prayerPendingXp !== 'quests' && (!Number.isSafeInteger(prayerPendingXp) || prayerPendingXp < 0))
         || !Number.isSafeInteger(dragonBonesMin) || dragonBonesMin < 0
     ) {
         throw Error('invalid ranged-dragons options (target 50..99, tripCap 500..10000, falador|varrock, walk|teleport)');
@@ -2180,13 +2185,20 @@ export async function runRangedDragons(
         }));
         return boughtTotal > 0;
     };
-    const bonesTarget = () => Math.max(
-        opts.dragonBonesMin ?? 0,
-        opts.prayerBones
-            ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: opts.prayerBones.pendingXp, bigBones: stock[BIG_BONES] ?? 0 })
-            : 0,
-    );
-    const bonesShort = (extra = 0) => (stock[DRAGON_BONES_ID] ?? 0) + extra < bonesTarget();
+    const prayerPending = () => opts.prayerBones?.pendingXp === 'quests'
+        ? pendingQuestPrayerXp(questFlags(s.client))
+        : opts.prayerBones?.pendingXp ?? 0;
+    const watchtowerDone = () => questFlags(s.client)?.some(f => f.name === 'Watch Tower' && f.state === 'complete') === true;
+    // Until Watch Tower is complete the camp and pray-finish leave one dragon bone for it, so that bone gives no Prayer XP.
+    const reservedBones = () => opts.prayerBones && watchtowerDone() ? 0 : WATCHTOWER_BONES;
+    const bonesTarget = () => {
+        const prayer = opts.prayerBones
+            ? prayerBonesTarget({ prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: prayerPending(), bigBones: stock[BIG_BONES] ?? 0 })
+            : 0;
+        return Math.max(opts.dragonBonesMin ?? 0, prayer > 0 ? prayer + reservedBones() : 0);
+    };
+    const bonesNeeded = (extra = 0) => Math.max(0, bonesTarget() - (stock[DRAGON_BONES_ID] ?? 0) - extra);
+    const bonesShort = (extra = 0) => bonesNeeded(extra) > 0;
     if (opts.prayerBones) console.log('RANGED_DRAGONS_PRAYER_BONES ' + JSON.stringify({ target: bonesTarget(), owned: stock[DRAGON_BONES_ID] ?? 0, bigBones: stock[BIG_BONES] ?? 0 }));
     while ((currentXp() < targetXp || bonesShort()) && tripSummaries.length < opts.maxTrips && !stop()) {
         const remaining = opts.cap - (s.tick() - start);
@@ -2206,7 +2218,7 @@ export async function runRangedDragons(
                 home: opts.home,
                 reserve: envReserveCounts(),
                 minArrows: tripMinArrows,
-                targetXpShort: targetXp - currentXp(),
+                targetXpShort: Math.max(targetXp - currentXp(), bonesNeeded() * BLUE_DRAGON_RANGED_XP),
             });
             if (restockPlan && await runEmergencyArrowRestock(restockPlan)) {
                 arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
@@ -2233,7 +2245,7 @@ export async function runRangedDragons(
             ? undefined
             : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));
         const buryEnabled = shouldBuryExcessDragonBones(opts);
-        const keepBankedBones = Math.max(1, opts.dragonBonesMin ?? 0);
+        const keepBankedBones = Math.max(reservedBones(), opts.dragonBonesMin ?? 0);
         const tripKillsCap = buryEnabled
             ? Math.max(opts.killsPerTrip, 100)
             : !opts.explicitKillsPerTrip && !opts.keepAllHides
@@ -2259,8 +2271,7 @@ export async function runRangedDragons(
         const flags = questFlags(s.client);
         const tbwtComplete = flags?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
         const prelootTbwtSpear = !resumeTrip && !tbwtComplete && TBWT_SPEARS.every(id => (stock[id] ?? 0) === 0);
-        const watchtowerComplete = flags?.some(f => f.name === 'Watch Tower' && f.state === 'complete') === true;
-        const prelootWatchtowerGuam = !resumeTrip && !watchtowerComplete && (stock[UNIDENTIFIED_GUAM_ID] ?? 0) === 0 && (stock[GUAM_LEAF_ID] ?? 0) === 0;
+        const prelootWatchtowerGuam = !resumeTrip && !watchtowerDone() && (stock[UNIDENTIFIED_GUAM_ID] ?? 0) === 0 && (stock[GUAM_LEAF_ID] ?? 0) === 0;
 
         let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
         const trip = await combatTrip(
