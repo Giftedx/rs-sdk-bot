@@ -222,7 +222,21 @@ export function decideKoscheiAttack(i: {
     return 'wait';
 }
 
+/**
+ * The Hitpoints at which Koschei's forms 1 to 3 meet Protect from Melee. Form 4 ends the trial only when the player
+ * reaches 0 Hitpoints, and its hits are 0 or 1 a tick (viking.npc viking_enemy4: strength 5, attackrate 1), so each
+ * Hitpoint left at its start costs about 2.7 ticks (live: 99 Hitpoints took 278 ticks). Form 3 hits at most 7 (strength
+ * 60, no strength bonus), so the floor leaves room for five hits.
+ */
+export const KOSCHEI_PROTECT_HP = 40;
+/** The Hitpoints below which the bot eats before Peer banks the food. The first three forms cost up to 45. */
+export function koscheiEatBelow(prayerLevel: number): number {
+    return prayerLevel >= 43 ? KOSCHEI_PROTECT_HP + 10 : 80;
+}
+
 export interface VikingMeleePrayerInput {
+    /** false: the offence prayers only (Koschei forms 1 to 3 above KOSCHEI_PROTECT_HP). */
+    protect?: boolean;
     protectOn: boolean;
     activeOffence: readonly number[];
     offence: readonly number[];
@@ -234,6 +248,14 @@ export interface VikingMeleePrayerInput {
 export function vikingMeleePrayerOps(i: VikingMeleePrayerInput): { toggles: number[]; flicked: boolean } {
     const PFM = 14;
     if (i.points <= 0) return { toggles: [], flicked: false };
+    if (i.protect === false) {
+        const off = i.protectOn ? [PFM] : [];
+        if (i.points <= 4 || i.offence.length === 0) return { toggles: [...off, ...i.activeOffence], flicked: false };
+        const missing = i.offence.filter(p => !i.activeOffence.includes(p));
+        // Every prayer goes off, then on again, in one tick: the same zero-drain flick as Protect from Melee's pair.
+        if (i.needFlick && !i.protectOn) return { toggles: [...i.activeOffence, ...i.offence], flicked: true };
+        return { toggles: [...off, ...missing], flicked: false };
+    }
     if (!i.protectOn) return { toggles: [PFM], flicked: false };
     const canOffence = i.points > 4 && i.offence.length > 0;
     if (i.needFlick) {
@@ -318,7 +340,7 @@ try {
         let lastHitTick: number | undefined;
         let prevXp = meleeXp();
         return {
-            tick(dialogOpen: boolean): boolean {
+            tick(dialogOpen: boolean, protect = true): boolean {
                 if (offence.length === 0) return false;
                 const curXp = meleeXp();
                 if (curXp > prevXp) { prevXp = curXp; lastHitTick = q.T(); }
@@ -332,13 +354,14 @@ try {
                 const sinceFlick = q.T() - lastFlick;
                 const onSwing = lastHitTick !== undefined && (q.T() - lastHitTick) % 4 === 0;
                 const ops = vikingMeleePrayerOps({
+                    protect,
                     protectOn: !!active?.[PFM],
                     activeOffence,
                     offence,
                     points: pts(),
                     needFlick: !dialogOpen && (sinceFlick >= 4 || (sinceFlick >= 3 && !onSwing)),
                 });
-                if (ops.toggles.length > 0 && (!dialogOpen || !active?.[PFM])) {
+                if (ops.toggles.length > 0 && (!dialogOpen || (protect && !active?.[PFM]))) {
                     for (const idx of ops.toggles) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                     if (ops.flicked) lastFlick = q.T();
                     return true;
@@ -746,7 +769,9 @@ try {
         // 19. Peer: "Ask about becoming a Fremennik", "Yes", "Yes": the riddle set and everything banked
         // (viking_peer.rs2:18-45,160-215).
         // Peer banks the food and Koschei's first 3 forms cost up to 45 hp; only form 4 ends in the trial's safe death.
-        for (let i = 0; i < 4 && q.hp() < 80; i++) {
+        // With Protect from Melee held from KOSCHEI_PROTECT_HP down, a lower start makes form 4 shorter.
+        const eatBelow = koscheiEatBelow(q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1);
+        for (let i = 0; i < 4 && q.hp() < eatBelow; i++) {
             const f = q.meal();
             if (!f) break;
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
@@ -866,7 +891,7 @@ try {
                     continue;
                 }
                 gone = 0;
-                const toggled = isKoscheiProtectForm(n.id) ? koscheiFlick.tick(q.dialogOpen()) : (koscheiFlick.release(), false);
+                const toggled = isKoscheiProtectForm(n.id) ? koscheiFlick.tick(q.dialogOpen(), q.hp() <= KOSCHEI_PROTECT_HP) : (koscheiFlick.release(), false);
                 // A new form shows the empty health bar of the form before it until the first hit. The prayer guard reads an
                 // attack on such a target as an input that is not an attack, and then holds Protect from Melee until the
                 // points run out (packages/core/src/prayer-guard.ts attackTarget). So the bot sends the attack again in

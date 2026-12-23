@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import {
     ARDY_LEVER_TELEPORT_TICKS,
@@ -359,4 +359,14 @@ test('pullArdyLever suppresses warning on first pull and never re-clicks lever d
         expect(refusedOps).toEqual([]);
         expect(clicks).toEqual(trip === 1 ? [0, 3] : []);
     }
+});
+
+test('RUNES_IF_FUNDED lines come only when the alch coins pay for the runes they add', () => {
+    const chaos = { id: 562, pattern: /^chaos rune$/i, short: 50 }, air = { id: 556, pattern: /^air rune$/i, short: 200 };
+    const lines = [{ id: 556, short: 100 }];
+    // The price of the added runes: all the chaos, and the airs beyond the 100 that the trip buys in any case.
+    const added = lundailShelfCost(562, 50) + lundailShelfCost(556, 200) - lundailShelfCost(556, 100);
+    expect(lundailFundedRunes(lines, [chaos, air], added)).toEqual([chaos, air]);
+    expect(lundailFundedRunes(lines, [chaos, air], added - 1)).toEqual([]);
+    expect(lundailFundedRunes(lines, [], 0)).toEqual([]);
 });

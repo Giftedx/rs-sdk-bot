@@ -9,7 +9,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -187,9 +187,12 @@ import {
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
+    ETCETERIA_BANK, questIsleBank,
+    miscIsleBankNeeds,
     type Buy,
     type CastSwap,
 } from './sweep-plan';
+import { landmass } from '../../../core/src/spawn-index';
 import {
     amikIO,
     atTile,
@@ -1001,6 +1004,22 @@ export function hauntedMineExitTelePlan(opts: {
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
 
 /**
+ * The elemental runes that are enough for the 50 chaos casts that resolveHorrorCastRunes stages: 3 air a cast and one for
+ * the strange wall. The mother takes water and earth on 1 of her 6 forms each (live: 14 and 17 casts on her in all).
+ * An account that owns this much takes what it owns, so a teleport rune spent on the way starts no shop trip.
+ */
+export const HORROR_CHAOS_FLOOR: Readonly<Record<number, number>> = { 556: 151, 555: 50, 557: 60 };
+/** The runes of each element that the floor leaves in the bank for the teleports to the lighthouse. */
+export const HORROR_TELEPORT_SPARE: Readonly<Record<number, number>> = { 556: 15, 555: 3, 557: 3 };
+
+/** The staged count of one elemental rune: `want`, or less when the account owns the floor but not `want` and the spare. */
+export function horrorElementalNeed(id: number, want: number, owned: number, chaos: boolean): number {
+    const floor = chaos ? HORROR_CHAOS_FLOOR[id] : undefined;
+    if (floor === undefined || owned < floor) return want;
+    return Math.min(want, Math.max(floor, owned - HORROR_TELEPORT_SPARE[id]!));
+}
+
+/**
  * Resolves Horror from the Deep's cast rune (Blood 565 / Death 560 / Chaos 562 / Mind 558) once the bank is open,
  * avoiding depleted live Death/Blood rune shelves and preserving Death runes needed by Family Crest (24) and
  * Watch Tower (1) when incomplete.
@@ -1047,7 +1066,7 @@ export function resolveHorrorCastRunes(
     }
     if (out.has(562) || out.has(558)) {
         for (const [id, minCount] of [[554, 120], [555, 100], [557, 100], [556, 200]] as const) {
-            out.set(id, Math.max(out.get(id) ?? 0, minCount));
+            out.set(id, horrorElementalNeed(id, Math.max(out.get(id) ?? 0, minCount), have(id), out.has(562)));
         }
     }
     return out;
@@ -1954,8 +1973,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 let result: { ok: boolean; reason?: string; detail?: string; ticks?: number } = { ok: false, reason: 'precondition', detail: 'no bank tried', ticks: 0 };
                 const tried = new Set<string>();
+                const isleBank = questIsleBank(quest, here());
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    const bank = attempt === 0 && isleBank ? isleBank : nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
                     bankApproach = undefined;
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
@@ -1969,7 +1989,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
-            const opened = await openBankOrChest(s);
+            // The Etceteria banker answers over the counter only from the tile two west of it (quest-misc.ts MISC_BANK).
+            const atIsleBank = !!questIsleBank(quest, here()) && landmass(here()) === 'isles';
+            if (atIsleBank && (here().x !== ETCETERIA_BANK.x || here().z !== ETCETERIA_BANK.z)) {
+                await s.sdk.sendWalk(ETCETERIA_BANK.x, ETCETERIA_BANK.z, true);
+                await waitUntil(s, () => here().x === ETCETERIA_BANK.x && here().z === ETCETERIA_BANK.z, { timeoutTicks: 8 });
+            }
+            const isleOpened = atIsleBank ? await ensureBankOpen(s, { targetBank: ETCETERIA_BANK, timeoutTicks: 10 }) : undefined;
+            const opened = isleOpened ? { success: isleOpened.ok, message: isleOpened.message } : await openBankOrChest(s);
             if (!opened.success) return fail(`bank did not open at ${JSON.stringify(here())}: ${opened.message ?? 'no message'}`);
             await waitUntil(s, () => (st()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 10 });
             }
@@ -2133,6 +2160,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (countItems(rows(), BARCRAWL_CARD) > 0 && countItems(pack(), BARCRAWL_CARD) === 0) base.set(BARCRAWL_CARD, 1);
             }
             if (quest === 'crest') base = crestAntipoisonNeeds(base, pack(), rows());
+            if (quest === 'misc' && !viewRows && landmass(here()) === 'isles') {
+                base = miscIsleBankNeeds(base, pack(), rows(), baseLevel('Magic'), envReserveCounts());
+            }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
