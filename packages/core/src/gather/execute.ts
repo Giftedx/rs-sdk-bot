@@ -117,9 +117,20 @@ const SOURCE_WALKS = 6;
 const SOURCE_CANDIDATES = 24;
 // The refused walks (no route found) that take no walk from the budget: they cost no game tick.
 const NO_ROUTE_SOURCES = 24;
+/** The Feldip Hills south of Yanille and Castle Wars. */
+const inFeldipHills = (t: Tile): boolean => t.level === 0 && t.x >= 2430 && t.x <= 2690 && t.z >= 2880 && t.z < 3060;
+/**
+ * Leaves out the Feldip Hills for a walk that starts outside them, unless no other place is left. The straight line from
+ * Castle Wars to their onions at 2581,2968 is 138 tiles, and the planned way costs 501 ticks (live HaggisAgain, Goblin
+ * Diplomacy). The tour still adds them from a destination inside the hills (gatherTourTiles).
+ */
+function withoutFeldipDetour(sources: readonly Tile[], here: Tile): Tile[] {
+    const near = inFeldipHills(here) ? [] : sources.filter(t => !inFeldipHills(t));
+    return near.length ? near : [...sources];
+}
 function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean, destination?: Tile): Tile[] {
     if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
-    return openTiles(
+    return withoutFeldipDetour(openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
             : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here, destination) : nearest(killSpawns(g.id), here))
@@ -131,7 +142,7 @@ function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, w
             : spawnsByDistance(g.id, here),
         skill,
         wearing,
-    ).slice(0, SOURCE_CANDIDATES);
+    ), here).slice(0, SOURCE_CANDIDATES);
 }
 
 /**

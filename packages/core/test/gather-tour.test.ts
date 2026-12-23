@@ -322,3 +322,13 @@ test('preferMineClusters and nextMineSite avoid 2-rock coal depletion and Crando
     const nextFromWestFally = nextMineSite([t(2837, 3291), t(2835, 3245)], t(2910, 3363), [], null);
     expect(nextFromWestFally).toBeNull();
 });
+
+test('a gather that starts outside the Feldip Hills leaves their onions out', () => {
+    const inHills = (t: { x: number; z: number }) => t.x >= 2430 && t.x <= 2690 && t.z >= 2880 && t.z < 3060;
+    const onions = { id: 1957, count: 2, how: 'pick' as const };
+    // Castle Wars bank, Goblin Village, and the Feldip Hills themselves.
+    const tiles = gatherTourTiles(onions, [{ x: 2443, z: 3083, level: 0 }, { x: 2957, z: 3508, level: 0 }])!;
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(tiles.some(inHills)).toBe(false);
+    expect(gatherTourTiles(onions, [{ x: 2600, z: 2970, level: 0 }])!.some(inHills)).toBe(true);
+});

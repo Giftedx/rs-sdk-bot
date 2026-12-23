@@ -1088,6 +1088,9 @@ Findings:
 - The same tour passes the 18 coal rocks of the Coal Trucks on its last walk, so it takes the 4 coal of Elemental
   Workshop (`coalStop`; the next quest is bench `extra:sweep-coal-elemental`). Live FastHaggis staged Elemental Workshop
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
+- Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
+  bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
+  `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).
 - The tick spread is the chompy spawn: each placed toad rolls 1 in 5 every 25 ticks for 4 rolls
   (`bloated_toad.rs2:89-118`). Run 2 placed a second toad for the bot's own chompy (583 ticks).
 - Trial 1 failed at the swamp bubbles: the nearest bubbles were out of reach in the swamp (`I can't reach that!`). The
