@@ -27,6 +27,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world-types';
 import type { QuestPrepHandle } from './prep-utils';
+import { BARCRAWL_FULL_COST } from './barcrawl';
 
 export const PASSING_ENV = 'QUEST_PASSING_STOPS';
 export const passingStopsOn = (env: Readonly<Record<string, string | undefined>> = process.env): boolean => env[PASSING_ENV] === '1';
@@ -81,8 +82,13 @@ export function dyeWithdraw(flags: Flags, owned: (id: number) => number, pack: (
 type Rows = readonly { id: number; count: number }[];
 /** The bank items that Holy Grail withdraws for its stops: the bucket that Entrana's sandpit fills and Wyson's coins. */
 export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
-    if (quest !== 'grail' || !passingStopsOn(env)) return [];
+    if (!passingStopsOn(env)) return [];
     const owned = (id: number) => countById(o.pack, id) + countById(o.bank, id);
+    if (quest === 'scorpion') {
+        // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
+        return hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
+    }
+    if (quest !== 'grail') return [];
     const glass = glassWithdraw(flags, o);
     const woad = dyeStopCount('woad', flags, owned, countById(o.bank, COINS)) > 0;
     return woad ? [...glass, { id: COINS, count: WOAD_COINS }] : glass;
@@ -222,6 +228,38 @@ export async function bartenderStop(q: Handle): Promise<void> {
     const t0 = q.T();
     const why = await talkOpener(q.s, await getWorld(), { npc: /^bartender$/i, tile: { x: 3045, z: 3256, level: 0 }, choices: [/not very busy/i] }, 'Goblin Diplomacy').catch(e => String(e));
     console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'bartender', ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
+}
+
+const HUDO: Tile = { x: 2448, z: 3509, level: 1 };
+/** The price of the three seasonings with room for a low shelf (gnome.inv). */
+export const HUDO_COINS = 20;
+/**
+ * The seasonings of Big Chompy Bird Hunting. Rantz, Bugs and Fycie each draw theirs with random(1), which is 0 in this
+ * engine (NumberOps.ts RANDOM truncates), so they always ask for the onion, the equa leaves and the tomato.
+ */
+export const CHOMPY_SEASONINGS: readonly { id: number; name: RegExp }[] = [{ id: 2128, name: /^equa leaves$/i }, { id: ONION, name: /^onion$/i }, { id: 1982, name: /^tomato$/i }];
+export const CHOMPY_NEVER_ASKED: readonly number[] = [1942, 1965, 1573];
+/** The seasonings that Big Chompy Bird Hunting still needs and the account does not own. */
+export const hudoShort = (flags: Flags, owned: (id: number) => number): readonly { id: number; name: RegExp }[] =>
+    CHOMPY_SEASONINGS.filter(i => passingShort(flags, owned(i.id), [{ quest: 'Big Chompy Bird Hunting', count: 1 }]) > 0);
+/** On the Barcrawl, after Blurberry: Hudo on the same floor of the Grand Tree. `keep` is what the bars left still cost. */
+export async function hudoStop(q: Handle, keep: number): Promise<void> {
+    if (!passingStopsOn()) return;
+    const short = hudoShort(flagsOf(q), id => owned(q, id));
+    if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
+    await logged('hudo', q, short[0]!.id, async () => {
+        const walked = await goTo(q.s, await getWorld(), HUDO, accountOf(q.s), { legTimeoutTicks: 150 });
+        if (!walked.ok) return 'no walk to Hudo';
+        const opened = await q.s.bot.openShop(/^hudo$/i);
+        if (!opened.success) return 'shop closed';
+        for (const { id, name } of short) {
+            await q.s.bot.buyFromShop(name, 1);
+            await q.waitUntil(() => q.cnt(id) > 0, 4);
+        }
+        await q.s.bot.closeShop();
+        const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
+        return missing.length ? `not bought ${missing.join(',')}` : null;
+    });
 }
 
 const RIMMINGTON_ONIONS: Tile = { x: 2950, z: 3251, level: 0 };

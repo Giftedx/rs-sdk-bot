@@ -21,6 +21,7 @@ import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
 import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
+import { CHOMPY_NEVER_ASKED } from './passing-stops';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
 
@@ -65,7 +66,7 @@ export function presetFor(quest: string): SaveConfig & { position: Tile } {
         // exhausts a strict account's bank before adding shop buy coins for vials/tinderbox.
         ...(quest === 'mortton' ? { coins: 4000 } : {}),
         ...(quest === 'chompybird'
-            ? { inventory: [...(p.inventory ?? []).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
+            ? { inventory: [...(p.inventory ?? []).filter((i) => !CHOMPY_NEVER_ASKED.includes(i.id)).map((i) => (i.id === 314 ? { id: 314, count: 68 } : i)), { id: 1351, count: 1 }] }
             : {}),
         // Death Plateau accepts both homemade (2064, unsold) and premade Blurberry Special (2028, Blurberry Bar).
         ...(quest === 'death'

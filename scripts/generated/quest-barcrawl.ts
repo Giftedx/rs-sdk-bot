@@ -11,6 +11,7 @@
 // (Foresters Arms), the walk back to the outpost.
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
+import { hudoStop } from '../../packages/workers/src/quest/passing-stops';
 import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
@@ -125,6 +126,7 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
     console.log(`BARCRAWL_PLAN ${JSON.stringify({ resume, signed: [...signedAtStart], cost: barcrawlCost(signedAtStart), coins: q.cnt(995) })}`);
     if (coinRefusal) await q.fail(coinRefusal);
     let signed = signedAtStart.size;
+    const signedNow = new Set<BarcrawlBar>(signedAtStart);
     const levelIs = (l: number) => () => q.lvl() === l;
     const sail = questSail(q);
     const bar = async (name: keyof typeof BAR): Promise<void> => {
@@ -157,7 +159,9 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
         const postSignDelay = barcrawlPostSignDelay(name);
         if (postSignDelay > 0) await q.waitTicks(postSignDelay);
         signed++;
+        signedNow.add(name);
         q.milestone(`${signed} ${name}`);
+        if (name === 'blurberry') await hudoStop(q, barcrawlCost(signedNow));
     };
     // The Stronghold gate. Femi (2459,3382) asks for help with boxes while %femi_help is 0 (gnome_gate.rs2:20-22,
     // quests/quest_grandtree/scripts/femi.rs2:75-86): "Sorry, I'm a bit busy." sets it, and the next click opens.
