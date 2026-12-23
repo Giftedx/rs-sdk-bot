@@ -33,6 +33,7 @@ export {
     SCOPE_LABELS_VERSION,
     scopeLabelSource,
     scopeOfLabelFile,
+    tileKnownBlocked,
 } from './world/pathfinding';
 export { createWorld, goalReachable, loadNavigationGraph, loadTransports } from './world/search';
 export { createRouteCache, routeRightsKey, type RouteCache, type RouteRightsGraph } from './world/route-cache';

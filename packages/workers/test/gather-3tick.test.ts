@@ -1098,24 +1098,40 @@ test('pickFishingApproachTile picks shortest expanded-step cardinal tile and rea
             client: { var: { 173: var173 } },
         }) as unknown as Session;
 
-    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(100, 1), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
         runOn: true,
     });
-    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(5, 1), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
         runOn: false,
     });
-    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 })).toEqual({
+    expect(pickFishingApproachTile(fakeSession(100, 0), { x: 3239, z: 3251 }, () => false)).toEqual({
         x: 3239,
         z: 3250,
         steps: 2,
         runOn: false,
     });
+});
+
+test('pickFishingApproachTile asks for no path to a blocked tile beside the spot', () => {
+    const asked: string[] = [];
+    const s = {
+        sdk: {
+            getState: () => ({ player: { worldX: 2857, worldZ: 2972, level: 0, runEnergy: 100 } }),
+            findPath: (x: number, z: number) => { asked.push(`${x},${z}`); return { success: true, reachedDestination: true, waypoints: [{ x, z }] }; },
+        },
+        client: { var: { 173: 1 } },
+    } as unknown as Session;
+    const water = (_level: number, x: number, z: number) => !(x === 2841 && z === 2970);
+    expect(pickFishingApproachTile(s, { x: 2841, z: 2971 }, water)).toMatchObject({ x: 2841, z: 2970 });
+    expect(asked).toEqual(['2841,2970']);
+    expect(pickFishingApproachTile(s, { x: 2841, z: 2971 }, () => true)).toBeNull();
+    expect(asked).toHaveLength(1);
 });
 
 test('findKnifeResetLog and runMiningSession support willow/oak reset logs when Fletching level allows', async () => {

@@ -72,9 +72,26 @@ function* areaZones(keys: Iterable<number>): Generator<[number, number, number]>
 const policySdks = new WeakSet<object>();
 const remoteSendSdks = new WeakSet<object>();
 const warnedPoolInitSites = new Set<string>();
+// The error traces that one site may still build. A trace per path query is a cost on every query of a hosted bot.
+const POOL_INIT_TRACES = 40;
+const poolInitTraces = new Map<string, number>();
+// A path query at or over this time logs SLOW_FIND_PATH with the time of each part (at most SLOW_FIND_PATH_LINES).
+const SLOW_FIND_PATH_MS = 200, SLOW_FIND_PATH_LINES = 20;
+let slowFindPathLines = 0;
+
+/**
+ * Whether the loaded collision map blocks a tile, so that no path can end on it. False while the map is not loaded. A
+ * caller that needs a path TO the tile can skip the query: a query with no route searches all the ground it can reach.
+ */
+export function tileKnownBlocked(level: number, x: number, z: number): boolean {
+    const pf = rsPath as unknown as { isTileWalkable?: (l: number, x: number, z: number) => boolean; isZoneAllocated?: (l: number, x: number, z: number) => boolean } | null;
+    return !!pf?.isTileWalkable && pf.isZoneAllocated?.(level, x, z) === true && !pf.isTileWalkable(level, x, z);
+}
 
 function initPathfindingGuarded(pf: { initPathfinding?: () => unknown }, site: string): void {
-    if (isHostedPool()) {
+    const traces = poolInitTraces.get(site) ?? 0;
+    if (traces < POOL_INIT_TRACES && isHostedPool()) {
+        poolInitTraces.set(site, traces + 1);
         const stack = (new Error(`sync initPathfinding in hosted pool (${site})`).stack ?? '')
             .split('\n')
             .slice(1, 8)
@@ -169,18 +186,39 @@ export async function installDoorPolicy(sdk: any, client?: unknown): Promise<voi
     raw.findPath = function(x: number, z: number, ...args: unknown[]) {
         const state = raw.getState(), p = state?.player;
         if (!p) return original.call(raw, x, z, ...args);
+        const started = performance.now();
         const pfNow = pf ?? (pf = ensureRsPathSync());
         const gridNow = grid ?? (grid = ensureRsGridSync());
         initPathfindingGuarded(pfNow as any, 'sdk.findPath');
+        const inited = performance.now();
         const from = { x: p.worldX, z: p.worldZ, level: p.level };
         const blocks = blockedDoorsNear(from, { x, z, level: p.level }, accountForSdk(raw))
             .map(b => b.whenAxis === undefined ? { ...b, ...pfNow.getDoorAt(b.level, b.x, b.z) } : b);
         const npcTiles = npcBlockTiles(Array.isArray(state.nearbyNpcs) ? state.nearbyNpcs : [], from, { x, z, level: p.level });
         const acct = accountForSdk(raw);
-        const find = () => guardWalk(gridNow, acct, from, { x, z, level: p.level }, 32, () => withDoorPolicy(gridNow, blocks, () => withNpcBlocks(gridNow, npcTiles, () => original.call(raw, x, z, ...args))));
+        const ready = performance.now();
+        let finds = 0, findMs = 0, searchMs = 0;
+        const search = () => {
+            const t = performance.now();
+            try { return original.call(raw, x, z, ...args); } finally { searchMs += performance.now() - t; }
+        };
+        const find = () => {
+            const t = performance.now();
+            finds++;
+            try { return guardWalk(gridNow, acct, from, { x, z, level: p.level }, 32, () => withDoorPolicy(gridNow, blocks, () => withNpcBlocks(gridNow, npcTiles, search))); } finally { findMs += performance.now() - t; }
+        };
         // Harm ground (danger/exposure.ts): a path that hunters of this account can attack goes round them when the way
         // round is inside its bound. Outermost, so the NPC floods read the plain grid.
-        return planAroundHarm(gridNow, stateWalkProfile(acct, p, state?.prayers), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(gridNow, pfNow.getDoorAt as any) });
+        const out = planAroundHarm(gridNow, stateWalkProfile(acct, p, state?.prayers), p.level, from, { x, z }, 32, find, { reach: reach ??= npcReach(gridNow, pfNow.getDoorAt as any) });
+        const total = performance.now() - started;
+        if (total >= SLOW_FIND_PATH_MS && slowFindPathLines++ < SLOW_FIND_PATH_LINES) {
+            console.log(`SLOW_FIND_PATH ${JSON.stringify({
+                from, to: { x, z }, ms: Math.round(total), initMs: Math.round(inited - started), policyMs: Math.round(ready - inited),
+                finds, guardMs: Math.round(findMs - searchMs), searchMs: Math.round(searchMs), harmMs: Math.round(total - (ready - started) - findMs),
+                doors: blocks.length, npcs: npcTiles.length,
+            })}`);
+        }
+        return out;
     };
     policySdks.add(raw);
 }
