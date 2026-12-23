@@ -1628,6 +1628,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...PRESETS.quest_hetty!, position: { x: 2947, z: 3368, level: 0 }, coins: 1000, inventory: PRESETS.quest_hetty!.inventory!.filter(i => i.id !== 221) },
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s)
           && new RegExp(`^ {2}\\| QUEST_SWEEP_BUY \\{"item":221,[^\\r\\n]*"npc":"${npc}",[^\\r\\n]*"after":1,`, 'm').test(s) } as BenchCase)),
+    // The qp-troll-chain row (Death Plateau, Troll Stronghold, Eadgar's Ruse, Troll Romance) from the end of Regicide in East
+    // Ardougne, with the kit that the bank of live DeadHaggis plan-55 held. The laws are 10 above those the row holds for
+    // later rows (PLAN_ROW_RESERVE), as live (70 owned, 60 held).
+    { key: 'extra:troll-chain-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_death', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-troll-chain'],
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2571, z: 3298, level: 0 }, inventory: [], equipment: [], coins: 0,
+        skills: { ...PRESETS.quest_death!.skills, Prayer: 70 }, varps: { ...PRESETS.quest_death!.varps, 68: 16, 161: 10, 165: 30, 328: 15,
+          5: 10, 26: 80, 76: 6, 107: 5, 112: 7, 116: 15, 147: 6, 175: 12, 188: 15, 192: 2, 197: 30, 212: 13, 293: 65, 347: 10 },
+        bank: [[995, 15_060], [2309, 6], [333, 298], [329, 190], [2351, 118], [1511, 4], [1947, 10], [229, 2], [946, 2], [590, 1], [233, 1], [1925, 9], [28, 1], [1939, 1],
+          [1351, 1], [1329, 1], [1387, 1], [207, 1], [563, 58], [556, 85], [555, 70], [557, 73], [554, 44]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && ['death', 'troll', 'eadgar', 'trolllove'].every((q) => new RegExp(`^MILESTONE quest-sweep ${q} staged `, 'm').test(s)) },
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
       // qp-troll-chain uses sweep('death') with the stage shop setting.
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
