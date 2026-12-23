@@ -1401,6 +1401,9 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
 }
 
 // The paid Shantay crossing requires a pass even if the rope is already in the pack.
+/** Free slots for two ropes and the pass stack; the shop check counts two passes as two slots. */
+const KALPHITE_SPARE_SLOTS = 4;
+
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
@@ -1514,8 +1517,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
         await leaveCamp(s, walk, stop);
-        await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, 1);
-        await buy(/^Shantay$/i, { x: 3304, z: 3123, level: 0 }, PASS, 1);
+        // The burrow takes the rope (it hangs 200 ticks) and Shantay takes the pass, so a Prayer trip needs both again.
+        const spare = 28 - s.sdk.getInventory().length >= KALPHITE_SPARE_SLOTS ? 2 : 1;
+        if (!held(ROPE)) await buy(/^Arhein$/i, { x: 2803, z: 3430, level: 0 }, ROPE, spare, true);
+        await buy(/^Shantay$/i, { x: 3304, z: 3123, level: 0 }, PASS, spare);
     }
     if (name === 'fire giants' && !inWaterfallDungeon(s.sdk.getState()?.player)) {
         if (!held(GLARIAL_AMULET) && !worn(GLARIAL_AMULET)) {
@@ -1897,6 +1902,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else if (burrow) {
             if (!near(s, BURROW_EXIT, 35)) {
                 await leaveCamp(s, walk, stop, false, true);
+                const pack = s.sdk.getInventory();
+                if (!stop() && [ROPE, PASS].some(id => !countById(pack, id))) await slayerSupplies(s, task.name, walk, stop, task.left);
                 await passage(s, walk, BURROW, BURROW_EXIT, 3828);
             }
         } else if (waterfall) {
