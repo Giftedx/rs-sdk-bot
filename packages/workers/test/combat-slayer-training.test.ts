@@ -80,16 +80,22 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     expect(calls).toEqual([6, 45, 1]);
 });
 
-test('extra:slayer-port-sarim-rats targets the two giant rat spawns on the Druidic Ritual route', () => {
+test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the six Lumbridge rats on the near side of the wall', () => {
     const site = SLAYER_CAMPS.rats;
-    expect(site.ids).toEqual([87, 47]);
-    const path = findLongPath(0, 2934, 3535, site.x, site.z, 650)!;
-    expect(path?.at(-1)).toMatchObject({ x: site.x, z: site.z });
-    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m46_49.jm2'), 'utf8');
+    expect(site.ids).toEqual([47]);
+    const steps = (x: number, z: number, tx: number, tz: number) => {
+        let n = 0, px = x, pz = z;
+        for (const w of findLongPath(0, x, z, tx, tz, 900) ?? []) { n += Math.max(Math.abs(w.x - px), Math.abs(w.z - pz)); px = w.x; pz = w.z; }
+        return px === tx && pz === tz ? n : Infinity;
+    };
+    expect(steps(3222, 3218, site.x, site.z)).toBeLessThanOrEqual(20);
+    const map = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/maps/m50_50.jm2'), 'utf8');
     const section = map.split('==== NPC ====')[1]!.split('==== OBJ ====')[0]!;
-    const close = [...section.matchAll(/^0 (\d+) (\d+): 87\r?$/gm)].filter(m =>
-        Math.max(Math.abs(46 * 64 + Number(m[1]) - site.x), Math.abs(49 * 64 + Number(m[2]) - site.z)) <= 4);
-    expect(close).toHaveLength(2);
+    const walks = [...section.matchAll(/^0 (\d+) (\d+): 47\r?$/gm)].map(m => ({ x: 50 * 64 + Number(m[1]), z: 50 * 64 + Number(m[2]) }))
+        .filter(p => Math.max(Math.abs(p.x - site.x), Math.abs(p.z - site.z)) <= 15).map(p => steps(site.x, site.z, p.x, p.z)).sort((a, b) => a - b);
+    // The path limit of slayerTarget (30 steps) keeps the hunt off the rest: the walk to them goes round the wall.
+    expect(walks.slice(0, 6).every(n => n <= 2)).toBe(true);
+    expect(walks.slice(6).every(n => n > 30)).toBe(true);
 });
 
 test('extra:slayer-full-skeletons reaches six fast respawns without crossing the Wilderness or needing Crandor', () => {
@@ -842,6 +848,8 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     // 6. Taverley Hellhounds Poison spider protection: require Antipoison doses and detect poison messages.
     expect(taverleyAntipoisonBudget('hellhounds', false)).toBe(222);
     expect(taverleyAntipoisonBudget('hellhounds', true)).toBe(111);
+    expect(taverleyAntipoisonBudget('hellhounds', true, true)).toBe(0);
+    expect(taverleyAntipoisonBudget('hellhounds', false, true)).toBe(222);
     expect(taverleyAntipoisonBudget('blue dragons', false)).toBe(0);
     expect(sawPoisonMessage([{ tick: 10, text: 'You have been poisoned!' }], 10)).toBe(-1);
     expect(sawPoisonMessage([{ tick: 11, text: 'You have been poisoned!' }], 10)).toBe(11);
@@ -1219,7 +1227,7 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
 
     // 7) hunt() wires wall-aware plan, stall drop, patrol, and Ironman-guarded Law rune looting.
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;');
+    expect(slayerSrc).toContain('const plan = burrow || hellhounds || task.name === \'rats\' ? (await sessionWalker(s)).plan : undefined;');
     expect(slayerSrc).toContain('shouldDropStalledSlayerTarget(');
     expect(slayerSrc).toContain('nextSlayerPatrolPoint(task.name, activeSite)');
     expect(slayerSrc).toContain('shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)');

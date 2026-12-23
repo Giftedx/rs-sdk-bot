@@ -8,7 +8,7 @@ import { parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../../core
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK } from '../src/combat/slayer-crowd';
 import {
-    ALL_SLAYER_CAMPS, HELLHOUND_CHAMBERS, parseSlayerTrainingArgs, readSlayerCensus, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
+    ALL_SLAYER_CAMPS, HELLHOUND_CHAMBERS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
     slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
 } from '../src/combat/slayer-training';
 
@@ -29,8 +29,7 @@ test('every camp has its hitpoints and its respawn interval from the server data
     const camps = [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)];
     expect(Object.keys(SLAYER_SITE_STOCK).length).toBe(camps.length);
     for (const camp of camps) {
-        // The five plain rats (id 47) near this camp stand behind a fence.
-        const ids = camp === SLAYER_CAMPS.rats ? [87] : camp.ids;
+        const ids = camp.ids;
         const centres = camp === hounds ? HELLHOUND_CHAMBERS : [camp];
         const spawns: number[] = [];
         for (let mx = (camp.x - 32) >> 6; mx <= (camp.x + 32) >> 6; mx++) for (let mz = (camp.z - 32) >> 6; mz <= (camp.z + 32) >> 6; mz++) {
@@ -46,7 +45,7 @@ test('every camp has its hitpoints and its respawn interval from the server data
         const rate = spawns.reduce((n, i) => n + 1 / stats.get(i)!.respawn, 0);
         const hp = spawns.reduce((n, i) => n + stats.get(i)!.hp / stats.get(i)!.respawn, 0) / rate;
         const row = SLAYER_SITE_STOCK[`${camp.x},${camp.z}`]!;
-        expect([camp.x, camp.z, Math.abs(row[0] - hp) <= 0.51, Math.abs(row[1] - 1 / rate) <= 0.06]).toEqual([camp.x, camp.z, true, true]);
+        if (Math.abs(row[0] - hp) > 0.51 || Math.abs(row[1] - 1 / rate) > 0.06) throw Error(`${camp.x},${camp.z}: [${hp.toFixed(1)}, ${(1 / rate).toFixed(1)}]`);
     }
 });
 
@@ -119,7 +118,7 @@ test('a target that another player holds before our first hit is dropped at once
 });
 
 /** A goblin camp where another player fights the only goblin, or where nobody else stands. */
-async function heldCamp(others: number): Promise<{ error: string; ticks: number }> {
+async function heldCamp(others: number, target = 2): Promise<{ error: string; ticks: number }> {
     let tick = 0;
     const pages = [
         { text: '', options: [{ index: 4, text: 'How am I doing so far?' }] },
@@ -151,7 +150,7 @@ async function heldCamp(others: number): Promise<{ error: string; ticks: number 
     } as unknown as Session;
     const guard = startPrayerGuard({ sdk: session.sdk, tick: session.tick, onTick: () => () => {}, direct: async () => {} });
     try {
-        await runSlayerTraining(session, 2, 600, () => false);
+        await runSlayerTraining(session, target, 600, () => false);
         return { error: '', ticks: tick };
     } catch (e) {
         return { error: String(e), ticks: tick };
@@ -162,5 +161,9 @@ test('a held camp ends with a logged-out wait, and an empty camp keeps the stall
     const held = await heldCamp(3);
     expect(held.error).toBe('Error: contested goblins left=15 wait_offline=1500');
     expect(held.ticks).toBeLessThan(110);
+    // A full 1-99 run that logs in again at the camp goes on there: this session has no bank to open.
+    expect((await heldCamp(3, 99)).error).toBe('Error: contested goblins left=15 wait_offline=1500');
+    expect(resumesAtCamp({ worldX: 2868, worldZ: 9833, level: 0 })).toBe(true);
+    expect(resumesAtCamp({ worldX: 3185, worldZ: 3436, level: 0 })).toBe(false);
     expect((await heldCamp(0)).error).toMatch(/^Error: no Slayer credit after \d+ ticks on goblins$/);
 });

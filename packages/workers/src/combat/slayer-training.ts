@@ -84,7 +84,8 @@ export const SLAYER_CAMPS = {
     bats: camp(2586, 3475, [78]),
     // Nine brown bears east of Ardougne, with a four-tile wander range.
     bears: camp(2703, 3337, [105]),
-    ghosts: camp(2465, 3220, [491]),
+    // Taverley Dungeon west of the dusty gate: six 25 HP ghosts respawn in 80 ticks. The ladder needs no key. Case extra:slayer-site-ghosts.
+    ghosts: camp(2905, 9849, [103]),
     kalphite: camp(3493, 9510, [1153], 2),
     dogs: camp(2659, 3478, [99]),
     goblins: camp(2954, 3500, [298, 299]),
@@ -95,8 +96,9 @@ export const SLAYER_CAMPS = {
     'crawling hands': camp(3417, 3570, [1648, 1653, 1654]),
     banshees: camp(3433, 3552, [1612]),
     werewolves: camp(3485, 3489, [1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1032, 1033, 1034, 1035]),
-    // The Druidic Ritual gathering route reaches the Port Sarim giant rats outside the fenced pen.
-    rats: camp(2999, 3194, [87, 47]),
+    // Lumbridge, 20 tiles from the teleport: six rats that respawn in 4 ticks, all within 2 steps. A rat gives little XP, so the
+    // task only has to end soon. The rats west of the wall are 100 steps away and look near. Case extra:slayer-site-rats.
+    rats: camp(3206, 3204, [47]),
     cows: camp(3029, 3305, [81]),
     birds: camp(3018, 3294, [41]),
     scorpions: camp(3292, 3297, [107]),
@@ -128,6 +130,8 @@ export const VANNAKA_CAMPS = {
     // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered via Trollheim teleport).
     'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
     // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
+    // The six babies behind the dusty gate stand among three blue dragons (105 HP) that attack first: a fight with one ran past
+    // 125 ticks, and the task took no fewer ticks there. Case extra:slayer-site-blue-dragons.
     'blue dragons': camp(2896, 9766, [52]),
     // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
     'hellhounds': camp(2860, 9840, [49]),
@@ -483,6 +487,12 @@ export function slayerSiteBox(site: Point): SiteBox {
     const xs = tiles.map(p => p.x), zs = tiles.map(p => p.z);
     return { minX: Math.min(...xs) - 15, maxX: Math.max(...xs) + 15, minZ: Math.min(...zs) - 15, maxZ: Math.max(...zs) + 15, level: site.level };
 }
+
+const inHellhoundChambers = (p: Pos) => !!p && p.worldX < 2880 && playerInBox(p, slayerSiteBox(HELLHOUND_CHAMBERS[0]!));
+const playerInBox = (p: NonNullable<Pos>, box: SiteBox) => p.level === box.level && p.worldX >= box.minX && p.worldX <= box.maxX && p.worldZ >= box.minZ && p.worldZ <= box.maxZ;
+/** A login inside a camp goes on with the task there: a crowd wait ends like that every 10 minutes. The bank and the shops wait. */
+export const resumesAtCamp = (p: Pos): boolean => !!p && [...Object.values(ALL_SLAYER_CAMPS), ...Object.values(STRONG_SLAYER_CAMPS)]
+    .some(camp => playerInBox(p, slayerSiteBox(camp)));
 
 /** Logged-out ticks before the next look at a crowded camp whose task Turael does not replace: 10 minutes. */
 const CROWD_WAIT_TICKS = 1_500;
@@ -1080,19 +1090,26 @@ export function sawPoisonMessage(
     return newest;
 }
 
-export function taverleyAntipoisonBudget(name: SlayerTaskName, canTele = false): number {
+export function taverleyAntipoisonBudget(name: SlayerTaskName, canTele = false, inside = false): number {
+    // A resumed task in the chambers has the corridor behind it, and a teleport leaves without it.
+    if (inside && canTele) return 0;
     // Taverley Hellhounds corridor (m44_153: 8 Poison spiders id=134) poisons through Protect from Melee;
     // keep 1 dose for entry when teleport exit is available, or 2 doses when walking back out on foot.
     return name === 'hellhounds' ? (canTele ? 111 : 222) : 0;
 }
 
+/** Down the Taverley ladder. The ghosts stand west of the dusty gate, so their camp needs nothing else. */
+async function enterTaverleyLadder(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inTaverleyDungeon(p())) return;
+    await leaveCamp(s, walk, stop, false, true);
+    await walk({ x: TAVERLEY_ROUTE.LADDER_DOWN.x, z: TAVERLEY_ROUTE.LADDER_DOWN.z, level: 0 }, 2);
+    await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_DOWN, () => inTaverleyDungeon(p()), stop, 'Taverley ladder down');
+}
+
 async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () => boolean, poison?: PoisonState) {
     const p = () => s.sdk.getState()?.player;
-    if (!inTaverleyDungeon(p())) {
-        await leaveCamp(s, walk, stop, false, true);
-        await walk({ x: TAVERLEY_ROUTE.LADDER_DOWN.x, z: TAVERLEY_ROUTE.LADDER_DOWN.z, level: 0 }, 2);
-        await clickLocUntil(s, TAVERLEY_ROUTE.LADDER_DOWN, () => inTaverleyDungeon(p()), stop, 'Taverley ladder down');
-    }
+    await enterTaverleyLadder(s, walk, stop);
     if (!behindTaverleyDustyGate(p())) {
         if ((p()?.worldX ?? 0) < TAVERLEY_ROUTE.DUSTY_GATE.x) {
             for (const wp of TAVERLEY_ROUTE.GATE_CORRIDOR) {
@@ -1526,7 +1543,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const needKey = !held(DUSTY_KEY);
         const needShield = !held(ANTI_DRAGON_SHIELD) && !worn(ANTI_DRAGON_SHIELD);
         const canTeleExit = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
-        const antiBudget = taverleyAntipoisonBudget(name, canTeleExit);
+        const antiBudget = taverleyAntipoisonBudget(name, canTeleExit, inHellhoundChambers(s.sdk.getState()?.player));
         const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
         if (needKey || needShield || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
             await leaveCamp(s, walk, stop);
@@ -1908,6 +1925,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             await enterLighthouseCavern(s, walk, stop);
         } else if (taverleyTask) {
             await enterTaverleyCamp(s, site, walk, stop, poison);
+        } else if (task.name === 'ghosts') {
+            await enterTaverleyLadder(s, walk, stop);
+            if (!stop()) await walkLocal(s, site, 4, stop, 200);
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
         }
@@ -1927,7 +1947,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
         prayer ??= protectSessionPrayer(s.sdk, protection);
-        const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
+        const plan = burrow || hellhounds || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
@@ -2356,12 +2376,15 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const remainingXp = Math.max(0, xpForLevel(target) - (skill()?.experience ?? 0));
         const maxCasts = remainingXp >= 150_000 ? 90 : 30;
         await maybeCurePoison(s, poison);
-        // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
-        const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
+        const atCamp = tasks === 0 && countById(s.sdk.getInventory(), GEM) > 0 && resumesAtCamp(s.sdk.getState()?.player);
+        // On full 1-99 runs, observe the bank once so pebble/amulet/shield/coins/runes are known.
+        const bankUnknown = !atCamp && remainingXp >= 150_000 && !(s.bankView?.()?.length);
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
-        if (!weaponChecked) {
+        if (atCamp) {
+            console.log('SLAYER_RESUME at camp');
+        } else if (!weaponChecked) {
             weaponChecked = true;
             await maybeUpgradeWeapon(s, remainingXp, walk, stop);
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
