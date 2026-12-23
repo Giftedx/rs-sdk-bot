@@ -10,11 +10,13 @@ import { npcDead } from '../prayer-guard';
 import { gameTextWatch, messageCursor, pickLockAnswer, type PickLockOutcome } from '../game-messages';
 import { targetsMe } from '../randomevents';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
+import { accountServer } from '../quest-complete';
 import { goTo, walkRoute } from '../walk';
 import { isAnyWindowOpen, isServiceWindowOpen } from '../windows';
 import { loadTransports, type World } from '../world';
 import { resolveInterfaceOption, resolveSkillDialogProduct } from '../../../../vendor/rs-sdk/sdk/action-quantity';
 import { castsPerKill, killAttempts, magicKit, sharedDrops, type MagicKit } from './combat';
+import { readCrowd, type Crowd } from './crowd';
 import { objSpotter, raceObjTake, type ObjSpotter } from './respawn-race';
 import {
     ARROWS,
@@ -45,6 +47,7 @@ import {
     nearest,
     openTiles,
     pickedRoomAt,
+    seriesCosts,
     seriesSpawns,
     type Gather,
     type PickedRoom,
@@ -137,12 +140,12 @@ function withoutFeldipDetour(sources: readonly Tile[], here: Tile): Tile[] {
     const near = inFeldipHills(here) ? [] : sources.filter(t => !inFeldipHills(t));
     return near.length ? near : [...sources];
 }
-function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean, destination?: Tile): Tile[] {
+function gatherSources(g: Gather, here: Tile, skill: (name: string) => number, wearing?: (id: number) => boolean, destination?: Tile, crowd?: Crowd): Tile[] {
     if (g.how === 'combine' || g.how === 'burn' || g.how === 'identify') return [here];
     return withoutFeldipDetour(openTiles(
         g.how === 'milk' ? nearest(cows(), here)
             : g.how === 'loc' ? [LOC_SOURCES[g.id]!.tile]
-            : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here, destination) : nearest(killSpawns(g.id), here))
+            : g.how === 'kill' ? ((KILL_SOURCES[g.id]?.chance ?? 1) < 1 ? seriesSpawns(g.id, g.count, here, destination, crowd) : nearest(killSpawns(g.id), here))
             : g.how === 'pick' ? locsByDistance(PICK_SOURCES[g.id]!.loc, here)
             : g.how === 'npc' ? [NPC_SOURCES[g.id]!.tile]
             : g.how === 'use' ? nearest(USE_SOURCES[g.id]!.tiles, here)
@@ -218,6 +221,24 @@ export function preferMineClusters(sources: readonly Tile[], oreId: number, need
 }
 const placeless = (g: Gather) => g.how === 'combine' || g.how === 'burn' || g.how === 'identify';
 const killSeries = (g: Gather) => g.how === 'kill' && (KILL_SOURCES[g.id]?.chance ?? 1) < 1;
+/** A kill series that is priced by its place and by the players there (KILL_SOURCES `series`). */
+const crowdPriced = (g: Gather) => killSeries(g) && KILL_SOURCES[g.id]?.series !== undefined;
+/** The ticks between two looks at the other players during a kill series. */
+const CROWD_LOOK_TICKS = 100;
+/** Another place must cost less than this share of the place at hand: one look counts the players. */
+const CROWD_MOVE_SHARE = 0.7;
+/** The place that a kill series moves to, or undefined while the place at `here` is good enough. */
+export function cheaperPlace(g: Gather, here: Tile, open: typeof openTiles, crowd: Crowd, skill: (name: string) => number, wearing?: (id: number) => boolean, dest?: Tile): Tile | undefined {
+    const costs = seriesCosts(g.id, g.count, here, dest, crowd), can = new Set(open(costs.map(x => x.t), skill, wearing));
+    const stay = costs.find(x => sameCluster(x.t, here)), best = costs.find(x => can.has(x.t) && !sameCluster(x.t, here));
+    return stay && best && best.c < CROWD_MOVE_SHARE * stay.c ? best.t : undefined;
+}
+/** The other players at the first spawn of each place of the priced series, for the log. */
+const crowdView = (gathers: readonly Gather[], crowd: Crowd) => gathers.filter(crowdPriced).map(g => {
+    const places: Tile[] = [];
+    for (const t of seriesSpawns(g.id, g.count, { x: 0, z: 0, level: 0 })) if (!places.some(p => sameCluster(p, t))) places.push(t);
+    return { item: g.id, players: places.map(t => [t.x, t.z, crowd(t)]) };
+});
 const tableSources = (g: Gather) => g.how === 'mine' || g.how === 'chop' || g.how === 'use' || g.how === 'npc' || g.how === 'loc' || g.how === 'pick' || g.how === 'milk';
 
 // Whether gather `i` of `gathers` ranks its sources by the tour, given the destination.
@@ -231,9 +252,9 @@ export function ranksByTour(gathers: readonly Gather[], i: number, destination?:
 
 // The source tiles a gather's tour considers: the nearest from each anchor (the start and the destination), thinned to
 // one tile in each TOUR_SPREAD box. Null for a gather with no place of its own.
-export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99, wearing?: (id: number) => boolean): Tile[] | null {
+export function gatherTourTiles(g: Gather, anchors: readonly Tile[], skill: (name: string) => number = () => 99, wearing?: (id: number) => boolean, crowd?: Crowd): Tile[] | null {
     if (placeless(g)) return null;
-    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill, wearing, anchors[1]).slice(0, 1);
+    if (killSeries(g)) return gatherSources(g, anchors[0]!, skill, wearing, anchors[1], crowd).slice(0, 1);
     const reps: Tile[] = [];
     for (const a of anchors) {
         for (const t of gatherSources(g, a, skill, wearing)) {
@@ -1005,7 +1026,8 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         // A kill counts at the lethal hit and its drop lands when the animal leaves: no pack move while one is dying in view.
         const dyingInView = () => (st()?.nearbyNpcs ?? []).some((n: any) => ids.includes(n.id) && n.distance <= 15 && npcDead(n, st()));
         const dying = dyingInView();
-        const other = dying ? undefined : nextKillPack(g.id, here(), tally.kills, tally.switchedAt);
+        // A series priced by its place stays there: its spawns are the ones that the price counts.
+        const other = dying || KILL_SOURCES[g.id]!.series ? undefined : nextKillPack(g.id, here(), tally.kills, tally.switchedAt);
         if (other) {
             tally.switchedAt = tally.kills;
             const moved = await s.direct({ type: 'walkTo', x: other.x, z: other.z, running: true, reason: 'SDK' });
@@ -1456,7 +1478,11 @@ export async function gatherItems(
     // Two gathers of one id (an onion asked for and two more for Aggie's dye) add up: each one's target is the start count
     // plus the counts of that id up to and including it, and the map holds the sum of all of them.
     const start = here(), destination = opts.destination;
-    const plannedSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel, wearing));
+    // The players at each place of a priced kill series: the first look comes with the start, the next ones during the kills.
+    const look = () => readCrowd(s.name, accountServer(s.name));
+    let crowd = planned.some(crowdPriced) ? await look() : undefined;
+    if (crowd) console.log(`QUEST_SWEEP_CROWD ${JSON.stringify(crowdView(planned, crowd))}`);
+    const plannedSets = planned.map(g => gatherTourTiles(g, destination ? [start, destination] : [start], skillLevel, wearing, crowd));
     const order = killTourOrder(planned, start, destination, plannedSets);
     const gathers = order.map(k => planned[k]!), tourSets = order.map(k => plannedSets[k]!);
     if (order.some((k, i) => k !== i)) console.log(`QUEST_SWEEP_GATHER_ORDER ${JSON.stringify({ from: start, to: destination ?? null, gathers: gathers.map(g => g.id) })}`);
@@ -1480,15 +1506,15 @@ export async function gatherItems(
         const seriesDest = killSeries(g) && !gathers.slice(i + 1).some(h => !placeless(h) && !(killSeries(h) && KILL_SOURCES[h.id]?.name === KILL_SOURCES[g.id]?.name))
             ? destination
             : undefined;
-        let sources = gatherSources(g, here(), skillLevel, wearing, seriesDest);
+        let sources = gatherSources(g, here(), skillLevel, wearing, seriesDest, crowd);
         // An upstairs shop buy (e.g. Magic Store owner on level 1) leaves here().level > 0; descend first when ground sources exist.
         if (!sources.length && here().level > 0) {
             await climbDownToGround(s, st, here);
-            sources = gatherSources(g, here(), skillLevel, wearing, seriesDest);
+            sources = gatherSources(g, here(), skillLevel, wearing, seriesDest, crowd);
             // No way down in view: rank the ground sources from the tile below, and the routed walk takes the stairs.
             // Route chain 50066689913 seed 8 combined pineapple chunks at Heckel Funch (Grand Tree, 2489,3488,1), saw no
             // climb-down, and failed "gathered 0 of 5 item 2138 (kill)" with no walk: every chicken spawn is on floor 0.
-            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel, wearing, seriesDest);
+            if (!sources.length && here().level > 0) sources = gatherSources(g, { ...here(), level: 0 }, skillLevel, wearing, seriesDest, crowd);
         }
         const rest = tourSets.slice(i + 1);
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
@@ -1572,10 +1598,22 @@ export async function gatherItems(
             passingSince ??= s.tick();
             const missedPlants = new Set<string>();
             let takenRocks = 0;
+            let lookedAt = s.tick();
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
-            for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
+            for (let tries = 0; tries < (g.how === 'kill' ? Math.max(400, 4 * killAttempts(g.id, g.count)) : 400) && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
                 if (before >= floor && !spareOnHand(g, held)) break;
+                // Other players come and go: a kill series moves on when another place is much cheaper with the players there now.
+                if (crowd && crowdPriced(g) && s.tick() - lookedAt >= CROWD_LOOK_TICKS) {
+                    lookedAt = s.tick();
+                    void look().then(c => { crowd = c ?? crowd; });
+                    const next = walks < SOURCE_WALKS ? cheaperPlace(g, here(), openTiles, crowd, skillLevel, wearing, seriesDest) : undefined;
+                    if (next) {
+                        console.log(`QUEST_SWEEP_CROWD_MOVE ${JSON.stringify({ item: g.id, from: at, to: next, kills: tally.kills })}`);
+                        sources = [...sources.slice(0, k + 1), next, ...sources.slice(k + 1).filter(t => t !== next)];
+                        break;
+                    }
+                }
                 if (picked && !pickedRoomAt(here()) && !(await enterPickedRoom(s, picked, walk)).ok) break;
                 const coalNext = () => walks < SOURCE_WALKS
                     ? nextMineSite(sources.slice(k + 1), here(), [...unreachable, ...bare], toGo) : null;

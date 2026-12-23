@@ -4,6 +4,8 @@
 // lv lists the slots that left, j the rows that joined or changed, m the players that moved. An m row holds the
 // combat level only when it changed.
 // RosterFeed keeps the rows of one socket and gives each roster message back as a full frame.
+import { gameDialAddress, installGameWebSocketProxy, LIVE_SERVER } from './websocket-proxy';
+
 export type RosterRow = [slot: number, name: string, x: number, z: number, level: number, combat: number];
 
 export class RosterFeed {
@@ -29,4 +31,21 @@ export class RosterFeed {
         }
         return { t: 'roster', k: m.k, p: [...this.rows.values()].map(r => [...r]), npcs: m.npcs } as T;
     }
+}
+
+/** One full roster of the live world feed. It needs no login. Throws after `timeoutMs`. */
+export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
+    installGameWebSocketProxy();
+    return new Promise((resolve, reject) => {
+        const feed = new RosterFeed();
+        const ws = new WebSocket(gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
+        const done = (f: () => void) => { clearTimeout(timer); try { ws.close(); } catch { /* closed */ } f(); };
+        const timer = setTimeout(() => done(() => reject(Error('world feed: no roster'))), timeoutMs);
+        ws.onopen = () => ws.send(JSON.stringify({ t: 'roster', on: true }));
+        ws.onmessage = e => {
+            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
+            if (m.t === 'roster' && Array.isArray(m.p)) done(() => resolve(m.p as RosterRow[]));
+        };
+        ws.onerror = () => done(() => reject(Error('world feed: socket error')));
+    });
 }

@@ -7,11 +7,11 @@
 // player at the Shilo gem rocks in each sample (combat 126), 0 at the Heroes' Guild runite rocks.
 import { loadOwners } from './fleet';
 import type { SpotRecord } from './gather';
-import { RosterFeed, type RosterRow } from './roster-feed';
+import { readWorldRoster, type RosterRow } from './roster-feed';
 import { holdForSpot, isSpotSite, readSpotRecord, spotSitePath, type SpotHoldResult } from './spot-hold';
-import { gameDialAddress, installGameWebSocketProxy, isLiveWorld, LIVE_SERVER } from './websocket-proxy';
+import { isLiveWorld, LIVE_SERVER } from './websocket-proxy';
 
-export type { RosterRow };
+export { readWorldRoster, type RosterRow };
 
 export type SiteBox = { readonly minX: number; readonly maxX: number; readonly minZ: number; readonly maxZ: number; readonly level: number };
 
@@ -53,23 +53,6 @@ export function playersIn(rows: readonly RosterRow[], box: SiteBox, exclude: Rea
         if (level === box.level && x >= box.minX && x <= box.maxX && z >= box.minZ && z <= box.maxZ) out.push(String(name));
     }
     return out.sort();
-}
-
-/** One full roster of the live world feed. It needs no login. Throws after `timeoutMs`. */
-export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
-    installGameWebSocketProxy();
-    return new Promise((resolve, reject) => {
-        const feed = new RosterFeed();
-        const ws = new WebSocket(gameDialAddress(`wss://${LIVE_SERVER}/worldfeed`));
-        const done = (f: () => void) => { clearTimeout(timer); try { ws.close(); } catch { /* closed */ } f(); };
-        const timer = setTimeout(() => done(() => reject(Error('world feed: no roster'))), timeoutMs);
-        ws.onopen = () => ws.send(JSON.stringify({ t: 'roster', on: true }));
-        ws.onmessage = e => {
-            const m = feed.expand(JSON.parse(String(e.data))) as { t?: string; p?: RosterRow[] };
-            if (m.t === 'roster' && Array.isArray(m.p)) done(() => resolve(m.p as RosterRow[]));
-        };
-        ws.onerror = () => done(() => reject(Error('world feed: socket error')));
-    });
 }
 
 /**
