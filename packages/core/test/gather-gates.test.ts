@@ -54,6 +54,13 @@ test('the Crafting Guild hammer is skipped without Crafting 40 and a worn brown 
     expect(gateOpen(crafting(1))({ x: 2933, z: 3293, level: 0 })).toBe(true);
 });
 
+// Bench extra:sweep-routequest-planks-outpost: from Varrock the plank gather ranked Ape Atoll first and logged
+// WALK_NO_ROUTE 3252,3420 -> 2704,2718.
+test('Ape Atoll ground spawns are excluded: no walk reaches the island', () => {
+    const PLANK = 960, varrock = { x: 3252, z: 3420, level: 0 };
+    expect(openTiles(spawnsByDistance(PLANK, varrock))[0]).toEqual({ x: 2556, z: 3573, level: 0 });
+});
+
 test('Crandor ground spawns are excluded while mainland plank spawns remain available', () => {
     const crandorPlank = { x: 2856, z: 3236, level: 0 };
     const barbOutpostPlank = { x: 2556, z: 3573, level: 0 };
