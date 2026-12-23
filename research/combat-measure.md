@@ -1527,7 +1527,9 @@ takes the potions that no later stage drinks to the Falador fountain, 13 tiles f
 **Evidence:** 28 vials in 74 ticks and level 99 at tick 119 on seeds 7, 8 and 9 (hosted run 51422766545), against 589 and 590 with
 28 vials from decants at Yanille. Live vial trips to the Wizards' Guild cost MoreHaggis 7,870 ticks in 23 trips and
 DeadHaggis 3,299 in 10 (`HERBLORE_DRUIDS_PLAN` lines of `plan-70-herb-druids.log`).
-**Gap:** no live trip yet. The 24 super attack potions kept for Slayer are an estimate.
+Live NotHaggis filled 28 vials in 76 ticks (`DRUID_POUR_OUT` in `plan-70-herb-druids.log`); its Guild trips took 268 to
+356 ticks for about 8 vials.
+**Gap:** the 24 super attack potions kept for Slayer are an estimate.
 
 **Claim:** after Shilo Village the vials of water for strict Herblore come from Obli's store in Shilo Village
 (npc 516, `buyObliVials` in `packages/workers/src/bank-artisan/herblore-druids.ts`): 50 vials in 251 ticks from the
