@@ -1159,6 +1159,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 2409, count: 1 }, { id: 2410, count: 1 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && /^BALL_FROM 2$/m.test(s) && /^MILESTONE 7 /m.test(s)
         && /^QUEST_SWEEP_RESUME .*"stage":2[,}]/m.test(s) && /^QUEST_SWEEP_HELD .*"banked":\[2410\]/m.test(s) && !/^MILESTONE [12] /m.test(s) },
+    // Eadgar's Ruse from the Ardougne South Bank with no ranarr owned: the sweep kills Chaos druids for the herb. The
+    // staged ticks of `MILESTONE quest-sweep eadgar staged` measure the gathers.
+    { key: 'extra:sweep-eadgar-no-ranarr', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_eadgar!, position: { x: 2655, z: 3286, level: 0 }, inventory: [], coins: 0,
+        bank: [...(PRESETS.quest_eadgar!.inventory ?? []).filter(i => i.id !== 99), { id: 227, count: 1 }, { id: 1329, count: 1 },
+          { id: 995, count: 15_000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS .*"item":207/m.test(s) && /^MILESTONE quest-sweep eadgar staged /m.test(s) },
     // Eadgar's Ruse stage 71: %eadgar_quest 70, the logs, 6 grain and 3 chickens still owed (varps 336, 337 and 338),
     // the kit in the Falador bank. Master refused: "journal stage 71 has no resume".
     { key: 'extra:sweep-eadgar-resume-71', script: 'scripts/aio-quester.ts', preset: 'quest_eadgar', scriptArgs: ['sweep', 'eadgar'], timeoutMs: 900_000,

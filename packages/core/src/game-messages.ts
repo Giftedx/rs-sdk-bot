@@ -25,6 +25,18 @@ export function gameText<T extends MessageLike>(msgs: readonly T[] | null | unde
     return out;
 }
 
+export type PickLockOutcome = 'failed' | 'blocked' | null;
+
+/** The answer to a Pick Lock in its new messages (locked_door.rs2 pick_locked_door): 'blocked' when no try can work. */
+export function pickLockAnswer(messages: readonly MessageLike[]): PickLockOutcome {
+    let out: PickLockOutcome = null;
+    for (const { text = '' } of messages) {
+        if (/you need level \d+ thieving to pick|you need a .* for this lock/i.test(text)) return 'blocked';
+        if (/you fail to pick the lock|activated a trap on the lock/i.test(text)) out = 'failed';
+    }
+    return out;
+}
+
 const groupOf = (m: MessageLike): string => typeof m.observationId === 'number' ? `o${m.observationId}` : `t${m.tick ?? ''}`;
 
 /**

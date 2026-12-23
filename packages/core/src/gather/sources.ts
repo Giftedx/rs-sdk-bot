@@ -371,15 +371,24 @@ export const gateOpen = (skill: (name: string) => number, wearing: (id: number) 
 // The tiles a gatherer at these skill levels can stand on: outside the Wilderness, outside a guild it cannot enter, and
 // off Entrana, whose monks turn back anyone with a weapon or armour (monk_of_entrana.rs2 has_entrana_restricted_items),
 // which a sweep's kit holds.
+// A room behind one locked door that Pick Lock opens (locked_door.dbrow: loc_2554 asks Thieving 46 and no lockpick). A
+// gather picks the lock to get in and opens the door from inside to leave (gather/execute.ts enterPickedRoom).
+// `x0` to `z1` are the tiles inside. A player with `x` above `x1` stands outside.
+export interface PickedRoom { name: string; level: number; x0: number; x1: number; z0: number; z1: number; door: { id: number; x: number; z: number }; outside: Tile; inside: Tile }
+export const PICKED_ROOMS: readonly PickedRoom[] = [
+    { name: 'Ardougne Chaos Druid Tower', level: 46, x0: 2560, x1: 2564, z0: 3354, z1: 3359, door: { id: 2554, x: 2565, z: 3356 },
+        outside: { x: 2566, z: 3356, level: 0 }, inside: { x: 2563, z: 3356, level: 0 } },
+];
+export const pickedRoomAt = (t: Tile): PickedRoom | undefined =>
+    PICKED_ROOMS.find(a => t.level === 0 && t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
 const BLOCKED_GATHER_AREAS = [
     { name: 'West Ardougne', x0: 2498, x1: 2553, z0: 3260, z1: 3336 },
-    { name: 'Ardougne Chaos Druid Tower', x0: 2560, x1: 2565, z0: 3353, z1: 3359 },
     { name: 'Yanille Agility Dungeon', x0: 2568, x1: 2622, z0: 9475, z1: 9540 },
     { name: 'Crandor', x0: 2816, x1: 2879, z0: 3215, z1: 3319 },
 ] as const;
 const gatherBlocked = (t: Tile) => BLOCKED_GATHER_AREAS.some(a => t.x >= a.x0 && t.x <= a.x1 && t.z >= a.z0 && t.z <= a.z1);
 export const openTiles = (tiles: readonly Tile[], skill: (name: string) => number = () => 99, wearing: (id: number) => boolean = noneWorn): Tile[] =>
-    outsideWilderness(tiles).filter(gateOpen(skill, wearing)).filter(t => !onEntrana(t) && !gatherBlocked(t));
+    outsideWilderness(tiles).filter(gateOpen(skill, wearing)).filter(t => !onEntrana(t) && !gatherBlocked(t) && skill('Thieving') >= (pickedRoomAt(t)?.level ?? 0));
 
 export const nearest = (tiles: readonly Tile[], at: Tile) => {
     const scored: { t: Tile; d: number }[] = [];
