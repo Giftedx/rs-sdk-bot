@@ -19,10 +19,12 @@ import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
     checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
+import { ownedAccounts } from '../../packages/core/src/tradeguard';
+import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, parseStagePlan, planGaps, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -35,6 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
+import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -666,6 +669,22 @@ export async function pinLoadedRelease(
     return manifest;
 }
 
+/**
+ * The site of the row at `idx` and the place of the row to play first when other players hold that site, or null when
+ * the row needs no such site or no later row can go first. `stages` is the whole planned order.
+ */
+export function rowDeferral(plan: readonly StageDef[], idx: number, stages: readonly StageDef[]) {
+    const stage = plan[idx]!, spec = planRowInfo(stage.id)?.spec;
+    const site = spec && 'steps' in spec ? deferSiteOf(spec.steps.map(s => s.text)) : null;
+    if (!site) return null;
+    const ids = new Set(plan.map(s => s.id)), last = Math.max(...stages.map((s, i) => ids.has(s.id) ? i : -1));
+    const rows = (list: readonly StageDef[]) => list.map(s => stageRowId(s.id));
+    const target = deferTarget(rows(plan), idx, orderPlays, {
+        before: rows(stages.slice(0, last).filter(s => !ids.has(s.id))), after: rows(stages.slice(last + 1)),
+    });
+    return target < 0 ? null : { site, target };
+}
+
 async function main(): Promise<void> {
     if (process.env.IRONMAN_PUBLIC_PLAN) throw Error('Public route rehearsals are practice only');
     // The release of the modules this process loaded: the static imports above loaded them before main() ran. Hash it
@@ -787,7 +806,22 @@ async function main(): Promise<void> {
     const prestagesDone = new Set<string>();
     try {
         const stallReruns = new Map<string, number>();
+        const lostRace = new Set<string>();
         for (let idx = 0; idx < plan.length; idx++) {
+            // A row whose resource other players hold waits: a later row that does not need it goes first, and the next
+            // stage edge looks again (contested-defer.ts).
+            const deferral = rowDeferral(plan, idx, stages);
+            let deferSite: string | undefined = deferral?.site;
+            if (deferral) {
+                const contested = plan[idx]!, lost = lostRace.delete(contested.id);
+                const crowd = lost ? [] : await siteCrowd({ site: deferral.site, account, server: ironServer ?? undefined, owned: ownedAccounts });
+                if (lost || crowd.length) {
+                    const [next] = plan.splice(deferral.target, 1);
+                    plan.splice(idx, 0, next!);
+                    deferSite = undefined;
+                    console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, players: crowd, lostRace: lost, next: next!.id })}`);
+                }
+            }
             const stage = plan[idx]!;
             // A planner row with no strict worker ends the run before any login for it.
             const gap = gaps.get(stage.id);
@@ -907,7 +941,7 @@ async function main(): Promise<void> {
             };
             saveState(state);
 
-            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv };
+            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv, [DEFER_SITE_ENV]: deferSite };
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
@@ -1015,6 +1049,13 @@ async function main(): Promise<void> {
                     receipt,
                     error: `${why}; see ${logPath}`,
                 };
+                // The respawn race went to another player: play another row now. This is no fault and no repeat.
+                if (isRowContested(text)) {
+                    lostRace.add(stage.id);
+                    saveState(state);
+                    idx--;
+                    continue;
+                }
                 const transient = isTransientStageFailure(code, text);
                 // A server stall, a dropped session or a session stand has no repair: the stage runs again at once, and its
                 // finished steps are skipped. A third one in the same runner fails the stage.

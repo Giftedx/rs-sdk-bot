@@ -47,7 +47,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         scope: 'Each Iron Man stage step that depends on a thing that other players change. A spotter account, or the free world feed, checks the thing before the Iron Man logs in. The Iron Man waits logged out until the spotter confirms the best live option. The spotter watches until the Iron Man arrives and withdraws the confirm if the thing changes. A late, wrong or missing spotter never blocks a row.',
         modules: [
             ...SPOTTER_MODULES, 'packages/core/src/wait-offline.ts', 'packages/core/src/gather/respawn-race.ts', 'packages/core/src/shop-stock-wait.ts',
-            'packages/workers/src/bank-artisan/druid-site-census.ts', 'packages/workers/src/bank-artisan/druid-site-contest.ts', 'packages/workers/src/bank-artisan/druid-site-memory-store.ts',
+            'packages/workers/src/bank-artisan/druid-site-census.ts', 'packages/workers/src/bank-artisan/druid-site-contest.ts', 'packages/workers/src/bank-artisan/druid-site-memory-store.ts', 'scripts/ironman-live-run/contested-defer.ts',
         ],
         rank: 2,
         places: [
@@ -55,6 +55,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'Shilo gem rocks of the Family Crest prep row (SITE=shilo-gems)', kind: 'stage-row', files: ['scripts/route/crest-prep.ts'], via: SPOTTER_MODULES },
             { place: 'The runner wakes on a spotter record before its login', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-row-live.ts'], match: 'PLAN_ROW_SPOTTER_WAKE' },
             { place: 'Players at a lost site before the rerun login', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-row-live.ts'], via: ['packages/core/src/site-census.ts'] },
+            { place: 'A later row played while players hold the site of a row', kind: 'stage-row', files: ['scripts/ironman-live-run/live-runner.ts'], via: ['scripts/ironman-live-run/contested-defer.ts'] },
             { place: 'A rerun held logged out on the spotter record (holdForSpot)', kind: 'stage-row', files: ['packages/core/src/site-census.ts'], match: '\\bholdForSpot\\(' },
             { place: 'A hold before the first login of a contested step', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-row-live.ts'], match: '\\bholdForSpot\\(' },
             { place: 'A spotter that goes ahead along the planned order (currentRowOf)', kind: 'stage-row', files: ['scripts/route/runite-spotter.ts'], match: '\\bcurrentRowOf\\(' },

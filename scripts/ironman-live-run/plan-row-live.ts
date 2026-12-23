@@ -44,7 +44,7 @@ import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
-import { gateRerunLogin } from '../../packages/core/src/site-census';
+import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, shouldWaitOffline } from '../../packages/core/src/wait-offline';
 import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
@@ -53,6 +53,7 @@ import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
+import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
 import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
@@ -1847,6 +1848,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 activeSession = null;
                 activeEnded = false;
             }
+            // Another player took the resource, and the runner has a row that does not need it (contested-defer.ts).
+            const lostSite = isContestedWait(result) ? parseSiteToken(result) : null;
+            if (lostSite && process.env[DEFER_SITE_ENV] === lostSite) throw rowContestedError(stage.id, lostSite);
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
