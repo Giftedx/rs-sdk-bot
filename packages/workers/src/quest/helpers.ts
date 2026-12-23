@@ -1,5 +1,5 @@
 import type { Session } from '../../../core/src/inprocess';
-import { inWilderness } from '../../../core/src/danger/catalog';
+import { inWilderness } from '../../../core/src/danger';
 import { componentId } from '../../../core/src/logout';
 import type { PathOptions, PathPoint, PathResult } from '../../../core/src/walk';
 import { resolveExitRuneTower, resolveOpenQuest, resolveWalkTargetPersist } from './runtime';
