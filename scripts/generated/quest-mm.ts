@@ -48,6 +48,10 @@ import {
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
+    mmTeleportRunes,
+    MM_VARROCK_CASTS,
+    templeStepTicks,
+    restockTripFits,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -62,6 +66,7 @@ import {
 } from '../../packages/workers/src/quest/mm-helpers';
 import { EAT_TICKS, hpFloorOf } from '../../packages/core/src/hp-floor';
 import { countById } from '../../packages/core/src/inventory-count';
+import { envReserveCounts } from '../../packages/core/src/walk-leg';
 import { fireCastKit } from '../../packages/workers/src/combat/open-board-cast';
 
 const R = (n: number): PlanToken[] => Array.from({ length: n }, () => 'R');
@@ -565,13 +570,17 @@ try {
         }
         const bankRows = (): Array<{ id: number; count: number }> => (q.st()?.bank?.items ?? []) as Array<{ id: number; count: number }>;
         const bankCoins = countById(bankRows(), 995);
-        const extra = process.env.MM_TRAVEL_RUNES === '1' ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
+        const runes = mmTeleportRunes(id => q.cnt(id), id => countById(bankRows(), id), envReserveCounts()?.lawrune ?? 0);
+        const lawsReady = q.cnt(563) + (runes.find(r => r.id === 563)?.amount ?? 0);
+        // Laws packed here cover every teleport, so Tutab's shelf is no stop.
+        const extra = process.env.MM_TRAVEL_RUNES === '1' && lawsReady < MM_VARROCK_CASTS ? tutabTravelBudget(MEAL_COINS, q.cnt(995) + bankCoins) : 0;
         const takeCoins = Math.min(bankCoins, Math.max(0, MEAL_COINS + extra - q.cnt(995)));
         const batch: { id: number; amount: number }[] = [];
         let addedSlots = 0;
         for (const k of kit) {
             if (countById(bankRows(), k.id) > 0) { batch.push({ id: k.id, amount: 1 }); addedSlots++; }
         }
+        for (const r of runes) { batch.push(r); if (!q.has(r.id)) addedSlots++; }
         if (takeCoins > 0) {
             batch.push({ id: 995, amount: takeCoins });
             if (!q.has(995)) addedSlots++;
@@ -1079,9 +1088,13 @@ try {
                 ravineArrival ??= q.T();
                 return true;
             };
-            await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], reachedCell);
+            // Protect from Missiles from the jungle edge on, not only at the ravine: the server reads the prayer when the
+            // arrow leaves the bow and then blocks all of it (npc_combat_ranged.rs2 playerhit_n_ranged). Hosted run
+            // 51275334345 seed 11 took 29 and 35 from the archers in 4 ticks at 2724,2749, before the bot stood at the
+            // ravine. A snake or a spider on the way hits 1 to 3.
             const ravinePfm = q.prayerGuardOn() ? q.protectPrayer(PFMISS) : null;
             try {
+                await walkStop(`${label} to ravine`, [{ x: 2721, z: 2753, tol: 2 }], reachedCell);
                 for (let t = 0; t < 400 && !reachedCell(); t++) {
                     await q.guard(label);
                     await q.waitTicks(1);
@@ -1818,9 +1831,9 @@ try {
         // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
         // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
         // quest_mm.npc), then take the way. With no single guard in the way it gives up after 20 ticks.
-        const clearTempleGuard = async (): Promise<void> => {
+        const clearTempleGuard = async (cap: number): Promise<void> => {
             let target: any = null, clicked = -99, none = 0;
-            for (let t = 0; t < 600 && none < 20 && level() === 0 && !floorOut(); t++) {
+            for (let t = 0; t < cap && none < 20 && level() === 0 && !floorOut(); t++) {
                 await q.guard('temple clear');
                 const a = q.pos()!;
                 const guards = templeGuards();
@@ -1872,11 +1885,14 @@ try {
             if (level() !== 0 || floorOut()) break;
             const p = q.pos()!;
             if (Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) > 1 && k > 0) break;
-            // With no teleport: one tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
+            // Runes or not, the steps come first (10 to 30 ticks): the Varrock Teleport and back is about 370 ticks and
+            // spends the law of the second Zooknock exit. With the runes the steps get templeStepTicks, then the teleport.
+            // One tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
             // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
             // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
-            if (!canReturnViaVarrock(q)) {
-                await clearTempleGuard();
+            {
+                const stepTicks = templeStepTicks(canReturnViaVarrock(q));
+                await clearTempleGuard(stepTicks);
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
@@ -1886,7 +1902,7 @@ try {
                     Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
                     Math.max(Math.abs(u.x - 2808), Math.abs(u.z - 2781)),
                 );
-                for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
+                for (let t = 0; t < stepTicks && level() === 0 && !floorOut(); t++) {
                     await q.guard('temple steps');
                     const a = q.pos()!;
                     // On the ladder's tile beside it (2806,2785): up the ladder and the roof way (hosted run
@@ -1911,7 +1927,7 @@ try {
                         console.log(`NOTE temple steps branch=clear at ${q.T()} from ${a.worldX},${a.worldZ}`);
                         stepBranch = 'clear';
                         stuck = 0;
-                        await clearTempleGuard();
+                        await clearTempleGuard(stepTicks);
                         continue;
                     }
                     if (next && (tried.get(`${next.x},${next.z}`) ?? -99) < t - 2) {
@@ -1944,7 +1960,7 @@ try {
                     } else await q.waitTicks(1);
                 }
                 console.log(`NOTE temple steps end at ${q.pos()?.worldX},${q.pos()?.worldZ} out=${floorOut()}`);
-                if (floorOut() || level() !== 0) break;
+                if (floorOut() || level() !== 0 || canReturnViaVarrock(q)) break;
             }
             console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: trapdoor and rope again`);
             for (let i = 0; i < 4 && z() < 6400; i++) {
@@ -2182,7 +2198,7 @@ try {
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
-        if (meals() < 8 && canReturnViaVarrock(q)) {
+        if (canReturnViaVarrock(q) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
             await returnToAtollViaVarrock('zooknock2 restock');
         }
         await toDungeon('zooknock2');

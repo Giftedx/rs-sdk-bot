@@ -192,9 +192,11 @@ export const RC_DUELING_COSMICS = 10;
 export const AMULET_OF_POWER_COSMICS = 1;
 export const REGICIDE_FLOAT_COSMICS = 3 + RC_DUELING_COSMICS + AMULET_OF_POWER_COSMICS;
 export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
+// Level 25 casts Varrock Teleport, the spell of The Grand Tree (sweep-plan.ts GRAND_TREE_CASTS) and Monkey Madness
+// (mm-helpers.ts mmTeleportRunes). The Grand Tree's Magic XP brings the 45 of the other teleports.
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
 // Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)
@@ -416,8 +418,14 @@ export const DIG_ROPE_STEP: RowStep = {
 };
 // Betty (Port Sarim, 1,000 air runes) is on the glass row's way from Draynor to the monks. An account that comes with fewer
 // airs than laws grabs too few seaweeds: a Lundail trip short of coins banked 47 of 209 airs (live NotHaggis plan-33).
+// The buy also takes 6 airs for the Lumbridge and Varrock Teleports of the forging ring trip of smith-superheat-shop-99
+// (smithing.ts): live NotHaggis came there with 2 airs and walked to Draynor and on to Zanaris.
+// They do not raise skipIfOwnedMin. The stop is a round trip from the Draynor bank (BANK_PACK=1) of 169 ticks on live
+// NotHaggis plan-43, and the teleport it would pay for saves 157 (extra:smith-forging-walk 317 ticks against
+// extra:smith-forging-teleport 160). So an account that comes with 62 to 67 airs makes no stop for them alone.
+export const FORGING_TELEPORT_AIRS = 6;
 export const TELEGRAB_AIR_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
+    text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
     skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_GLASS.air, needsLevel: { skill: 'Magic', level: 33 },
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
@@ -1155,9 +1163,12 @@ function checkPlanCache(): void {
 }
 
 /** True when each row of `order` has what it requires (rows, levels, quest points) at its place, for a run from the
- *  start. A stage that is no planner row (the `start` stage) does not count. */
-export function orderPlays(order: readonly string[]): boolean {
-    const activities = loadIronmanActivities(), ids = new Set(activities.map(a => a.id));
+ *  start. A stage that is no planner row (the `start` stage) does not count. `speedOnly` names the required rows that a row
+ *  can play without (contested-defer.ts). */
+export function orderPlays(order: readonly string[], speedOnly: Readonly<Record<string, readonly string[]>> = {}): boolean {
+    const activities = loadIronmanActivities().map(a => speedOnly[a.id]
+        ? { ...a, requires: a.requires?.filter(r => !speedOnly[a.id]!.includes(r)) } : a);
+    const ids = new Set(activities.map(a => a.id));
     try {
         simulateIronmanSchedule(order.filter(id => ids.has(id)), activities, { takenAt: 'none', boards: new Map() }, 'realistic');
         return true;
