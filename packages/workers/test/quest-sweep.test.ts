@@ -356,7 +356,7 @@ import {vampireOpening} from '../../../scripts/generated/quest-vampire';
 import {totemJournalStage,readTotemStage,totemBoat,completeTotem} from '../../../scripts/generated/quest-totem';
 import {componentId} from '../../core/src/logout';
 import {questGatherPlan,shopPlan} from '../src/quest/sweep';
-import {creditSpawnInputs} from '../src/quest/sweep-plan';
+import {creditFilledInputs,creditSpawnInputs} from '../src/quest/sweep-plan';
 
 test('Draynor repacks instant meals before cakes, leaves two slots and handles no Gianne stock', async () => {
  const {dragonSailingMeals}=await import('../src/quest/sweep-plan');
@@ -393,6 +393,24 @@ test('resuming pie supplies credits two packed buckets once and preserves the th
  expect(reduced.withdraw).toEqual([]);
  expect(creditSpawnInputs([bucket],new Map([[1925,5]]),have).remaining).toEqual([bucket]);
  expect(creditSpawnInputs([bucket],new Map(),[{id:1925,count:3}]).remaining).toEqual([]);
+});
+
+test('a held vial of water leaves out its fill step and the empty vial',()=>{
+ const kill={id:207,count:1,how:'kill' as const},fill={id:227,count:1,how:'use' as const},vial={id:229,count:1,how:'spawn' as const};
+ const need=new Map([[99,1]]);
+ // The empty vial comes from a ground spawn, or from a shop (still).
+ const packed=creditFilledInputs({gathers:[kill,vial,fill],still:[]},need,[{id:227,count:1}]);
+ expect(packed.gathers).toEqual([kill]);
+ expect([...packed.keep]).toEqual([227]);
+ expect(packed.withdraw).toEqual([]);
+ const banked=creditFilledInputs({gathers:[kill,fill],still:[{id:229,count:1}]},need,[],[{id:227,count:2}]);
+ expect(banked).toMatchObject({gathers:[kill],still:[],withdraw:[{id:227,count:1}]});
+ // Nothing held, a vial the quest itself asks for, and one the quest already withdraws all keep the fill step.
+ expect(creditFilledInputs({gathers:[kill,vial,fill],still:[]},need,[]).gathers).toEqual([kill,vial,fill]);
+ expect(creditFilledInputs({gathers:[vial,fill],still:[]},new Map([[227,1]]),[{id:227,count:1}]).gathers).toEqual([vial,fill]);
+ expect(creditFilledInputs({gathers:[vial,fill],still:[]},need,[],[{id:227,count:1}],[{id:227,count:1}]).gathers).toEqual([vial,fill]);
+ // One of two held: one fill and one empty vial stay.
+ expect(creditFilledInputs({gathers:[{...vial,count:2},{...fill,count:2}],still:[]},need,[{id:227,count:1}]).gathers).toEqual([vial,fill]);
 });
 
 test('open-bank creditSpawnInputs withdraws banked nested spawn inputs once without double-spending questWithdraw',()=>{

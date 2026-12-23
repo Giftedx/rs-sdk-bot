@@ -2549,6 +2549,40 @@ export function creditSpawnInputs(
     return { remaining, keep, withdraw: coalesceItems(withdraw) };
 }
 
+/**
+ * A filled item that a recipe of the plan takes (a vial of water for the ranarr potion) and that the account holds: its
+ * fill step and the inputs of that step leave the plan. A held one was put in the bank and made again: live FastHaggis
+ * found the vial shop of Taverley empty and walked to Rellekka for a new vial.
+ */
+export function creditFilledInputs(
+    plan: { gathers: readonly Gather[]; still: readonly Item[] },
+    need: ReadonlyMap<number, number>,
+    pack: readonly Item[],
+    bank: readonly Item[] = [],
+    questWithdraw: readonly Item[] = [],
+) {
+    const gathers = plan.gathers.map(g => ({ ...g })), still = plan.still.map(i => ({ ...i }));
+    const keep = new Set<number>(), withdraw: Item[] = [];
+    const drop = (id: number, n: number): void => {
+        const g = gathers.findLast(x => x.id === id && x.count > 0), row = g ?? still.find(x => x.id === id && x.count > 0);
+        if (!row) return;
+        const less = Math.min(n, row.count);
+        row.count -= less;
+        if (g?.spare !== undefined) g.spare = Math.min(g.spare, g.count);
+        if (g?.how === 'use') for (const input of USE_SOURCES[id]!.uses) drop(input, less);
+    };
+    for (const g of gathers.filter(x => x.how === 'use' && !need.has(x.id) && !USE_SOURCES[x.id]!.spare)) {
+        if (keep.has(g.id)) continue;
+        const packed = countItems(pack, g.id), fromPack = Math.min(g.count, packed);
+        const fromBank = Math.min(g.count - fromPack, Math.max(0, countItems(bank, g.id) - countItems(questWithdraw, g.id)));
+        if (fromPack + fromBank === 0) continue;
+        keep.add(g.id);
+        if (fromBank > 0) withdraw.push({ id: g.id, count: fromBank });
+        drop(g.id, fromPack + fromBank);
+    }
+    return { gathers: gathers.filter(g => g.count > 0), still: still.filter(i => i.count > 0), keep, withdraw };
+}
+
 type GatherArgs = Parameters<typeof gatherPlan>;
 // Required worn kit comes from the bank or a shop, except in a strict sweep, which counts every shop as empty: Witch's
 // House's leather gloves then come from a ground spawn (Edgeville 3097,3486 or the Lumbridge swamp 3234,3151).
