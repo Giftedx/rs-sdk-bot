@@ -24,6 +24,7 @@ import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
 
@@ -723,8 +724,8 @@ describe('the row runner rules', () => {
         expect(haggis.indexOf('lundail-runes')).toBe(30);
         expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
-        // The teleport float (24 laws, 107 airs), craft-flax's 102 Telekinetic Grab casts, and smith-superheat-shop-99's forging/teleport runes.
-        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 126 RUNES_HELD=554:31,555:7,556:209,557:5,564:4');
+        // The teleport float (24 laws, 107 airs), craft-flax's 62 Telekinetic Grab casts, and smith-superheat-shop-99's forging/teleport runes.
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 86 RUNES_HELD=554:31,555:7,556:169,557:5,564:4');
         expect(LUNDAIL_FLOAT).toEqual({ law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } });
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
         // HaggisIron: Magic 65, no laws.
@@ -740,10 +741,18 @@ describe('the row runner rules', () => {
     test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
         const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
         expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
-        expect(parseStep(spec.steps[0]!.text).env.TELEGRAB).toBe('1');
+        const [airs, glass] = spec.steps;
+        expect(parseStep(glass!.text).env.TELEGRAB).toBe('1');
+        // Live DeadHaggis cast 60 for its 299 glass. Betty tops up the airs of an account that comes with fewer.
+        expect(entranaTelegrabRunes(299, 10, 66, 500)).toBe(TELEGRAB_GLASS.law);
+        expect(parseStep(airs!.text)).toMatchObject({ args: ['shop-buy', 'betty', '600'], env: { ITEMS: '^Air.rune$', STOCK_TARGET: '62', MAX_ITEMS: '62' } });
+        const holds = (n: number, crafting = 228_000) => view({ skills: { Magic: 99_500, Crafting: crafting }, ownedCounts: new Map([[556, n]]), ownedIds: new Set(n ? [556] : []) });
+        expect(stepDecision(airs!, holds(36)).run).toBe(true);
+        expect(stepDecision(airs!, holds(62)).run).toBe(false);
+        expect(stepDecision(airs!, holds(0, xpForLevel(99))).run).toBe(false);
         // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
-        expect([bench.script, ...bench.scriptArgs].join(' ')).toBe(spec.steps[0]!.text);
+        expect([bench.script, ...bench.scriptArgs].join(' ')).toBe(glass!.text);
         const banked = (id: number) => bench.presetConfig!.bank!.find(b => b.id === id)?.count;
         expect(banked(563)).toBe(LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law);
         expect(banked(556)).toBe(LUNDAIL_ROW_BUY.held[556]);
@@ -751,7 +760,8 @@ describe('the row runner rules', () => {
 
     test('rune holds keep the runes of later rows out of the walks and sweeps between the buy and the use', () => {
         const order = ['cook-catherby', 'lundail-runes', 'herb-34-unlock', 'qp-free-early', 'craft-flax', 'smith-iron-furnace'];
-        const grab = { lawrune: TELEGRAB_GLASS.law, airrune: TELEGRAB_GLASS.air };
+        // No air hold: live NotHaggis owned 36 airs, and a hold would keep every teleport of the quests between from them.
+        const grab = { lawrune: TELEGRAB_GLASS.law };
         expect(runeHolds('herb-34-unlock', order)).toEqual(grab);
         expect(runeHolds('qp-free-early', order)).toEqual(grab);
         // The trip itself, the glass row that casts them, and the rows outside the span keep nothing back.
@@ -805,15 +815,15 @@ describe('the row runner rules', () => {
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         // HaggisIron before row 31: no laws, no airs.
         const v = parseStatusView({ name: 'Solo', skills: [{ name: 'Magic', xp: 99_500 }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
-        const runes = lundailShelfCost(556, 209) + lundailShelfCost(554, 31) + lundailShelfCost(555, 7) + lundailShelfCost(557, 5) + lundailShelfCost(564, 4);
-        const price = lundailShelfCost(563, 126) + runes;
+        const runes = lundailShelfCost(556, 169) + lundailShelfCost(554, 31) + lundailShelfCost(555, 7) + lundailShelfCost(557, 5) + lundailShelfCost(564, 4);
+        const price = lundailShelfCost(563, 86) + runes;
         expect(purchaseCost('lundail-runes', 0, v)).toBe(price);
-        expect(price).toBeGreaterThan(15_000);
+        expect(price).toBeGreaterThan(10_000);
         expect(coinFarmStep(price, v)).toMatchObject({ short: price - 9038 });
         // Held laws and waters: the trip's Ardougne Teleport spends 2 laws, and the buy replaces them.
         v.ownedCounts!.set(563, 24);
         v.ownedCounts!.set(555, 7);
-        expect(purchaseCost('lundail-runes', 0, v)).toBe(lundailShelfCost(563, 102 + 2) + runes - lundailShelfCost(555, 7));
+        expect(purchaseCost('lundail-runes', 0, v)).toBe(lundailShelfCost(563, 62 + 2) + runes - lundailShelfCost(555, 7));
         // The planner's cost stays the floor, and no bank read keeps it.
         expect(purchaseCost('lundail-runes', 99_999, v)).toBe(99_999);
         expect(purchaseCost('lundail-runes', 500, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(500);

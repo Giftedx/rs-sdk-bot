@@ -1308,14 +1308,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     }),
     // The planner row craft-flax (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the arguments equal)
     // from the state HaggisIron's order reaches it in: Crafting 66, Magic 65, 10 buckets, and the Lundail trip's laws
-    // and airs banked (the 24-law teleport float plus the 102 of the Telekinetic Grab).
+    // and airs banked (the 24-law teleport float plus the 62 of the Telekinetic Grab).
     skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'TELEGRAB=1'], {
       key: 'extra:craft-flax-row', timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
       presetConfig: {
         position: { x: 2808, z: 3441, level: 0 },
         skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
-        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 126 }, { id: 556, count: 209 }],
+        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 86 }, { id: 556, count: 169 }],
       },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
