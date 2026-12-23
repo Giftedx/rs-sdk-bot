@@ -12,14 +12,27 @@ const CLIMBING_BOOTS = 3105, SPIKED_BOOTS = 3107, IRON_BAR = 2351;
  * and bank). So the script puts the spiked pair on his floor for one talk. `bank` null: the bank is unknown, no talk.
  *
  * Two conditions protect the spiked pair, which Tenzing must get. `ground`: no spiked boots of another player are in
- * view, because a pickup takes the first pile of an item on the tile. A banked iron bar: if the pair is lost, a rerun of
- * the sweep brings the bar and the spare pair to Dunstan, who puts new spikes on (death_smithy.rs2 dunstan_bargain; bench extra:death-spare-boots-rerun).
+ * view (spareBootsPickup). A banked iron bar: if the pair stays on the floor, the script brings the bar and the spare
+ * pair to Dunstan, who puts new spikes on (death_smithy.rs2 dunstan_bargain; bench extra:death-spare-boots-rerun).
  */
 export function takesSpareBoots(
     next: string | undefined, pack: (id: number) => number, stored: ((id: number) => number) | null, ground: readonly { id: number }[],
 ): boolean {
     return next === 'troll' && !!stored && pack(SPIKED_BOOTS) === 1 && !pack(CLIMBING_BOOTS) && !stored(CLIMBING_BOOTS) && !stored(SPIKED_BOOTS)
         && stored(IRON_BAR) >= 1 && !ground.some((g) => g.id === SPIKED_BOOTS);
+}
+
+/** The ticks after the drop in which the pair may be taken up. The server shows it to others at 100 (objRevealTicks). */
+export const SPARE_BOOTS_TICKS = 90;
+/**
+ * What to do with the spiked pair on Tenzing's floor. A pickup names a tile and an item, not one pile: the server takes
+ * the oldest pile of the item there that is public or the account's own (Zone.getObj; addObj appends). Another player's
+ * pair ends Iron Man status for good (Obj.ironmanReasonFor `GROUND_PICKUP`). A pair that lay there unseen when ours fell
+ * is older than ours, and shows as a second pile when it turns public. So a second pile leaves both on the floor.
+ */
+export function spareBootsPickup(piles: number, age: number): 'take' | 'wait' | 'leave' {
+    if (piles > 1 || age >= SPARE_BOOTS_TICKS) return 'leave';
+    return piles === 1 ? 'take' : 'wait';
 }
 
 /** True when Falador Teleport to the bank for the next quest's kit can be cast (Magic 37; 1 law, 3 air, 1 water). */
