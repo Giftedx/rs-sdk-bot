@@ -2149,7 +2149,7 @@ quests yet.
 
 ### Tribal Totem and Tai Bwo Wannai Trio in one Karamja visit
 
-**Claim:** the row `qp-mid-late` takes 3,853, 3,674 and 3,622 ticks with one Karamja visit, against 4,044, 4,067 and 4,347 with two (MEASURED practice, seeds 7, 8, 9). Conditions: the start beside the Gnome Stronghold (2570,3461), every skill 99, Shilo Village and the spirit trees open. Evidence: bench case `extra:totem-tbwt-row`, hosted runs 51401298316 and 51400711823.
+**Claim:** the row `qp-mid-late` takes a mean of 3,741 ticks with one Karamja visit (3,686 to 3,893, seeds 7 to 12), against 4,153 with two (4,044, 4,067 and 4,347, seeds 7 to 9; MEASURED practice). Conditions: the start beside the Gnome Stronghold (2570,3461), every skill 99, Shilo Village and the spirit trees open. Evidence: bench case `extra:totem-tbwt-row`, hosted runs 51402150207 and 51400711823.
 
 - The 2 toad's legs of the Agility potion come before Tribal Totem (`tbwt-agility-potion.ts legs`, 162 ticks). Without them the potion step leaves Karamja for the Gnome swamp and comes back.
 - After Tribal Totem the pack holds the small net and the coins, so the step needs no bank. It drops food and low runes, fishes 22 karambwanji, starts the quest at Timfraku and serves Lubufu before the arena (`quest-tbwt.ts` with `until: 'lubufu'`). The quest's own pack holds 13 of the 20 fish, so it walks the lake and Lubufu twice.
