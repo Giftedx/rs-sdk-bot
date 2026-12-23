@@ -988,6 +988,21 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
     }
 }
 
+const SMALL_NET = 303;
+/**
+ * Whether the walk from Shilo to the Brimhaven arena also does the lake, Timfraku's start and Lubufu
+ * (quest-tbwt.ts until 'lubufu'). The walk passes all three, and the pack is near empty. The levels are the quest's
+ * Agility 15 and Cooking 30, and Fishing 65 for the raw karambwan. The arena traps take about 25 Hitpoints, so an
+ * account at 90 leaves its food in the bank for more karambwanji.
+ */
+export function tbwtLubufuOnTheWay(o: {
+    fromShilo: boolean; toadflaxShort: number; trio?: string; junglePotion?: string; nets: number;
+    level: (skill: string) => number;
+}): boolean {
+    return o.fromShilo && o.toadflaxShort > 0 && o.trio === 'not started' && o.junglePotion === 'complete' && o.nets > 0
+        && o.level('Fishing') >= 65 && o.level('Cooking') >= 30 && o.level('Agility') >= 15 && o.level('Hitpoints') >= 90;
+}
+
 async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number, stop: () => boolean) {
 
     const leftArena = await leaveBrimhavenArena(s, stop);
@@ -1103,7 +1118,16 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     await takeUpTo(AGILITY_POT_3, 2);
     await takeUpTo(AGILITY_TICKET, 6);
     if (wep && held(s, VIAL_WATER) < wantVials) await takeUpTo(wep.id, 1);
-    for (const fid of FOODS) {
+    const flags = questFlags(s.client);
+    const flag = (name: string) => flags?.find(f => f.name === name)?.state;
+    const lubufu = tbwtLubufuOnTheWay({
+        fromShilo: atKaramjaBank, toadflaxShort: Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3)) - held(s, TOADFLAX),
+        trio: flag('Tai Bwo Wannai Trio'), junglePotion: flag('Jungle Potion'), nets: owned(s, SMALL_NET),
+        level: skill => s.sdk.getSkill(skill)?.baseLevel ?? 1,
+    });
+    console.log(`[TBWT_POT] lubufuOnTheWay=${lubufu}`);
+    if (lubufu) await takeUpTo(SMALL_NET, 1);
+    else for (const fid of FOODS) {
         if (held(s, fid) > 0) break;
         const row = bankItems.find(i => i.id === fid);
         if (row) {
@@ -1133,6 +1157,10 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     };
     if (atKaramjaBank && held(s, VIAL_WATER) < wantVials) {
         await buyVials('shilo');
+    }
+    if (lubufu) {
+        const { runTbwt } = await import('../generated/quest-tbwt');
+        await runTbwt({ session: s, until: 'lubufu' });
     }
     if (held(s, TOADFLAX) < wantToadflaxTotal) {
         await earnBrimhavenToadflax(s, wantToadflaxTotal, stop, () => buyVials('karamja'));

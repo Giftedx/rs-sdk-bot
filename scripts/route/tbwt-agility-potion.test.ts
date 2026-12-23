@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
+import { tbwtEarlyCatch } from '../generated/quest-tbwt';
+import { tbwtLubufuOnTheWay, BRIMHAVEN_SHIP_FARE, BRIMHAVEN_TRAP_SETTLE_TICKS, brimhavenOnDestSide, brimhavenTrapSettled, chooseTbwtFinalBank, chooseTbwtInitialBank, inGnomeStronghold, onKaramjaIsland, settleBrimhavenTrapLanding, SHILO_BANK, tbwtPotionGiven } from './tbwt-agility-potion';
 
 // Journal lines from tbwt_journal.rs2, one component each.
 const TIADECHE = '@dre@Tiadeche:| @dbl@He will only return to the village once he has caught a|@dre@Karambwan@dbl@.||';
@@ -151,4 +152,19 @@ describe('settleBrimhavenTrapLanding', () => {
         expect(dropIdx).toBeGreaterThan(-1);
         expect(openIdx).toBeGreaterThan(dropIdx);
     });
+});
+
+test('the potion walk serves Lubufu only from Shilo, before the quest starts and with the levels for a karambwan', () => {
+    const ready = {
+        fromShilo: true, toadflaxShort: 2, trio: 'not started', junglePotion: 'complete', nets: 1,
+        level: () => 99,
+    };
+    expect(tbwtLubufuOnTheWay(ready)).toBe(true);
+    for (const no of [{ fromShilo: false }, { toadflaxShort: 0 }, { trio: 'started' }, { trio: undefined }, { junglePotion: 'started' }, { nets: 0 },
+        { level: (s: string) => (s === 'Fishing' ? 64 : 99) }, { level: (s: string) => (s === 'Hitpoints' ? 89 : 99) }]) {
+        expect(tbwtLubufuOnTheWay({ ...ready, ...no })).toBe(false);
+    }
+    // Coins, net and 2 vials of water: 23 karambwanji and the seaweed fill the pack.
+    expect(tbwtEarlyCatch({ invLength: 4, hasSeaweed: false })).toBe(23);
+    expect(tbwtEarlyCatch({ invLength: 5, hasSeaweed: true })).toBe(23);
 });

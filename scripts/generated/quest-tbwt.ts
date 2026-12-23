@@ -29,6 +29,7 @@ import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
 import { TBWT_LATE } from '../../packages/workers/src/quest/resume';
+import type { Session } from '../../packages/core/src/inprocess';
 
 /**
  * Keeps our active combat target while it lives; else picks the nearest reachable, uncontested, living NPC matching
@@ -141,7 +142,7 @@ const FIRE = { id: 2732, x: 2789, z: 3048 };
 const T = {
     ladder: { x: 2782, z: 3086 }, fire: { x: 2789, z: 3047 }, monkeys: { x: 2833, z: 3030 }, tamayu: { x: 2844, z: 3042 },
     lake: { x: 2797, z: 3012 }, tiadeche: { x: 2905, z: 3115 }, zambo: { x: 2925, z: 3143 }, lubufu: { x: 2770, z: 3170 },
-    banana: { x: 2918, z: 3161 }, tinsay: { x: 2765, z: 2977 },
+    banana: { x: 2918, z: 3161 }, tinsay: { x: 2765, z: 2977 }, seaweed: { x: 2807, z: 3129 },
 };
 const CLIMB = { id: 2231, x: 2794, z: 2979 };
 const CLIMB_FALL = /you fall and hurt yourself/i;            // zqclimbingrocks (quest_zombiequeen.rs2:519-559)
@@ -171,8 +172,23 @@ export async function watchTamayuHunt(
     if (!returned) await q.fail(`${label}: no hunt return`);
 }
 
-export async function runTbwt(): Promise<void> {
-const q = await openQuest({ cap: Number(process.env.CAP ?? 15000), burst: true });
+/**
+ * The Holy Lake catch of the early Lubufu part: every free slot but the one for the seaweed on the way north. Lubufu takes
+ * 20; the rest bait the karambwan, load Tiadeche's vessel and paste the jogre bones.
+ */
+export function tbwtEarlyCatch(o: { invLength: number; hasSeaweed: boolean }): number {
+    return Math.max(0, 28 - o.invLength - (o.hasSeaweed ? 0 : 1));
+}
+
+/**
+ * `until: 'lubufu'` runs only the lake, Timfraku's start and Lubufu, on the caller's session. The potion step walks from
+ * Shilo to Brimhaven past all three with a near-empty pack; the quest's own pack holds 13 of the 25 karambwanji, so it
+ * walks the lake and Lubufu twice.
+ */
+export async function runTbwt(opts: { session?: Session; until?: 'lubufu' } = {}): Promise<void> {
+const until = opts.until ?? process.env.TBWT_UNTIL;
+const early = until === 'lubufu';
+const q = await openQuest({ session: opts.session, cap: Number(process.env.CAP ?? 15000), burst: true });
 try {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the.*tai bwo wannai/i) > 0) questDone = true; });
@@ -415,14 +431,14 @@ try {
     };
 
     // 0. Pack: the karambwanji later need 21 free slots, so only the kit stays.
-    const FROM = q.stageFrom('TBWT_FROM');
+    const FROM = early ? 0 : q.stageFrom('TBWT_FROM');
     // A resume at a late step (resume.ts TBWT_LATE): Tamayu, Tiadeche's request and Lubufu are done, so steps 1-8 do
     // not run. Live HaggisIron plan-66 stopped at the Cairn Isle climb on the way to Tinsay.
     const late = FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
     const tia = /^tiadeche$/i;
     let m = 0;
     // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
-    if (process.env.TBWT_UNTIL === 'cairn') {
+    if (until === 'cairn') {
         await toCairn(T.tinsay);
         const there = q.near(T.tinsay.x, T.tinsay.z, 2);
         await fromCairn();
@@ -431,20 +447,11 @@ try {
         await q.end(there && x() >= 2795, 'cairn');
         return;
     }
-    if (FROM < 3) {
-    // 1. Timfraku: roving adventurer -> "Trufitus sent me." -> gratitude -> Yes sets %tbwt_main 3 (tbwt_timfraku.rs2:128-136).
-    m = mark();
-    await timfraku('timfraku start', [/roving adventurer/i, /trufitus sent me/i, /your gratitude is all/i, /^yes$/i],
-        () => seen(/we shall see, bwana/i, m) && !q.dialogOpen());
-    await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, () => q.lvl() === 0);
-    q.milestone(3);
-    }
-
     const lub = /^lubufu$/i;
-    const fishKji = async (targetCount: number) => {
+    const fishKji = async (targetCount: number, fullPack = 27) => {
         await q.walk('to holy lake gather', [{ ...T.lake, tol: 3 }]);
         let lastSend = -100, lastCount = q.cnt(ITEM.kji), lastGain = q.T();
-        for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && q.inv().length < 27; t++) {
+        for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && q.inv().length < fullPack; t++) {
             await q.guard('karambwanji gather');
             if (q.has(ITEM.shrimp)) await dropIds('shrimp gather', [ITEM.shrimp]);
             if (q.cnt(ITEM.kji) > lastCount) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
@@ -456,6 +463,24 @@ try {
         }
         if (q.cnt(ITEM.kji) < 1) await q.fail(`karambwanji gather ${q.cnt(ITEM.kji)}/${targetCount}`);
     };
+    if (early) await fishKji(tbwtEarlyCatch({ invLength: q.inv().length, hasSeaweed: q.has(ITEM.seaweed) }), 28);
+
+    if (FROM < 3) {
+    // 1. Timfraku: roving adventurer -> "Trufitus sent me." -> gratitude -> Yes sets %tbwt_main 3 (tbwt_timfraku.rs2:128-136).
+    m = mark();
+    await timfraku('timfraku start', [/roving adventurer/i, /trufitus sent me/i, /your gratitude is all/i, /^yes$/i],
+        () => seen(/we shall see, bwana/i, m) && !q.dialogOpen());
+    await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, () => q.lvl() === 0);
+    q.milestone(3);
+    }
+    if (early && !q.has(ITEM.seaweed)) {
+        // The sweep gathers a seaweed that is missing here, so a taken spawn stops nothing.
+        await q.walk('to seaweed', [{ ...T.seaweed, tol: 1 }]);
+        await q.waitUntil(() => (q.st()?.groundItems ?? []).some((g: any) => g.id === ITEM.seaweed && g.distance <= 6), 3);
+        const weed = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.seaweed && g.distance <= 6);
+        if (!weed || !(await tryPickup(weed, () => q.has(ITEM.seaweed), 8))) console.log('NOTE tbwt early: no seaweed at the spawn');
+    }
+
     const buyRumAndSlice = async () => {
         if (!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) {
             await q.walk('to banana tree', [{ ...T.banana, tol: 3 }]);
@@ -495,8 +520,11 @@ try {
     const prayPts = () => q.st()?.prayers?.prayerPoints ?? 0;
 
     if (FROM < 4) {
+    // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.
+    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
+
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
-    if (!q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
+    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
         await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
         await q.step('enter tbwt cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
         await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
@@ -549,7 +577,7 @@ try {
         }
     }
     // A bench of the jogre bones alone (aio-bench case extra:tbwt-jogre-sword) ends here.
-    if (process.env.TBWT_UNTIL === 'jogre') {
+    if (until === 'jogre') {
         console.log(`TBWT_JOGRE ${JSON.stringify({ tick: q.T(), bones: q.has(ITEM.jogre), worn: (q.s.sdk.getEquipment?.() ?? []).map((e: any) => e.id) })}`);
         off();
         await q.end(true, 'jogre');
@@ -557,7 +585,7 @@ try {
     }
 
     let usedPeninsula = false;
-    if (!heldSpear() && !heldKpSpear()) {
+    if (!early && !heldSpear() && !heldKpSpear()) {
         // The Crafting Guild peninsula holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
         const usePeninsula = q.cnt(ITEM.coins) >= 60;
         if (usePeninsula) usedPeninsula = true;
@@ -665,7 +693,7 @@ try {
         console.log(`TBWT_SPEAR ${JSON.stringify({ ticks: q.T() - spearStart, kills, clicks, meleeXp, spear: heldSpear() ?? null })}`);
         if (!heldSpear() && !hobWindow) await q.fail('hobgoblins missing non-bronze spear');
         // A bench of the spear loop alone (aio-bench cases extra:tbwt-spear-peninsula and extra:tbwt-hob-rate) ends here.
-        if (process.env.TBWT_UNTIL === 'spear') {
+        if (until === 'spear') {
             off();
             await q.end(true, 'spear');
             return;
@@ -691,45 +719,52 @@ try {
             ITEM.staffFire, ...meleeInPack(), 772, 562, ITEM.nature,
             ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
-        await drop('pre-lubufu trim', keepKji);
-        await fishKji(20);
-        await q.walk('to lubufu early', [{ ...T.lubufu, tol: 3 }]);
-        m = mark();
-        await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
-        m = mark();
-        await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
-            () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
-        const mGiveAll = mark();
-        for (let trip = 0; trip < 4 && !seen(/tide me over for the next month/i, mGiveAll); trip++) {
-            if (q.cnt(ITEM.kji) < 1) {
-                await fishKji(20);
-                await q.walk(`to lubufu hand ${trip + 1}`, [{ ...T.lubufu, tol: 3 }]);
-            }
-            const kBefore = q.cnt(ITEM.kji);
-            await q.talk(`lubufu kji ${trip + 1}`, lub, [/what is a karambwan/i], () => q.cnt(ITEM.kji) < kBefore && !q.dialogOpen(), T.lubufu, 60);
+        if (!early && !q.has(ITEM.vessel)) {
+            await drop('pre-lubufu trim', keepKji);
+            await fishKji(20);
         }
-        if (!seen(/tide me over for the next month/i, mGiveAll)) await q.fail('lubufu: did not finish 20 karambwanji');
-        for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
+        if (!q.has(ITEM.vessel)) {
+            await q.walk('to lubufu early', [{ ...T.lubufu, tol: 3 }]);
             m = mark();
-            const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
-                : () => (seen(/practise on my/i, m) || seen(/hands you a karambwan vessel/i, m) || q.has(ITEM.vessel)) && !q.dialogOpen();
-            await q.talk(`lubufu q${n + 1}`, lub, [/what do you use to catch karambwan/i, /^yes!?$/i], ok, T.lubufu, 80);
+            await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
+            m = mark();
+            await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
+                () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);
+            const mGiveAll = mark();
+            for (let trip = 0; trip < 4 && !seen(/tide me over for the next month/i, mGiveAll); trip++) {
+                if (q.cnt(ITEM.kji) < 1) {
+                    await fishKji(20);
+                    await q.walk(`to lubufu hand ${trip + 1}`, [{ ...T.lubufu, tol: 3 }]);
+                }
+                const kBefore = q.cnt(ITEM.kji);
+                await q.talk(`lubufu kji ${trip + 1}`, lub, [/what is a karambwan/i], () => q.cnt(ITEM.kji) < kBefore && !q.dialogOpen(), T.lubufu, 60);
+            }
+            if (!seen(/tide me over for the next month/i, mGiveAll)) await q.fail('lubufu: did not finish 20 karambwanji');
+            for (let n = 0; n < 3 && !q.has(ITEM.vessel); n++) {
+                m = mark();
+                const ok = n < 2 ? () => seen(/octopus/i, m) && !q.dialogOpen()
+                    : () => (seen(/practise on my/i, m) || seen(/hands you a karambwan vessel/i, m) || q.has(ITEM.vessel)) && !q.dialogOpen();
+                await q.talk(`lubufu q${n + 1}`, lub, [/what do you use to catch karambwan/i, /^yes!?$/i], ok, T.lubufu, 80);
+            }
+            if (!q.has(ITEM.vessel)) await q.fail('lubufu: no vessel');
+            // Reclaim a 2nd vessel so Tiadeche (loaded) and Tinsay (empty) each get one without crossing back.
+            await dropIds('drop 1st vessel', [ITEM.vessel]);
+            await q.talk('lubufu reclaim', lub, [/lost my karambwan vessel/i, /shark ate it/i], () => q.has(ITEM.vessel) && !q.dialogOpen(), T.lubufu, 60);
+            const droppedVessel = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.vessel && g.distance <= 6);
+            if (droppedVessel) {
+                const vBefore = q.cnt(ITEM.vessel);
+                await q.step('pickup 1st vessel', () => q.s.direct({ type: 'pickupItem', x: droppedVessel.x, z: droppedVessel.z, itemId: ITEM.vessel, reason: 'SDK' }), () => q.cnt(ITEM.vessel) > vBefore, 10, 3);
+            }
+            if (q.cnt(ITEM.vessel) < 2 && !q.has(ITEM.loaded)) await q.fail(`vessel count ${q.cnt(ITEM.vessel)}`);
         }
-        if (!q.has(ITEM.vessel)) await q.fail('lubufu: no vessel');
-        // Reclaim a 2nd vessel so Tiadeche (loaded) and Tinsay (empty) each get one without crossing back.
-        await dropIds('drop 1st vessel', [ITEM.vessel]);
-        await q.talk('lubufu reclaim', lub, [/lost my karambwan vessel/i, /shark ate it/i], () => q.has(ITEM.vessel) && !q.dialogOpen(), T.lubufu, 60);
-        const droppedVessel = (q.st()?.groundItems ?? []).find((g: any) => g.id === ITEM.vessel && g.distance <= 6);
-        if (droppedVessel) {
-            const vBefore = q.cnt(ITEM.vessel);
-            await q.step('pickup 1st vessel', () => q.s.direct({ type: 'pickupItem', x: droppedVessel.x, z: droppedVessel.z, itemId: ITEM.vessel, reason: 'SDK' }), () => q.cnt(ITEM.vessel) > vBefore, 10, 3);
-        }
-        if (q.cnt(ITEM.vessel) < 2 && !q.has(ITEM.loaded)) await q.fail(`vessel count ${q.cnt(ITEM.vessel)}`);
 
         if (!q.has(ITEM.rawK) && !q.has(ITEM.poorK) && !q.has(ITEM.pPaste) && !heldKpSpear()) {
             const wantK = tbwtRawKarambwanWant(q.s.sdk.getSkill('Cooking')?.level ?? 1);
             for (let round = 0; round < 3 && q.cnt(ITEM.rawK) < wantK; round++) {
-                if (!q.has(ITEM.kji) && !q.has(ITEM.loaded)) await fishKji(10);
+                if (!q.has(ITEM.kji) && !q.has(ITEM.loaded)) {
+                    if (early) break;
+                    await fishKji(10);
+                }
                 await q.walk('to lubufu karambwan spot', [{ x: 2768, z: 3168, tol: 3 }]);
                 for (let f = 0; f < 30 && (q.has(ITEM.kji) || q.has(ITEM.loaded)) && q.cnt(ITEM.rawK) < wantK; f++) {
                     await q.guard('fish karambwan');
@@ -744,21 +779,32 @@ try {
                     } else await q.waitTicks(1);
                 }
             }
-            if (q.cnt(ITEM.rawK) < Math.min(2, wantK)) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
+            if (!early && q.cnt(ITEM.rawK) < Math.min(2, wantK)) await q.fail(`raw karambwan ${q.cnt(ITEM.rawK)}`);
         }
         if (!q.has(ITEM.loaded)) {
-            if (!q.has(ITEM.kji)) await fishKji(2);
-            await q.step('load vessel for tiadeche', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
+            if (!early && !q.has(ITEM.kji)) await fishKji(2);
+            if (q.has(ITEM.kji)) await q.step('load vessel for tiadeche', () => q.useOnItem(ITEM.kji, ITEM.vessel), () => q.has(ITEM.loaded), 6, 3);
         }
         const keepKjiCount = tbwtPostLubufuKjiKeep({ hasMarinade: q.has(ITEM.marinade), hasJogrePaste: q.has(ITEM.jogrePaste) });
         if (keepKjiCount > 0) await dropExcess('extra kji after fish', ITEM.kji, keepKjiCount);
         else await dropIds('extra kji after fish', [ITEM.kji]);
     }
 
+    if (early) {
+        console.log(`TBWT_EARLY ${JSON.stringify({ ticks: q.T(), vessels: q.cnt(ITEM.vessel), loaded: q.cnt(ITEM.loaded), karambwan: q.cnt(ITEM.rawK), kji: q.cnt(ITEM.kji), seaweed: q.cnt(ITEM.seaweed) })}`);
+        off();
+        if (opts.session) await q.dispose();
+        else await q.end(true, 'lubufu');
+        return;
+    }
+
     // 1e. Banana + Zambo rum after Lubufu when skipped at 1c (Lubufu -> Musa Point is 154 tiles vs 332 from Pothole).
     if ((!q.has(ITEM.banana) && !q.has(ITEM.bananaRum)) || !q.has(ITEM.bananaRum)) {
         await buyRumAndSlice();
     }
+
+    // The early Lubufu part can use its last karambwanji as bait. The lake is 35 tiles from the fire that needs one.
+    if (q.has(ITEM.vessel) && q.has(ITEM.net) && !q.has(ITEM.kji) && !q.has(ITEM.kjiPaste) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) await fishKji(1);
 
     // 2. Village fire: a poorly cooked karambwan, poisonous paste, the kp spear; Superheat or Tinderbox on the jogre bones.
     await q.walk('to fire', [{ ...T.fire, tol: 2 }]);
