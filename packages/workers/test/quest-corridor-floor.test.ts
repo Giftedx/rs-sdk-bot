@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PathPoint } from '../../core/src/walk';
-import { atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, walkQuestCorridorRecovering } from '../src/quest/helpers';
+import { atCorridorPoint, corridorRouteTarget, corridorRouteTargets, nearCorridorGround, routesMidRun, walkQuestCorridorRecovering } from '../src/quest/helpers';
 
 // Route chain 50051113099 seed 8: Rune Mysteries walked to the Duke's door from the Troll Stronghold upstairs. The routed
 // walk went to the ground floor's 3207,3221 and the x,z arrival passed, so "duke: no npc" at 3207,3221,0.
@@ -65,4 +65,16 @@ test('the ground walk hands over near the point on the surface', () => {
     expect(nearCorridorGround({ x: 3207, z: 3221, level: 1 }, ground)).toBe(false);
     expect(nearCorridorGround({ x: 3207, z: 9621, level: 0 }, ground)).toBe(false);
     expect(nearCorridorGround(null, ground)).toBe(false);
+});
+
+test('a stuck walk to one ground tile may ask the router in the middle of a run, a corridor with bends may not', () => {
+    const palace = { x: 3223, z: 3470, level: 0 }, baraek = { x: 3218, z: 3434, tol: 3 };
+    expect(routesMidRun([baraek], palace)).toBe(true);
+    expect(routesMidRun([{ x: 3218, z: 3464 }, baraek], palace)).toBe(false);
+    // Upstairs, underground and the Wilderness keep the walk of the quest.
+    expect(routesMidRun([baraek], { ...palace, level: 1 })).toBe(false);
+    expect(routesMidRun([{ ...baraek, level: 1 }], palace)).toBe(false);
+    expect(routesMidRun([baraek], { x: 3244, z: 9782, level: 0 })).toBe(false);
+    expect(routesMidRun([{ x: 3218, z: 3600 }], palace)).toBe(false);
+    expect(routesMidRun([baraek], null)).toBe(false);
 });

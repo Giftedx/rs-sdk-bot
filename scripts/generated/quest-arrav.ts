@@ -163,7 +163,7 @@ export const arravTraded = (stage: ArravStage | undefined, key: number, half: nu
 // logged-in tick of the helper costs no board. So it fights down to JONNY_FLOOR, rests beside Straven, where nothing
 // attacks, and fights again. Hitpoints come back at 1 in 100 ticks (login.rs2 health_regen).
 const WIND_STRIKE_RUNES = [556, 558] as const, WIND_STRIKE_TICKS = 5;
-const JONNY_FLOOR = 2, JONNY_ROUNDS = 5, REST_HP = 10;
+const JONNY_FLOOR = 3, JONNY_ROUNDS = 5, REST_HP = 10;
 /** The hitpoints to rest to before the fight: all of a new helper's, and never the long rest of a strong one. */
 export const helperRestTarget = (base: number): number => Math.min(base, REST_HP);
 
