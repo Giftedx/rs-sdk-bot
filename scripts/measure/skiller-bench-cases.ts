@@ -1763,7 +1763,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The same gather with melee, as the live DeadHaggis and MoreHaggis played it: the adamant sword and no arrows. The
     // peninsula case is one player alone there; the ice-dungeon case is the site that pickHobgoblinSite
-    // (frem-ikov-misc-prep.ts) takes when two or more players share the peninsula.
+    // (frem-ikov-misc-prep.ts) takes when three or more players share the peninsula.
     ...(['peninsula', 'ice-dungeon'] as const).map(site => ({
       key: `extra:ikov-limps-melee-${site}`, script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['ikov', 'CAP=9000', `HOB_SITE=${site}`],

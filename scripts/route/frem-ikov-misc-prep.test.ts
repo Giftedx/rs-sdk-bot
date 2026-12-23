@@ -48,15 +48,16 @@ test('the ice dungeon spawn list matches the server map square m47_149, and its 
     expect(spawns).toEqual([...ICE_HOBGOBLIN_SPAWNS]);
 });
 
-test('the farm leaves the peninsula for the ice dungeon when two or more players share it', () => {
+test('the farm leaves the peninsula for the ice dungeon when three or more players share it', () => {
     const at = (peninsula: number, ice: number) => pickHobgoblinSite({ peninsula, 'ice-dungeon': ice }, 20);
     expect(at(0, 0)).toBe('peninsula');
     expect(at(1, 0)).toBe('peninsula');
-    expect(at(2, 0)).toBe('ice-dungeon');
+    expect(at(2, 0)).toBe('peninsula');
+    expect(at(3, 0)).toBe('ice-dungeon');
     expect(at(4, 0)).toBe('ice-dungeon');
-    expect(at(4, 4)).toBe('peninsula');
+    expect(at(4, 1)).toBe('peninsula');
     // Too few roots left to pay for the longer walk.
-    expect(pickHobgoblinSite({ peninsula: 2, 'ice-dungeon': 0 }, 1)).toBe('peninsula');
+    expect(pickHobgoblinSite({ peninsula: 3, 'ice-dungeon': 0 }, 0.5)).toBe('peninsula');
 });
 
 test('the census counts the other players at each site on the live server only', async () => {

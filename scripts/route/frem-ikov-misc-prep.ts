@@ -63,32 +63,33 @@ export const ICE_HOBGOBLIN_SPAWNS: readonly { x: number; z: number }[] = [
     { x: 3016, z: 9594 }, { x: 3019, z: 9591 },
 ];
 export type HobgoblinSite = 'peninsula' | 'ice-dungeon';
-/** Each site: the tile that sees every spawn, the spawn area with room to wander, and the ticks from Falador west bank. */
+/**
+ * Each site: the tile that sees every spawn, the spawn area with room to wander, the ticks from Falador west bank, and the
+ * ticks for one own kill beside 0, 1, 2 and 3 or more other players. Peninsula: the live DeadHaggis farm (137 kills in 4,161
+ * ticks: 18, 24, 26 and 38). Ice dungeon: alone 25 (extra:ikov-limps-melee-ice-dungeon), because a wall parts its
+ * rooms; with company it has no measurement, so it counts as the worst.
+ */
 export const HOBGOBLIN_SITES: Readonly<Record<HobgoblinSite, {
-    spot: { x: number; z: number; level: number }; box: SiteBox; spawns: number; walkTicks: number;
+    spot: { x: number; z: number; level: number }; box: SiteBox; walkTicks: number; killTicks: readonly number[];
 }>> = {
-    peninsula: { spot: CRAFTING_PENINSULA_HOBGOBLINS, box: { minX: 2896, maxX: 2930, minZ: 3256, maxZ: 3304, level: 0 }, spawns: PENINSULA_HOBGOBLIN_SPAWNS.length, walkTicks: 102 },
-    'ice-dungeon': { spot: { x: 3021, z: 9585, level: 0 }, box: { minX: 3000, maxX: 3032, minZ: 9570, maxZ: 9600, level: 0 }, spawns: ICE_HOBGOBLIN_SPAWNS.length, walkTicks: 165 },
+    peninsula: { spot: CRAFTING_PENINSULA_HOBGOBLINS, box: { minX: 2896, maxX: 2930, minZ: 3256, maxZ: 3304, level: 0 }, walkTicks: 102, killTicks: [18, 24, 26, 38] },
+    'ice-dungeon': { spot: { x: 3021, z: 9585, level: 0 }, box: { minX: 3000, maxX: 3032, minZ: 9570, maxZ: 9600, level: 0 }, walkTicks: 165, killTicks: [25, 38] },
 };
-const HOBGOBLIN_RESPAWN_TICKS = 100;
-/** Ticks a kill with a target always in view (extra:row-frem-ikov-misc, run 51278967939: 21 to 23). */
-const HOBGOBLIN_KILL_TICKS = 21;
 /** Kills for one limpwurt root: 22 of 128 (drop tables/hobgoblin.rs2). */
 const HOBGOBLIN_KILLS_PER_LIMP = 128 / 22;
 /** Longest wait for a feed read that started at the Seers bank and has no answer at the farm. */
 const HOBGOBLIN_CENSUS_WAIT_TICKS = 10;
 
 /**
- * The site with the fewest expected ticks for `limps` roots. The players of a site share its respawns: the live
- * DeadHaggis farm beside four others had no target on 1,419 of its 4,161 ticks, at about 31 ticks a kill against 21 alone.
+ * The site for `limps` roots: the players of a site share its respawns. The ice dungeon must be 10% cheaper, because
+ * one look counts the players and the rates come from few kills.
  */
 export function pickHobgoblinSite(others: Readonly<Record<HobgoblinSite, number>>, limps: number): HobgoblinSite {
     const ticks = (site: HobgoblinSite) => {
-        const { spawns, walkTicks } = HOBGOBLIN_SITES[site];
-        const perKill = Math.max(HOBGOBLIN_KILL_TICKS, HOBGOBLIN_RESPAWN_TICKS * (others[site] + 1) / spawns);
-        return walkTicks + limps * HOBGOBLIN_KILLS_PER_LIMP * perKill;
+        const { walkTicks, killTicks } = HOBGOBLIN_SITES[site];
+        return walkTicks + limps * HOBGOBLIN_KILLS_PER_LIMP * killTicks[Math.min(others[site], killTicks.length - 1)]!;
     };
-    return ticks('ice-dungeon') < ticks('peninsula') ? 'ice-dungeon' : 'peninsula';
+    return ticks('ice-dungeon') < 0.9 * ticks('peninsula') ? 'ice-dungeon' : 'peninsula';
 }
 
 /** The other players at each site from one read of the public world feed, or null on a practice server or a feed fault. */
@@ -1348,7 +1349,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 await waitTicks(s, 1);
                 continue;
             }
-            const began = s.tick();
+            const began = s.tick(), xpBefore = totalCombatXp(s);
             let engaged = atk.engaged;
             let idleTicks = 0;
             let lastNpcX = monster.x;
@@ -1382,6 +1383,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     lastNpcZ = npc.z;
                     if (npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 }
+                // Another player hit it before our first hit: its fight is not ours, and the kill gives us no drop.
+                if (npc && npc.hp !== 0 && isNpcTargetingOtherPlayer(cst, npc, selfSlot) && totalCombatXp(s) === xpBefore) break;
                 if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
                     engaged = true;
                 }
