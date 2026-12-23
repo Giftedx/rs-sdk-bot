@@ -100,6 +100,9 @@ export interface AccountView {
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
 export const KNIGHT_COINS_PER_TICK = 11.95;
+/** The least coins of a knight trip. The trip takes about 160 ticks and 500 coins about 25, so a trip for 24 coins (live
+ *  HaggisAgain plan-30) leaves the next small shortfall (93 to 346 coins, plan-34, plan-43, plan-50) paid as well. */
+export const KNIGHT_TRIP_MIN_COINS = 500;
 /** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
 export const EARLY_MEN_COIN_MAX = 90;
 export const MAN_COINS_PER_PICK = 3;
@@ -526,8 +529,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
         }
         return { error: `row needs ${short} more coins and Thieving is below 99` };
     }
-    const cap = 1000 + Math.ceil(2 * short / KNIGHT_COINS_PER_TICK);
-    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
+    const target = Math.max(short, KNIGHT_TRIP_MIN_COINS);
+    const cap = 1000 + Math.ceil(2 * target / KNIGHT_COINS_PER_TICK);
+    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}`, short };
 }
 
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */

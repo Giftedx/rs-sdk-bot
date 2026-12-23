@@ -1156,6 +1156,8 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+        // A knight trip for a few coins also pays the next small shortfall.
+        expect(coinFarmStep(104, view({ coins: 80, skills: { Thieving: XP_99 } }))).toEqual({ short: 24, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=500 TICKS=${1000 + Math.ceil(1000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
     test('arrows-own prices the Lowe arrows for those its owned parts do not make, so owned arrows or parts farm nothing', () => {
