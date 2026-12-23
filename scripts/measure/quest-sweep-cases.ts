@@ -471,6 +471,14 @@ export function buildQuestSweepCases(): BenchCase[] {
             .flatMap(([id, count]) => id === 385 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
         bank: [[556, 257], [554, 80], [555, 68], [557, 97], [563, 28], [385, 2]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: ok } as BenchCase,
+    // The same trip after its wait for the plank spawns: 4 of 6 planks in the pack beside the spawns.
+    { key: 'extra:sweep-routequest-planks-resume', script: 'scripts/aio-quester.ts', preset: 'quest_routequest', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=hauntedmine', 'WALK_RESERVE_COUNTS=lawrune:21'],
+      presetConfig: { ...PRESETS.quest_routequest!, position: { x: 2552, z: 3574, level: 0 }, skills: { ...PRESETS.quest_routequest!.skills, Magic: 99, Ranged: 99 },
+        inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 6], [2957, 1], [556, 187], [554, 1], [563, 1], [960, 4]]
+            .flatMap(([id, count]) => id === 385 || id === 960 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
+        bank: [[556, 57], [554, 79], [555, 68], [557, 97], [563, 26], [385, 4]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: ok } as BenchCase,
     // In Search of the Myreque from a started journal (resume.ts routequestJournalStage), %routequest is varp 387,
     // %routequestmulti 388 (bits 20-22 the fixed bridge rungs, quest_routequest.varbit), %routequest_myreque_bits 389.
     // Each case starts at the Canifis inn. Below 52 the bot takes Cyreg's boat back to the Hollows; from 52 it walks

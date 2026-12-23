@@ -2766,6 +2766,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 if (work) p.withdraw = planned;
                 else planDeposits.length = 0;
                 if (work) {
+                    console.log(`QUEST_SWEEP_BANK_WORK ${JSON.stringify({ quest, work, deposits: net.deposits, withdraw: net.withdraw, free: 28 - pack().length, required: inputSlots(s, inputRows()), pickupSlots })}`);
                     if (wydinBeforeBank(here(), pack(), shop)) {
                         // Finish a one-stock berry purchase on the next login before leaving the shop.
                         const why = await buyFromShops(s, world, shop.buys, false, undefined, stagingReserve(need, food), preset.position as Tile);
