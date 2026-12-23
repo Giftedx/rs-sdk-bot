@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { acquireFleetSwarmClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
+import { rejection } from './fixtures/rejection';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
@@ -72,6 +73,6 @@ test('a dead pre-connect takeover above a dropped session hands the claim on; a 
         // A takeover that sent its login block proves nothing about the session.
         const sent = await droppedThenFailed('Sentrun', 'LoginError: Account already logged in');
         expect(await fleetSwarmClaimRefusalAsync(a, sent.target, gone(aged))).toEndWith('; logout held)');
-        await expect(acquireFleetSwarmClaimAsync(a, sent.target, gone(aged))).rejects.toThrow('fleet account claim held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(a, sent.target, gone(aged)))).message).toContain('fleet account claim held by swarm');
     });
 }, 30_000);

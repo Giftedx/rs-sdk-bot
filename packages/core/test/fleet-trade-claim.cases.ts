@@ -12,6 +12,7 @@ import { savedProcessAlive } from '../src/session-takeover';
 import { acquireFleetLease, fleetGitWindow } from '../src/fleet-lease';
 import { ORPHAN_CLAIM_MS } from '../src/fleet-trade-claim';
 import * as claimApi from '../src/fleet-trade-claim';
+import { rejection } from './fixtures/rejection';
 
 const isWorker = process.env.FLEET_CLAIM_WORKER === '1';
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false', ...args], { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
@@ -1072,7 +1073,7 @@ export function runClaimCases(part: number, parts: number) {
     for (const { name, timeout } of cases) bunTest.concurrent(name, () => runInPool(name, timeout), queueBound);
     // The crash, not the case timer, fails the case: the error names the exit code.
     if (part === 0) bunTest.concurrent('a worker that crashes fails its case at once with its exit code, and the pool goes on', async () => {
-        await expect(runInPool(CRASH_CASE, 60_000)).rejects.toThrow('claim test worker exited with 3');
+        expect((await rejection(runInPool(CRASH_CASE, 60_000))).message).toContain('claim test worker exited with 3');
     }, queueBound);
 }
 

@@ -207,10 +207,19 @@ test('Death Plateau takes a second pair of climbing boots from Tenzing only for 
     expect(takesSpareBoots('troll', has(3107), null, [])).toBe(false);
     expect(takesSpareBoots('troll', has(), has(2351), [])).toBe(false);
     expect(takesSpareBoots('eadgar', has(3107), has(2351), [])).toBe(false);
-    // Lost spiked boots: the rerun resumes at the certificate stage with the spare pair, and stages the iron bar again.
+    // Lost spiked boots: a rerun resumes at the certificate stage with the spare pair, and stages the iron bar again.
     const { deathHeld, deathSpent } = await import('../src/quest/resume');
     expect(deathHeld(705)).toContain(3105);
     expect(deathSpent(705)).not.toContain(2351);
+    // One pile, still private: take it. A second pair on the tile, seen at once or turned public during the talk, leaves
+    // both on the floor at every age, and so does a pair old enough to be public.
+    const { spareBootsPickup, SPARE_BOOTS_TICKS } = await import('../src/quest/troll-rocks');
+    expect(spareBootsPickup(1, 9)).toBe('take');
+    expect(spareBootsPickup(0, 1)).toBe('wait');
+    for (const age of [0, 9, SPARE_BOOTS_TICKS - 1, SPARE_BOOTS_TICKS]) expect(spareBootsPickup(2, age)).toBe('leave');
+    expect(spareBootsPickup(1, SPARE_BOOTS_TICKS)).toBe('leave');
+    expect(spareBootsPickup(0, SPARE_BOOTS_TICKS)).toBe('leave');
+    expect(SPARE_BOOTS_TICKS).toBeLessThan(100);
     // The exit runes are optional: a bank without laws walks to Falador as before.
     const exit = withExitRunes(new Map([[2351, 1]]), new Map(), 'death', 37);
     expect([...exit.base]).toEqual([[2351, 1]]);

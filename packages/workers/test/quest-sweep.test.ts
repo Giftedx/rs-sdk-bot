@@ -2069,16 +2069,23 @@ test('The Dig Site packs an owned pair of leather gloves and boots for the level
  expect(upcomingQuestNeeds('dig',[],kit).get(1061)).toBe(1);
 });
 
-test("The Knight's Sword stages the uncooked redberry pie, unless a cooked one is owned",async()=>{
- // A burn at the Varrock range with no spare redberry took a 495-tick replan (route chain 50267156882 seeds 8 and 9).
+test("The Knight's Sword stages the water and the dish of its pie, and an owned pie as it is",async()=>{
+ // The redberries come from Wydin beside the range: a sweep that stages them walks to Port Sarim before Varrock.
  const {squirePieNeeds}=await import('../src/quest/sweep-plan');
  const base=needs(presetFor('squire'),false,'squire');
  expect(base.get(2325)).toBe(1);
- const raw=squirePieNeeds(base,[],[]);
- expect(raw.has(2325)).toBe(false);
- expect(raw.get(2321)).toBe(1);
+ const parts=squirePieNeeds(base,[],[]);
+ for(const id of [2325,2321,1951,1933])expect(parts.has(id)).toBe(false);
+ expect([parts.get(1929),parts.get(2313),parts.get(995)]).toEqual([1,1,(base.get(995)??0)+52]);
+ const berries=squirePieNeeds(base,[],[{id:1951,count:3}]);
+ expect([berries.get(1951),berries.has(1933)]).toEqual([1,false]);
+ const raw=squirePieNeeds(base,[],[{id:2321,count:1}]);
+ expect([raw.get(2321),raw.has(2325),raw.has(2313)]).toEqual([1,false,false]);
  expect(squirePieNeeds(base,[{id:2325,count:1}],[])).toEqual(base);
  expect(squirePieNeeds(base,[],[{id:2325,count:1}])).toEqual(base);
+ // Before the bank is read the pie stays the need, so the bank pass finds a banked pie.
+ expect(squirePieNeeds(base,[],null)).toEqual(base);
+ expect(squirePieNeeds(base,[{id:2321,count:1}],null).get(2321)).toBe(1);
  const noPie=new Map(base);noPie.delete(2325);
  expect(squirePieNeeds(noPie,[],[])).toEqual(noPie);
 });

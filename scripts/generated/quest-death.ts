@@ -14,7 +14,8 @@
 import { countById } from '../../packages/core/src/inventory-count';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { deathJournalStage } from '../../packages/workers/src/quest/resume';
-import { castsFaladorExit, nextSweep, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
+import { castsFaladorExit, nextSweep, spareBootsPickup, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
+import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest, readQuestJournalStage } from './quest-lib';
 
 const DENULTH = { x: 2896, z: 3528 };
@@ -98,23 +99,42 @@ try {
         await q.step('tenzing door', async () => { if (q.dialogOpen()) return q.converse([/i'm not the milkman/i], () => !q.dialogOpen(), 8); return q.opLoc(loc(TENZING_DOOR), 1); }, () => (q.pos()?.worldX ?? 9999) <= TENZING_DOOR.x, 10, 6);
         await closeDlg();
     };
-    const spareBoots = async () => {
+    // Dunstan puts spikes on the climbing boots in the pack. The bar comes from the bank when the pack holds none.
+    const newSpikes = async () => {
+        if (!q.has(ITEM.iron)) {
+            await openBankChecked(prepHandle(q), 'iron bar for new spikes');
+            await withdrawIdsChecked(prepHandle(q), [{ id: ITEM.iron, amount: 1 }]);
+            await closeBankChecked(prepHandle(q));
+        }
+        await toDunstan();
+        await npcTalk('dunstan 2', /^dunstan$/i, [], () => q.has(ITEM.spiked), DUNSTAN);
+        await closeDlg();
+    };
+    // False when the spiked pair stayed on the floor: the spare pair then needs new spikes.
+    const spareBoots = async (): Promise<boolean> => {
         const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
         const worn = q.s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
-        if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)), q.st()?.groundItems ?? [])) return;
+        if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)), q.st()?.groundItems ?? [])) return true;
         const t0 = q.T();
         await closeDlg();
+        const at = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
+        const piles = () => (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.spiked && g.x === at.x && g.z === at.z).length;
         await q.step('spiked boots down', () => q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.spiked)!, reason: 'SDK' }), () => !q.has(ITEM.spiked), 4, 3);
         let talkFailed: unknown;
         try {
             await npcTalk('tenzing spare boots', /^tenzing$/i, [], () => q.has(ITEM.boots), TENZING);
             await closeDlg();
         } catch (e) { talkFailed = e; }
-        // The pair lies there for 300 ticks and only this account sees it for the first 100. A pair that stays out of
-        // reach ends the sweep here, and its rerun gets new spikes from Dunstan (takesSpareBoots).
-        await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 10);
+        while (!q.has(ITEM.spiked)) {
+            const next = spareBootsPickup(piles(), q.T() - t0);
+            if (next === 'leave') break;
+            if (next === 'wait') { await q.waitTicks(1); continue; }
+            await q.s.direct({ type: 'pickupItem', x: at.x, z: at.z, itemId: ITEM.spiked, reason: 'SDK' });
+            await q.waitUntil(() => q.has(ITEM.spiked) || piles() !== 1, 6);
+        }
+        console.log(`DEATH_SPARE_BOOTS ${JSON.stringify({ ticks: q.T() - t0, held: q.cnt(ITEM.boots), spiked: q.cnt(ITEM.spiked), piles: piles() })}`);
         if (talkFailed) throw talkFailed;
-        console.log(`DEATH_SPARE_BOOTS ${JSON.stringify({ ticks: q.T() - t0, held: q.cnt(ITEM.boots) })}`);
+        return q.has(ITEM.spiked);
     };
     const outTenzing = async () => {
         await q.walk('to tenzing door in', [{ x: TENZING_DOOR.x, z: TENZING_DOOR.z, tol: 0 }]);
@@ -277,9 +297,7 @@ try {
             await closeDlg();
             await outTenzing();
         }
-        await toDunstan();
-        await npcTalk('dunstan 2', /^dunstan$/i, [], () => q.has(ITEM.spiked), DUNSTAN);
-        await closeDlg();
+        await newSpikes();
         q.milestone(5);
     }
 
@@ -287,7 +305,11 @@ try {
     if (map < 8 || !q.has(ITEM.map)) {
         await toTenzing();
         if (map < 7 || !q.has(ITEM.map)) {
-            await spareBoots();
+            if (!(await spareBoots())) {
+                await outTenzing();
+                await newSpikes();
+                await toTenzing();
+            }
             await npcTalk('tenzing 2', /^tenzing$/i, [], () => q.has(ITEM.map), TENZING);
             await closeDlg();
         }

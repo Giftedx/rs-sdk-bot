@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, stageProfile, type RowStep } from './plan-stages';
+import { CURSE_KIT_THREAD, FIRE_STAVES, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, type RowStep } from './plan-stages';
 import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -66,6 +66,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
+import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
 import { isProvisionStep, loadProvision, provisionFileFor, provisionGain, provisionHeld, saveProvision } from './provision-receipt';
@@ -400,6 +401,7 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
     };
 }
 
+const BOW_STRING = 1777, UNSTRUNG_WILLOW_LONGBOW = 58;
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -428,6 +430,13 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
             if (step.trainsOutputs!.every(o => owned(o.ids) >= o.min)) {
                 return { run: false, why: `${atLevel}; outputs owned: ${step.trainsOutputs!.map(o => `${o.ids.join('+')} ${owned(o.ids)} >= ${o.min}`).join(', ')}` };
             }
+        }
+    }
+    if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
+        const strings = (view.ownedCounts.get(BOW_STRING) ?? 0) - step.skipIfStringsCover.reserve, bows = view.ownedCounts.get(UNSTRUNG_WILLOW_LONGBOW) ?? 0;
+        const need = Math.min(xpForLevel(step.trains.level), XP_99);
+        if (willowLogsForBankStrings(view.skills[step.trains.skill] ?? 0, need, strings, bows) === 0) {
+            return { run: false, why: `${bows} unstrung bows and ${strings} strings reach ${step.trains.skill} ${step.trains.level}` };
         }
     }
     if (step.skipAtLevel) {
@@ -1891,12 +1900,6 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     emit(`PLAN_ROW_START ${JSON.stringify({ stage: stage.id, row, evidence: info.spec.evidence, steps: info.spec.steps.length })}`);
     // The tick records of this process cut here (tick-record.ts markRecords): a carried session plays several rows.
     markRecords(row);
-    // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
-    const reserve = runeHolds(row, planStages().map(s => String(s.args?.[1] ?? '')));
-    if (Object.keys(reserve).length) {
-        process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
-        emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve })}`);
-    } else delete process.env.WALK_RESERVE_COUNTS;
     const sessionView = (): AccountView | null => {
         const session = activeEnded ? null : activeSession;
         if (!session) return null;
@@ -1910,6 +1913,14 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();
+    // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
+    const order = planStages().map(s => String(s.args?.[1] ?? ''));
+    const ownedLaws = curView?.bankObserved ? curView.ownedCounts?.get(LAW_RUNE) ?? 0 : undefined;
+    const reserve = shortBankHolds(runeHolds(row, order), row, order, ownedLaws);
+    if (Object.keys(reserve).length) {
+        process.env.WALK_RESERVE_COUNTS = Object.entries(reserve).map(([name, n]) => `${name}:${n}`).join(',');
+        emit(`PLAN_ROW_RESERVE ${JSON.stringify({ stage: stage.id, reserve, ownedLaws })}`);
+    } else delete process.env.WALK_RESERVE_COUNTS;
     const { prayerBank, stockBank, steps: rowSteps } = info.spec;
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
@@ -1917,7 +1928,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
