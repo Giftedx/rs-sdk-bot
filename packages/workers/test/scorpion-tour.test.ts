@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test';
 import { BARCRAWL_BAR_KEYS, SCORPION_CASTS, SCORPION_TOUR, castRunes, scorpionTourReady } from '../src/quest/barcrawl';
 import { QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_SEERS, resumeStart } from '../src/quest/resume';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
+import { planTakesSpiritTree } from '../src/quest/sweep-travel';
 
 // The router's leg costs in tiles (packages/core/src/trip.ts planTrip; Magic 67, Tree Gnome Village and The Grand Tree
 // complete), from the row's stop to each stop of STOPS. `mon` and `tav` are the monastery and the Taverley ladder.
@@ -123,4 +124,12 @@ test('a tour that stopped before the Seer goes on in place with the card, and a 
     expect(r.start!(1, held(462), here)).toEqual(SCORPION_SEERS);
     expect(resumeStart(r, 'Scorpion Catcher', 1, { here, held: held(455, 462) })).toMatchObject({ kind: 'resume', from: 1, held: [] });
     expect(resumeStart(r, 'Scorpion Catcher', 1, { here, held: held(455) })).toMatchObject({ from: 1, held: [SCORPION_CAGE_EMPTY] });
+});
+
+test('the way out of the Grand Tree stays upstairs for a plan with a spirit tree only', () => {
+    const plan = (name?: string) => ({ legs: [{ kind: 'walk' }, ...(name ? [{ kind: 'travel', travel: { name } }] : [])] }) as never;
+    expect(planTakesSpiritTree(plan('Spirit tree (ent): Battlefield of Khazard'))).toBe(true);
+    expect(planTakesSpiritTree(plan('Gnome Glider to Karamja'))).toBe(false);
+    expect(planTakesSpiritTree(plan())).toBe(false);
+    expect(planTakesSpiritTree(null)).toBe(false);
 });

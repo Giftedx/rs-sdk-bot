@@ -1680,6 +1680,9 @@ export function westBarExit(from: Tile, to: Tile) {
     if (from.level === 0 && from.x === 2419 && from.z === 3491) return 'gate';
 }
 
+export const planTakesSpiritTree = (plan: Pick<TripPlan, 'legs'> | null): boolean =>
+    !!plan?.legs.some((l) => l.kind === 'travel' && /^spirit tree/i.test((l.travel as { name?: string }).name ?? ''));
+
 async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: ReadonlyMap<number, number>): Promise<Walked> {
     const at = atTile(s);
     const west = westBarExit(at, to);
@@ -1694,6 +1697,12 @@ async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: Readonl
     }
     if (!treeExitFor(at, to)) return { ok: true };
     if (at.level === 1) {
+        // With Tree Gnome Village complete the Stronghold spirit tree can beat the gate (Blurberry to the Flying Horse Inn:
+        // 180 tiles by the Battlefield of Khazard). The caller plans the same route from upstairs and walks it.
+        if (questFlags(s.client)?.find((f) => f.name === 'Tree Gnome Village')?.state === 'complete') {
+            const plan = await sweepPlan(world, at, to, accountWithoutReserve(accountOf(s), reserve));
+            if (planTakesSpiritTree(plan)) return { ok: true };
+        }
         const down = await descendGrandTree(heckelIO(s, world, reserve));
         if (!down.ok) return down;
     }
