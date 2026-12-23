@@ -176,6 +176,7 @@ export function shouldHelperClearWeaponsmaster(levels: HelperLevels): boolean {
  * Where the pair trades. A hit closes the trade window (npc_combat_melee.rs2 if_close), and the Mugger beside the weapon
  * store (spawn 3249,3391, wander 12, hunt 5) attacks a new helper there: live ThirdLeg lost 8 of 11 hitpoints in 80 ticks
  * while FastHaggis stood beside it with no trade. No attacker reaches the tramp, and the main passes him on its way.
+ * Benches: extra:arrav-weak-helper-black-0, extra:arrav-weak-helper-black-1.
  */
 export const helperMeets = (levels: HelperLevels): { x: number; z: number } =>
     shouldHelperClearWeaponsmaster(levels) ? AT.store : AT.meet;
