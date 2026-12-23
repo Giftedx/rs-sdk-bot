@@ -571,7 +571,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             },
             strictSweep('dragon', 'Dragon Slayer', PASSING_STOPS),
         ],
-        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:dragon-slayer-row-passing-planks against extra:dragon-slayer-row-passing-plain',
+        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:sweep-dragon-passing-planks against extra:sweep-dragon-passing-plain',
         checkSaves: (_before, after) => {
             const p = after.position;
             if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);

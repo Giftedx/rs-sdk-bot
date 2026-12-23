@@ -13,7 +13,9 @@
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
-import { gatherItems, type Gather } from '../../../core/src/gather';
+import { raceObjTake } from '../../../core/src/gather';
+import { isAnyWindowOpen } from '../../../core/src/windows';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { questFlags } from '../../../core/src/quest-status';
 import { goTo } from '../../../core/src/walk';
@@ -73,17 +75,32 @@ async function logged(stop: string, q: Handle, item: number, run: () => Promise<
 }
 
 /**
- * Takes the ground spawns around `at`: it walks there once and takes the ones in view. A dry spawn never sends the quest
- * to the item's next place.
+ * Takes up to `count` of the item from these spawn tiles: it walks to the first tile and takes the ones in view. gatherItems
+ * does not serve this: it leaves out the spawns of Entrana and Crandor (gather/sources.ts openTiles), and with a dry spawn
+ * it goes on to the item's next place. The first `needed` units wait for a respawn (`wait` ticks), the others do not.
  */
-async function takeSpawns(q: Handle, gather: Gather, at: Tile, reach: number): Promise<string | null> {
-    const world = await getWorld();
-    return gatherItems(q.s, world, [gather], async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach || to.level !== at.level
-        ? { ok: false, detail: 'outside the passing stop' }
-        : goTo(q.s, world, at, accountOf(q.s), { legTimeoutTicks: 200 }), { near: at });
+async function takeSpawns(q: Handle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
+    const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
+    const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 200 });
+    if (!walked.ok) return `no walk to ${at.x},${at.z}`;
+    const refused = new Set<string>();
+    for (let tries = 0; got() < o.count && tries < o.count + 3; tries++) {
+        const raced = await raceObjTake(q.s, {
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number; distance?: number; reachable?: boolean }[]).filter(i => i.id === item && i.reachable !== false
+                && tiles.some(t => t.x === i.x && t.z === i.z) && !refused.has(`${i.x},${i.z}`) && canSessionLootGroundItem(q.s, i)),
+            held: () => q.cnt(item),
+            sendable: (_, state) => !isAnyWindowOpen(state),
+            timeoutTicks: got() < o.needed ? o.wait : 2,
+            settleTicks: 5,
+        });
+        if (raced.kind === 'timeout') return got() < o.needed ? `spawn dry at ${at.x},${at.z}` : null;
+        if (raced.kind === 'fallback') await q.s.bot.dismissBlockingUI();
+        if (raced.kind === 'refused' || raced.kind === 'stuck') refused.add(`${raced.item.x},${raced.item.z}`);
+    }
+    return got() < o.needed ? `took ${got()} of ${o.needed}` : null;
 }
 
-const ENTRANA_WEED: Tile = { x: 2807, z: 3384, level: 0 };
+const ENTRANA_WEED: readonly Tile[] = ([[2807, 3384], [2805, 3384], [2807, 3386], [2809, 3385], [2804, 3385], [2810, 3387], [2809, 3388], [2803, 3382], [2805, 3381], [2804, 3380]] as const).map(([x, z]) => ({ x, z, level: 0 }));
 /**
  * On Entrana, one molten glass for the Observatory Quest: seaweed (unless the pack holds it), soda ash at the range, sand
  * at the pit and the glass at the furnace (glass.rs2 smelt_glass, Crafting 1), which ends beside the monks. `until` is
@@ -108,7 +125,7 @@ export async function entranaGlassStop(q: Handle, until: number): Promise<void> 
             return q.cnt(to) ? null : `no item ${to}`;
         };
         if (!q.cnt(SEAWEED) && !q.cnt(ASH)) {
-            const why = await takeSpawns(q, { id: SEAWEED, count: 1, how: 'spawn' }, ENTRANA_WEED, 8);
+            const why = await takeSpawns(q, SEAWEED, ENTRANA_WEED, { count: 1, needed: 1, wait: 60 });
             if (why) return why;
         }
         return await make(SEAWEED, ASH, ENTRANA_RANGE_STAND, ENTRANA_RANGE_LOC)
@@ -123,14 +140,14 @@ export async function outpostPlankStop(q: Handle): Promise<void> {
     if (!passingStopsOn()) return;
     const plan = outpostPlankPlan(flagsOf(q), owned(q, PLANK));
     if (!plan || freeSlots(q) < plan.count) return;
-    await logged('outpost-planks', q, PLANK, () => takeSpawns(q, { id: PLANK, count: plan.count, how: 'spawn', ...(plan.spare ? { spare: plan.spare } : {}) }, OUTPOST_PLANKS[1]!, 4));
+    await logged('outpost-planks', q, PLANK, () => takeSpawns(q, PLANK, OUTPOST_PLANKS, { count: plan.count, needed: plan.count - plan.spare, wait: 100 }));
 }
 
 /** The planks that Dragon Slayer still has to take on Crandor for the Observatory Quest. */
 export const crandorPlanksShort = (q: Handle): number => passingStopsOn() ? passingShort(flagsOf(q), owned(q, PLANK), [OBSERVATORY_PLANKS]) : 0;
-/** A plank tile 4 tiles from where the boat crashes (quest_dragon.constant crandor_tele_coord), in view of the others. */
-const CRANDOR_PLANK: Tile = { x: 2851, z: 3239, level: 0 };
+/** The planks of the wreck, nearest to the crash tile (quest_dragon.constant crandor_tele_coord) first. */
+const CRANDOR_PLANKS: readonly Tile[] = [{ x: 2851, z: 3239, level: 0 }, { x: 2847, z: 3238, level: 0 }, { x: 2847, z: 3232, level: 0 }, { x: 2856, z: 3236, level: 0 }, { x: 2856, z: 3231, level: 0 }];
 export async function crandorPlankStop(q: Handle): Promise<void> {
     const count = Math.min(crandorPlanksShort(q), freeSlots(q));
-    if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, { id: PLANK, count, how: 'spawn' }, CRANDOR_PLANK, 8));
+    if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, PLANK, CRANDOR_PLANKS, { count, needed: count, wait: 20 }));
 }
