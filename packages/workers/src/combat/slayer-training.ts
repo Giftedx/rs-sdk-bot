@@ -584,11 +584,14 @@ export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
 // Melee dagannoths hit through Protect from Missiles. extra:slayer-dagannoth lost 138 to 175 HP in 39 kills.
 const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 65;
+// Food for the walk out. Without food the HP floor takes the walk over and prays against melee, while the crowd shoots
+// (extra:slayer-dagannoth-exit: 47 HP lost in 30 ticks).
+const DAGANNOTH_EXIT_HEAL = 20;
 const SLAYER_FOOD_HEAL: readonly (readonly [id: number, heal: number])[] = [[385, 20], [373, 14], [365, 13], [379, 12], [361, 10], [329, 9], [333, 7]];
 export const slayerFoodHeal = (items: Stock) => SLAYER_FOOD_HEAL.reduce((sum, [id, heal]) => sum + heal * countById(items, id), 0);
 /** The strongest banked food for `left` dagannoths, in the free pack slots less one. */
 export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: number; amount: number }[] {
-    let need = left * DAGANNOTH_HEAL_PER_KILL - slayerFoodHeal(pack), slots = 27 - pack.length;
+    let need = left * DAGANNOTH_HEAL_PER_KILL + DAGANNOTH_EXIT_HEAL - slayerFoodHeal(pack), slots = 27 - pack.length;
     const out: { id: number; amount: number }[] = [];
     for (const [id, heal] of SLAYER_FOOD_HEAL) {
         const amount = Math.min(Math.ceil(need / heal), slots, countById(bank, id));
@@ -599,6 +602,8 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: num
     }
     return out;
 }
+/** Leave the cavern for more food while the exit food is still in the pack. */
+export const dagannothRestockDue = (hp: number, pack: Stock): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL;
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -980,8 +985,12 @@ async function enterLighthouseCavern(s: Session, walk: Walk, stop: () => boolean
 async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     if (inLighthouseCavern(p())) {
-        await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
-        await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
+        // The small dagannoths shoot, so every way out keeps the missile prayer up to the ladder.
+        const guard = protectSessionPrayer(s.sdk, PROTECT.missiles);
+        try {
+            await walkLocal(s, { x: 2515, z: 10009, level: 0 }, 1, stop, 120);
+            await clickLocUntil(s, LIGHTHOUSE_LADDER_UP, () => inLighthouseBasement(p()), stop, 'lighthouse cavern ladder up');
+        } finally { guard.release(); }
     }
     const out = await leaveLighthouse(s);
     if (!out.ok) throw Error(out.detail ?? 'Slayer lighthouse exit failed');
@@ -1220,6 +1229,9 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
 }
 
 const PASS = 1854;
+/** The bottles that the shelf, the coins and the free pack slots allow. The price climbs with each bottle. */
+export const affordableBottles = (want: number, stock: number, price: number, coins: number, freeSlots: number): number =>
+    Math.max(0, Math.min(want, stock, freeSlots, Math.max(coins - 60 >= price ? 1 : 0, Math.floor((coins - 60) / (price * 1.2)))));
 const ANTIDOTE_MAX_PRICE = 520; // cost 288, sold at 432 from a full shelf, and the price climbs as it empties
 // anti_poison.rs2 grants 20 or 5 timers of 30 ticks. Allow one in-flight timer,
 // six ticks to renew and three ticks for consume_effects.rs2 before the next attack.
@@ -1286,20 +1298,23 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             const amount = Math.min(price + 500 - held(995), countById(s.bankView?.() ?? [], 995));
             await withdrawFromNearestBank(s, walk, stop, [{ id: 995, amount }], 'Slayer antipoison coins');
         }
-        await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + count);
+        await buy(/^Jiminua$/i, { x: 2767, z: 3122, level: 0 }, ANTIDOTE, held(ANTIDOTE) + count, true);
     };
-    const buy = async (shop: RegExp, where: Point, id: number, total: number) => {
-        const amount = total - held(id);
-        if (amount <= 0) return;
+    // `partial` buys what the shelf, the coins and the pack allow. A crawler task buys again when the last dose runs out.
+    const buy = async (shop: RegExp, where: Point, id: number, total: number, partial = false) => {
+        const before = held(id);
+        const want = total - before;
+        if (want <= 0) return;
         await walk(where, 3);
         if (stop() || !(await s.bot.openShop(shop)).success) throw Error('Slayer supply shop unavailable ' + shop.source);
         try {
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = held(995);
-            if (stop() || !item || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
-                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id + ': want ' + amount + ' stock ' + (item?.count ?? 0) + ' price ' + (item?.buyPrice ?? 0) + ' coins ' + cash + ' pack ' + s.sdk.getInventory().length);
+            const amount = partial && item && item.buyPrice > 0 ? affordableBottles(want, item.count, item.buyPrice, cash, 28 - s.sdk.getInventory().length) : want;
+            if (stop() || !item || amount <= 0 || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
+                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id + ': want ' + want + ' stock ' + (item?.count ?? 0) + ' price ' + (item?.buyPrice ?? 0) + ' coins ' + cash + ' pack ' + s.sdk.getInventory().length);
             await s.bot.buyFromShop(item, amount);
-            if (!await waitUntil(s, () => held(id) >= total && held(995) < cash, { timeoutTicks: 8 })) throw Error('Slayer purchase unobserved ' + id);
+            if (!await waitUntil(s, () => held(id) >= (partial ? before + 1 : total) && held(995) < cash, { timeoutTicks: 8 })) throw Error('Slayer purchase unobserved ' + id);
         } finally { await s.bot.closeShop(); }
     };
     if (fromMaster) await buyFromMaster(EARMUFFS);
@@ -1369,7 +1384,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             await bankAntidotes(s, walk, stop, budget);
         }
         if (deficit() > 0) await buyAntidotes(deficit());
-        if (deficit() > 0) throw Error('Slayer antipoison shortage after resupply');
+        if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
         await leaveCamp(s, walk, stop);
@@ -1445,7 +1460,7 @@ async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean
     return true;
 }
 
-async function antipoison(s: Session): Promise<number> {
+async function antipoison(s: Session, tries = 3): Promise<number> {
     const inv = s.sdk.getInventory();
     const dose = antidotes.find(d => countById(inv, d.id));
     const potion = inv.find(i => i.id === dose?.id);
@@ -1453,6 +1468,8 @@ async function antipoison(s: Session): Promise<number> {
     if (!dose || !potion || !drink) throw Error('Slayer needs antipoison');
     if (!(await s.sdk.sendUseItem(potion.slot, drink.opIndex)).success ||
         !await waitUntil(s, () => s.sdk.getInventory().some(i => i.slot === potion.slot && i.id === dose.next), { timeoutTicks: 6 })) {
+        // A level-up box or an eat on the same tick can refuse the drink.
+        if (tries > 1) return antipoison(s, tries - 1);
         throw Error('Slayer antipoison dose unconfirmed');
     }
     const drankAt = s.tick();
@@ -1852,11 +1869,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
             }
-            if (task.name === 'dagannoth' && (player.hp ?? 99) < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(s.sdk.getInventory()) === 0) {
+            if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory())) {
+                await leaveLighthouseCavern(s, stop);
                 prayer?.release();
                 prayer = null;
                 await slayerSupplies(s, task.name, walk, stop, task.left - credited);
-                if (slayerFoodHeal(s.sdk.getInventory()) === 0) throw Error('Slayer dagannoth food shortage after resupply');
+                if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) throw Error('Slayer dagannoth food shortage after resupply');
                 await enterSite();
                 prayer = protectSessionPrayer(s.sdk, protection);
                 victim = undefined;
@@ -2187,7 +2205,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
-            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left
+            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left + DAGANNOTH_EXIT_HEAL
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
                 && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
