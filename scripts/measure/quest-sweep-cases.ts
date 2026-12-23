@@ -1398,6 +1398,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       ({ key: `extra:sweep-doric-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok,
         presetConfig: { ...PRESETS.quest_doric!, position: { x: 3092, z: 3243, level: 0 }, inventory: [...pack], skills: { Magic: 59 },
           bank: [{ id: 434, count: 6 }, { id: 436, count: 4 }, { id: 440, count: 2 }, ...runes] } } as BenchCase)),
+    // The Iron Man row dorics-quest at its live state: Mining 1, a bronze pickaxe, the Draynor bank. `knife` holds the knife and
+    // one log that cooks-assistant and fm-30-unlock leave, so each ore rolls every 3 ticks and not every 8 (knife-reset.ts).
+    ...([['plain', []], ['knife', [{ id: 946, count: 1 }, { id: 1511, count: 1 }]]] as const).map(([mode, trick]) =>
+      ({ key: `extra:sweep-doric-fresh-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', scriptArgs: ['sweep', 'doric'], pass: ok, timeoutMs: 600_000,
+        presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: PRESETS.quest_doric!.varps, equipment: [],
+          skills: { Attack: 1, Strength: 1, Defence: 1, Hitpoints: 10, Ranged: 1, Prayer: 15, Magic: 1, Cooking: 10, Woodcutting: 8, Fletching: 1, Fishing: 1, Firemaking: 31, Crafting: 1, Smithing: 1, Mining: 1, Herblore: 1, Agility: 1, Thieving: 1, Runecraft: 1 },
+          inventory: [{ id: 1265, count: 1 }, { id: 590, count: 1 }, ...trick], bank: [{ id: 995, count: 25 }] } } as BenchCase)),
     // Ironman row watchtower at the planner's levels for its step (ironman-cli --json: Attack 99, Strength 83,
     // Hitpoints 73, Defence 1, Magic 44, Mining 64, Herblore 28, Thieving 99, Agility 68, Prayer 47, Smithing 87,
     // Crafting 22): the kit of quest_itwatchtower, a mithril scimitar from a shop, no armour at Defence 1, no
