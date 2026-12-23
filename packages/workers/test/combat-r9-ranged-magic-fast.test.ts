@@ -596,11 +596,11 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
             // Out of view at the start: without walkTicks the item counts as gone.
             expect(await run(13, { timeoutTicks: 10 })).toEqual({ success: false, ticks: 0 });
             expect(await run(13, { timeoutTicks: 4, walkTicks: 30 })).toEqual({ success: true, ticks: 13 });
-            // The server lost the first click: the second one goes out after 2 still ticks.
-            expect((await run(13, { timeoutTicks: 4, walkTicks: 30 }, 1)).success).toBe(true);
-            const blocked = await run(5, { timeoutTicks: 4, walkTicks: 30 });
+            // The server lost the first click: the second one goes out after 3 still ticks.
+            expect(await run(13, { timeoutTicks: 6, walkTicks: 30 }, 1)).toEqual({ success: true, ticks: 16 });
+            const blocked = await run(5, { timeoutTicks: 6, walkTicks: 30 });
             expect(blocked.success).toBe(false);
-            expect(blocked.ticks).toBeLessThanOrEqual(10);
+            expect(blocked.ticks).toBeLessThanOrEqual(12);
         });
     });
 

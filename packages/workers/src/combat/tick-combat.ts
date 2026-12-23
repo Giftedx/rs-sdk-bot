@@ -981,7 +981,7 @@ export async function unequipBatchFastOrBot(
 
 /** Ground items are listed to this distance (StateCollector.collectGroundItems). */
 const GROUND_ITEM_VIEW = 15;
-const PICKUP_RESEND_TICKS = 2;
+const PICKUP_RESEND_TICKS = 3;
 
 /**
  * Picks up a ground item at `(x, z)` via direct `pickupItem` (0-delay floor pickup, 1t/item pipelined
@@ -989,8 +989,9 @@ const PICKUP_RESEND_TICKS = 2;
  * on legacy mock sessions. `walkTicks` is for an item behind a wall, 14 ticks away at a distance of 13 tiles:
  * - `timeoutTicks` counts from the player's last step, and the wait goes on for up to `walkTicks` while the player walks.
  * - The way round can pass out of the item's view. The item counts as gone only when its tile is in view.
- * - A player that stands for 2 ticks gets the click again. The engine takes 5 clicks a tick, so a prayer flick and an
- *   attack in the same tick can part the walk from its pickup, and the server answers "I can't reach that!".
+ * - A player that stands for 3 ticks gets the click again. The engine takes 5 clicks a tick, so a prayer flick and an
+ *   attack in the same tick part the walk from its pickup, and the server answers "I can't reach that!". The flick
+ *   comes each second tick, so a second click after 2 ticks meets it again.
  */
 export async function pickupFastOrBot(
     s: CombatSession,

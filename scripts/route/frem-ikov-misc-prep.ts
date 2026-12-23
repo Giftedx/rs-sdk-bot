@@ -1304,7 +1304,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     }
                     const from = `${st.player?.worldX},${st.player?.worldZ}`;
                     const r = await pickupFastOrBot(s as any, lootCand, {
-                        timeoutTicks: 4,
+                        timeoutTicks: 6,
                         walkTicks: LOOT_WALK_TICKS,
                         stop: () => s.tick() >= deadlineTick || died() || job.goalMet(),
                     });

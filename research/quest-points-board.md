@@ -1770,7 +1770,8 @@ The 20 roots of a strict account come from hobgoblins (`scripts/route/frem-ikov-
 - In the ice dungeon a wall parts the two rooms. The walk to a root in the other room takes up to 14 ticks and can pass
   out of its view (15 tiles).
 - The engine takes 5 clicks a tick (`ClientGameProtCategory.USER_EVENT`). A prayer flick, an attack and a pickup in one
-  tick can part the walk of the pickup from its item click: the player stands. `pickupFastOrBot` with `walkTicks` clicks again.
+  tick can part the walk of the pickup from its item click: the player stands. `pickupFastOrBot` with `walkTicks` clicks
+  again 3 ticks later, because the flick comes each second tick.
 - Bench cases: `extra:ikov-limps-bow-ice-dungeon`, `extra:ikov-limps-hobgoblins` (bow, peninsula),
   `extra:ikov-limps-melee-peninsula` and `extra:ikov-limps-melee-ice-dungeon`. Compare ticks a kill, because the number
   of kills is luck.
