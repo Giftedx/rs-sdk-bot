@@ -89,6 +89,19 @@ export function readShopSeenFor(account: string, shop: string, base = repoRoot):
     return readShopSeen(practice ? 'localhost:8888' : 'live', shop, base);
 }
 
+/**
+ * The units of `itemId` on the shelf now: the count of the newest look plus one unit for each `refillTicks` (the third
+ * number of the item's stock line in the shop .inv), at most `stock`. Null with no look on record.
+ */
+export function shelfNow(seen: readonly ShopSeen[], itemId: number, o: { stock: number; refillTicks: number; now?: number; tickMs?: number }): number | null {
+    const last = seen.reduce<ShopSeen | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
+    if (!last) return null;
+    const count = last.items.find(i => i.id === itemId)?.count ?? 0;
+    const ticks = Math.max(0, (o.now ?? Date.now()) - last.at) / (o.tickMs ?? LIVE_TICK_MS);
+    return Math.min(o.stock, count + Math.floor(ticks / o.refillTicks));
+}
+const LIVE_TICK_MS = 400;
+
 /** Fewer opens than this in the window give no chance: one lucky open is not a stocked shelf. */
 export const SHOP_SEEN_MIN_OPENS = 3;
 export const SHOP_SEEN_WINDOW_MS = 6 * 3_600_000;

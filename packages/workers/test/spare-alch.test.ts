@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -71,6 +71,7 @@ test('the Guild prices match the shop script and the store file', () => {
     for (const [name, stock] of [['firerune', 3000], ['waterrune', 3000], ['airrune', 3000], ['earthrune', 3000], ['naturerune', 1000], ['lawrune', 1000], ['deathrune', 1000], ['chaosrune', 1000]]) {
         expect(inv).toContain(`=${name},${stock},`);
     }
+    expect(inv).toContain('=lawrune,1000,300'); // guildLawsTooFew
     expect(inv).not.toContain('cosmicrune');
     // The first law costs its base price, and 100 laws take the shelf 10% down: twice the base price.
     const one = guildRunesCost([{ id: 563, short: 1 }]);
@@ -96,6 +97,18 @@ test('the Guild casts stop where a cast pays less than the knight farm', () => {
     // Owned natures cost nothing, so they add casts.
     expect(guildAlchPlan(owned({ 847: 1000, 561: 50 }))[0]!.count).toBe(guildAlchPlan(owned({ 847: 1000 }))[0]!.count + 50);
     expect(guildAlchPlan(owned({}))).toEqual([]);
+});
+
+test('the Guild visit is skipped while the last look and the refill give too few laws', () => {
+    const order = guildRunesOrder({ LAWS: '142' });
+    const look = (at: number, laws: number) => ({ at, tick: 1, bot: 'x', shop: 'magic-guild-store', items: [{ id: 563, name: 'Law rune', count: laws }] });
+    const hour = 3_600_000;
+    expect(guildLawsTooFew(order, [look(hour, 786), look(2 * hour, 0)], 2 * hour)).toBe(0);
+    // 400 ms a tick and 300 ticks a law: 30 laws an hour, and 36 are a quarter of 142.
+    expect(guildLawsTooFew(order, [look(0, 0)], hour)).toBe(30);
+    expect(guildLawsTooFew(order, [look(0, 0)], 2 * hour)).toBeNull();
+    expect(guildLawsTooFew(order, [], hour)).toBeNull();
+    expect(guildLawsTooFew(guildRunesOrder({ RUNES_HELD: '556:20' }), [look(0, 0)], hour)).toBeNull();
 });
 
 test('the Guild order buys the laws first and refuses cosmic runes', () => {
