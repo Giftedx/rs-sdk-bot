@@ -9,8 +9,7 @@ import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { playersIn, readWorldRoster, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
-import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { cheapestSite, siteCrowd, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -22,7 +21,7 @@ import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
-import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, pickupFastOrBot, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
+import { attackNpcNonBlocking, equipBatchFastOrBot, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, pickupFastOrBot, resolveSelfSlot, type NoTargetReason } from '../../packages/workers/src/combat/tick-combat';
 import { catchSharks } from '../../packages/workers/src/gather/fishing';
 import { dropSlotsBurst, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { nearestBanks, TBWT_SPEARS } from '../../packages/workers/src/quest/sweep-plan';
@@ -89,28 +88,12 @@ export function pickHobgoblinSite(others: Readonly<Record<HobgoblinSite, number>
         const { walkTicks, killTicks } = HOBGOBLIN_SITES[site];
         return walkTicks + limps * HOBGOBLIN_KILLS_PER_LIMP * killTicks[Math.min(others[site], killTicks.length - 1)]!;
     };
-    return ticks('ice-dungeon') < 0.9 * ticks('peninsula') ? 'ice-dungeon' : 'peninsula';
+    return cheapestSite<HobgoblinSite>({ peninsula: ticks('peninsula'), 'ice-dungeon': ticks('ice-dungeon') }, 'peninsula');
 }
 
 /** The other players at each site from one read of the public world feed, or null on a practice server or a feed fault. */
-export async function hobgoblinCrowd(account: string, server: string | undefined, read: () => Promise<RosterRow[]> = () => readWorldRoster()): Promise<Record<HobgoblinSite, number> | null> {
-    if (!isLiveWorld(server)) return null;
-    try {
-        const rows = await read(), own = new Set([account.toLowerCase()]);
-        return { peninsula: playersIn(rows, HOBGOBLIN_SITES.peninsula.box, own).length, 'ice-dungeon': playersIn(rows, HOBGOBLIN_SITES['ice-dungeon'].box, own).length };
-    } catch {
-        return null;
-    }
-}
-
-export type NoTargetReason = 'none-in-view' | 'other-player' | 'dying' | 'retry-later' | 'out-of-reach';
-/** Why a tick has no target: the reason of the target NPC that came closest to a pick. */
-export function noTargetReason(npcs: readonly { hp?: number | null; reachable?: boolean; distance: number; taken: boolean; failed: boolean }[]): NoTargetReason {
-    const live = npcs.filter(n => n.hp !== 0);
-    if (!live.length) return npcs.length ? 'dying' : 'none-in-view';
-    const free = live.filter(n => !n.taken);
-    if (!free.length) return 'other-player';
-    return free.some(n => n.failed) ? 'retry-later' : 'out-of-reach';
+export async function hobgoblinCrowd(account: string, server: string | undefined, read?: () => Promise<RosterRow[]>): Promise<Record<HobgoblinSite, number> | null> {
+    return siteCrowd({ peninsula: HOBGOBLIN_SITES.peninsula.box, 'ice-dungeon': HOBGOBLIN_SITES['ice-dungeon'].box }, account, server, read);
 }
 
 /** With no target in view, the tile to go back to: the spot when the player is more than `radius` tiles away. */
