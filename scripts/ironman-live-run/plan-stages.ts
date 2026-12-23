@@ -932,7 +932,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),
             sweep('trolllove', 'Troll Romance'),
         ],
-        evidence: 'research/quest-points-board.md (the 4 quests of the row)',
+        evidence: 'extra:troll-chain-row and research/quest-points-board.md (the 4 quests of the row)',
     },
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
     watchtower: {
