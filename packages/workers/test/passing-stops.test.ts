@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { crandorPlanksShort, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { crandorPlankPlan, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { presetFor } from '../src/quest/sweep-plan';
 
@@ -49,9 +49,17 @@ describe('passing stops', () => {
         expect(passingWithdraw('grail', flags('not started', 'complete'), { pack, bank, free: 19 }, ON)).toEqual([]);
     });
 
+    test('Crandor gives the Observatory at most the 2 planks in reach', () => {
+        const dragonDone = flags('started', 'not started');
+        expect(crandorPlankPlan(dragonDone, 1)).toBe(2);
+        expect(crandorPlankPlan(dragonDone, 2)).toBe(1);
+        expect(crandorPlankPlan(dragonDone, 0)).toBe(2);
+        expect(crandorPlankPlan(dragonDone, 3)).toBe(0);
+        expect(crandorPlankPlan(flags('started', 'complete'), 0)).toBe(0);
+    });
+
     test('no stop runs without the plan row flag', () => {
         expect(passingStopsOn({})).toBe(false);
         expect(passingStopsOn(ON)).toBe(true);
-        expect(crandorPlanksShort({} as never)).toBe(0);
     });
 });

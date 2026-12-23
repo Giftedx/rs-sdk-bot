@@ -143,11 +143,12 @@ export async function outpostPlankStop(q: Handle): Promise<void> {
     await logged('outpost-planks', q, PLANK, () => takeSpawns(q, PLANK, OUTPOST_PLANKS, { count: plan.count, needed: plan.count - plan.spare, wait: 100 }));
 }
 
-/** The planks that Dragon Slayer still has to take on Crandor for the Observatory Quest. */
-export const crandorPlanksShort = (q: Handle): number => passingStopsOn() ? passingShort(flagsOf(q), owned(q, PLANK), [OBSERVATORY_PLANKS]) : 0;
-/** The planks of the wreck, nearest to the crash tile (quest_dragon.constant crandor_tele_coord) first. */
-const CRANDOR_PLANKS: readonly Tile[] = [{ x: 2851, z: 3239, level: 0 }, { x: 2847, z: 3238, level: 0 }, { x: 2847, z: 3232, level: 0 }, { x: 2856, z: 3236, level: 0 }, { x: 2856, z: 3231, level: 0 }];
+/** The planks of the wreck with a route from the crash tile (quest_dragon.constant crandor_tele_coord), 4 and 5 tiles away. */
+const CRANDOR_PLANKS: readonly Tile[] = [{ x: 2851, z: 3239, level: 0 }, { x: 2847, z: 3238, level: 0 }];
+/** Planks to take on Crandor for the Observatory Quest: no more than lie there, since a respawn wait costs more ticks. */
+export const crandorPlankPlan = (flags: Flags, owned: number): number => Math.min(CRANDOR_PLANKS.length, passingShort(flags, owned, [OBSERVATORY_PLANKS]));
 export async function crandorPlankStop(q: Handle): Promise<void> {
-    const count = Math.min(crandorPlanksShort(q), freeSlots(q));
-    if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, PLANK, CRANDOR_PLANKS, { count, needed: count, wait: 20 }));
+    if (!passingStopsOn()) return;
+    const count = Math.min(crandorPlankPlan(flagsOf(q), owned(q, PLANK)), freeSlots(q));
+    if (count > 0) await logged('crandor-planks', q, PLANK, () => takeSpawns(q, PLANK, CRANDOR_PLANKS, { count, needed: count, wait: 5 }));
 }

@@ -740,15 +740,17 @@ export function buildQuestSweepCases(): BenchCase[] {
         ? /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"outpost-planks","item":960,"took":[34]/m.test(s)
         : !/^QUEST_PASSING_STOP /m.test(s)) } as BenchCase)),
     // What the stops save. The Dragon Slayer sweep from the Dwarven Mine exit, where the steel nails step of its row ends,
-    // with the bank of live MoreHaggis plan-32 and the 4 outpost planks in it or none: 'planks' takes the last 2 of the
-    // Observatory's 3 on Crandor, 'plain' walks to the outpost first and takes 3 there.
+    // with the bank of live MoreHaggis plan-32 and the 4 outpost planks in it or none: 'plain' walks to the outpost and
+    // back for 3. Both take 2 planks on Crandor. The lobster pot is in the bank: live accounts buy it at Gerrant, but
+    // this account has no record of his shelf and would take the pot spawn by the Fishing Guild.
     ...(['plain', 'planks'] as const).map((mode) => ({ key: `extra:sweep-dragon-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'dragon', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2951, z: 3451, level: 0 }, inventory: [], coins: 0,
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 301, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1265, count: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1925, count: 10 }, { id: 1265, count: 1 },
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }, ...(mode === 'planks' ? [{ id: 960, count: 4 }] : [])] },
       pass: (s: string) => ok(s) && /^MILESTONE 16 /m.test(s)
-        && new RegExp(`^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":${mode === 'planks' ? 2 : 3}`, 'm').test(s) } as BenchCase)),
+        && /^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":2/m.test(s)
+        && /^QUEST_SWEEP_GATHER .*"item":960,/m.test(s) === (mode === 'plain') } as BenchCase)),
     // The qp-early-xp row from East Ardougne with the Observatory's planks and glass in the bank or none of them.
     ...(['gather', 'banked'] as const).map((mode) => ({ key: `extra:qp-early-xp-row-observatory-${mode}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_murder', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-early-xp'],

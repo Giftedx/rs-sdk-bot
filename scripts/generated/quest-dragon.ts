@@ -24,7 +24,7 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
 import { dragonSailingMeals, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
-import { crandorPlanksShort, crandorPlankStop } from '../../packages/workers/src/quest/passing-stops';
+import { crandorPlankStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
 const GUILDMASTER = { x: 3191, z: 3362 };                 // guildmaster 198 (maps/m49_52.jm2 0 55 34)
@@ -491,8 +491,7 @@ try {
             const deposit = new Set([2347, 1265, 946, 1511, 1925, 1542, 1891]);
             const requests = [...new Set<number>(q.inv().map(i => i.id))].filter(id => deposit.has(id)).map(id => ({ id }));
             if (!(await depositBatchFast(q.s, requests, undefined, { requireObservation: true })).ok) await q.fail('Draynor deposit unobserved');
-            // dragonSailingMeals leaves 2 slots free; a third plank from Crandor takes the slot of one meal.
-            const meals = dragonSailingMeals(q.s.sdk.getState()?.bank?.items ?? [], q.inv().length + Math.max(0, crandorPlanksShort(q) - 2));
+            const meals = dragonSailingMeals(q.s.sdk.getState()?.bank?.items ?? [], q.inv().length);
             if (!(await withdrawBatchFast(q.s, meals, undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
             await q.s.bot.closeBank();
             const effective = q.hp() + totalAvailableHeal(q.inv(), food);
