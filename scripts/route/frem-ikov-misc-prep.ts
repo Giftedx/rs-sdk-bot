@@ -1302,6 +1302,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     if (inv(s).length >= 28 && !stacksIntoLaw) {
                         if (!(await freeFoodSlot())) break;
                     }
+                    const from = `${st.player?.worldX},${st.player?.worldZ}`;
                     const r = await pickupFastOrBot(s as any, lootCand, {
                         timeoutTicks: 4,
                         walkTicks: LOOT_WALK_TICKS,
@@ -1309,6 +1310,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     });
                     if (!r.success) {
                         missedLoot++;
+                        const p = s.sdk.getState()?.player;
+                        console.log(`LOOT_MISSED ${JSON.stringify({ id: lootCand.id, at: `${lootCand.x},${lootCand.z}`, from, to: `${p?.worldX},${p?.worldZ}`, ticks: s.tick() - now, blockedOwn: !!r.blockedOwn, pack: inv(s).length })}`);
                         failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + (r.blockedOwn ? 300 : 60));
                     }
                     continue;
