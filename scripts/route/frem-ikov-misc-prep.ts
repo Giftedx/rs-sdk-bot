@@ -7,7 +7,10 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { playersIn, readWorldRoster, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { defaultEatAt } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -48,8 +51,68 @@ export const PENINSULA_HOBGOBLIN_SPAWNS: readonly { x: number; z: number }[] = [
 const CRAFTING_PENINSULA_HOBGOBLINS = { x: 2911, z: 3281, level: 0 };
 /** Every peninsula spawn plus room to wander (an unarmed hobgoblin has wanderrange 15). */
 export function peninsulaHobgoblinInBounds(n: { x: number; z: number }): boolean {
-    return n.x >= 2896 && n.x <= 2930 && n.z >= 3256 && n.z <= 3304;
+    return hobgoblinInBounds('peninsula', n);
 }
+export function hobgoblinInBounds(site: HobgoblinSite, n: { x: number; z: number }): boolean {
+    const { box } = HOBGOBLIN_SITES[site];
+    return n.x >= box.minX && n.x <= box.maxX && n.z >= box.minZ && n.z <= box.maxZ;
+}
+/** The hobgoblin spawns of the Asgarnian Ice Dungeon, west of the pirates (map square m47_149.jm2: 6 unarmed, 1 armed). */
+export const ICE_HOBGOBLIN_SPAWNS: readonly { x: number; z: number }[] = [
+    { x: 3010, z: 9578 }, { x: 3010, z: 9593 }, { x: 3010, z: 9595 }, { x: 3011, z: 9579 }, { x: 3016, z: 9578 },
+    { x: 3016, z: 9594 }, { x: 3019, z: 9591 },
+];
+export type HobgoblinSite = 'peninsula' | 'ice-dungeon';
+/**
+ * Each site: the tile that sees every spawn, the spawn area with room to wander, the ticks from Falador west bank, and the
+ * ticks for one own kill beside 0, 1, 2 and 3 or more other players. Peninsula: the live DeadHaggis farm (137 kills in 4,161
+ * ticks: 18, 24, 26 and 38; extra:ikov-limps-melee-peninsula has no crowd). Ice dungeon: alone 25 (extra:ikov-limps-melee-ice-dungeon), because a wall parts its
+ * rooms; with company it has no measurement, so it counts as the worst.
+ */
+export const HOBGOBLIN_SITES: Readonly<Record<HobgoblinSite, {
+    spot: { x: number; z: number; level: number }; box: SiteBox; walkTicks: number; killTicks: readonly number[];
+}>> = {
+    peninsula: { spot: CRAFTING_PENINSULA_HOBGOBLINS, box: { minX: 2896, maxX: 2930, minZ: 3256, maxZ: 3304, level: 0 }, walkTicks: 102, killTicks: [18, 24, 26, 38] },
+    'ice-dungeon': { spot: { x: 3021, z: 9585, level: 0 }, box: { minX: 3000, maxX: 3032, minZ: 9570, maxZ: 9600, level: 0 }, walkTicks: 165, killTicks: [25, 38] },
+};
+/** Kills for one limpwurt root: 22 of 128 (drop tables/hobgoblin.rs2). */
+const HOBGOBLIN_KILLS_PER_LIMP = 128 / 22;
+/** Longest wait for a feed read that started at the Seers bank and has no answer at the farm. */
+const HOBGOBLIN_CENSUS_WAIT_TICKS = 10;
+
+/**
+ * The site for `limps` roots: the players of a site share its respawns. The ice dungeon must be 10% cheaper, because
+ * one look counts the players and the rates come from few kills.
+ */
+export function pickHobgoblinSite(others: Readonly<Record<HobgoblinSite, number>>, limps: number): HobgoblinSite {
+    const ticks = (site: HobgoblinSite) => {
+        const { walkTicks, killTicks } = HOBGOBLIN_SITES[site];
+        return walkTicks + limps * HOBGOBLIN_KILLS_PER_LIMP * killTicks[Math.min(others[site], killTicks.length - 1)]!;
+    };
+    return ticks('ice-dungeon') < 0.9 * ticks('peninsula') ? 'ice-dungeon' : 'peninsula';
+}
+
+/** The other players at each site from one read of the public world feed, or null on a practice server or a feed fault. */
+export async function hobgoblinCrowd(account: string, server: string | undefined, read: () => Promise<RosterRow[]> = () => readWorldRoster()): Promise<Record<HobgoblinSite, number> | null> {
+    if (!isLiveWorld(server)) return null;
+    try {
+        const rows = await read(), own = new Set([account.toLowerCase()]);
+        return { peninsula: playersIn(rows, HOBGOBLIN_SITES.peninsula.box, own).length, 'ice-dungeon': playersIn(rows, HOBGOBLIN_SITES['ice-dungeon'].box, own).length };
+    } catch {
+        return null;
+    }
+}
+
+export type NoTargetReason = 'none-in-view' | 'other-player' | 'dying' | 'retry-later' | 'out-of-reach';
+/** Why a tick has no target: the reason of the target NPC that came closest to a pick. */
+export function noTargetReason(npcs: readonly { hp?: number | null; reachable?: boolean; distance: number; taken: boolean; failed: boolean }[]): NoTargetReason {
+    const live = npcs.filter(n => n.hp !== 0);
+    if (!live.length) return npcs.length ? 'dying' : 'none-in-view';
+    const free = live.filter(n => !n.taken);
+    if (!free.length) return 'other-player';
+    return free.some(n => n.failed) ? 'retry-later' : 'out-of-reach';
+}
+
 /** With no target in view, the tile to go back to: the spot when the player is more than `radius` tiles away. */
 export function idleRecenterTile(
     p: { worldX: number; worldZ: number } | undefined | null,
@@ -1093,6 +1156,7 @@ function ownedFastMeleeWeapon(s: Session): number | undefined {
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
     let kills = 0;
+    const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
         await depositPack(s, () => false);
@@ -1150,7 +1214,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     await castTeleportTo(s, job.returnTeleport.comp, job.returnTeleport.dest);
                 }
                 const p = s.sdk.getState()?.player;
-                if (job.label === 'ikov-hobgoblins' && p?.level === 0 && p.worldX >= 2890 && p.worldX <= 2975 && p.worldZ >= 3260 && p.worldZ <= 3390) {
+                if (job.label === 'ikov-hobgoblins' && target.z < 6400 && p?.level === 0 && p.worldX >= 2890 && p.worldX <= 2975 && p.worldZ >= 3260 && p.worldZ <= 3390) {
                     const local = await walkPath(await sessionWalker(s), [{ x: target.x, z: target.z, tol: 2 }], {
                         stop: () => s.tick() >= deadlineTick || died(),
                     });
@@ -1265,6 +1329,10 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         || a.distance - b.distance,
                 )[0];
             if (!monster) {
+                const why = noTargetReason((st?.nearbyNpcs ?? [])
+                    .filter(n => job.isTargetNpc(n) && (!job.inBounds || job.inBounds(n)))
+                    .map(n => ({ hp: n.hp, reachable: n.reachable, distance: n.distance, taken: isNpcTargetingOtherPlayer(st, n, selfSlot), failed: (failedNpcUntil.get(n.index) ?? 0) > now })));
+                noTarget[why] = (noTarget[why] ?? 0) + 1;
                 const back = job.idleRecenterRadius === undefined ? undefined : idleRecenterTile(p, job.spotTile, job.idleRecenterRadius);
                 if (back) await s.direct({ type: 'walkTo', x: back.x, z: back.z, running: true, reason: 'SDK' });
                 await waitTicks(s, 1);
@@ -1281,7 +1349,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 await waitTicks(s, 1);
                 continue;
             }
-            const began = s.tick();
+            const began = s.tick(), xpBefore = totalCombatXp(s);
             let engaged = atk.engaged;
             let idleTicks = 0;
             let lastNpcX = monster.x;
@@ -1315,6 +1383,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     lastNpcZ = npc.z;
                     if (npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 }
+                // Another player hit it before our first hit: its fight is not ours, and the kill gives us no drop.
+                if (npc && npc.hp !== 0 && isNpcTargetingOtherPlayer(cst, npc, selfSlot) && totalCombatXp(s) === xpBefore) break;
                 if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
                     engaged = true;
                 }
@@ -1356,7 +1426,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 
@@ -1402,7 +1472,17 @@ export function shouldPrelootTbwtSpear(o: {
     return !o.tbwtComplete && o.ownedSpears === 0 && o.freeSlots > Math.max(0, o.remainingRequiredSlots);
 }
 
-async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{ limps: number; laws: number; bowReady: boolean }> {
+async function gatherIkovHobgoblins(
+    s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite,
+): Promise<{ limps: number; laws: number; bowReady: boolean }> {
+    let others: Record<HobgoblinSite, number> | null = null, read = false;
+    void crowd.then(c => { others = c; read = true; });
+    await waitUntil(s, () => read, { timeoutTicks: HOBGOBLIN_CENSUS_WAIT_TICKS });
+    const p0 = s.sdk.getState()?.player;
+    // A resumed farm goes on at the site that it stands in.
+    const here = p0?.level === 0 ? (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => hobgoblinInBounds(k, { x: p0.worldX, z: p0.worldZ })) : undefined;
+    const site = forced ?? (others ? pickHobgoblinSite(others, 20) : here ?? 'peninsula');
+    console.log(`NOTE ikov-hobgoblin-site site=${site} others=${JSON.stringify(others)}`);
     let bankedLimps = 0;
     let bankedLaws = 0;
     let bankedSpears = 0;
@@ -1414,11 +1494,11 @@ async function gatherIkovHobgoblins(s: Session, deadlineTick: number): Promise<{
         s,
         {
             bankTile: FALADOR_WEST_BANK,
-            spotTile: CRAFTING_PENINSULA_HOBGOBLINS,
+            spotTile: HOBGOBLIN_SITES[site].spot,
             label: 'ikov-hobgoblins',
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
-            inBounds: peninsulaHobgoblinInBounds,
+            inBounds: n => hobgoblinInBounds(site, n),
             idleRecenterRadius: 2,
             preferNpc: (a, b) => Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED),
             wantLootId: id =>
@@ -1472,18 +1552,20 @@ export function ikovBowStringReserve(magicShortbowOwned: number): number {
 }
 
 /**
- * The bank of a resumed Ikov step: the bank the player stands at, or Falador West for a player on the hobgoblin
- * peninsula (a session that ended during the kills). Undefined for a fresh arrival, which goes to Seers.
+ * The bank of a resumed Ikov step: the bank the player stands at, or Falador West for a player at a hobgoblin
+ * site (a session that ended during the kills). Undefined for a fresh arrival, which goes to Seers.
  */
 export function ikovResumeBank(p: { worldX: number; worldZ: number; level: number } | null | undefined): { x: number; z: number; level: number } | undefined {
     if (!p || p.level !== 0) return undefined;
     const at = [FALADOR_WEST_BANK, EDGEVILLE_BANK, VARROCK_WEST_BANK].find(
         b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
     if (at) return at;
-    return peninsulaHobgoblinInBounds({ x: p.worldX, z: p.worldZ }) ? FALADOR_WEST_BANK : undefined;
+    return (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).some(k => hobgoblinInBounds(k, { x: p.worldX, z: p.worldZ })) ? FALADOR_WEST_BANK : undefined;
 }
 
-async function prepIkov(s: Session, deadlineTick: number) {
+async function prepIkov(s: Session, deadlineTick: number, forcedSite?: HobgoblinSite) {
+    // The feed read takes about 4 seconds. It starts here, so the farm does not wait for it.
+    const crowd = forcedSite ? Promise.resolve(null) : hobgoblinCrowd(s.name, accountServer(s.name));
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
     const resumed = ikovResumeBank(s.sdk.getState()?.player);
@@ -1686,7 +1768,7 @@ async function prepIkov(s: Session, deadlineTick: number) {
 
     // 2. Finish 20 limpwurt roots (+ >= 2 law runes) from Crafting Guild peninsula hobgoblins.
     let limps: number;
-    ({ limps, laws } = await gatherIkovHobgoblins(s, deadlineTick));
+    ({ limps, laws } = await gatherIkovHobgoblins(s, deadlineTick, crowd, forcedSite));
     while (limps < 20 && s.tick() < deadlineTick) {
         const rem = Math.max(250, deadlineTick - s.tick());
         const res = await runGenericCombatSession(s as any, {
@@ -1727,9 +1809,10 @@ if (import.meta.main) {
     const account = process.argv[2];
     const mode = process.argv[3];
     const capArg = process.argv.find(a => /^CAP=\d+$/.test(a));
+    const siteArg = (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => process.argv.includes(`HOB_SITE=${k}`));
     const cap = capArg ? Number(capArg.split('=')[1]) : mode === 'ikov' ? 30000 : 12000;
     if (!account || (mode !== 'sharks' && mode !== 'misc' && mode !== 'ikov')) {
-        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]');
+        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>] [HOB_SITE=peninsula|ice-dungeon]');
     }
     let s: Session | undefined;
     try {
@@ -1743,7 +1826,7 @@ if (import.meta.main) {
         if (!rh.ok) throw Error(rh.detail ?? 'Rellekka low-hp recovery failed');
         if (mode === 'sharks') await prepSharks(s, deadlineTick);
         else if (mode === 'misc') await prepMisc(s, deadlineTick);
-        else await prepIkov(s, deadlineTick);
+        else await prepIkov(s, deadlineTick, siteArg);
         await finish([s], true, `frem-ikov-misc-prep ${mode} ok`);
     } catch (e) {
         if (s) await settle([s], false, String(e));
