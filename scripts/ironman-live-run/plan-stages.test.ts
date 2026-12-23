@@ -1766,3 +1766,11 @@ test('ranged-dragons banks Snape grass from Falador West Bank after Ranged 99 so
     const plagueDoneOnly = { ...parseStatusView({ name: 'Iron', skills: [], bank: [] }, 'Iron')!, completeQuests: new Set(['plague city']) };
     expect(stepDecision(SNAPE_GRASS_STEP, plagueDoneOnly).run).toBe(true);
 });
+
+test('the iron arrows come before the 20 limpwurt roots, so the hobgoblins train Ranged with the bow', () => {
+    const { accounts, next } = JSON.parse(readFileSync(resolve(import.meta.dir, '../../packages/planner/src/ironman-seeds.json'), 'utf8')) as { accounts: Record<string, string[]>; next: string[] };
+    for (const order of [next, accounts.MoreHaggis!, accounts.NotHaggis!, accounts.FastHaggis!, accounts.HaggisAgain!]) {
+        expect(order.indexOf('arrows-own')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
+        expect(order.indexOf('smith-iron-furnace')).toBeLessThan(order.indexOf('arrows-own'));
+    }
+});
