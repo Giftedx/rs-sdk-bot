@@ -4363,7 +4363,7 @@ export function shiloCookingShort(cookingXp: number, trout: number, salmon: numb
  */
 /** Logs of one load. The food of the last fire of a load goes to the bank and the food of the others is dropped, so the
  * load sets the food that the later quests find there (finished runs ate 200 to 265 of about 510 banked fish). */
-export const RIVER_FIRE_LOAD = 3;
+export const RIVER_FIRE_LOAD = 2;
 export const RIVER_TINDERBOX = 590;
 /** The cart from Shilo (at most 200) and the boat from Brimhaven (30), with a margin for a second fare. */
 const SHILO_EXIT_COINS = 300;
