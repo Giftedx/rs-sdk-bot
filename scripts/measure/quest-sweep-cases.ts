@@ -1819,6 +1819,11 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:zanaris-shamus-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_zanaris!, varps: { ...PRESETS.quest_zanaris!.varps, 147: 1 } },
       pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 1') && s.includes('qp=3') },
+    // A session that ended beside the Dramen tree: the axe is worn and the spirit is not dead.
+    { key: 'extra:zanaris-spirit-resume', script: 'scripts/aio-quester.ts', preset: 'quest_zanaris', scriptArgs: ['zanaris'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_zanaris!, position: { x: 2860, z: 9737, level: 0 }, varps: { ...PRESETS.quest_zanaris!.varps, 147: 2 },
+        equipment: [...(PRESETS.quest_zanaris!.equipment ?? []).filter(i => i.slot !== 3), { id: 1351, count: 1, slot: 3 }] },
+      pass: s => ok(s) && s.includes('NOTE lost city resumed at stage 2') && s.includes('qp=3') },
     ...VIKING_BUILDS.flatMap(kit => (['', 'draugen', 'thorvald'] as const).map(stage => {
       const preset = stage ? `quest_viking_${stage}` : 'quest_viking', before = levelsBeforeRoute(kit);
       return {
