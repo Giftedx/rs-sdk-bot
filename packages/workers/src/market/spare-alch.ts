@@ -5,6 +5,7 @@ import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
+import { objPack } from '../../../core/src/obj-pack';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
@@ -19,6 +20,8 @@ const COINS = 995, FIRE_RUNE = 554, NATURE_RUNE = 561, FIRE_PER_CAST = 5, HIGH_A
 /** magic_guild.npc magic_store_owner: shop_sell_multiplier 1000, shop_delta 10; magic_guild.inv naturerune 1,000; runes.obj cost 20. */
 const NATURE_STOCK = 1000;
 const naturePrice = (bought: number) => shopUnitPrice(20, 1000, 10, NATURE_STOCK - bought, NATURE_STOCK);
+/** Two teleports out and back: Watchtower (2 laws, 2 earths), Ardougne (2 laws, 2 waters), or a city one (3 airs). */
+const TELEPORT_RUNES = [{ id: 563, amount: 6 }, { id: 557, amount: 4 }, { id: 555, amount: 4 }, { id: 556, amount: 6 }] as const;
 /** Coins that stay in the pack for a gate or a ferry on the way to Yanille. */
 const FARE = 100;
 /** A smaller gain does not pay for the trip to the store: about 245 ticks of the knight farm at 20.39 coins a tick. */
@@ -27,6 +30,7 @@ export const SPARE_ALCH_MIN_GAIN = 5_000;
 /**
  * Gear that is spare when its skills are at 99 and its quests are complete. `cost` is the server's obj cost
  * (special_items.obj, pickaxes.obj, axes.obj). The diamond is not here: the Zanaris market takes one for the dagger trip.
+ * Nor is a staff of fire: the cast wields it for its runes.
  */
 export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number; skills: readonly string[]; quests: readonly string[] }[] = [
     { id: 1409, name: 'Staff of iban', cost: 42_500, skills: ['Magic'], quests: ['underground pass', 'regicide'] },
@@ -34,7 +38,6 @@ export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number
     { id: 1359, name: 'Rune axe', cost: 12_800, skills: ['Woodcutting', 'Firemaking', 'Fletching'], quests: [] },
     { id: 2568, name: 'Ring of forging', cost: 2_025, skills: ['Smithing'], quests: [] },
     { id: 861, name: 'Magic shortbow', cost: 1_600, skills: ['Ranged', 'Fletching'], quests: [] },
-    { id: 1387, name: 'Staff of fire', cost: 1_500, skills: ['Magic'], quests: [] },
     { id: 413, name: 'Oyster pearls', cost: 1_400, skills: ['Fletching', 'Ranged'], quests: [] },
 ];
 const alchCoins = (cost: number) => Math.max(1, Math.floor(cost * 6 / 10));
@@ -95,10 +98,11 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     if (!s.sdk.getState()?.bank.isOpen) await walk(bank, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Spare alchemy bank unavailable');
     const need = [...items.map(i => ({ id: i.id, amount: 1 })), { id: FIRE_RUNE, amount: items.length * FIRE_PER_CAST }, { id: NATURE_RUNE, amount: items.length }];
+    const runes = atStore ? TELEPORT_RUNES : [];
     try {
-        await depositPack(s, i => i.id === COINS || need.some(n => n.id === i.id));
+        await depositPack(s, i => i.id === COINS || [...need, ...runes].some(n => n.id === i.id));
         const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
-        const take = [...need, { id: COINS, amount: atStore ? countById(rows, COINS) : 0 }]
+        const take = [...need, ...runes, { id: COINS, amount: atStore ? countById(rows, COINS) : 0 }]
             .map(n => ({ id: n.id, amount: Math.min(countById(rows, n.id), n.id === COINS ? n.amount : n.amount - held(n.id)) })).filter(n => n.amount > 0);
         if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Spare alchemy withdrawal short');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -119,7 +123,7 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     for (const item of items) {
         if (over()) break;
         if (!held(item.id)) continue;
-        const r = await runItemMagic(s, itemMagicRecipe('high-alch', item.name), { count: 1, cap: 40, stop: over });
+        const r = await runItemMagic(s, itemMagicRecipe('high-alch', objPack().get(item.id)!), { count: 1, cap: 40, stop: over });
         casts += r.casts;
     }
     // The next step banks its kit, so the walk back to the bank is on its way.

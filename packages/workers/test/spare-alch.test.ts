@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
+import { objPack } from '../../core/src/obj-pack';
+import { itemMagicRecipe } from '../src/bank-artisan/magic';
 import { SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -16,6 +18,12 @@ const view = (o: { coins?: number; own?: [number, number][]; skills?: Record<str
 test('the costs match the item catalog', () => {
     const cost = new Map(loadItems().map(i => [i.id, i.cost]));
     for (const i of SPARE_ALCH_ITEMS) expect([i.name, cost.get(i.id)]).toEqual([i.name, i.cost]);
+});
+
+test('each item has a High Alchemy recipe of one nature and five fire runes', () => {
+    for (const i of SPARE_ALCH_ITEMS) {
+        expect(itemMagicRecipe('high-alch', objPack().get(i.id)!)).toMatchObject({ target: i.id, inputs: { 554: 5, 561: 1, [i.id]: 1 } });
+    }
 });
 
 test('the spare gear covers the Slayer budget, so the row needs no knight farm', () => {
