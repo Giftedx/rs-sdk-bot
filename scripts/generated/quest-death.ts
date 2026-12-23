@@ -101,13 +101,19 @@ try {
     const spareBoots = async () => {
         const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
         const worn = q.s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
-        if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)))) return;
+        if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)), q.st()?.groundItems ?? [])) return;
         const t0 = q.T();
         await closeDlg();
         await q.step('spiked boots down', () => q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.spiked)!, reason: 'SDK' }), () => !q.has(ITEM.spiked), 4, 3);
-        await npcTalk('tenzing spare boots', /^tenzing$/i, [], () => q.has(ITEM.boots), TENZING);
-        await closeDlg();
-        await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 4);
+        let talkFailed: unknown;
+        try {
+            await npcTalk('tenzing spare boots', /^tenzing$/i, [], () => q.has(ITEM.boots), TENZING);
+            await closeDlg();
+        } catch (e) { talkFailed = e; }
+        // The pair lies there for 300 ticks and only this account sees it for the first 100. A pair that stays out of
+        // reach ends the sweep here, and its rerun gets new spikes from Dunstan (takesSpareBoots).
+        await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 10);
+        if (talkFailed) throw talkFailed;
         console.log(`DEATH_SPARE_BOOTS ${JSON.stringify({ ticks: q.T() - t0, held: q.cnt(ITEM.boots) })}`);
     };
     const outTenzing = async () => {

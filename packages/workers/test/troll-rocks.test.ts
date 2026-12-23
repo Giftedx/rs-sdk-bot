@@ -197,13 +197,20 @@ test('Death Plateau takes a second pair of climbing boots from Tenzing only for 
     expect(nextSweep({ QUEST_CHAIN_NEXT: 'troll,eadgar,trolllove' })).toBe('troll');
     expect(nextSweep({})).toBeUndefined();
     const has = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
-    expect(takesSpareBoots('troll', has(3107), has())).toBe(true);
+    expect(takesSpareBoots('troll', has(3107), has(2351), [])).toBe(true);
+    // No banked iron bar for new spikes, or another player's spiked boots in view: the boots stay in the pack.
+    expect(takesSpareBoots('troll', has(3107), has(), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), has(2351), [{ id: 3107 }])).toBe(false);
     // Tenzing gives a pair only while the account owns neither, and a second talk with the same pair costs ticks.
-    expect(takesSpareBoots('troll', has(3107, 3105), has())).toBe(false);
-    expect(takesSpareBoots('troll', has(3107), has(3105))).toBe(false);
-    expect(takesSpareBoots('troll', has(3107), null)).toBe(false);
-    expect(takesSpareBoots('troll', has(), has())).toBe(false);
-    expect(takesSpareBoots('eadgar', has(3107), has())).toBe(false);
+    expect(takesSpareBoots('troll', has(3107, 3105), has(2351), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), has(3105, 2351), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), null, [])).toBe(false);
+    expect(takesSpareBoots('troll', has(), has(2351), [])).toBe(false);
+    expect(takesSpareBoots('eadgar', has(3107), has(2351), [])).toBe(false);
+    // Lost spiked boots: the rerun resumes at the certificate stage with the spare pair, and stages the iron bar again.
+    const { deathHeld, deathSpent } = await import('../src/quest/resume');
+    expect(deathHeld(705)).toContain(3105);
+    expect(deathSpent(705)).not.toContain(2351);
     // The exit runes are optional: a bank without laws walks to Falador as before.
     const exit = withExitRunes(new Map([[2351, 1]]), new Map(), 'death', 37);
     expect([...exit.base]).toEqual([[2351, 1]]);

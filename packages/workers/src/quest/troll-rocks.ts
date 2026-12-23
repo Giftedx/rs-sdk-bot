@@ -4,15 +4,22 @@ type Loc = { id: number; x: number; z: number };
 export const nextSweep = (env: Readonly<Record<string, string | undefined>> = process.env): string | undefined =>
     env.QUEST_CHAIN_NEXT?.split(',')[0]?.trim() || undefined;
 
-const CLIMBING_BOOTS = 3105, SPIKED_BOOTS = 3107;
+const CLIMBING_BOOTS = 3105, SPIKED_BOOTS = 3107, IRON_BAR = 2351;
 /**
  * Troll Stronghold needs climbing boots, and Tenzing sells them (12 coins) only after Death Plateau: its sweep walked from
  * the Falador bank past Burthorpe to him and back (plan-55 staged 312 and 318 ticks). In Death Plateau he replaces lost
  * boots at no cost while the account owns neither pair (death_sherpa.rs2 `^death_given_cert`, `~obj_gettotal`: pack, worn
  * and bank). So the script puts the spiked pair on his floor for one talk. `bank` null: the bank is unknown, no talk.
+ *
+ * Two conditions protect the spiked pair, which Tenzing must get. `ground`: no spiked boots of another player are in
+ * view, because a pickup takes the first pile of an item on the tile. A banked iron bar: if the pair is lost, a rerun of
+ * the sweep brings the bar and the spare pair to Dunstan, who puts new spikes on (death_smithy.rs2 dunstan_bargain).
  */
-export function takesSpareBoots(next: string | undefined, pack: (id: number) => number, stored: ((id: number) => number) | null): boolean {
-    return next === 'troll' && !!stored && pack(SPIKED_BOOTS) === 1 && !pack(CLIMBING_BOOTS) && !stored(CLIMBING_BOOTS) && !stored(SPIKED_BOOTS);
+export function takesSpareBoots(
+    next: string | undefined, pack: (id: number) => number, stored: ((id: number) => number) | null, ground: readonly { id: number }[],
+): boolean {
+    return next === 'troll' && !!stored && pack(SPIKED_BOOTS) === 1 && !pack(CLIMBING_BOOTS) && !stored(CLIMBING_BOOTS) && !stored(SPIKED_BOOTS)
+        && stored(IRON_BAR) >= 1 && !ground.some((g) => g.id === SPIKED_BOOTS);
 }
 
 /** True when Falador Teleport to the bank for the next quest's kit can be cast (Magic 37; 1 law, 3 air, 1 water). */
