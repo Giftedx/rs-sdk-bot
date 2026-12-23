@@ -12,6 +12,7 @@ import {
     gardenEntryHp,
     atollEatAt,
     gardenCrossingReady,
+    gardenWalkPrayer,
     GARDEN_BEND,
     templeEdgeStall,
     auntGardenExitTicks,
@@ -220,6 +221,8 @@ describe('Monkey Madness pure helpers', () => {
         expect(gardenCrossingReady(floor, floor, 46, true)).toBe(true);
         expect(gardenCrossingReady(77, floor, 0, true)).toBe(false);
         expect(gardenCrossingReady(77, floor, 46, false)).toBe(false);
+        expect(gardenWalkPrayer(true)).toBe(14);
+        expect(gardenWalkPrayer(false)).toBe(13);
     });
 
     test('lower HP entrants cannot count an unobserved heal or just one protected hit', () => {

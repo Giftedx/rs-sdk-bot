@@ -25,6 +25,7 @@ import {
     gardenEntryHp,
     atollEatAt,
     gardenCrossingReady,
+    gardenWalkPrayer,
     auntGardenExitTicks,
     auntTicksToGarden,
     jailDashBranch,
@@ -2036,8 +2037,8 @@ try {
                         // A Monkey Guard that followed the bot out of the yard hits in melee (max 28). With Protect from
                         // Missiles on it held the bot at 2787,2788 for 40 ticks: each meal's delay refused the flee walk,
                         // and the next hit came before HP reached the reserve (hosted chain 50319151459 seed 9, 9 sharks,
-                        // hp-floor stop). While one targets the bot, the wait holds Protect from Melee, so the meals raise
-                        // HP; Missiles go on for the archer crossing.
+                        // hp-floor stop). While one targets the bot, the wait and the walk hold Protect from Melee
+                        // (gardenWalkPrayer); Missiles go on for the archers when the guard is off.
                         const selfSlot = (q.s.client as any)?.selfSlot;
                         const guardOnMe = () => (q.st()?.nearbyNpcs ?? []).some((n: any) => /^monkey guard$/i.test(n.name ?? '') && n.distance <= 3
                             && (typeof selfSlot === 'number' && selfSlot >= 0 ? n.targetIndex === 32768 + selfSlot : n.targetIndex >= 32768));
@@ -2051,14 +2052,17 @@ try {
                         };
                         const healed = () => q.hp() >= gardenReserve && pts() > 0;
                         for (let t = 0; t < 40 && !inCell() && !healed() && pts() > 0 && (q.hp() >= gardenReserve || meals()); t++) {
-                            hold(guardOnMe() ? PFM : PFMISS);
+                            hold(gardenWalkPrayer(guardOnMe()));
                             await q.waitTicks(1);
                         }
-                        hold(PFMISS);
-                        const ready = () => gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(PFMISS));
+                        hold(gardenWalkPrayer(guardOnMe()));
+                        const ready = () => {
+                            hold(gardenWalkPrayer(guardOnMe()));
+                            return gardenCrossingReady(q.hp(), gardenReserve, pts(), prayOn(held));
+                        };
                         if (!ready()) await q.waitUntil(() => inCell() || ready() || pts() <= 0 || (q.hp() < gardenReserve && !meals()), 12);
                         if (!inCell() && !ready()) await q.fail(`garden approach unprotected hp=${q.hp()}/${gardenReserve} prayer=${pts()}`);
-                        if (!inCell()) await walkStop('temple archers out', [GARDEN_BEND], inCell);
+                        if (!inCell()) await walkStop('temple archers out', [GARDEN_BEND], () => { hold(gardenWalkPrayer(guardOnMe())); return inCell(); });
                         if (!inCell() && !q.near(GARDEN_BEND.x, GARDEN_BEND.z, 0)) await q.fail('garden north bend not reached');
                     }
                 } finally {
