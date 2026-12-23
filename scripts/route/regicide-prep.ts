@@ -13,7 +13,6 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { runThievingSession } from '../../packages/workers/src/gather/thieving';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
 import { gatherItems } from '../../packages/core/src/gather';
-import { countById } from '../../packages/core/src/inventory-count';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import {
     bankCounts,
@@ -408,22 +407,23 @@ export const summonsFundingJob = (held: number, banked: number, maxTicks: number
 
 /**
  * Steals coins from the Ardougne knights with the knight farm's own worker (about 20 coins a tick) until `until` fires.
- * True when the wait's condition ended it, so the caller may fund again. False when the coins are there or the farm
- * cannot go on: the caller then takes the wait filler.
+ * `again` is true when the wait's condition ended it, so the caller may fund again. It is false when the coins are there
+ * or the farm cannot go on: the caller then takes the wait filler. `coins` is the gain in the pack and the bank.
  */
 export async function fundSummonsWait(
     s: Session, o: { held: number; banked: number; maxTicks: number; until: () => boolean }, run: typeof runThievingSession = runThievingSession,
-): Promise<boolean> {
-    let fired = false;
+): Promise<{ again: boolean; coins: number }> {
+    let fired = false, coins = 0;
     const stop = () => (fired ||= o.until());
     try {
         const r = await run(s, summonsFundingJob(o.held, o.banked, o.maxTicks), stop);
+        coins = r.delta?.coins ?? 0;
         console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: r.ok, stopped: fired, detail: r.detail?.slice(0, 160), last: r.detail?.match(/ last=(.*)$/)?.[1] }));
     } catch (e) {
         console.log('REGICIDE_FUNDING_RUN ' + JSON.stringify({ ok: false, stopped: fired, detail: String(e).slice(0, 160) }));
     }
     if (s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank().catch(() => undefined);
-    return fired;
+    return { again: fired, coins };
 }
 
 /** The Kings messenger's npc id (quest_regicide.npc regicide_kings_messenger; pack/npc.pack 1210). */
@@ -689,8 +689,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         // eliminates the 523t Observatory log walk in Eadgar's Ruse + 95t 1511 foraging errand in Vampire Slayer.
         await chopLogsNearArdyBank();
         const before = q.cnt(REGICIDE_PREP_ITEMS.coins), stored = midBank[REGICIDE_PREP_ITEMS.coins] ?? 0;
-        // The bank is closed here: its last observation holds what the farm banked.
-        const coinsBanked = () => { const seen = q.s.bankObservation?.()?.items; return seen ? countById(seen, REGICIDE_PREP_ITEMS.coins) : stored; };
+        let funded = 0;
         const fund = process.env.IRONMAN_LIVE_STAGE === '1' && !received() && !q.dialogOpen() && !q.has(1275) && !midBank[1275] &&
             summonsPickAllowed(q.s.sdk.getSkill('Thieving')?.baseLevel ?? 0, before, stored);
         const waitSpot = { x: 2653, z: 3288, tol: 2 };
@@ -711,10 +710,12 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
                 const msg = messenger();
                 if (msg && q.s.tick() - talkedAt >= 4) { talkedAt = q.s.tick(); await q.talkTo(msg); }
                 else if (!msg && funding) {
-                    funding = await fundSummonsWait(q.s, {
-                        held: q.cnt(REGICIDE_PREP_ITEMS.coins), banked: coinsBanked(),
+                    const farm = await fundSummonsWait(q.s, {
+                        held: before + funded, banked: stored,
                         maxTicks: MESSENGER_WAIT_TICKS - (q.s.tick() - waiting), until: () => received() || q.dialogOpen() || !!messenger(),
                     });
+                    funding = farm.again;
+                    funded += farm.coins;
                 }
                 else if (!msg && filling) {
                     const r = await fillPlannedWait(q.s, {
@@ -729,10 +730,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
             await q.waitTicks(1);
         }
         endWait(received() ? 'received' : 'timeout');
-        if (fund) {
-            const coins = q.cnt(REGICIDE_PREP_ITEMS.coins) + coinsBanked() - before - stored;
-            console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins }));
-        }
+        if (fund) console.log('REGICIDE_FUNDING ' + JSON.stringify({ ticks: q.s.tick() - waiting, coins: funded }));
         await drainDialogs(q);
     } else if (wantLogs > 0) {
         await chopLogsNearArdyBank();
