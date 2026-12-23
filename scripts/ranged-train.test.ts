@@ -1,5 +1,5 @@
 import {test,expect,spyOn} from 'bun:test';
-import {selectRangedTarget} from '../packages/workers/src/combat/ranged';
+import {arrowRestock,selectRangedTarget} from '../packages/workers/src/combat/ranged';
 import {bestBow,usableArrows,chooseArrow,buyChunk,arrowAccount,rangedTrainOptions,runRangedTrain,rangedEntry,preparationFunds,needsRangedRecovery,recoveryBank,recoveryWalker,recoverRangedStart,openShopWithDoor,runAdaptiveRanged,rangedComparisonMethod,rangedSiteOverride} from './ranged-train';
 import * as combat from '../packages/workers/src/combat/melee-gather';
 import * as walking from '../packages/core/src/walk';
@@ -833,4 +833,12 @@ test('comparison chickens collapses multi-band splits and skips Wydin food detou
     }finally{
         clearInterval(ticker);world.mockRestore();actor.mockRestore();planner.mockRestore();route.mockRestore();
     }
+});
+
+test('a shop visit for arrows buys the full BUY_ARROWS, not only up to MIN_ARROWS',()=>{
+ // MoreHaggis bought 15 arrows twice with MIN_ARROWS=15 and BUY_ARROWS=60.
+ expect(arrowRestock(0,15,60)).toBe(60);
+ expect(arrowRestock(4,15,60)).toBe(60);
+ expect(arrowRestock(15,15,60)).toBe(0);
+ expect(arrowRestock(0,30,0)).toBe(0);
 });

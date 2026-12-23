@@ -413,6 +413,40 @@ export async function walkFromBank<T>(s: LeaveBankSession & TickSource, walk: ()
  try { return await walk(); } finally { await bankShut(s); }
 }
 
+type OwnTileWalkClient = { writeOpcode?(opcode: number): void; out?: { p1(v: number): void; p2(v: number): void }; flush?(): void };
+type OwnTileWalkSession = { sdk: { getState(): any }; client?: unknown; direct?(action: { type: string; [k: string]: unknown }): Promise<unknown> };
+
+/** The session's client takes a raw packet, which ownTileWalk needs to close a bank. */
+export function canWriteOwnTileWalk(s: { client?: unknown }): boolean {
+ const c = s.client as OwnTileWalkClient | undefined;
+ return typeof c?.writeOpcode === 'function' && !!c.out && typeof c.flush === 'function';
+}
+
+/**
+ * Send a walk click on the player's own tile. The server closes an open bank as it reads the click (MoveClickHandler
+ * clearPendingAction -> closeModal), so an inventory click after it in the same tick finds the bank closed. The packet is
+ * written here because LiteClient.walkTo sends none for a path of no steps and still answers success. Await the bank
+ * clicks before this call, so that they are written first. Returns false when nothing was sent.
+ */
+export async function ownTileWalk(s: OwnTileWalkSession): Promise<boolean> {
+ const p = s.sdk.getState()?.player;
+ if (!p) return false;
+ if (canWriteOwnTileWalk(s)) {
+  const c = s.client as Required<OwnTileWalkClient>;
+  // ClientProt.MOVE_GAMECLICK (234), length 5, ctrlHeld=1, 1 waypoint.
+  c.writeOpcode(234);
+  c.out.p1(5);
+  c.out.p1(1);
+  c.out.p2(p.worldX);
+  c.out.p2(p.worldZ);
+  c.flush();
+  return true;
+ }
+ if (!s.direct) return false;
+ await s.direct({ type: 'walkTo', x: p.worldX, z: p.worldZ, running: true, reason: 'SDK' });
+ return true;
+}
+
 export function hasFastBankDirect(s: unknown): boolean {
  if (!s || typeof s !== 'object') return false;
  const f = s as Partial<FastBankSession>;

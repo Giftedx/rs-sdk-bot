@@ -244,6 +244,18 @@ export const threadAndDigKitOrder = (count: number): RowStep => ({
     text: threadOrder(count).text.replace('ITEMS=^Thread$', 'ITEMS=^(Thread|Leather.(gloves|boots))$').replace(`MAX_ITEMS=${count} `, `MAX_ITEMS=${3 * count} `),
 });
 /**
+ * Bronze arrows for ranged-30-unlock from Lowe in Varrock, bought while qp-free-early walks from the palace to the thread
+ * shop. The row loses 23 to 52 arrows on its 24 chickens and the account starts with 25, so without this step the trainer
+ * leaves Falador for Lowe once or twice (420 to 1,080 ticks; RANGED_TRAIN_BUY lines of the live runs).
+ * Benches: extra:ranged-30-row-arrows-25 against extra:ranged-30-row-arrows-65 for the row, and
+ * extra:qp-free-early-thread-from-palace against extra:qp-free-early-arrows-thread-from-palace for the detour.
+ */
+export const RANGED_30_ARROWS = 65;
+export const RANGED_30_ARROW_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Bronze.arrow$ STOCK_TARGET=${RANGED_30_ARROWS} STOP_AT_TARGET=1 MAX_ITEMS=${RANGED_30_ARROWS} MAX_SPEND=150 FLOAT=150 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:archeryshop 600`,
+    skipIfOwnedIds: [882], skipIfOwnedMin: RANGED_30_ARROWS, skipAtLevel: { skill: 'Ranged', level: 30 },
+};
+/**
  * Superheat bars from Smithing 87 (434,374 XP; HaggisIron's live status reads 447,422 before its Superheat row) to 99
  * with the 119 bars kept and the arrows-own tips made: planSmithFurnaceLoop gives 684 bars, one nature rune each.
  * plan-row-live.ts superheatNatureStep sizes the live buys from the account's bank.
@@ -257,7 +269,7 @@ const bankedCount = (save: PracticeSave, id: number) =>
 const savedCount = (save: PracticeSave, id: number) =>
     countById(Object.values(save.inventories).flat(), id);
 
-const sweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key}`, quest });
+const sweep = (key: string, quest: string, env: readonly string[] = []): RowStep => ({ text: ['scripts/aio-quester.ts sweep', key, ...env].join(' '), quest });
 const quester = (mode: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts ${mode}`, quest });
 // Strict sweep environment: shelves the plan prices as empty (mind 558 and the runes 560-566, bait 313, feathers 314,
 // vials 229 and 227, eyes of newt 221, bronze arrows 882), banks this side of the Al Kharid toll, and gather plans that
@@ -270,6 +282,11 @@ export const STRICT_SWEEP_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${STRICT_SWEEP_EMPTY_IDS.join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// The quest scripts of these sweeps take later quests' items where they pass the source (quest/passing-stops.ts): Holy
+// Grail the Observatory's glass on Entrana and Dragon Slayer's planks by the Barbarian Outpost, Dragon Slayer the
+// Observatory's planks on Crandor. Digsite Quest (redberries), Holy Grail (woad leaves, the bartender) and Dragon Slayer
+// (onions, Aggie) prepare Goblin Diplomacy.
+const PASSING_STOPS = ['QUEST_PASSING_STOPS=1'];
 const strictSweep = (key: string, quest: string, env: readonly string[] = []): RowStep =>
     ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
 // A sweep that keeps its shop and gather plan but banks this side of the Al Kharid toll: the live Doric stage walked
@@ -417,6 +434,9 @@ export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
     MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
     3100, 3101, 3176, 3202, 3204, 3757, 4151, 4153, 4158,
 ];
+// The 12 steel nails of Dragon Slayer's ship and the mithril axe, on one Dwarven Mine pass. No nail trip when the bank or the
+// pack holds both.
+const DRAGON_NAIL_STEP: RowStep = { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1' };
 export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
@@ -513,7 +533,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 15 || bars < 2) throw Error(`smith-15-unlock ended at Smithing ${level} with ${bars} iron bars banked`);
         },
     },
-    'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
+    // The quest ends in Falador at Smithing 82 and Mining 56, so the nail trip of Dragon Slayer runs here: the same mine
+    // pass makes the mithril axe that wc-3t-draynor chops with (willow roll 40/125 against 32/100 for steel).
+    // dragon-slayer then takes the 12 nails from the bank. The step names no quest: a named quest is an output of its row.
+    'knights-sword': {
+        steps: [strictSweep('squire', "The Knight's Sword"), DRAGON_NAIL_STEP],
+        evidence: 'route ironman-board-order 12-knights-sword; extra:steel-nails-12-mithril-axe',
+    },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     // The planner row takes one Agility and one Smithing pick (ironman-boards.json tourist-trap).
     'tourist-trap': {
@@ -532,11 +558,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-board-order 09-monkey-madness-wool + 18-monkey-madness',
     },
     'merlins-crystal': { steps: [strictSweep('merlin', "Merlin's Crystal")], evidence: 'route ironman-board-order 19-merlins-crystal' },
-    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail')], evidence: 'route ironman-board-order 20-holy-grail' },
+    'holy-grail': { steps: [strictSweep('grail', 'Holy Grail', PASSING_STOPS)], evidence: 'route ironman-board-order 20-holy-grail; passing stops extra:sweep-grail-passing-stops against extra:sweep-grail-passing-plain, woad and bartender extra:sweep-grail-dyes-stops against extra:sweep-grail-dyes-plain' },
     // The account smiths the ship's 12 steel nails and buys full cakes from the NPC baker.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
+            { ...DRAGON_NAIL_STEP, quest: 'Dragon Slayer' },
             // The Baker's cakes only when the fish rows have not banked enough cooked fish: the Draynor repack
             // (sweep-plan.ts dragonSailingMeals) takes fish then. The stall is contested: live HaggisIron waited 2400
             // ticks logged out and lost the attempt, IronKilt waited 4 times and relogged 4 times.
@@ -544,9 +570,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
                 text: `scripts/route/stall-cakes.ts ${DRAGON_CAKES}`, quest: 'Dragon Slayer',
                 skipIfOwnedIds: DRAGON_STALL_SKIP_FISH, skipIfOwnedMin: DRAGON_STALL_SKIP_MIN,
             },
-            strictSweep('dragon', 'Dragon Slayer'),
+            strictSweep('dragon', 'Dragon Slayer', PASSING_STOPS),
         ],
-        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep)',
+        evidence: 'route ironman-plan-stages dragon-slayer (steel-nails, stall-cakes, dragon sweep); planks in the bank and the Crandor stop extra:sweep-dragon-passing-planks against extra:sweep-dragon-passing-plain, dyes extra:sweep-dragon-dyes-stops against extra:sweep-dragon-dyes-plain',
         checkSaves: (_before, after) => {
             const p = after.position;
             if (p.z >= 6400) throw Error(`dragon-slayer ended underground at ${p.x},${p.z},${p.level}`);
@@ -575,7 +601,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99) throw Error(`fm-willows ended at Firemaking ${level}, not 99`);
         },
     },
-    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
+    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2; Digsite shop kit extra:druid-direct-dig-kit against extra:druid-direct-dig-kit-no-coins' },
     'herb-34-unlock': {
         steps: [{ text: 'scripts/route/herb-34-unlock.ts 34 CAP=30000', trains: { skill: 'Herblore', level: 34 } }],
         evidence: 'extra:herb-34-unlock via herblore-druids (Edgeville/Ardougne chaos druids + spiders eggs)',
@@ -595,6 +621,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: 'scripts/aio-logistics.ts bank-all 3185 3436 0', quest: 'Shield of Arrav' },
             { text: 'scripts/aio-quester.ts arrav', quest: 'Shield of Arrav' },
+            RANGED_30_ARROW_STEP,
             threadAndDigKitOrder(CURSE_KIT_THREAD + 1),
             DIG_OPAL_KIT_ORDER,
         ],
@@ -635,7 +662,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The three quests that give Crafting XP; the other six give XP in skills at 99 by then, or none: qp-early-late.
     'qp-early-xp': {
         steps: [sweep('murder', 'Murder Mystery'), sweep('itgronigen', 'Observatory Quest'), sweep('gobdip', 'Goblin Diplomacy')],
-        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy)',
+        evidence: 'quest benches of hosted run 47447197255 (Murder Mystery, Observatory Quest, Goblin Diplomacy); the Observatory kit in the bank extra:qp-early-xp-row-observatory-banked against extra:qp-early-xp-row-observatory-gather, the Goblin Diplomacy dyes extra:sweep-gobdip-dyes-banked and extra:sweep-gobdip-dyes-new against extra:sweep-gobdip-dyes-gather',
     },
     'qp-early-late': {
         steps: [
@@ -701,9 +728,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             // Digsite drops other items when the pack fills. Al Kharid is on the walk north from the desert.
             { text: 'scripts/aio-logistics.ts bank-all 3269 3167 0', quest: 'Digsite Quest', needsFreeSlots: 0, needsPackClearOf: [2347, BALL_OF_WOOL] },
-            sweep('dig', 'Digsite Quest'),
+            sweep('dig', 'Digsite Quest', PASSING_STOPS),
         ],
-        evidence: 'research/quest-points-board.md Digsite',
+        evidence: 'research/quest-points-board.md Digsite; redberry stop extra:dig-to-varrock-redberries against extra:dig-to-varrock-plain',
     },
     'heroes-quest': {
         steps: [
@@ -1054,7 +1081,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'rc-fire-yanille': {
         steps: [{ text: 'scripts/aio-skiller.ts runecraft fire-yanille 99 CAP=80000 FINISH_AT_ALTAR=1', trains: { skill: 'Runecraft', level: 99 } }],
-        evidence: 'runecraft:fire-yanille to Runecraft 99 (Distentor essence and Al Kharid Fire Altar)',
+        evidence: 'runecraft:fire-yanille to Runecraft 99 (Distentor essence and Al Kharid Fire Altar); Castle Wars bank burst extra:rc-fire-ring-burst',
     },
 };
 

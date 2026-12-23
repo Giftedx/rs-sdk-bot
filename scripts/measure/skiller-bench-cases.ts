@@ -662,6 +662,39 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && !/dueling-tele/.test(s);
       },
     }),
+    // Law runes on Entrana: the monks' boat both ways from Draynor bank, or a Falador teleport home from the altar.
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=law', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-law-boat',
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [{ id: 1436, count: 54 }, { id: 1458, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'law' && r.consumed === 54 && r.xp === 54 * 237.5 && r.xpBalanced === true && r.bankEssence === 0
+          && !/"action":"falador-teleport"/.test(s);
+      },
+    }),
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=law', 'ESSENCE_TARGET=50', 'CAP=3000'], {
+      key: 'extra:rc-law-falador',
+      presetConfig: {
+        position: { x: 3013, z: 3355, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99 },
+        bank: [{ id: 1436, count: 50 }, { id: 1458, count: 1 }, { id: 556, count: 6 }, { id: 555, count: 2 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'law' && r.consumed === 50 && r.xp === 50 * 237.5 && r.xpBalanced === true && r.bankEssence === 0
+          && /"action":"falador-teleport"/.test(s);
+      },
+    }),
     skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['35', 'CAP=8000'], {
       timeoutMs: 900_000,
       presetConfig: {
@@ -699,6 +732,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
         const r = JSON.parse(receipt);
         return r.ok === true && r.level >= 71 && r.mined === 0 && r.consumed >= 1;
+      },
+    }),
+    // A Fire-phase restart at the Castle Wars chest with a full pack and a part-used ring: each bank visit deposits,
+    // withdraws, closes the bank and rubs the ring in one tick (bank-craft.ts shouldBurstDuelingRub).
+    skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['60', 'CAP=4000', 'FINISH_AT_ALTAR=1'], {
+      key: 'extra:rc-fire-ring-burst',
+      presetConfig: {
+        position: { x: 2443, z: 3083, level: 0 },
+        varps: { 63: 6, 101: 91, 165: 30, 281: 1000 },
+        skills: { Runecraft: 50, Magic: 99, Mining: 99, Smithing: 99, Crafting: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        inventory: [{ id: 1442, count: 1 }, { id: 2558, count: 1 }, ...Array.from({ length: 26 }, () => ({ id: 1436, count: 1 }))],
+        bank: [{ id: 1275, count: 1 }, { id: 1438, count: 1 }, { id: 1436, count: 600 }, { id: 2552, count: 3 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^STRICT_FIRE_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        const bursts = (s.match(/"action":"bank-turnaround","phase":"end"/g) ?? []).length;
+        return r.ok === true && r.level >= 60 && r.mined === 0 && bursts >= 5 && !s.includes('RUNE_BANK_BURST_OPEN');
       },
     }),
     // Post-Air-Altar Falador East Bank state with MoreHaggis supplies (4 banked emeralds, 7 cosmics, 3 diamonds, 80gp):
@@ -1067,6 +1119,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
             { presetConfig: { position: { x: 2617, z: 3299, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 81, Magic: 65 } } }),
         key: `extra:errand-doogle-leaves-${tag}`, pass: (s: string) => ok(s) && !/wait_offline=/.test(s),
     })),
+    // The waterfall row's tomato errand: Aggie's table in Draynor, behind the door at 3088,3258. A detour to another
+    // tomato spawn (Feldip Hills) fails the case.
+    { ...skiller('foraging', 'spawn', 'fresh_lumbridge', ['1982', '1', 'TICKS=400', 'NEAR=3087,3261,0'],
+        { presetConfig: { position: { x: 3222, z: 3222, level: 0 } } }),
+      key: 'extra:errand-tomato-near',
+      pass: (s: string) => ok(s) && !/^QUEST_SWEEP_SPAWN /m.test(s) && !/QUEST_SWEEP_GATHER_WALK \{"item":1982,"how":"spawn","to":\{"x":2/.test(s) },
     skiller('foraging', 'care', 'quest_misc_weed', ['miscellania', '1', '200']),
     skiller('foraging', 'miscellania-coffer', 'fresh_lumbridge', ['1000', '200'], { presetConfig: { position: { x: 2500, z: 3857, level: 1 }, coins: 5000, varps: { 359: 100, 361: 1367343104, 362: -1073741824, 188: 15, 347: 10 } } }),
     skiller('foraging', 'qol', 'fresh_lumbridge', ['prayer', '0', '10', '40'], { presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Prayer: 43 } } }),
@@ -1562,7 +1620,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
     })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
-    // and the 40,000 coins of its budget, levels 1 to 99.
+    // and the 55,000 coins of its budget, levels 1 to 99.
     {
       key: 'extra:slayer-ironman-full', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
@@ -1572,9 +1630,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
-        bank: [{ id: 995, count: 40_000 }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+        bank: [{ id: 995, count: 55_000 }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: 84 }, { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
-          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }] },
+          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 }] },
     },
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({
@@ -2805,7 +2863,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => /^RESULT (?:ok|fail) coal-gather \{"held":\d+,/m.test(s),
     },
-    ...([['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']]] as const).map(([name, extra]) => ({
+    // -no-hammer: the end of The Knight's Sword. The account owns no hammer and buys one on the walk to the anvil.
+    ...([
+      ['steel-nails-12', []], ['steel-nails-12-mithril-axe', ['MITHRIL_AXE=1']], ['steel-nails-12-mithril-axe-no-hammer', ['MITHRIL_AXE=1']],
+    ] as const).map(([name, extra]) => ({
       key: `extra:${name}`,
       script: 'scripts/route/steel-nails.ts',
       preset: 'fresh_lumbridge',
@@ -2815,7 +2876,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: {
         position: { x: 2946, z: 3368, level: 0 },
         skills: { Mining: 56, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
-        bank: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
+        bank: [{ id: 1265, count: 1 }, name.endsWith('-no-hammer') ? { id: 995, count: 200 } : { id: 2347, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }],
         varps: { 31: 100 },
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || /"mithrilAxe":true/.test(s)),

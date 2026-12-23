@@ -91,13 +91,16 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         owner: 'code audit', source: `${AUDIT} 1.6 (errand-stack.ts)`,
         words: ['errand', 'stack errands', 'merge trips', 'stackErrands'],
         scope: "A later row's errands (ground items, shop buys, bank stops) run at the earlier visit nearest their source.",
-        modules: ['scripts/ironman-live-run/errand-stack.ts'],
+        modules: ['scripts/ironman-live-run/errand-stack.ts', 'packages/workers/src/quest/passing-stops.ts'],
         places: [
+            { place: 'Holy Grail: Observatory glass on Entrana, Dragon Slayer planks by the Barbarian Outpost', kind: 'stage-row', files: ['scripts/generated/quest-grail.ts'] },
+            { place: 'Dragon Slayer: Observatory planks on Crandor', kind: 'stage-row', files: ['scripts/generated/quest-dragon.ts'] },
+            { place: 'Goblin Diplomacy dyes over Digsite Quest, Holy Grail and Dragon Slayer', kind: 'stage-row', files: ['scripts/generated/quest-dig.ts'] },
             { place: 'Ground errands into quest sweeps', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-row-live.ts'] },
             { place: 'Shop buys of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'shop'" },
             { place: 'Bank stops of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'bank'" },
         ],
-        check: 'bun test scripts/ironman-live-run/errand-stack.test.ts', next: 'errand-stack.ts shop errands from a plan-wide needs source',
+        check: 'bun test scripts/ironman-live-run/errand-stack.test.ts packages/workers/test/passing-stops.test.ts', next: 'errand-stack.ts shop errands from a plan-wide needs source',
     },
     {
         id: 'CA-9', title: 'One review of each finished stage', rank: 20,

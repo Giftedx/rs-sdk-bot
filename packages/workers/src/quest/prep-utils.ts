@@ -3,6 +3,7 @@ import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint }
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
+import { countById } from '../../../core/src/inventory-count';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { offMap } from '../../../core/src/shop-index';
 import { itemStackable } from '../bank-artisan/catalog';
@@ -222,7 +223,7 @@ export function shopBuyAmount(need: number, shelf: number, leave = 0): number {
     return Math.max(0, Math.min(need, shelf - leave));
 }
 
-export function findNearestNpc(q: QuestPrepHandle, pred: (n: any) => boolean): any {
+export function findNearestNpc(q: Pick<QuestPrepHandle, 'st'>, pred: (n: any) => boolean): any {
     return (q.st()?.nearbyNpcs ?? [])
         .filter(pred)
         .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
@@ -245,7 +246,19 @@ export function shopRoomDrops(pack: readonly { id: number; slot: number }[], req
     return pack.filter((i) => junk.has(i.id)).slice(0, short).map((i) => i.slot);
 }
 
+/** The most units, up to `need`, that `coins` buy one at a time: `price` is the unit price at a shelf count. */
+export function unitsWithin(coins: number, need: number, shelf: number, price: (shelf: number) => number): number {
+    let left = coins;
+    for (let n = 0; n < need; n++) {
+        left -= price(shelf - n);
+        if (left < 0) return n;
+    }
+    return need;
+}
+
 export interface ShopBuyOptions {
+    /** Coins that stay in the pack: each buy stops at the unit whose live shelf price would go under `keep`. */
+    coins?: { keep: number; price: (id: number, shelf: number) => number };
     /** Items the caller does not need: dropped, before the shop opens, when the pack has no room for the buy. */
     junk?: ReadonlySet<number>;
 }
@@ -293,7 +306,14 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
             }
-            const buyAmt = shopBuyAmount(need, match.count, spec.leave);
+            const shelfAmt = shopBuyAmount(need, match.count, spec.leave);
+            const buyAmt = opts.coins && shelfAmt > 0
+                ? unitsWithin(q.cnt(995) - opts.coins.keep, shelfAmt, match.count, (shelf) => opts.coins!.price(spec.id, shelf))
+                : shelfAmt;
+            if (shelfAmt > 0 && buyAmt <= 0) {
+                console.log(`SHOP_BUY_COINS_SHORT ${JSON.stringify({ id: spec.id, shelf: match.count, coins: q.cnt(995), keep: opts.coins?.keep })}`);
+                continue;
+            }
             if (buyAmt <= 0) {
                 console.log(`SHOP_BUY_LEAVE ${JSON.stringify({ id: spec.id, shelf: match.count, leave: spec.leave ?? 0 })}`);
                 continue;
@@ -309,6 +329,39 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
             await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
         }
     }
+}
+
+// Jatix's Herblore Shop is the ground floor under Sanfew, so Druidic Ritual passes it twice. The Digsite Quest needs an
+// empty vial and a pestle and mortar (sweep-plan.ts dig), and its own shop trip leaves Varrock for them: the sweep staged
+// the quest at 598 and 593 ticks when Jatix had the vial (live DeadHaggis and MoreHaggis plan-18-dig-site) and at 926 when
+// only the Karamja shops did (NotHaggis). Other players keep the vial shelf low, in stock on 8 of 42 live opens
+// (.practice/live/shop-seen/jatixs-herblore-shop.jsonl), so a caller looks when it passes and never waits for a restock.
+const JATIX = /^jatix$/i;
+const DIG_SHOP_KIT: readonly { id: number; price: number }[] = [{ id: 229, price: 12 }, { id: 233, price: 6 }];
+
+/** The items of the Digsite shop kit that no row holds and that the pack coins cover, in shelf order. */
+export function digShopKitShort(rows: readonly { id: number; count: number }[], packCoins: number): number[] {
+    let left = packCoins;
+    return DIG_SHOP_KIT.filter((i) => countById(rows, i.id) === 0 && (left -= i.price) >= 0).map((i) => i.id);
+}
+
+/** Buys what `wanted` lists and Jatix's shelf holds. A shut shop or an empty shelf is logged, not a failure. */
+export async function buyPassingJatix(q: Pick<QuestPrepHandle, 'st' | 's' | 'has'> & { waitUntil: (done: () => boolean, ticks: number) => Promise<unknown> }, wanted: readonly number[]): Promise<void> {
+    if (!wanted.length || !findNearestNpc(q, (n: any) => JATIX.test(n.name ?? ''))) return;
+    const opened = await q.s.bot.openShop(JATIX);
+    const shelf: Record<number, number> = {};
+    if (opened.success) {
+        await q.waitUntil(() => (q.st()?.shop?.shopItems?.length ?? 0) > 0, 6);
+        for (const id of wanted) {
+            const row = ((q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>).find((i) => i.id === id);
+            shelf[id] = row?.count ?? 0;
+            if (!row || row.count <= 0) continue;
+            await q.s.bot.buyFromShop(new RegExp(`^${row.name}$`, 'i'), 1);
+            await q.waitUntil(() => q.has(id), 6);
+        }
+        await q.s.bot.closeShop();
+    }
+    console.log(`QUEST_PASSING_SHOP ${JSON.stringify({ shop: 'Jatix', opened: opened.success, shelf, bought: wanted.filter((id) => q.has(id)) })}`);
 }
 
 export const VIAL_OF_WATER_SHOPS: ReadonlyArray<{ label: string; pattern: RegExp; tile: { x: number; z: number; tol: number } }> = [

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { doorThresholdStep, gatherItems, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
+import { doorThresholdStep, farFromNear, gatherItems, NEAR_BLOCKED, MINE_SOURCES, nextMineSite, noRouteLast } from '../src/gather';
 import type { Session } from '../src/inprocess';
 import { attachOwnKillLootGuard } from '../src/loot';
 
@@ -734,4 +734,73 @@ test('indoor spawn retries opening a newly blocking door after pickupItem return
     expect(err).toBeNull();
     expect(inv).toHaveLength(1);
     expect(actions).toEqual(['pickup:3089,3259', 'open:3088,3258', 'walkTo:3088,3258,0', 'pickup:3088,3258']);
+});
+
+/** Aggie's tomato (3087,3261) with no door in view: the pickup is refused as blocked for the first `blocked` tries. */
+function blockedTomato(blocked: number, taken = false) {
+    const TOMATO = 1982;
+    let tick = 10, pickups = 0;
+    const at = { x: 3088, z: 3258 };
+    const inv: { id: number; name: string; count: number; slot: number }[] = [];
+    const session = {
+        sdk: {
+            getState: () => ({
+                tick,
+                inventory: inv,
+                player: { worldX: at.x, worldZ: at.z, level: 0 },
+                groundItems: inv.length || (taken && pickups >= blocked) ? [] : [{ id: TOMATO, name: 'Tomato', x: 3087, z: 3261, level: 0, distance: 3, reachable: true }],
+                nearbyLocs: [],
+            }),
+            getEquipment: () => [],
+            getSkill: () => ({ level: 1 }),
+        },
+        tick: () => tick,
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        bot: {
+            interactLoc: async () => ({ success: true }),
+            walkTo: async () => ({ success: true }),
+            pickupItem: async () => {
+                if (pickups++ < blocked) return { success: false, reason: 'cant_reach', message: 'Cannot reach Tomato - path blocked' };
+                inv.push({ id: TOMATO, name: 'Tomato', count: 1, slot: 0 });
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    const walks: string[] = [];
+    const near = { x: 3087, z: 3261, level: 0 };
+    const run = (withNear: boolean) => gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: TOMATO, count: 1, how: 'spawn' }], async to => {
+        walks.push(`${to.x},${to.z}`);
+        return { ok: true };
+    }, withNear ? { destination: near, near } : {});
+    return { run, walks, inv };
+}
+
+test('a blocked planned spawn is walked to again, and no far spawn is tried', async () => {
+    const again = blockedTomato(2);
+    expect(await again.run(true)).toBeNull();
+    expect(again.walks).toEqual(['3087,3261', '3087,3261', '3087,3261']);
+    expect(again.inv).toHaveLength(1);
+
+    // The other tomatoes are over 100 tiles off (live NotHaggis: Feldip Hills, 664 ticks), so the gather ends at the planned one.
+    const shut = blockedTomato(Infinity);
+    expect(await shut.run(true)).toStartWith(NEAR_BLOCKED);
+    expect(shut.walks).toEqual(['3087,3261', '3087,3261', '3087,3261']);
+});
+
+test('without a planned spawn, or once a rival takes the item there, the other spawns stay open', async () => {
+    const free = blockedTomato(Infinity);
+    await free.run(false);
+    expect(new Set(free.walks).size).toBeGreaterThan(1);
+
+    const taken = blockedTomato(1, true);
+    expect(await taken.run(true)).not.toStartWith(NEAR_BLOCKED);
+    expect(new Set(taken.walks).size).toBeGreaterThan(1);
+});
+
+test('farFromNear compares the round trip with one respawn', () => {
+    const near = { x: 3087, z: 3261, level: 0 };
+    expect(farFromNear(near, { x: 2584, z: 2966, level: 0 })).toBe(true);
+    expect(farFromNear(near, { x: 3187, z: 3261, level: 0 })).toBe(false);
+    expect(farFromNear(near, { x: 3188, z: 3261, level: 0 })).toBe(true);
+    expect(farFromNear(near, { x: 3087, z: 3261, level: 1 })).toBe(true);
 });

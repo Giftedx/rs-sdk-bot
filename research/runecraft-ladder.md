@@ -63,7 +63,7 @@ Helper rotation estimate (not measured):
 
 ## Strict solo: altar choice for the Runecraft 99 tail
 
-**Claim:** for one account that mines its own essence, the fastest strict loop takes essence from Distentor in the Yanille Wizards' Guild and walks each craft trip from Al Kharid bank to the fire altar. Its rate is 19.4-19.8 XP a tick. With a ring of dueling for every trip it would be 26.3-27.1, but a strict emerald costs more ticks than its ring saves. Earth, body, cosmic and nature lose on their craft legs. Law has no route, and death has no temple.
+**Claim:** for one account that mines its own essence, the fastest strict loop takes essence from Distentor in the Yanille Wizards' Guild and walks each craft trip from Al Kharid bank to the fire altar. Its rate is 19.4-19.8 XP a tick. With a ring of dueling for every trip it would be 26.3-27.1, but a strict emerald costs more ticks than its ring saves. Earth, body, cosmic and nature lose on their craft legs. Law with a Falador teleport home gains about 3% over fire on foot before the cost of its runes, and law by boat both ways loses. Death has no temple.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, Runecraft 99, 54 essence (2 trips) from each altar's bank. Essence comes from Aubury at Varrock or from Distentor at Yanille (`ESSENCE_SITE=distentor`, Magic 66 for the guild door) with a rune pickaxe (`mining_rate` 2, one essence each 3 ticks, `skill_mining/scripts/mining.rs2`).
 
 | Leg | Ticks (seeds 7, 8, 9) | Ticks per essence | XP per essence | Case |
@@ -77,6 +77,8 @@ Helper rotation estimate (not measured):
 | Earth craft (Varrock east bank) | 207, 207, 207 for 54 | 3.83 | 162.5 | `extra:rc-earth-varrock` |
 | Body craft (Edgeville bank) | 271, 273, 269 for 54 | 4.98-5.06 | 187.5 | `extra:rc-body-edgeville` |
 | Cosmic craft (Zanaris bank) | 334, 336, 334 for 54 | 6.19-6.22 | 200 | `extra:rc-cosmic-zanaris` |
+| Law craft, Falador teleport home (Falador east bank) | 341, 349, 336 for 50 | 6.72-6.98 | 237.5 | `extra:rc-law-falador` |
+| Law craft, boat both ways (Draynor bank) | 430, 430, 428 for 54 | 7.93-7.96 | 237.5 | `extra:rc-law-boat` |
 | Nature craft (Shilo bank, gates) | 575, 572, 571 for 54 | 10.57-10.65 | 225 | `extra:rc-nature-shilo` |
 
 - With Distentor essence: fire with a ring gives 26.3-27.1 XP a tick, fire on foot 19.4-19.8, body 19.3, earth 19.0, cosmic 18.3 and nature 14.7.
@@ -85,7 +87,9 @@ Helper rotation estimate (not measured):
 - The Duel Arena bank (Fadli, `fadli.rs2` op3 Bank) is 68 tiles from the fire ruins against 88 for Al Kharid, but its path goes round the arena walls: 262, 263 and 265 ticks for 54 essence against 224 (hosted run 47412744821, branch `claude/fire-duel-arena-bank`).
 - No tiara exists in this content, so the talisman takes a slot and a trip holds 27 essence. The ruins answer only a talisman used on them (`[oplocu,_rc_ruins]` in `runecraft.rs2`).
 - The mine's exit portal returns a player to the wizard that sent them (`essence_mine.rs2`). Distentor's legs to Yanille bank take 11 and 12 ticks. Aubury's legs to Varrock east bank take 24 and 24 (`extra:walk-*` cases, hosted run 47398382915).
-- Law: `bank-craft` stops with `no route to 2860,3380,0`. The walker has no Port Sarim boat leg to Entrana.
+- Law: `RUNE_ALTAR=law` sails with the monks from Port Sarim to Entrana. A trip needs Runecraft 54, the Law talisman and no weapon or armour, worn or held. With Magic 37 and 3 air and 1 water rune a trip it casts Falador Teleport from the altar (the altar supplies the law rune) and banks at Falador east. Without them it sails back and banks at Draynor. The teleport trip takes 167 ticks for 25 essence: 85 from the bank to the deck of Entrana (path floor 71 plus a 14-tick sail), 3 on the gangplank, 36 to the altar, 11 to craft, 4 to cast, 27 to the open bank and 1 at the bank (hosted run 51239101316).
+- At the mining rate of the live rows (4.36 ticks an essence) law with the teleport gives 21.5 XP a tick, fire on foot 20.8, body 20.0 and law by boat 19.4. A teleport trip saves about 10 ticks against the same XP from fire on foot, so 147 trips save about 1,450 ticks. They need 441 air and 147 water runes. Betty in Port Sarim (`port_sarim.inv` `magicshop`) stocks both at 4 coins, but each rune bought raises the price by 1% (`shop_delta` 10), so 400 air runes cost about 4,800 coins.
+- Gap: no strict row uses law. The net gain after the rune supply is an estimate of 600-1,150 ticks. Body with a Falador teleport home to Falador west bank is an estimate of 101 ticks for 25 essence, 22.3 XP a tick. It has no route test, and it takes one law rune a trip from stock.
 - Death: the row puts its altar, entry and exit on one Lumbridge tile. This content has no death temple (`UNSUPPORTED_CARRIER_ALTARS` in `packages/workers/src/runecraft/altars.ts`).
 - Runecraft XP comes only from crafting. The genie lamp (`general/scripts/xplamp/xplamp.rs2`) needs random events, which are off. No quest script grants Runecraft XP.
 

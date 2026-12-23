@@ -5,7 +5,8 @@
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitOfflineText } from '../../packages/core/src/wait-offline';
-import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
+import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
+import { DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
 import {
     bankCounts,
@@ -13,7 +14,6 @@ import {
     closeBankChecked,
     fromBank,
     depositAllExcept,
-    equipFirstOwned,
     prepMeleeTier,
     openBankChecked,
     unequipAll,
@@ -22,7 +22,7 @@ import {
 } from '../../packages/workers/src/quest/prep-utils';
 import { openQuest } from '../generated/quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { HERO_DEFER_GERRANT_MIN_COINS, heroIceWeaponId, heroResumeKitHeld } from '../../packages/workers/src/quest/hero-resume';
+import { HERO_ARMOUR, HERO_COIN_RESERVE, HERO_DEFER_GERRANT_MIN_COINS, HERO_POST_ARMOUR_COINS, HERO_PRICE_MARGIN, HERO_VIALS, heroHerbDeferred, heroIceWeaponId, heroResumeKitHeld, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 
 export const HERO_PREP_ITEMS = {
     coins: 995,
@@ -53,18 +53,17 @@ const VARROCK_GEN_STORE = { x: 3217, z: 3415, level: 0 } as const;
 const AUBURY_RUNE_SHOP = { x: 3253, z: 3401, level: 0 } as const;
 const PORT_SARIM_GERRANT = { x: 3013, z: 3225, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
-const FALADOR_WATERPUMP = { x: 2949, z: 3381, level: 0 } as const;
 const ACHIETTIES_SPOT = { x: 2904, z: 3510, level: 0 } as const;
 const FOOD_TIERS = [385, 373, 379, 329, 361, 333, 1891, 1901] as const;
 const AXES = [1359, 1357, 1355, 1353, 1351] as const;
 
 export function buildHeroPrepPackRequests(
     bank: Record<number, number>,
-    opts?: { attackLevel?: number },
+    opts?: { attackLevel?: number; herbVial?: number },
 ): Array<{ id: number; amount: number }> {
     const packRequests: Array<{ id: number; amount: number }> = [
         { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 500) },
-        { id: HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
+        { id: opts?.herbVial ?? HERO_PREP_ITEMS.harralanderUnf, amount: 1 },
         ...((bank[HERO_PREP_ITEMS.rod] ?? 0) > 0 ? [{ id: HERO_PREP_ITEMS.rod, amount: 1 }] : []),
         ...((bank[HERO_PREP_ITEMS.bait] ?? 0) > 0 ? [{ id: HERO_PREP_ITEMS.bait, amount: Math.min(bank[HERO_PREP_ITEMS.bait] ?? 0, 50) }] : []),
         { id: HERO_PREP_ITEMS.pickaxe, amount: 1 },
@@ -106,20 +105,36 @@ export function buildHeroPrepPackRequests(
     }
     return packRequests;
 }
+
+/** The vial that quest-hero.ts fills and brews on its eel trip, when the potion waits for it (heroHerbDeferred). */
+export function heroHerbVial(owned: Readonly<Record<number, number>>): number | undefined {
+    if (!heroHerbDeferred(id => owned[id] ?? 0)) return undefined;
+    return HERO_VIALS.find(id => (owned[id] ?? 0) > 0);
+}
+
+/**
+ * The whole quest kit out of the start bank, with every coin for the armour shops: the prep then goes from Valaine to
+ * Achietties with no second bank visit. Undefined when the bank lacks a part that no armour shop sells.
+ */
+export function heroDirectKit(bank: Record<number, number>, attackLevel: number): Array<{ id: number; amount: number }> | undefined {
+    const has = (id: number) => (bank[id] ?? 0) > 0;
+    const herbVial = heroHerbVial(bank);
+    if (!has(HERO_PREP_ITEMS.harralanderUnf) && herbVial === undefined) return undefined;
+    if (![HERO_PREP_ITEMS.pickaxe, HERO_PREP_ITEMS.logs, HERO_PREP_ITEMS.tinderbox].every(has)) return undefined;
+    return buildHeroPrepPackRequests(bank, { attackLevel, herbVial })
+        .map(r => r.id === HERO_PREP_ITEMS.coins ? { id: r.id, amount: Math.min(bank[r.id] ?? 0, 10_000) } : r)
+        .filter(r => has(r.id));
+}
 // Shop base costs (knowledge/items.json `cost`); the observed sell prices ran about 6.5% above base (seed 9 spent 5,557
 // coins on body + helm + 80 runes, base 5,216), so the budget carries a 12% margin.
-const ARMOUR_BASE_COST: Readonly<Record<number, number>> = {
-    [HERO_PREP_ITEMS.blackBody]: 3840,
-    [HERO_PREP_ITEMS.blackHelm]: 1056,
-    [HERO_PREP_ITEMS.blackLegs]: 1920,
-};
+const ARMOUR_BASE_COST: Readonly<Record<number, number>> = Object.fromEntries(HERO_ARMOUR.map(a => [a.id, a.cost]));
 const TINDERBOX_COST = 1;
 const TELE_RUNE_COST = 4 * (50 + 15 + 15);
-const ARMOUR_PRICE_MARGIN = 1.12;
+const ARMOUR_PRICE_MARGIN = HERO_PRICE_MARGIN;
 // Coins that must stay after the armour: Gerrant's rod and bait, a Jatix vial, and quest-hero's two 30-coin ships
 // (Captain Barnaby to Brimhaven, the Brimhaven customs officer back to Ardougne). Seed 7 (hosted run 48219508467)
 // left 62 coins after the armour, ran short at Gerrant ("You don't have enough coins.") and failed at Barnaby.
-export const HERO_COIN_RESERVE = 300;
+export { HERO_COIN_RESERVE };
 // Armour Horvik stocks, so he buys it back (SHOP_SEEN horviks-armour-shop). A conservative coin yield per piece sizes
 // the withdrawal; the sale loop stops on live coins.
 export const HORVIK_SELLABLE = [1115, 1101, 1067, 1119, 1105, 1117, 1103] as const;
@@ -135,46 +150,39 @@ export interface HeroArmourCoinPlan {
 }
 
 // Valaine sells at shop_sell_multiplier=1300 (champions_guild.npc:27): black full helm 1,372 + black platelegs 2,496.
-const VALAINE_HELM_PRICE = Math.floor((ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackHelm] ?? 0) * 1.3);
-const VALAINE_LEGS_PRICE = Math.floor((ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackLegs] ?? 0) * 1.3);
-// Post-armour coin floor: Gerrant rod (5..7) + 25 bait (75..80) + Barnaby ship (30) + buffer (25), plus 30 for customs if no laws.
-const POST_ARMOUR_MIN_COINS = 135;
-const AUBURY_RUNE_UNIT = 4;
+const armourPrice = (id: number) => HERO_ARMOUR.find(a => a.id === id)!.price;
+// Aubury's rune shelves (varrock.inv runeshop: 2,000 of each element; aubury sell 1000, delta 10; runes.obj cost 4).
+const AUBURY_RUNE_COST = 4, AUBURY_RUNE_BASE = 2000, AUBURY_SELL = 1000, AUBURY_DELTA = 10;
+export const auburyRunePrice = (shelf: number): number => shopUnitPrice(AUBURY_RUNE_COST, AUBURY_SELL, AUBURY_DELTA, shelf, AUBURY_RUNE_BASE);
 
-/** Exact runes to buy at Aubury within live coins left after Horvik, keeping Valaine + Gerrant + Barnaby covered. */
+/** The coins that Aubury must leave: Valaine's pieces at her full-shelf price, then Gerrant and the ships. */
+export function heroAuburyKeep(lawRunes: number, need: { helm: boolean; legs: boolean }): number {
+    return (need.helm ? armourPrice(HERO_PREP_ITEMS.blackHelm) : 0) + (need.legs ? armourPrice(HERO_PREP_ITEMS.blackLegs) : 0) + HERO_POST_ARMOUR_COINS + (lawRunes < 3 ? 30 : 0);
+}
+
+const AUBURY_RUNES = [
+    { id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, float: 45 },
+    { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, float: 10 },
+    { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, float: 10 },
+] as const;
+
+/**
+ * The runes to buy at Aubury for the quest's teleports (heroTeleportBill), then a float for the rows after it. `have` is
+ * the bank and the pack together, `pack` the pack alone. None when the bill is held: the shop is a detour. The air
+ * runes come first: other players empty the water shelf, and at 8 waters a unit costs 24 coins against 4 (live
+ * NotHaggis spent its coins on those 8, had 12 airs and walked three teleports).
+ */
 export function heroAuburyRuneBuy(
     have: Readonly<Record<number, number>>,
     pack: Readonly<Record<number, number>>,
-    liveCoins: number,
-    opts: { helm: boolean; legs: boolean; tinder: boolean; forceFull?: boolean },
+    bill: Readonly<Record<number, number>> = heroTeleportBill(),
 ): Array<{ id: number; pattern: RegExp; wantTotal: number }> {
     if ((have[HERO_PREP_ITEMS.lawRune] ?? 0) < 1) return [];
-    const valaineExact = (opts.helm ? VALAINE_HELM_PRICE : 0) + (opts.legs ? VALAINE_LEGS_PRICE : 0) + (opts.tinder ? 2 : 0);
-    const postReserve = POST_ARMOUR_MIN_COINS + ((have[HERO_PREP_ITEMS.lawRune] ?? 0) < 3 ? 30 : 0);
-    let budget = liveCoins - valaineExact - postReserve;
-    if (budget < AUBURY_RUNE_UNIT) return [];
-    // Prioritize Water (unlocks all 5 Falador/Ardougne teleports), then Fire (Varrock teleports), then Air.
-    const targets: ReadonlyArray<{ id: number; pattern: RegExp; want: number }> = opts.forceFull
-        ? [
-            { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, want: 15 },
-            { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, want: 15 },
-            { id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, want: 50 },
-        ]
-        : [
-            { id: HERO_PREP_ITEMS.waterRune, pattern: /^water rune$/i, want: 15 },
-            { id: HERO_PREP_ITEMS.fireRune, pattern: /^fire rune$/i, want: 10 },
-            { id: HERO_PREP_ITEMS.airRune, pattern: /^air rune$/i, want: 45 },
-        ];
-    const out: Array<{ id: number; pattern: RegExp; wantTotal: number }> = [];
-    for (const t of targets) {
-        const deficit = Math.max(0, t.want - (have[t.id] ?? 0));
-        if (deficit <= 0) continue;
-        const affordable = Math.min(deficit, Math.floor(budget / AUBURY_RUNE_UNIT));
-        if (affordable <= 0) continue;
-        out.push({ id: t.id, pattern: t.pattern, wantTotal: (pack[t.id] ?? 0) + affordable });
-        budget -= affordable * AUBURY_RUNE_UNIT;
-    }
-    return out;
+    const short = (want: (r: typeof AUBURY_RUNES[number]) => number) => AUBURY_RUNES
+        .map(r => ({ id: r.id, pattern: r.pattern, wantTotal: (pack[r.id] ?? 0) + Math.max(0, want(r) - (have[r.id] ?? 0)) }))
+        .filter(r => r.wantTotal > (pack[r.id] ?? 0));
+    const billed = short(r => bill[r.id] ?? 0);
+    return billed.length ? [...billed, ...short(r => r.float)] : [];
 }
 
 /** Teleport runes to carry out of the start bank for Varrock Tele (into Horvik) and Falador Tele (out of Valaine). */
@@ -218,8 +226,6 @@ export function canDeferGerrantSupplies(
     if ((!needs.rod && !needs.bait) || needs.pick || needs.tinder || needs.logs) return false;
     return (bank[HERO_PREP_ITEMS.coins] ?? 0) >= heroDeferGerrantMinCoins(bank[HERO_PREP_ITEMS.lawRune] ?? 0);
 }
-
-const DRUID_PLAIN_FOOD = [385, 373, 379, 329, 361, 333] as const;
 
 /** Withdraw plan for Taverley Chaos Druids: melee weapon + 5 plain food (skips redundant initial bank trip) + Falador Teleport + vial for inline unf brew. */
 export function buildDruidPrepWithdraw(
@@ -326,13 +332,6 @@ async function sellArmourToHorvik(q: QuestPrepHandle, targetCoins: number): Prom
     console.log(`HERO_PREP_SELL ${JSON.stringify({ sold, coins: q.cnt(HERO_PREP_ITEMS.coins), target: targetCoins })}`);
 }
 
-/** The loot the harralander hunt leaves. It takes each herb from irit up: herb-druids brews the banked ones for 2,500 to
- *  4,000 Herblore XP each, which its own farm makes in 100 ticks or more, and a pickup costs about 2. */
-export const DRUID_IGNORE_NON_HARRA_IDS = [
-    199, 201, // guam, marrentill
-    231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
-] as const;
-
 async function closeAnyDialog(q: QuestPrepHandle): Promise<void> {
     for (let i = 0; i < 6 && q.dialogOpen(); i++) {
         await q.s.direct({ type: 'closeModal', reason: 'hero-prep close dialog' });
@@ -384,20 +383,6 @@ async function buyValaineBlackArmour(q: QuestPrepHandle, needHelm: boolean, need
     }
 }
 
-async function fillVialAtFountain(q: QuestPrepHandle, fountainSpot: { x: number; z: number; level: number }): Promise<void> {
-    await q.travel('to fountain for vial', { x: fountainSpot.x, z: fountainSpot.z, tol: 2 });
-    for (let k = 0; k < 5 && !q.has(HERO_PREP_ITEMS.vialWater); k++) {
-        await q.guard('fill vial');
-        const water = (q.st()?.nearbyLocs ?? [])
-            .filter((l: any) => l.id === 879 || l.id === 874 || /fountain|sink|pump|well/i.test(l.name ?? ''))
-            .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999))[0];
-        if (water) await q.useOnLoc(HERO_PREP_ITEMS.vialEmpty, water);
-        await q.waitUntil(() => q.has(HERO_PREP_ITEMS.vialWater), 8);
-    }
-    if (!q.has(HERO_PREP_ITEMS.vialWater)) await q.fail('failed to fill vial of water');
-    await q.waitTicks(2);
-}
-
 // Gerrant's prices with a shop margin over the obj cost (fishing.obj: fishing_rod 5, fishing_bait 3).
 const GERRANT_ROD_COINS = 7, GERRANT_BAIT_COINS = 4, HERO_BAIT_MIN = 15, HERO_BAIT_WANT = 25;
 // The Gerrant buy on a start near Port Sarim, sized to the pack coins: the rod when missing and bait up to
@@ -434,23 +419,20 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
     const needHelm = (bank[HERO_PREP_ITEMS.blackHelm] ?? 0) === 0;
     const needLegs = (bank[HERO_PREP_ITEMS.blackLegs] ?? 0) === 0;
     let needTinder = (bank[HERO_PREP_ITEMS.tinderbox] ?? 0) === 0;
-    const needAirRunes = (bank[HERO_PREP_ITEMS.airRune] ?? 0) < 40;
-    const needWaterRunes = (bank[HERO_PREP_ITEMS.waterRune] ?? 0) < 15;
-    const needFireRunes = (bank[HERO_PREP_ITEMS.fireRune] ?? 0) < 15;
-    const wantTeleRunes = (bank[HERO_PREP_ITEMS.lawRune] ?? 0) > 0 && (needAirRunes || needWaterRunes || needFireRunes);
+    const attackLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
+    const wantTeleRunes = heroAuburyRuneBuy(bank, {}).length > 0;
     const coinPlan = planHeroArmourCoins(bank, { body: needBody, helm: needHelm, legs: needLegs, tinder: needTinder, teleRunes: wantTeleRunes });
-    const needTeleRunes = coinPlan.buyTeleRunes;
     const estimatedAfterHorvik = (bank[HERO_PREP_ITEMS.coins] ?? 0) - (needBody ? (ARMOUR_BASE_COST[HERO_PREP_ITEMS.blackBody] ?? 0) : 0);
-    const mayBuyAubury = wantTeleRunes && (
-        needTeleRunes
-        || heroAuburyRuneBuy(bank, {}, estimatedAfterHorvik, { helm: needHelm, legs: needLegs, tinder: needTinder }).length > 0
-    );
+    const keepOf = (laws: number) => heroAuburyKeep(laws, { helm: needHelm, legs: needLegs });
+    const mayBuyAubury = wantTeleRunes && estimatedAfterHorvik - keepOf(bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= AUBURY_RUNE_COST;
+    const directKit = coinPlan.sell.length ? undefined : heroDirectKit(bank, attackLevel);
+    let staged = false;
     if (needBody || needHelm || needLegs || needTinder || mayBuyAubury) {
-        console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan, mayBuyAubury })}`);
+        console.log(`HERO_PREP_COINS ${JSON.stringify({ coins: bank[HERO_PREP_ITEMS.coins] ?? 0, ...coinPlan, mayBuyAubury, direct: directKit !== undefined })}`);
         const nearVarrock = q.lvl() === 0 && q.cheb(VARROCK_TELE_LAND.x, VARROCK_TELE_LAND.z) <= 80;
         const sellSlots = coinPlan.sell.reduce((n, s) => n + s.amount, 0);
-        const startTele = heroStartTeleRunes(bank, magicLvl, nearVarrock, mayBuyAubury && needWaterRunes, sellSlots);
-        await withdrawIdsChecked(q, [
+        const startTele = heroStartTeleRunes(bank, magicLvl, nearVarrock, mayBuyAubury, sellSlots);
+        await withdrawIdsChecked(q, directKit ?? [
             { id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 10_000) },
             ...coinPlan.sell,
             ...startTele.withdraw,
@@ -480,15 +462,11 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             [HERO_PREP_ITEMS.fireRune]: q.cnt(HERO_PREP_ITEMS.fireRune),
             [HERO_PREP_ITEMS.airRune]: q.cnt(HERO_PREP_ITEMS.airRune),
         };
-        const auburyBuy = heroAuburyRuneBuy(postStartHave, packRunes, q.cnt(HERO_PREP_ITEMS.coins), {
-            helm: needHelm,
-            legs: needLegs,
-            tinder: false,
-            forceFull: needTeleRunes,
-        });
-        if (auburyBuy.length > 0) {
+        const auburyBuy = heroAuburyRuneBuy(postStartHave, packRunes);
+        const keep = keepOf(postStartHave[HERO_PREP_ITEMS.lawRune] ?? 0);
+        if (auburyBuy.length > 0 && q.cnt(HERO_PREP_ITEMS.coins) - keep >= AUBURY_RUNE_COST) {
             await fromBank(q, () => q.travel('to aubury runes', { x: AUBURY_RUNE_SHOP.x, z: AUBURY_RUNE_SHOP.z, tol: 2 }));
-            await buyFromNpcShop(q, /^aubury$/i, auburyBuy);
+            await buyFromNpcShop(q, /^aubury$/i, auburyBuy, { coins: { keep, price: (_id, shelf) => auburyRunePrice(shelf) } });
         }
         await closeBankChecked(q);
         if (needHelm || needLegs) {
@@ -499,10 +477,40 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             await buyFromNpcShop(q, /^louie legs$/i, [{ id: HERO_PREP_ITEMS.blackLegs, pattern: /^black platelegs$/i, wantTotal: 1 }]);
         }
         const fallyTeleOk = await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
-        bank = await openBankChecked(q, 'post black armour bank', fallyTeleOk ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
-        await depositAllExcept(q, new Set());
-        bank = bankCounts(q.s);
+        staged = directKit !== undefined && heroKitStaged(q);
+        if (!staged) {
+            bank = await openBankChecked(q, 'post black armour bank', fallyTeleOk ? FALADOR_WEST_BANK : VARROCK_WEST_BANK);
+            await depositAllExcept(q, new Set());
+            bank = bankCounts(q.s);
+        }
     }
+    if (!staged) await stageHeroKitFromBank(q, bank, magicLvl, attackLevel);
+
+    if (!heroKitStaged(q)) await q.fail(`hero-prep kit short: ${JSON.stringify(q.inv().map(i => [i.id, i.count]))}`);
+    if ((q.s.sdk.getEquipment?.() ?? []).length > 0) {
+        await q.fail('hero-prep finished with equipped gear');
+    }
+
+    await q.walk('to achietties', [{ ...ACHIETTIES_SPOT, tol: 2 }]);
+    q.milestone('hero-prep staged');
+}
+
+/** True when the pack holds the quest kit, with coins for Gerrant's rod and bait when those are not held. */
+function heroKitStaged(q: QuestPrepHandle): boolean {
+    const herb = q.has(HERO_PREP_ITEMS.harralanderUnf) || HERO_VIALS.some(id => q.has(id));
+    const fishing = (q.has(HERO_PREP_ITEMS.rod) && q.cnt(HERO_PREP_ITEMS.bait) >= 15)
+        || q.cnt(HERO_PREP_ITEMS.coins) >= heroDeferGerrantMinCoins(q.cnt(HERO_PREP_ITEMS.lawRune));
+    return herb && fishing && [
+        HERO_PREP_ITEMS.pickaxe, HERO_PREP_ITEMS.logs, HERO_PREP_ITEMS.tinderbox,
+        HERO_PREP_ITEMS.blackHelm, HERO_PREP_ITEMS.blackBody, HERO_PREP_ITEMS.blackLegs,
+    ].every(id => q.has(id));
+}
+
+/** The kit by bank visits: the herb before the quest when no vial is owned, the missing supplies, then the pack. */
+async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number, number>, magicLvl: number, attackLevel: number): Promise<void> {
+    let bank = startBank;
+    let needTinder: boolean;
+    const herbVial = heroHerbVial(bank);
 
     const needDruidsForHerb =
         (bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0 &&
@@ -512,7 +520,7 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         (bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0 &&
         (bank[HERO_PREP_ITEMS.vialWater] ?? 0) === 0;
 
-    if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0) {
+    if ((bank[HERO_PREP_ITEMS.harralanderUnf] ?? 0) === 0 && herbVial === undefined) {
         if (needDruidsForHerb) {
             if (q.lvl() !== 0 || q.cheb(FALADOR_WEST_BANK.x, FALADOR_WEST_BANK.z) > 10) {
                 if (magicLvl >= 37 && (bank[HERO_PREP_ITEMS.lawRune] ?? 0) >= 5 && (bank[HERO_PREP_ITEMS.airRune] ?? 0) >= 3 && (bank[HERO_PREP_ITEMS.waterRune] ?? 0) >= 1) {
@@ -530,48 +538,18 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             }
             const melee = prepMeleeTier(q, bank);
             const wep = melee.find(id => (bank[id] ?? 0) > 0);
-            const hasVialWater = (bank[HERO_PREP_ITEMS.vialWater] ?? 0) > 0;
-            const ignoreIds = hasVialWater
-                ? [...DRUID_IGNORE_NON_HARRA_IDS, HERO_PREP_ITEMS.vialWater]
-                : DRUID_IGNORE_NON_HARRA_IDS;
             for (let round = 0; round < 5; round++) {
                 const druidPlan = buildDruidPrepWithdraw(bank, wep, magicLvl);
                 if (druidPlan.requests.length > 0) {
                     await withdrawIdsChecked(q, druidPlan.requests);
-                    await closeBankChecked(q);
-                    if (wep && q.has(wep)) await equipFirstOwned(q, melee);
-                } else {
-                    await closeBankChecked(q);
                 }
-                await runGenericCombatSession(q.s as any, {
-                    target: 'taverley_druid',
-                    cap: 1800,
-                    maximum: 150,
-                    includeGlobalLoot: false,
-                    ignoreLootIds: ignoreIds,
-                    stop: () => q.has(HERO_PREP_ITEMS.harralander) || q.has(HERO_PREP_ITEMS.grimyHarralander),
-                    env: { BANK_PACK: '1' },
-                });
+                await closeBankChecked(q);
+                await huntHarralander(q, { finalBank: !druidPlan.canFallyTele });
                 if (druidPlan.canFallyTele) {
                     await castHeroTeleport(q, 'magic:falador_teleport', FALADOR_TELE_LAND);
                 }
-                // Brew Harralander potion (unf) inline right after Falador Teleport so we open Falador West Bank once instead of twice.
-                if (q.has(HERO_PREP_ITEMS.grimyHarralander) && !q.has(HERO_PREP_ITEMS.harralander)) {
-                    const herbSlot = q.slot(HERO_PREP_ITEMS.grimyHarralander);
-                    if (herbSlot !== undefined) {
-                        await q.s.direct({ type: 'useInventoryItem', slot: herbSlot, optionIndex: 1, reason: 'identify harralander inline' });
-                        await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralander), 6);
-                    }
-                }
-                if (q.has(HERO_PREP_ITEMS.harralander) && !q.has(HERO_PREP_ITEMS.vialWater) && q.has(HERO_PREP_ITEMS.vialEmpty)) {
-                    await fillVialAtFountain(q, FALADOR_WATERPUMP);
-                }
-                if (q.has(HERO_PREP_ITEMS.harralander) && q.has(HERO_PREP_ITEMS.vialWater)) {
-                    for (let k = 0; k < 3 && !q.has(HERO_PREP_ITEMS.harralanderUnf); k++) {
-                        await q.useOnItem(HERO_PREP_ITEMS.harralander, HERO_PREP_ITEMS.vialWater);
-                        await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralanderUnf), 6);
-                    }
-                }
+                // The brew at the pump beside the landing opens the bank once instead of twice.
+                await brewHarralander(q, FALADOR_WATERPUMP);
                 bank = await openBankChecked(q, 'post druid harralander check', FALADOR_WEST_BANK);
                 await unequipAll(q);
                 await depositAllExcept(q, new Set());
@@ -597,20 +575,10 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
             { id: takeHerbId, amount: 1 },
             ...(takeVialId ? [{ id: takeVialId, amount: 1 }] : [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 120) }]),
         ]);
-        await closeBankChecked(q);
-
-        if (!q.has(HERO_PREP_ITEMS.harralander) && q.has(HERO_PREP_ITEMS.grimyHarralander)) {
-            const herbSlot = q.slot(HERO_PREP_ITEMS.grimyHarralander);
-            if (herbSlot !== undefined) {
-                await q.s.direct({ type: 'useInventoryItem', slot: herbSlot, optionIndex: 1, reason: 'identify harralander' });
-                await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralander), 6);
-            }
-        }
-        if (!q.has(HERO_PREP_ITEMS.harralander)) await q.fail('could not clean harralander');
 
         if (!q.has(HERO_PREP_ITEMS.vialWater)) {
             if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
-                await q.travel('to jatix for vial', { x: 2899, z: 3427, tol: 2 });
+                await fromBank(q, () => q.travel('to jatix for vial', { x: 2899, z: 3427, tol: 2 }));
                 await buyFromNpcShop(q, /^jatix$/i, [{ id: HERO_PREP_ITEMS.vialEmpty, pattern: /^vial$/i, wantTotal: 1 }]);
                 if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
                     await q.travel('to aemad for vial of water', { x: 2613, z: 3294, tol: 2 });
@@ -627,16 +595,9 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
                     await q.fail(`failed to buy vial from Jatix, Aemad, or Jiminua ${waitOfflineText(60)}`);
                 }
             }
-            if (!q.has(HERO_PREP_ITEMS.vialWater)) {
-                await fillVialAtFountain(q, FALADOR_WATERPUMP);
-            }
         }
-
-        for (let k = 0; k < 3 && !q.has(HERO_PREP_ITEMS.harralanderUnf); k++) {
-            await q.useOnItem(HERO_PREP_ITEMS.harralander, HERO_PREP_ITEMS.vialWater);
-            await q.waitUntil(() => q.has(HERO_PREP_ITEMS.harralanderUnf), 6);
-        }
-        if (!q.has(HERO_PREP_ITEMS.harralanderUnf)) await q.fail('failed to brew harralander potion (unf)');
+        await closeBankChecked(q);
+        if (!(await brewHarralander(q, FALADOR_WATERPUMP))) await q.fail('failed to brew harralander potion (unf)');
 
         bank = await openBankChecked(
             q,
@@ -717,32 +678,8 @@ export async function ensureHeroPrep(q: QuestPrepHandle): Promise<void> {
         bank = bankCounts(q.s);
     }
 
-    const attackLevel = q.s.sdk.getSkill('Attack')?.baseLevel ?? 1;
-    const packRequests = buildHeroPrepPackRequests(bank, { attackLevel });
-    await withdrawIdsChecked(q, packRequests);
+    await withdrawIdsChecked(q, buildHeroPrepPackRequests(bank, { attackLevel, herbVial }));
     await closeBankChecked(q);
-
-    for (const reqId of [
-        HERO_PREP_ITEMS.harralanderUnf,
-        HERO_PREP_ITEMS.pickaxe,
-        HERO_PREP_ITEMS.logs,
-        HERO_PREP_ITEMS.tinderbox,
-        HERO_PREP_ITEMS.blackHelm,
-        HERO_PREP_ITEMS.blackBody,
-        HERO_PREP_ITEMS.blackLegs,
-    ]) {
-        if (!q.has(reqId)) await q.fail(`hero-prep missing staged item ${reqId}`);
-    }
-    const gerrantCoveredByCoins = q.cnt(HERO_PREP_ITEMS.coins) >= heroDeferGerrantMinCoins(q.cnt(HERO_PREP_ITEMS.lawRune));
-    if (!gerrantCoveredByCoins && (!q.has(HERO_PREP_ITEMS.rod) || q.cnt(HERO_PREP_ITEMS.bait) < 15)) {
-        await q.fail(`hero-prep missing fishing rod/bait and coins (${q.cnt(HERO_PREP_ITEMS.coins)}) too low to defer Gerrant`);
-    }
-    if ((q.s.sdk.getEquipment?.() ?? []).length > 0) {
-        await q.fail('hero-prep finished with equipped gear');
-    }
-
-    await q.walk('to achietties', [{ ...ACHIETTIES_SPOT, tol: 2 }]);
-    q.milestone('hero-prep staged');
 }
 
 // The count of an item in the pack and worn.

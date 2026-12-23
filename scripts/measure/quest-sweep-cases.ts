@@ -8,7 +8,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -22,6 +22,8 @@ export const STRICT_SWEEP_CASE_ENV = [
     `QUEST_SWEEP_EMPTY_SHOPS=${[558, ...Array.from({ length: 7 }, (_, i) => 560 + i), 313, 314, 229, 227, 221, 882].join(',')}`,
     'QUEST_SWEEP_NO_TOLL_BANK=1', 'QUEST_SWEEP_STRICT_SOURCES=1',
 ];
+// STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
+const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 const mmDemonPreset = (id: number) => ({
   ...PRESETS.quest_mm_s130!, skills: IRONMAN_MM_SKILLS, equipment: [{ id, count: 1, slot: 3 }],
@@ -468,6 +470,26 @@ export function buildQuestSweepCases(): BenchCase[] {
         for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
         return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
       })() },
+    // The live strict account's Scorpion Catcher (DeadHaggis plan-36): from the end of Big Chompy Bird Hunting with the
+    // Barcrawl not started, Tree Gnome Village and The Grand Tree done, and the runes, levels and coins it held there.
+    { key: 'extra:sweep-scorpion-live', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', 'CAP=4500', 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2631, z: 2983, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
+    // The same account stopped in the tour at Varrock, before the Seer (journal stage 1): the card signed by the Rising Sun
+    // (%barcrawl 77 = 1 plus bit 11) and the cage with scorpion C (462). It goes on in place and still needs the Seer.
+    { key: 'extra:sweep-scorpion-resume-tour', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', 'CAP=4500'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 3214, z: 3422, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 76: 1, 77: 2049, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71 },
+        inventory: [[995, 198], [563, 5], [556, 19], [555, 2], [557, 1], [455, 1], [462, 1], [329, 1], [329, 1], [329, 1], [329, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 1700], [563, 100], [556, 120], [554, 30], [329, 170]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"quest":"scorpion","stage":1/m.test(s) && /^BARCRAWL_PLAN .*"resume":true/m.test(s) },
     // Scorpion Catcher at journal stage 1 (Thormac gave the cage, %scorpcatcher 76 = 1) from the Camelot bank, the cage
     // banked with 1,000 coins. Before the stage-1 resume, the sweep refused: "journal stage 1 has no resume from the
     // start tile".
@@ -727,6 +749,72 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: (PRESETS.quest_itgronigen!.inventory ?? []).filter(i => ![960, 2349, 1775].includes(i.id) || (items as readonly number[]).includes(i.id)),
         bank: bank.map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) } as BenchCase)),
+    // The passing stops of quest/passing-stops.ts, at the skills and the bank of live MoreHaggis plan-31. 'stops' makes the
+    // Observatory's molten glass on Entrana and takes 4 planks by the Barbarian Outpost; the tick difference of the two
+    // cases is what the stops cost Holy Grail.
+    ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, ...(mode === 'stops' ? ['QUEST_PASSING_STOPS=1'] : [])],
+      presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 500, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0 },
+        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && (mode === 'stops'
+        ? /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s) && /^QUEST_PASSING_STOP .*"stop":"outpost-planks","item":960,"took":[34]/m.test(s)
+        : !/^QUEST_PASSING_STOP /m.test(s)) } as BenchCase)),
+    // What the stops save. The Dragon Slayer sweep from the Dwarven Mine exit, where the steel nails step of its row ends,
+    // with the bank of live MoreHaggis plan-32 and the 4 outpost planks in it or none: 'plain' walks to the outpost and
+    // back for 3. Both take 2 planks on Crandor. The lobster pot is in the bank: live accounts buy it at Gerrant, but
+    // this account has no record of his shelf and would take the pot spawn by the Fishing Guild.
+    ...(['plain', 'planks'] as const).map((mode) => ({ key: `extra:sweep-dragon-passing-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'dragon', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1'],
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2951, z: 3451, level: 0 }, inventory: [], coins: 0,
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1925, count: 10 }, { id: 1265, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }, ...(mode === 'planks' ? [{ id: 960, count: 4 }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 16 /m.test(s)
+        && /^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":2/m.test(s)
+        && /^QUEST_SWEEP_GATHER .*"item":960,/m.test(s) === (mode === 'plain') } as BenchCase)),
+    // The qp-early-xp row from East Ardougne with the Observatory's planks and glass in the bank or none of them.
+    ...(['gather', 'banked'] as const).map((mode) => ({ key: `extra:qp-early-xp-row-observatory-${mode}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_murder', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-early-xp'],
+      presetConfig: { ...PRESETS.quest_murder!, position: { x: 2659, z: 3289, level: 0 }, inventory: [], equipment: [], coins: 0, skills: { ...LIVE_GRAIL_SKILLS, Defence: 99 },
+        bank: [{ id: 995, count: 2000 }, { id: 2349, count: 1 }, { id: 1333, count: 1 }, { id: 329, count: 180 }, { id: 1925, count: 9 }, ...(mode === 'banked' ? [{ id: 960, count: 3 }, { id: 1775, count: 1 }] : [])] },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE quest-sweep itgronigen staged /m.test(s)
+        && /^QUEST_SWEEP_GATHER .*"item":960,/m.test(s) === (mode === 'gather') } as BenchCase)),
+    // The dye chain of Goblin Diplomacy (quest/passing-stops.ts). Each pair gives what one host pays.
+    // Digsite Quest and the walk to the Varrock west bank that qp-free-early starts with, with the redberry stop or not.
+    ...(['plain', 'redberries'] as const).map((mode) => ({ key: `extra:dig-to-varrock-${mode}`, script: 'scripts/chain.ts', preset: 'quest_dig', timeoutMs: 900_000,
+      scriptArgs: [`scripts/aio-quester.ts sweep dig${mode === 'redberries' ? ' QUEST_PASSING_STOPS=1' : ''}`, 'scripts/aio-logistics.ts bank-all 3185 3436 0'],
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [], bank: [...(PRESETS.quest_dig!.inventory ?? []), { id: 995, count: 2000 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && /QUEST_PASSING_STOP .*"stop":"redberries","item":1951,"took":3/m.test(s) === (mode === 'redberries') } as BenchCase)),
+    // Holy Grail with the stops of extra:sweep-grail-passing-stops in both arms: 'stops' owns the redberries, so it also
+    // buys the woad leaves and starts Goblin Diplomacy; 'plain' has it started and owns none.
+    ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-grail-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_grail', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'grail', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1'],
+      presetConfig: { ...PRESETS.quest_grail!, position: { x: 2763, z: 3516, level: 0 }, inventory: [], coins: 0, skills: LIVE_GRAIL_SKILLS, varps: { ...PRESETS.quest_grail!.varps, 176: 0, 62: mode === 'plain' ? 1 : 0 },
+        bank: [{ id: 35, count: 1 }, { id: 1329, count: 1 }, { id: 995, count: 20_000 }, { id: 563, count: 11 }, { id: 556, count: 67 }, { id: 555, count: 8 }, { id: 329, count: 200 }, { id: 1925, count: 10 },
+          ...(mode === 'stops' ? [{ id: 1951, count: 3 }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 9 /m.test(s) && /^QUEST_PASSING_STOP .*"stop":"entrana-glass","item":1775,"took":1/m.test(s)
+        && /^QUEST_PASSING_STOP .*"stop":"woad","item":1793,"took":2/m.test(s) === (mode === 'stops')
+        && /^QUEST_PASSING_STOP \{"stop":"bartender","ticks":\d+\}/m.test(s) === (mode === 'stops') } as BenchCase)),
+    // Dragon Slayer as extra:sweep-dragon-passing-planks (whose preset has Goblin Diplomacy complete) and with
+    // the live Draynor food pass in both arms: the redberries and the woad leaves in the bank or not.
+    ...(['plain', 'stops'] as const).map((mode) => ({ key: `extra:sweep-dragon-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'dragon', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1', 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2951, z: 3451, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 62: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1925, count: 10 }, { id: 1265, count: 1 },
+          { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }, { id: 960, count: 4 },
+          ...[2229, 2233, 2235, 2227].map((id) => ({ id, count: 3 })), ...(mode === 'stops' ? [{ id: 1951, count: 3 }, { id: 1793, count: 2 }] : [])] },
+      pass: (s: string) => ok(s) && /^DRAGON_SAIL /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":2/m.test(s)
+        && /^QUEST_PASSING_STOP .*"stop":"dyes","item":1769,"took":1/m.test(s) === (mode === 'stops') } as BenchCase)),
+    // What the chain saves: Goblin Diplomacy from the Observatory Quest end. 'gather' owns 2 of the 3 redberries, so it
+    // buys one at Wydin with no restock wait; a live account waits twice logged out, at 2 relogs. 'banked' owns the dyes
+    // and has met the bartender, 'new' owns the dyes only. All kill for the mail: compare the ticks without those of
+    // QUEST_SWEEP_KILLS.
+    ...(['gather', 'new', 'banked'] as const).map((mode) => ({ key: `extra:sweep-gobdip-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_gobdip', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'gobdip'],
+      presetConfig: { ...PRESETS.quest_gobdip!, position: { x: 2440, z: 3160, level: 0 }, equipment: [], inventory: [], skills: { ...LIVE_GRAIL_SKILLS, Defence: 99 },
+        ...(mode === 'banked' ? { varps: { ...PRESETS.quest_gobdip!.varps, 62: 1 } } : {}),
+        bank: [{ id: 995, count: 2000 }, { id: 1329, count: 1 }, { id: 329, count: 180 }, { id: 563, count: 20 }, { id: 556, count: 60 }, { id: 555, count: 10 }, { id: 557, count: 10 },
+          ...(mode === 'gather' ? [{ id: 1951, count: 2 }] : [{ id: 1769, count: 1 }, { id: 1767, count: 1 }])] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_KILLS \{"item":288,/m.test(s) && /^QUEST_SWEEP_GATHER .*"item":1767,/m.test(s) === (mode === 'gather') } as BenchCase)),
     { key: 'extra:sweep-arena-resume-s3',script: 'scripts/aio-quester.ts', preset: 'quest_arena', scriptArgs: ['sweep', 'arena'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_arena!.varps, 17: 3 },
         equipment: [...(PRESETS.quest_arena!.equipment ?? []), { id: 74, count: 1, slot: 0 }, { id: 75, count: 1, slot: 4 }],
@@ -805,6 +893,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_cog!, varps: { ...PRESETS.quest_cog!.varps, 10: 3, 35: (1 << 2) | (1 << 4) } },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^COG_RESUME .*"placed":\["black","red"\]/m.test(s)
         && /^MILESTONE white /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE (?:1|black|red) /m.test(s) },
+    // The Digsite shop kit bought on the pass of Jatix. The same start with no coins buys nothing: the cost of the stop.
+    ...[60, 0].map((coins) => ({ key: coins ? 'extra:druid-direct-dig-kit' : 'extra:druid-direct-dig-kit-no-coins', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_druid!, inventory: [...(PRESETS.quest_druid!.inventory ?? []), ...(coins ? [{ id: 995, count: coins }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 4 /m.test(s) && /^QUEST_PASSING_SHOP .*"bought":\[229,233\]/m.test(s) === coins > 0 } as BenchCase)),
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },
@@ -1153,6 +1245,21 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: [step.text],
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, bank: [{ id: 995, count: 1000 }] },
       pass: (s: string) => /ok=1 failed=0/.test(s) && new RegExp(`boughtTotal=${bought} `).test(s) }) as BenchCase),
+    // The same visit from the palace, where Shield of Arrav ends, with and without Lowe's arrows on the way (plan-stages.ts
+    // RANGED_30_ARROW_STEP): the difference is the arrows' cost on the row.
+    ...([['thread-from-palace', []], ['arrows-thread-from-palace', [RANGED_30_ARROW_STEP]]] as const).map(([tag, first]) => ({
+      key: `extra:qp-free-early-${tag}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [...first, threadAndDigKitOrder(CURSE_KIT_THREAD + 1)].map(s => s.text),
+      presetConfig: { position: { x: 3221, z: 3476, level: 0 }, bank: [{ id: 995, count: 1000 }, { id: 882, count: 25 }] },
+      pass: (s: string) => new RegExp(`ok=${first.length + 1} failed=0`).test(s) && /boughtTotal=9 /.test(s) }) as BenchCase),
+    // ranged-30-unlock from the Falador west bank with the 25 starter arrows (the trainer walks to Lowe) and with the
+    // arrows of RANGED_30_ARROW_STEP (it stays at the chickens).
+    ...[25, RANGED_30_ARROWS].map(arrows => ({
+      key: `extra:ranged-30-row-arrows-${arrows}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [(PLAN_ROWS['ranged-30-unlock'] as { steps: { text: string }[] }).steps[0]!.text],
+      presetConfig: { position: { x: 2945, z: 3369, level: 0 }, skills: { Ranged: 1, Hitpoints: 99, Attack: 99, Strength: 99, Defence: 99 },
+        bank: [{ id: 995, count: 1000 }, { id: 841, count: 1 }, { id: 882, count: arrows }, { id: 333, count: 10 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /"targetMet":true/.test(s) }) as BenchCase),
     // Digsite from the Tourist Trap end (3306,3112) with the ropes banked: the sweep alone, or the tourist-trap row's
     // weapon step first (plan-stages.ts FIRE_MELEE_WEAPON_STEP, Zeke's mithril scimitar in Al Kharid). The weapon step's
     // ticks plus the staged ticks against the sweep alone are the weapon's path cost.
@@ -1396,6 +1503,25 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_hero_assist!.varps, 188: 5 } },
       timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('assist side room exit: cannot cast') && s.includes('sideRoom=1 key=1') },
+    // The plan row heroes-quest through the live path (plan-row-live.ts: funding bank read, knight farm, hero-prep, quest)
+    // from the end of flax-bowstrings at the Seers bank, with the staged partner. `no-air` is live NotHaggis's bank there
+    // (STAGE_STATE plan-38-flax-bowstrings); `row-live` is live DeadHaggis's, whose Lundail trip had kept 117 air runes.
+    ...([['extra:hero-row-live', { 995: 1786, 563: 102, 554: 30, 556: 117 }],
+      ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }]] as const).map(([key, stacks]): BenchCase => ({
+      key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest'],
+      companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
+      presetConfig: {
+        // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row. Doric's Quest (31) and
+        // Imp Catcher (160) are done, and with them the 62 quest points of the live accounts.
+        varps: { ...Object.fromEntries(Object.entries(PRESETS.quest_hero!.varps ?? {}).filter(([id]) => id !== '165')), 31: 100, 160: 2 },
+        position: { x: 2727, z: 3493, level: 0 }, coins: 0, equipment: [], inventory: [],
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 47, Prayer: 81, Magic: 67, Cooking: 99, Woodcutting: 99, Fletching: 40, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 91, Mining: 99, Herblore: 61, Agility: 82, Thieving: 99 },
+        bank: [...Object.entries(stacks).map(([id, count]) => ({ id: Number(id), count })),
+          ...[[1511, 3], [590, 1], [1265, 1], [1329, 1], [35, 1], [229, 1], [1590, 1], [329, 176], [333, 319], [772, 1]].map(([id, count]) => ({ id: id!, count: count! }))],
+      },
+    })),
     { key: 'extra:arrav-ready', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1'],
       companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready' }],
       pass: s => ok(s) && s.includes('helperPrep=preset') && s.includes('helperDone=true') },

@@ -15,6 +15,7 @@ import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
+import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
@@ -25,25 +26,29 @@ import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
 type Camp = Point & { ids: readonly number[]; first?: readonly number[] };
-type MasterKey = 'turael' | 'vannaka';
+type MasterKey = 'turael' | 'vannaka' | 'chaeldar';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
 // Vannaka spawns at 3147,9914 (m49_154.jm2); stand at 3145,9914 inside survivability.ts inKnownEdgeDungeon (x<=3145).
 const VANNAKA = { x: 3145, z: 9914, level: 0 };
+// Chaeldar stands in Zanaris (m50_149.jm2), west of the diamond toll door. She needs combat 70 and gives 55 to 85 kills.
+const CHAELDAR = { x: 3212, z: 9551, level: 0 };
 const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     turael: { id: 70, name: 'Turael', pos: TURAEL },
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
+    chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR },
 };
-const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, ANTIDOTE = 175;
+const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601;
-const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215;
+const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215, DRAGON_DAGGER_P = 1231, WEAPON_POISON = 187;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
 const CHAMP_GUILD_OUTSIDE = { x: 3191, z: 3363, level: 0 };
 const CHAMP_GUILD_DOOR = { id: 1805, x: 3191, z: 3363 };
@@ -178,9 +183,13 @@ const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
-export function chooseSlayerMaster(remainingXp: number): MasterKey {
+/** Coins for a Chaeldar task: a cave crawler roll buys eight bottles of antipoison. */
+const CHAELDAR_MIN_COINS = 4_500;
+export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
-    return remainingXp > 3_000 ? 'vannaka' : 'turael';
+    if (remainingXp <= 3_000) return 'turael';
+    // Chaeldar gives 55 to 85 kills a task against Vannaka's 10 to 60, so fewer trips carry the same XP.
+    return reachesChaeldar && coins >= CHAELDAR_MIN_COINS ? 'chaeldar' : 'vannaka';
 }
 
 export function shouldSkipSlayerTask(
@@ -285,6 +294,18 @@ export function shouldBuyAdamantSword(weaponId: number | undefined, remainingXp:
     if (weaponId !== undefined && STRONG_MELEE_WEAPONS.has(weaponId)) return false;
     for (const id of STRONG_MELEE_WEAPONS) if (ownedIds.has(id)) return false;
     return true;
+}
+
+/** A dropped rune scimitar replaces a weaker weapon only. The dragon dagger with its special gives 4% more Slayer XP for each
+ *  fight tick than the scimitar (hosted run 51237947923, 8 seeds, the same tasks). */
+export function wantsDroppedScimitar(weaponId: number | undefined): boolean {
+    return weaponId === undefined || !TIER1_MELEE_WEAPONS.has(weaponId);
+}
+
+/** The dagger and the poison to join: both must be in the pack (weapon_poison.rs2 opheldu). The poison does not wear off. */
+export function daggerPoisonSlots(pack: readonly { id: number; slot: number }[]): { poison: number; dagger: number } | undefined {
+    const poison = pack.find(i => i.id === WEAPON_POISON)?.slot, dagger = pack.find(i => i.id === DRAGON_DAGGER)?.slot;
+    return poison === undefined || dagger === undefined ? undefined : { poison, dagger };
 }
 
 export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
@@ -546,6 +567,7 @@ const EDGE_APPROACH = { x: 3095, z: 3469, level: 0 };
 const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons, VANNAKA_CAMPS['hill giants'], VANNAKA];
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
+const LUMBRIDGE_CHURCH = { x: 3243, z: 3207, level: 0 };
 const SEERS_BANK = { x: 2724, z: 3493, level: 0 };
 const WF_RAFT_STAND = { x: 2511, z: 3494, level: 0 }, WF_RAFT = { id: 1987, x: 2509, z: 3493 };
 const WF_ROCK = { id: 1996, x: 2512, z: 3468 }, WF_TREE = { id: 2020, x: 2512, z: 3465 };
@@ -597,6 +619,12 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: num
     }
     return out;
 }
+/** Kit that one kind of task uses. */
+const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
+/** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
+export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || antidotes.some(d => d.id === id);
+/** Kit that a task put in the bank, for the next bank stop to take back. */
+export const taskKitBanked = (bank: Stock, carried: Stock): boolean => TASK_KIT.some(id => countById(bank, id) > 0 && !countById(carried, id));
 /** Leave the cavern for more food while the exit food is still in the pack. */
 export const dagannothRestockDue = (hp: number, pack: Stock): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL;
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
@@ -1112,9 +1140,34 @@ async function talkThroughLoc(
 async function leaveZanaris(s: Session, stop: () => boolean) {
     const realm = PROFILES.jukat_dagger!.realm!;
     const p = () => s.sdk.getState()?.player;
-    if (!p() || !inZanarisRealm(p()!)) return;
+    // The walker's own ladder (3222,9588) serves the side west of the toll door. Only the market side needs this exit.
+    if (!p() || !inZanarisRealm(p()!) || p()!.worldX < realm.toll!.x) return;
     await walkLocal(s, { x: realm.ladder.x, z: realm.ladder.z - 2, level: 0 }, 2, stop, 120);
     await talkThroughLoc(s, realm.ladder, realm.ladder.say, () => !p() || !inZanarisRealm(p()!), stop, 100);
+}
+
+/** Through the swamp shed to the Zanaris side west of the toll door, with the Dramen staff worn only for the door. */
+async function enterZanaris(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const realm = PROFILES.jukat_dagger!.realm!;
+    const p = () => s.sdk.getState()?.player;
+    const inside = () => !!p() && inZanarisRealm(p()!);
+    if (inside() && p()!.worldX < realm.toll!.x) return true;
+    const worn = () => s.sdk.getEquipment().find(i => i.slot === 3)?.id;
+    const oldWeapon = worn();
+    await leaveCamp(s, walk, stop, false, true);
+    await walk({ x: realm.stand.x, z: realm.stand.z, level: 0 }, 0);
+    if (worn() !== DRAMEN_STAFF && (!(await equipBatchFastOrBot(s, [DRAMEN_STAFF], { stop })).ok || worn() !== DRAMEN_STAFF)) return false;
+    try {
+        for (let tries = 0; tries < 4 && !inside() && !stop(); tries++) {
+            await s.direct({ type: 'interactLoc', x: realm.door.x, z: realm.door.z, locId: realm.door.id, optionIndex: 1, reason: 'SDK' });
+            if (await waitUntil(s, () => stop() || inside(), { timeoutTicks: 12 })) break;
+        }
+    } finally {
+        if (oldWeapon && oldWeapon !== DRAMEN_STAFF && countById(s.sdk.getInventory(), oldWeapon) > 0) {
+            await equipBatchFastOrBot(s, [oldWeapon], { stop });
+        }
+    }
+    return inside() && !stop();
 }
 
 async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false, allowTeleExit = false) {
@@ -1158,6 +1211,8 @@ export async function rechargeSlayerPrayer(
     } = {},
 ): Promise<boolean> {
     await (deps.leave ?? leaveCamp)(s, walk, stop);
+    // The altar search serves the surface only, and Chaeldar gives her task in Zanaris.
+    if (!stop() && s.sdk.getState()?.player && inZanarisRealm(s.sdk.getState()!.player!)) await walk(LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
@@ -1168,7 +1223,9 @@ export async function rechargeSlayerPrayer(
 
 async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: () => boolean, skip = false): Promise<Task> {
     const spec = MASTERS[masterKey];
-    await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
+    if (masterKey === 'chaeldar') {
+        if (!(await enterZanaris(s, walk, stop))) throw Error('Slayer Zanaris entry failed');
+    } else await leaveCamp(s, walk, stop, masterKey === 'vannaka', true);
     await walk(spec.pos, 3);
     const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === spec.id && n.name === spec.name);
     const cursor = dialogueCursor(s);
@@ -1196,7 +1253,10 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
     return skill.baseLevel >= target && skill.experience >= xpForLevel(target);
 }
 
-const PASS = 1854;
+/** The bottles that the shelf, the coins and the free pack slots allow. The price climbs with each bottle. */
+export const affordableBottles = (want: number, stock: number, price: number, coins: number, freeSlots: number): number =>
+    Math.max(0, Math.min(want, stock, freeSlots, Math.max(coins - 60 >= price ? 1 : 0, Math.floor((coins - 60) / (price * 1.2)))));
+const ANTIDOTE_MAX_PRICE = 520; // cost 288, sold at 432 from a full shelf, and the price climbs as it empties
 // anti_poison.rs2 grants 20 or 5 timers of 30 ticks. Allow one in-flight timer,
 // six ticks to renew and three ticks for consume_effects.rs2 before the next attack.
 const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((ids, strength) =>
@@ -1212,12 +1272,14 @@ const crawlerBudget = (left: number) => 30 * left + 60;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
 // stop reserve and the ordinary assignment floor even on a short gem resume.
 export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
-function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number) {
+/** `slots` limits the bottles: a bank of one-dose bottles filled the pack, and the next task had no room for its kit. */
+export function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number, slots = 28) {
     let missing = budget - cover(pack);
     const requests: {id: number; amount: number}[] = [];
     for (const d of antidotes) {
         if (missing <= 0) break;
-        const amount = Math.min(countById(bank, d.id), Math.ceil(missing / d.cover));
+        const amount = Math.min(countById(bank, d.id), Math.ceil(missing / d.cover), slots);
+        slots -= Math.max(0, amount);
         if (amount > 0) requests.push({ id: d.id, amount });
         missing -= amount * d.cover;
     }
@@ -1240,10 +1302,28 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
 
-/** The bottles that the shelf, the coins and the free pack slots allow. The price climbs with each bottle. */
-export const affordableBottles = (want: number, stock: number, price: number, coins: number, freeSlots: number): number =>
-    Math.max(0, Math.min(want, stock, freeSlots, Math.max(coins - 60 >= price ? 1 : 0, Math.floor((coins - 60) / (price * 1.2)))));
-const ANTIDOTE_MAX_PRICE = 520; // cost 288, sold at 432 from a full shelf, and the price climbs as it empties
+
+const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
+    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+    kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
+};
+/** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
+export const spareForTask = (name: SlayerTaskName, id: number): boolean =>
+    id === 229 || BOOST_POTION_IDS.has(id) || (TASK_KIT.includes(id) && !KIT_OF_TASK[name]?.includes(id));
+
+/** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
+async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
+    await leaveCamp(s, walk, stop);
+    const p = s.sdk.getState()?.player;
+    if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
+    if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
+    try {
+        const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
+        await depositPack(s, i => !spareForTask(name, i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
+        if (foods.length > 6) await withdrawFastOrBot(s, [{ id: foods[0]!.id, amount: 6 }]);
+    } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
 
 // The paid Shantay crossing requires a pass even if the rope is already in the pack.
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12) {
@@ -1253,7 +1333,14 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     const needNosePeg = name === 'bloodveld' && !worn(NOSE_PEG) && !held(NOSE_PEG);
     const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
     const needLeafBlade = LEAF_BLADE_TASKS.has(name) && !worn(LEAF_BLADED_SPEAR) && !held(LEAF_BLADED_SPEAR);
-    // Jiminua holds ten bottles at 432 coins and up. A crawler task can need eight, and the dagger leaves 500 coins in the pack.
+    // Every master sells slayershop.inv. Buy from the one that gave the task when the account still stands beside it.
+    const nearestMaster = () => {
+        const p = s.sdk.getState()?.player;
+        const key: MasterKey = inEdgeDungeon(p) ? 'vannaka' : p && inZanarisRealm(p) ? 'chaeldar' : 'turael';
+        return { shop: new RegExp('^' + MASTERS[key].name + '$', 'i'), pos: MASTERS[key].pos };
+    };
+    const buyFromMaster = (id: number) => { const m = nearestMaster(); return buy(m.shop, m.pos, id, 1); };
+    // Jiminua holds ten bottles at 432 coins and up. A Chaeldar crawler task needs eight, and the dagger leaves 500 coins in the pack.
     const buyAntidotes = async (count: number) => {
         const price = ANTIDOTE_MAX_PRICE * count;
         if (held(995) < price + 60 && countById(s.bankView?.() ?? [], 995) > 0) {
@@ -1267,6 +1354,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const before = held(id);
         const want = total - before;
         if (want <= 0) return;
+        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop);
         await walk(where, 3);
         if (stop() || !(await s.bot.openShop(shop)).success) throw Error('Slayer supply shop unavailable ' + shop.source);
         try {
@@ -1274,12 +1362,12 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             const cash = held(995);
             const amount = partial && item && item.buyPrice > 0 ? affordableBottles(want, item.count, item.buyPrice, cash, 28 - s.sdk.getInventory().length) : want;
             if (stop() || !item || amount <= 0 || item.count < amount || item.buyPrice <= 0 || item.buyPrice * amount > cash - 60 ||
-                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id);
+                s.sdk.getInventory().length + amount > 28) throw Error('Slayer stock, cash or pack space short for ' + id + ': want ' + want + ' stock ' + (item?.count ?? 0) + ' price ' + (item?.buyPrice ?? 0) + ' coins ' + cash + ' pack ' + s.sdk.getInventory().length);
             await s.bot.buyFromShop(item, amount);
             if (!await waitUntil(s, () => held(id) >= (partial ? before + 1 : total) && held(995) < cash, { timeoutTicks: 8 })) throw Error('Slayer purchase unobserved ' + id);
         } finally { await s.bot.closeShop(); }
     };
-    if (fromMaster) await buy(/^Turael$/i, TURAEL, EARMUFFS, 1);
+    if (fromMaster) await buyFromMaster(EARMUFFS);
     if (needNosePeg) {
         if (countById(s.bankView?.() ?? [], NOSE_PEG) > 0) {
             await leaveCamp(s, walk, stop);
@@ -1292,8 +1380,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
         }
         if (!held(NOSE_PEG) && !worn(NOSE_PEG)) {
-            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
-            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, NOSE_PEG, 1);
+            await buyFromMaster(NOSE_PEG);
         }
     }
     if (needMirror) {
@@ -1308,9 +1395,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
         }
         if (!held(MIRROR_SHIELD) && !worn(MIRROR_SHIELD)) {
-            // Buy from Vannaka right in place when in Edgeville Dungeon, else Turael (identical slayershop.inv).
-            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
-            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, MIRROR_SHIELD, 1);
+            await buyFromMaster(MIRROR_SHIELD);
         }
     }
     if (needLeafBlade) {
@@ -1337,8 +1422,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
                     if (withdraw > 0) await withdrawFastOrBot(s, [{ id: 995, amount: withdraw }]);
                 } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
             }
-            const nearVannaka = inEdgeDungeon(s.sdk.getState()?.player);
-            await buy(nearVannaka ? /^Vannaka$/i : /^Turael$/i, nearVannaka ? VANNAKA : TURAEL, LEAF_BLADED_SPEAR, 1);
+            await buyFromMaster(LEAF_BLADED_SPEAR);
         }
     }
     if (name === 'cave crawlers') {
@@ -1376,6 +1460,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (!s.sdk.getState()?.bank.isOpen) await walk(inCavern ? SEERS_BANK : findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
         if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer dagannoth bank unavailable');
         try {
+            if (s.sdk.getInventory().some(i => dagannothSpare(i.id))) await depositPack(s, i => !dagannothSpare(i.id));
             await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left));
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
@@ -1385,7 +1470,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const canTeleExit = canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
         const antiBudget = taverleyAntipoisonBudget(name, canTeleExit);
         const needAntipoison = () => antiBudget > 0 && cover(s.sdk.getInventory()) < antiBudget;
-        if (needKey || needShield || (needAntipoison() && cover(s.bankView?.() ?? []) > 0)) {
+        if (needKey || needShield || (needAntipoison() && (cover(s.bankView?.() ?? []) > 0 || s.sdk.getInventory().length > 24))) {
             await leaveCamp(s, walk, stop);
             const p = s.sdk.getState()?.player;
             if (!p) throw Error('Slayer Taverley bank start unknown');
@@ -1393,11 +1478,15 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer Taverley bank unavailable');
             try {
                 const reqs: { id: number; amount: number }[] = [];
+                // One-dose bottles and the kit of other tasks leave no room for the key, the shield and full bottles.
+                if (s.sdk.getInventory().length > 20) {
+                    await depositPack(s, i => !spareForTask(name, i.id) && !(needAntipoison() && antidotes.some(d => d.id === i.id)));
+                }
                 if (needKey) reqs.push({ id: DUSTY_KEY, amount: 1 });
                 if (needShield) reqs.push({ id: ANTI_DRAGON_SHIELD, amount: 1 });
                 if (needAntipoison()) {
                     const bank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
-                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget));
+                    reqs.push(...antidoteWithdrawals(s.sdk.getInventory(), bank, antiBudget, Math.min(4, Math.max(0, 24 - s.sdk.getInventory().length))));
                 }
                 if (reqs.length) await withdrawFastOrBot(s, reqs);
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
@@ -1464,6 +1553,26 @@ async function withdrawFromNearestBank(
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
 
+/** Poisons an unpoisoned dragon dagger with an owned weapon poison and wields it again: 4 damage each 30 ticks on the target. */
+async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<boolean> {
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    if (!held(WEAPON_POISON) || stop()) return false;
+    const wielded = s.sdk.getEquipment().find(i => i.id === DRAGON_DAGGER);
+    if (wielded) {
+        if (s.sdk.getInventory().length >= 28 || !(await s.bot.unequipItem(wielded)).success) return false;
+        await waitUntil(s, () => held(DRAGON_DAGGER) > 0, { timeoutTicks: 5 });
+    }
+    const slots = daggerPoisonSlots(s.sdk.getInventory());
+    if (slots) {
+        await s.sdk.sendUseItemOnItem(slots.poison, slots.dagger);
+        await waitUntil(s, () => held(DRAGON_DAGGER_P) > 0, { timeoutTicks: 5 });
+    }
+    const dagger = held(DRAGON_DAGGER_P) ? DRAGON_DAGGER_P : DRAGON_DAGGER;
+    if (!held(dagger)) return false;
+    await equipBatchFastOrBot(s, [dagger], { stop });
+    return dagger === DRAGON_DAGGER_P;
+}
+
 async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
     const profile = PROFILES.jukat_dagger!;
     const realm = profile.realm!;
@@ -1473,24 +1582,15 @@ async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Pro
     const reqs: { id: number; amount: number }[] = [];
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
     if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
+    if (!held(WEAPON_POISON) && countById(s.bankView?.() ?? [], WEAPON_POISON) > 0) reqs.push({ id: WEAPON_POISON, amount: 1 });
     const needCoins = Math.max(0, 30_500 - held(995));
     if (needCoins > 0) reqs.push({ id: 995, amount: needCoins });
     if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
     if ((!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) || !held(DIAMOND) || held(995) < 30_060) return false;
-    if (!worn(DRAMEN_STAFF)) {
-        if (!(await equipBatchFastOrBot(s, [DRAMEN_STAFF], { stop })).ok || !worn(DRAMEN_STAFF)) return false;
-    }
     const p = () => s.sdk.getState()?.player;
     let bought = false;
     try {
-        if (!p() || !inZanarisRealm(p()!)) {
-            await leaveCamp(s, walk, stop, false, true);
-            await walk({ x: realm.stand.x, z: realm.stand.z, level: 0 }, 0);
-            for (let tries = 0; tries < 4 && (!p() || !inZanarisRealm(p()!)) && !stop(); tries++) {
-                await s.direct({ type: 'interactLoc', x: realm.door.x, z: realm.door.z, locId: realm.door.id, optionIndex: 1, reason: 'SDK' });
-                if (await waitUntil(s, () => stop() || (!!p() && inZanarisRealm(p()!)), { timeoutTicks: 12 })) break;
-            }
-        }
+        if ((!p() || !inZanarisRealm(p()!)) && !(await enterZanaris(s, walk, stop))) return false;
         if (!p() || !inZanarisRealm(p()!) || stop()) return false;
         if (p()!.worldX < realm.toll.x) {
             await walkLocal(s, { x: realm.toll.stand.x, z: realm.toll.stand.z, level: 0 }, 0, stop, 120);
@@ -1508,7 +1608,9 @@ async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Pro
             }
         } finally { await s.bot.closeShop(); }
         if (bought && !stop()) {
-            await equipBatchFastOrBot(s, [DRAGON_DAGGER], { stop });
+            if (!await poisonDragonDagger(s, stop) && countById(s.sdk.getInventory(), DRAGON_DAGGER) > 0) {
+                await equipBatchFastOrBot(s, [DRAGON_DAGGER], { stop });
+            }
         }
         return bought;
     } finally {
@@ -1757,9 +1859,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // Mountain Trolls (auto-prays Missiles if ever near Thrower Trolls), locking Protect from Melee once at camp.
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
     let lastSpecAt = -99;
+    let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
     try {
         await enterSite();
         if (stop()) return 0;
+        // The fight ticks by cause for each task (swing-gaps.ts). A bank, altar or food trip is `away`.
+        fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+            away: () => !near(s, site, 45) });
         prayer ??= protectSessionPrayer(s.sdk, protection);
         const plan = burrow || hellhounds ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
@@ -1787,9 +1893,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 victimSince = -1;
                 victimLastProgress = -1;
                 victimLastHp = undefined;
-                // Free Rune scimitar upgrade from own Fire Giant kill (+45/+44 max 22 beats DDS+spec; skip only if already wielding Rune scimitar/Dlong/Whip).
-                const curWeapId = weaponNow()?.id;
-                if (waterfall && curWeapId !== RUNE_SCIMITAR && curWeapId !== 1305 && curWeapId !== 4151 && s.sdk.getInventory().length < 28) {
+                // Free Rune scimitar upgrade from own Fire Giant kill.
+                if (waterfall && wantsDroppedScimitar(weaponNow()?.id) && s.sdk.getInventory().length < 28) {
                     const scim = (state.groundItems ?? []).find(g => g.id === RUNE_SCIMITAR && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g));
                     if (scim) {
                         const r = await s.bot.pickupItem(scim);
@@ -1976,6 +2081,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         throw Error('Slayer hunt stopped');
     } finally {
         prayer?.release();
+        if (fightTicks) {
+            fightTicks.dispose();
+            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0));
+        }
         if (leafBlade && !stop() && prevWeaponId !== undefined && prevWeaponId !== LEAF_BLADED_SPEAR) {
             const restoreIds = [prevWeaponId, ...(prevShieldId ? [prevShieldId] : [])].filter(id => countById(s.sdk.getInventory(), id) > 0);
             if (restoreIds.length > 0) await equipBatchFastOrBot(s, restoreIds, { stop });
@@ -2022,8 +2131,8 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         return Math.max(n, 0);
     };
     take(995, 15_000 - have(995));
-    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET]) take(id, 1 - have(id));
-    const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle);
+    for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
+    const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
@@ -2093,16 +2202,18 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || antidotes.some(d => d.id === i.id) || BOOST_POTION_IDS.has(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
         if (!armed(s) || stop()) throw Error('Slayer melee kit unavailable');
         observedBank = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? observedBank;
         const requests = slayerWithdrawals(inv(), observedBank, s.sdk.getSkill('Magic')?.level, maxCasts);
+        if (s.sdk.getEquipment().some(i => i.id === DRAGON_DAGGER) && countById(observedBank, WEAPON_POISON) > 0) requests.push({ id: WEAPON_POISON, amount: 1 });
         if (requests.length && !(await withdrawFastOrBot(s, requests)).ok) throw Error('Slayer bank withdrawal failed');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (countById(inv(), 995) < slayerMinCoinReserve(ownedIds(observedBank))) throw Error('Slayer bank lacks fare and supply reserve');
+    await poisonDragonDagger(s, stop);
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
@@ -2125,7 +2236,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start;
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
@@ -2150,7 +2261,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         await maybeCurePoison(s, poison);
         // On full 1-99 runs, observe the bank once on start so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = tasks === 0 && remainingXp >= 150_000 && !(s.bankView?.()?.length);
-        await provision(s, walk, stop, bankUnknown, maxCasts, poison);
+        await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
+        kitBanked = false;
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
         if (!weaponChecked) {
             weaponChecked = true;
@@ -2163,7 +2275,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
                 await provision(s, walk, stop, true, maxCasts);
             }
         }
-        const preferred = chooseSlayerMaster(remainingXp);
+        const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
+        const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
+        const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
+            countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995));
         let task = await assignment(s, walk, stop, tasks === 0, preferred);
         const eq = s.sdk.getEquipment();
         const inv = s.sdk.getInventory();
@@ -2207,7 +2322,10 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!stop()) await maybeCurePoison(s, poison);
         kills += count;
         tasks++;
+        kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: s.tick() - taskFrom, at: s.tick() - start }));
+        taskFrom = s.tick();
     }
     await leaveCamp(s, walk, stop);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {

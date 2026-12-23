@@ -3153,6 +3153,8 @@ export async function runGenericCombatSession(
         onlyLootId?: number;
         /** Optional standard spell cast when returning to bank from underground (e.g. 'falador' for Taverley scales). */
         returnTeleport?: 'falador';
+        /** False: a run with a `maximum` or potions ends where the hunt ends, and the caller travels on. */
+        finalBank?: boolean;
     },
 ): Promise<{ ok: boolean; kills: number; itemsLooted: number; bankTrips: number; walkTicks: number; detail: string; untilHeld?: boolean }> {
     const TARGET_KEY = opts.target.toLowerCase();
@@ -3435,7 +3437,7 @@ export async function runGenericCombatSession(
         const far0 = !alreadyUntilHeld && pos() && Math.max(Math.abs(pos()!.worldX - conf.spot.x), Math.abs(pos()!.worldZ - conf.spot.z)) > 15;
         const noPrayer0 = far0 ? combatPrayerShort(TARGET_KEY, prayer(), targetConf.prayer, 'enter') : undefined;
         if (noPrayer0) throw Error(noPrayer0);
-        if (cleanupScope) {
+        if (cleanupScope && opts.finalBank !== false) {
             combatRecovery = combatPotionRecovery(
                 cleanupScope,
                 () => !!potions?.blocked || loot.blocked,

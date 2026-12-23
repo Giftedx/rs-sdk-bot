@@ -115,7 +115,9 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(resumeStart(r, 'Scorpion Catcher', 3)).toMatchObject({ kind: 'resume', from: 2 });
     // Stage 1: Thormac gave the cage; the Seer is next. The sweep fetches the cage from the bank and stages at the Seers.
     expect(resumeStart(r, 'Scorpion Catcher', 1)).toMatchObject({ kind: 'resume', from: 1, held: [SCORPION_CAGE_EMPTY] });
-    expect(r.start!(1, (id) => (id === 455 ? 1 : 0), { x: 2965, z: 3376, level: 0 })).toEqual(SCORPION_SEERS);
+    // The card at stage 1 comes from the tour, which signs bars before the Seer: the run goes on in place.
+    expect(r.start!(1, () => 0, { x: 2965, z: 3376, level: 0 })).toEqual(SCORPION_SEERS);
+    expect(r.start!(1, (id) => (id === 455 ? 1 : 0), { x: 2965, z: 3376, level: 0 })).toEqual({ x: 2965, z: 3376, level: 0 });
     expect(resumeStart(r, 'Scorpion Catcher', 6).kind).toBe('refuse');
     const falador = { x: 2965, z: 3376, level: 0 };
     expect(r.start!(2, (id) => (id === 455 ? 1 : 0), falador)).toEqual(falador);

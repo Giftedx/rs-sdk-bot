@@ -8,7 +8,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { BODY, EARTH, WATER, castsToLevel, splashPlan } from '../../packages/workers/src/combat/magic';
 import { IRONMAN_SEEDS_FILE, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, writeIronmanSeed } from '../../packages/planner/src/ironman-model';
 import { planReceiptPassed, planRouteSegments } from '../measure/ironman-plan-route';
-import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
@@ -1172,9 +1172,13 @@ describe('the row runner rules', () => {
         }, 'HaggisIron');
         expect(status('started')!.startedQuests!.has("hero's quest")).toBe(true);
         expect(purchaseCost('heroes-quest', cost, status('started'))).toBe(60);
-        expect(purchaseCost('heroes-quest', cost, status('not started'))).toBe(cost);
+        // The armour is worn and one law, air and fire rune are held: the row prices the 23 runes short of its teleports.
+        const runesOnly = 23 * 24 + 135 + 60;
+        expect(purchaseCost('heroes-quest', cost, status('not started'))).toBe(runesOnly);
         // Without the tinderbox the eel is not cooked: the prep runs and the row keeps its price.
-        expect(purchaseCost('heroes-quest', cost, status('started', kit.filter(i => i.id !== 590)))).toBe(cost);
+        expect(purchaseCost('heroes-quest', cost, status('started', kit.filter(i => i.id !== 590)))).toBe(runesOnly);
+        // No bank read: the planner's price.
+        expect(purchaseCost('heroes-quest', cost, null)).toBe(cost);
         expect(purchaseCost('rune-axe', 500, status('started'))).toBe(500);
     });
 
@@ -1378,6 +1382,12 @@ test('row supplies ride earlier rows: ranged-30 keeps the Demon Slayer bones, th
     expect(order.indexOf('dragon-slayer')).toBeLessThan(order.indexOf('wc-3t-draynor'));
     const dragonNails = stepsOf('dragon-slayer').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(parseStep(dragonNails.text).args).toEqual(['12', 'QUEST=dragon', 'MITHRIL_AXE=1']);
+    // The Knight's Sword gives Smithing 82, so its row makes the nails and the axe first; FastHaggis chops after it.
+    expect(stepsOf('knights-sword').at(-1)).toEqual({ text: dragonNails.text });
+    expect(stepsOf('knights-sword').flatMap(s => s.quest ?? [])).toEqual(["The Knight's Sword"]);
+    const fast = loadIronmanAccountOrder('FastHaggis')!;
+    expect(fast.indexOf('smith-15-unlock')).toBeLessThan(fast.indexOf('knights-sword'));
+    expect(fast.indexOf('knights-sword')).toBeLessThan(fast.indexOf('wc-3t-draynor'));
     const horrorNails = stepsOf('qp-frem-ikov-misc').find(s => s.text.startsWith('scripts/route/steel-nails.ts'))!;
     expect(parseStep(horrorNails.text).args).toEqual(['8', 'QUEST=horror']);
     expect(parseStep(stepsOf('mine-zoo-iron')[0]!.text).env.BANK_IRON).toBe('last');
@@ -1480,9 +1490,16 @@ test('the curse-kit row banks the vambraces thread from the Varrock fancy dress 
     // qp-free-early buys one more for Elemental Workshop's bellows (qp-mid-skilling), right after Shield of Arrav.
     const early = (PLAN_ROWS['qp-free-early'] as { steps: RowStep[] }).steps;
     // The bank walk takes the pair quester to Varrock first (it stalled on the walk from the Seers' bank).
-    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined]);
+    expect(early.map(s => s.quest)).toEqual(['Shield of Arrav', 'Shield of Arrav', undefined, undefined]);
     expect(early[0]!.text).toBe('scripts/aio-logistics.ts bank-all 3185 3436 0');
-    const afterArrav = early[2]!;
+    // Lowe's shop is between the palace and the thread shop: ranged-30-unlock needs more than the 25 starter arrows.
+    const arrows = early[2]!;
+    expect(arrows).toBe(RANGED_30_ARROW_STEP);
+    const quiver = (count: number) => parseStatusView({ name: 'Iron', bank: [{ id: 882, name: 'Bronze arrow', count }] }, 'Iron');
+    expect(stepDecision(arrows, quiver(25)).run).toBe(true);
+    expect(stepDecision(arrows, quiver(RANGED_30_ARROWS)).run).toBe(false);
+    expect(stepDecision(arrows, view({ skills: { Ranged: 1_000_000 } })).run).toBe(false);
+    const afterArrav = early[3]!;
     expect(afterArrav.text).toContain(`STOCK_TARGET=${CURSE_KIT_THREAD + 1}`);
     expect(afterArrav.text).toContain('shop-buy varrock_fancy_dress');
     const owned = parseStatusView({ name: 'Iron', bank: [{ id: 1734, name: 'Thread', count: CURSE_KIT_THREAD }] }, 'Iron');

@@ -159,3 +159,12 @@ test('leaveDeck reaches a distant ship deck (5 tiles at Ardougne) and disembark 
         expect(interactions).toEqual([[2683, 3269, 2086, 1]]);
     } finally { deck.stop(); }
 });
+
+test('answerAll sends the dialogue once and keeps the page clicks quiet while the server drains it', async () => {
+    const f = fake();
+    let sent = 0;
+    try {
+        const r = await sail(f.s, { npc: /^monk/i, choices: [/^yes please/i], deck: MUSA, answerAll: () => { sent++; return 1; } });
+        expect(r.ok).toBe(true); expect(sent).toBe(1); expect(f.clicks()).toEqual([2]); expect(r.ticks).toBeGreaterThanOrEqual(3);
+    } finally { f.stop(); }
+});

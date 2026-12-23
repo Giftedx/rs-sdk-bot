@@ -128,6 +128,9 @@ import {
     selectRuinApproachTile,
     shouldBurstDuelingRub,
     turnaroundDepartureTile,
+    ENTRANA_BOAT,
+    lawBankFor,
+    planLawTeleportRunes,
 } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
@@ -5323,7 +5326,10 @@ test('decideDuelingRestockPeek and shouldTriggerRestockPass2 schedule 35k/40k pe
     })).toBe(false);
 });
 
-test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without duplicate rub and supports onFireWalkReturn restock pause', async () => {
+test.each([
+    ['closes the bank with the own-tile walk packet and rubs once', true],
+    ['closes the bank and rubs again when the burst leaves it open', false],
+] as const)('runRuneBankCraft at Castle Wars %s, and supports onFireWalkReturn restock pause', async (_name, packetWrites) => {
     const fakeWorld = {} as any;
     let tick = 0;
     const player = { worldX: 2443, worldZ: 3083, level: 0, animId: -1, delayed: false };
@@ -5375,6 +5381,10 @@ test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without dup
             tick: () => tick,
             onTick: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
             bankObservation: () => (bankOpen.isOpen ? { generation: bankGen, items: bankItemsView() } : undefined),
+            // MoveClickHandler.ts:31 closes the bank synchronously before the next packet in the same tick.
+            client: packetWrites
+                ? { writeOpcode: (op: number) => { directCalls.push({ type: `opcode-${op}` }); if (op === 234) bankOpen.isOpen = false; }, out: { p1: () => {}, p2: () => {} }, flush: () => {} }
+                : undefined,
             direct: async (cmd: any) => {
                 directCalls.push({ type: cmd.type, slot: cmd.slot, x: cmd.x, z: cmd.z });
                 if (cmd.type === 'bankDeposit') {
@@ -5394,8 +5404,8 @@ test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without dup
                     return { success: true };
                 }
                 if (cmd.type === 'walkTo') {
-                    // MoveClickHandler.ts:31 closes bank synchronously before the next packet in the same tick.
-                    bankOpen.isOpen = false;
+                    // The lite client answers success and sends no packet for a walk to the player's own tile.
+                    if (cmd.x !== player.worldX || cmd.z !== player.worldZ) bankOpen.isOpen = false;
                     return { success: true };
                 }
                 if (cmd.type === 'closeModal') {
@@ -5483,15 +5493,36 @@ test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without dup
         expect(res).toMatchObject({ ok: true, consumed: 26, crafted: 52, trips: 1, pausedForRestock: true });
         expect(runeBankBalanced(res.ledger!)).toBe(true);
         expect(pauseChecks).toBe(1);
-        // Castle Wars turnaround burst emitted walkTo(2443,3083) + useInventoryItem(slot 1) with zero closeModal and zero duplicate rub!
-        const walkIdx = directCalls.findIndex(c => c.type === 'walkTo' && c.x === 2443 && c.z === 3083);
-        const rubCalls = directCalls.filter(c => c.type === 'useInventoryItem');
-        expect(walkIdx).toBeGreaterThan(-1);
-        expect(directCalls[walkIdx + 1]).toMatchObject({ type: 'useInventoryItem', slot: 1 });
-        expect(rubCalls.length).toBe(1);
+        const rubs = directCalls.flatMap((c, i) => c.type === 'useInventoryItem' ? [i] : []);
+        expect(directCalls[rubs[0]!]).toMatchObject({ slot: 1 });
+        if (packetWrites) {
+            expect(rubs.length).toBe(1);
+            expect(directCalls[rubs[0]! - 1]).toMatchObject({ type: 'opcode-234' });
+        } else {
+            expect(rubs.length).toBe(2);
+            expect(directCalls.slice(rubs[0]! + 1, rubs[1]!).map(c => c.type)).toContain('closeModal');
+        }
     } finally {
         stopTimer();
         goSpy.mockRestore();
         walkSpy.mockRestore();
     }
+});
+
+test('law trips: teleport runes, bank choice, boat plans and the law rune that a teleport uses', () => {
+    const plan = (magic: number, bank: Record<number, number>, held: Record<number, number> = {}, essence = 50) =>
+        planLawTeleportRunes({ magic, essence, held: id => held[id] ?? 0, banked: id => bank[id] ?? 0 });
+    expect(plan(99, { 556: 100, 555: 100 })).toEqual([{ id: 556, amount: 6 }, { id: 555, amount: 2 }]);
+    expect(plan(99, { 556: 4, 555: 100 })).toEqual([{ id: 556, amount: 4 }, { id: 555, amount: 2 }]);
+    expect(plan(99, {}, { 556: 6, 555: 2 })).toEqual([]);
+    expect(plan(99, { 556: 2, 555: 100 })).toBeUndefined();
+    expect(plan(36, { 556: 100, 555: 100 })).toBeUndefined();
+    expect(lawBankFor({ worldX: 2965, worldZ: 3379 })).toMatchObject({ x: 3013, z: 3355 });
+    expect(lawBankFor({ worldX: 3048, worldZ: 3234 })).toMatchObject({ x: 3092, z: 3243 });
+    // One token a page: the outward monk talks for six pages, the island monk for four.
+    expect(ENTRANA_BOAT.out.plan).toEqual(['R', 2462, 'R', 'R', 'R', 'R']);
+    expect(ENTRANA_BOAT.back.plan).toEqual(['R', 2461, 'R', 'R']);
+    const law = (spent?: number) => ledger({ air: 30, crafted: 30, runes: { 563: { before: 5, after: 33, crafted: 30, spent } } });
+    expect(runeBankBalanced(law(2))).toBe(true);
+    expect(runeBankBalanced(law())).toBe(false);
 });

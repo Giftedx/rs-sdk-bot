@@ -1345,6 +1345,18 @@ the row.
 
 With the varp set, the scorpion script opens the gate and catches B (test run t5: milestone "scorpion b" at 327).
 
+### The tour: Barcrawl, scorpion C and the Seer in one order (MEASURED practice)
+
+**Claim:** with no bar signed, the order card, Rising Sun, scorpion C, Blue Moon, Jolly Boar, Blurberry, Flying Horse,
+Dragon Inn, Rusty Anchor, Zambo, Dead Man's Chest, Seer, Foresters Arms, scorpion B, scorpion A, Thormac is the cheapest
+for seven law runes (`packages/workers/src/quest/barcrawl.ts` `SCORPION_TOUR`; `packages/workers/test/scorpion-tour.test.ts`
+solves it from the router's legs). From the end of Big Chompy Bird Hunting it takes 2,046, 1,991 and 2,008 ticks at seeds
+7, 8 and 9; the plain order with the ground walk from the Magic Guild takes 2,423, 2,396 and 2,401. **Conditions:** The
+Grand Tree and Tree Gnome Village complete, Magic 68; 7 law, 25 air, 3 water, 1 earth and 1 fire runes. An account short
+of one keeps the plain order. **Evidence:** `bun tools/hosted-bench.ts 'extra:sweep-scorpion-live extra:sweep-scorpion-resume-tour' --seeds 7,8,9`,
+runs 51241482886 and 51241481862; a stop before the Seer goes on with the card (run 51242171287). **Gap:** no live run.
+With the Barcrawl complete before the quest, the tour order visits the Seer after scorpion B; `SC_ORDER=plain` keeps him first.
+
 ### Scorpion A: the Taverley dungeon route needs the dusty key (MEASURED)
 
 The secret wall (scorpionwall 2117, south wall of 2875,9799, `maps/m44_153.jm2`) is opened from the corridor north
