@@ -6,6 +6,7 @@ import {
     depositBatchFast,
     directLocRouted,
     hasFastBankDirect,
+    ownTileWalk,
     pickDirectBankOption,
     pickNearestDirectBankerNpc,
     pickNearestDirectBankLoc,
@@ -353,7 +354,9 @@ export function planFastBankTurnaround(params: {
 
 /**
  * True when a Castle Wars Fire bank-turnaround can replace `closeModal` with a same-tick
- * `walkTo(curX, curZ)` + `useInventoryItem(lowestRing, rub)` pair (`<= 5` total USER_EVENT packets).
+ * own-tile walk packet + `useInventoryItem(lowestRing, rub)` pair (`<= 5` total USER_EVENT packets). The walk packet
+ * comes from `ownTileWalk`: the lite client's `walkTo` sends no packet for a path of no steps, and then the bank stays
+ * open and the server drops the rub.
  * `MoveClickHandler.ts:31` calls `clearPendingAction() -> closeModal()` synchronously before
  * `OpHeldHandler` runs in the same `processClientsIn` tick, starting `ring_of_dueling.rs2` `p_delay(1)`
  * one full tick earlier than waiting for `CloseModalHandler` to close the bank at end of tick.
@@ -1432,9 +1435,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                                 acts.push(s.direct({ type: 'bankWithdraw', slot: essRow.slot, amount: amt, reason: 'SDK' }));
                             }
                             if (burstRub && preRubRing) {
-                                const pNow = pos()!;
                                 const rubOp = preRubRing.optionsWithIndex?.find(o => /rub/i.test(o.text))?.opIndex ?? 4;
-                                acts.push(s.direct({ type: 'walkTo', x: pNow.worldX, z: pNow.worldZ, running: true, reason: 'SDK bank-turnaround dueling close' }));
+                                await Promise.all(acts);
+                                await ownTileWalk(s);
                                 acts.push(s.direct({ type: 'useInventoryItem', slot: preRubRing.slot, optionIndex: rubOp, reason: 'SDK bank-turnaround dueling rub' }));
                                 preRubbedForTrip = true;
                             } else if (needsCloseForTeleport) {
@@ -1454,6 +1457,12 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                             });
                             if (departure) acts.push(s.direct({ type: 'walkTo', x: departure.x, z: departure.z, running: true, reason: 'SDK bank-turnaround departure' }));
                             await Promise.all(acts);
+                            if (preRubbedForTrip && !await fastBankWait(() => !state()?.bank?.isOpen, 3)) {
+                                // The burst did not close the bank, so the server dropped the rub: close it and rub again.
+                                console.log('RUNE_BANK_BURST_OPEN ' + JSON.stringify({ tick: s.tick(), trip: trips + 1 }));
+                                preRubbedForTrip = false;
+                                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                            }
                             const settled = await fastBankWait(
                                 () => depositIdsList.every(id => count(id) === 0)
                                     && count(chosenAltar.talisman) >= 1
