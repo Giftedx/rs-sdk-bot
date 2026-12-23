@@ -7,7 +7,7 @@ import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
 import { npcDead } from '../prayer-guard';
-import { messageCursor, pickLockAnswer, type PickLockOutcome } from '../game-messages';
+import { gameTextWatch, messageCursor, pickLockAnswer, type PickLockOutcome } from '../game-messages';
 import { targetsMe } from '../randomevents';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo, walkRoute } from '../walk';
@@ -961,7 +961,7 @@ export function killTarget(st: any, ids: readonly number[], selfSlot: unknown): 
 // The slowest melee or ranged weapon swings every 7 ticks.
 export const KILL_STALE_TICKS = 8;
 
-async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number; switchedAt: number }): Promise<StepOutcome> {
+async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops: number; idle: number; fights: number; switchedAt: number; lost?: number }): Promise<StepOutcome> {
     const { s, st, held, here, gathers, targets, blockedGround, groundKey } = ctx;
     // The nearest free one in sight; its drop lands on its tile when it dies, and another player's kill drops nothing for us.
     const ids = KILL_SOURCES[g.id]!.npcs, wanted = sharedDrops(gathers, g, held, targets), heldAll = () => wanted.reduce((n, id) => n + held(id), 0);
@@ -986,7 +986,8 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     // (900 idle ticks beside the chickens at 3198,3355 on a strict Demon Slayer run).
     const free = (n: any) => ids.includes(n.id) && !n.inCombat && n.distance <= 15 && n.reachable !== false && !npcDead(n, st());
     const npc = killTarget(st(), ids, (s.client as { selfSlot?: unknown } | undefined)?.selfSlot)
-        ?? (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => a.distance - b.distance)[0];
+        ?? (st()?.nearbyNpcs ?? []).filter(free).sort((a: any, b: any) => Number(a.index === tally.lost) - Number(b.index === tally.lost) || a.distance - b.distance)[0];
+    tally.lost = undefined;
     // A source that has given a kill is worth its respawn (goblins return within about 50 ticks); one that shows no free
     // animal at all is left after 30. When matching targets stand behind a locked barrier (Champions' Guild coop) with no
     // reachable animal after opening any adjacent door, skip the cluster immediately instead of idling across every spawn.
@@ -1064,8 +1065,10 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         i.x === (lastTile.tileX ?? lastTile.x) && i.z === (lastTile.tileZ ?? lastTile.z);
     const cast = () => s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: componentId(spell!.component), reason: 'SDK' });
     if (!spell) await nearInPickedRoom(s, npc);
+    // The server refuses an attack on an animal that another player hit in the last 8 ticks.
+    const refused = gameTextWatch(() => st()?.gameMessages, /someone else is fighting that/i);
     const r: any = spell ? await cast() : await s.bot.attack(npc);
-    if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
+    if (!r?.success) { await waitTicks(s, refused() ? 1 : 2); return 'continue'; }
     tally.fights++;
     const currentTarget = () => st()?.nearbyNpcs?.find((n: any) => n.index === npc.index && n.id === npc.id);
     const gone = () => {
@@ -1095,12 +1098,23 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
         if (now !== lastSign || now.startsWith('true')) { lastSign = now; signAt = s.tick(); }
         return !spell && s.tick() - signAt > KILL_STALE_TICKS;
     };
+    // The other player's hits change the animal's health, so stale() stays false until that player has killed it: a live
+    // run stood 10 to 40 ticks beside free druids after each lost race.
+    const lost = () => {
+        const c = currentTarget();
+        return refused() && !!c && !targetsMe(st(), c, (s.client as { selfSlot?: unknown } | undefined)?.selfSlot);
+    };
     const finished = () => gone() || dying() || !!drop() || low();
-    const interrupted = () => finished() || isAnyWindowOpen(st()) || stale();
+    const interrupted = () => finished() || isAnyWindowOpen(st()) || stale() || lost();
     const end = s.tick() + 150;
     let resumed = false;
     while (!finished() && s.tick() < end) {
         await waitUntil(s, interrupted, { timeoutTicks: Math.min(spell ? 5 : 150, end - s.tick()) });
+        if (lost()) {
+            tally.fights--;
+            tally.lost = npc.index;
+            return 'continue';
+        }
         if (finished() || s.tick() >= end) break;
         if (stale() && !isAnyWindowOpen(st())) return 'continue';
         if (isAnyWindowOpen(st())) {

@@ -47,6 +47,9 @@ const FLOWERS = 5006;                                       // trollromance_rare
 const SH_DOOR = { id: 3771, x: 2839, z: 3689 };             // -> 2837,10090 level 2
 const L2_STAIRS_N = { id: 3789, x: 2843, z: 10108 };        // level 2 -> 2841,10108 level 1
 const TROLLHEIM = { x: 2890, z: 3679 };
+// troll_mountain_shortcut_climbingrocks1 (Agility 15): 2886,3683 -> 2884,3683. The way from the teleport to the
+// stronghold door is 122 tiles over it and 167 around it (findLongPath).
+const PEAK_ROCK = { id: 3803, x: 2885, z: 3683 };
 const PFM = 14;
 
 // One block a stage, in order. TR_FROM=cave and TR_FROM=arrg are the debug presets; the quest sweep's start for a
@@ -114,7 +117,11 @@ try {
         await closeDlg();
         if (q.cnt(563) >= 2 && q.cnt(554) >= 2 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 61) {
             await q.teleport('trollheim teleport', 'magic:trollheim_teleport', TROLLHEIM.x, TROLLHEIM.z);
-            if (dest === 'stronghold') await toLevel1();
+            if (dest === 'stronghold') {
+                await q.walk('to peak rock', [{ x: PEAK_ROCK.x + 1, z: PEAK_ROCK.z, tol: 0 }]);
+                await op('peak rock', PEAK_ROCK, () => x() < PEAK_ROCK.x);
+                await toLevel1();
+            }
             return;
         }
         if (q.near(2794, 3719, 15)) {

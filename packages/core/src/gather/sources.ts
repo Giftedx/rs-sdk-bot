@@ -143,14 +143,17 @@ export const BURN_SOURCES: Record<number, { name: string; logs: number; uses?: n
 // A bucket of water is an empty bucket on a sink, fountain or well (general_use/scripts/water_sources.rs2 oplocu
 // _watersource/_well); the sinks and fountains of East Ardougne stand by its banks. Any option text names the loc.
 // Others (water_sources.loc sink, fountain and well on the maps): the Varrock palace kitchen sink, the fountains of
-// Varrock square, Falador and Lumbridge castle, and the Rimmington well.
+// Varrock square, Falador and Lumbridge castle, and the Rimmington well. The sink at 2675,3310 is no source: its house
+// has only locked doors (2550 and 2551), and a live run lost 70 ticks at them.
 const WATER_SOURCES: Tile[] = [
-    { x: 2658, z: 3273, level: 0 }, { x: 2675, z: 3310, level: 0 }, { x: 2629, z: 3311, level: 0 }, { x: 2640, z: 3311, level: 0 }, { x: 2639, z: 3369, level: 0 },
+    { x: 2658, z: 3273, level: 0 }, { x: 2629, z: 3311, level: 0 }, { x: 2640, z: 3311, level: 0 }, { x: 2639, z: 3369, level: 0 },
     { x: 3224, z: 3494, level: 0 }, { x: 3238, z: 3434, level: 0 }, { x: 2949, z: 3381, level: 0 }, { x: 3038, z: 3353, level: 0 },
     { x: 3221, z: 3210, level: 0 }, { x: 3221, z: 3226, level: 0 }, { x: 2956, z: 3212, level: 0 },
+    // Open fountains beside a road: the Camelot teleport, the way from there to Ardougne, and Taverley.
+    { x: 2761, z: 3479, level: 0 }, { x: 2677, z: 3397, level: 0 }, { x: 2732, z: 3369, level: 0 }, { x: 2891, z: 3438, level: 0 }, { x: 2891, z: 3443, level: 0 },
 ];
-// The Rimmington well (2956,3212) is category well (water_sources.loc [well]).
-const VIAL_WATER_SOURCES: Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212));
+// The wells north of East Ardougne (2639,3369) and in Rimmington (2956,3212) are category well (water_sources.loc [well]).
+const VIAL_WATER_SOURCES: Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212) && !(t.x === 2639 && t.z === 3369));
 // A cooking range (loc range, 2728, on the maps): Varrock palace kitchen (beside its pie dish spawn and sink), south of
 // Varrock square, Port Sarim, Rimmington, Falador, plus open Kandarin ranges (East Ardougne market, Yanille, Catherby,
 // Seers' Village; all verified door-free or behind regular open doors in knowledge/doors.json).

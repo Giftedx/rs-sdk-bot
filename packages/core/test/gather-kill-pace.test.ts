@@ -15,7 +15,7 @@ const goblin = (index: number, dx: number): Npc => ({ id: GOBLIN, index, name: '
 // is refused after the state showed the target ("I'm already under attack!"): no hit ever lands.
 // A pack move (`walkTo`) fails unless `onWalk` is given: then it succeeds and `onWalk` changes the view.
 function village(npcs: Npc[], script: (index: number, tick: number) => { lethal: number; leaves: number; mail: boolean } | null, weapon?: number,
-    onWalk?: (to: { x: number; z: number }) => void) {
+    onWalk?: (to: { x: number; z: number }) => void, gameMessages: { text: string; tick: number; type: number }[] = []) {
     const walks: { x: number; z: number; tick: number }[] = [];
     let tick = 0;
     const inv: { id: number; count: number; slot: number }[] = weapon === undefined ? [] : [{ id: weapon, count: 1, slot: 0 }];
@@ -28,7 +28,7 @@ function village(npcs: Npc[], script: (index: number, tick: number) => { lethal:
     const state = () => ({
         tick, inventory: inv, nearbyLocs: [], skills: [],
         player: { worldX: VILLAGE.x, worldZ: VILLAGE.z, level: 0, index: 5, combat: { targetType: 'none', targetIndex: -1 } },
-        nearbyNpcs: npcs, groundItems: ground,
+        nearbyNpcs: npcs, groundItems: ground, gameMessages,
     });
     const session = {
         sdk: { getState: state, getEquipment: () => equipment, getSkill: () => ({ level: 99, baseLevel: 99 }) },
@@ -100,6 +100,22 @@ test('a refused attack that showed its target is left after the stale bound, not
     expect(v.inv.map(i => i.id)).toEqual([MAIL]);
     expect(v.attacks).toHaveLength(2);
     expect(v.attacks[1]!.tick - v.attacks[0]!.tick).toBeLessThanOrEqual(KILL_STALE_TICKS + 2);
+});
+
+test('a goblin that another player hit first is left at the refusal, and the free one beside it is attacked', async () => {
+    // Goblin 1 goes to the other player, whose hits change its health at each look.
+    let reads = 0;
+    const news: { text: string; tick: number; type: number }[] = [], other = goblin(1, 1);
+    const v = village([other, goblin(2, 2)], (index, t) => {
+        if (index !== 1) return { lethal: t + 2, leaves: t + 4, mail: true };
+        Object.defineProperty(other, 'hp', { get: () => 5 + (++reads % 7) });
+        Object.assign(other, { inCombat: true, targetIndex: 32768 + 9 });
+        news.push({ text: 'Someone else is fighting that.', tick: t, type: 0 });
+        return null;
+    }, undefined, undefined, news);
+    expect(await v.run()).toBeNull();
+    expect(v.attacks.map(a => a.index)).toEqual([1, 2]);
+    expect(v.attacks[1]!.tick - v.attacks[0]!.tick).toBeLessThanOrEqual(2);
 });
 
 test('a kill gather fights back the goblin that attacks the player before a nearer free one', async () => {
