@@ -11,7 +11,8 @@
 import { openQuest, fightForDrop } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
-import { BARCRAWL_CARD, barcrawlDoneByCage } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlDoneByCage, castRunes, scorpionTourReady } from '../../packages/workers/src/quest/barcrawl';
+import { questFlags } from '../../packages/core/src/quest-status';
 // At Hitpoints 90 or more the cure is optional: the sweep takes an owned dose and buys none (scorpionAntipoisonNeeds).
 import { antipoisonRequired } from '../../packages/workers/src/quest/scorpion-poison';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -152,7 +153,27 @@ try {
             const at = TOWER[lv - 1]!;
             await q.climb(`tower down ${lv}`, ladderAt(at, /climb-down/i), /climb-down/i, () => q.lvl() === lv - 1);
         }
+    }
 
+    // The order (packages/workers/src/quest/barcrawl.ts SCORPION_TOUR). With the runes and the gliders one tour signs the
+    // bars, catches scorpion C from Falador and talks to the Seer beside the Foresters Arms. Else the Seer comes first
+    // and scorpion C last. SC_ORDER=plain turns the tour off (an account whose Barcrawl is complete has no tour to run).
+    const caughtB = barcrawlDoneByCage(id => q.cnt(id));
+    const holdsC = (): boolean => SCORPION_CAGES_WITH_C.some(id => q.has(id));
+    const gliders = questFlags((q.s as any).client)?.find(f => f.name === 'The Grand Tree')?.state === 'complete';
+    const tour = FROM < 3 && !caughtB && !q.has(BARCRAWL_CARD) && process.env.SC_ORDER !== 'plain' && scorpionTourReady(q.cnt, q.canCast, gliders);
+    console.log(`SCORPION_ORDER ${JSON.stringify({ order: tour ? 'tour' : 'plain', gliders, laws: q.cnt(563), air: q.cnt(556), water: q.cnt(555), earth: q.cnt(557), fire: q.cnt(554), caughtB, caughtC: holdsC() })}`);
+    // The router casts only the runes above the casts of the order: its Camelot Teleport from the tower to the Seers saves
+    // one tile and leaves the last teleports without runes.
+    const keepCasts = (casts: readonly string[]): void => q.keepForQuest(castRunes(casts));
+    const keepAfterBars = (): void => keepCasts(holdsC() ? SCORPION_CASTS.afterBarsWithC : SCORPION_CASTS.afterBars);
+    if (tour) keepCasts(SCORPION_CASTS.tour);
+    else if (caughtB || q.has(BARCRAWL_CARD)) keepAfterBars();
+    else keepCasts(SCORPION_CASTS.plain);
+
+    let seerDone = FROM >= 2;
+    const seer = async (): Promise<void> => {
+        if (seerDone) return;
         // 2. A Seer: "I need to locate some scorpions."; the looking glass sets stage 2.
         // Four Seers spawn (2702,3475; 2714,3471; 2716,3485; 2705,3473 upstairs). The nearest can be the upstairs one, which
         // a Talk-to cannot reach (first test run), so the bot talks to the nearest with reachable set.
@@ -170,8 +191,30 @@ try {
             await q.converse([/i need to locate some scorpions/i], () => q.sawText(/try and get you some information on the others/i) && !q.dialogOpen(), 60);
         }
         if (!q.sawText(/try and get you some information on the others/i)) await q.fail('seer');
+        seerDone = true;
         q.milestone(2);
-    }
+    };
+
+    // C: the Monastery; the ladder asks to join the order, then climbs.
+    const catchC = async (): Promise<void> => {
+        if (holdsC()) return;
+        await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+        for (let i = 0; i < 3 && q.lvl() !== 1; i++) {
+            await q.guard('monastery ladder');
+            const l = ladderAt(MON_LADDER, /climb-up/i)();
+            if (l) await q.opLoc(l, q.opIndex(l, /climb-up/i));
+            await q.waitUntil(() => q.dialogOpen() || q.lvl() === 1, 12);
+            await q.converse([/well can i join your order/i], () => q.lvl() === 1 || (!q.dialogOpen() && q.sawText(/you may join/i)), 30);
+        }
+        if (q.lvl() !== 1) await q.fail('monastery upstairs');
+        // Scorpion C is in the bedroom behind a door (loc_1530, north wall of 3058,3485, maps/m47_54.jm2); the client
+        // finds no route to it while the door is shut (test run a1).
+        await q.openDoor('bedroom door', 3058, 3485);
+        await catchScorp('c', SCORP_C);
+    };
+    const barcrawl = (): Promise<unknown> => runBarcrawl(q, { tour, visits: { monastery: catchC, seer } });
+    // A card in the pack puts the Seer beside the Foresters Arms too.
+    if (!tour && !q.has(BARCRAWL_CARD)) await seer();
 
     // B: the Barbarian Outpost. The gate (barbariangater/l, east wall of 2545,3569-3570, maps/m39_55.jm2) opens once
     // %barcrawl (77) is 2, Alfred Grimhand's Barcrawl (scripts/generated/quest-barcrawl.ts, the barcrawl row); before
@@ -181,12 +224,11 @@ try {
     const inOutpost = () => { const x = q.pos()?.worldX ?? 0; return x >= 2546 && x <= 2552; };
     // A run that caught scorpion B before it stopped holds a cage with B: the outpost has nothing left for it, unless the
     // run stopped inside, where only this block's way out leads on (bench extra:sweep-scorpion-resume-cage-b).
-    const caughtB = barcrawlDoneByCage(id => q.cnt(id));
     if (caughtB) console.log(`SCORPION_B_HELD ${JSON.stringify({ inOutpost: inOutpost() })}`);
     if (FROM < 3 && (!caughtB || inOutpost())) {
         // A card in the pack is a Barcrawl in progress: the bars left come first, from where the account stands, and the
         // Barcrawl ends with the guard at the gate (quest-barcrawl.ts runBarcrawl).
-        if (!inOutpost() && q.has(BARCRAWL_CARD)) await runBarcrawl(q);
+        if (!inOutpost() && q.has(BARCRAWL_CARD)) await barcrawl();
         if (!inOutpost()) {
             await q.walk('to outpost gate', [{ x: 2544, z: 3569, tol: 1 }]);
             // The gate takes the player through, or the guard talks (Barcrawl not done). The guard's talk stays open
@@ -199,7 +241,7 @@ try {
                 }
                 return inOutpost();
             };
-            await establishBarcrawlGate(tryGate, async () => { await runBarcrawl(q); });
+            await establishBarcrawlGate(tryGate, async () => { await barcrawl(); });
         }
         await q.openDoor('hut door', 2551, 3570);
         await q.openDoor('hut door 2', 2551, 3569);
@@ -211,6 +253,10 @@ try {
         await q.dash('to outpost gate inside', 2546, 3569, 1, 12);
         await q.step('outpost gate out', () => { const g = q.findLoc(l => /gate/i.test(l.name) && l.x === 2545 && (l.z === 3569 || l.z === 3570) && (l.optionsWithIndex ?? []).length > 0); return g ? q.opLoc(g, 1) : q.waitTicks(1); }, () => !inOutpost(), 8, 4);
     }
+    // Scorpion A's wall opens only after the Seer. The bars leave him out when the card had the Foresters Arms or the gate
+    // was open.
+    await seer();
+    keepAfterBars();
 
     // Protect from Melee (sdk PRAYER_INDICES 14): the dungeon's poison scorpions and the black demons (level 172, aggressive
     // to every player) beside the wall corridor all hit with melee.
@@ -301,9 +347,9 @@ try {
     await q.dash('to wall', WALL.x, WALL.z, 1, 24);
     await q.step('secret wall', () => q.opLoc(WALL, 1), () => (q.pos()?.worldZ ?? 9999) < WALL.z, 10, 4);
     await catchScorp('a', SCORP_A);
-    // With the runes and the level, the Falador teleport is cast in the cave right after scorpion A: the walk back to
-    // the ladder took about 150 ticks. An account that cannot cast it walks out as before.
-    if (!q.canCast('magic:falador_teleport')) {
+    // With the runes and the level, the next teleport (Falador for scorpion C, Camelot for Thormac) is cast in the cave
+    // right after scorpion A: the walk back to the ladder took about 150 ticks. An account that cannot cast it walks out.
+    if (!q.canCast(holdsC() ? 'magic:camelot_teleport' : 'magic:falador_teleport')) {
         // Back out the way in: the router holds the dusty gate shut (q.blockDoor), so a Magic 1 account's walk to Falador
         // starts above ground. The gate's west side is the leaving side and opens without the key (door_procs.rs2:77-88).
         await q.step('secret wall back', () => q.opLoc(WALL, 1), () => (q.pos()?.worldZ ?? 0) >= WALL.z, 10, 4);
@@ -328,25 +374,11 @@ try {
     releasePrayer();
     await setPfm(false);
 
-    // C: Falador Teleport, the Monastery; the ladder asks to join the order, then climbs.
-    if (q.canCast('magic:falador_teleport')) {
-        await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
-        await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
-    } else {
-        await q.walk('to monastery direct', [{ x: 2980, z: 3440, tol: 5 }, { x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+    if (!holdsC()) {
+        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        else await q.walk('to monastery direct', [{ x: 2980, z: 3440, tol: 5 }]);
+        await catchC();
     }
-    for (let i = 0; i < 3 && q.lvl() !== 1; i++) {
-        await q.guard('monastery ladder');
-        const l = ladderAt(MON_LADDER, /climb-up/i)();
-        if (l) await q.opLoc(l, q.opIndex(l, /climb-up/i));
-        await q.waitUntil(() => q.dialogOpen() || q.lvl() === 1, 12);
-        await q.converse([/well can i join your order/i], () => q.lvl() === 1 || (!q.dialogOpen() && q.sawText(/you may join/i)), 30);
-    }
-    if (q.lvl() !== 1) await q.fail('monastery upstairs');
-    // Scorpion C is in the bedroom behind a door (loc_1530, north wall of 3058,3485, maps/m47_54.jm2); the client
-    // finds no route to it while the door is shut (test run a1).
-    await q.openDoor('bedroom door', 3058, 3485);
-    await catchScorp('c', SCORP_C);
     if (!q.has(CAGE.full)) await q.fail('cage not full');
 
     // Camelot Teleport, up the tower, Thormac.
@@ -354,10 +386,14 @@ try {
         await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
         await q.walk('to tower', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
     } else {
-        await q.walk('monastery ladder down prep', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
-        await q.climb('monastery ladder down', ladderAt(MON_LADDER, /climb-down/i), /climb-down/i, () => q.lvl() === 0);
+        // Upstairs in the monastery after scorpion C, or at the Taverley ladder when the tour caught C.
+        const fromMonastery = q.lvl() === 1;
+        if (fromMonastery) {
+            await q.walk('monastery ladder down prep', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+            await q.climb('monastery ladder down', ladderAt(MON_LADDER, /climb-down/i), /climb-down/i, () => q.lvl() === 0);
+        }
         await q.walk('to tower direct', [
-            { x: 2965, z: 3440, tol: 5 },
+            ...(fromMonastery ? [{ x: 2965, z: 3440, tol: 5 }] : []),
             { x: 2885, z: 3440, tol: 5 },
             { x: 2805, z: 3440, tol: 5 },
             { x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 },

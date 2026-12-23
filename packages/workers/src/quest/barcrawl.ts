@@ -4,6 +4,8 @@
 // scroll interface with one line for each bar (general/scripts/scroll.rs2 scroll_barcrawl_card), or with all ten bars
 // signed says "You are too drunk to be able to read the barcrawl card".
 
+import { spellRunes } from './teleport-runes';
+
 export const BARCRAWL_CARD = 455;
 export const BARCRAWL_SHIP_FARE = 30;
 
@@ -44,6 +46,57 @@ export function barcrawlCost(signed: ReadonlySet<BarcrawlBar>): number {
 
 // The whole Barcrawl: 208 coins of drinks and 60 for the two ships.
 export const BARCRAWL_FULL_COST = barcrawlCost(new Set());
+
+// The one tour that signs the ten bars and makes the Scorpion Catcher visits that lie beside them: the monastery
+// (scorpion C, upstairs) from Falador, and a Seer beside the Foresters Arms. It starts with the card at the Barbarian
+// Outpost and ends at the outpost gate; the Taverley dungeon (scorpion A) and Thormac follow. The bars need only the card,
+// the catches only the cage (quest_scorpcatcher.rs2:14-39), and scorpion A the Seer (scorpionwall, :45-53).
+// packages/workers/test/scorpion-tour.test.ts solves the order from the router's legs.
+export type ScorpionVisit = 'monastery' | 'seer';
+export type ScorpionTourStop = { readonly teleport?: string; readonly bar?: BarcrawlBar; readonly visit?: ScorpionVisit };
+export const SCORPION_TOUR: readonly ScorpionTourStop[] = [
+    { bar: 'risingsun', teleport: 'magic:falador_teleport' },
+    { visit: 'monastery' },
+    { bar: 'bluemoon', teleport: 'magic:varrock_teleport' },
+    { bar: 'jollyboar' },
+    // Lumbridge, the Al Kharid toll gate and the Al Kharid glider to the Grand Tree.
+    { bar: 'blurberry', teleport: 'magic:lumbridge_teleport' },
+    // The Stronghold spirit tree to the Battlefield of Khazard.
+    { bar: 'flyinghorse' },
+    { bar: 'dragoninn' },
+    { bar: 'rustyanchor', teleport: 'magic:falador_teleport' },
+    { bar: 'zambo' },
+    { bar: 'deadman' },
+    { visit: 'seer', teleport: 'magic:camelot_teleport' },
+    { bar: 'foresters' },
+];
+// The toll of the Al Kharid gate on the way to the glider. The tour takes one ship, so barcrawlCost covers it.
+export const AL_KHARID_TOLL = 10;
+
+// The teleports each order casts. After the tour: Falador to the Taverley dungeon, then Camelot to Thormac. Without it:
+// Falador, Varrock and Camelot in the Barcrawl, Falador to the dungeon, Falador to the monastery, Camelot to Thormac.
+const FAL = 'magic:falador_teleport', VAR = 'magic:varrock_teleport', CAM = 'magic:camelot_teleport';
+export const SCORPION_CASTS = {
+    tour: [...SCORPION_TOUR.flatMap((s) => (s.teleport ? [s.teleport] : [])), FAL, CAM],
+    plain: [FAL, VAR, CAM, FAL, FAL, CAM],
+    afterBars: [FAL, FAL, CAM],
+    afterBarsWithC: [FAL, CAM],
+} as const satisfies Record<string, readonly string[]>;
+// The runes of a list of casts, by item id (knowledge/teleports.json).
+export function castRunes(casts: readonly string[]): Map<number, number> {
+    const out = new Map<number, number>();
+    for (const comp of casts) for (const [id, n] of Object.entries(spellRunes(comp) ?? {})) out.set(Number(id), (out.get(Number(id)) ?? 0) + n);
+    return out;
+}
+
+// The tour needs every cast and the glider (The Grand Tree). An account short of one keeps the plain order, which walks
+// from the outpost to Blurberry and casts what it can.
+export const scorpionTourReady = (count: (id: number) => number, canCast: (comp: string) => boolean, gliders: boolean): boolean =>
+    gliders && [...castRunes(SCORPION_CASTS.tour)].every(([id, n]) => count(id) >= n)
+    && SCORPION_TOUR.every((s) => s.teleport === undefined || canCast(s.teleport));
+
+// The Scorpion Catcher cages that hold scorpion C (pack/obj.pack: 459 ac, 461 bc, 462 c, 463 full).
+export const SCORPION_CAGES_WITH_C: readonly number[] = [459, 461, 462, 463];
 
 // The Scorpion Catcher cages that hold scorpion B (pack/obj.pack: 458 ab, 460 b, 461 bc, 463 full). Scorpion B lives
 // inside the Barbarian Outpost, whose gate lets a player through only at %barcrawl 2 (areas/area_barbarian_outpost/
