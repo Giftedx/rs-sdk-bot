@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
@@ -788,9 +788,15 @@ describe('the row runner rules', () => {
         expect(parseStep(airs!.text)).toMatchObject({ args: ['shop-buy', 'betty', '600'], env: { ITEMS: '^Air.rune$', STOCK_TARGET: '68', MAX_ITEMS: '68' } });
         const holds = (n: number, crafting = 228_000) => view({ skills: { Magic: 99_500, Crafting: crafting }, ownedCounts: new Map([[556, n]]), ownedIds: new Set(n ? [556] : []) });
         expect(stepDecision(airs!, holds(36)).run).toBe(true);
-        // The round trip costs more than the forging teleport saves, so the 6 extra airs alone start no stop.
-        expect(stepDecision(airs!, holds(TELEGRAB_GLASS.air - 1)).run).toBe(true);
-        expect(stepDecision(airs!, holds(TELEGRAB_GLASS.air)).run).toBe(false);
+        // The 169-tick round trip pays only from 13 airs short, at about 14 ticks a Grab. Live FastHaggis came with 54.
+        expect(TELEGRAB_AIR_MIN).toBe(50);
+        expect(stepDecision(airs!, holds(TELEGRAB_AIR_MIN - 1)).run).toBe(true);
+        expect(stepDecision(airs!, holds(TELEGRAB_AIR_MIN)).run).toBe(false);
+        expect(stepDecision(airs!, holds(54)).run).toBe(false);
+        // The coins pay the airs short, so the knight farm does not run for a full buy.
+        const coins = (n: number) => purchaseCost('craft-flax', 400, { ...holds(n), bankObserved: true });
+        expect([coins(54), coins(TELEGRAB_AIR_MIN), coins(TELEGRAB_AIR_MIN - 1), coins(1), coins(0)]).toEqual([0, 0, 95, 335, 340]);
+        expect(purchaseCost('craft-flax', 400, { ...holds(54), bankObserved: false })).toBe(400);
         expect(stepDecision(airs!, holds(0, xpForLevel(99))).run).toBe(false);
         // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;

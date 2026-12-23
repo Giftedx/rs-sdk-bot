@@ -462,9 +462,12 @@ export const DIG_ROPE_STEP: RowStep = {
 // NotHaggis plan-43, and the teleport it would pay for saves 157 (extra:smith-forging-walk 317 ticks against
 // extra:smith-forging-teleport 160). So an account that comes with 62 to 67 airs makes no stop for them alone.
 export const FORGING_TELEPORT_AIRS = 6;
+// An air short costs one Grab, about 14 ticks (shortBankHolds), so the 169-tick stop pays from 13 airs short. FastHaggis
+// came with 54 airs and 307 coins, farmed 100 coins in Ardougne and bought 14 airs: 515 ticks for 8 Grabs.
+export const TELEGRAB_AIR_MIN = TELEGRAB_GLASS.air - Math.floor(169 / 14);
 export const TELEGRAB_AIR_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
-    skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_GLASS.air, needsLevel: { skill: 'Magic', level: 33 },
+    skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_AIR_MIN, needsLevel: { skill: 'Magic', level: 33 },
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
