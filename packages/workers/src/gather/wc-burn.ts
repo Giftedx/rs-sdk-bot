@@ -89,6 +89,7 @@ export function nextBurnTile(tiles: readonly BurnTile[], from: number, blocked: 
 
 export const KNIFE = 946;
 export const NORMAL_LOGS = 1511;
+export const WILLOW_LOGS = 1519;
 
 /** Send a same-tick knife cut (+ optional follow-up action) to set `%action_delay = map_clock + 2` before a cold first fire. */
 export async function preArmFiremakingKnife(

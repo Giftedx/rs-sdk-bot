@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadCollision } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
@@ -174,4 +174,14 @@ test('draynorLumbridgeTeleportRunes plans exact Lumbridge Teleport runes while r
     // Blocks teleport when carrying Monkey Madness monkey (4033) or Ana in barrel (1842).
     expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 4033: 1 } })).toBeNull();
     expect(draynorLumbridgeTeleportRunes({ ...base, inv: { 1842: 1 } })).toBeNull();
+});
+
+// A live wc-3t-draynor stage restarted at Woodcutting 98 with 83 willows in the bank and banked 145 more.
+test('each bank visit of the woodcutter counts the willows already banked before it banks more', () => {
+    const src = readFileSync(join(import.meta.dir, '../../../scripts/generated/woodcutting.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const read = src.slice(src.indexOf('const readBankedLogs = () => {'));
+    expect(read.slice(0, read.indexOf('\n    };'))).toMatch(/if \(BANK_LOGS <= 0 \|\| bankLogsRead\) return;[\s\S]*logsBanked = countById\(.*bank\?\.items.*, WILLOW_LOGS\);/);
+    // The start visit, the late start visit after the axe shop, and a log trip (before its own deposit is added).
+    expect(src.match(/\n +readBankedLogs\(\);\n/g)?.length).toBe(3);
+    expect(src.lastIndexOf('readBankedLogs();')).toBeLessThan(src.indexOf('logsBanked += deposited'));
 });

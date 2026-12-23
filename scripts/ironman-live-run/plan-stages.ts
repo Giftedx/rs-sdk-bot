@@ -631,7 +631,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // WC_BURN_TARGET burns each full pack of willows on the line beside the trees until Firemaking 99 (441 willows at
         // 2,250 XP from Firemaking 30); then WC_BANK_LOGS banks the 145 spare willows fletch-banked-willows cuts.
         steps: [{ text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=99 WC_SITE=draynor WC_BURN_TARGET=99 WC_BANK_LOGS=145 CAP=14000', trains: { skill: 'Woodcutting', level: 99 } }],
-        evidence: 'extra:woodcut-steel-strict; extra:wc-burn-loop (hosted run 47658548042) for the burn beside the trees',
+        evidence: 'extra:woodcut-steel-strict; extra:wc-burn-loop (hosted run 47658548042) for the burn beside the trees; extra:wc-bank-logs-resume for a resume with banked willows',
         checkSaves: (_before, after) => {
             const level = after.skills[WOODCUTTING_SKILL]?.level ?? 0;
             const willows = bankedCount(after, WILLOW_LOGS);
