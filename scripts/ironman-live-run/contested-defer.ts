@@ -1,0 +1,59 @@
+// A plan row whose resource another player holds does not stop an Iron Man run: the runner (live-runner.ts) plays a later
+// row that does not need it, and looks at the site again at the next stage edge. The world feed census costs no
+// logged-in tick (packages/core/src/site-census.ts), and a login that finds the rocks taken costs 348 ticks on each open
+// board (live NotHaggis plan-40-rune-axe, both runite rocks held by two players for more than an hour).
+import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, siteToken, type ResourceSite, type RosterRow } from '../../packages/core/src/site-census';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { siteOfStep } from '../../packages/workers/src/gather/runite-spot';
+
+/**
+ * The sites that defer their row. A runite rock comes back after about 1,700 ticks, so a crowd takes the ore from each
+ * login. A Shilo gem rock comes back within 200 ticks, so its row waits logged out (gateRerunLogin) and is not deferred.
+ */
+export const DEFER_SITES: ReadonlySet<ResourceSite> = new Set<ResourceSite>(['heroes-runite']);
+
+/** Set for a stage that the runner can defer: its lost respawn race ends the stage (plan-row-live.ts), with no wait. */
+export const DEFER_SITE_ENV = 'IRONMAN_DEFER_SITE';
+/** The text of the stage failure that defers the row. It is not a fault and does not count as a repeat. */
+export const ROW_CONTESTED = 'PLAN_ROW_CONTESTED';
+export const rowContestedError = (stage: string, site: ResourceSite): Error => Error(`${ROW_CONTESTED} ${stage} ${siteToken(site)}`);
+export const isRowContested = (text: string): boolean => new RegExp(`Stage failed: ${ROW_CONTESTED} `).test(text);
+
+/** The site that defers a row with these steps, or null. */
+export function deferSiteOf(steps: readonly string[]): ResourceSite | null {
+    for (const step of steps) {
+        const site = siteOfStep(step);
+        if (site && DEFER_SITES.has(site)) return site;
+    }
+    return null;
+}
+
+/**
+ * The place in `rows` of the row to play before the contested row at `at`: the first later row that `plays` accepts.
+ * `plays` is false for an order in which a row lacks what it requires. `before` holds the rows played already and `after`
+ * the rows that this run does not play. -1 when no row can go first. The nearest row keeps the order in which the rows
+ * collect items for each other; the row with the lowest planned total (Witch's Potion, 23 rows ahead) saves 539 of
+ * 2,705,974 board ticks for NotHaggis.
+ */
+export function deferTarget(
+    rows: readonly string[], at: number, plays: (order: string[]) => boolean,
+    o: { before?: readonly string[]; after?: readonly string[] } = {},
+): number {
+    for (let i = at + 1; i < rows.length; i++) {
+        if (plays([...(o.before ?? []), ...rows.slice(0, at), rows[i]!, ...rows.slice(at, i), ...rows.slice(i + 1), ...(o.after ?? [])])) return i;
+    }
+    return -1;
+}
+
+/** The other players at `site`; none when the world is not live or the feed gives no roster, so the row plays as planned. */
+export async function siteCrowd(o: {
+    site: ResourceSite; account: string; server: string | undefined; owned: (server: string) => Iterable<string>;
+    read?: () => Promise<RosterRow[]>;
+}): Promise<string[]> {
+    if (!isLiveWorld(o.server)) return [];
+    try {
+        return playersIn(await (o.read ?? readWorldRoster)(), RESOURCE_SITES[o.site], censusExclude({ site: o.site, account: o.account, owned: o.owned(o.server!) }));
+    } catch {
+        return [];
+    }
+}

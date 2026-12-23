@@ -1,0 +1,88 @@
+import { describe, expect, test } from 'bun:test';
+import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, siteCrowd } from './contested-defer';
+import { rowDeferral } from './live-runner';
+import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
+
+const rowsOf = (id: string) => { const spec = PLAN_ROWS[id]!; return 'steps' in spec ? spec.steps.map(s => s.text) : []; };
+
+test('only the rune axe row defers', () => {
+    expect([...DEFER_SITES]).toEqual(['heroes-runite']);
+    expect(Object.keys(PLAN_ROWS).filter(id => deferSiteOf(rowsOf(id)))).toEqual(['rune-axe']);
+});
+
+test('the target is the first later row that can go first', () => {
+    expect(deferTarget(['a', 'b', 'c', 'd'], 0, o => o.join('') !== 'bacd')).toBe(2);
+    expect(deferTarget(['a', 'b'], 0, () => false)).toBe(-1);
+    expect(deferTarget(['a'], 0, () => true)).toBe(-1);
+    // Rows played before and rows after the run's cut stay around the changed part.
+    const seen: string[] = [];
+    deferTarget(['a', 'b', 'c'], 1, o => { seen.push(o.join('')); return true; }, { before: ['x'], after: ['y'] });
+    expect(seen).toEqual(['xacby']);
+});
+
+describe('NotHaggis with both runite rocks held', () => {
+    const order = planOrderFor('NotHaggis');
+    const at = order.indexOf('rune-axe');
+    const needs = new Map(loadIronmanActivities().map(a => [a.id, a.requires ?? []]));
+
+    test('each deferral keeps an order that the planner accepts, until only rows that need the axe are left', () => {
+        const rows = [...order];
+        const played: string[] = [];
+        let i = at;
+        for (; i < rows.length; i++) {
+            const t = deferTarget(rows, i, orderPlays);
+            if (t < 0) break;
+            const [row] = rows.splice(t, 1);
+            rows.splice(i, 0, row!);
+            played.push(row!);
+            expect(needs.get(row!)).not.toContain('rune-axe');
+        }
+        expect(rows[i]).toBe('rune-axe');
+        expect(played.slice(0, 3)).toEqual(['fletch-banked-willows', 'craft-flax', 'smith-superheat-shop-99']);
+        for (const user of ['fletch-willow', 'ranged-dragons']) expect(played).not.toContain(user);
+        expect(orderPlays(rows)).toBe(true);
+        expect([...rows].sort()).toEqual([...order].sort());
+    });
+
+    test('the runner defers the stage on a resumed plan, also when its first stages passed and its last ones are cut', () => {
+        const saved = process.env.IRONMAN_PLAN_ACCOUNT;
+        try {
+            usePlanAccount('NotHaggis');
+            const stages = planStages();
+            const first = stages.findIndex(s => s.id.endsWith('-rune-axe'));
+            for (const plan of [stages.slice(first), stages.slice(first, first + 12)]) {
+                const d = rowDeferral(plan, 0, stages);
+                expect(d?.site).toBe('heroes-runite');
+                expect(d!.target).toBeGreaterThan(0);
+                expect(plan[d!.target]!.id).not.toMatch(/fletch-willow$|ranged-dragons$/);
+            }
+            expect(rowDeferral(stages.slice(first), 1, stages)).toBeNull();
+            expect(rowDeferral([stages[first]!], 0, stages)).toBeNull();
+        } finally {
+            if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
+        }
+    });
+
+    test('an order with the axe after a row that needs it does not play', () => {
+        const bad = order.filter(r => r !== 'rune-axe');
+        bad.splice(bad.indexOf('fletch-willow') + 1, 0, 'rune-axe');
+        expect(orderPlays(bad)).toBe(false);
+        expect(orderPlays(order)).toBe(true);
+    });
+});
+
+test('the crowd leaves out own accounts and is empty with no feed', async () => {
+    const o = { site: 'heroes-runite' as const, account: 'NotHaggis', server: LIVE_SERVER, owned: () => ['helper'] };
+    const read = async () => [[1, 'Treebeard', 2937, 9883, 0, 126], [2, 'Helper', 2940, 9884, 0, 3], [3, 'Away', 2935, 9890, 0, 126]] as never;
+    expect(await siteCrowd({ ...o, read })).toEqual(['Treebeard']);
+    expect(await siteCrowd({ ...o, read: async () => { throw Error('down'); } })).toEqual([]);
+    expect(await siteCrowd({ ...o, server: 'localhost', read })).toEqual([]);
+});
+
+test('the stage failure names the contested row', () => {
+    const e = rowContestedError('plan-40-rune-axe', 'heroes-runite');
+    expect(isRowContested(`[run-module] Stage failed: ${e.message}`)).toBe(true);
+    expect(isRowContested('RESULT fail Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite')).toBe(false);
+});

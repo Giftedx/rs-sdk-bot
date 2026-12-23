@@ -1153,6 +1153,18 @@ function checkPlanCache(): void {
     cachedInfo = undefined;
 }
 
+/** True when each row of `order` has what it requires (rows, levels, quest points) at its place, for a run from the
+ *  start. A stage that is no planner row (the `start` stage) does not count. */
+export function orderPlays(order: readonly string[]): boolean {
+    const activities = loadIronmanActivities(), ids = new Set(activities.map(a => a.id));
+    try {
+        simulateIronmanSchedule(order.filter(id => ids.has(id)), activities, { takenAt: 'none', boards: new Map() }, 'realistic');
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 let cachedSchedule: IronmanScheduleResult | undefined;
 function scheduleFor(account: string | undefined) {
     const measured = practicePlan();
