@@ -2675,7 +2675,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();
-            const keep = (id: number) => need.has(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins) || keepsFightMeal(fight, id);
+            // `held`: the quest items that a resumed stage still needs. A full pack banked the serums of Shades of Mort'ton.
+            const keep = (id: number) => need.has(id) || held.includes(id) || toolIds.has(id) || hubIds.has(id) || keepsItem(quest, id, tradeable, shop.coins) || keepsFightMeal(fight, id);
             const journal = questFlags(s.client)?.find((f) => f.name === QUEST_NAMES[quest])?.state;
             const leftover = (id: number) => journal === 'not started' && !need.has(id) && !toolIds.has(id) && !(QUEST_KEEP[quest] ?? []).includes(id) && tradeable(id) === false;
             const stays = staysCount(pack(), (id) => keep(id) && !leftover(id));
