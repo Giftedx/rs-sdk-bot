@@ -471,7 +471,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The live strict account's Scorpion Catcher (DeadHaggis plan-36): from the end of Big Chompy Bird Hunting with the
     // Barcrawl not started, Tree Gnome Village and The Grand Tree done, and the runes, levels and coins it held there.
     { key: 'extra:sweep-scorpion-live', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
-      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
+      scriptArgs: ['sweep', 'scorpion', 'CAP=4500', 'QUEST_CHAIN_NEXT=zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2631, z: 2983, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30 },
         inventory: [{ id: 995, count: 154 }],
