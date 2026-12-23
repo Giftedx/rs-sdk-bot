@@ -60,8 +60,10 @@ export const RESPAWN_MARGIN_TICKS = 2;
  */
 export interface RespawnWatch {
     observe(key: string, up: boolean, tick: number): void;
-    /** Ticks until the first watched resource is back; 0 when one is up; the full delay when none was seen. */
-    remaining(respawnTicks: number, tick: number): number;
+    /** Ticks until the first watched resource is back; 0 when one is up; the full delay when none was seen.
+     *  `unseenTicks` is the wait for a resource first seen depleted. Where other players take each respawn within a few
+     *  ticks, a full delay from an unknown tick misses it, so such a caller polls sooner. */
+    remaining(respawnTicks: number, tick: number, unseenTicks?: number): number;
 }
 
 export function respawnWatch(): RespawnWatch {
@@ -73,12 +75,12 @@ export function respawnWatch(): RespawnWatch {
             else if (!prev) state.set(key, { up: false });
             else if (prev.up) state.set(key, { up: false, depletedAt: tick });
         },
-        remaining(respawnTicks, tick) {
+        remaining(respawnTicks, tick, unseenTicks) {
             const full = Math.max(0, Math.round(respawnTicks));
             let best = full + RESPAWN_MARGIN_TICKS;
             for (const v of state.values()) {
                 if (v.up) return 0;
-                const left = v.depletedAt === undefined ? full : Math.max(0, full - (tick - v.depletedAt));
+                const left = v.depletedAt === undefined ? Math.min(full, unseenTicks ?? full) : Math.max(0, full - (tick - v.depletedAt));
                 best = Math.min(best, left + RESPAWN_MARGIN_TICKS);
             }
             return best;

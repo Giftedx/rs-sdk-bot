@@ -374,6 +374,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         key: `extra:wc-magic-log-1${tag}`, timeoutMs: 600_000, output: /logs?=(\d+)/,
         presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: axe, count: 1 }] },
       })),
+    // The live step of ranged-dragons and the Ikov prep: the same log on the knife 3-tick, with the knife and one log banked.
+    skiller('woodcutting', 'yews', 'fresh_lumbridge', ['1500', '1', 'TREE=magic', 'WOOD_GROVE=seers-magic', 'WC_BURY=0', 'MAX_TRIPS=1'], {
+      key: 'extra:wc-magic-log-1-grove', timeoutMs: 600_000, output: /logs?=(\d+)/,
+      presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Woodcutting: 99, Attack: 60, Hitpoints: 60 }, inventory: [{ id: 1355, count: 1 }], bank: [{ id: 946, count: 1 }, { id: 1511, count: 5 }] },
+    }),
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_magic_shortbow', 'MAX_MAKE=1', 'CAP=300', 'MEMBERS=1'], {
       key: 'extra:fletch-magic-shortbow-cut', timeoutMs: 300_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Fletching: 80 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1513, count: 1 }] },

@@ -419,8 +419,9 @@ export const HORROR_TRIP_RUNES: Readonly<Record<number, number>> = {
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
-// copy skips on the owned log.
-export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=native-processing MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
+// copy skips on the owned log. WOOD_GROVE=seers-magic: rival accounts camp the three trees, so the step waits logged
+// out while all three are stumps (gather/woodcutting.ts magicGroveWait). Bench: extra:wc-magic-log-1-grove.
+export const MAGIC_LOG_STEP: RowStep = { text: 'scripts/aio-skiller.ts woodcutting yews 3000 1 TREE=magic WOOD_GROVE=seers-magic WC_BURY=0 MAX_TRIPS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW, MAGIC_LOGS] };
 const CUT_MAGIC_BOW_STEP: RowStep = { text: 'scripts/aio-skiller.ts crafting inventory cut-bow:unstrung_magic_shortbow MAX_MAKE=1 CAP=600 MEMBERS=1', trains: { skill: 'Ranged', level: 99 }, skipIfOwnedIds: [MAGIC_SHORTBOW, UNSTRUNG_MAGIC_SHORTBOW] };
 export const SNAPE_GRASS_STEP: RowStep = {
     text: `scripts/aio-skiller.ts foraging spawn ${SNAPE_GRASS} ${SNAPE_GRASS_FOR_LATER_ROWS} TICKS=800`,

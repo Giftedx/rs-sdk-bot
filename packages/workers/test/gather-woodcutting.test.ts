@@ -1,13 +1,17 @@
 // Consolidated unit tests for woodcutting gathering: Edgeville oaks, yews/groves/processing, and woodcut supply.
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expect, spyOn, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { respawnWatch } from '../../core/src/wait-offline';
 import type { Session } from '../../core/src/inprocess';
 import * as cargo from '../../core/src/cargo';
 import * as walking from '../../core/src/walk';
 import { at, fakeSession } from '../../core/test/fake';
 import {
     chopProcessingTree,
+    magicGroveWait,
+    observeMagicGrove,
+    SEERS_MAGIC_TREES,
     decomposeInstantBankAmounts,
     isBesideTreeLoc,
     normalizeGatherConfig,
@@ -481,6 +485,35 @@ function processingActor(refuse = false) {
     };
     return { s, tree, state, inputs: () => inputs };
 }
+
+describe('the camped Seers magic grove', () => {
+    const tree = (x: number, z: number, up: boolean) => ({
+        id: up ? 1306 : 1342, name: up ? 'Magic tree' : 'Tree stump', x, z, level: 0, distance: 3,
+        optionsWithIndex: up ? [{ text: 'Chop down', opIndex: 1 }] : [],
+    }) as any;
+    const grove = (...up: boolean[]) => SEERS_MAGIC_TREES.map((t, i) => tree(t.x, t.z, up[i]!));
+
+    test('three stumps with no seen cut poll logged out after 60 ticks', () => {
+        const watch = respawnWatch();
+        expect(observeMagicGrove(grove(false, false, false), watch, 10)).toBe(true);
+        expect(magicGroveWait(watch, 1_000, 10)).toBe('wait_offline=62');
+    });
+
+    test('a seen cut waits the rest of its respawn, scaled by the players online', () => {
+        const watch = respawnWatch();
+        expect(observeMagicGrove(grove(true, true, true), watch, 10)).toBe(false);
+        expect(observeMagicGrove(grove(false, true, true), watch, 30)).toBe(false);
+        expect(observeMagicGrove(grove(false, false, false), watch, 60)).toBe(true);
+        // 400 * (4000 - 1000) / 4000 = 300 ticks from tick 30, and 2 ticks of margin.
+        expect(magicGroveWait(watch, 1_000, 60)).toBe('wait_offline=272');
+        expect(magicGroveWait(watch, 1_000, 320)).toBeNull();
+    });
+
+    test('a tree out of view is no stump, so a login that has not drawn the grove yet does not leave', () => {
+        expect(observeMagicGrove([], respawnWatch(), 5)).toBe(false);
+        expect(observeMagicGrove(grove(false, false, false).slice(0, 2), respawnWatch(), 5)).toBe(false);
+    });
+});
 
 test('Native 2x2 processing tree diagonal corner requires complete cardinal path and actual arrival before chop', async () => {
     const a = processingActor();
