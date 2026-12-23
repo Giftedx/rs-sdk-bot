@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, shiloResultLine, shiloTickSplit } from '../src/gather/fishing';
+import { planRiverFire, riverCooksLeft, riverFireLog, riverFireLogs, shiloResultLine, shiloTickSplit, shiloWalkRedirect, shiloWalkSteps } from '../src/gather/fishing';
 import { xpForLevel } from '../../core/src/xp-curve';
 
 describe('Shilo fishing RESULT', () => {
@@ -71,4 +71,16 @@ describe('cooking on a fire beside the Shilo river', () => {
         expect({ x: next.x, z: next.z }).not.toEqual({ x: 5, z: 10 });
         expect(planRiverFire({ x: 5, z: 10 }, { x: 5, z: 11 }, () => true)).toBeUndefined();
     });
+});
+
+test('a walk to the cheapest spot is not sent back to the picker for a spot that costs more', () => {
+    const spot = (index: number, x: number, z: number, distance: number) => ({ index, id: 317, name: 'Fishing spot', x, z, distance, reachable: true, optionsWithIndex: [{ text: 'Lure', opIndex: 1 }] });
+    const target = spot(1, 2841, 2971, 6), other = spot(2, 2834, 2974, 3);
+    const state = { player: { worldX: 2835, worldZ: 2975, level: 0 }, nearbyNpcs: [target, other] } as any;
+    const steps: Record<number, number> = { 1: 16, 2: 17 };
+    const cost = (n: { index: number }) => steps[n.index]!;
+    // The walker's own path is 21 steps long: with it the other spot (17 steps) wins, and the picker returns the target.
+    expect(shiloWalkRedirect(state, 'fly', target, 21, cost)).toMatchObject({ index: 2 });
+    expect(shiloWalkRedirect(state, 'fly', target, shiloWalkSteps(steps[1], 21), cost)).toBeUndefined();
+    expect(shiloWalkSteps(undefined, 21)).toBe(21);
 });

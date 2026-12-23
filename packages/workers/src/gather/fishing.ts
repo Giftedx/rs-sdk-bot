@@ -4321,6 +4321,9 @@ export function shiloWalkRedirect(
     return undefined;
 }
 
+/** The steps left of a walk to a spot, in the measure the spot picker compares spots with, when it has one. */
+export const shiloWalkSteps = (pickerSteps: number | undefined, walkerSteps: number) => Math.min(pickerSteps ?? walkerSteps, walkerSteps);
+
 /** Conservative feather requirement for Shilo fly fishing to `untilLevel` (worst-case 1,250 XP/trout) or `amount`. */
 export function shiloNeededFeathers(fishingXp: number, untilLevel?: number, amount = 4000): number {
     if (untilLevel !== undefined) {
@@ -4360,6 +4363,8 @@ export function shiloCookingShort(cookingXp: number, trout: number, salmon: numb
  */
 export const RIVER_FIRE_LOAD = 12;
 export const RIVER_TINDERBOX = 590;
+/** The cart from Shilo (at most 200) and the boat from Brimhaven (30), with a margin for a second fare. */
+const SHILO_EXIT_COINS = 300;
 /** Rod, feathers, knife, reset log and tinderbox. */
 const RIVER_KIT_SLOTS = 5;
 /** At Firemaking 43 the light roll (stat_random 64, 512) always passes. */
@@ -5014,7 +5019,7 @@ export async function runShiloFlyFishing(
                 const p = s.sdk.getState()?.player;
                 if (!p) return false;
                 if (Math.abs(p.worldX - spot.x) + Math.abs(p.worldZ - spot.z) === 1) return true;
-                const adj = pickFishingApproachTile(s, spot);
+                const adj = pickFishingApproachTile(s, spot, withFires);
                 if (adj && adj.steps <= 15 && typeof s.direct === 'function') {
                     return baseDriver.stand!(spot);
                 }
@@ -5026,18 +5031,21 @@ export async function runShiloFlyFishing(
                     { x: spot.x, z: spot.z + 1 },
                     { x: spot.x, z: spot.z - 1 },
                 ]
+                    .filter(t => !fireAt?.(t.x, t.z))
                     .map(t => ({ ...t, path: walker.plan(0, from, t) }))
                     .filter(t => t.path.length > 0 && t.path[t.path.length - 1]!.x === t.x && t.path[t.path.length - 1]!.z === t.z)
                     .sort((a, b) => a.path.length - b.path.length)[0];
                 if (!ortho) return false;
                 // Stop the walk when the spot moves or a spot with a shorter path comes into view; the caller picks again.
-                const planned = expandPath(from, ortho.path).length;
+                // The picker prices the spots by findPath. With the walker's own length here, two spots whose prices lie
+                // between the two lengths sent the walk back to the picker each time, and no tick passed.
+                const planned = shiloWalkSteps(adj?.steps, expandPath(from, ortho.path).length);
                 const perTick = (p.runEnergy ?? 0) >= 10 ? 2 : 1;
                 let ticks = 0, why: NearbyNpc | 'moved' | undefined;
                 const redirect = () => {
                     const st = s.sdk.getState();
                     if (!st) return false;
-                    why = shiloWalkRedirect(st, method, spot, planned - perTick * ticks++, n => pickFishingApproachTile(s, n)?.steps ?? null);
+                    why = shiloWalkRedirect(st, method, spot, planned - perTick * ticks++, n => pickFishingApproachTile(s, n, withFires)?.steps ?? null);
                     return why !== undefined;
                 };
                 const walked = await walkPath(walker, [{ x: ortho.x, z: ortho.z, tol: 0 }], { maxTicks: 85, stop: () => over() || redirect() });
@@ -5149,6 +5157,10 @@ export async function runShiloFlyFishing(
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
             await creditBankedDeposit();
+        }
+        // The next row leaves Shilo from here: the cart and the Brimhaven boat take coins.
+        if (river && !over() && s.sdk.getState()?.bank?.isOpen && held(COINS_ID) < SHILO_EXIT_COINS) {
+            await withdrawBatch([{ id: COINS_ID, amount: Math.min(SHILO_EXIT_COINS - held(COINS_ID), bankCount(COINS_ID)) }]);
         }
         await closeBank();
     } catch (e) {
