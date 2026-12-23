@@ -1909,7 +1909,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /^DRUID_SUPPLY jatix_tele pestle=1 /m.test(s) && /^DRUID_SUPPLY betty_tele pestle=1 eyes=(2[4-9]|[3-9]\d) /m.test(s)
         && /herblore-druids herblore=97->99 /.test(s),
       output: /herblore-druids herblore=97->99 .*ticks=(\d+)/, timeoutMs: 600_000,
-      presetConfig: { position: { x: 2946, z: 3369, level: 0 }, skills: { Herblore: 97 },
+      presetConfig: { position: { x: 2946, z: 3369, level: 0 },
+        skills: { Herblore: 97, Agility: 99, Thieving: 99, Magic: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99 },
         bank: [{ id: 995, count: 3000 }, { id: 227, count: 90 }, { id: 259, count: 40 }, { id: 249, count: 20 }, { id: 1540, count: 1 }, { id: 1590, count: 1 },
           { id: 329, count: 60 }, { id: 333, count: 100 }, { id: 563, count: 142 }, { id: 556, count: 234 }, { id: 555, count: 78 }, { id: 554, count: 78 }] },
     },
