@@ -51,11 +51,12 @@ import { spotterWake } from '../../packages/workers/src/gather/runite-spot';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { carryStep, errandStep, hostErrands, type StackedErrand } from './errand-stack';
 import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget } from '../../packages/core/src/prayer-bones';
+import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
-import { LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
@@ -64,7 +65,8 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
+import { stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
+import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -98,6 +100,9 @@ export interface AccountView {
 
 /** Coins a tick at the Ardougne knights (planner thieve-knights coins.perTick, research/goldfarm.md). */
 export const KNIGHT_COINS_PER_TICK = 11.95;
+/** The least coins of a knight trip. The trip takes about 160 ticks and 500 coins about 25, so a trip for 24 coins (live
+ *  HaggisAgain plan-30) leaves the next small shortfall (93 to 346 coins, plan-34, plan-43, plan-50) paid as well. */
+export const KNIGHT_TRIP_MIN_COINS = 500;
 /** Small pre-99 coin shortfalls picked from Man/Woman NPCs without waiting for Thieving 99. */
 export const EARLY_MEN_COIN_MAX = 90;
 export const MAN_COINS_PER_PICK = 3;
@@ -524,8 +529,9 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
         }
         return { error: `row needs ${short} more coins and Thieving is below 99` };
     }
-    const cap = 1000 + Math.ceil(2 * short / KNIGHT_COINS_PER_TICK);
-    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${short} TICKS=${cap}`, short };
+    const target = Math.max(short, KNIGHT_TRIP_MIN_COINS);
+    const cap = 1000 + Math.ceil(2 * target / KNIGHT_COINS_PER_TICK);
+    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}`, short };
 }
 
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
@@ -611,7 +617,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
         const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        const natures = Math.max(0, lundailAlchCasts(view.skills.Magic ?? 0, step.toLevel) - have(NATURE_RUNE));
+        const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()));
+        const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
         const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);
         const lawsShort = Math.max(0, step.laws - have(LAW_RUNE));
@@ -619,7 +626,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const ownedRecord: Record<number, number> = {};
         for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
         const selfFund = lundailSelfFundPlan({
-            magicXp: view.skills.Magic ?? 0,
+            magicXp,
             toLevel: step.toLevel,
             bank: ownedRecord,
             otherRunesCost: presets + laws,
@@ -645,7 +652,15 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The glass row's coins only pay Betty's air runes (TELEGRAB_AIR_STEP), at 4.9 each for all 68 from a full shelf.
     if (row === 'craft-flax' && view?.bankObserved) {
         const airs = view.ownedCounts?.get(556) ?? 0;
+        // The Guild visit (GLASS_RUNES_STEP) buys the laws and the airs.
+        if (stepDecision(GLASS_RUNES_STEP, view).run) {
+            return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env))) + 100;
+        }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
+    }
+    // The Guild sells the goutweed runes for about half of the Lundail price that the planner row carries.
+    if (row === 'herb-druids' && view?.bankObserved && stepDecision(GOUTWEED_GUILD_STEP, view).run) {
+        return Math.min(cost, guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GOUTWEED_GUILD_STEP.text).env))) + 100);
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
@@ -1849,7 +1864,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     // the quest banks the map and loops on Radimus's progress dialogue.
                     if (scope && step.script.endsWith('/quest-legends.ts') && /^MILESTONE gate\b/.test(line)) scope.unsafe = true;
                     if (scope && /^(?:HP_FLOOR (?:escape|dead|stop)|EVENT flee_guard flee|WARN logout)/.test(line)) scope.unsafe = true;
-                    if (step.script.endsWith('/lundail-laws.ts') && /^LUNDAIL_SELF_FUND_ALCH\b/.test(line)) selfFundAlchCompleted = true;
+                    if (/\/(lundail-laws|guild-runes)\.ts$/.test(step.script) && /^(LUNDAIL_SELF_FUND_ALCH|GUILD_RUNES)\b/.test(line)) selfFundAlchCompleted = true;
                     emit(line);
                 },
             });
@@ -2059,9 +2074,15 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         quote = price(curView);
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
-    const sale = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    const spare = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    // The alch row's staff of fire: bows sold in Varrock pay for it at Zaff, on the way from the anvil.
+    const here = curView?.pos;
+    const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
+        && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
+    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')}`, ...spare }
+        : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
     if (sale) {
-        const step = `scripts/route/spare-alch.ts ${sale.items.join(' ')}`;
+        const step = sale.step;
         emit(`PLAN_ROW_SPARE_ALCH ${JSON.stringify({ stage: stage.id, short: quote.farm && !('error' in quote.farm) ? quote.farm.short : 0, ...sale })}`);
         try {
             await runStep(step);

@@ -71,3 +71,13 @@ test('on the Morytania surface, Fenkenstrain castle banks at Canifis and plans t
     expect(out.plan?.bank?.at).toEqual({ x: 3512, z: 3480, level: 0 });
     expect(out.plan?.bank?.then.some(l => l.kind === 'travel' && l.travel.kind === 'spell')).toBe(true);
 }, 30_000);
+
+test('an account inside Shilo Village banks there, and Shilo stays closed to all others', () => {
+    // Live HaggisBTW and HaggisAgain plan-25 stood at this bank and went 172 ticks to Draynor for the Dig Site kit.
+    const site = (at: { x: number; z: number; level: number }) => (nearestBanks(at)[0] as { site?: string } | undefined)?.site;
+    expect(site({ x: 2852, z: 2955, level: 0 })).toBe('bank:shilo-village-bank:0');
+    expect(site({ x: 2824, z: 2959, level: 0 })).toBe('bank:shilo-village-bank:0');
+    for (const at of [{ x: 2767, z: 3122, level: 0 }, { x: 3254, z: 3420, level: 0 }, { x: 2880, z: 2952, level: 0 }]) {
+        expect(knownBankRecordsFor(at).some(b => b.site === 'bank:shilo-village-bank:0')).toBe(false);
+    }
+});

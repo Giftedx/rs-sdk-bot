@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -781,7 +781,13 @@ describe('the row runner rules', () => {
     test('the glass row casts Telekinetic Grab with the laws the Lundail trip holds for it', () => {
         const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
         expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
-        const [airs, glass] = spec.steps;
+        const [runes, airs, glass] = spec.steps;
+        // The Guild visit pays from 25 laws short and needs the door's Magic 66.
+        const lawsAt = (n: number, magic: number) => view({ skills: { Magic: xpForLevel(magic), Crafting: 228_000 }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
+        expect(runes).toBe(GLASS_RUNES_STEP);
+        expect(stepDecision(runes!, lawsAt(37, 66)).run).toBe(true);
+        expect(stepDecision(runes!, lawsAt(38, 66)).run).toBe(false);
+        expect(stepDecision(runes!, lawsAt(0, 65)).run).toBe(false);
         expect(parseStep(glass!.text).env.TELEGRAB).toBe('1');
         // The buy leaves the 6 airs of the forging ring trip's two teleports.
         expect(FORGING_TELEPORT_AIRS).toBe(2 * nativeTeleport('varrock').runes[556]!);
@@ -853,7 +859,9 @@ describe('the row runner rules', () => {
         );
         expect(ALCH_TRIP_LAWS).toBe(107);
         expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
-            .toBe(`scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS} RUNES_IF_FUNDED=555:118,556:200,557:126,562:50`);
+            .toBe(`scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS} RUNES_IF_FUNDED=555:118,556:200,557:126,562:50`);
+        // The Guild visit before it buys every one of those runes but the cosmics, at the larger of the two counts.
+        expect(ALCH_GUILD_STEP.text).toBe(`scripts/route/guild-runes.ts ALCH=1 LAWS=${ALCH_TRIP_LAWS} RUNES_HELD=554:70,555:118,556:200,557:126,560:24,562:50`);
         // The Legends laws cover the prep with an empty Magic Guild law shelf (live HaggisIron plan-61): the Yanille
         // trip carries up to 4 (legends-prep.ts takeLaw), the guild target is met by those, the dungeon exit teleport
         // spends LEGENDS_YANILLE_EXIT_LAWS, and the bank keeps the quest budget, so no Lundail trip (300 ticks live).
@@ -930,7 +938,13 @@ describe('the row runner rules', () => {
         expect(order.indexOf('watchtower')).toBe(53);
         expect(order.indexOf('magic-alch-lundail')).toBe(54);
         expect(order.indexOf('magic-curse-99')).toBe(55);
-        const steps = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
+        const all = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
+        // The Guild visit follows Lundail and runs only when Lundail sold too few laws.
+        expect(all[2]).toBe(ALCH_GUILD_STEP);
+        const lawsAt = (n: number) => view({ skills: { Magic: xpForLevel(80) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
+        expect(stepDecision(ALCH_GUILD_STEP, lawsAt(82)).run).toBe(true);
+        expect(stepDecision(ALCH_GUILD_STEP, lawsAt(83)).run).toBe(false);
+        const steps = all.filter(st => st !== ALCH_GUILD_STEP);
         expect(steps.map(st => parseStep(st.text).script)).toEqual([
             'scripts/aio-market.ts', 'scripts/route/lundail-laws.ts', 'scripts/aio-skiller.ts', 'scripts/aio-skiller.ts',
         ]);
@@ -1142,6 +1156,8 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+        // A knight trip for a few coins also pays the next small shortfall.
+        expect(coinFarmStep(104, view({ coins: 80, skills: { Thieving: XP_99 } }))).toEqual({ short: 24, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=500 TICKS=${1000 + Math.ceil(1000 / KNIGHT_COINS_PER_TICK)}` });
     });
 
     test('arrows-own prices the Lowe arrows for those its owned parts do not make, so owned arrows or parts farm nothing', () => {
@@ -1175,8 +1191,9 @@ describe('the row runner rules', () => {
         const p = PROFILES.magic_guild!;
         expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
         expect(alchToLevel()).toBe(99);
-        const magic = xpForLevel(66);
-        const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic) / 1625));
+        // Open quests still pay 507,175 Magic XP.
+        const magic = xpForLevel(65);
+        const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic - 507_175) / 1625));
         const v = parseStatusView({
             name: 'Solo', skills: [{ name: 'Magic', xp: magic }, { name: 'Thieving', xp: XP_99 }],
             bank: [{ id: 995, name: 'Coins', count: 300 }],
@@ -1234,7 +1251,7 @@ describe('the row runner rules', () => {
         // After cellar self-fund spends all 250 natures, ALCH_ALLOW_EMPTY=1 willow_longbow step skips cleanly once
         // the bank observation confirms 0 natures remain (avoids 74t empty-supply bank trip), while running with natures or no self-fund.
         const { shouldSkipPostSelfFundAlch } = await import('./plan-row-live');
-        const alchSteps = (PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.slice(2, 4);
+        const alchSteps = (PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.slice(-2);
         expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, true, selfView)).toBe(true);
         expect(shouldSkipPostSelfFundAlch(alchSteps[1]!, false, selfView)).toBe(false);
         const withNatures = parseStatusView({
@@ -1767,7 +1784,7 @@ test('accountPlanSchedule and planRowTicks(row, account) read the account its ow
 
 test('the goutweed rune step covers the crate, Sanfew, return teleports and extra supply teleports together', () => {
     const runes = GOUTWEED_RUNES_STEP;
-    expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps[0]).toBe(GOUTWEED_RUNES_STEP);
+    expect((PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps.slice(0, 2)).toEqual([GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP]);
     expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
     expect(runes.text).toContain('lundail-laws.ts 142 RUNES_HELD=556:234,554:78,555:78');
     const at = (xp: number, laws: number, air = 234, fire = 78, water = 78) => parseStatusView({

@@ -2476,18 +2476,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
-    // The ironman row magic-alch-lundail from HaggisIron's state before it (9,000 coins, no fire staff, no natures, 13
-    // iron platebodies and willow longbows banked, Thieving 99): the knight farm pays the staff and the 250 Lundail
-    // natures (plan-row-live.ts purchaseCost), then the row buys and alchs them. The row's stage receipt needs the plan's
+    // The ironman row magic-alch-lundail with 465 coins, no fire staff, no natures or laws, 10 iron platebodies and 354
+    // willow longbows banked (live FastHaggis before it) at the Varrock west bank: bows sold there pay the staff and the
+    // first natures (market/stock-staff.ts), then the Lundail trip casts and buys every rune. The row's stage receipt needs the plan's
     // 109 quest points and nine 99s, so the preset completes quests and sets those skills.
     { key: 'extra:alch-row-farm', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'magic-alch-lundail'], timeoutMs: 900_000,
-      pass: s => /^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
-        && ['Staff.of.fire', 'lundail-laws.ts', 'ALCH_ITEM=iron_platebody'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
-      presetConfig: { position: { x: 2618, z: 3332, level: 0 }, varps: questPointVarps(109),
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 66, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
+      pass: s => !/^PLAN_ROW_FARM /m.test(s) && /^PLAN_ROW_DONE /m.test(s)
+        && ['stock-staff.ts', 'lundail-laws.ts'].every(step => new RegExp(`^PLAN_ROW_STEP .*${step}.*"result":"RESULT ok`, 'm').test(s)),
+      presetConfig: { position: { x: 3188, z: 3427, level: 0 }, varps: questPointVarps(109),
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Thieving: 99, Magic: 70, Mining: 99, Woodcutting: 99, Firemaking: 99, Fishing: 99,
           Cooking: 99, Crafting: 99, Smithing: 99, Fletching: 99, Ranged: 99 },
-        bank: [{ id: 995, count: 9000 }, { id: 1329, count: 1 }, { id: 1115, count: 13 }, { id: 847, count: 237 }, { id: 333, count: 20 }] } },
+        bank: [{ id: 995, count: 465 }, { id: 1329, count: 1 }, { id: 1115, count: 10 }, { id: 847, count: 354 }, { id: 556, count: 68 }, { id: 333, count: 20 }] } },
+    // GLASS_RUNES_STEP (plan-stages.ts) from the Seers bank after the bowstrings: 34 laws and the coins of its farm.
+    { key: 'extra:guild-runes-glass', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/guild-runes.ts LAWS=62 RUNES_HELD=556:68'], timeoutMs: 600_000,
+      pass: s => ok(s) && /GUILD_RUNES .*"casts":0,"natures":0,"bought":\[\{"id":563,"short":28,"got":28\}\]/m.test(s),
+      output: /GUILD_RUNES .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2725, z: 3491, level: 0 }, skills: { Hitpoints: 99, Magic: 66 },
+        bank: [{ id: 995, count: 2500 }, { id: 563, count: 34 }, { id: 556, count: 106 }] } },
     // fight-arena (a 5-coin buy) from a fresh session with no status row, so the row has no account view. With 100 coins
     // in the pack the row needs no bank read. With none, the row reads the bank and the knight farm pays the cost (route
     // chain 50040810155 seed 9: heroes-quest failed this shape with no farm). The row's strict sources need the 3

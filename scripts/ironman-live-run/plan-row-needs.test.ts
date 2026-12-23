@@ -92,7 +92,7 @@ function unmodelledNeeds(rowId: string): string[] {
     const before = upstream(a);
     // Levels.
     for (const s of spec.steps) {
-        if (!s.needsLevel) continue;
+        if (!s.needsLevel || s.extra) continue;
         const have = (a.minLevel as Record<string, number> | undefined)?.[s.needsLevel.skill.toLowerCase()] ?? 1;
         if (have < s.needsLevel.level) gaps.push(`${rowId}: step needs ${s.needsLevel.skill} ${s.needsLevel.level}, row gate ${have}`);
     }

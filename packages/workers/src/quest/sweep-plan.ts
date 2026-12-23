@@ -11,7 +11,7 @@ import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
 import { loadTravel, travelAllowed, type Travel } from '../../../core/src/travel';
-import { isMorytaniaSurfaceTile, knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
+import { knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
 import type { Gear } from '../../../knowledge/src/gear';
 import { canWear, loadGear } from '../../../knowledge/src/gear-query';
@@ -1442,8 +1442,7 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
         return directWalkDist(from, to);
     };
     const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + directWalkDist(t.to, bank)));
-    const pool = isMorytaniaSurfaceTile(at) ? knownBankRecordsFor(at) : BANKS;
-    return pool.filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
+    return knownBankRecordsFor(at).filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
 }
 
 /** The bank on Etceteria (banker misc_banker 1360 at 2621,3895 across the counter). The bank records do not list it. */

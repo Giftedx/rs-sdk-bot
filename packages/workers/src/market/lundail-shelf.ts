@@ -47,6 +47,18 @@ export const HIGH_ALCH_XP = 1625;
  */
 export const LUNDAIL_TOPUP_MIN = 20;
 
+/**
+ * Magic XP that a quest of the strict plan still pays after the alch row, by its journal name: quest_horror.rs2:491,
+ * quest_itwatchtower.rs2:533 and quest_hetty.rs2:11 at the server's 25x. Live DeadHaggis cast to Magic 91 on 244 natures
+ * and ended with 1,496,045 Magic XP, about 498,000 over level 99.
+ */
+export const QUEST_MAGIC_XP: Readonly<Record<string, number>> = { 'Horror from the Deep': 116_550, 'Watch Tower': 382_500, "Witch's Potion": 8_125 };
+
+/** Magic XP still to come from quests. `done` tells whether the quest of a journal name is complete. */
+export function pendingQuestMagicXp(done: (quest: string) => boolean): number {
+    return Object.entries(QUEST_MAGIC_XP).reduce((sum, [name, xp]) => sum + (done(name) ? 0 : xp), 0);
+}
+
 /** The High Alchemy casts from `magicXp` to `toLevel`, at most the natures one Lundail shelf holds. */
 export function lundailAlchCasts(magicXp: number, toLevel: number): number {
     return Math.min(LUNDAIL_SHELF[NATURE_RUNE]!.base, Math.max(0, Math.ceil((xpForLevel(toLevel) - magicXp) / HIGH_ALCH_XP)));
@@ -154,4 +166,24 @@ export function lundailSelfFundPlan(o: {
         rounds: eligible ? rounds : 0,
         endCoins: eligible ? coins - o.otherRunesCost : 0,
     };
+}
+
+// Lundail's runes other than the law (mage_arena.inv magearena_runeshop), by name on the shop. This file holds them, not
+// quest/lundail-runes.ts: that one imports the Legends' Quest code, which the market release must not carry.
+export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
+    554: /^fire rune$/i, 555: /^water rune$/i, 556: /^air rune$/i, 557: /^earth rune$/i, 558: /^mind rune$/i,
+    559: /^body rune$/i, 561: /^nature rune$/i, 562: /^chaos rune$/i, 564: /^cosmic rune$/i, 560: /^death rune$/i,
+};
+/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
+ *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
+export function parseRunesHeld(v: string | undefined): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const part of (v ?? '').split(',').filter(Boolean)) {
+        const [id, count] = part.split(':').map(Number);
+        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
+            throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
+        }
+        out[id!] = count!;
+    }
+    return out;
 }
