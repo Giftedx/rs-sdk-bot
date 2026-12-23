@@ -999,6 +999,11 @@ export function hauntedMineCastRunes(
  * without being blocked by PLAN_ROW_RESERVE's late-game optional-walk float (28 laws).
  */
 export const HAUNTED_EXIT_KEEP_LAWS = 8;
+/** Trout, salmon, tuna, lobster, bass, swordfish, shark: the smallest heal first. */
+const HAUNTED_MEALS_BY_HEAL: readonly number[] = [333, 329, 361, 379, 365, 373, 385];
+/** The meals that the exit teleport's Law rune may displace, and the meals that must stay. */
+const HAUNTED_EXIT_MAX_MEAL_CUT = 2;
+export const HAUNTED_EXIT_MIN_MEALS = 14;
 
 /**
  * Stages 1 Law rune (563) on Haunted Mine so morytania-exit can cast Varrock Teleport straight out of the mine
@@ -1015,7 +1020,7 @@ export function hauntedMineExitTelePlan(opts: {
     withdraw: readonly Item[];
     need: ReadonlyMap<number, number>;
     shopCoins: number;
-}): { addLaw: boolean; depositCoins: boolean } {
+}): { addLaw: boolean; depositCoins: boolean; cutMeal?: number; cutCount?: number } {
     const { magicLevel, spendableLaws, pack, bank, worn, withdraw, need, shopCoins } = opts;
     if (magicLevel < 25 || spendableLaws < 1) return { addLaw: false, depositCoins: false };
     if (countItems(pack, 563) + countItems(withdraw, 563) > 0) return { addLaw: false, depositCoins: false };
@@ -1028,8 +1033,13 @@ export function hauntedMineExitTelePlan(opts: {
     const depositCoins = shopCoins === 0 && !need.has(COINS) && pack.some((i) => i.id === COINS);
     const usedPack = pack.length - (depositCoins ? 1 : 0);
     const addedSlots = slotsFor(withdraw, pack) + 1;
-    if (usedPack + addedSlots + MIN_PICKUP_SLOTS > 28) return { addLaw: false, depositCoins: false };
-    return { addLaw: true, depositCoins };
+    const over = usedPack + addedSlots + MIN_PICKUP_SLOTS - 28;
+    if (over <= 0) return { addLaw: true, depositCoins };
+    // The meal plan fills the free slots, so the rune takes the slot of the smallest meal. The walk out costs about 400 ticks.
+    const meals = [...pack, ...withdraw].reduce((n, i) => n + (HAUNTED_MEALS_BY_HEAL.includes(i.id) ? i.count : 0), 0);
+    const cut = HAUNTED_MEALS_BY_HEAL.find((id) => countItems(withdraw, id) >= over);
+    if (over > HAUNTED_EXIT_MAX_MEAL_CUT || cut === undefined || meals - over < HAUNTED_EXIT_MIN_MEALS) return { addLaw: false, depositCoins: false };
+    return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
 }
 
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
@@ -2637,6 +2647,13 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     shopCoins: shop.coins,
                 });
                 if (exitTele.addLaw) {
+                    if (exitTele.cutMeal !== undefined) {
+                        const at = p.withdraw.findIndex((w) => w.id === exitTele.cutMeal && w.count >= exitTele.cutCount!);
+                        if (at >= 0) p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count - exitTele.cutCount! };
+                        if (p.withdraw[at]?.count === 0) p.withdraw.splice(at, 1);
+                        const wanted = need.get(exitTele.cutMeal);
+                        if (wanted !== undefined) need.set(exitTele.cutMeal, Math.max(0, wanted - exitTele.cutCount!));
+                    }
                     p.withdraw.push({ id: 563, count: 1 });
                     need.set(563, Math.max(need.get(563) ?? 0, 1));
                     hauntedExitDepositCoins = exitTele.depositCoins;

@@ -1088,6 +1088,9 @@ Findings:
 - The same tour passes the 18 coal rocks of the Coal Trucks on its last walk, so it takes the 4 coal of Elemental
   Workshop (`coalStop`; the next quest is bench `extra:sweep-coal-elemental`). Live FastHaggis staged Elemental Workshop
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
+- Haunted Mine exit: the bag of the sweep fills all 28 slots, so one meal gives its slot to a Law rune and
+  `morytania-prep.ts exit` casts Varrock Teleport in the mine (`hauntedMineExitTelePlan`; `extra:ironman-hauntedmine-exit-tele`
+  against `extra:ironman-hauntedmine-exit-walk`). The walk through Paterdomus took 397 to 405 ticks in 4 live runs.
 - Haunted Mine goes with two owned rune stacks when they give 80 % of a full kit (`hauntedMineOwnedCasts`; bench
   `extra:ironman-hauntedmine-runes-owned` against `extra:ironman-hauntedmine-runes-bought`). Two live runs held 16 and
   19 death runes and walked to Aubury, Betty and the Magic Guild for the rest, so the quest staged in 933 and 938 ticks.

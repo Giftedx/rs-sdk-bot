@@ -384,9 +384,9 @@ test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits 
     expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn, withdraw, need, shopCoins: 0 }))
         .toEqual({ addLaw: true, depositCoins: true });
 
-    // If shopCoins > 0, Coins cannot be deposited -> 27 slots + 2 pickup slots = 29 > 28 -> skips Law rune safely!
+    // With shop coins the Coins stay, and 27 slots + 2 pickup slots = 29 > 28: one salmon gives its slot to the Law rune.
     expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 12, pack, bank, worn, withdraw, need, shopCoins: 1000 }))
-        .toEqual({ addLaw: false, depositCoins: false });
+        .toEqual({ addLaw: true, depositCoins: false, cutMeal: 329, cutCount: 1 });
 
     // Respects spendableLaws (reserveLaws) and Magic 25 gate.
     expect(hauntedMineExitTelePlan({ magicLevel: 99, spendableLaws: 0, pack, bank, worn, withdraw, need, shopCoins: 0 }))
@@ -420,6 +420,19 @@ test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits 
         need,
         shopCoins: 0,
     })).toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags that fill 28 slots', () => {
+    // MoreHaggis and DeadHaggis at Canifis: 7 pack slots and 19 withdraw slots with the shop coins kept.
+    const pack = [995, 2958, 556, 385, 385, 385, 385].map((id) => ({ id, count: id === 995 ? 2374 : id === 556 ? 200 : 1 }));
+    const withdraw = [{ id: 1755, count: 1 }, { id: 560, count: 16 }, { id: 329, count: 17 }, { id: 995, count: 4866 }];
+    const base = { magicLevel: 99, spendableLaws: 25, pack, bank: [{ id: 563, count: 33 }], worn: [{ id: 1387, count: 1 }],
+        need: new Map([[1755, 1], [560, 16], [995, 7240]]), shopCoins: 4866 };
+    expect(hauntedMineExitTelePlan({ ...base, withdraw })).toEqual({ addLaw: true, depositCoins: false, cutMeal: 329, cutCount: 1 });
+    // A bag with few meals keeps them all, and a bag that is 3 slots over does too.
+    const tools = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, count: 1 }));
+    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 9 }, ...tools(10)] })).toEqual({ addLaw: false, depositCoins: false });
+    expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 21 }] })).toEqual({ addLaw: false, depositCoins: false });
 });
 
 test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Trio and stays safe across bankPass retries', () => {
