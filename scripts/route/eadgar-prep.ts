@@ -1,7 +1,8 @@
 // Eadgar's Ruse needs vodka and a pineapple, and only Heckel Funch in the Grand Tree sells the vodka. Death Plateau, two
 // quests earlier in the qp-troll-chain row, goes to the Blurberry bar one room away. This step makes that trip for both:
 // Ardougne bank for coins, bread for Death Plateau, Heckel, the bar, then the Grand Tree bank, which takes both items and
-// gives the rest of the Death Plateau kit, so that its sweep goes straight to Burthorpe. With both items banked, Troll Stronghold ends with an Ardougne Teleport (quest-troll.ts), and
+// gives the rest of the Death Plateau kit. It ends with a Falador Teleport from the bank, so that the sweep
+// goes straight to Burthorpe. With both items banked, Troll Stronghold ends with an Ardougne Teleport (quest-troll.ts), and
 // Eadgar's Ruse stages beside the zoo in place of a trip Seers -> Grand Tree -> Ardougne (bench extra:troll-chain-row).
 // Usage: bun scripts/route/eadgar-prep.ts <account>
 import { getWorld } from '../../packages/core/src/bot';
@@ -68,8 +69,14 @@ export async function runEadgarPrep(account: string): Promise<void> {
             const rows = await openBankChecked(h, 'eadgar kit', GRAND_TREE_BANK);
             await depositAllExcept(h, new Set([COINS, BREAD, BLURBERRY_SPECIAL, LAW, AIR, WATER]));
             await withdrawIdsChecked(h, deathKit(q.cnt, (id) => rows[id] ?? 0, magic, heldLaws));
+            await closeBankChecked(h);
+            // From here the sweep walks out of the Grand Tree gate before it casts the same teleport (226 staged ticks).
+            if (q.cnt(BREAD) >= 10 && q.cnt(TROUT) >= 10 && q.cnt(LAW) >= 2 && q.canCast('magic:falador_teleport')) {
+                await q.teleport('eadgar-prep falador', 'magic:falador_teleport', 2965, 3378, { noWalkFallback: true });
+            }
         }
-        const left = [VODKA, PINEAPPLE].map((id) => countById(q.s.sdk.getState()?.bank?.items ?? [], id));
+        const rows = (q.s as { bankView?: () => readonly { id: number; count: number }[] | undefined }).bankView?.() ?? [];
+        const left = [VODKA, PINEAPPLE].map((id) => countById(rows, id));
         await q.end(true, `eadgar-prep vodka=${left[0]} pineapple=${left[1]}`);
     } catch (e) { await q.fail(String(e)); }
 }
