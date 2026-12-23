@@ -475,7 +475,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-routequest-planks-resume', script: 'scripts/aio-quester.ts', preset: 'quest_routequest', timeoutMs: 900_000, bankSeen: true,
       scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=hauntedmine', 'WALK_RESERVE_COUNTS=lawrune:21'],
       presetConfig: { ...PRESETS.quest_routequest!, position: { x: 2552, z: 3574, level: 0 }, skills: { ...PRESETS.quest_routequest!.skills, Magic: 99, Ranged: 99 },
-        inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 8], [2957, 1], [556, 187], [554, 1], [563, 1], [960, 4]]
+        inventory: [[2347, 1], [2963, 1], [1295, 1], [995, 1639], [1281, 1], [1281, 1], [1207, 1], [1424, 1], [1339, 1], [1539, 30], [385, 6], [2957, 1], [556, 187], [554, 1], [563, 1], [960, 4]]
             .flatMap(([id, count]) => id === 385 || id === 960 ? Array.from({ length: count! }, () => ({ id: id!, count: 1 })) : [{ id: id!, count: count! }]),
         bank: [[556, 57], [554, 79], [555, 68], [557, 97], [563, 26], [385, 4]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: ok } as BenchCase,
