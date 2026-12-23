@@ -115,7 +115,7 @@ Each fix below has unit tests; the proof level names what else ran. None has run
 - Moving qp-frem-ikov-misc or fishing-contest earlier.
 - No tested move of the 5.08M quest XP that lands in finished skills pays.
 - Earlier research rejects these with evidence: own nature talisman, splash-Superheat on own nature runes, ring of dueling, a separate adamant axe detour, flinch 2-tick, delayed-click cage or harpoon, body altar, Charge, login wine, sacred-oil pyre logs, cannon.
-- The adamant axe pays inside the nail trip of The Knight's Sword, not as its own detour. The iron rocks of the Dwarven Mine lift Mining from 56 to 70 beside the adamantite rocks. The trip takes 1,065 to 1,116 ticks against 560 to 719 with the mithril axe (hosted run 51302322868, seeds 7, 8, 9). The axe cuts the Draynor willows to 99 by 657 ticks on average (run 51300661252), and the 84,000 Mining XP is worth about 314 ticks at the Zoo iron rate. Gap: rivals at the live iron rocks make the trip longer.
+- The adamant axe pays inside the nail trip of The Knight's Sword, not as its own detour. The iron rocks of the Dwarven Mine lift Mining from 56 to 70 beside the adamantite rocks. The trip takes 1,065 to 1,116 ticks against 560 to 719 with the mithril axe (`extra:steel-nails-12-adamant-axe-no-hammer` against `extra:steel-nails-12-mithril-axe-no-hammer`, hosted run 51302322868, seeds 7, 8, 9). The axe cuts the Draynor willows to 99 by 657 ticks on average (run 51300661252), and the 84,000 Mining XP is worth about 314 ticks at the Zoo iron rate. Gap: rivals at the live iron rocks make the trip longer.
 
 ## Relog charge
 
