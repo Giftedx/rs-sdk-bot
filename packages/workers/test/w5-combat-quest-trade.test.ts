@@ -4,7 +4,7 @@ import { createEdgevilleTravel, edgevilleRoute } from '../src/combat/survivabili
 import { inWilderness } from '../src/logistics/preflight';
 import { ledgerPhaseOf } from '../../core/src/ledger';
 import { TAKER_WAIT_POLL_MS, TRADE_REQUEST_TIMEOUT_MS, performFleetTransfer, waitForGiver, type FleetTradeProgress } from '../src/logistics/trade-helpers';
-import { buyFromShops, crossesWilderness } from '../src/quest/sweep-travel';
+import { buyFromShops, crossesWilderness, passesOverWilderness } from '../src/quest/sweep-travel';
 
 test('non-PvP druid config routes to Taverley Dungeon and Edgeville/quest/logistics guards block underground Wilderness', () => {
     expect(CONFIGS.druid!.spot).toEqual({ x: 2933, z: 9849 });
@@ -37,6 +37,10 @@ test('non-PvP druid config routes to Taverley Dungeon and Edgeville/quest/logist
     expect(inWilderness({ x: 3117, z: 9850 })).toBe(false);
     expect(crossesWilderness({ x: 3131, z: 9916 }, { x: 3131, z: 9922 })).toBe(true);
     expect(crossesWilderness({ x: 3096, z: 9867 }, { x: 3117, z: 9850 })).toBe(false);
+    // Barbarian Outpost to Paterdomus: the walk took the boats with a Varrock Teleport in the pack.
+    expect(passesOverWilderness({ x: 2554, z: 3574 }, { x: 3405, z: 3506 })).toBe(true);
+    expect(passesOverWilderness({ x: 3222, z: 3218 }, { x: 3249, z: 3965 })).toBe(false);
+    expect(passesOverWilderness({ x: 3222, z: 3218 }, { x: 3210, z: 3424 })).toBe(false);
 });
 
 test('roamTarget selects nearest mob when alone and runGenericCombatSession eliminates idle pickup/kill waits', async () => {

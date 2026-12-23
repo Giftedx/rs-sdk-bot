@@ -225,6 +225,7 @@ import {
     leaveWestArdougne,
     manorIO,
     planStageTeleportRunes,
+    teleportPlanTile,
     planTeleportRunes,
     prayBefore,
     raiseFare,
@@ -2622,7 +2623,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const budget = viewRows
                     ? baseBudget
                     : shopBackedTeleBudget(baseBudget, shop.buys, pack(), plannedWithdraw, runeNameOf, preShopLegShort);
-                return planStageTeleportRunes(world, teleStart, stageStops, teleDest, budget.acct, budget.bank, runeNameOf, itemIdOf, undefined, undefined, Boolean(viewRows));
+                return planStageTeleportRunes(world, teleStart, stageStops, teleportPlanTile(teleDest), budget.acct, budget.bank, runeNameOf, itemIdOf, undefined, undefined, Boolean(viewRows));
             };
             // The bank-view pass only decides whether to walk to a bank, and any bank work replans at the open bank, rune
             // plan included. So the view pass asks for the rune plan only when nothing else takes it to the bank: live

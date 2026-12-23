@@ -3171,6 +3171,15 @@ test('planStageTeleportRunes stages leg-1 teleport to distant first shop and ded
  expect(directRunes).toEqual([{ id: 563, count: 2 }, { id: 554, count: 2 }]);
  expect(calls).toHaveLength(1);
 });
+// Bench extra:sweep-routequest-planks-outpost: the plan from the Barbarian Outpost to Mort'ton found no route, so the
+// sweep staged no Varrock Teleport and came back by the boats (1,116 ticks to the quest start).
+test('a rune plan for a Morytania start aims at the trapdoor west of Paterdomus', async () => {
+ const {teleportPlanTile}=await import('../src/quest/sweep-travel');
+ const west={x:3405,z:3506,level:0};
+ expect(teleportPlanTile({x:3502,z:3476,level:0})).toEqual(west);
+ expect(teleportPlanTile({x:3489,z:3294,level:0})).toEqual(west);
+ expect(teleportPlanTile({x:3254,z:3420,level:0})).toEqual({x:3254,z:3420,level:0});
+});
 test('the far walk takes a route worker fault as no plan and walks the ground; an aborted run still rejects', async () => {
  const {sweepPlan}=await import('../src/quest/sweep');
  const {executionContext}=await import('../../../vendor/rs-sdk/sdk/execution-context');

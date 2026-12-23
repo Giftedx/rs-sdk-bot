@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { objPack, objPackIds } from '../../../core/src/obj-pack';
 import { combatTeleportAllowed, depositObserved, eatBetweenCasts } from './survivability';
@@ -456,7 +456,7 @@ export async function combatTrip(
         if (!(await waitUntil(s, () => !state()?.bank.isOpen, { timeoutTicks: 8 }))) throw Error('combat bank close unknown');
     };
     const interact = async (id: number, x: number, z: number, arrived: () => boolean, key?: number) => {
-        const loc = state()?.nearbyLocs.find(l => l.id === id && l.x === x && l.z === z);
+        const loc = await locWhenShown(s, () => state()?.nearbyLocs.find(l => l.id === id && l.x === x && l.z === z));
         const op = loc?.optionsWithIndex[0];
         if (over() || !loc || !op) throw Error('combat entry loc missing ' + id);
         const item = key === undefined ? undefined : s.sdk.getInventory().find(i => i.id === key);

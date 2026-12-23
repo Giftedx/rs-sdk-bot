@@ -880,6 +880,14 @@ describe('the row runner rules', () => {
         for (const laws of [24, 5, 0]) expect(short(laws)).toEqual({});
         const crest = { lawrune: CREST_BIOHAZARD_LAWS + LEGENDS_BANK_LAWS };
         expect(shortBankHolds(crest, 'qp-troll-chain', late, 3)).toEqual(crest);
+        // The optional holds of the late rows (32 laws beside the 8 of Legends) leave 6 laws to the Morytania chain.
+        const tail = ['magic-alch-lundail', 'qp-morytania-chain', 'legends-quest', 'qp-free-late', 'dwarf-cannon', 'qp-mid-late'];
+        const held = runeHolds('qp-morytania-chain', tail);
+        expect(held).toEqual({ lawrune: 40 });
+        const row = (laws: number | undefined) => shortBankHolds(held, 'qp-morytania-chain', tail, laws);
+        expect(row(28)).toEqual({ lawrune: 22 });
+        for (const laws of [46, 200, undefined]) expect(row(laws)).toEqual(held);
+        for (const laws of [14, 3]) expect(row(laws)).toEqual({ lawrune: 8 });
         // HaggisIron's order puts craft-flax after the trip.
         const plan = rows();
         if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {

@@ -61,6 +61,15 @@ export function waitTicks(s: TickSource, n: number, opts: { idleMs?: number } = 
     });
 }
 
+/**
+ * A loc that another player can take out of view for a moment, or undefined after `timeoutTicks`. An open gate is a
+ * different loc for about 2 ticks (Taverley's dusty key gate behind a player one tick ahead), so one look can miss it.
+ */
+export async function locWhenShown<L>(s: TickSource, find: () => L | undefined, timeoutTicks = 10): Promise<L | undefined> {
+    await waitUntil(s, () => find() !== undefined, { timeoutTicks });
+    return find();
+}
+
 export function waitUntil(s: TickSource, pred: (st: any) => boolean, opts: { timeoutTicks: number; signal?: AbortSignal; idleMs?: number }): Promise<boolean> {
     if (executionContext.getStore()?.signal.aborted) return new Promise(() => {});
     if (opts.signal?.aborted) return Promise.resolve(false);

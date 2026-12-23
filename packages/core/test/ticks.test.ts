@@ -1,8 +1,23 @@
 import { test, expect, spyOn } from 'bun:test';
-import { ENDED_WAIT_MS, onSessionEnd, waitTicks, waitUntil } from '../src/ticks';
+import { ENDED_WAIT_MS, locWhenShown, onSessionEnd, waitTicks, waitUntil } from '../src/ticks';
 import { checked } from '../src/act';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { fakeSession, at } from './fake';
+
+// Live HaggisBTW at Taverley's dusty key gate: another player opened it one tick ahead, the gate was out of view for
+// two ticks, and the dragon trip ended with "combat entry loc missing 2623".
+test('a gate that another player opened is found again when it shuts', async () => {
+    const s = fakeSession([at(0, 0)]);
+    let gate: { id: number } | undefined;
+    const found = locWhenShown(s as any, () => gate);
+    await s.run(2);
+    gate = { id: 2623 };
+    await s.run(1);
+    expect(await found).toEqual({ id: 2623 });
+    const gone = locWhenShown(s as any, () => undefined, 3);
+    await s.run(4);
+    expect(await gone).toBeUndefined();
+});
 
 test('waitTicks resolves after n ticks', async () => {
     const s = fakeSession([at(0, 0)]);

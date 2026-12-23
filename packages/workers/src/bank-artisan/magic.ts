@@ -12,7 +12,7 @@ import { withDoorPolicy } from '../../../core/src/door-policy';
 import { componentId } from '../../../core/src/logout';
 import { nativeNpcSpell as coreNativeNpcSpell } from '../../../core/src/magic-data';
 import { questFoodDefinitions, startQuestSustain } from '../../../core/src/sustain';
-import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { loadTravel } from '../../../core/src/travel';
 import { applyKnownDoorBlocks, expandPath, goTo, sessionWalker, walkPath, walkRoute } from '../../../core/src/walk';
 import { interactionApproach } from '../../../core/src/world';
@@ -2051,7 +2051,7 @@ export async function runOrbTrips(
     };
     const interact = async (id: number, x: number, z: number, to: () => boolean, key?: number) => {
         await guard();
-        const loc = state()?.nearbyLocs.find(l => l.id === id && l.x === x && l.z === z);
+        const loc = await locWhenShown(s, () => state()?.nearbyLocs.find(l => l.id === id && l.x === x && l.z === z));
         const op = loc?.optionsWithIndex[0];
         const row = key ? pack().find(i => i.id === key) : undefined;
         if (!loc || !op || (key && !row)) throw Error('orb native entry absent ' + id);

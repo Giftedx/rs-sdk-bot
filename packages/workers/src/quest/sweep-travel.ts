@@ -1586,6 +1586,10 @@ export function crossesWilderness(a: { x: number; z: number }, b: { x: number; z
     return false;
 }
 
+/** A line over the Wilderness between two tiles outside it (Barbarian Outpost to Paterdomus): a plan may pass it by teleport. */
+export const passesOverWilderness = (a: { x: number; z: number }, b: { x: number; z: number }): boolean =>
+    crossesWilderness(a, b) && !crossesWilderness(a, a) && !crossesWilderness(b, b);
+
 function reserveCountMap(reserve?: ReadonlyMap<number, number>): Record<string, number> | undefined {
     if (!reserve?.size) return undefined;
     const out: Record<string, number> = {};
@@ -1893,7 +1897,7 @@ async function walkFarLegs(
             : (world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()));
         const planTo = transports ? approachOf(transports, to) : to;
         const planStraight = cheb(curPos, planTo);
-        if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && !crossesWilderness(curPos, planTo)) {
+        if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && (!crossesWilderness(curPos, planTo) || passesOverWilderness(curPos, planTo))) {
             const hops = hopsTo(curPos, planTo);
             const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
                 sweepPlanShortcut(o.plan, curPos, planTo, hops);
@@ -1901,7 +1905,7 @@ async function walkFarLegs(
             // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
             // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
             // keep their own walks.
-            const early = routerOverride || (curPos.z < 3383 && isGrandTreeTrunkApproach(planTo)) || eastOfArdougne(curPos, planTo, acct)
+            const early = routerOverride || (curPos.z < 3383 && isGrandTreeTrunkApproach(planTo)) || eastOfArdougne(curPos, planTo, acct) || passesOverWilderness(curPos, planTo)
                 ? { kind: 'plan' as const, plan: await planning }
                 : await walkWhilePlanning({
                     planned: planning,
@@ -2379,6 +2383,11 @@ export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
 export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
+/** The trapdoor west of Paterdomus, where enterMorytania leaves the walker's map. */
+const PATERDOMUS_WEST: Tile = { x: 3405, z: 3506, level: 0 };
+/** The last tile that a rune plan for `to` can route to: the walker has no link over the Salve, so a plan to a tile in
+ *  Morytania finds no route and stages no teleport for the trip there. */
+export const teleportPlanTile = (to: Tile): Tile => isMorytaniaTile(to) ? PATERDOMUS_WEST : to;
 
 /**
  * Whether a quest sweep starting inside Morytania can stage at Canifis Bank (3512, 3480) instead of crossing the
@@ -2672,7 +2681,7 @@ async function enterMorytania(
         if (!await descendTrapdoor(s, eastTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
             return { ok: false, detail: 'Morytania step failed: east trapdoor down' };
     } else if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
-        const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
+        const w = await walkFar(s, world, PATERDOMUS_WEST, 150, { reserve });
         if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
         if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
             return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
