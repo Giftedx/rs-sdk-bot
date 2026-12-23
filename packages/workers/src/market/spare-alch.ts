@@ -10,6 +10,7 @@ import type { Session } from '../../../core/src/inprocess';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { certId, objPack } from '../../../core/src/obj-pack';
 import { stopFilePaths } from '../../../core/src/practice-paths';
+import { readShopSeenFor, shelfNow, type ShopSeen } from '../../../core/src/shop-seen';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -170,6 +171,7 @@ export async function runSpareAlchCli(argv: readonly string[] = process.argv.sli
 // ---- The rune visit of the skilling rows ----
 
 const LAW_RUNE = 563;
+const GUILD_STORE_TITLE = 'Magic Guild Store';
 /** A cast takes 5 ticks and the shop rounds add a tenth. The knight farm of a row pays 20.5 coins a tick (live MoreHaggis
  *  slayer-99: 39,900 coins in 1,957 ticks), so a cast pays while its coins less its nature rune are above this. */
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * 20.5);
@@ -226,9 +228,25 @@ export function guildAffordable(id: number, want: number, stock: number, coins: 
     return n;
 }
 
+/** magic_guild.inv `stock16=lawrune,1000,300`: one law back per 300 ticks. */
+const LAW_REFILL_TICKS = 300;
+/**
+ * The laws on the store's shelf when a visit cannot bring a quarter of the order, else null. The next step of the row then
+ * buys at Lundail. Live: 786 laws at 18:18 and 0 at 19:56, and NotHaggis paid 294 ticks for 0 laws.
+ */
+export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], now = Date.now()): number | null {
+    const laws = o.laws > 0 ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
+    return laws !== null && laws < o.laws / 4 ? laws : null;
+}
+
 /** One visit to the Magic Guild store: casts on noted platebodies and bows (with an owned staff of fire), then the runes short. */
 export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => boolean = () => false) {
     const start = s.tick(), store = PROFILES.magic_guild!;
+    const shelf = guildLawsTooFew(o, readShopSeenFor(s.name, GUILD_STORE_TITLE));
+    if (shelf !== null) {
+        console.log(`GUILD_RUNES_SKIP ${JSON.stringify({ laws: o.laws, shelf })}`);
+        return { ok: true, casts: 0, natures: 0, bought: [], coins: 0, runeCoins: 0, ticks: 0 };
+    }
     const { over, held, walk } = storeTrip(s, stop);
     const worn = (id: number) => s.sdk.getEquipment().some(e => e.id === id);
     if (!s.sdk.getState()?.bank.isOpen) await walk(store.bankSpot!, 4);
