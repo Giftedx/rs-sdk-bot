@@ -25,6 +25,32 @@ export const SPEED_ONLY_REQUIRES: Readonly<Record<string, readonly string[]>> = 
     'ranged-dragons': ['rune-axe'],
 };
 
+/**
+ * The rows that cannot play without the row they name, where ironman-boards.json does not say so. The Yommi tree takes
+ * only a rune axe (quest_legends.rs2 yommitree_adult), and the Legends prep without one stands at the runite rocks.
+ */
+export const HARD_REQUIRES: Readonly<Record<string, readonly string[]>> = { 'legends-quest': ['rune-axe'] };
+/** True when no row of `order` stands before a row that HARD_REQUIRES gives it. */
+export const hardNeedsMet = (order: readonly string[]): boolean => order.every((row, i) =>
+    (HARD_REQUIRES[row] ?? []).every(need => order.indexOf(need) <= i));
+
+/**
+ * The rows that wait for a later place also when their site is free: `row` holds until `until` is the next row, once no
+ * row of `after` is left to play. The rune axe costs the same ticks at each place, and each open board pays them, so with
+ * the willows cut it goes behind the rows that close Ranged and Agility. Between those rows only the magic log rolls on
+ * the axe (extra:wc-magic-log-1-mithril: 12 ticks more on average). The planner puts the axe 2,927 board ticks lower
+ * before family-crest than right after fletch-willow, and the same before legends-quest; the earlier place leaves the
+ * rows up to Legends for a deferral when other players hold the rocks.
+ */
+export const HOLD_ROWS: readonly { row: string; after: readonly string[]; until: string }[] = [
+    { row: 'rune-axe', after: ['fletch-willow'], until: 'family-crest' },
+];
+/** True when the row at `at` waits and the row at `target` plays first. */
+export function holdsRow(rows: readonly string[], at: number, target: number): boolean {
+    const hold = HOLD_ROWS.find(h => h.row === rows[at]), later = rows.slice(at + 1);
+    return !!hold && target > at && !hold.after.some(r => later.includes(r)) && rows.indexOf(hold.until, at + 1) > target;
+}
+
 /** Set for a stage that the runner can defer: its lost respawn race ends the stage (plan-row-live.ts), with no wait. */
 export const DEFER_SITE_ENV = 'IRONMAN_DEFER_SITE';
 /** The text of the stage failure that defers the row. It is not a fault and does not count as a repeat. */

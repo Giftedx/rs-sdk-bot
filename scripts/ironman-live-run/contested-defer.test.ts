@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
-import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, SPEED_ONLY_REQUIRES, siteCrowd, withoutWaiting } from './contested-defer';
+import { DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, rowContestedError, SPEED_ONLY_REQUIRES, siteCrowd, withoutWaiting } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -72,6 +72,43 @@ describe('NotHaggis with both runite rocks held', () => {
         } finally {
             if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
         }
+    });
+
+    test('with the willows cut the axe waits at a free site until family-crest is next, and never passes Legends', () => {
+        const saved = process.env.IRONMAN_PLAN_ACCOUNT;
+        try {
+            usePlanAccount('NotHaggis');
+            const stages = planStages(), rowOf = (id: string) => id.replace(/^plan-\d+-/, '');
+            const first = stages.findIndex(s => s.id.endsWith('-rune-axe'));
+            // The willows are still to cut: the axe goes first at a free site.
+            expect(rowDeferral(stages.slice(first), 0, stages)!.hold).toBe(false);
+            const cut = /-(fletch-banked-willows|fletch-willow|craft-flax|smith-superheat-shop-99|smith-iron-furnace)$/;
+            const plan = stages.slice(first).filter(s => !cut.test(s.id));
+            const held: string[] = [], contested: string[] = [];
+            let i = 0;
+            for (let d = rowDeferral(plan, i, stages); d; d = rowDeferral(plan, ++i, stages)) {
+                const [next] = plan.splice(d.target, 1);
+                plan.splice(i, 0, next!);
+                (d.hold ? held : contested).push(rowOf(next!.id));
+            }
+            expect(held).toEqual(['magic-alch-lundail', 'qp-frem-ikov-misc', 'arrows-own', 'ranged-dragons', 'plague-city', 'watchtower',
+                'biohazard', 'underground-pass', 'regicide', 'qp-troll-chain']);
+            expect(contested.slice(0, 2)).toEqual(['family-crest', 'rune-mysteries']);
+            expect(contested).not.toContain('legends-quest');
+            expect(rowOf(plan[i]!.id)).toBe('rune-axe');
+        } finally {
+            if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
+        }
+    });
+
+    test('a plan cut before the hold row plays the axe, and Legends does not play without it', () => {
+        const { row, until } = HOLD_ROWS[0]!;
+        expect(holdsRow([row, 'arrows-own', until], 0, 1)).toBe(true);
+        expect(holdsRow([row, 'arrows-own'], 0, 1)).toBe(false);
+        expect(holdsRow([row, until], 0, 1)).toBe(false);
+        expect(holdsRow([row, 'arrows-own', 'fletch-willow', until], 0, 1)).toBe(false);
+        expect(hardNeedsMet(['legends-quest', 'rune-axe'])).toBe(false);
+        expect(hardNeedsMet(order)).toBe(true);
     });
 
     test('a row that goes first does not ask for the 99s and quest points of the rows that wait', () => {
