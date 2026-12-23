@@ -504,6 +504,39 @@ test('a confirmed Chaos druid drop closes only the matching ranarr search window
     }
 });
 
+test('a ranarr kill near Ardougne picks the tower lock, fights inside and leaves by the door', async () => {
+    let tick = 0, x = 2690, z = 3278, picks = 0, killed = false, held = false;
+    const messages: { text: string; tick: number; observationId: number }[] = [], walks: number[] = [], ops: number[] = [];
+    const state = () => ({
+        tick, player: { worldX: x, worldZ: z, level: 0 }, gameMessages: messages,
+        inventory: held ? [{ id: 207, count: 1, slot: 0 }] : [],
+        skills: [{ name: 'Thieving', level: 99, baseLevel: 99 }, { name: 'Hitpoints', level: 99, baseLevel: 99 }],
+        nearbyLocs: Math.abs(x - 2565) < 10 ? [{ id: 2554, name: 'Door', x: 2565, z: 3356, distance: 1,
+            optionsWithIndex: [{ text: 'Open', opIndex: 1 }, { text: 'Pick Lock', opIndex: 2 }] }] : [],
+        groundItems: killed && !held ? [{ id: 207, x: 2561, z: 3355, distance: 1, reachable: true }] : [],
+        nearbyNpcs: !killed && x <= 2564 ? [{ id: 181, index: 5, name: 'Chaos druid', x: 2561, z: 3355, distance: Math.abs(x - 2561), inCombat: false, reachable: true }] : [],
+    });
+    const session = {
+        sdk: { getState: state, getEquipment: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }),
+            sendInteractLoc: async (_x: number, _z: number, _id: number, op: number) => {
+                ops.push(op);
+                if (op === 1) { x = 2565; return; }
+                if (++picks < 3) messages.push({ text: 'You fail to pick the lock.', tick, observationId: picks });
+                else x = 2564;
+            } },
+        tick: () => tick, direct: async (a: { x: number; z: number }) => { x = a.x; z = a.z; return { success: true }; },
+        onTick: (fn: () => void) => { const timer = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(timer); },
+        // The SDK attack of a target more than 2 tiles away opens the doors beside its path.
+        bot: { attack: async () => { expect(Math.abs(x - 2561)).toBeLessThanOrEqual(2); killed = true; return { success: true }; }, pickupItem: async () => { held = true; return { success: true }; } },
+    } as unknown as Session;
+    const result = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id: 207, count: 1, how: 'kill' }],
+        async to => { walks.push(to.x); x = to.x; z = to.z; return { ok: true }; }, { destination: { x: 2612, z: 3285, level: 0 } });
+    expect(result).toBeNull();
+    expect(walks).toEqual([2566]);
+    expect(ops).toEqual([2, 2, 2, 1]);
+    expect(x).toBe(2565);
+});
+
 test('a level-up window at zero target HP waits for the delayed beef before engaging another cow', async () => {
     const pos = { x: 3030, z: 3311 };
     let tick = 0, dialog = false, attacks = 0, picked = false;

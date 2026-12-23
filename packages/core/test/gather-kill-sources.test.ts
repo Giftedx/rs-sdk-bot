@@ -34,7 +34,8 @@ test('clean ranarr weed plans a Taverley Chaos Druid kill (207) and identify (25
  ]);
  const openDruids = openTiles(killSpawns(207));
  expect(openDruids.some(t => t.x >= 2925 && t.z >= 9840)).toBe(true);
- expect(openDruids.some(t => t.x === 2561 && t.z === 3355)).toBe(false);
+ expect(openDruids.some(t => t.x === 2561 && t.z === 3355)).toBe(true);
+ expect(openTiles(killSpawns(207), s => (s === 'Thieving' ? 45 : 99)).some(t => t.x === 2561 && t.z === 3355)).toBe(false);
  expect(openDruids.some(t => t.x === 2611 && t.z === 9483)).toBe(false);
  expect(MINE_SOURCES[434]!.tiles.some(t => t.x === 2680 && t.z === 3707)).toBe(false);
 });

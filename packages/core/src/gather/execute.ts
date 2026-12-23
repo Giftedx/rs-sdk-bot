@@ -7,6 +7,7 @@ import { locsByDistance, spawnsByDistance } from '../spawn-index';
 import { waitTicks, waitUntil } from '../ticks';
 import { coldTripScope } from '../route-plan';
 import { npcDead } from '../prayer-guard';
+import { messageCursor, pickLockAnswer, type PickLockOutcome } from '../game-messages';
 import { targetsMe } from '../randomevents';
 import { offlineRespawnAsk, RESPAWN_MARGIN_TICKS } from '../wait-offline';
 import { goTo, walkRoute } from '../walk';
@@ -43,8 +44,10 @@ import {
     killSpawns,
     nearest,
     openTiles,
+    pickedRoomAt,
     seriesSpawns,
     type Gather,
+    type PickedRoom,
     type Tile,
     type UseRefill,
 } from './sources';
@@ -969,6 +972,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const pick = lying()[0];
     if (pick) {
         const was = heldAll();
+        await nearInPickedRoom(s, pick);
         const r: any = await s.bot.pickupItem(pick);
         if (r && r.success === false && (isOwnKillLootBlockedResult(r) || r.reason === 'cant_reach' || r.reason === 'item_not_found')) {
             if (r.reason !== 'item_not_found') blockedGround.add(groundKey(pick));
@@ -1059,6 +1063,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const atKill = (i: { x: number; z: number }) =>
         i.x === (lastTile.tileX ?? lastTile.x) && i.z === (lastTile.tileZ ?? lastTile.z);
     const cast = () => s.direct({ type: 'spellOnNpc', npcIndex: npc.index, spellComponent: componentId(spell!.component), reason: 'SDK' });
+    if (!spell) await nearInPickedRoom(s, npc);
     const r: any = spell ? await cast() : await s.bot.attack(npc);
     if (!r?.success) { await waitTicks(s, 2); return 'continue'; }
     tally.fights++;
@@ -1136,6 +1141,7 @@ async function stepKill(ctx: GatherCtx, g: Gather, tally: { kills: number; drops
     const got = drop();
     if (!got) return 'continue';
     tally.drops++;
+    await nearInPickedRoom(s, got);
     const pr: any = await s.bot.pickupItem(got);
     if (pr && pr.success === false && (isOwnKillLootBlockedResult(pr) || pr.reason === 'cant_reach')) {
         blockedGround.add(groundKey(got));
@@ -1358,6 +1364,64 @@ export const NEAR_BLOCKED = 'near spawn blocked';
  */
 export const farFromNear = (near: Tile, at: Tile): boolean => near.level !== at.level || cheb(near, at) > SPAWN_WAIT_TICKS;
 
+/** Ticks that a picked room's door gets for its Pick Lock tries before the gather takes its next source. */
+const PICK_LOCK_TICKS = 80;
+
+/** Walks to the locked door of `room` and picks it until the player stands inside. */
+export async function enterPickedRoom(s: Session, room: PickedRoom, walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }>): Promise<{ ok: boolean; reason?: string; detail?: string }> {
+    const x = () => s.sdk.getState()?.player?.worldX ?? Infinity;
+    const inside = () => x() <= room.x1;
+    const walked = await walk(room.outside);
+    if (!walked.ok) return walked;
+    const from = s.tick();
+    let picks = 0;
+    while (!inside() && s.tick() - from < PICK_LOCK_TICKS) {
+        const door = s.sdk.getState()?.nearbyLocs?.find(l => l.id === room.door.id && l.x === room.door.x && l.z === room.door.z);
+        const op = door?.optionsWithIndex?.find(o => /^pick/i.test(o.text))?.opIndex;
+        if (!door || op === undefined) {
+            // The door is open for a moment after a player goes through it.
+            await s.direct({ type: 'walkTo', x: room.inside.x, z: room.inside.z, running: true, reason: 'SDK' });
+            await waitUntil(s, inside, { timeoutTicks: 4 });
+            continue;
+        }
+        const news = messageCursor(s.sdk.getState()?.gameMessages);
+        let outcome: PickLockOutcome = null;
+        picks++;
+        await s.sdk.sendInteractLoc(door.x, door.z, door.id, op);
+        await waitUntil(s, () => (outcome = pickLockAnswer(news.next(s.sdk.getState()?.gameMessages))) !== null || inside(), { timeoutTicks: 5 });
+        if (outcome === 'blocked') return { ok: false, reason: 'locked', detail: `${room.name}: Pick Lock refused` };
+    }
+    console.log(`QUEST_SWEEP_PICKED_ROOM ${JSON.stringify({ room: room.name, inside: inside(), picks, ticks: s.tick() - from })}`);
+    return inside() ? { ok: true } : { ok: false, reason: 'locked', detail: `${room.name}: door shut after ${picks} picks` };
+}
+
+/**
+ * In a picked room, steps within 2 tiles of `t` with a plain walk. For a target farther away the SDK attack and pickup
+ * call walkTo first, and walkTo opens each door beside its path: hosted run 51411026921 seed 9 attacked a druid 3 tiles
+ * away, went out through the tower door and stood at the outside of the west wall.
+ */
+async function nearInPickedRoom(s: Session, t: { x: number; z: number }): Promise<void> {
+    const at = (): Tile => { const p = s.sdk.getState()?.player; return { x: p?.worldX ?? 0, z: p?.worldZ ?? 0, level: p?.level ?? 0 }; };
+    if (!pickedRoomAt(at()) || cheb(at(), { ...t, level: 0 }) <= 2) return;
+    await s.direct({ type: 'walkTo', x: t.x, z: t.z, running: true, reason: 'SDK' });
+    await waitUntil(s, () => cheb(at(), { ...t, level: 0 }) <= 2, { timeoutTicks: 5 });
+}
+
+/** Opens the door of the picked room that the player stands in and steps out. Does nothing elsewhere. */
+export async function leavePickedRoom(s: Session): Promise<void> {
+    const p = () => s.sdk.getState()?.player;
+    const at = p(), room = at && pickedRoomAt({ x: at.worldX, z: at.worldZ, level: at.level ?? 0 });
+    if (!room) return;
+    const out = () => (p()?.worldX ?? 0) > room.x1;
+    for (let i = 0; i < 16 && !out(); i++) {
+        const door = s.sdk.getState()?.nearbyLocs?.find(l => l.id === room.door.id && l.x === room.door.x && l.z === room.door.z);
+        const op = door?.optionsWithIndex?.find(o => /^open$/i.test(o.text))?.opIndex;
+        if (door && op !== undefined) await s.sdk.sendInteractLoc(door.x, door.z, door.id, op);
+        else await s.direct({ type: 'walkTo', x: room.outside.x, z: room.outside.z, running: true, reason: 'SDK' });
+        await waitUntil(s, out, { timeoutTicks: 6 });
+    }
+}
+
 // Walk to each source and take the item until the pack holds the planned count. The gathers run in plan order and each
 // takes the source the tour ranks first (ranksByTour); a ground spawn is waited on for its respawn, and a source out of
 // reach gives way to the next. `destination` is where the bot goes after the gathers.
@@ -1460,7 +1524,9 @@ export async function gatherItems(
             walks++;
             const beforeTrip = scope?.trip;
             const origin = scope ? tileKey(here()) : '';
-            const walked = await walk(at);
+            const picked = pickedRoomAt(at);
+            if (!picked) await leavePickedRoom(s);
+            const walked = picked ? await enterPickedRoom(s, picked, walk) : await walk(at);
             console.log(`QUEST_SWEEP_GATHER_WALK ${JSON.stringify({ item: g.id, how: g.how, to: at, ok: walked.ok, detail: walked.detail })}`);
             if (!walked.ok) {
                 // Yield a fresh, stationary timeout once. A resumed sweep keeps its alternatives.
@@ -1496,6 +1562,7 @@ export async function gatherItems(
             for (let tries = 0; tries < 400 && (g.how === 'kill' ? tally.fights < killAttempts(g.id, g.count) : tries < (g.how === 'mine' || g.how === 'chop' ? 4 * g.count : g.count) + 3) && held(g.id) < target; tries++) {
                 const before = held(g.id);
                 if (before >= floor && !spareOnHand(g, held)) break;
+                if (picked && !pickedRoomAt(here()) && !(await enterPickedRoom(s, picked, walk)).ok) break;
                 const coalNext = () => walks < SOURCE_WALKS
                     ? nextMineSite(sources.slice(k + 1), here(), [...unreachable, ...bare], toGo) : null;
                 const offline: CoalOffline | null = g.how === 'mine' && opts.offlineRespawn
@@ -1541,6 +1608,7 @@ export async function gatherItems(
         }
         // The route search plans from the ground floor: come down from an upstairs source.
         await climbDownToGround(s, st, here);
+        await leavePickedRoom(s);
         console.log(`QUEST_SWEEP_GATHER ${JSON.stringify({ item: g.id, how: g.how, count: g.count, held: held(g.id), target, ...(floor < target ? { floor } : {}) })}`);
         if (held(g.id) < floor) return `${nearBlocked ? `${NEAR_BLOCKED}: ` : ''}gathered ${g.count - (target - held(g.id))} of ${g.count} item ${g.id} (${g.how})`;
     }
