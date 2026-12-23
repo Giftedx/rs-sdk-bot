@@ -575,11 +575,10 @@ async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number
             { id: takeHerbId, amount: 1 },
             ...(takeVialId ? [{ id: takeVialId, amount: 1 }] : [{ id: HERO_PREP_ITEMS.coins, amount: Math.min(bank[HERO_PREP_ITEMS.coins] ?? 0, 120) }]),
         ]);
-        await closeBankChecked(q);
 
         if (!q.has(HERO_PREP_ITEMS.vialWater)) {
             if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
-                await q.travel('to jatix for vial', { x: 2899, z: 3427, tol: 2 });
+                await fromBank(q, () => q.travel('to jatix for vial', { x: 2899, z: 3427, tol: 2 }));
                 await buyFromNpcShop(q, /^jatix$/i, [{ id: HERO_PREP_ITEMS.vialEmpty, pattern: /^vial$/i, wantTotal: 1 }]);
                 if (!q.has(HERO_PREP_ITEMS.vialEmpty)) {
                     await q.travel('to aemad for vial of water', { x: 2613, z: 3294, tol: 2 });
@@ -597,6 +596,7 @@ async function stageHeroKitFromBank(q: QuestPrepHandle, startBank: Record<number
                 }
             }
         }
+        await closeBankChecked(q);
         if (!(await brewHarralander(q, FALADOR_WATERPUMP))) await q.fail('failed to brew harralander potion (unf)');
 
         bank = await openBankChecked(
