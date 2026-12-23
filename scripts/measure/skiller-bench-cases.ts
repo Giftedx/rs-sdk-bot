@@ -2663,6 +2663,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":205,/.test(s),
     },
+    // The forging ring trip of the furnace loop from the Ardougne south bank (live NotHaggis plan-44: 2 air runes, so no
+    // teleport to Zanaris) and with the airs of the two teleports (the Betty buy of craft-flax, FORGING_TELEPORT_AIRS).
+    // The ores are banked, so the row holds only the ring trip, the furnace trips and the anvil.
+    ...([['walk', 2], ['teleport', 8]] as const).map(([leg, airs]) => ({
+      key: `extra:smith-forging-${leg}`,
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge' as const,
+      scriptArgs: ['scripts/route/smith-iron-furnace.ts 99 0 iron SUPERHEAT=1'],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 99, Smithing: 96, Magic: 66, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
+        varps: { 147: 6 },
+        bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 440, count: 210 }, { id: 772, count: 1 }, { id: 1601, count: 2 },
+          { id: 564, count: 4 }, { id: 554, count: 22 }, { id: 557, count: 2 }, { id: 563, count: 4 }, { id: 556, count: airs }, { id: 995, count: 20000 }],
+      },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"leg":"forging-enchant"/.test(s),
+    })),
     // extra:smith-superheat-ab-iron with 80 nature runes for its 205 bars: Superheat the 80 the natures pay for, then mine
     // and smelt the rest at the Al Kharid furnace (the live guild nature shelf is often empty).
     {

@@ -418,8 +418,14 @@ export const DIG_ROPE_STEP: RowStep = {
 };
 // Betty (Port Sarim, 1,000 air runes) is on the glass row's way from Draynor to the monks. An account that comes with fewer
 // airs than laws grabs too few seaweeds: a Lundail trip short of coins banked 47 of 209 airs (live NotHaggis plan-33).
+// The buy also takes 6 airs for the Lumbridge and Varrock Teleports of the forging ring trip of smith-superheat-shop-99
+// (smithing.ts): live NotHaggis came there with 2 airs and walked to Draynor and on to Zanaris.
+// They do not raise skipIfOwnedMin. The stop is a round trip from the Draynor bank (BANK_PACK=1) of 169 ticks on live
+// NotHaggis plan-43, and the teleport it would pay for saves 157 (extra:smith-forging-walk 317 ticks against
+// extra:smith-forging-teleport 160). So an account that comes with 62 to 67 airs makes no stop for them alone.
+export const FORGING_TELEPORT_AIRS = 6;
 export const TELEGRAB_AIR_STEP: RowStep = {
-    text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
+    text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
     skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_GLASS.air, needsLevel: { skill: 'Magic', level: 33 },
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze

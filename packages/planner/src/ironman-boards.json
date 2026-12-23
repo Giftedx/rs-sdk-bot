@@ -3370,8 +3370,8 @@
         "magic": 33
       },
       "coins": {
-        "cost": 300,
-        "source": "plan-stages.ts TELEGRAB_AIR_STEP: up to 62 air runes at Betty for the Telekinetic Grab, 297 coins from a full 1,000 shelf. The step is skipped with 62 airs owned."
+        "cost": 400,
+        "source": "plan-stages.ts TELEGRAB_AIR_STEP: up to 68 air runes at Betty (62 for the Telekinetic Grab, 6 for the forging teleports of smith-superheat-shop-99), 333 coins from a full 1,000 shelf, MAX_SPEND 400. The step is skipped with 62 airs owned."
       },
       "train": {
         "skill": "crafting",
