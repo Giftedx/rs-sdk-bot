@@ -326,8 +326,10 @@ async function sellArmourToHorvik(q: QuestPrepHandle, targetCoins: number): Prom
     console.log(`HERO_PREP_SELL ${JSON.stringify({ sold, coins: q.cnt(HERO_PREP_ITEMS.coins), target: targetCoins })}`);
 }
 
-const DRUID_IGNORE_NON_HARRA_IDS = [
-    199, 201, 209, 211, 213, 215, 217, 219, // ignore low/unneeded non-harralander herbs (keep 203 tarromin & 207 ranarr)
+/** The loot the harralander hunt leaves. It takes each herb from irit up: herb-druids brews the banked ones for 2,500 to
+ *  4,000 Herblore XP each, which its own farm makes in 100 ticks or more, and a pickup costs about 2. */
+export const DRUID_IGNORE_NON_HARRA_IDS = [
+    199, 201, // guam, marrentill
     231, 1617, 1619, 1621, 1623, 985, 987, // snape grass, uncuts, key halves
 ] as const;
 
