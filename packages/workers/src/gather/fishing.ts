@@ -4986,7 +4986,8 @@ export async function runShiloFlyFishing(
                 else fire.burnt++;
             } else miss++;
         }
-        await Promise.all(drops());
+        // The last food stays in the pack: a drop that lands in the fishing loop reads as a changed pack there. The first
+        // cook on the next fire drops it.
         cookingShort = cooksLeft();
         console.log(`RIVER_FIRE ${JSON.stringify({ at: lit, ticks: s.tick() - t0, cooked: fire.cooked, burnt: fire.burnt, logs: held(fire.log), cooksLeft: cookingShort })}`);
         return true;
@@ -5045,6 +5046,7 @@ export async function runShiloFlyFishing(
             },
         };
 
+        let cookedHere = false;
         while (!over() && banked < target && !reached()) {
             // Cooking is 99: the fish of the rest of the level are dropped in the knife cycle.
             const fishOnly = !!river && cooksLeft() < 1 && !cookingShort;
@@ -5097,7 +5099,8 @@ export async function runShiloFlyFishing(
 
             const curSt = s.sdk.getState();
             const curSpot = curSt ? pickShiloFishSpot(curSt, method, 40) : undefined;
-            if (!curSpot || curSpot.z > 2973) {
+            // After a river fire the player stands at the river, with the spots in view.
+            if (!curSpot || (curSpot.z > 2973 && !cookedHere)) {
                 await travel(SHILO_RIVER_SPOT, 'shilo river');
             }
             const topUp = forCooking && fishingLevel() >= 99;
@@ -5129,8 +5132,10 @@ export async function runShiloFlyFishing(
             if (fishOnly) continue;
             if (river && held(river.log) > 0 && fishHeld() > 0 && (await split.time('cook', cookAtRiver)) && !over()) {
                 // The next pack cooks on the next log. Without one the trip banks the food and takes more logs.
+                cookedHere = true;
                 if (reached() || cooksLeft() < 1 || held(river.log) > 0) continue;
             }
+            cookedHere = false;
 
             await travel(SHILO_FISH_BANK, 'shilo bank');
             await openShiloBank(SHILO_FISH_BANK);
