@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
-import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, siteCrowd } from './contested-defer';
+import { DEFER_SITES, deferSiteOf, deferTarget, isRowContested, rowContestedError, siteCrowd, withoutWaiting } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -60,6 +60,28 @@ describe('NotHaggis with both runite rocks held', () => {
             }
             expect(rowDeferral(stages.slice(first), 1, stages)).toBeNull();
             expect(rowDeferral([stages[first]!], 0, stages)).toBeNull();
+        } finally {
+            if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
+        }
+    });
+
+    test('a row that goes first does not ask for the 99s and quest points of the rows that wait', () => {
+        const saved = process.env.IRONMAN_PLAN_ACCOUNT;
+        try {
+            usePlanAccount('NotHaggis');
+            const stages = planStages(), stage = (row: string) => stages.find(s => s.args?.[1] === row)!;
+            const flax = stage('craft-flax'), waiting = [stage('rune-axe'), stage('fletch-willow')];
+            expect(flax.outputs.skillsAt99).toContain('Fletching');
+            const first = withoutWaiting(flax, stages, waiting);
+            expect(first.outputs.skillsAt99).toEqual(flax.outputs.skillsAt99!.filter(s => s !== 'Fletching'));
+            expect(first.outputs.skillsAt99).toContain('Crafting');
+            expect(first).toMatchObject({ id: flax.id, args: flax.args!, outputs: { qpAtLeast: flax.outputs.qpAtLeast! } });
+            // Rows planned after it, and an order with no deferral, change nothing.
+            expect(withoutWaiting(flax, stages, stages.slice(stages.indexOf(flax) + 1))).toBe(flax);
+            // A waiting quest row takes its points out of a later row.
+            const quest = stages.find((s, i) => i > 0 && (s.outputs.qpAtLeast ?? 0) > (stages[i - 1]!.outputs.qpAtLeast ?? 0))!;
+            const gained = quest.outputs.qpAtLeast! - stages[stages.indexOf(quest) - 1]!.outputs.qpAtLeast!;
+            expect(withoutWaiting(flax, stages, [quest]).outputs.qpAtLeast).toBe(flax.outputs.qpAtLeast! - gained);
         } finally {
             if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
         }
