@@ -198,10 +198,13 @@ try {
     const texts: string[] = [];
     let lastTickText = '';
     const lite: any = (q.s as any).client;
-    if (lite && typeof lite.ifMutable === 'function') {
+    // The text hook stays on the client after a run, so it sends each page to the sink of the run in progress: the early
+    // Lubufu part and the quest use one session.
+    const chatRoots = new Set([...CONTINUE_ROOTS, ...CHOICE_ROOTS]);
+    if (lite) lite.__stepPageSink = createBurstPageRecorder(chatRoots, joined => { texts.push(joined); lastTickText = joined; });
+    if (lite && typeof lite.ifMutable === 'function' && !lite.__stepPageHook) {
+        lite.__stepPageHook = true;
         const prevMutable = lite.ifMutable;
-        const chatRoots = new Set([...CONTINUE_ROOTS, ...CHOICE_ROOTS]);
-        const recordBurstLine = createBurstPageRecorder(chatRoots, joined => { texts.push(joined); lastTickText = joined; });
         lite.ifMutable = function (id: number) {
             const com: any = prevMutable.call(this, id);
             if (com && !com.__stepText) {
@@ -214,7 +217,7 @@ try {
                     set: (x: any) => {
                         if (desc?.set) desc.set.call(com, x);
                         else v = x;
-                        recordBurstLine(id, com.layerId, x);
+                        lite.__stepPageSink?.(id, com.layerId, x);
                     },
                 });
                 com.__stepText = true;
@@ -222,7 +225,7 @@ try {
             return com;
         };
     }
-    q.s.onTick(() => {
+    const offTexts = q.s.onTick(() => {
         const d: any = q.s.sdk.getDialog();
         const t = d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' ') : '';
         if (t && t !== lastTickText) { texts.push(t); lastTickText = t; }
@@ -793,6 +796,7 @@ try {
     if (early) {
         console.log(`TBWT_EARLY ${JSON.stringify({ ticks: q.T(), vessels: q.cnt(ITEM.vessel), loaded: q.cnt(ITEM.loaded), karambwan: q.cnt(ITEM.rawK), kji: q.cnt(ITEM.kji), seaweed: q.cnt(ITEM.seaweed) })}`);
         off();
+        offTexts();
         if (opts.session) await q.dispose();
         else await q.end(true, 'lubufu');
         return;
