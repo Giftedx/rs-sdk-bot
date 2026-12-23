@@ -26,6 +26,14 @@ export function takesSpareBoots(
 export const castsFaladorExit = (magic: number, count: (id: number) => number): boolean =>
     magic >= 37 && count(563) >= 1 && count(556) >= 3 && count(555) >= 1;
 
+/**
+ * True when Troll Stronghold ends with Ardougne Teleport: Eadgar's Ruse is next, and the bank holds the vodka and the
+ * pineapple (eadgar-prep.ts), so the rest of its kit (chickens, the vial, the ranarr potion) is by the Ardougne banks and
+ * the zoo. Without them the kit starts at the Grand Tree, and Camelot Teleport is nearer to it.
+ */
+export const exitsToArdougne = (next: string | undefined, stored: ((id: number) => number) | null): boolean =>
+    next === 'eadgar' && !!stored && stored(2015) >= 1 && stored(2114) >= 1;
+
 /** Dad's spawn coordinate in Troll Arena (`quest_troll.rs2:85` `0_45_56_32_29`), 15 tiles east of `ARENA_IN` (viewport edge). */
 export const TROLL_DAD_ARENA = { x: 2912, z: 3613 } as const;
 

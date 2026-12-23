@@ -257,13 +257,16 @@ try {
     off();
     if (!questDone) await q.fail('no quest complete message');
     q.milestone(50);
-    if (q.cnt(563) >= 1 && q.cnt(556) >= 5 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 45) {
+    const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
+    const ardougne = exitsToArdougne(nextSweep(), bank && ((id) => countById(bank, id))) && q.canCast('magic:ardougne_teleport');
+    if (ardougne || (q.cnt(563) >= 1 && q.cnt(556) >= 5 && (q.s.sdk.getSkill('Magic')?.level ?? 0) >= 45)) {
         if (q.st()?.modalOpen) {
             await q.s.direct({ type: 'closeModal', reason: 'troll exit close modal' });
             await q.waitUntil(() => !q.st()?.modalOpen, 4);
         }
         await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 6);
-        await q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true });
+        if (ardougne) await q.teleport('troll ardougne exit', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
+        else await q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true });
     }
     await q.end(true, 'qp=1');
 } catch (e) {
