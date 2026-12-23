@@ -327,7 +327,7 @@ export function digShopKitShort(rows: readonly { id: number; count: number }[], 
 }
 
 /** Buys what `wanted` lists and Jatix's shelf holds. A shut shop or an empty shelf is logged, not a failure. */
-export async function buyPassingJatix(q: Pick<QuestPrepHandle, 'st' | 's' | 'has' | 'waitUntil'>, wanted: readonly number[]): Promise<void> {
+export async function buyPassingJatix(q: Pick<QuestPrepHandle, 'st' | 's' | 'has'> & { waitUntil: (done: () => boolean, ticks: number) => Promise<unknown> }, wanted: readonly number[]): Promise<void> {
     if (!wanted.length || !findNearestNpc(q, (n: any) => JATIX.test(n.name ?? ''))) return;
     const opened = await q.s.bot.openShop(JATIX);
     const shelf: Record<number, number> = {};
