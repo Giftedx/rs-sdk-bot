@@ -61,7 +61,8 @@ const NPC = { reldo: /^reldo$/i, baraek: /^baraek$/i, straven: /^straven$/i, jon
 const AT = {
     reldo: { x: 3209, z: 3495 }, baraek: { x: 3218, z: 3435 }, straven: { x: 3246, z: 9780 }, jonny: { x: 3223, z: 3395 },
     tramp: { x: 3208, z: 3391 }, katrine: { x: 3186, z: 3385 }, curator: { x: 3255, z: 3445 }, king: { x: 3222, z: 3476 },
-    store: { x: 3251, z: 3386 },                       // outside the weapon store door, where the pair trades
+    store: { x: 3251, z: 3386 },                       // outside the weapon store door, where a strong helper trades
+    meet: { x: 3209, z: 3391 },                        // beside the tramp, where a weak helper trades (helperMeets)
 };
 const LOC = {
     bookcase: { id: 2402, x: 3212, z: 3493 },          // questbookcase op2 Check (quest_blackarmgang.rs2:1-12)
@@ -167,9 +168,17 @@ const JONNY_FLOOR = 3, JONNY_ROUNDS = 5, REST_HP = 10;
 /** The hitpoints to rest to before the fight: all of a new helper's, and never the long rest of a strong one. */
 export const helperRestTarget = (base: number): number => Math.min(base, REST_HP);
 
-export function shouldHelperClearWeaponsmaster(levels: { attack: number; strength: number; defence: number; hitpoints: number }): boolean {
+type HelperLevels = { attack: number; strength: number; defence: number; hitpoints: number };
+export function shouldHelperClearWeaponsmaster(levels: HelperLevels): boolean {
     return levels.attack >= 30 && levels.strength >= 30 && levels.hitpoints >= 35;
 }
+/**
+ * Where the pair trades. A hit closes the trade window (npc_combat_melee.rs2 if_close), and the Mugger beside the weapon
+ * store (spawn 3249,3391, wander 12, hunt 5) attacks a new helper there: live ThirdLeg lost 8 of 11 hitpoints in 80 ticks
+ * while FastHaggis stood beside it with no trade. No attacker reaches the tramp, and the main passes him on its way.
+ */
+export const helperMeets = (levels: HelperLevels): { x: number; z: number } =>
+    shouldHelperClearWeaponsmaster(levels) ? AT.store : AT.meet;
 const helperLevels = (q: Q) => ({
     attack: q.s.sdk.getSkill('Attack')?.baseLevel ?? 0,
     strength: q.s.sdk.getSkill('Strength')?.baseLevel ?? 0,
@@ -214,14 +223,19 @@ async function withdrawQuestItems(q: Q): Promise<void> {
     await q.s.bot.closeBank();
     await q.waitUntil(() => !q.st()?.bank?.isOpen, 8);
 }
+// The store until the helper is in the world: a strong helper comes out there, and the walk goes on beside its login.
+const mainToMeeting = async (q: Q) => {
+    const at = helper ? helperMeets(helperLevels(helper)) : AT.store;
+    if (q.cheb(at.x, at.z) > 2) await q.walk('main to the helper', [{ x: at.x, z: at.z, tol: 1 }]);
+};
 const mainPrep = async (q: Q) => {
     const journal = questFlags((q.s as any).client)?.find(f => f.name === 'Shield of Arrav')?.state;
     mainStage = journal === 'started' ? (await readStage(q)).black : 0;
     if (mainStage > 0) {
         await withdrawQuestItems(q);
         console.log(`ARRAV_RESUME ${JSON.stringify({ black: mainStage, held: Object.fromEntries(QUEST_ITEMS.map(id => [id, q.cnt(id)])) })}`);
-        if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2 && q.cheb(AT.store.x, AT.store.z) > 2) {
-            await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
+        if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2) {
+            await mainToMeeting(q);
         }
         return;
     }
@@ -229,7 +243,7 @@ const mainPrep = async (q: Q) => {
     // 1. The tramp: "Is there anything down this alleyway?", "Do you think they would let me join?" sets 1.
     await q.talk('tramp', NPC.tramp, [/anything down this alleyway/i, /would let me join/i], () => q.sawText(/lady down there called katrine/i), AT.tramp, 60, true, ARRAV_TRAMP_PLAN);
     q.milestone(1);
-    await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
+    await mainToMeeting(q);
 };
 const mainReady = onceStart(async () => {
     const opened = await openQuest({ name: MAIN, session: mainSession, cap: 1500, others: () => helper ? [helper.s] : [], burst: true });
@@ -272,7 +286,7 @@ async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z
     return true;
 }
 
-async function restForJonny(q: Q): Promise<void> {
+async function restHelper(q: Q): Promise<void> {
     const target = helperRestTarget(helperLevels(q).hitpoints);
     if (q.hp() < target) console.log(`HELPER_REST ${JSON.stringify({ hp: q.hp(), target, tick: q.T() })}`);
     for (let t = 0; t < 1200 && q.hp() < target; t += 10) {
@@ -413,7 +427,7 @@ async function helperPart(q: Q, from = 0): Promise<void> {
             for (let round = 1; !q.has(ITEM.report); round++) {
                 if (round > JONNY_ROUNDS) await q.fail(`jonny: no report after ${JONNY_ROUNDS} rounds`);
                 if (q.hp() < helperRestTarget(helperLevels(q).hitpoints) && !under()) await downCellar('rest');
-                await restForJonny(q);
+                await restHelper(q);
                 if (under()) await upLadder('jonny');
                 await q.walk('to jonny', [{ x: AT.jonny.x, z: AT.jonny.z, tol: 4 }]);
                 if (!(await killAndLoot(q, 'jonny', NPC.jonny, AT.jonny, () => q.has(ITEM.report), ITEM.report, JONNY_FLOOR))) console.log(`JONNY_ROUND_LOST ${JSON.stringify({ round, hp: q.hp(), tick: q.T() })}`);
@@ -440,8 +454,12 @@ async function helperPart(q: Q, from = 0): Promise<void> {
         await q.step('hq door out', () => q.opLoc(loc(q, LOC.hqDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.hqDoor.z, 10, 4);
     }
     if (under()) await upLadder('store');
-    await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
+    await helperToMeeting(q);
     q.milestone('h-store');
+}
+async function helperToMeeting(q: Q): Promise<void> {
+    const at = helperMeets(helperLevels(q));
+    if (q.cheb(at.x, at.z) > 0) await q.walk('helper to the meeting', [{ x: at.x, z: at.z, tol: 0 }]);
 }
 
 try {
@@ -453,6 +471,9 @@ try {
     if (hStage) console.log(`ARRAV_HELPER_RESUME ${JSON.stringify({ phoenix: hStage.phoenix, traded })}`);
     if (PREPARE) {
         await helperPart(h, hStage?.phoenix ?? 0);
+        // The pre-stage runs beside earlier stages or while the main is logged out, so the rest costs no board a tick.
+        h.planLowHp(true);
+        await restHelper(h);
         const half = h.cnt(ITEM.half1), key = h.cnt(ITEM.key);
         return await h.end(half === 1 && key === 1, `phoenix-ready half=${half} key=${key}`);
     }
@@ -462,6 +483,7 @@ try {
     if (!traded) {
         if (!h.has(ITEM.key) || !h.has(ITEM.half1)) await h.fail(`helper not ready key=${h.cnt(ITEM.key)} half1=${h.cnt(ITEM.half1)}`);
         if (shouldHelperClearWeaponsmaster(helperLevels(h))) await helperStore(h);
+        else await helperToMeeting(h);
     }
     const helperPrep = h.T();
     console.log(`MILESTONE helper-ready ${helperPrep}`);
@@ -478,6 +500,7 @@ try {
         if (traded && q.cnt(ITEM.cert) < 2 && !q.has(ITEM.half1)) await q.fail('helper traded its half before; the main holds no half');
         if (traded && needStore && !q.has(ITEM.key)) await q.fail('helper traded its key before; the main holds no key');
     } else {
+        await mainToMeeting(q);
         if (!(await h.waitUntil(() => sees(h, MAIN), 30))) await q.fail('helper does not see the main');
         // 2. The trade: the key and the Phoenix half only. Both are partner-quest items, so the main stays an Iron Man.
         const serve = q.s.bot.serveTrades({ from: exact(HELPER), maxTrades: 1, timeout: 60_000 });

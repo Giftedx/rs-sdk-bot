@@ -1540,6 +1540,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         presetConfig: { ...PRESETS.quest_arrav_helper_ready!, inventory: [], varps: { ...PRESETS.quest_arrav_helper_ready!.varps, 146: 9 } } }],
       timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes(`ARRAV_RESUME {"black":${black},`) && s.includes('helperDone=true') && !s.includes('MILESTONE trade') } as BenchCase)),
+    // A new helper trades beside the tramp, out of reach of the Mugger at the weapon store (quest-arrav.ts helperMeets). `1`
+    // is a main that spoke to the tramp in a stage that failed there, with the helper where its flight ended.
+    ...([0, 1] as const).map(black => ({
+      key: `extra:arrav-weak-helper-black-${black}`, script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'IRONMAN_ELIGIBLE=1'],
+      presetConfig: { ...PRESETS.quest_arrav!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_arrav!.varps, 145: black } },
+      companions: [{ suffix: 'p', preset: 'quest_arrav_helper_ready',
+        presetConfig: { ...PRESETS.quest_arrav_staged!, position: black ? { x: 3228, z: 3389, level: 0 } : { x: 3251, z: 3386, level: 0 }, skills: { Hitpoints: 13 } } }],
+      timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE trade') && s.includes('helper=left helperDone=false') } as BenchCase)),
     // An Iron Man main (quest-arrav.ts helperClaimsReward): the helper logs out after the trade and the main claims alone.
     // `resume` is a main that already holds both halves of a helper whose Phoenix side is spent.
     { key: 'extra:arrav-ironman', script: 'scripts/aio-quester.ts', preset: 'quest_arrav', scriptArgs: ['arrav', 'ARRAV_HELPER_READY=1', 'IRONMAN_ELIGIBLE=1'],

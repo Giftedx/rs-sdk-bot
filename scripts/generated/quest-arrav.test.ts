@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, arravPartnerRefusals, arravTraded, helperClaimsReward, helperRestTarget, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
+import { ARRAV_CURATOR_PLAN, ARRAV_KATRINE1_PLAN, ARRAV_KATRINE2_PLAN, ARRAV_KING_PLAN, ARRAV_SPOTS, ARRAV_TRAMP_PLAN, arravJournalStage, helperMeets, arravPartnerRefusals, arravTraded, helperClaimsReward, helperRestTarget, leaveHelperTutorial, onceStart, runQuestArrav, seesPartner, shouldHelperClearWeaponsmaster } from './quest-arrav';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 import { GANG_PRESETS } from '../../packages/practice/src/presets-gang';
 
@@ -154,9 +154,22 @@ describe('Shield of Arrav quest script', () => {
     test('the practice staged partner stands where --prepare-helper ends: the weapon store door', () => {
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
         expect(source).toContain('store: { x: 3251, z: 3386 },');
-        expect(source).toContain("await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);\n    q.milestone('h-store');");
+        expect(source).toContain("await helperToMeeting(q);\n    q.milestone('h-store');");
         expect(GANG_PRESETS.quest_arrav_staged!.position).toEqual({ x: 3251, z: 3386, level: 0 });
+        expect(helperMeets({ attack: 99, strength: 99, defence: 99, hitpoints: 99 })).toEqual({ x: 3251, z: 3386 });
         expect(GANG_PRESETS.quest_arrav_staged!.inventory!.map(i => i.id).sort()).toEqual([757, 759, 763]);
+    });
+
+    test('a weak helper trades beside the tramp, where no attacker comes', () => {
+        const at = helperMeets({ attack: 1, strength: 1, defence: 1, hitpoints: 13 });
+        expect(at).toEqual({ x: 3209, z: 3391 });
+        // [name, hunt range, level, x, z, plane, ...] of each attacker. A wander range is 5, and 12 for the Mugger
+        // (varrock.npc). Its hunt range is 5.
+        const hunt = JSON.parse(readFileSync('packages/dashboard/client-assets/npc-hunt.json', 'utf8')) as [string, number, number, number[]][];
+        const reach = (x: number, z: number) => hunt.filter(([name, range, , spots]) => spots.some((_, i) => i % 3 === 0 && spots[i + 2] === 0
+            && Math.max(Math.abs(spots[i]! - x), Math.abs(spots[i + 1]! - z)) <= (name === 'Mugger' ? 17 : range + 7))).map(h => h[0]);
+        expect(reach(at.x, at.z)).toEqual([]);
+        expect(reach(3251, 3386)).toContain('Mugger');
     });
 
     test('the Iron Man main trades only partner-quest items and takes the crossbows itself', () => {
@@ -194,7 +207,7 @@ describe('Shield of Arrav quest script', () => {
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
         expect(source).toContain('if (shouldHelperClearWeaponsmaster(helperLevels(h))) await helperStore(h);');
         expect(source).toContain("await q.talk('straven spare', NPC.straven, [], () => q.has(ITEM.key), AT.straven);");
-        expect(source).toContain('if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2 && q.cheb(AT.store.x, AT.store.z) > 2)');
+        expect(source).toContain('if (mainStage < 3 && !q.has(ITEM.half1) && q.cnt(ITEM.cert) < 2)');
         expect(source).not.toContain("if (traded) return await h.end(true, 'phoenix-traded');");
     });
 
