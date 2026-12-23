@@ -93,6 +93,13 @@ export function spareSlots(inv: readonly { id: number; slot: number }[], keep: R
     }
     return out;
 }
+/**
+ * The account's own items of a pack that a quest script drops from: each id it holds at the start that the quest does
+ * not give (`finds`). A restart inside the quest cannot tell a find from an own item, so a find is never an own item.
+ */
+export function ownItems(inv: readonly { id: number }[], finds: ReadonlySet<number>): Set<number> {
+    return new Set(inv.map(i => i.id).filter(id => !finds.has(id)));
+}
 export const BUTTON_OK = 1;
 export const BUTTON_CONTINUE = 6;
 

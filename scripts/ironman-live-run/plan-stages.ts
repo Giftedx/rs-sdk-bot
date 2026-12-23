@@ -447,6 +447,10 @@ export const SHEEP_WOOL_IDS: readonly number[] = [1737, 1759];
 // house to the Lumbridge sheep, so it takes the garlic and banks it at Draynor; the fishing-contest bank pass withdraws it.
 export const GARLIC = 1550;
 export const GARLIC_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${GARLIC} 1 TICKS=400`, skipIfOwnedIds: [GARLIC], skipIfQuestsDone: itemConsumerQuests(GARLIC) };
+// The knife resets the swing of the 3-tick fishing, mining and woodcutting. An account that lost it takes a new one from
+// the nearest spawn; an account that owns one skips the step.
+export const KNIFE = 946;
+export const KNIFE_STEP: RowStep = { text: `scripts/aio-skiller.ts foraging spawn ${KNIFE} 1 TICKS=800`, skipIfOwnedIds: [KNIFE], skipAtLevel: { skill: 'Mining', level: 99 } };
 // Digsite takes 2 ropes (presets-data.json quest_dig). Its row comes after Tourist Trap, and with no rope banked the
 // sweep walked to Ned in Draynor for them: staged at 372-375 ticks from the Al Kharid bank against 136-139 with 2 ropes
 // banked (extra:dig-sweep-kharid-no-rope and -ropes-banked, seeds 7, 8, 9). Aemad's shop in East Ardougne
@@ -1137,8 +1141,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },
     'mine-zoo-iron': {
-        steps: [{ text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } }],
-        evidence: 'extra:mining-zoo-knife-bronze with the last load kept for Smithing',
+        steps: [
+            KNIFE_STEP,
+            { text: 'scripts/route/zoo-iron.ts 99 BANK_IRON=last', trains: { skill: 'Mining', level: 99 } },
+        ],
+        evidence: 'extra:mining-zoo-knife-bronze with the last load kept for Smithing; extra:knife-from-ardougne for an account that lost its knife',
         checkSaves: (before, after) => {
             const gained = (after.skills[MINING_SKILL]?.xp ?? 0) - (before.skills[MINING_SKILL]?.xp ?? 0);
             const banked = bankedCount(after, IRON_ORE) - bankedCount(before, IRON_ORE);
