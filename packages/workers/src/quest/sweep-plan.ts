@@ -105,7 +105,12 @@ export function scorpionBarcrawlNeeds(
     return staged;
 }
 
-/** The Varrock Teleports of The Grand Tree (bench: extra:ironman-tree-mm-old against extra:ironman-tree-mm-full). */
+/**
+ * The Varrock Teleports of The Grand Tree (bench: extra:ironman-tree-mm-old against extra:ironman-tree-mm-full). They
+ * come before a later row's rune hold (WALK_RESERVE_COUNTS), as the casts of Monkey Madness do (mm-helpers.ts
+ * MM_VARROCK_CASTS): 5 laws save more ticks here than 5 Telekinetic Grabs. Every walk still keeps the hold
+ * (bench: extra:ironman-tree-mm-held against extra:ironman-tree-mm-held-walk).
+ */
 export const GRAND_TREE_CASTS = 2;
 
 /**
@@ -124,7 +129,7 @@ export function stageQuestTeleRunes(
     food?: Map<number, number>,
     stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean },
 ): void {
-    if (spendableLaws <= 0 || (quest !== 'fenk' && coinsOwned < 500)) return;
+    if ((quest !== 'grandtree' && spendableLaws <= 0) || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
         for (const [id, n] of entries) {
             base.set(id, (base.get(id) ?? 0) + n);
@@ -173,9 +178,9 @@ export function stageQuestTeleRunes(
     }
     if (quest === 'grandtree') {
         // Varrock Teleport from Hazelmere and from the shipyard (quest-grandtree.ts). A cast that lacks an owned rune is
-        // not staged: the walk is the fallback, never a shop trip.
-        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0);
-        const casts = magicLevel < 25 ? 0 : Math.min(GRAND_TREE_CASTS, spendableLaws, owned(563), owned(554), Math.floor(owned(556) / 3));
+        // not staged: the walk is the fallback, never a shop trip. `stock.reserve` holds the chain's exit laws only.
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (base.get(id) ?? 0) - (stock?.reserve.get(id) ?? 0);
+        const casts = magicLevel < 25 ? 0 : Math.min(GRAND_TREE_CASTS, owned(563), owned(554), Math.floor(owned(556) / 3));
         if (casts > 0) add([[563, casts], [556, casts * 3], [554, casts]]);
         return;
     }
