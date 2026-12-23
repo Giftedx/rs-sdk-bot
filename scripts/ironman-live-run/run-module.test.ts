@@ -11,7 +11,8 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { questJournalNames } from '../../packages/core/src/quest-status';
 import { rowSkipsOffline, statusFileFor } from './plan-row-live';
-import { IRON_ARROW_GOAL, planStageForRow } from './plan-stages';
+import { STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
+import { IRON_ARROW_GOAL, PLAN_ACCOUNT_ENV, planStageForRow, planStages } from './plan-stages';
 import { heldItems, offlineResultLine, runStageModule, stageStateFromStatus } from './run-module';
 import { startStatus } from '../../packages/core/src/status';
 import { XP_99, evaluateStage } from './stage-receipt';
@@ -330,6 +331,39 @@ describe('a plan row whose every step is skipped (plan-row-live.ts run)', () => 
             }
         }, 30_000);
     }
+});
+
+describe('a row that goes before a waiting row', () => {
+    // Live NotHaggis: craft-flax ended at Crafting 99 before fletch-willow and failed on Fletching 169890 < 998458.
+    test.each([false, true])('passes its receipt without the 99 of the waiting row only with the outputs of the runner (%p)', async set => {
+        const root = mkdtempSync(join(tmpdir(), 'run-module-first-'));
+        const account = `RunModFirst${Date.now().toString(36)}`;
+        const statusPath = statusFileFor(account, root);
+        mkdirSync(dirname(statusPath), { recursive: true });
+        const quests = [...questJournalNames(join(import.meta.dir, '..', '..')).values()].map(name => ({ name, state: 'complete' }));
+        writeFileSync(statusPath, JSON.stringify({ name: account, skills: SKILLS.map(name => ({ name, xp: name === 'Fletching' ? 169_890 : XP_99 })), quests, inventory: [], equipment: [], bank: [] }));
+        openHooks.set(account.toLowerCase(), async () => { throw new Error('test: no login'); });
+        const before = ['OWN_KILL_LOOT_GUARD', PLAN_ACCOUNT_ENV, STAGE_OUTPUTS_ENV].map(k => [k, process.env[k]] as const);
+        const put = (k: string, v: string | undefined) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+        try {
+            put('OWN_KILL_LOOT_GUARD', '0');
+            put(PLAN_ACCOUNT_ENV, 'NotHaggis');
+            const stages = planStages(), row = (id: string) => stages.find(s => s.id.replace(/^plan-\d+-/, '') === id)!;
+            const planned = row('craft-flax');
+            put(STAGE_OUTPUTS_ENV, set ? stageOutputsEnv(withoutWaiting(planned, stages, [row('fletch-willow')]), planned) : undefined);
+            const run = runStageModule({
+                args: [account, '--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'craft-flax'],
+                keepSessionOpen: true, skipProcessHooks: true, statusRoot: root, source: { sha: 'test', dirty: [] },
+                abortFlagPath: join(root, 'graceful-abort.flag'), onLine: () => {},
+            });
+            if (set) expect((await run).receipt?.pass).toBe(true);
+            else await expect(run).rejects.toThrow('Fletching 169890 < 998458');
+        } finally {
+            openHooks.delete(account.toLowerCase());
+            for (const [k, v] of before) put(k, v);
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 30_000);
 });
 
 describe('the state of a row that logged in nothing', () => {

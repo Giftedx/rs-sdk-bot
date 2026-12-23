@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, withoutWaiting } from './contested-defer';
+import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -941,7 +941,7 @@ async function main(): Promise<void> {
             };
             saveState(state);
 
-            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv, [DEFER_SITE_ENV]: deferSite };
+            const env = { ...liveStageEnv(stage, process.env, release, DISCREPANCIES_PATH), ...prestagedEnv, [DEFER_SITE_ENV]: deferSite, [STAGE_OUTPUTS_ENV]: stageOutputsEnv(stage, plan[idx]!) };
 
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;

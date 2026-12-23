@@ -60,10 +60,14 @@ export function loggedAt(starts: JoinedLogs['starts'], at: number, tickMs: numbe
 /** What the hiscores say of one account: the times of its complete skill boards, its newest time, and when they were read. */
 interface Observed { complete: ReadonlyMap<string, number>; newest: number; at: number }
 
+/** The stage logs of a folder in plan order: a folder can list its files in any order, and a log can have no start time. */
+export const stageLogNames = (names: readonly string[]): string[] =>
+    names.filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')).sort();
+
 function readClock(liveDir: string, account: string, stage: string | null, status: Session | null, order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, seen: Observed): { clock: number; stageTicks: number; endOf: (stage: string) => number | undefined } {
     const dir = stageLogDir(liveDir, account);
     let files: string[] = [];
-    try { files = readdirSync(dir).filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')); } catch { /* no log yet */ }
+    try { files = stageLogNames(readdirSync(dir)); } catch { /* no log yet */ }
     const log = joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
     // After a new login the status file still holds the session before it for a moment.
     const session = status && status.started >= log.loginAt ? status : null;
