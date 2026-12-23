@@ -821,7 +821,7 @@ describe('the row runner rules', () => {
         // A short bank (52 of the 86 laws, 5 of them cast in the two quests) keeps 24 laws for the walks and gives the
         // Grabs the rest. A full bank, a bank not read and the quest holds of the late rows do not change.
         const short = (laws: number | undefined) => shortBankHolds(grab, 'herb-34-unlock', order, laws);
-        expect(short(LUNDAIL_ROW_BUY.law)).toEqual(grab);
+        for (const laws of [LUNDAIL_ROW_BUY.law, LUNDAIL_ROW_BUY.law + 1, 250]) expect(short(laws)).toEqual(grab);
         expect(short(undefined)).toEqual(grab);
         expect(short(47)).toEqual({ lawrune: 23 });
         expect(short(25)).toEqual({ lawrune: 1 });
