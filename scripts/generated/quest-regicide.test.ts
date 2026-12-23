@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { pathToFileURL } from 'node:url';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -106,6 +107,19 @@ describe('Regicide cooked rabbit', () => {
                     } finally { loan.cleanup(); }
                 }
             }
+        } finally { rmSync(dir, { recursive: true, force: true }); }
+    });
+    test('a quest script runs at each handover, also after another module imported it', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'twice-handoff-'));
+        const quest = join(dir, 'twice.ts');
+        try {
+            writeFileSync(quest, 'globalThis.QUEST_SESSION?.observe();');
+            await import(quest);
+            let runs = 0;
+            const owner = { name: 'one', observe() { runs++; } } as unknown as Parameters<typeof handOver>[0];
+            // The sweep names the script by its file: URL.
+            for (const fresh of ['run=one-1', 'run=one-2', 'run=one-3']) await handOver(owner, pathToFileURL(quest).href, fresh);
+            expect(runs).toBe(3);
         } finally { rmSync(dir, { recursive: true, force: true }); }
     });
     test('rehearsal records stay on one character, world and run', () => {
