@@ -295,7 +295,7 @@ const strictSweep = (key: string, quest: string, env: readonly string[] = []): R
     ({ text: `scripts/aio-quester.ts sweep ${key} ${[...STRICT_SWEEP_ENV, ...env].join(' ')}`, quest });
 // A sweep that keeps its shop and gather plan but banks this side of the Al Kharid toll: the live Doric stage walked
 // through the toll gate to the Al Kharid bank for 5 coins.
-const noTollSweep = (key: string, quest: string): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} QUEST_SWEEP_NO_TOLL_BANK=1`, quest });
+const noTollSweep = (key: string, quest: string, env: readonly string[] = []): RowStep => ({ text: `scripts/aio-quester.ts sweep ${key} ${['QUEST_SWEEP_NO_TOLL_BANK=1', ...env].join(' ')}`, quest });
 
 export const BALL_OF_WOOL = 1759;
 /** One ball of wool for Monkey Madness, skipped while the account owns one. No quest key: a step's quest is an output of
@@ -515,8 +515,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'tree-gnome-village': { steps: [strictSweep('tree', 'Tree Gnome Village')], evidence: 'route ironman-board-order 05-tree-gnome-village' },
     'imp-catcher': {
         // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
-        steps: [noTollSweep('imp', 'Imp Catcher')],
-        evidence: 'extra:imp-catcher-ardougne-east',
+        // smith-15-unlock and wc-3t-draynor take a knife. The boat route to the Wizards' Tower passes the Musa Point one:
+        // the Lumbridge knife is a walk of about 100 ticks from the tower and back.
+        steps: [noTollSweep('imp', 'Imp Catcher', ['QUEST_SWEEP_CARRY=946:1'])],
+        evidence: 'extra:imp-catcher-ardougne-east; extra:imp-smith-knife-carry against extra:imp-smith-knife-plain',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
     'fletch-10-unlock': {
