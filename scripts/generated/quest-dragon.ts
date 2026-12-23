@@ -23,7 +23,7 @@ import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
-import { dragonSailingMeals, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -358,13 +358,13 @@ try {
         await keyDoor('green door', ITEM.green, 2936, 9655, { x: 2936, z: 9655 }, () => (q.pos()?.worldZ ?? 0) >= 9656);
         await searchChest('maze chest', { x: 2935, z: 9657 }, ITEM.part1);
         await setPfm(false);
-        // With no law rune the Lumbridge teleport is a walk, and the walker finds no route out of the chest room (hosted
-        // run 47517004111: "no route to 3221,3218,0" from 2935,9656): every key door shut behind the player and took its
-        // key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
+        // The next stop is Port Sarim (dragonShipFirst) or, with no law rune, a walk to Lumbridge. The walker finds no
+        // route out of the chest room (hosted run 47517004111: "no route to 3221,3218,0" from 2935,9656): every key door
+        // shut behind the player and took its key. The way out: the cellar ladder (loc 1755 at 2939,9657) up to a closed room, its exit door (funexit 2602 at
         // 2938,3252, a west wall; melzars_maze.rs2 [oploc1,funexit]) into the ground floor, and Melzar's key, which the
         // maze door keeps (melzars_maze.rs2:13-17), on the maze door from inside.
         const canCastLumbridge = castable('magic:lumbridge_teleport', q.cnt, q.s.sdk.getEquipment().map((i: any) => i.id), q.s.sdk.getSkill('Magic')?.level ?? 1);
-        if (!canCastLumbridge && (q.pos()?.worldZ ?? 0) > 9000) {
+        if ((!canCastLumbridge || (STOP >= 15 && q.has(ITEM.melzarKey))) && (q.pos()?.worldZ ?? 0) > 9000) {
             await q.dash('to cellar ladder', 2939, 9656, 0, 15);
             await q.climb('cellar ladder up', ladder(/climb-up/i, { x: 2939, z: 9657 }), /climb-up/i, () => (q.pos()?.worldZ ?? 99999) < 9000);
             await q.dash('to maze exit', 2938, 3252, 0, 15);
@@ -459,7 +459,8 @@ try {
         await ms(13);
     };
 
-    if (FROM === 0 && STOP >= 15 && !q.canCast('magic:lumbridge_teleport')) {
+    const teleports = q.canCast('magic:lumbridge_teleport'), here = q.pos();
+    if (FROM < 10 && (FROM === 0 || teleports) && dragonShipFirst(here ? { x: here.worldX, z: here.worldZ } : null, STOP >= 15, teleports)) {
         await doWormbrain();
         await doKlarenseAndShip();
         await doDuke();
