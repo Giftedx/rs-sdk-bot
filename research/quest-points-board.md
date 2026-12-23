@@ -1088,6 +1088,9 @@ Findings:
 - The same tour passes the 18 coal rocks of the Coal Trucks on its last walk, so it takes the 4 coal of Elemental
   Workshop (`coalStop`; the next quest is bench `extra:sweep-coal-elemental`). Live FastHaggis staged Elemental Workshop
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
+- Haunted Mine goes with two owned rune stacks when they give 80 % of a full kit (`hauntedMineOwnedCasts`; bench
+  `extra:ironman-hauntedmine-runes-owned` against `extra:ironman-hauntedmine-runes-bought`). Two live runs held 16 and
+  19 death runes and walked to Aubury, Betty and the Magic Guild for the rest, so the quest staged in 933 and 938 ticks.
 - Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
   bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
   `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).
