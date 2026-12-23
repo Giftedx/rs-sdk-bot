@@ -1,33 +1,33 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, summonsKnight, summonsPickAllowed } from './regicide-prep';
+import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
-test('summons work requires safe health, spare room, Thieving 99 and an unfunded pickaxe', () => {
-    expect(summonsPickAllowed(99, 99, 99, 26, 0, 12500)).toBe(true);
-    expect(summonsPickAllowed(99, 99, 99, 27, 0, 12500)).toBe(false);
-    expect(summonsPickAllowed(99, 99, 99, 27, 1, 31999)).toBe(false);
-    expect(summonsPickAllowed(98, 99, 99, 20, 1, 0)).toBe(false);
-    expect(summonsPickAllowed(99, 83, 99, 20, 1, 0)).toBe(false);
+test('summons work requires Thieving 99 and an unfunded pickaxe', () => {
+    expect(summonsPickAllowed(99, 0, 12500)).toBe(true);
+    expect(summonsPickAllowed(99, 1, 31999)).toBe(false);
+    expect(summonsPickAllowed(98, 1, 0)).toBe(false);
 });
 
-test('messenger, stun, service UI and completed funding preempt another knight click', async () => {
-    const knight = { name: 'Knight of Ardougne', index: 7, x: 2654, z: 3302, distance: 2, optionsWithIndex: [{ text: 'Pickpocket', opIndex: 3 }] };
-    const state: any = { nearbyNpcs: [knight], gameMessages: [] };
-    const clicks: number[] = [];
-    let tick = 5, cash = 1;
-    const s = { sdk: { getState: () => state, getSkill: () => ({ baseLevel: 99 }) }, tick: () => tick,
-        direct: async (a: any) => { expect(a.npcIndex).toBe(7); expect(a.optionIndex).toBe(3); clicks.push(tick); } };
-    const pick = summonsKnight({ s, inv: () => [], st: () => state, hp: () => 99, cnt: () => cash, has: () => false } as any, 31900);
-    await pick();
-    tick++; state.gameMessages.push({ tick, text: "You've been stunned!" });
-    await pick();
-    tick = 10; await pick();
-    tick = 15; state.nearbyNpcs.push({ name: "King's messenger" }); await pick();
-    tick++; state.nearbyNpcs.pop(); state.shop = { isOpen: true }; await pick();
-    tick++; state.shop = undefined; await pick();
-    tick += 2; cash = 101; await pick();
-    expect(clicks).toEqual([5, 17]);
+test('the messenger wait steals with the knight farm, which never logs in again', async () => {
+    const runs: any[] = [];
+    let messenger = false, closes = 0;
+    const s = { sdk: { getState: () => ({ bank: { isOpen: true } }) }, bot: { closeBank: async () => { closes++; } } } as any;
+    const farm = (end: () => void) => async (_s: any, cfg: any, stop: () => boolean) => {
+        runs.push(cfg);
+        expect(stop()).toBe(false);
+        end();
+        const stopped = stop();
+        messenger = false; // a condition that clears again still ended the farm
+        expect(stop()).toBe(stopped);
+        return { ok: !stopped, detail: stopped ? 'stopped' : 'target-coins' } as any;
+    };
+    const o = { held: 3000, banked: 1900, maxTicks: 1300, until: () => messenger };
+    expect(await fundSummonsWait(s, o, farm(() => { messenger = true; }))).toBe(true);
+    expect(runs[0]).toMatchObject({ skill: 'thieving', method: 'knights', env: { TARGET_COINS: '27100', TICKS: '1300', STUN_RELOG: '0' } });
+    expect(await fundSummonsWait(s, o, farm(() => {}))).toBe(false);
+    expect(await fundSummonsWait(s, o, async () => { throw Error('travel failed'); })).toBe(false);
+    expect(closes).toBe(3);
 });
 
 test('messenger work counts held and banked grain and keeps room for the message', () => {
