@@ -50,6 +50,8 @@ import {
     WAREHOUSE_DOOR_FRONT,
     templeBlockingGuards,
     canReturnViaVarrock,
+    mmTeleportRunes,
+    templeStepTicks,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
@@ -62,7 +64,7 @@ import {
 } from '../src/quest/mm-helpers';
 
 describe('Monkey Madness pure helpers', () => {
-    test('a boxed temple landing needs a walking escape unless Varrock is castable with a spare law', () => {
+    test('a boxed temple landing steps out first, and a castable Varrock Teleport with a spare law only shortens the try', () => {
         const travel = (laws: number, castable: boolean) => canReturnViaVarrock({
             cnt: id => id === 563 ? laws : 0,
             canCast: spell => spell === 'magic:varrock_teleport' && castable,
@@ -70,6 +72,20 @@ describe('Monkey Madness pure helpers', () => {
         expect(travel(2, false)).toBe(false);
         expect(travel(1, true)).toBe(false);
         expect(travel(2, true)).toBe(true);
+        // The teleport and the way back through the third jail take about 370 ticks: the steps get their turn first.
+        expect(templeStepTicks(true)).toBeGreaterThan(30);
+        expect(templeStepTicks(true)).toBeLessThan(370);
+        expect(templeStepTicks(false)).toBeGreaterThan(templeStepTicks(true));
+    });
+
+    test('the bank stop packs three Varrock Teleports, short of the pack and of the laws a later row holds', () => {
+        const plan = (pack: Record<number, number>, bank: Record<number, number>, reserve = 0) =>
+            mmTeleportRunes(id => pack[id] ?? 0, id => bank[id] ?? 0, reserve);
+        expect(plan({}, { 563: 84, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 3 }, { id: 554, amount: 3 }, { id: 556, amount: 9 }]);
+        expect(plan({ 563: 1, 554: 1, 556: 3 }, { 563: 84, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 2 }, { id: 554, amount: 2 }, { id: 556, amount: 6 }]);
+        expect(plan({}, { 563: 63, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }]);
+        expect(plan({}, { 563: 62, 554: 29, 556: 163 }, 62)).toEqual([]);
+        expect(plan({}, { 556: 19 })).toEqual([]);
     });
 
     test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {

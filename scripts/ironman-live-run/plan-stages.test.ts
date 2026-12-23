@@ -1,3 +1,5 @@
+import { GRAND_TREE_CASTS } from '../../packages/workers/src/quest/sweep-plan';
+import { MM_VARROCK_CASTS } from '../../packages/workers/src/quest/mm-helpers';
 import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -730,9 +732,16 @@ describe('the row runner rules', () => {
         const at = (xp: number, laws = 0) => view({ skills: { Magic: xp }, ownedCounts: new Map([[563, laws]]), ownedIds: new Set(laws ? [563] : []) });
         // HaggisIron: Magic 65, no laws.
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500)).run).toBe(true);
-        // Below Camelot Teleport's Magic 45 the runes are no use.
-        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45) - 1))).toEqual({ run: false, why: `Magic ${xpForLevel(45) - 1} XP < level 45 (${xpForLevel(45)})` });
-        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(45))).run).toBe(true);
+        // Below Varrock Teleport's Magic 25 the runes are no use.
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(25) - 1))).toEqual({ run: false, why: `Magic ${xpForLevel(25) - 1} XP < level 25 (${xpForLevel(25)})` });
+        expect(stepDecision(LUNDAIL_FLOAT_STEP, at(xpForLevel(25))).run).toBe(true);
+        // Magic 25 to 44 has a consumer: The Grand Tree is open, for its 53,750 Magic XP alone gives level 45. FastHaggis
+        // (Magic 44) makes the trip between sea-slug and grand-tree, both ends at Ardougne.
+        expect(53_750).toBeGreaterThan(xpForLevel(45));
+        const fast = loadIronmanAccountOrder('FastHaggis')!;
+        expect(fast.slice(fast.indexOf('sea-slug'), fast.indexOf('sea-slug') + 4)).toEqual(['sea-slug', 'lundail-runes', 'grand-tree', 'monkey-madness']);
+        // The held Grab laws leave the 5 casts of the two quests.
+        expect(LUNDAIL_ROW_BUY.law - runeHolds('grand-tree', fast).lawrune!).toBeGreaterThanOrEqual(GRAND_TREE_CASTS + MM_VARROCK_CASTS);
         // A rerun after the trip holds the laws.
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law - 1)).run).toBe(true);
         expect(stepDecision(LUNDAIL_FLOAT_STEP, at(99_500, LUNDAIL_ROW_BUY.law)).run).toBe(false);

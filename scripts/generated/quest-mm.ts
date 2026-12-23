@@ -50,6 +50,7 @@ import {
     canReturnViaVarrock,
     mmTeleportRunes,
     MM_VARROCK_CASTS,
+    templeStepTicks,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -1825,9 +1826,9 @@ try {
         // aa_aggressive_melee, quest_mm.hunt; aa_monkey_guard.rs2 mm_religious_guard_attack), so steps alone do not
         // pass. Kill the guard whose tiles hold the way to the floor or the ladder (130 hitpoints, respawnrate 25,
         // quest_mm.npc), then take the way. With no single guard in the way it gives up after 20 ticks.
-        const clearTempleGuard = async (): Promise<void> => {
+        const clearTempleGuard = async (cap: number): Promise<void> => {
             let target: any = null, clicked = -99, none = 0;
-            for (let t = 0; t < 600 && none < 20 && level() === 0 && !floorOut(); t++) {
+            for (let t = 0; t < cap && none < 20 && level() === 0 && !floorOut(); t++) {
                 await q.guard('temple clear');
                 const a = q.pos()!;
                 const guards = templeGuards();
@@ -1879,11 +1880,14 @@ try {
             if (level() !== 0 || floorOut()) break;
             const p = q.pos()!;
             if (Math.max(Math.abs(p.worldX - 2807), Math.abs(p.worldZ - 2785)) > 1 && k > 0) break;
-            // With no teleport: one tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
+            // Runes or not, the steps come first (10 to 30 ticks): the Varrock Teleport and back is about 370 ticks and
+            // spends the law of the second Zooknock exit. With the runes the steps get templeStepTicks, then the teleport.
+            // One tile at a time toward the floor (x 2801-2802). The guards shift every tick and a
             // one-tile walk passes where a long one stops (practice seed 8: single steps moved the bot through tiles a
             // guard had stood on, while 560 ticks of walks to 2801,2784 never moved it).
-            if (!canReturnViaVarrock(q)) {
-                await clearTempleGuard();
+            {
+                const stepTicks = templeStepTicks(canReturnViaVarrock(q));
+                await clearTempleGuard(stepTicks);
                 if (level() !== 0 || floorOut()) break;
                 console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: stepping out`);
                 const tried = new Map<string, number>();
@@ -1893,7 +1897,7 @@ try {
                     Math.max(Math.abs(u.x - 2806), Math.abs(u.z - 2785)),
                     Math.max(Math.abs(u.x - 2808), Math.abs(u.z - 2781)),
                 );
-                for (let t = 0; t < 500 && level() === 0 && !floorOut(); t++) {
+                for (let t = 0; t < stepTicks && level() === 0 && !floorOut(); t++) {
                     await q.guard('temple steps');
                     const a = q.pos()!;
                     // On the ladder's tile beside it (2806,2785): up the ladder and the roof way (hosted run
@@ -1918,7 +1922,7 @@ try {
                         console.log(`NOTE temple steps branch=clear at ${q.T()} from ${a.worldX},${a.worldZ}`);
                         stepBranch = 'clear';
                         stuck = 0;
-                        await clearTempleGuard();
+                        await clearTempleGuard(stepTicks);
                         continue;
                     }
                     if (next && (tried.get(`${next.x},${next.z}`) ?? -99) < t - 2) {
@@ -1951,7 +1955,7 @@ try {
                     } else await q.waitTicks(1);
                 }
                 console.log(`NOTE temple steps end at ${q.pos()?.worldX},${q.pos()?.worldZ} out=${floorOut()}`);
-                if (floorOut() || level() !== 0) break;
+                if (floorOut() || level() !== 0 || canReturnViaVarrock(q)) break;
             }
             console.log(`NOTE temple boxed at ${p.worldX},${p.worldZ}: trapdoor and rope again`);
             for (let i = 0; i < 4 && z() < 6400; i++) {

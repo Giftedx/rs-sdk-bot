@@ -192,9 +192,11 @@ export const RC_DUELING_COSMICS = 10;
 export const AMULET_OF_POWER_COSMICS = 1;
 export const REGICIDE_FLOAT_COSMICS = 3 + RC_DUELING_COSMICS + AMULET_OF_POWER_COSMICS;
 export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries({ ...LUNDAIL_FLOAT.held, 564: REGICIDE_FLOAT_COSMICS }).map(([id, n]) => `${id}:${n}`).join(',')} FLOAT_COIN_RESERVE=${RUNE_PICKAXE_SPEND}`;
+// Level 25 casts Varrock Teleport, the spell of The Grand Tree (sweep-plan.ts GRAND_TREE_CASTS) and Monkey Madness
+// (mm-helpers.ts mmTeleportRunes). The Grand Tree's Magic XP brings the 45 of the other teleports.
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
-    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 45 },
+    skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
 // Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)

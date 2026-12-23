@@ -277,6 +277,9 @@ export function mmTeleportRunes(held: (id: number) => number, banked: (id: numbe
     return VARROCK_CAST.map(([id, n]) => ({ id, amount: casts * n - held(id) })).filter(r => r.amount > 0);
 }
 
+/** The ticks a boxed temple landing steps and fights toward the floor before the Varrock Teleport, or without one. */
+export const templeStepTicks = (canTeleport: boolean): number => canTeleport ? 120 : 600;
+
 /** Keep one law for the final return from Ape Atoll. */
 export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }): boolean {
     return q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport');
