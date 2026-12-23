@@ -12,6 +12,7 @@ import {
   evaluateLoopBudgets,
   evaluateStepCheckBudgets,
   pickPreviousRun,
+  previousGateRows,
   findRaisedCaps,
   findUndeclaredWorkflowItems,
   formatTelemetrySummaryMarkdown,
@@ -503,6 +504,16 @@ describe('feedback-budget --audit-run enforces per-check caps from step times', 
     ]);
     expect(picked?.id).toBe(2);
     expect(pickPreviousRun(self, [self])).toBeUndefined();
+  });
+
+  test('a push run that skipped its gates does not stand in for the previous run', () => {
+    const run = (id: number): RawWorkflowRun => ({ id, head_sha: 'x', head_branch: 'master', event: 'push', created_at: `2026-01-0${id}T00:00:00Z`, status: 'completed', conclusion: 'success' });
+    const job = (name: string, conclusion: string) => ({ name, status: 'completed', conclusion, started_at: '2026-01-01T00:00:00Z', completed_at: '2026-01-01T00:00:09Z', steps: [] }) as unknown as RawWorkflowJob;
+    const read: number[] = [];
+    const jobsOf = (r: RawWorkflowRun) => { read.push(r.id); return r.id === 2 ? [job('linux (1, typecheck)', 'success')] : [job('reuse', 'success'), job('linux', 'skipped')]; };
+    expect(previousGateRows(run(5), [1, 2, 3, 4, 5].map(run), jobsOf).map(r => r.run_id)).toEqual([2]);
+    expect(read).toEqual([4, 3, 2]);
+    expect(previousGateRows(run(5), [run(4), run(5)], jobsOf)).toEqual([]);
   });
 
   test('an unnamed block step is named "Run " and its first script line, as GitHub Actions names it', () => {

@@ -149,6 +149,81 @@ jobs:
         run: bun tools/checkout-sdk.ts --sparse
       - run: bun tools/check-no-diary.ts --list
       - run: bun tools/check-doc-links.ts
+  # A squash merge pushes the tree that the pull request run tested when no other merge came between. This job then skips
+  # the repeat of the linux and windows jobs. It also skips them for a commit that a newer push replaced within seconds:
+  # the newer push run covers both. Any error, doubt or manual rerun gives skip=false, and the push run tests everything.
+  # - Only record-pass of a successful ci.yml pull request run whose branch is in this repository counts. A fork can
+  #   upload an artifact with the same name, but its head repository has another id.
+  # - Only push runs save the caches that pull requests restore. A push that changes a file of a cache key, or
+  #   the split of the test files over the parts (each part has its own cache), always runs.
+  reuse:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.decide.outputs.skip }}
+    steps:
+      - name: Look for a passed run of this tree
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          SHA: ${{ github.sha }}
+          WAIT_MS: '15000'
+        run: |
+          node -e '
+            const { GH_TOKEN, REPO, SHA, GITHUB_API_URL, GITHUB_RUN_ATTEMPT } = process.env;
+            const repoId = Number(process.env.REPO_ID);
+            const sha40 = /^[0-9a-f]{40}$/;
+            const cacheInput = /^(knowledge\/.*\.json|\.gitmodules|patches\/[^/]*\.patch|tsconfig\.json|package\.json|bun\.lock|tools\/fast-tsc\.mjs|tools\/test-shards(\.times\.json|\.ts))$/;
+            const get = async path => {
+              const r = await fetch(`${GITHUB_API_URL}/repos/${REPO}/${path}`, {
+                headers: { authorization: `Bearer ${GH_TOKEN}`, accept: "application/vnd.github+json" },
+                signal: AbortSignal.timeout(10_000),
+              });
+              if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+              return r.json();
+            };
+            const passedRun = async tree => {
+              const name = `ci-passed-${tree}`;
+              for (const a of (await get(`actions/artifacts?name=${name}&per_page=100`)).artifacts) {
+                if (a.name !== name || a.expired !== false || a.workflow_run?.head_repository_id !== repoId) continue;
+                const run = await get(`actions/runs/${a.workflow_run.id}`);
+                if (run.path === ".github/workflows/ci.yml" && run.event === "pull_request" && run.status === "completed"
+                  && run.conclusion === "success" && run.head_repository?.id === repoId) return run.id;
+              }
+            };
+            const decide = async () => {
+              if (GITHUB_RUN_ATTEMPT !== "1") return [false, "a rerun tests everything"];
+              if (!(repoId > 0) || !sha40.test(SHA)) throw new Error("bad repository id or commit");
+              const c = await get(`commits/${SHA}`);
+              const tree = c.commit.tree.sha;
+              if (c.sha !== SHA || !sha40.test(tree)) throw new Error("bad commit answer");
+              if (!c.files.length || c.files.length >= 300) return [false, "the changed files are not known"];
+              const input = c.files.flatMap(f => [f.filename, f.previous_filename ?? ""]).find(f => cacheInput.test(f));
+              if (input) return [false, `${input} changes a cache key`];
+              let run = await passedRun(tree);
+              if (!run) {
+                await new Promise(done => setTimeout(done, Number(process.env.WAIT_MS)));
+                run = await passedRun(tree);
+              }
+              if (run) return [true, `run ${run} passed tree ${tree}`];
+              const tip = (await get("git/ref/heads/master")).object.sha;
+              if (sha40.test(tip) && tip !== SHA && (await get(`compare/${SHA}...${tip}`)).status === "ahead"
+                && (await get(`actions/workflows/ci.yml/runs?event=push&head_sha=${tip}`)).workflow_runs.some(r => r.head_sha === tip && r.conclusion !== "cancelled")) {
+                return [true, `the push run of the newer commit ${tip} covers this one`];
+              }
+              return [false, `no passed run of tree ${tree}`];
+            };
+            decide().catch(e => [false, String(e)]).then(([skip, why]) => {
+              console.log(`skip=${skip}: ${why}`);
+              require("node:fs").appendFileSync(process.env.GITHUB_OUTPUT, `skip=${skip}\n`);
+            });
+          '
   pvp-practice:
     if: github.event_name == 'workflow_dispatch' && inputs.pvp_practice
     runs-on: ubuntu-latest
@@ -861,8 +936,8 @@ jobs:
   # The test files run in parts on several runners at once (tools/test-shards.ts --part); part 1 runs incremental
   # typecheck alone while part 10 runs the non-typecheck checks in parallel.
   linux:
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
+    needs: [changes, reuse]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && needs.reuse.outputs.skip != 'true') || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     # A JUnit file per test process (tools/test-shards.ts), for tools/test-times.ts. Job level: the local gate copies
@@ -1058,8 +1133,8 @@ jobs:
           path: .practice/test-times/
   # The gate reads the one-line bun run/test steps above. This entry calls the script directly to avoid recursion.
   windows:
-    needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'push' || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
+    needs: [changes, reuse]
+    if: ${{ !cancelled() && ((github.event_name == 'push' && needs.reuse.outputs.skip != 'true') || (github.event_name == 'pull_request' && needs.changes.outputs.docs_only != 'true') || (github.event_name == 'workflow_dispatch' && inputs.bench_pattern == '' && inputs.route_chain == '' && inputs.measure_script == '')) }}
     runs-on: windows-latest
     timeout-minutes: 20
     # Avoid ~500 ms pwsh.EXE startup per run step; all Windows gate steps are plain commands.
@@ -1361,15 +1436,42 @@ jobs:
             .practice/fleet-trade-capacity-*/transfer.err
             .practice/fleet-trade-capacity-*/auth-*.log
             .practice/fleet-trade-capacity-*/auth-*.err
+  # Names the tree that this pull request run tested, for the reuse job of the push run after the merge. It runs beside
+  # ci-ok and its failure fails nothing: without the artifact the push run tests everything.
+  record-pass:
+    needs: [changes, linux, windows, route-key-parity]
+    # Without a status function, GitHub skips this job because reuse, which linux and windows need, is skipped here.
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.repository_id && needs.changes.outputs.docs_only != 'true' && needs.changes.result == 'success' && needs.linux.result == 'success' && needs.windows.result == 'success' && needs.route-key-parity.result == 'success' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read the tested tree
+        id: tree
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          echo "$tree" > ci-passed.txt
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-passed-${{ steps.tree.outputs.tree }}
+          path: ci-passed.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
   # The one stable merge check: fails when a gate job failed or was cancelled, or when a gate job that the event needs
   # did not succeed. A docs-only pull request needs only changes and doc-checks; the code gates are skipped there.
+  # A push run that the reuse job skipped needs both gates skipped.
   # Keep the job name: branch protection requires `ci-ok` by name. A dispatch run skips the gates, so its check has
   # another name: a green `ci-ok` from a dispatch must not stand beside the pull request's `ci-ok` on the same commit.
   # The job still runs on dispatch, because a skipped job publishes its check as skipped and a required check reads
   # skipped as passed.
   ci-ok:
     name: ${{ github.event_name == 'workflow_dispatch' && 'ci-ok (dispatch)' || 'ci-ok' }}
-    needs: [changes, doc-checks, linux, windows, route-key-parity]
+    needs: [changes, reuse, doc-checks, linux, windows, route-key-parity]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1379,12 +1481,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           CHANGES: ${{ needs.changes.result }}
+          REUSE_SKIP: ${{ needs.reuse.outputs.skip }}
           DOC_CHECKS: ${{ needs.doc-checks.result }}
           LINUX: ${{ needs.linux.result }}
           WINDOWS: ${{ needs.windows.result }}
           PARITY: ${{ needs.route-key-parity.result }}
         run: |
-          echo "event=$EVENT docs_only=$DOCS_ONLY changes=$CHANGES doc-checks=$DOC_CHECKS linux=$LINUX windows=$WINDOWS route-key-parity=$PARITY"
+          echo "event=$EVENT docs_only=$DOCS_ONLY reuse_skip=$REUSE_SKIP changes=$CHANGES doc-checks=$DOC_CHECKS linux=$LINUX windows=$WINDOWS route-key-parity=$PARITY"
           bad=0
           for pair in "changes=$CHANGES" "doc-checks=$DOC_CHECKS" "linux=$LINUX" "windows=$WINDOWS" "route-key-parity=$PARITY"; do
             case "${pair#*=}" in failure|cancelled) echo "::error::${pair%%=*} result is ${pair#*=}"; bad=1;; esac
@@ -1394,13 +1497,17 @@ jobs:
             need "changes=$CHANGES"
             if [ "$DOCS_ONLY" = "true" ]; then need "doc-checks=$DOC_CHECKS"; else need "linux=$LINUX" "windows=$WINDOWS" "route-key-parity=$PARITY"; fi
           elif [ "$EVENT" = "push" ]; then
-            need "linux=$LINUX" "windows=$WINDOWS"
+            if [ "$REUSE_SKIP" = "true" ] && [ "$LINUX/$WINDOWS" = "skipped/skipped" ]; then
+              echo "::notice::The tests did not run again for this commit: see the reuse job."
+            else
+              need "linux=$LINUX" "windows=$WINDOWS"
+            fi
           fi
           exit $bad
   # Records per-commit job timings and enforces loop wall/boot budgets on master pushes with zero PR critical-path cost.
   feedback-telemetry:
-    needs: [linux, windows]
-    if: ${{ always() && github.event_name == 'push' }}
+    needs: [reuse, linux, windows]
+    if: ${{ always() && github.event_name == 'push' && needs.reuse.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

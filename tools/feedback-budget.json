@@ -132,6 +132,16 @@
       "boot_cap_sec": 5,
       "floor_sec": 2
     },
+    "reuse": {
+      "wall_cap_sec": 40,
+      "boot_cap_sec": 5,
+      "floor_sec": 2
+    },
+    "record-pass": {
+      "wall_cap_sec": 15,
+      "boot_cap_sec": 5,
+      "floor_sec": 2
+    },
     "doc-checks": {
       "wall_cap_sec": 35,
       "boot_cap_sec": 25,
