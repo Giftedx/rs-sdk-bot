@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798045030894,
+ "at": 1798056280645,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -209,7 +209,9 @@
     "--retry-repeat",
     "plan-51-watchtower:1",
     "--retry-repeat",
-    "plan-63-witchs-potion:1"
+    "plan-63-witchs-potion:1",
+    "--retry-repeat",
+    "plan-70-herb-druids:1"
    ],
    "enabled": true,
    "repeat": false,
