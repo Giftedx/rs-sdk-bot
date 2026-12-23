@@ -280,6 +280,10 @@ export function mmTeleportRunes(held: (id: number) => number, banked: (id: numbe
 /** The ticks a boxed temple landing steps and fights toward the floor before the Varrock Teleport, or without one. */
 export const templeStepTicks = (canTeleport: boolean): number => canTeleport ? 120 : 600;
 
+/** Whether a trip back to the Gnome Waiter can bring the pack to the crossing's 8 meals: a pack of bananas and toys with
+ *  no room buys none and ends the quest at the crossing, so it goes on with the meals it has, as an account with no runes. */
+export const restockTripFits = (meals: number, room: number): boolean => meals < 8 && room >= 8 - meals;
+
 /** Keep one law for the final return from Ape Atoll. */
 export function canReturnViaVarrock(q: { cnt(id: number): number; canCast(spell: string): boolean }): boolean {
     return q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport');

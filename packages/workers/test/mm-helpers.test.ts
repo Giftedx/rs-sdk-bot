@@ -52,6 +52,7 @@ import {
     canReturnViaVarrock,
     mmTeleportRunes,
     templeStepTicks,
+    restockTripFits,
     templeEscapePath,
     TEMPLE_TRAPDOOR_GUARD,
     templeGuardToClear,
@@ -86,6 +87,13 @@ describe('Monkey Madness pure helpers', () => {
         expect(plan({}, { 563: 63, 554: 29, 556: 163 }, 62)).toEqual([{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }]);
         expect(plan({}, { 563: 62, 554: 29, 556: 163 }, 62)).toEqual([]);
         expect(plan({}, { 556: 19 })).toEqual([]);
+    });
+
+    test('a restock trip needs room in the pack for the meals that the crossing asks for', () => {
+        expect(restockTripFits(7, 1)).toBe(true);
+        expect(restockTripFits(7, -4)).toBe(false);
+        expect(restockTripFits(3, 4)).toBe(false);
+        expect(restockTripFits(8, 10)).toBe(false);
     });
 
     test('the backpack timer can interrupt Waydar and Lumdo before their first page', () => {

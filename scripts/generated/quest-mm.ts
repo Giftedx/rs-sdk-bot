@@ -51,6 +51,7 @@ import {
     mmTeleportRunes,
     MM_VARROCK_CASTS,
     templeStepTicks,
+    restockTripFits,
     templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
@@ -2193,7 +2194,7 @@ try {
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
         if (STOP <= 108) await q.end(true, 'stopped at talisman');
-        if (meals() < 8 && canReturnViaVarrock(q)) {
+        if (canReturnViaVarrock(q) && restockTripFits(meals(), 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS)) {
             await returnToAtollViaVarrock('zooknock2 restock');
         }
         await toDungeon('zooknock2');
