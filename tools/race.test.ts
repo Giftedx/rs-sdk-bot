@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
+import { IRONMAN_HISCORES_FILE } from '../packages/planner/src/ironman-hiscores';
 import type { Race } from '../packages/planner/src/race-splits';
 import { joinLogs, loggedAt, readRace, stageLogNames } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
@@ -61,7 +62,7 @@ test('stages that share a session lose no ticks between their logs, in the order
 });
 
 test('the text names each run, and says so when there is none', () => {
-    const race: Race = { at: 0, snapshotAt: null, best: null, finished: [], runs: [] };
+    const race: Race = { at: 0, snapshotAt: null, best: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No live run has the name Nobody. Runs: none.');
 });
@@ -101,5 +102,34 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
         const next = new Date(now + 1000).toISOString();
         writeFileSync(join(logs, 'plan-15-druidic-ritual.log'), `=== [${next}] START plan-15-druidic-ritual account=RaceTest ===\nSTART 1 1 0\n`);
         expect(readRace(root, now + 2000).runs[0]!.clock).toBe(300 + 120 + 12);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a damaged file hides only its own run and is named; damaged hiscores hide no run', () => {
+    const root = mkdtempSync(join(tmpdir(), 'race-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run'), hiscores = join(root, '.practice', 'live', 'specialist-launch');
+        mkdirSync(live, { recursive: true });
+        mkdirSync(hiscores, { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: ['Good', 'Bad'].map(account => ({ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] })) }));
+        writeFileSync(join(live, 'state-Good-Mightyrod.json'), JSON.stringify({ stages: { 'plan-01-cooks-assistant': { status: 'passed' }, 'plan-02-x': null } }));
+        for (const damaged of ['', 'null', '{"stages":{"plan-01']) {
+            writeFileSync(join(live, 'state-Bad-Mightyrod.json'), damaged);
+            const race = readRace(root, 1_800_000_000_000);
+            expect(race.runs.map(r => r.account)).toEqual(['Good']);
+            expect(race.faults).toEqual([expect.stringMatching(/^Bad is not shown: state-Bad-Mightyrod\.json /)]);
+            expect(raceText(race)).toContain('WARN Bad is not shown');
+        }
+        writeFileSync(join(live, 'state-Bad-Mightyrod.json'), '{}');
+        expect(readRace(root, 1_800_000_000_000)).toMatchObject({ faults: [], runs: [{}, {}] });
+        for (const damaged of ['', 'null', '{"takenAt":"2026-10-01T00:00:00Z"}', '{"boards":[null]}']) {
+            writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), damaged);
+            const race = readRace(root, 1_800_000_000_000);
+            expect(race.runs).toHaveLength(2);
+            expect(race.faults).toEqual([expect.stringMatching(/^No hiscore times: /)]);
+        }
+        rmSync(join(hiscores, IRONMAN_HISCORES_FILE));
+        writeFileSync(join(root, 'swarm.json'), '{"jobs":[{"acc');
+        expect(readRace(root, 1_800_000_000_000)).toMatchObject({ runs: [], faults: [expect.stringMatching(/^No run is shown: the jobs in swarm\.json /)] });
     } finally { rmSync(root, { recursive: true, force: true }); }
 });

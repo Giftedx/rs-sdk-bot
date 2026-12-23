@@ -241,14 +241,18 @@ async function readSplits(): Promise<void> {
     const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
         { cwd: sourceRoot, stdout: 'pipe', stderr: 'pipe', env: leanBunEnv(process.env), windowsHide: true, timeout: 30_000 });
     const [text, error] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    if (await p.exited !== 0) throw Error(error.trim().slice(-200) || `exit ${p.exitCode}`);
+    if (await p.exited !== 0) throw Error(/^\w*Error: .*$/m.exec(error)?.[0] ?? (error.trim().slice(-200) || `exit ${p.exitCode}`));
     splits = JSON.parse(text) as Race;
 }
 function raceSplits(now: number): Race | null {
     if (!splitsReading && now - splitsAt >= SPLITS_MS && existsSync(join(practice, 'ironman-live-run'))) {
         splitsReading = true;
         splitsAt = now;
-        void readSplits().catch(e => console.error(`race splits not read: ${String(e)}`)).finally(() => { splitsReading = false; });
+        void readSplits().catch(e => {
+            console.error(`race splits not read: ${String(e)}`);
+            // The page keeps the last numbers with their own time, and says why no newer ones come.
+            splits = { ...(splits ?? { at: now, snapshotAt: null, best: null, finished: [], runs: [] }), faults: [`The race files cannot be read. ${e instanceof Error ? e.message : String(e)}`] };
+        }).finally(() => { splitsReading = false; });
     }
     return splits;
 }

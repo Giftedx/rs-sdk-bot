@@ -21,7 +21,29 @@ const operatorControl=createOperatorControl({root,readOnly:process.env.DASH_READ
 // The page embeds the rs-world viewer (COEP require-corp); credentialless keeps Google Fonts loadable.
 const ISO = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' };
 // The page holds the operator command nonce, so no other origin may frame it (clickjacking).
-const PAGE_HEADERS = { ...ISO, 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN', 'content-type': 'text/html;charset=utf-8' };
+// It also shows names and chat of other players, so only the page's own files and its one inline script may run.
+let pageHeadersCache: { mtimeMs: number; size: number; headers: Record<string, string> } | null = null;
+function pageHeaders(): Record<string, string> {
+    const st = statSync(PAGE_FILE);
+    if (!pageHeadersCache || pageHeadersCache.mtimeMs !== st.mtimeMs || pageHeadersCache.size !== st.size) {
+        // The browser hashes a script after it turns each CRLF into LF.
+        const html = readFileSync(PAGE_FILE, 'utf8').replace(/\r\n?/g, '\n');
+        const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${createHash('sha256').update(m[1]!).digest('base64')}'`);
+        pageHeadersCache = { mtimeMs: st.mtimeMs, size: st.size, headers: { ...ISO, 'X-Frame-Options': 'SAMEORIGIN', 'content-type': 'text/html;charset=utf-8',
+            'Content-Security-Policy': `script-src 'self' ${hashes.join(' ')}; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'` } };
+    }
+    return pageHeadersCache.headers;
+}
+const POST_ROUTES = new Set(['/api/control', '/api/viewer-timing']);
+const SAFE_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' };
+function safe(res: Response): Response {
+    for (const [name, value] of Object.entries(SAFE_HEADERS)) if (!res.headers.has(name)) res.headers.set(name, value);
+    return res;
+}
+function failed(e: unknown): Response {
+    console.error(`dashboard request failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+    return safe(new Response('The dashboard server could not answer. Its log has the reason.', { status: 500 }));
+}
 // DASH_VIEWER_ROOT names another rs-world folder (build/ and caches/), for a server whose pin differs from the build in root.
 const viewerRoot=resolve(process.env.DASH_VIEWER_ROOT??join(root,'vendor','rs-world')),viewerBuild=join(viewerRoot,'build'),viewerCaches=join(viewerRoot,'caches');
 const VIEWER_ISO={...ISO,'Cross-Origin-Embedder-Policy':'require-corp','Cross-Origin-Resource-Policy':'same-origin'};
@@ -104,8 +126,17 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
     const readLatest = deps.getLatest ?? getLatest;
     const checkProcs = deps.maybeScanProcs ?? maybeScanProcs;
     const triggerProcs = deps.scanProcs ?? scanProcs;
-    return function fetch(req: Request, server: { requestIP: (req: Request) => { address: string } | null }) {
-        const url = new URL(req.url);
+    type Peer = { requestIP: (req: Request) => { address: string } | null };
+    return function fetch(req: Request, server: Peer): Response | Promise<Response> {
+        const url = URL.parse(req.url);
+        if (!url) return safe(new Response('bad request', { status: 400 }));
+        if (req.method !== 'GET' && req.method !== 'HEAD' && !POST_ROUTES.has(url.pathname)) return safe(new Response('method not allowed', { status: 405, headers: { allow: 'GET, HEAD' } }));
+        try {
+            const res = route(req, url, server);
+            return res instanceof Response ? safe(res) : res.then(safe, failed);
+        } catch (e) { return failed(e); }
+    };
+    function route(req: Request, url: URL, server: Peer): Response | Promise<Response> {
         // Owner-only data needs a loopback peer and a local Host (DNS rebinding sends a foreign Host from 127.0.0.1).
         const local = isLocalRequest(req, server.requestIP(req)?.address ?? '');
         if(url.pathname==='/api/control')return operatorControl(req,server.requestIP(req)?.address??'');
@@ -263,7 +294,7 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
         if (/^\/map-squares\/\d{1,3}_\d{1,3}\.png$/.test(url.pathname)) { const file = join(dashboardDir, 'map-squares', url.pathname.slice(13)); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no square', { status: 404 }); }
         // The game's map art (packages/dashboard/tools/export-world-map.ts); absent, the page keeps the collision map.
         if (url.pathname === '/worldmap.png') { const file = join(dashboardDir, 'worldmap.png'); return existsSync(file) ? new Response(Bun.file(file), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response('no world map', { status: 404 }); }
-        if (url.pathname === '/' || url.pathname === '/index.html') return new Response(Bun.file(PAGE_FILE), { headers: PAGE_HEADERS });
+        if (url.pathname === '/' || url.pathname === '/index.html') return new Response(Bun.file(PAGE_FILE), { headers: pageHeaders() });
         return new Response('not found', { status: 404 });
-    };
+    }
 }

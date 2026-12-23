@@ -44,3 +44,14 @@ test('the overlay lines are for a run account only',()=>{
  expect(race.lines(state(run()),'deadhaggis')).toEqual([['Stage','Runecraft: fire Yanille'],['Stage ticks','50 / 200'],['Board clock','1,000'],['Boards','1 / 3']]);
  expect(race.lines(state(run()),'Other')).toEqual([]);
 });
+
+test('old numbers show their age, and a file that cannot be read is named',()=>{
+ const s:any=state(run());
+ expect(race.html({...s,now:s.splits.at+60_000})).not.toContain('rc-note');
+ expect(race.html({...s,now:s.splits.at+300_000})).toContain('These numbers are 5 min old');
+ expect(race.html({...s,now:s.splits.at+9*3_600_000})).toContain('9 h old');
+ s.splits.faults=['NotHaggis is not shown: <b>state.json</b>'];
+ const html=race.html(s);
+ expect(html).toContain('NotHaggis is not shown: &lt;b&gt;');expect(html.indexOf('rc-note')).toBeLessThan(html.indexOf('rc-runs'));
+ expect(race.has({splits:{runs:[],finished:[],faults:['x']}})).toBe(true);
+});

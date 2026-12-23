@@ -13,6 +13,8 @@
     const STATE = { playing: 'in the world', offline: 'offline', held: 'held', done: 'finished' };
     // The clock runs on between two reads of the server. It stops after this time without a new read.
     const RUN_ON_MS = 60_000;
+    // The server reads the race files every 15 s. Older numbers show their age.
+    const STALE_MS = 90_000;
 
     /** The ticks of `base` (a count at `at`) by now, for a run in the world. */
     const running = (base, run, at, now, tickMs) =>
@@ -62,12 +64,19 @@
             `<li class="${f.self ? 'self' : ''}"><i>${i + 1}</i><span>${esc(f.name)}${f.self ? ' <small>projected</small>' : ''}</span><b>${num(f.score)}</b></li>`).join('')}</ol>`;
     }
 
+    /** What the reader must know before the numbers: a file that cannot be read, and the age of old numbers. */
+    function notes(state) {
+        const race = state.splits, age = (state.now ?? race.at) - race.at;
+        const old = age > STALE_MS ? [`These numbers are ${age < 7_200_000 ? Math.round(age / 60_000) + ' min' : Math.round(age / 3_600_000) + ' h'} old. The server has read no newer ones.`] : [];
+        return [...old, ...(race.faults || [])].map(n => `<p class="rc-note" role="status">${esc(n)}</p>`).join('');
+    }
+
     function html(state, name) {
         const race = state?.splits;
         if (!race) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
         const r = shown(state, name), best = race.best?.account;
-        if (!r) return `<div class="rc-empty"><strong>No run is in play</strong><p>Add a live run to swarm.json and it shows here.</p></div>${finishedList(race, null)}`;
-        return `<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>
+        if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>Add a live run to swarm.json and it shows here.</p></div>${finishedList(race, null)}`;
+        return `${notes(state)}<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>
 <div class="rc-clock ${r.state} ${pace(r.delta)}"><div class="rc-label">Board clock<span>${STATE[r.state] || esc(r.state)}</span></div>${live(r.clock, 'rc-time')}<small>ticks${best && r.delta != null ? ` · <b class="${pace(r.delta)}">${signed(r.delta)}</b> projected against ${esc(best)}` : ''}</small></div>
 ${r.note ? `<p class="rc-note">${esc(r.note)}</p>` : ''}${stageCard(r)}
 <div class="rc-label">Splits<span>${r.done} of ${r.splits.length} done</span></div><ol class="rc-splits">${r.splits.map(s => splitRow(s, best)).join('')}</ol>${finishedList(race, r)}`;
@@ -94,5 +103,5 @@ ${r.note ? `<p class="rc-note">${esc(r.note)}</p>` : ''}${stageCard(r)}
         ];
     }
 
-    global.atlasRace = { html, tick, lines, find, shown, running, playing: state => runs(state).some(r => r.state === 'playing'), has: state => !!state?.splits && (runs(state).length > 0 || state.splits.finished.length > 0) };
+    global.atlasRace = { html, tick, lines, find, shown, running, playing: state => runs(state).some(r => r.state === 'playing'), has: state => !!state?.splits && (runs(state).length > 0 || state.splits.finished.length > 0 || state.splits.faults?.length > 0) };
 })(globalThis);
