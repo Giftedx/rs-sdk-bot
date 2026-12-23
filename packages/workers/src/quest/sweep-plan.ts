@@ -2265,22 +2265,29 @@ export const noTollBank = (env: Record<string, string | undefined> = process.env
 // earth rune spawn 3195,3515: the leather gloves at 3097,3486 are 98 tiles away and on its walk to Port Sarim (plan-cost:
 // 396 tiles against 393 direct); from Ned's tile the nearest gloves (3234,3151) are 134 tiles away and off the route.
 export const CARRY_REACH = 120;
-export function sweepCarry(env: Record<string, string | undefined> = process.env): Item[] {
+// <id>:<count>@<x>/<z> names the spawn tile. The sweep walks there first, at any distance, when the tile adds at most
+// CARRY_DETOUR straight-line tiles to the way to the quest start. From the Ardougne north bank to the Wizards' Tower the
+// knives at 2700,3407 and 2903,3148 (Musa Point) tie at 488 tiles, and only the second is on the boat route.
+export const CARRY_DETOUR = 16;
+export type Carry = Item & { at?: Tile };
+export function sweepCarry(env: Record<string, string | undefined> = process.env): Carry[] {
     const text = env.QUEST_SWEEP_CARRY?.trim();
     if (!text) return [];
     return text.split(',').map((part) => {
-        const [id, count] = part.split(':').map(Number);
-        if (!Number.isSafeInteger(id) || id! <= 0 || !Number.isSafeInteger(count) || count! <= 0) throw Error(`QUEST_SWEEP_CARRY needs <id>:<count>[,...], not ${text}`);
-        return { id: id!, count: count! };
+        const m = /^(\d+):(\d+)(?:@(\d+)\/(\d+))?$/.exec(part);
+        const id = Number(m?.[1]), count = Number(m?.[2]);
+        if (!m || id <= 0 || count <= 0) throw Error(`QUEST_SWEEP_CARRY needs <id>:<count>[@<x>/<z>][,...], not ${text}`);
+        return { id, count, ...(m[3] ? { at: { x: Number(m[3]), z: Number(m[4]), level: 0 } } : {}) };
     });
 }
 export function carryGathers(
-    carry: readonly Item[],
+    carry: readonly Carry[],
     owned: (id: number) => number,
     here: Tile,
     free: number,
     spawns: (id: number, at: Tile) => readonly Tile[] = spawnsByDistance,
     reach = CARRY_REACH,
+    dest?: Tile,
 ): { gathers: Gather[]; skipped: { id: number; why: string }[] } {
     const gathers: Gather[] = [], skipped: { id: number; why: string }[] = [];
     let room = free - QUEST_PICKUP_SLOTS;
@@ -2289,8 +2296,12 @@ export function carryGathers(
         if (short <= 0) { skipped.push({ id: c.id, why: 'owned' }); continue; }
         // gatherItems walks to the spawns in this order (spawn-index rank), so the first one is the one priced.
         const at = spawns(c.id, here)[0];
-        const far = at ? Math.max(Math.abs(at.x - here.x), Math.abs(at.z - here.z)) : Infinity;
-        if (far > reach) { skipped.push({ id: c.id, why: at ? `nearest spawn ${far} tiles away` : 'no spawn' }); continue; }
+        const d = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+        const far = at ? d(at, here) : Infinity;
+        if (c.at) {
+            const added = dest ? d(here, c.at) + d(c.at, dest) - d(here, dest) : Infinity;
+            if (added > CARRY_DETOUR) { skipped.push({ id: c.id, why: `${c.at.x},${c.at.z} adds ${added} tiles` }); continue; }
+        } else if (far > reach) { skipped.push({ id: c.id, why: at ? `nearest spawn ${far} tiles away` : 'no spawn' }); continue; }
         const slots = STACKS.has(c.id) ? 1 : short;
         if (slots > room) { skipped.push({ id: c.id, why: `pack room ${Math.max(0, room)}` }); continue; }
         room -= slots;

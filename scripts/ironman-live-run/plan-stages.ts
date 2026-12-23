@@ -517,7 +517,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // The rope trip banks the beads. The sweep takes all four colours on the way out of Ardougne.
         // smith-15-unlock and wc-3t-draynor take a knife. The boat route to the Wizards' Tower passes the Musa Point one:
         // the Lumbridge knife is a walk of about 100 ticks from the tower and back.
-        steps: [noTollSweep('imp', 'Imp Catcher', ['QUEST_SWEEP_CARRY=946:1'])],
+        steps: [noTollSweep('imp', 'Imp Catcher', ['QUEST_SWEEP_CARRY=946:1@2903/3148'])],
         evidence: 'extra:imp-catcher-ardougne-east; extra:imp-smith-knife-carry against extra:imp-smith-knife-plain',
     },
     'vampire-slayer': { steps: [strictSweep('vampire', 'Vampire Slayer')], evidence: 'route ironman-board-order 07-vampire-slayer' },
