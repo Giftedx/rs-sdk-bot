@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildDruidPrepWithdraw, buildHeroPrepPackRequests, canDeferGerrantSupplies, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyRuneBuy, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
+import { DRUID_IGNORE_NON_HARRA_IDS, buildDruidPrepWithdraw, buildHeroPrepPackRequests, canDeferGerrantSupplies, HERO_COIN_RESERVE, HERO_PREP_ITEMS, heroAuburyRuneBuy, heroStartTeleRunes, planHeroArmourCoins, gerrantEarlyBuy } from './hero-prep';
 
 test('buildHeroPrepPackRequests keeps <=23 inventory slots while staging dusty key, runes, and 8 food', () => {
     const bank: Record<number, number> = {
@@ -226,4 +226,10 @@ test('buildDruidPrepWithdraw bundles melee weapon, 5 plain food, Falador Telepor
         { id: 333, amount: 2 },
         { id: HERO_PREP_ITEMS.vialWater, amount: 1 },
     ]);
+});
+
+test('the harralander hunt takes the herbs that herb-druids brews and leaves guam and marrentill', () => {
+    const left = new Set<number>(DRUID_IGNORE_NON_HARRA_IDS);
+    for (const herb of [203, 205, 207, 209, 211, 213, 215, 217, 219]) expect(left.has(herb)).toBe(false);
+    for (const herb of [199, 201]) expect(left.has(herb)).toBe(true);
 });
