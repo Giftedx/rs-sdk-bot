@@ -1012,7 +1012,7 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }] },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_SWEEP_BANK_DONE \{[^\r\n]*"buys":\[[0-9]/m.test(s) },
     // A run that ended in the closet of the boots (the web shut, the kit in the pack) goes on in it, with no bank pass.
-    { key: 'extra:sweep-ikov-closet', script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov'], timeoutMs: 600_000,
+    { key: 'extra:sweep-ikov-closet', script: 'scripts/aio-quester.ts', preset: 'quest_ikov', scriptArgs: ['sweep', 'ikov', 'STALL_TICKS=3000'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_ikov!, position: { x: 2654, z: 9767, level: 0 }, varps: { ...PRESETS.quest_ikov!.varps, 26: 10 },
         equipment: [...(PRESETS.quest_ikov!.equipment ?? []), { id: 86, count: 1, slot: 2 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":10,.*"inPlace":true/m.test(s) && /^MILESTONE 100 /m.test(s) } as BenchCase,
