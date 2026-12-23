@@ -359,6 +359,9 @@ test('Slayer takes only castable travel supplies and tops up a held stack', () =
         { id: 563, amount: 2 }, { id: 556, amount: 3 }, { id: 557, amount: 2 },
     ]);
     expect(slayerWithdrawals([], [{ id: 1854, count: 2 }])).toEqual([{ id: 1854, amount: 1 }]);
+    // One Dramen staff opens Zanaris for Chaeldar.
+    expect(slayerWithdrawals([], [{ id: 772, count: 2 }])).toEqual([{ id: 772, amount: 1 }]);
+    expect(slayerWithdrawals([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toEqual([]);
 });
 
 test('extra:slayer-bats-carried and extra:slayer-bats-banked compare the third teleport after two Camelot casts', () => {
@@ -527,6 +530,10 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(chooseSlayerMaster(3_000)).toBe('turael');
     expect(chooseSlayerMaster(3_001)).toBe('vannaka');
     expect(chooseSlayerMaster(998_458)).toBe('vannaka');
+    // Chaeldar needs the Dramen staff and Lost City. A short finish still goes to Turael.
+    expect(chooseSlayerMaster(998_458, true)).toBe('chaeldar');
+    expect(chooseSlayerMaster(3_001, true)).toBe('chaeldar');
+    expect(chooseSlayerMaster(3_000, true)).toBe('turael');
 
     const rich = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 15_000 };
     // Never skip any Turael task (slayer_master.rs2:77 refuses).
