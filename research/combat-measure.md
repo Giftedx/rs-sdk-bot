@@ -335,6 +335,11 @@ Ranged it adds is not needed at that point.
   `scripts/dusty-key.ts` gets it (the Jailer, Velrak's cell, the dialogue): practice from the Ardougne north bank,
   `RESULT ok dustyKey=1`, 950 ticks, `hpMin=99`; from inside Zanaris (3220,9592), 589 ticks. The worker takes only
   Taverley dungeon's map squares for the dungeon: live, a run that started in Zanaris looked for the Jailer there.
+- **Claim.** At the blue dragon safespot a kill starts with 30 arrows, and a trip starts with 100. **Conditions.** Magic
+  shortbow, iron arrows, `CAMP_KILL_ARROWS` in `packages/workers/src/combat/ranged-dragons.ts`. A live kill takes 11 to 24
+  arrows (516 for 38, 567 for 50, 141 for 6). `extra:ranged-dragons-few-arrows` (250 iron arrows, 26 bones), seeds 7 to 9:
+  3,848, 3,140 and 3,163 ticks with 30 (hosted run 51390292082), 3,505, 3,605 and 3,540 with 100 (51390291763).
+  **Gap.** Seed 7 shot its last arrow in the middle of a kill. Three seeds do not settle the mean.
 - **Claim.** One bank-owned trip brings the hides home. **Conditions.** `packages/workers/src/combat/ranged-dragons.ts` without
   `STAGED`: the shared walker to the Falador west bank, then `combatTrip` kind `black` (everything worn and carried
   banked, the bow, 700 arrows, the key, one Varrock teleport's runes and 6 sharks taken), the ground walk to the

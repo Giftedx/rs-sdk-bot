@@ -1079,6 +1079,19 @@ export function campMinArrows(minArrows: number, xpShort: number | undefined): n
     return Math.min(minArrows, Math.max(15, kills * 30));
 }
 
+/**
+ * Arrows that must be left to start the next kill at the camp. A kill takes 11 to 24 (live 516 for 38, 567 for 50, 141 for
+ * 6). The trip itself still starts with minArrows: leaving the camp with 99 arrows costs the walk back for the same bones.
+ */
+export const CAMP_KILL_ARROWS = 30;
+
+/** The arrows that runRangedCamp can shoot: the active kind and the kinds after it. A higher kind left in the pack (a single
+ *  mithril arrow) is not worn, so counting it let the loop pass a quiver that the camp's entry check then refused. */
+export function campShootableArrows(chain: readonly number[], active: number, countOf: (id: number) => number): number {
+    const at = chain.indexOf(active);
+    return countOf(active) + (at < 0 ? 0 : chain.slice(at + 1).reduce((n, id) => n + countOf(id), 0));
+}
+
 // Picks up own arrow piles, and stops at once when ready() turns true (a dragon to shoot).
 /** True for the error runRangedCamp throws when its entry check fails (see RANGED_CAMP_STAGING_ERROR). */
 export function isCampStagingError(e: unknown): boolean {
@@ -1261,7 +1274,6 @@ export async function campBlueDragonKills(
     const allArrowIdSet = new Set(allArrowIds);
     const arrowCountOf = (id: number) =>
         (s.sdk.getEquipment().find(e => e.slot === 13 && e.id === id)?.count ?? 0) + heldCount(s, id);
-    const totalCarriedArrows = () => allArrowIds.reduce((n, id) => n + arrowCountOf(id), 0);
     const ammo0ById = new Map<number, number>(allArrowIds.map(id => [id, arrowCountOf(id)]));
     const selectActiveArrowId = (): number => {
         const worn = quiver0();
@@ -1382,8 +1394,8 @@ export async function campBlueDragonKills(
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
             await equipBowAndArrows();
             const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
-            const minAmmo = campMinArrows(100, xpShort);
-            if (totalCarriedArrows() < minAmmo) break;
+            const minAmmo = campMinArrows(CAMP_KILL_ARROWS, xpShort);
+            if (campShootableArrows(allArrowIds, arrowId, arrowCountOf) < minAmmo) break;
             const activeIdx = allArrowIds.indexOf(arrowId);
             const fallbackAmmoIds = activeIdx >= 0
                 ? allArrowIds.slice(activeIdx + 1).filter(id => heldCount(s, id) > 0)

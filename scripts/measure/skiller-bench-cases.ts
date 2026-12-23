@@ -1816,6 +1816,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 900 }, { id: 1590, count: 1 }, { id: 373, count: 4 }, { id: 329, count: 60 },
           { id: 563, count: 10 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     },
+    // The same step with too few arrows for its bones and one arrow of two better kinds (live FastHaggis): it shoots down to
+    // the last kill's arrows, buys more in Ardougne and comes back for the rest.
+    {
+      key: 'extra:ranged-dragons-few-arrows', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'PRAYER_99_BONES=1', 'PRAYER_PENDING_XP=quests'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=97->99 /.test(s) && !s.includes('RANGED_DRAGONS_CAMP_RESTAGE'),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 52, Magic: 60 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 888, count: 1 }, { id: 886, count: 1 }, { id: 884, count: 250 }, { id: 1590, count: 1 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 6000 }] },
+    },
     // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
     // stopped trip): it shoots at once and walks to the bank only at the end.
     {
