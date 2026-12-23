@@ -1829,6 +1829,7 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
     );
     if (!confirmed) return false;
     const drankAt = s.tick();
+    console.log('SLAYER_BOOST ' + JSON.stringify({ task: taskName, id: pick.id, at: drankAt }));
     // consume_effects.rs2 runs inv_setslot then p_delay(2) on drankAt, blocking inputs through drankAt + 2.
     const delay = drankAt + 3 - s.tick();
     if (delay > 0) await waitTicks(s, delay);
