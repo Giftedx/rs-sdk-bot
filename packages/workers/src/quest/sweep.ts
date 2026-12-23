@@ -9,7 +9,7 @@ import { accountOf, finish, finishHooks, getWorld, openBot } from '../../../core
 import { guardGatedSession } from '../../../core/src/loot';
 import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
-import { bankShut, depositBatchFast, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
+import { bankShut, depositBatchFast, ensureBankOpen, hasFastBankDirect, leaveBank, openBankOrChest, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { depositFast, withdrawFast } from '../../../core/src/bank-fast';
 import { ARROWS, BOWS, NPC_SOURCES, TINDERBOX, gatherItems, gatherTourTiles, killTourOrder, magicKit, rangedKit, arrowsFor, castsFor, ranksByTour, tourCostToGo, type Gather } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
@@ -187,7 +187,7 @@ import {
     inputsLeaveFirst,
     netBankPass,
     questPickupSlots,
-    questIsleBank,
+    ETCETERIA_BANK, questIsleBank,
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
@@ -1989,7 +1989,14 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             let walked = await findBank();
             if (!walked.ok && countItems(pack(), COINS) < 200 && (await raiseFare(s, world))) walked = await findBank();
             if (!walked.ok) return fail(`bank walk failed at ${JSON.stringify(here())}: ${walked.reason} ${walked.detail}`);
-            const opened = await openBankOrChest(s);
+            // The Etceteria banker answers over the counter only from the tile two west of it (quest-misc.ts MISC_BANK).
+            const atIsleBank = !!questIsleBank(quest, here()) && landmass(here()) === 'isles';
+            if (atIsleBank && (here().x !== ETCETERIA_BANK.x || here().z !== ETCETERIA_BANK.z)) {
+                await s.sdk.sendWalk(ETCETERIA_BANK.x, ETCETERIA_BANK.z, true);
+                await waitUntil(s, () => here().x === ETCETERIA_BANK.x && here().z === ETCETERIA_BANK.z, { timeoutTicks: 8 });
+            }
+            const isleOpened = atIsleBank ? await ensureBankOpen(s, { targetBank: ETCETERIA_BANK, timeoutTicks: 10 }) : undefined;
+            const opened = isleOpened ? { success: isleOpened.ok, message: isleOpened.message } : await openBankOrChest(s);
             if (!opened.success) return fail(`bank did not open at ${JSON.stringify(here())}: ${opened.message ?? 'no message'}`);
             await waitUntil(s, () => (st()?.bank?.items?.length ?? 0) > 0, { timeoutTicks: 10 });
             }
