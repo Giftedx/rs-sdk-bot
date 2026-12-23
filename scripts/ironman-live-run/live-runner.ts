@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd } from './contested-defer';
+import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, withoutWaiting } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -822,7 +822,7 @@ async function main(): Promise<void> {
                     console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, players: crowd, lostRace: lost, next: next!.id })}`);
                 }
             }
-            const stage = plan[idx]!;
+            const stage = withoutWaiting(plan[idx]!, stages, plan.slice(idx + 1));
             // A planner row with no strict worker ends the run before any login for it.
             const gap = gaps.get(stage.id);
             if (gap) {

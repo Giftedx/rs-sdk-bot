@@ -5,6 +5,7 @@
 import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, siteToken, type ResourceSite, type RosterRow } from '../../packages/core/src/site-census';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { siteOfStep } from '../../packages/workers/src/gather/runite-spot';
+import type { StageDef } from './stage-receipt';
 
 /**
  * The sites that defer their row. A runite rock comes back after about 1,700 ticks, so a crowd takes the ore from each
@@ -43,6 +44,30 @@ export function deferTarget(
         if (plays([...(o.before ?? []), ...rows.slice(0, at), rows[i]!, ...rows.slice(at, i), ...rows.slice(i + 1), ...(o.after ?? [])])) return i;
     }
     return -1;
+}
+
+/**
+ * `stage` with the outputs that hold while the stages of `waiting` have not played. The outputs of a planned stage are
+ * cumulative (plan-stages.ts planStages): its quest points and its 99s include those of every stage planned before it.
+ * So a stage that goes before a deferred one must not ask for what the deferred one adds. `stages` is the planned order.
+ */
+export function withoutWaiting(stage: StageDef, stages: readonly StageDef[], waiting: readonly StageDef[]): StageDef {
+    const at = stages.indexOf(stage), late = new Set(waiting);
+    let qp = 0;
+    const skills = new Set<string>();
+    for (let i = 1; i < at; i++) {
+        if (!late.has(stages[i]!)) continue;
+        const before = stages[i - 1]!.outputs, after = stages[i]!.outputs;
+        qp += (after.qpAtLeast ?? 0) - (before.qpAtLeast ?? 0);
+        for (const s of after.skillsAt99 ?? []) if (!before.skillsAt99?.includes(s)) skills.add(s);
+    }
+    if (!qp && !skills.size) return stage;
+    const { outputs } = stage;
+    return { ...stage, outputs: {
+        ...outputs,
+        ...(outputs.qpAtLeast !== undefined ? { qpAtLeast: outputs.qpAtLeast - qp } : {}),
+        ...(outputs.skillsAt99 ? { skillsAt99: outputs.skillsAt99.filter(s => !skills.has(s)) } : {}),
+    } };
 }
 
 /** The other players at `site`; none when the world is not live or the feed gives no roster, so the row plays as planned. */
