@@ -3457,6 +3457,7 @@ export async function runSmithFurnaceLoop(s: Session, opts: SmithFurnaceLoopOpti
         });
         // The walk needs the kit as much as the teleport does: without it the shop trip stops at a second bank for its coins
         // and the enchant needs a bank trip of its own (408 ticks against 169 for the same 4 rings).
+        // Bench: extra:smith-forging-walk (no teleport) and extra:smith-forging-teleport.
         const kit = extraOpts?.extraWithdrawAmounts ?? [];
         if (!tp.ok && kit.length === 0) {
             await split.time('bank', () => s.bot.closeBank().catch(() => undefined));
