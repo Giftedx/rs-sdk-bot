@@ -159,6 +159,10 @@ export function parallelCopyErrors(
     return errors;
 }
 
+// The text that marks a test of the async Git claims, and the matchers that rule 11 keeps out of it.
+const ASYNC_GIT_TEST_RE = /\b(?:\w+ClaimAsync|fleetGitWindowAsync)\(/;
+const NESTED_TICK_MATCHER_RE = /\bawait expect\(.*\)\.(?:not\.)?(?:rejects|resolves)\b/;
+
 // The function names whose body is copied in another file (tools/capabilities.ts duplicateBodies): `identical` for the
 // same text, `near` for 85% of the same words. The lists can only shrink: a new copy fails, and a name that is no
 // longer copied fails until it leaves the list. Rewrite with bun tools/check-architecture.ts --write-dup-baseline
@@ -485,6 +489,15 @@ export function checkArchitecture(rootDir = resolve(import.meta.dir, '..'), prel
             if (!skillText.includes(rel)) {
                 errors.push(`${rel}: Ironman tool is not named in .claude/skills/ironman-hill-climb/SKILL.md or reference.md`);
             }
+        }
+    }
+
+    // 11. A test of the async Git claims awaits a promise before a matcher reads it. The .rejects and .resolves matchers
+    // of bun:test run a nested event-loop tick, and on Linux that tick loses the pipe events of the Git children beside it.
+    for (const abs of testFiles) {
+        const rel = relPosix(rootDir, abs), text = readText(abs, rel);
+        if (ASYNC_GIT_TEST_RE.test(text) && NESTED_TICK_MATCHER_RE.test(text)) {
+            errors.push(`${rel}: await expect(promise).rejects or .resolves beside async Git children; use rejection() of packages/core/test/fixtures/rejection.ts, or await the promise first`);
         }
     }
 

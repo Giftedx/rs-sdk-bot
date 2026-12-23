@@ -10,6 +10,7 @@ import { acquireFleetSwarmClaim, acquireFleetSwarmClaimAsync, readFleetAccountCl
 import { startInProcessSession } from '../src/inprocess';
 import { lifecycleRootForServer } from '../src/practice-paths';
 import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
+import { rejection } from './fixtures/rejection';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
 const server = 'rs-sdk-demo.fly.dev';
@@ -74,8 +75,22 @@ test('failed claims drain outstanding work and surface the original error before
     const error = new Error('claim rejected');
     let finished = false;
     const result = drain([Promise.reject(error), Bun.sleep(1).then(() => { finished = true; })]);
-    await expect(result).rejects.toBe(error);
+    expect(await rejection(result)).toBe(error);
     expect(finished).toBe(true);
+});
+
+// The matcher `.rejects` in place of `rejection` here loses the pipe events of sibling children on Linux: their Git
+// commands then run to the budget and fail as `spawn git ETIMEDOUT`.
+test('a rejection check that follows one Git command keeps the results of the Git commands beside it', async () => {
+    const stop = new Error('expected');
+    for (let round = 0; round < 8; round++) {
+        const outputs = await Promise.all(Array.from({ length: 6 }, async () => {
+            const out = await fleetGitWindowAsync(tmpdir(), 'sibling Git', 1500)(['--version']);
+            expect(await rejection(Bun.sleep(3).then(() => { throw stop; }))).toBe(stop);
+            return out;
+        }));
+        for (const out of outputs) expect(out).toStartWith('git version ');
+    }
 });
 
 // Independent async repo fixtures: each runs in its own temp repo with root-scoped claim queues/semaphores.
@@ -107,8 +122,8 @@ test.concurrent('overlapping initial claims share only the empty tree write in o
         expect(writes.sort()).toEqual([a, b]);
         fail = false;
         writes.length = 0;
-        await expect(claim(a, 'First')).rejects.toBe(stop);
-        await expect(claim(a, 'Second')).rejects.toBe(stop);
+        expect(await rejection(claim(a, 'First'))).toBe(stop);
+        expect(await rejection(claim(a, 'Second'))).toBe(stop);
         expect(writes).toEqual([a, a]); // Neither failed nor successful writes are cached.
     });
 }, 10_000);
@@ -137,10 +152,10 @@ test.concurrent('acquireFleetSwarmClaimAsync enforces lock exclusivity, ref conf
             { root: lifecycleRootForServer(server, winnerRoot), owner: { ...lifecycleOwner(), sharedClaimNonce: winner.nonce } },
         );
         winner.armNetwork();
-        await expect(winner.abortBeforeNetwork()).rejects.toThrow('already armed for network');
-        await expect(winner.releaseAfterLogout(attempt.attemptId)).rejects.toThrow('exact logout proof');
+        expect((await rejection(winner.abortBeforeNetwork())).message).toContain('already armed for network');
+        expect((await rejection(winner.releaseAfterLogout(attempt.attemptId))).message).toContain('exact logout proof');
         attempt.record('ended', 'logged-out');
-        await expect(winner.releaseAfterLogout('wrong-attempt-id')).rejects.toThrow('exact logout proof');
+        expect((await rejection(winner.releaseAfterLogout('wrong-attempt-id'))).message).toContain('exact logout proof');
         await winner.releaseAfterLogout(attempt.attemptId);
         expect(readFleetAccountClaim(winnerRoot, target)).toMatchObject({ phase: 'released', nonce: winner.nonce });
 
@@ -161,7 +176,7 @@ test.concurrent('acquireFleetSwarmClaimAsync enforces lock exclusivity, ref conf
         expect(readFleetAccountClaim(b, target)?.phase).toBe('held');
 
         // Another checkout still cannot steal the held claim, while the owning checkout recovers via the abandoned marker.
-        await expect(acquireFleetSwarmClaimAsync(b, target)).rejects.toThrow('held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(b, target))).message).toContain('held by swarm');
         const recovered = await acquireFleetSwarmClaimAsync(a, target);
         await recovered.abortBeforeNetwork();
         expect(readFleetAccountClaim(b, target)).toMatchObject({ phase: 'released', nonce: recovered.nonce });
@@ -266,7 +281,7 @@ test.concurrent('a patient claim whose push landed without an answer is won when
         const claim = await acquireFleetSwarmClaimAsync(a, target, { patient: true, gitWindow: git1.window, wait: () => {} });
         expect(git1.pushes()).toBe(2);
         expect(readFleetAccountClaim(b, target)).toMatchObject({ phase: 'held', nonce: claim.nonce });
-        await expect(acquireFleetSwarmClaimAsync(b, target)).rejects.toThrow('held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(b, target))).message).toContain('held by swarm');
 
         // The claim of the synchronous twin has the same rule.
         const syncTarget = { ...target, account: 'LostSync' };
@@ -288,10 +303,10 @@ test.concurrent('a patient claim whose push landed without an answer is won when
 test.concurrent('a patient claim that cannot read back its landed push leaves a marker, so the next login of the same process takes it', async () => {
     await withRepos(async (a, b) => {
         const target = { account: 'Lost', server, side: 'local' }, git1 = landedThenLocked(true);
-        await expect(acquireFleetSwarmClaimAsync(a, target, { patient: true, gitWindow: git1.window, wait: () => {} })).rejects.toThrow('cannot lock ref');
+        expect((await rejection(acquireFleetSwarmClaimAsync(a, target, { patient: true, gitWindow: git1.window, wait: () => {} }))).message).toContain('cannot lock ref');
         const stale = readFleetAccountClaim(b, target)!;
         expect(stale.phase).toBe('held');
-        await expect(acquireFleetSwarmClaimAsync(b, target)).rejects.toThrow('held by swarm');
+        expect((await rejection(acquireFleetSwarmClaimAsync(b, target))).message).toContain('held by swarm');
         const next = await acquireFleetSwarmClaimAsync(a, target);
         expect(next.nonce).not.toBe(stale.nonce);
     });
