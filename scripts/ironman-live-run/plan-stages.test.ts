@@ -794,9 +794,15 @@ describe('the row runner rules', () => {
         expect(stepDecision(airs!, holds(TELEGRAB_AIR_MIN)).run).toBe(false);
         expect(stepDecision(airs!, holds(54)).run).toBe(false);
         // The coins pay the airs short, so the knight farm does not run for a full buy.
-        const coins = (n: number) => purchaseCost('craft-flax', 400, { ...holds(n), bankObserved: true });
+        const withLaws = (n: number, laws: number) => ({ ...holds(n), bankObserved: true, ownedCounts: new Map([[556, n], [563, laws]]) });
+        const coins = (n: number) => purchaseCost('craft-flax', 400, withLaws(n, TELEGRAB_GLASS.law));
         expect([coins(54), coins(TELEGRAB_AIR_MIN), coins(TELEGRAB_AIR_MIN - 1), coins(1), coins(0)]).toEqual([0, 0, 95, 335, 340]);
         expect(purchaseCost('craft-flax', 400, { ...holds(54), bankObserved: false })).toBe(400);
+        // A Grab takes a law too: with no law (live FastHaggis) or enough airs for the laws held, the stop and its coins go.
+        for (const [n, laws, run] of [[0, 0, false], [32, 44, false], [31, 44, true], [0, 12, false], [0, 13, true], [49, 62, true], [50, 200, false]] as const) {
+            expect([n, laws, stepDecision(airs!, withLaws(n, laws)).run]).toEqual([n, laws, run]);
+            expect([n, laws, purchaseCost('craft-flax', 400, withLaws(n, laws)) > 0]).toEqual([n, laws, run]);
+        }
         expect(stepDecision(airs!, holds(0, xpForLevel(99))).run).toBe(false);
         // The bench plays the row's step with the laws and airs the Lundail trip banks for it.
         const bench = buildSkillerAndWorkerCases().find(c => c.key === 'extra:craft-flax-row')!;
