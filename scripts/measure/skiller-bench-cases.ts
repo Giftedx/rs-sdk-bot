@@ -2400,6 +2400,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2749, z: 3497, level: 1 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 82, Prayer: 40 }, equipment: [{ id: 1359, count: 1, slot: 3 }], bank: [{ id: 333, count: 200 }] } },
     { key: 'extra:smith-iron-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['smithing', 'anvil', '1500', 'PRODUCT_ID=1115', 'MAX_MAKE=25', 'BAR_RESERVE=0'], pass: s => ok(s) && /"made":25,"banked":25/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Smithing: 87 }, inventory: [{ id: 2347, count: 1 }], bank: [{ id: 2351, count: 125 }] } },
+    // Alchemy while walking (scripts/measure/walk-bench.ts): the same clicks on one path with no cast (extra:walk-flat) and
+    // with a High Level Alchemy each 5 ticks (extra:walk-alch). `-long` goes out and back, so run energy ends in the flat walk.
+    ...(['flat', 'alch'] as const).flatMap(mode => ([['', '1'], ['-long', '4']] as const).map(([tag, legs]) => ({
+        key: `extra:walk-${mode}${tag}`, script: 'scripts/measure/walk-bench.ts', preset: 'fresh_lumbridge', scriptArgs: [mode, legs], pass: ok, output: /ticks=(\d+)/, timeoutMs: 600_000,
+        presetConfig: { position: { x: 3222, z: 3218, level: 0 }, skills: { Magic: 60, Hitpoints: 70, Defence: 70 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 200 }, { id: 1116, count: 200 }] },
+    }))),
     { key: 'extra:magic-alch-platebody-banked', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['magic', 'items', 'high-alch', 'iron_platebody', '54', '1500'],
       pass: s => ok(s) && /"casts":54,/.test(s),
       presetConfig: { position: { x: 3185, z: 3436, level: 0 }, skills: { Magic: 90 }, equipment: [{ id: 1387, count: 1, slot: 3 }], inventory: [{ id: 561, count: 54 }], bank: [{ id: 1115, count: 54 }] } },
