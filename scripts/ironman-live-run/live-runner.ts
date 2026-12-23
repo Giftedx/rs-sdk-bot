@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
+import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -679,7 +679,7 @@ export function rowDeferral(plan: readonly StageDef[], idx: number, stages: read
     if (!site) return null;
     const ids = new Set(plan.map(s => s.id)), last = Math.max(...stages.map((s, i) => ids.has(s.id) ? i : -1));
     const rows = (list: readonly StageDef[]) => list.map(s => stageRowId(s.id));
-    const target = deferTarget(rows(plan), idx, orderPlays, {
+    const target = deferTarget(rows(plan), idx, order => orderPlays(order, SPEED_ONLY_REQUIRES), {
         before: rows(stages.slice(0, last).filter(s => !ids.has(s.id))), after: rows(stages.slice(last + 1)),
     });
     return target < 0 ? null : { site, target };

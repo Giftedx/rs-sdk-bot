@@ -304,6 +304,18 @@ try {
         await setPfm(false);
         await q.talk('hazelmere', /^hazelmere/i, [], () => q.has(ITEM.scroll) && !q.dialogOpen(), { x: 2678, z: 3086 }, 60);
         await ms(20);
+    }
+
+    // Varrock Teleport, the young spirit tree, then the village tree to the stronghold, inside its gate.
+    const viaVarrock = async (n: number): Promise<void> => {
+        await q.teleport(`varrock teleport ${n}`, 'magic:varrock_teleport', 3213, 3424);
+        await spiritTree(`varrock tree ${n}`, VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 }, true, q.planFor('varrock tree'));
+        await spiritTree(`village tree ${n}`, VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND, true, q.planFor('village tree 2'));
+    };
+    // Two laws or more: one casts here (205 ticks on foot to Narnode), one stays for the shipyard (343 on foot to Charlie).
+    if (FROM < 20 && q.cnt(563) >= 2 && q.canCast('magic:varrock_teleport')) {
+        await viaVarrock(1);
+    } else if (FROM < 20) {
         await ladder('hazelmere ladder down', HAZEL_LADDER, 'down', 0);
         // The way off is the pier north of the island (2652-2672,3109-3111), as on the way in. With one far goal the bot
         // paced 2670-2673,3089-3091 until the prayer ran out and the spiders killed it.
@@ -486,9 +498,7 @@ try {
         if (away() !== 'karamja') {
             // A resume at 90 from the start tile is in the stronghold already.
         } else if (q.canCast('magic:varrock_teleport')) {
-            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
-            await spiritTree('varrock tree', VARROCK_TREE, [/^yes please/i], { x: 2542, z: 3169 });
-            await spiritTree('village tree 2', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], STRONGHOLD_LAND);
+            await viaVarrock(2);
         } else if (q.cnt(995) >= 30) {
             // Without Varrock teleport runes, exit the shipyard gate and sail Brimhaven -> Ardougne -> Village spirit tree.
             await walk('to shipyard exit', [{ x: SHIP_GATE.x, z: SHIP_GATE.z, tol: 1 }]);

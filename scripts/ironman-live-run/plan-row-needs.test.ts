@@ -145,7 +145,7 @@ test('the check finds a need the row does not gate', () => {
     const minLevel = a.minLevel;
     try {
         (a as { minLevel?: unknown }).minLevel = undefined;
-        expect(unmodelledNeeds('lundail-runes')).toContain('lundail-runes: step needs Magic 45, row gate 1');
+        expect(unmodelledNeeds('lundail-runes')).toContain('lundail-runes: step needs Magic 25, row gate 1');
     } finally {
         (a as { minLevel?: unknown }).minLevel = minLevel;
     }

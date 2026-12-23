@@ -1873,7 +1873,7 @@
         "count": 24,
         "float": true,
         "evidence": "CODE-READ",
-        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (86, skipIfOwnedMin 86): the 24 of the teleport float and the 62 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL), and the stage skips the trip below it (needsLevel Magic 45): minLevel holds the row to it. The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
+        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (86, skipIfOwnedMin 86): the 24 of the teleport float and the 62 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. Varrock Teleport, the spell of The Grand Tree and Monkey Madness, needs Magic 25, and the stage skips the trip below it (needsLevel Magic 25): minLevel holds the row to it. The other spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL). The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
       },
       "coins": {
         "cost": 9770,
@@ -1892,7 +1892,7 @@
         "travel": 110
       },
       "minLevel": {
-        "magic": 45
+        "magic": 25
       }
     },
     {
@@ -3370,8 +3370,8 @@
         "magic": 33
       },
       "coins": {
-        "cost": 300,
-        "source": "plan-stages.ts TELEGRAB_AIR_STEP: up to 62 air runes at Betty for the Telekinetic Grab, 297 coins from a full 1,000 shelf. The step is skipped with 62 airs owned."
+        "cost": 400,
+        "source": "plan-stages.ts TELEGRAB_AIR_STEP: up to 68 air runes at Betty (62 for the Telekinetic Grab, 6 for the forging teleports of smith-superheat-shop-99), 333 coins from a full 1,000 shelf, MAX_SPEND 400. The step is skipped with 62 airs owned."
       },
       "train": {
         "skill": "crafting",

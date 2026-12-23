@@ -3700,6 +3700,23 @@ test('stageQuestTeleRunes stages Scorpion Catcher and early-XP teleport runes on
     expect(vikingZeroLaw.size).toBe(0);
 });
 
+test('stageQuestTeleRunes stages the Varrock Teleports of The Grand Tree from owned runes only', async () => {
+    const { stageQuestTeleRunes } = await import('../src/quest/sweep');
+    const staged = (magic: number, laws: number, bank: { id: number; count: number }[]) => {
+        const base = new Map<number, number>();
+        stageQuestTeleRunes('grandtree', magic, laws, 1000, base, new Map(), { pack: [], bank, reserve: new Map() });
+        return base;
+    };
+    const runes = (law: number, fire: number, air: number) => [{ id: 563, count: law }, { id: 554, count: fire }, { id: 556, count: air }];
+    // 86 laws with 62 held for a later row: both casts.
+    expect(staged(44, 24, runes(86, 31, 169))).toEqual(new Map([[563, 2], [556, 6], [554, 2]]));
+    expect(staged(44, 1, runes(63, 31, 169))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    // No fire rune, no spendable law, or no spell level: nothing is staged, so no shop trip is made for a rune.
+    expect(staged(44, 24, runes(86, 0, 169)).size).toBe(0);
+    expect(staged(44, 0, runes(62, 31, 169)).size).toBe(0);
+    expect(staged(24, 24, runes(86, 31, 169)).size).toBe(0);
+});
+
 test('stageQuestTeleRunes moves the preset teleport runes out of food, so a reserved law rune stays in the bank', async () => {
     const { stageQuestTeleRunes } = await import('../src/quest/sweep');
     // quest_hunt carries 2 law, 6 air, 1 fire and 1 water rune; needs() puts them in food.
