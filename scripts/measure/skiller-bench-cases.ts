@@ -1551,15 +1551,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 40,000 coins of its budget. `-first` ends after the first assignments, `-full` runs 1 to 99.
-    ...([['first', 45, 1], ['full', 99, 1]] as const).map(([name, target, from]): BenchCase => ({
+    // `-giants` and `-crawlers` resume one long task, with the tomb trip and the antipoison trip.
+    ...([['first', 45, 1, []], ['full', 99, 1, []], ['giants', 60, 55, [10, 16]], ['crawlers', 56, 50, [85, 37]]] as const).map(([name, target, from, task]): BenchCase => ({
       key: 'extra:slayer-ironman-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=' + (target === 99 ? 150_000 : 8_000)], timeoutMs: target === 99 ? 900_000 : 150_000,
       pass: (s: string) => ok(s) && s.includes('"level":' + target),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: from },
-        varps: { 43: 1, 65: 10, 139: 75, 147: 6, 219: 80, 302: 61, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16), ...(task.length ? { 394: task[0], 395: task[1] } : {}) },
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: task.length ? [{ id: 4155, count: 1 }] : [],
         bank: [{ id: 995, count: 40_000 }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: 84 }, { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }] },
