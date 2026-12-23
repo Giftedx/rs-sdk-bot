@@ -2134,6 +2134,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (active) lastFightAt = now;
             const toggled = now - lastFightAt <= 5 && offence.tick(!!state.dialog?.isOpen);
             if (now - lastFightAt > 5) offence.release();
+            { const pr = state.prayers?.activePrayers as any, sk = state.skills as any[];
+              console.log(`FD ${now} t${toggled ? 1 : 0} s${pr?.[10] ? 1 : 0} a${pr?.[11] ? 1 : 0} p${pr?.[14] ? 1 : 0} xp${sk?.find(k => k.name === 'Strength')?.experience} hp${active?.hp} idx${active?.index}`); }
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
