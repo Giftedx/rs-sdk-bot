@@ -9,6 +9,7 @@ import { runVisibleGroundLoot } from '../src/combat/survivability';
 import { blueTripResumes, combatAssetIssues, stagingFoodPlan, tripMeals, validateCombatKit } from '../src/combat/trip-kit';
 import {
     AMULET_OF_ACCURACY_ID,
+    bonesCanWait,
     AMULET_OF_POWER_ID,
     ANTIDRAGON_SHIELD_ID,
     BLUE_DRAGON_MULTI_SAFE,
@@ -371,6 +372,13 @@ describe('ranged-dragons helpers', () => {
         expect(style).toBe(1);
         expect(sends).toBe(1);
     });
+});
+
+test('with no arrows left the camp ends well only when Ranged is done and no quest bone is short', () => {
+    expect(bonesCanWait({ targetReached: true, prayerBones: true, dragonBones: 1, dragonBonesMin: 0 })).toBe(true);
+    expect(bonesCanWait({ targetReached: false, prayerBones: true, dragonBones: 1, dragonBonesMin: 0 })).toBe(false);
+    expect(bonesCanWait({ targetReached: true, prayerBones: true, dragonBones: 0, dragonBonesMin: 1 })).toBe(false);
+    expect(bonesCanWait({ targetReached: true, prayerBones: false, dragonBones: 9, dragonBonesMin: 0 })).toBe(false);
 });
 
 describe('camp staging error', () => {

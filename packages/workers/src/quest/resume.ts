@@ -844,6 +844,18 @@ export function morttonSpent(stage: number): readonly number[] {
 // A serum 207 opens each talk with the afflicted Razmire and Ulsquire (razmire_keelgan.rs2:30-48,
 // ulsquire_shauncy.rs2:4-53) from 10 to the last talk at 80. The diary, the shade remains, the olive oil, the sacred
 // oil and the pyre logs: a banked one is taken.
+/** From stage 45 the script goes on in Mort'ton when the pack holds what the rest takes, so no bank trip to Canifis. */
+export function morttonInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const inTown = here.level === 0 && here.x >= 3465 && here.x <= 3525 && here.z >= 3262 && here.z <= 3330;
+    if (!inTown || stage < 45 || stage >= 80) return undefined;
+    const any = (ids: readonly number[]) => ids.some(id => held(id) > 0);
+    const pyre = stage < 70 ? any([1511]) : any([3438]);
+    const oil = stage < 65 ? any([3424, 3422, 3426, 3428]) || held(995) >= 500 : stage >= 70 || any([3432, 3430, 3434, 3436]);
+    const temple = stage >= 65 || held(2347) > 0;
+    const remains = stage < 47 ? 3 : 1;
+    return any([590]) && any([3414, 3412, 3410, 3408]) && held(3396) >= remains && pyre && oil && temple ? stage : undefined;
+}
+
 export function morttonHeld(stage: number): readonly number[] {
     return [...(stage === 5 ? [3395] : []), ...(stage >= 10 && stage < 85 ? [3414, 3412, 3410, 3408] : []),
         ...(stage >= 10 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
@@ -1884,7 +1896,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
-    mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld },
+    mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
     // Stage 15 refuses: it never comes from quest-eadgar.ts, which asks Burntmeat first.
     eadgar: { key: 'eadgar', title: /Eadgar's Ruse/i, stage: eadgarJournalStage, complete: 110, from: eadgarFrom, spent: eadgarSpent, held: eadgarHeld },
     druidspirit: {

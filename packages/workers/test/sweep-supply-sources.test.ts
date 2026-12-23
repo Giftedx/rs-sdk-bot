@@ -399,3 +399,19 @@ test('the barcrawl takes the teleport order only when all three teleports can be
     expect(barcrawlTeleportOrder((c) => c !== 'magic:camelot_teleport', 5)).toBe(false);
     expect(barcrawlTeleportOrder(() => false, 0)).toBe(false);
 });
+
+test('Shades of Mort\'ton goes on beside the altar, and only a lit or a ready altar ends the repair', async () => {
+    const { morttonAltar } = await import('../src/quest/sweep-plan');
+    const { morttonInPlace } = await import('../src/quest/resume');
+    expect([4090, 4091, 4092, undefined].map(morttonAltar)).toEqual(['lit', 'ready', 'broken', 'broken']);
+    // Live FastHaggis at 3506,3315 with the journal at 60.
+    const pack: Record<number, number> = { 2347: 1, 590: 1, 1511: 1, 995: 1665, 3412: 1, 385: 1, 3396: 2 };
+    const held = (id: number) => pack[id] ?? 0;
+    const temple = { x: 3506, z: 3315, level: 0 };
+    expect(morttonInPlace(60, temple, held)).toBe(60);
+    expect(morttonInPlace(60, { x: 3512, z: 3480, level: 0 }, held)).toBeUndefined();
+    expect(morttonInPlace(60, temple, id => id === 3412 ? 0 : held(id))).toBeUndefined();
+    expect(morttonInPlace(60, temple, id => id === 3396 ? 0 : held(id))).toBeUndefined();
+    expect(morttonInPlace(65, temple, held)).toBeUndefined();
+    expect(morttonInPlace(15, temple, held)).toBeUndefined();
+});

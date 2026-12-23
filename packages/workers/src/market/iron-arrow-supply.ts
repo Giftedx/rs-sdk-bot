@@ -1,3 +1,5 @@
+import { XP_RATE } from '../../../core/src/content-facts';
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { shopUnitPrice } from './shop-price';
 
 /**
@@ -13,6 +15,24 @@ export const IRON_ARROW_TOP_PRICE = shopUnitPrice(LOWE_IRON_ARROWS.cost, LOWE_IR
 export const FEATHER_TOP_PRICE = 12;
 /** Arrows are made in batches of 15 (arrows.rs2): one batch of chicken feathers is the smallest fallback. */
 export const ARROW_BATCH = 15;
+
+/** The Ranged XP of a blue dragon: 105 hitpoints. */
+export const BLUE_DRAGON_RANGED_XP = 105 * 4 * XP_RATE;
+/** Iron arrows a blue dragon takes at the live camp, where few land in reach (HaggisAgain: 809 for 35, FastHaggis 516 for 38). */
+export const CAMP_ARROWS_PER_KILL = 24;
+/** The arrows a camp trip starts with (ranged-dragons.ts MIN_ARROWS). */
+export const CAMP_START_ARROWS = 100;
+/** The arrows of the blue dragon camp: enough kills for Ranged 99 and for the dragon bones still short. */
+export function campArrowGoal(rangedXp: number, bonesShort: number): number {
+    const kills = Math.max(Math.ceil(Math.max(0, xpForLevel(99) - rangedXp) / BLUE_DRAGON_RANGED_XP), bonesShort);
+    return kills > 0 ? kills * CAMP_ARROWS_PER_KILL + CAMP_START_ARROWS : 0;
+}
+/**
+ * Whether the camp first buys at Lowe: at least two starts of arrows are short and the coins buy one. Each refill from the
+ * camp costs 106 to 547 ticks (live RANGED_DRAGONS_EMERGENCY_RESTOCK), and Dargaud's shelf of 500 empties.
+ */
+export const campArrowsPay = (goal: number, owned: number, coins: number): boolean =>
+    goal - owned >= 2 * CAMP_START_ARROWS && loweArrowsFor(coins, LOWE_IRON_ARROWS.base / 2) >= CAMP_START_ARROWS;
 
 /** The coins `units` iron arrows cost from Lowe's shelf of `shelf` arrows, bought one at a time. He sells no more than the shelf. */
 export function loweArrowCost(units: number, shelf: number = LOWE_IRON_ARROWS.base): number {

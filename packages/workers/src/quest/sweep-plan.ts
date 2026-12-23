@@ -2879,6 +2879,11 @@ export const MORTTON_CURE_TICKS = 200;
 export const MORTTON_AFFLICTED_TALK = /doesn't make any sense at all|^\s*afflicted\s*\(/i;
 /** The server counts a Loar kill only from Razmire's task (15) on, each with this message (mortton_shades.rs2:35-52). */
 export const MORTTON_SHADE_COUNTED = /^that's (?:one shade|(?:two|three|four|all five) shades)!/i;
+/** The Flamtaer altar: lit (4090), ready to light (4091), or broken (4092): only a build with every wall up makes it ready. */
+export const morttonAltar = (locId: number | undefined): 'lit' | 'ready' | 'broken' => locId === 4090 ? 'lit' : locId === 4091 ? 'ready' : 'broken';
+/** Sanctity % that ends the repair: the fire and the oil need 10 (flamtaer_temple.rs2), and 1 drains each 100 ticks. */
+export const MORTTON_ALTAR_SANCTITY = 12;
+
 export const morttonShadesToKill = (stage: number, counted: number): number =>
     Math.max(0, Math.min(5, (40 - Math.max(15, stage)) / 5) - counted);
 /** Tiles that a risen Loar Shade costs more than a Loar Shadow: another player woke it, and may get its drop. */

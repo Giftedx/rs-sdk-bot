@@ -67,7 +67,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
-import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
+import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { XP_99 } from './stage-receipt';
@@ -420,6 +420,9 @@ export function superheatNatureStep(row: string, step: RowStep, view: AccountVie
 }
 
 const BOW_STRING = 1777, UNSTRUNG_WILLOW_LONGBOW = 58;
+/** Iron, steel, mithril, adamant and rune arrows. */
+const CAMP_ARROW_IDS = [884, 886, 888, 890, 892];
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -451,6 +454,11 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
                 return { run: false, why: `${atLevel}; outputs owned: ${step.trainsOutputs!.map(o => `${o.ids.join('+')} ${owned(o.ids)} >= ${o.min}`).join(', ')}` };
             }
         }
+    }
+    if (step.campArrows && view.bankObserved && view.ownedCounts) {
+        const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
+        const goal = campArrowGoal(view.skills.Ranged ?? 0, prayerBonesShort(view));
+        if (!campArrowsPay(goal, owned, view.coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${view.coins} coins` };
     }
     if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
         const strings = (view.ownedCounts.get(BOW_STRING) ?? 0) - step.skipIfStringsCover.reserve, bows = view.ownedCounts.get(UNSTRUNG_WILLOW_LONGBOW) ?? 0;

@@ -3148,6 +3148,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
+    // Live HaggisBTW after the hobgoblin hunt of qp-frem-ikov-misc: 15 iron arrows, 3,351 coins, 18 dragons short of Ranged 99.
+    // The camp step buys at Lowe with the coins and makes none of its 669 tips.
+    {
+      key: 'extra:arrows-own-camp',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['camp'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3177, z: 3476, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 96, Prayer: 70, Hitpoints: 99 },
+        bank: [{ id: 884, count: 15 }, { id: 40, count: 669 }, { id: 52, count: 9 }, { id: 2351, count: 118 }, { id: 995, count: 3351 }],
+      },
+      pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[2-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"xpGain":0/.test(s),
+    },
     // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
     // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank
     // and buys 1,216 at Lowe with every coin: 1,576, over the 1,522 the row needs, so no feather is gathered.
