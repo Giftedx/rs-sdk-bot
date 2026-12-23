@@ -2379,6 +2379,11 @@ export const isMorytaniaTile = (t: Tile) =>
     inMorytaniaSurface({ worldX: t.x, worldZ: t.z, level: t.level }) ||
     inPaterdomusCellar({ worldX: t.x, worldZ: t.z, level: t.level });
 export const CANIFIS_BANK: Tile = { x: 3512, z: 3480, level: 0 };
+/** The trapdoor west of Paterdomus, where enterMorytania leaves the walker's map. */
+const PATERDOMUS_WEST: Tile = { x: 3405, z: 3506, level: 0 };
+/** The last tile that a rune plan for `to` can route to: the walker has no link over the Salve, so a plan to a tile in
+ *  Morytania finds no route and stages no teleport for the trip there. */
+export const teleportPlanTile = (to: Tile): Tile => isMorytaniaTile(to) ? PATERDOMUS_WEST : to;
 
 /**
  * Whether a quest sweep starting inside Morytania can stage at Canifis Bank (3512, 3480) instead of crossing the
@@ -2672,7 +2677,7 @@ async function enterMorytania(
         if (!await descendTrapdoor(s, eastTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
             return { ok: false, detail: 'Morytania step failed: east trapdoor down' };
     } else if (!inPaterdomusCellar(cur) && !inMorytaniaSurface(cur)) {
-        const w = await walkFar(s, world, { x: 3405, z: 3506, level: 0 }, 150, { reserve });
+        const w = await walkFar(s, world, PATERDOMUS_WEST, 150, { reserve });
         if (!w.ok) return { ok: false, detail: `Morytania Paterdomus approach failed: ${w.reason} ${w.detail}` };
         if (!await descendTrapdoor(s, northTrapdoor, () => !!pos() && inPaterdomusCellar(pos()!), 8))
             return { ok: false, detail: 'Morytania step failed: north trapdoor down' };
