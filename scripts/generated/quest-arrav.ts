@@ -31,6 +31,7 @@ import { openQuest, type PlanToken } from './quest-lib';
 import { matchesPlayerName } from '../../vendor/rs-sdk/sdk/action-quantity';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { accountOnline, settle } from '../../packages/core/src/bot';
+import { componentId } from '../../packages/core/src/logout';
 import { isProtectedIronmanAccount } from '../../packages/core/src/ironman-ground-gate';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
@@ -157,6 +158,15 @@ export const arravTraded = (stage: ArravStage | undefined, key: number, half: nu
     stage?.phoenix === 9 && key < 1 && half < 1;
 
 /** Only a helper with enough melee stats clears the Weaponsmaster (lvl 23); weaker helpers trade and let the main kill him. */
+// Jonny the Beard has 8 hitpoints and hits 1 (varrock.npc [jonny_the_beard]). A new helper has 10 hitpoints and no food, so
+// at the quest retreat floor of 5 it loses about as often as he does, and it then logs out too weak to start again. A
+// logged-in tick of the helper costs no board. So it fights down to JONNY_FLOOR, rests beside Straven, where nothing
+// attacks, and fights again. Hitpoints come back at 1 in 100 ticks (login.rs2 health_regen).
+const WIND_STRIKE_RUNES = [556, 558] as const, WIND_STRIKE_TICKS = 5;
+const JONNY_FLOOR = 2, JONNY_ROUNDS = 5, REST_HP = 10;
+/** The hitpoints to rest to before the fight: all of a new helper's, and never the long rest of a strong one. */
+export const helperRestTarget = (base: number): number => Math.min(base, REST_HP);
+
 export function shouldHelperClearWeaponsmaster(levels: { attack: number; strength: number; defence: number; hitpoints: number }): boolean {
     return levels.attack >= 30 && levels.strength >= 30 && levels.hitpoints >= 35;
 }
@@ -186,7 +196,7 @@ let m: Q | undefined, helper: Q | undefined;
 // 50268999170 started it after, and the main stood 42-44 ticks idle on seeds 7, 8 and 9 while the helper logged in.
 // A started main goes on from its %blackarmgang (arravJournalStage). The row's bank-all step before this one banks its
 // quest items, so they come out of the bank first.
-// Benches: extra:arrav-resume-black-3, extra:arrav-resume-black-1, extra:arrav-helper-resume-phoenix-4.
+// Benches: extra:arrav-resume-black-3, extra:arrav-resume-black-1, extra:arrav-helper-fresh, extra:arrav-helper-resume-phoenix-4.
 let mainStage = 0;
 const QUEST_ITEMS = [ITEM.key, ITEM.half1, ITEM.half2, ITEM.crossbow, ITEM.cert];
 const readStage = (q: Q) => readQuestJournalStage(q as never, 'blackarmgang', /shield of arrav/i, arravJournalStage);
@@ -234,27 +244,42 @@ const startMain = () => { mainReady().catch(() => {}); };
 // t=19995 to t=20052 at 3185,3436 with the bank open, while the helper logged in and killed the weaponsmaster.
 const mainOnline = mainSession !== undefined || accountOnline(MAIN);
 if (mainOnline && !PREPARE) startMain();
-const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true });
+const h: Q = await openQuest({ name: HELPER, cap: 6000, others: () => m ? [m.s] : [], burst: true, lowHpPlanned: PREPARE });
 helper = h;
 const done = (q: Q) => { let d = false; q.s.onTick(() => { if (!d && q.msgCount(/quest complete/i) > 0) d = true; }); return () => d; };
 const attackOp = (n: any) => n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2;
 const ground = (q: Q, id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id && canSessionLootGroundItem(q.s, g)).sort((a: any, b: any) => a.distance - b.distance);
 const loc = (q: Q, l: { id: number; x: number; z: number }, re?: RegExp) => q.locAt(l.x, l.z, re) ?? l;
-// Kill an NPC with melee, then pick up `drops` (item ids) from the floor.
-async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z: number }, want: () => boolean, drop: number, maxTicks = 150): Promise<void> {
+// Kill an NPC, then pick up `drops` (item ids) from the floor. Wind Strike while the pack has its runes: it hits 2 where a
+// new account's melee hits 1. False: the hitpoints fell to `floor` first.
+async function killAndLoot(q: Q, label: string, re: RegExp, home: { x: number; z: number }, want: () => boolean, drop: number, floor: number, maxTicks = 300): Promise<boolean> {
     let lootAt = -10;
     for (let t = 0; t < maxTicks && !want(); t++) {
         await q.guard(label);
+        if (q.hp() <= floor) return false;
         const g = ground(q, drop)[0];
         if (g) { if (t - lootAt >= 2) { lootAt = t; await q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }); } }
         else {
             const n = q.npc(re);
             if (!n) { if (t % 10 === 0) await q.dash(`${label} approach`, home.x, home.z, 3); }
-            else if (t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp(n), reason: 'SDK' });
+            else if (q.has(WIND_STRIKE_RUNES[0]) && q.has(WIND_STRIKE_RUNES[1])) {
+                if (t % WIND_STRIKE_TICKS === 0) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId('magic:wind_strike'), reason: 'SDK' });
+            } else if (t % 4 === 0 && !q.engaged(n)) await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: attackOp(n), reason: 'SDK' });
         }
         await q.waitTicks(1);
     }
     if (!want()) await q.fail(`${label}: no drop`);
+    return true;
+}
+
+async function restForJonny(q: Q): Promise<void> {
+    const target = helperRestTarget(helperLevels(q).hitpoints);
+    if (q.hp() < target) console.log(`HELPER_REST ${JSON.stringify({ hp: q.hp(), target, tick: q.T() })}`);
+    for (let t = 0; t < 1200 && q.hp() < target; t += 10) {
+        await q.guard('helper rest');
+        await q.waitTicks(10);
+    }
+    if (q.hp() < target) await q.fail(`helper rest ended at ${q.hp()} of ${target} hitpoints`);
 }
 
 // Open a chest or cupboard (it becomes `openId`), then Search it; the half comes after the message boxes
@@ -384,9 +409,15 @@ async function helperPart(q: Q, from = 0): Promise<void> {
     }
     if (from < 9) {
         if (!q.has(ITEM.report)) {
-            if (under()) await upLadder('jonny');
-            await q.walk('to jonny', [{ x: AT.jonny.x, z: AT.jonny.z, tol: 4 }]);
-            await killAndLoot(q, 'jonny', NPC.jonny, AT.jonny, () => q.has(ITEM.report), ITEM.report);
+            q.planLowHp(true);
+            for (let round = 1; !q.has(ITEM.report); round++) {
+                if (round > JONNY_ROUNDS) await q.fail(`jonny: no report after ${JONNY_ROUNDS} rounds`);
+                if (q.hp() < helperRestTarget(helperLevels(q).hitpoints) && !under()) await downCellar('rest');
+                await restForJonny(q);
+                if (under()) await upLadder('jonny');
+                await q.walk('to jonny', [{ x: AT.jonny.x, z: AT.jonny.z, tol: 4 }]);
+                if (!(await killAndLoot(q, 'jonny', NPC.jonny, AT.jonny, () => q.has(ITEM.report), ITEM.report, JONNY_FLOOR))) console.log(`JONNY_ROUND_LOST ${JSON.stringify({ round, hp: q.hp(), tick: q.T() })}`);
+            }
             q.milestone('h-report');
         }
         if (!under()) await downCellar('straven 2');

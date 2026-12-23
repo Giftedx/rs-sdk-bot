@@ -1566,6 +1566,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_arrav_helper!.varps, 146: 4 } },
       timeoutMs: 900_000,
       pass: s => ok(s) && s.includes('ARRAV_HELPER_RESUME {"phoenix":4,') && s.includes('phoenix-ready half=1 key=1') && !s.includes('MILESTONE h-reldo') },
+    // A new helper account with the Tutorial Island pack and no food. ThirdLeg stopped its first fight with Jonny the Beard at
+    // 5 of 11 hitpoints, bare-handed, with 25 air and 15 mind runes in the pack.
+    { key: 'extra:arrav-helper-fresh', script: 'scripts/generated/quest-arrav.ts', preset: 'quest_arrav_helper', scriptArgs: ['--prepare-helper'],
+      presetConfig: { ...PRESETS.quest_arrav_helper!, position: { x: 3218, z: 3434, level: 0 }, coins: 0, equipment: [], skills: { Hitpoints: 10 },
+        inventory: [[1351, 1], [590, 1], [303, 1], [1925, 1], [1931, 1], [1265, 1], [1205, 1], [1277, 1], [1171, 1], [841, 1], [882, 25], [556, 25], [558, 15]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { 146: 4 } },
+      timeoutMs: 900_000,
+      pass: s => ok(s) && s.includes('MILESTONE h-report') && s.includes('phoenix-ready half=1 key=1') },
     // The same pre-stage as a live Iron Man stage runs it (live-runner.ts runPartnerPrestage): its own process, with the
     // Iron Man ground gate on every login. With no loot guard the helper took no pile, so mmtha0205 killed Jonny the
     // Beard three times in the plan-19 pre-stage and failed "jonny: no drop". openQuest attaches the guard
