@@ -596,7 +596,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99) throw Error(`fm-willows ended at Firemaking ${level}, not 99`);
         },
     },
-    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
+    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2; Digsite shop kit extra:druid-direct-dig-kit against extra:druid-direct-dig-kit-no-coins' },
     'herb-34-unlock': {
         steps: [{ text: 'scripts/route/herb-34-unlock.ts 34 CAP=30000', trains: { skill: 'Herblore', level: 34 } }],
         evidence: 'extra:herb-34-unlock via herblore-druids (Edgeville/Ardougne chaos druids + spiders eggs)',
