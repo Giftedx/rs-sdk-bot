@@ -1524,7 +1524,8 @@ takes 1,967 ticks and each decant recovers 0 vials.
 has no delay and takes 5 potions a tick, also on a walk. `pourOutVials` in `packages/workers/src/bank-artisan/herblore-druids.ts`
 takes the potions that no later stage drinks to the Falador fountain, 13 tiles from the west bank, before it uses a shop.
 **Conditions:** lockstep, `extra:herb-vials-pour-out`: Herblore 98, 28 irits with their eyes of newt, 32 used-up potions.
-**Evidence:** VIALEVIDENCE Live vial trips to the Wizards' Guild cost MoreHaggis 7,870 ticks in 23 trips and
+**Evidence:** 28 vials in 74 ticks and level 99 at tick 119 on seeds 7, 8 and 9 (hosted run 51422766545), against 589 and 590 with
+28 vials from decants at Yanille. Live vial trips to the Wizards' Guild cost MoreHaggis 7,870 ticks in 23 trips and
 DeadHaggis 3,299 in 10 (`HERBLORE_DRUIDS_PLAN` lines of `plan-70-herb-druids.log`).
 **Gap:** no live trip yet. The 24 super attack potions kept for Slayer are an estimate.
 
