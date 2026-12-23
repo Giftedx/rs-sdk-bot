@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
-import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
+import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, mealPlan, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
@@ -433,6 +433,15 @@ test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags
     const tools = (n: number) => Array.from({ length: n }, (_, i) => ({ id: 1000 + i, count: 1 }));
     expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 9 }, ...tools(10)] })).toEqual({ addLaw: false, depositCoins: false });
     expect(hauntedMineExitTelePlan({ ...base, withdraw: [{ id: 329, count: 21 }] })).toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('the Observatory exit kit casts Varrock Teleport when the account owns no water rune', () => {
+    const { food } = withExitRunes(new Map(), new Map(), 'itgronigen', 67);
+    expect([...food]).toEqual([[563, 1], [556, 3], [555, 1], [554, 1]]);
+    // The live bank: laws, airs and fires, no waters.
+    const rows = [{ id: 563, count: 25 }, { id: 556, count: 61 }, { id: 554, count: 20 }];
+    const taken = mealPlan(food, [], rows, [], new Map()).map((i) => [i.id, i.count]);
+    expect(taken).toEqual([[563, 1], [556, 3], [554, 1]]);
 });
 
 test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Trio and stays safe across bankPass retries', () => {
