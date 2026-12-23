@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798035021811,
+ "at": 1798038159657,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -231,6 +231,8 @@
     "HaggisAgain",
     "--alt",
     "Mightyrod",
+    "--arrav-alt",
+    "ThirdLeg",
     "--plan",
     "optimized",
     "--resume",
@@ -238,7 +240,9 @@
     "--retry-repeat",
     "plan-00-start:1",
     "--retry-repeat",
-    "plan-28-mine-zoo-iron:1"
+    "plan-28-mine-zoo-iron:1",
+    "--retry-repeat",
+    "plan-30-qp-free-early:1"
    ],
    "enabled": true,
    "repeat": false,
@@ -253,6 +257,8 @@
     "HaggisBTW",
     "--alt",
     "Mightyrod",
+    "--arrav-alt",
+    "ThirdLeg",
     "--plan",
     "optimized",
     "--resume",
