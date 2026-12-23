@@ -13,7 +13,7 @@ const CLIMBING_BOOTS = 3105, SPIKED_BOOTS = 3107, IRON_BAR = 2351;
  *
  * Two conditions protect the spiked pair, which Tenzing must get. `ground`: no spiked boots of another player are in
  * view, because a pickup takes the first pile of an item on the tile. A banked iron bar: if the pair is lost, a rerun of
- * the sweep brings the bar and the spare pair to Dunstan, who puts new spikes on (death_smithy.rs2 dunstan_bargain).
+ * the sweep brings the bar and the spare pair to Dunstan, who puts new spikes on (death_smithy.rs2 dunstan_bargain; bench extra:death-spare-boots-rerun).
  */
 export function takesSpareBoots(
     next: string | undefined, pack: (id: number) => number, stored: ((id: number) => number) | null, ground: readonly { id: number }[],

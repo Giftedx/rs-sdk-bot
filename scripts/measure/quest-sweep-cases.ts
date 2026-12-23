@@ -1630,7 +1630,7 @@ export function buildQuestSweepCases(): BenchCase[] {
           && new RegExp(`^ {2}\\| QUEST_SWEEP_BUY \\{"item":221,[^\\r\\n]*"npc":"${npc}",[^\\r\\n]*"after":1,`, 'm').test(s) } as BenchCase)),
     // The qp-troll-chain row (Death Plateau, Troll Stronghold, Eadgar's Ruse, Troll Romance) from the end of Regicide in East
     // Ardougne, with the kit that the bank of live DeadHaggis plan-55 held. The laws are 10 above those the row holds for
-    // later rows (PLAN_ROW_RESERVE), as live (70 owned, 60 held).
+    // later rows (PLAN_ROW_RESERVE).
     { key: 'extra:troll-chain-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_death', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-troll-chain'],
       presetConfig: { ...PRESETS.quest_death!, position: { x: 2571, z: 3298, level: 0 }, inventory: [], equipment: [], coins: 0,
@@ -1639,6 +1639,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[995, 15_060], [2309, 6], [333, 298], [329, 190], [2351, 118], [1511, 4], [1947, 10], [229, 2], [946, 2], [590, 1], [233, 1], [1925, 9], [28, 1], [1939, 1],
           [1351, 1], [1329, 1], [1387, 1], [207, 1], [563, 58], [556, 85], [555, 70], [557, 73], [554, 44]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && ['death', 'troll', 'eadgar', 'trolllove'].every((q) => new RegExp(`^MILESTONE quest-sweep ${q} staged `, 'm').test(s)) },
+    // The rerun after the spiked boots stayed on Tenzing's floor (quest-death.ts spareBoots): the certificate stage (map 5)
+    // with the spare climbing boots in the pack and iron bars in the bank. Dunstan puts new spikes on.
+    { key: 'extra:death-spare-boots-rerun', script: 'scripts/aio-quester.ts', preset: 'quest_death', timeoutMs: 300_000,
+      scriptArgs: ['sweep', 'death', 'SHOP=1', 'QUEST_CHAIN_NEXT=troll'],
+      presetConfig: { ...PRESETS.quest_death!, position: { x: 2822, z: 3555, level: 0 }, coins: 0, varps: { ...PRESETS.quest_death!.varps, 314: 70, 315: 5 },
+        inventory: [{ id: 3105, count: 1 }, { id: 3102, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 2309, count: 1 })), ...Array.from({ length: 10 }, () => ({ id: 333, count: 1 }))],
+        bank: [{ id: 995, count: 15_000 }, { id: 2351, count: 117 }, { id: 563, count: 55 }, { id: 556, count: 74 }, { id: 555, count: 68 }] },
+      pass: s => ok(s) && /^MILESTONE 100 /m.test(s) && /^QUEST_SWEEP_RESUME .*"stage":705/m.test(s) },
     { key: 'extra:ironman-death-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_death',
       // qp-troll-chain uses sweep('death') with the stage shop setting.
       scriptArgs: ['sweep', 'death', 'SHOP=1'], timeoutMs: 60_000,
