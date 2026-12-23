@@ -16,10 +16,12 @@ import { isStopFilePresent } from '../stop';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 
-const COINS = 995, FIRE_RUNE = 554, NATURE_RUNE = 561, FIRE_PER_CAST = 5, HIGH_ALCH_LEVEL = 55;
+const COINS = 995, FIRE_RUNE = 554, NATURE_RUNE = 561, FIRE_PER_CAST = 5;
 /** magic_guild.npc magic_store_owner: shop_sell_multiplier 1000, shop_delta 10; magic_guild.inv naturerune 1,000; runes.obj cost 20. */
 const NATURE_STOCK = 1000;
 const naturePrice = (bought: number) => shopUnitPrice(20, 1000, 10, NATURE_STOCK - bought, NATURE_STOCK);
+/** The price of a nature rune on a shelf that other players emptied: 120 coins. */
+const NATURE_MAX_PRICE = naturePrice(NATURE_STOCK);
 /** Two teleports out and back: Watchtower (2 laws, 2 earths), Ardougne (2 laws, 2 waters), or a city one (3 airs). */
 const TELEPORT_RUNES = [{ id: 563, amount: 6 }, { id: 557, amount: 4 }, { id: 555, amount: 4 }, { id: 556, amount: 6 }] as const;
 /** Coins that stay in the pack for a gate or a ferry on the way to Yanille. */
@@ -28,7 +30,8 @@ const FARE = 100;
 export const SPARE_ALCH_MIN_GAIN = 5_000;
 
 /**
- * Gear that is spare when its skills are at 99 and its quests are complete. `cost` is the server's obj cost
+ * Gear that is spare when its skills and Magic are at 99 and its quests are complete. At Magic 99 the talisman, Curse kit
+ * and Curse rows after slayer-99 are skipped (plan-stages.ts CURSE_SUPPLY_DONE). `cost` is the server's obj cost
  * (special_items.obj, pickaxes.obj, axes.obj). The diamond is not here: the Zanaris market takes one for the dagger trip.
  * Nor is a staff of fire: the cast wields it for its runes.
  */
@@ -54,7 +57,7 @@ export interface SpareAlchPlan { items: number[]; gain: number; natures: number;
 export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan | null {
     const own = (id: number) => view.ownedCounts?.get(id) ?? 0;
     const xp99 = xpForLevel(99);
-    if (short <= 0 || (view.skills.Magic ?? 0) < xpForLevel(HIGH_ALCH_LEVEL)) return null;
+    if (short <= 0 || (view.skills.Magic ?? 0) < xp99) return null;
     const spare = SPARE_ALCH_ITEMS.filter(i => own(i.id) > 0
         && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
     const items: number[] = [];
@@ -67,9 +70,13 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
         if (items.length > held) natureCost += naturePrice(items.length - held);
     }
     const atStore = items.length > held;
-    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < natureCost + FARE)) return null;
+    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < NATURE_MAX_PRICE + FARE)) return null;
     return { items, gain: gain - natureCost, natures: items.length, atStore };
 }
+
+/** The runes that the shelf and the coins allow. The price climbs with each rune, so a batch leaves a fifth for that. */
+export const affordableNatures = (want: number, stock: number, price: number, coins: number): number => price <= 0 ? 0
+    : Math.max(0, Math.min(want, stock, Math.max(coins >= price ? 1 : 0, Math.floor(coins / (price * 1.2)))));
 
 /** Withdraws the planned items, buys the nature runes short of one a cast at the Magic Guild store, and casts. */
 export async function runSpareAlch(s: Session, ids: readonly number[], stop: () => boolean = () => false) {
@@ -107,27 +114,31 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
         if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Spare alchemy withdrawal short');
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (held(FIRE_RUNE) < items.length * FIRE_PER_CAST) throw Error('Spare alchemy fire runes short');
-    const natureShort = items.length - held(NATURE_RUNE);
-    if (natureShort > 0) {
-        await walk(store.npcSpot!, 3);
-        if (!(await s.bot.openShop(store.npc)).success) throw Error('Magic Guild store unavailable');
+    if (atStore) await walk(store.npcSpot!, 3);
+    // The shelf and the coins can be short of one rune a cast. The dearest item goes first, and its coins buy the next runes.
+    const buyNatures = async (want: number) => {
+        if (!(await s.bot.openShop(store.npc)).success) return 0;
+        const before = held(NATURE_RUNE);
         try {
             const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === NATURE_RUNE);
-            if (!row || row.count < natureShort) throw Error('Magic Guild nature runes short: ' + (row?.count ?? 0));
-            await s.bot.buyFromShop(row, natureShort);
-            if (!await waitUntil(s, () => held(NATURE_RUNE) >= items.length, { timeoutTicks: 8 })) throw Error('Spare alchemy nature runes unobserved');
+            const n = affordableNatures(want, row?.count ?? 0, row?.buyPrice ?? 0, held(COINS));
+            if (row && n > 0) {
+                await s.bot.buyFromShop(row, n);
+                await waitUntil(s, () => held(NATURE_RUNE) > before, { timeoutTicks: 8 });
+            }
         } finally { await s.bot.closeShop(); }
-    }
-    const coins = held(COINS);
+        return held(NATURE_RUNE) - before;
+    };
+    const coins = held(COINS), queue = items.filter(i => held(i.id));
     let casts = 0;
-    for (const item of items) {
-        if (over()) break;
-        if (!held(item.id)) continue;
-        const r = await runItemMagic(s, itemMagicRecipe('high-alch', objPack().get(item.id)!), { count: 1, cap: 40, stop: over });
+    while (queue.length && !over()) {
+        if (!held(NATURE_RUNE) && (!atStore || !await buyNatures(queue.length))) break;
+        const r = await runItemMagic(s, itemMagicRecipe('high-alch', objPack().get(queue.shift()!.id)!), { count: 1, cap: 40, stop: over });
         casts += r.casts;
     }
+    if (!casts) throw Error('Spare alchemy made no cast: no nature rune on the Magic Guild shelf or in the bank');
     // The next step banks its kit, so the walk back to the bank is on its way.
-    return { ok: casts === items.length, casts, coins: held(COINS) - coins, ticks: s.tick() - start };
+    return { ok: true, casts, left: queue.map(i => i.id), coins: held(COINS) - coins, ticks: s.tick() - start };
 }
 
 export async function runSpareAlchCli(argv: readonly string[] = process.argv.slice(2)) {

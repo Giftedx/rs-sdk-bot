@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
 const xp99 = xpForLevel(99);
@@ -49,7 +49,15 @@ test('held nature runes need no store', () => {
 test('no plan without a gain that pays, coins for the runes, fire runes or the spell', () => {
     expect(spareAlchPlan(view(), 0)).toBeNull();
     expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1359, 0]] }), 55_000)).toBeNull();
-    expect(spareAlchPlan(view({ coins: 50 }), 55_000)).toBeNull();
+    expect(spareAlchPlan(view({ coins: 200 }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ own: [[554, 4]] }), 55_000)).toBeNull();
-    expect(spareAlchPlan(view({ skills: { Magic: 0 } }), 55_000)).toBeNull();
+    expect(spareAlchPlan(view({ skills: { Magic: xp99 - 1 } }), 55_000)).toBeNull();
+});
+
+test('a short shelf or few coins still buy the rune of the dearest item', () => {
+    expect(affordableNatures(6, 1000, 20, 346)).toBe(6);
+    expect(affordableNatures(6, 56, 120, 346)).toBe(2);
+    expect(affordableNatures(6, 1, 120, 120)).toBe(1);
+    expect(affordableNatures(6, 0, 120, 346)).toBe(0);
+    expect(affordableNatures(6, 10, 120, 119)).toBe(0);
 });
