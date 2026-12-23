@@ -1085,6 +1085,9 @@ Findings:
 - Hudo in the Grand Tree sells the 3 seasonings, and the Scorpion Catcher tour passes him (`hudoStop`, 34 to 35 ticks,
   bench `extra:sweep-scorpion-hudo`). With them in the pack the quest stages in 357 ticks from Thormac (bench
   `extra:sweep-hudo-chompybird`, seeds 7 to 9). Without them two live runs staged in 588 and 643 ticks from Seers.
+- Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
+  bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
+  `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).
 - The tick spread is the chompy spawn: each placed toad rolls 1 in 5 every 25 ticks for 4 rolls
   (`bloated_toad.rs2:89-118`). Run 2 placed a second toad for the bot's own chompy (583 ticks).
 - Trial 1 failed at the swamp bubbles: the nearest bubbles were out of reach in the swamp (`I can't reach that!`). The

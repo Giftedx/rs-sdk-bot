@@ -804,6 +804,9 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     biohazard: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }] },
     zanaris: { magic: 31, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }] },
     regicide: { magic: 51, items: [{ id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }] },
+    // Falador Teleport from the Observatory, whose hill has no way down but the dungeon: two live runs walked 177 ticks to
+    // the Castle Wars bank. Goblin Diplomacy, the next quest of its row, starts north of Falador.
+    itgronigen: { magic: 37, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], optional: true },
     // Falador Teleport from Burthorpe to the bank of the Troll Stronghold kit.
     death: { magic: 37, items: [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], optional: true },
     // Camelot Teleport, or Ardougne Teleport (2 law, 2 water) to the zoo when the bank holds the Grand Tree part of the
