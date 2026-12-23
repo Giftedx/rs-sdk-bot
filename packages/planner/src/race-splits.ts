@@ -51,6 +51,9 @@ export interface RaceRun {
     delta: number | null;
 }
 
+/** Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time. */
+export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[] }
+
 export interface FinishedRun { account: string; score: number; times: Record<string, number> }
 
 export interface RunInput {

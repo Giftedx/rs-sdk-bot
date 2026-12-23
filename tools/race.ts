@@ -1,8 +1,10 @@
 // Prints the live Iron Man runs as speedrun splits (scripts/ironman-live-run/race-read.ts).
-// Usage: bun tools/race.ts [account] [--json]
+// Usage: bun tools/race.ts [account] [--json] [--root=<checkout with the live files>]
+// The dashboard server runs it with --json (packages/dashboard/server/state/plans.ts).
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { repoRoot } from '../packages/core/src/practice-paths';
-import { readRace, type Race } from '../scripts/ironman-live-run/race-read';
+import type { Race } from '../packages/planner/src/race-splits';
+import { readRace } from '../scripts/ironman-live-run/race-read';
 
 const n = (v: number) => v.toLocaleString('en-US');
 const signed = (v: number | null) => v === null ? '' : v === 0 ? '0' : `${v > 0 ? '+' : '-'}${n(Math.abs(v))}`;
@@ -34,6 +36,7 @@ export function raceText(race: Race, only?: string): string {
 
 if (import.meta.main) {
     const args = process.argv.slice(2);
-    const race = readRace(mainCheckout(repoRoot), Date.now());
-    console.log(args.includes('--json') ? JSON.stringify(race, null, 1) : raceText(race, args.find(a => !a.startsWith('--'))));
+    const root = args.find(a => a.startsWith('--root='))?.slice('--root='.length) || mainCheckout(repoRoot);
+    const race = readRace(root, Date.now());
+    console.log(args.includes('--json') ? JSON.stringify(race) : raceText(race, args.find(a => !a.startsWith('--'))));
 }

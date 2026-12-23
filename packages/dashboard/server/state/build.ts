@@ -12,25 +12,16 @@ import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } fro
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
-import { readRace, type Race } from '../../../../scripts/ironman-live-run/race-read';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
-import { gapHistory, gates, haggisPlan, race, requests, swarm, type SwarmJob } from './plans';
+import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
 import { events, flows, phaseSince, practiceNames, rate, readStatuses, spark } from './statuses';
 import { alerts, fleetSides, foodChain, roleView, tickHealthView, vaultTrend } from './views';
-
-// The race reads the runner's own files. A fault in one of them keeps the last good race and the rest of the page.
-let lastSplits: Race | null = null;
-function readSplits(): Race | null {
-    try { lastSplits = readRace(root, Date.now()); }
-    catch (e) { console.error(`race splits not read: ${String(e).slice(0, 200)}`); }
-    return lastSplits;
-}
 
 const PAGE_VERSION_FILES = [
     PAGE_FILE,
@@ -381,7 +372,7 @@ function buildState() {
         swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
         viewerTimings: viewerTimings.slice(0, 20),
-        splits: every(10_000, 'splits', readSplits),
+        splits: raceSplits(now),
         race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,
         pageVersion: every(5_000, 'pageVersion', () => {
             let maxMt = 0;

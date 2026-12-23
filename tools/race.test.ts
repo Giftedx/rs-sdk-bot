@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
-import { joinLogs, readRace, type Race } from '../scripts/ironman-live-run/race-read';
+import type { Race } from '../packages/planner/src/race-splits';
+import { joinLogs, readRace } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };

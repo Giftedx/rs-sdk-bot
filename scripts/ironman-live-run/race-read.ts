@@ -5,14 +5,12 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { IRONMAN_HISCORES_FILE, type IronSnapshot } from '../../packages/planner/src/ironman-hiscores';
-import { bestRun, finishedRun, raceRun, type FinishedRun, type PlannedRow, type RaceRun } from '../../packages/planner/src/race-splits';
+import { bestRun, finishedRun, raceRun, type PlannedRow, type Race } from '../../packages/planner/src/race-splits';
 import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
 import { accountPlanSchedule } from './plan-stages';
 import { stageLogDir } from './stage-logs';
 
 const RELOG_TICKS = 6;
-
-export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[] }
 
 /** The last session of a status file: its tick, the time of that tick, and the measured length of a tick. */
 interface Session { tick: number; at: number; tickMs: number }
