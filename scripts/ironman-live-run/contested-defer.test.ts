@@ -105,7 +105,7 @@ describe('NotHaggis with both runite rocks held', () => {
                 plan.splice(i, 0, next!);
                 (d.hold ? held : contested).push(rowOf(next!.id));
             }
-            expect(held).toEqual(['magic-alch-lundail', 'qp-frem-ikov-misc', 'arrows-own', 'ranged-dragons', 'plague-city', 'watchtower',
+            expect(held).toEqual(['magic-alch-lundail', 'arrows-own', 'qp-frem-ikov-misc', 'ranged-dragons', 'plague-city', 'watchtower',
                 'biohazard', 'underground-pass', 'regicide', 'qp-troll-chain']);
             expect(contested.slice(0, 2)).toEqual(['family-crest', 'rune-mysteries']);
             expect(contested).not.toContain('legends-quest');

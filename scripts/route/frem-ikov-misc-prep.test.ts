@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -324,4 +324,11 @@ test('castTeleportTo waits for bankShut after leaveBank instead of sending same-
         { tick: 4830, type: 'closeModal', bankOpen: true },
         { tick: 4831, type: 'clickComponent', bankOpen: false },
     ]);
+});
+
+test('a bow hunt buys no sword', () => {
+    expect(hunterBuysSword({ style: 'ranged', ownsFastMelee: false, coins: 9000 })).toBe(false);
+    expect(hunterBuysSword({ style: 'melee', ownsFastMelee: false, coins: 9000 })).toBe(true);
+    expect(hunterBuysSword({ style: 'melee', ownsFastMelee: true, coins: 9000 })).toBe(false);
+    expect(hunterBuysSword({ style: 'melee', ownsFastMelee: false, coins: 2149 })).toBe(false);
 });

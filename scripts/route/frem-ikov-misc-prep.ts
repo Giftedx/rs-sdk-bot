@@ -1136,6 +1136,16 @@ function ownedFastMeleeWeapon(s: Session): number | undefined {
     return FAST_MELEE_WEAPONS.find(id => equipped(s, id) || held(s, id) > 0 || banked(s, id) > 0);
 }
 
+/** The kit of the giant and hobgoblin hunts. Read it with the bank open. */
+function gatherStyle(s: Session): 'melee' | 'ranged' {
+    const stock = [...(s.sdk.getState()?.bank?.items ?? []), ...inv(s), ...s.sdk.getEquipment()].map(i => ({ id: i.id, count: i.count }));
+    return openBoardLoadoutStyle(stock, readSkillLevels(n => s.sdk.getSkill(n)), questFlags(s.client), n => s.sdk.getSkill(n)?.experience);
+}
+
+/** The Varrock trip for the adamant sword: only for a melee hunt of an account with no fast melee weapon and the coins. */
+export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: boolean; coins: number }) =>
+    o.style === 'melee' && !o.ownsFastMelee && o.coins >= 2150;
+
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
     let kills = 0;
@@ -1148,8 +1158,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             break;
         }
         // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
-        const stock = [...(s.sdk.getState()?.bank?.items ?? []), ...inv(s), ...s.sdk.getEquipment()].map(i => ({ id: i.id, count: i.count }));
-        const loadoutStyle = openBoardLoadoutStyle(stock, readSkillLevels(n => s.sdk.getSkill(n)), questFlags(s.client), n => s.sdk.getSkill(n)?.experience);
+        const loadoutStyle = gatherStyle(s);
         const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
         const kit = await reconcileCombatLoadout(s, {
             ...openBoardLoadoutOptions(loadoutStyle, 'strength'),
@@ -1671,7 +1680,10 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     }
 
     let teleToVarrock = false;
-    const needSword = ownedFastMeleeWeapon(s) === undefined && held(s, COINS) + banked(s, COINS) >= 2150;
+    if (!s.sdk.getState()?.bank?.isOpen) await openBankAt(s, resumed || SEERS_BANK, 'Ikov kit bank');
+    const style = gatherStyle(s);
+    const needSword = hunterBuysSword({ style, ownsFastMelee: ownedFastMeleeWeapon(s) !== undefined, coins: held(s, COINS) + banked(s, COINS) });
+    console.log(`NOTE ikov-hunt-kit style=${style} sword=${needSword}`);
     if (needSword && magicLevel(s) >= VARROCK_TELE_MAGIC) {
         // When Edgeville giants are skipped, pull Falador teleport runes alongside Varrock runes so we teleport directly
         // from Varrock Swordshop to Falador instead of walking west across Varrock/Barbarian Village.
