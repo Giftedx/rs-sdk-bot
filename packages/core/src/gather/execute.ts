@@ -499,7 +499,7 @@ async function sourceTaken(ctx: GatherCtx, g: Gather, before: number, locs: read
     return held(g.id) <= before && bare();
 }
 
-async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, offline: CoalOffline | null): Promise<StepOutcome> {
+async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, offline: CoalOffline | null, passing = false): Promise<StepOutcome> {
     const { s, st, held } = ctx;
     const src = MINE_SOURCES[g.id]!, inv = st()?.inventory ?? [];
     const full = { error: `inventory full mining ${src.name}` };
@@ -533,6 +533,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
                 return 'depleted';
             }
         }
+        if (passing) return 'break';
         if (offline?.mined && g.id === 453) {
             const ask = offlineRespawnAsk({ waitTicks: COAL_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
             if (ask) return { error: `coal depleted held=${before} ${ask}` };
@@ -1348,7 +1349,8 @@ export async function gatherItems(
     world: World,
     planned: readonly Gather[],
     walk: (to: Tile) => Promise<{ ok: boolean; reason?: string; detail?: string }> = to => goTo(s, world, to, accountOf(s), { legTimeoutTicks: 100 }),
-    opts: { destination?: Tile; offlineRespawn?: boolean; offlineTravel?: boolean; near?: Tile } = {},
+    // passing: a stop on another walk, which leaves a bare mine and waits for no rock.
+    opts: { destination?: Tile; offlineRespawn?: boolean; offlineTravel?: boolean; near?: Tile; passing?: boolean } = {},
 ): Promise<string | null> {
     const st = () => s.sdk.getState() as any;
     const held = (id: number) => count((st()?.inventory ?? []).map((i: any) => ({ id: i.id, count: i.count })), id);
@@ -1479,7 +1481,7 @@ export async function gatherItems(
                     ? { mined: before > onArrival || before > gatherStart, get nextSite() { return coalNext()?.site ?? null; } }
                     : null;
                 const outcome: StepOutcome =
-                    g.how === 'mine' ? await stepMine(ctx, g, at, before, offline)
+                    g.how === 'mine' ? await stepMine(ctx, g, at, before, offline, opts.passing)
                         : g.how === 'chop' ? await stepChop(ctx, g, at, before)
                         : g.how === 'burn' ? await stepBurn(ctx, g, before)
                         : g.how === 'use' ? await stepUse(ctx, g, at, before)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CHOMPY_SEASONINGS, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -61,6 +61,18 @@ describe('passing stops', () => {
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: [{ id: COINS, count: 100 }], free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('complete'), { pack, bank: rich, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', chompy('not started'), { pack, bank: rich, free: 19 }, {})).toEqual([]);
+    });
+
+    test('the Scorpion Catcher sweep takes the best pickaxe for the coal of Elemental Workshop', () => {
+        const COAL = 453, STEEL = 1269, BRONZE = 1265;
+        expect(needs(presetFor('elemental'), false, 'elemental').get(COAL)).toBe(4);
+        const elemental = (state: string) => [{ name: 'Elemental Workshop', state }];
+        expect(coalShort(elemental('not started'), 1)).toBe(3);
+        expect(coalShort(elemental('complete'), 0)).toBe(0);
+        const bank = [{ id: BRONZE, count: 1 }, { id: STEEL, count: 1 }], pack: { id: number; count: number }[] = [];
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank, free: 19 }, ON)).toEqual([{ id: STEEL, count: 1 }]);
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack: [{ id: BRONZE, count: 1 }], bank, free: 19 }, ON)).toEqual([]);
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank: [...bank, { id: COAL, count: 4 }], free: 19 }, ON)).toEqual([]);
     });
 
     test('Crandor gives the Observatory at most the 2 planks in reach', () => {
