@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { lundailBuyOrder, lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
 import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, summonsKnight, summonsPickAllowed } from './regicide-prep';
 
@@ -223,4 +223,10 @@ test('the messenger wait covers one whole timer interval and stays under the pla
     const src = await Bun.file(new URL('./regicide-prep.ts', import.meta.url)).text();
     expect(src).toMatch(/declarePlannedWait\(q\.s, 'regicide-messenger', MESSENGER_WAIT_TICKS \+ 20\)/);
     expect(src).toMatch(/q\.s\.tick\(\) - waiting < MESSENGER_WAIT_TICKS/);
+});
+
+test('a Lundail visit buys the cheap runes before the laws and the natures after them', () => {
+    const ids = (rows: readonly { id: number }[]) => rows.map(r => r.id);
+    expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 561 }, { id: 556 }, { id: 557 }, { id: 564 }, { id: 560 }]))).toEqual([556, 557, 564, 563, 561, 560]);
+    expect(ids(lundailBuyOrder([], [{ id: 561 }]))).toEqual([561]);
 });

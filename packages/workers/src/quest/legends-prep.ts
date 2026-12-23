@@ -740,6 +740,19 @@ export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
     if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
 }
 
+/** Lundail's runes of a few coins each, plus the few cosmics of a Ring of Forging. */
+const LUNDAIL_CHEAP_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 558, 559, 564]);
+
+/**
+ * The buy order of one Lundail visit: the cheap runes, the laws, then the natures, chaos and deaths. The law price
+ * climbs from 125 to over 220 coins, and a shelf below its 250 costs more than the coins planned at a full shelf. With
+ * the laws first, live NotHaggis (182 on the shelf) had 233 coins left for 182 airs, 5 earths and 4 cosmics: it banked
+ * 97 laws and 47 airs, and each teleport and Telekinetic Grab takes both.
+ */
+export function lundailBuyOrder<T extends { id: number }>(laws: readonly T[], extras: readonly T[]): T[] {
+    return [...extras.filter((e) => LUNDAIL_CHEAP_RUNES.has(e.id)), ...laws, ...extras.filter((e) => !LUNDAIL_CHEAP_RUNES.has(e.id))];
+}
+
 export interface AcquireLundailOptions {
     selfFundAlch?: {
         toLevel: number;
@@ -911,8 +924,10 @@ export async function acquireCosmicRunes(
             const remainingNonNatures = extraShort.filter((e) => e.id !== NATURE_RUNE);
             await buyFromNpcShop(q, /^lundail$/i, [
                 ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-                ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
-                ...remainingNonNatures.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+                ...lundailBuyOrder(
+                    needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
+                    remainingNonNatures.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+                ),
             ]);
             // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
             const isWorn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
@@ -929,8 +944,10 @@ export async function acquireCosmicRunes(
             await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
             await buyFromNpcShop(q, /^lundail$/i, [
                 ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-                ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
-                ...extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+                ...lundailBuyOrder(
+                    needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
+                    extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+                ),
             ]);
             await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
         }
@@ -938,8 +955,10 @@ export async function acquireCosmicRunes(
         await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
         await buyFromNpcShop(q, /^lundail$/i, [
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-            ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : []),
-            ...extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+            ...lundailBuyOrder(
+                needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
+                extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+            ),
         ]);
         await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
     }

@@ -154,9 +154,11 @@ export const magicGuildSpend = (unitCost: number, units: number) => Math.ceil(sh
 // after cook-catherby, near the lever: it adds 196-241 ticks to the next row (hosted runs 50006358123, 50006362729).
 // The spells need Magic 45 (Camelot Teleport); an account below it gets no use from the runes and skips the trip.
 // The trip also buys the Telekinetic Grab runes of craft-flax: the Entrana glass worker grabs the 2 water seaweed spawns
-// a cycle (bank-artisan/crafting.ts entranaTelegrabRunes: 2 casts a cycle plus a spare cycle, 102 for 494 glass; hosted
-// run 50018078942 made 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air.
-export const TELEGRAB_GLASS = { law: 102, air: 102 } as const;
+// a cycle (bank-artisan/crafting.ts entranaTelegrabRunes: 2 casts a cycle plus a spare cycle; hosted run 50018078942 made
+// 530 glass in 13,925 ticks against 15,274). Each cast takes 1 law and 1 air. The account reaches the row with the
+// Elemental Workshop XP and needs 299 glass: 30 cycles, 60 casts (live DeadHaggis and MoreHaggis GLASS_ENTRANA_RESULT).
+// MoreHaggis had runes for 30 casts and took 7,079 ticks against 6,662.
+export const TELEGRAB_GLASS = { law: 62, air: 62 } as const;
 export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } } as const;
 /** Ring of Forging (4x Lvl-3 Enchant: 4 cosmic + 20 fire) plus Lumbridge & Varrock teleports for smith-superheat-shop-99,
  *  bundled into lundail-runes so smith-superheat-shop-99 skips its empty 321t Wilderness Lundail trip when natures are reserved. */
@@ -326,11 +328,12 @@ export const LATE_QP_TAIL_LAWS = 16;
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
  * is absent from the order or comes before every `from` row keeps nothing.
+ * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
+ * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
 export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string }
 export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: TELEGRAB_GLASS.law, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
-    { name: 'airrune', count: TELEGRAB_GLASS.air, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
     { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
     { name: 'lawrune', count: REGICIDE_BANK_LAWS, from: ['magic-alch-lundail'], until: 'regicide', why: 'Regicide bank laws (no Lundail trip of its own)' },
     { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar + Troll Romance)' },
@@ -393,6 +396,12 @@ export const ROPE = 954, DIG_ROPES = 2, QUEST_ROPES = DIG_ROPES + 1;
 export const DIG_ROPE_STEP: RowStep = {
     text: `scripts/aio-market.ts ITEMS=^Rope$ STOCK_TARGET=${QUEST_ROPES} STOP_AT_TARGET=1 MAX_ITEMS=${QUEST_ROPES} MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:adventurershop 600`,
     skipIfOwnedIds: [ROPE], skipIfOwnedMin: QUEST_ROPES,
+};
+// Betty (Port Sarim, 1,000 air runes) is on the glass row's way from Draynor to the monks. An account that comes with fewer
+// airs than laws grabs too few seaweeds: a Lundail trip short of coins banked 47 of 209 airs (live NotHaggis plan-33).
+export const TELEGRAB_AIR_STEP: RowStep = {
+    text: `scripts/aio-market.ts ITEMS=^Air.rune$ STOCK_TARGET=${TELEGRAB_GLASS.air} STOP_AT_TARGET=1 MAX_ITEMS=${TELEGRAB_GLASS.air} MAX_SPEND=400 FLOAT=400 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy betty 600`,
+    skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_GLASS.air, needsLevel: { skill: 'Magic', level: 33 },
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks
@@ -924,7 +933,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'fishing-contest': { steps: [sweep('fishingcompo', 'Fishing Contest')], evidence: 'quest-fishingcompo.ts 415t' },
     'craft-flax': {
-        steps: [{ text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000 TELEGRAB=1', trains: { skill: 'Crafting', level: 99 } }],
+        steps: [
+            { ...TELEGRAB_AIR_STEP, skipAtLevel: { skill: 'Crafting', level: 99 } },
+            { text: 'scripts/aio-skiller.ts crafting glass ENTRANA=1 MEMBERS=1 TARGET_LEVEL=99 CAP=40000 TELEGRAB=1', trains: { skill: 'Crafting', level: 99 } },
+        ],
         evidence: 'extra:craft-entrana-glass-99 (bankless Entrana glassblowing to Crafting 99); extra:craft-entrana-glass-telegrab-99 (Telekinetic Grab of the two water seaweed spawns)',
     },
     'water-talisman': {
