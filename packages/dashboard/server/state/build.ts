@@ -12,7 +12,7 @@ import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } fro
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
-import { readRace, type Race } from '../../../../tools/race';
+import { readRace, type Race } from '../../../../scripts/ironman-live-run/race-read';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';

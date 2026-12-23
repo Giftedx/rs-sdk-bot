@@ -1,5 +1,5 @@
 // The splits of one live Iron Man run, as a speedrun timer shows them: one clock, one line for each of the 22 boards,
-// each against the best finished run. Pure: tools/race.ts reads the files, the dashboard's Race panel and
+// each against the best finished run. Pure: scripts/ironman-live-run/race-read.ts reads the files, the dashboard's Race panel and
 // `bun tools/race.ts` draw the result.
 import { boardIdOf, boardMax, ironmanBoards, OVERALL_CATEGORY, QP_CATEGORY, type IronSnapshot } from './ironman-hiscores';
 

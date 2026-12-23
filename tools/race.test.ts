@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countLog, emptyCount, RUNNER_SCRIPT } from './ironman-now';
-import { raceText, readRace, type Race } from './race';
+import { countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
+import { readRace, type Race } from '../scripts/ironman-live-run/race-read';
+import { raceText } from './race';
 
 test('the log count adds every attempt, a new login, and lines cut between two reads', () => {
     const log = [

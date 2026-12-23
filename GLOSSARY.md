@@ -415,7 +415,7 @@ _Source_: `packages/core/src/leg-cache.ts`, `packages/core/src/walk-leg.ts`
 **Board clock**:
 The time of a run on every open board: its logged-in ticks plus 6 for each relog. All 22 boards share this one clock, and a board keeps the clock value at which it completes.
 _Avoid_: playtime (it has no relog cost), wall time
-_Source_: `tools/race.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
+_Source_: `scripts/ironman-live-run/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
 
 **Split**:
 One board of a run on the board clock: the hiscore time when it is done, else the projected time from the clock and the plan ticks still to play. Its difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.

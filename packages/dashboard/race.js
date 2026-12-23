@@ -1,5 +1,5 @@
 // The Race panel: the live Iron Man runs as a speedrun timer. One clock, 22 splits, each against the best finished run.
-// Pure functions from the server's `splits` state (tools/race.ts readRace) to HTML, so bun tests them. operations.js
+// Pure functions from the server's `splits` state (scripts/ironman-live-run/race-read.ts) to HTML, so bun tests them. operations.js
 // owns the panel and its clicks; client-shell.js takes the overlay lines. Only the owner's state holds `splits`.
 (function (global) {
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
