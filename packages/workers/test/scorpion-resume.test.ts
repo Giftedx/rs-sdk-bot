@@ -7,7 +7,7 @@ import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ardyLeverCooldownTicks, pullArdyLever, slashYanilleWeb } from '../src/quest/legends-prep';
+import { ardyLeverCooldownTicks, cutWebOnce, pullArdyLever, slashYanilleWeb } from '../src/quest/legends-prep';
 import {
     CHOMPY_ROAST_POST_COOK_DELAY_TICKS,
     CHOMPY_TOAD_PUSH_DELAY_TICKS,
@@ -325,4 +325,27 @@ test('pullArdyLever never resends OpLoc while player.delayed is true', async () 
     } as any;
     await pullArdyLever(q);
     expect(ops).toEqual([{ tick: 2, delayed: false }]);
+});
+
+test('cutWebOnce returns at the fail message, at the cleared web, and at the cap', async () => {
+    const run = async (failAt: number, clearAt: number, old: number) => {
+        let tick = 0, sends = 0;
+        const msgs = Array.from({ length: old }, (_, i) => ({ text: 'You fail to cut through it.', observationId: i + 1 }));
+        const q = {
+            st: () => ({ gameMessages: msgs }),
+            waitUntil: async (ok: () => boolean, max: number) => {
+                for (let i = 0; i < max && !ok(); i++) {
+                    tick++;
+                    if (tick === failAt) msgs.push({ text: 'You fail to cut through it.', observationId: old + 1 });
+                }
+                return ok();
+            },
+        };
+        await cutWebOnce(q as never, async () => { sends++; }, () => tick >= clearAt);
+        return { tick, sends };
+    };
+    expect(await run(1, 99, 0)).toEqual({ tick: 1, sends: 1 });
+    expect(await run(1, 99, 3)).toEqual({ tick: 1, sends: 1 });
+    expect(await run(99, 2, 3)).toEqual({ tick: 2, sends: 1 });
+    expect(await run(99, 99, 3)).toEqual({ tick: 6, sends: 1 });
 });
