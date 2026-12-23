@@ -31,6 +31,17 @@ export const bronzeBarsFor = (xp: number, level = 15) => Math.max(0, Math.ceil((
 // Iron ores for the bars still needed: two a bar (half the smelts fail) and two more, within the free pack slots.
 export const ironOresFor = (barsNeeded: number, freeSlots: number) => Math.max(0, Math.min(freeSlots, barsNeeded * 2 + 2));
 
+/**
+ * The knife and normal log of the 3-tick mining reset (knife-reset.ts) that the account lacks, log first: a log lies at
+ * the foot of the Wizards' Tower where imp-catcher ends, the knife beside Bob's in Lumbridge. The nail trip after The
+ * Knight's Sword and wc-3t-draynor use both again. Nothing without a bank view: the bank may hold them.
+ */
+export function knifeKitGathers(packIds: Iterable<number>, bankIds: Iterable<number> | undefined): Gather[] {
+    if (!bankIds) return [];
+    const owned = new Set([...packIds, ...bankIds]);
+    return [NORMAL_LOG, KNIFE].filter(id => !owned.has(id)).map(id => ({ id, count: 1, how: 'spawn' }));
+}
+
 // The three rocks share a mine. Reserve both inputs for each bronze bar before using spare slots for iron.
 export function unlockOres(bronze: number, slots: number, mining: number): Gather[] {
     const iron = mining >= 15 ? ironOresFor(IRON_BARS, slots - 2 * bronze) : 0;
@@ -86,6 +97,12 @@ export async function smithUnlock(s: Session) {
         return !!p && p.level === to.level && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= tol;
     };
     const startAtVarrock = near(VARROCK_EAST_BANK, 30);
+    const kit = startAtVarrock ? [] : knifeKitGathers(s.sdk.getInventory().map(i => i.id), s.bankView?.()?.map(i => i.id));
+    for (const g of kit) {
+        // The reset only saves ticks: a refused pickup leaves plain mining.
+        const why = await gatherItems(s, await getWorld(), [g]).catch(String);
+        console.log(`SMITH_KNIFE_KIT ${JSON.stringify({ item: g.id, held: held(s, g.id), why: why ?? null, ticks: s.tick() - start })}`);
+    }
     const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
     await walk(s, startBank, startAtVarrock ? 'Varrock east bank' : 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('start bank did not open');

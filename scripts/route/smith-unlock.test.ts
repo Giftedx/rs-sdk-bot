@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { BRONZE_BAR_XP, bronzeBarsFor, ironOresFor, unlockOres } from './smith-unlock';
+import { BRONZE_BAR_XP, bronzeBarsFor, ironOresFor, knifeKitGathers, unlockOres } from './smith-unlock';
 
 test('the Falador unlock takes iron on the bronze trip without crowding out tin or the pickaxe', () => {
     const bronze: ReturnType<typeof unlockOres> = [{ id: 436, count: 12, how: 'mine' }, { id: 438, count: 12, how: 'mine' }];
@@ -24,4 +24,12 @@ test('iron ores: two a bar and two more, within the free slots', () => {
     expect(ironOresFor(1, 15)).toBe(4);
     expect(ironOresFor(2, 3)).toBe(3);
     expect(ironOresFor(0, 15)).toBe(2);
+});
+
+test('the unlock picks up the knife and log only when a bank view shows that the account owns none', () => {
+    const log = { id: 1511, count: 1, how: 'spawn' as const }, knife = { id: 946, count: 1, how: 'spawn' as const };
+    expect(knifeKitGathers([1265], [995])).toEqual([log, knife]);
+    expect(knifeKitGathers([1511], [995])).toEqual([knife]);
+    expect(knifeKitGathers([], [946, 1511])).toEqual([]);
+    expect(knifeKitGathers([1265], undefined)).toEqual([]);
 });
