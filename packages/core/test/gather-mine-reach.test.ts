@@ -232,6 +232,12 @@ test('a rock that a rival empties is left for the next rock within two ticks, an
   if(clicks.length>12)ids.push(IRON);
   return {success:true};
  };
+ // A stop on another walk gives the mine up after three taken rocks, and the other mines are outside the stop.
+ let walks=0;
+ const once:typeof f.walk=async(...a)=>walks++?{ok:false,detail:'outside the passing stop'} as any:f.walk(...a);
+ expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:IRON,count:1,how:'mine'}],once,{passing:true})).toBeString();
+ expect(clicks).toHaveLength(3);
+ clicks.length=0;
  expect(await gatherItems(s,{} as Parameters<typeof gatherItems>[1],[{id:IRON,count:1,how:'mine'}],f.walk)).toBeNull();
  expect(clicks).toHaveLength(13);
  clicks.slice(1).forEach((c,i)=>expect(c.tick-clicks[i]!.tick).toBeLessThanOrEqual(8));

@@ -54,6 +54,8 @@ import {
 type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | 'depleted' | 'taken' | { error: string };
 /** The most taken rocks or trees that take no try from a series. */
 const TAKEN_ROCKS = 60;
+/** A stop on another walk leaves a crowded mine after this many taken rocks: a live stop spent 300 ticks on 4 coal. */
+const PASSING_TAKEN_ROCKS = 3;
 /** An own ore or log can reach the pack a tick after its source turns bare. */
 const OWN_ORE_TICKS = 1;
 // A live Ironman mine gather that may settle a coal respawn offline: `mined` when this gather has confirmed ore,
@@ -1522,6 +1524,7 @@ export async function gatherItems(
                     break;
                 }
                 if (outcome === 'taken' && takenRocks++ < TAKEN_ROCKS) tries--;
+                if (opts.passing && takenRocks >= PASSING_TAKEN_ROCKS) break;
                 if (outcome === 'continue' || outcome === 'taken') continue;
                 await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
             }
