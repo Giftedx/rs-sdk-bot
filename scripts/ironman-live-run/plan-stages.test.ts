@@ -1172,9 +1172,13 @@ describe('the row runner rules', () => {
         }, 'HaggisIron');
         expect(status('started')!.startedQuests!.has("hero's quest")).toBe(true);
         expect(purchaseCost('heroes-quest', cost, status('started'))).toBe(60);
-        expect(purchaseCost('heroes-quest', cost, status('not started'))).toBe(cost);
+        // The armour is worn and one law, air and fire rune are held: the row prices the 23 runes short of its teleports.
+        const runesOnly = 23 * 24 + 135 + 60;
+        expect(purchaseCost('heroes-quest', cost, status('not started'))).toBe(runesOnly);
         // Without the tinderbox the eel is not cooked: the prep runs and the row keeps its price.
-        expect(purchaseCost('heroes-quest', cost, status('started', kit.filter(i => i.id !== 590)))).toBe(cost);
+        expect(purchaseCost('heroes-quest', cost, status('started', kit.filter(i => i.id !== 590)))).toBe(runesOnly);
+        // No bank read: the planner's price.
+        expect(purchaseCost('heroes-quest', cost, null)).toBe(cost);
         expect(purchaseCost('rune-axe', 500, status('started'))).toBe(500);
     });
 

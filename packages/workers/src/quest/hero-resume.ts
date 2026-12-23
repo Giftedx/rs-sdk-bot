@@ -2,6 +2,7 @@
 // and the heroes-quest row price in scripts/ironman-live-run/plan-row-live.ts). The journal text and the stage values come
 // from the server: quests/quest_hero/scripts/hero_journal.rs2 and configs/quest_hero.constant (%heroquest).
 import { journalText } from '../../../core/src/quest-journal';
+import { spellRunes } from './teleport-runes';
 
 // The partner can wait longer than the default stall limit during the Grip rendezvous.
 export function heroQuestCap(raw: string | undefined): number {
@@ -11,9 +12,40 @@ export function heroQuestCap(raw: string | undefined): number {
 }
 
 const ITEM = {
-    coins: 995, gloves: 1580, feather: 1583, rawEel: 2148, eel: 2149, armband: 1579, candle: 1577, gripKeys: 1588, oil: 1582,
+    coins: 995, gloves: 1580, feather: 1583, rawEel: 2148, eel: 2149, armband: 1579, candle: 1577, gripKeys: 1588, slime: 1581, oil: 1582,
     oilyRod: 1585, rod: 307, bait: 313, harraUnf: 97, logs: 1511, tinderbox: 590, helm: 1165, body: 1125, legs: 1077,
 } as const;
+
+/**
+ * The teleports quest-hero.ts blackarm casts from Valaine to the cooked eel, in route order: to Falador with the armour,
+ * to Katrine from the Ice Queen, to Seers for Captain Barnaby, to Katrine with the candlesticks, off Entrana, and out of
+ * Taverley dungeon. Each saves more ticks than its runes cost in coins at the knight rate: live NotHaggis walked the
+ * last three (269 ticks against 35, 321 against 251, 157 against 12).
+ */
+export const HERO_TELEPORTS = [
+    'magic:falador_teleport', 'magic:varrock_teleport', 'magic:camelot_teleport', 'magic:varrock_teleport',
+    'magic:falador_teleport', 'magic:falador_teleport',
+] as const;
+
+/** The runes of HERO_TELEPORTS by item id (law, air, water, fire). */
+export function heroTeleportBill(casts: readonly string[] = HERO_TELEPORTS): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const comp of casts) {
+        for (const [id, n] of Object.entries(spellRunes(comp) ?? {})) out[Number(id)] = (out[Number(id)] ?? 0) + n;
+    }
+    return out;
+}
+
+/** The item that makes the unfinished potion during the quest: a vial of water, or an empty vial for the Falador pump. */
+export const HERO_VIALS = [227, 229] as const;
+
+/**
+ * True when the harralander can wait for the eel trip: no potion and no herb is held, and a vial is. The Chaos druids
+ * stand in Taverley dungeon between its ladder and the deep gate, so quest-hero.ts passes them on the way to the lava.
+ */
+export function heroHerbDeferred(held: (id: number) => number): boolean {
+    return ![ITEM.harraUnf, 205, 255, ITEM.oil, ITEM.oilyRod].some(id => held(id) > 0) && HERO_VIALS.some(id => held(id) > 0);
+}
 
 /** Minimum coins needed on a deferred-Gerrant kit (rod + 25 bait ~85 gp + 30 gp Barnaby ship + margin). */
 export const HERO_DEFER_GERRANT_MIN_COINS = 125;
@@ -83,7 +115,9 @@ export function heroBlackArmPlan(stage: number, held: (id: number) => number): H
         gripKill: stage < s.looted && !has(ITEM.gripKeys),
         treasure: stage < s.looted,
         armband: stage < s.armband,
-        gerrant: !has(ITEM.oilyRod) && !has(ITEM.rawEel) && !has(ITEM.eel),
+        // With the slime or the oil and a rod with bait, nothing at Gerrant is left: eel() makes the oily rod.
+        gerrant: !has(ITEM.oilyRod) && !has(ITEM.rawEel) && !has(ITEM.eel)
+            && !((has(ITEM.slime) || has(ITEM.oil)) && has(ITEM.rod) && has(ITEM.bait)),
         entrana: !has(ITEM.feather),
         eel: !has(ITEM.eel),
         finish: stage < s.complete,
@@ -93,7 +127,7 @@ export function heroBlackArmPlan(stage: number, held: (id: number) => number): H
 /**
  * The hero-prep kit for the rest of a started Black Arm run: the black armour (or an item from past the mansion: Grip's
  * keys, a candlestick, the armband), and the lava eel or what makes it (the oily rod, or a rod with the harralander
- * potion or the blamish oil; fishing bait; a tinderbox and logs for the fire).
+ * potion, the blamish oil or a vial for the potion; fishing bait; a tinderbox and logs for the fire).
  */
 export function heroResumeKitHeld(held: (id: number) => number): boolean {
     const has = (id: number) => held(id) > 0;
@@ -102,11 +136,37 @@ export function heroResumeKitHeld(held: (id: number) => number): boolean {
     // A cooked or raw lava eel needs no rod, bait, or logs/tinderbox: quest-hero.ts cooks a raw eel on a permanent
     // Falador Range (2988,3365) whenever logs or a fire are unavailable.
     if (has(ITEM.eel) || has(ITEM.rawEel)) return armour;
-    const hasHerbOrOil = has(ITEM.harraUnf) || has(ITEM.oil);
+    const hasHerbOrOil = has(ITEM.harraUnf) || has(ITEM.oil) || heroHerbDeferred(held);
     const deferredGerrant = hasHerbOrOil && held(ITEM.coins) >= HERO_DEFER_GERRANT_MIN_COINS;
     const rod = has(ITEM.oilyRod) || (has(ITEM.rod) && hasHerbOrOil);
     const fish = has(ITEM.rawEel) || (rod && has(ITEM.bait)) || deferredGerrant;
     return armour && fish && has(ITEM.tinderbox) && has(ITEM.logs);
+}
+
+/** The armour shops' full-shelf prices (Horvik's body, Valaine's helm and legs at 1.3 times the cost) and the item costs. */
+export const HERO_ARMOUR: readonly { id: number; cost: number; price: number }[] = [
+    { id: ITEM.body, cost: 3840, price: 3840 },
+    { id: ITEM.helm, cost: 1056, price: 1372 },
+    { id: ITEM.legs, cost: 1920, price: 2496 },
+];
+/** The coins that stay after the armour: Gerrant's rod (7) and 25 bait (80), Captain Barnaby (30) and a margin. */
+export const HERO_POST_ARMOUR_COINS = 135;
+/** Aubury's highest rune price: an element at 500 or more under its 2,000 shelf (shop.rs2 calc_shop_value). */
+export const HERO_RUNE_PRICE_MAX = 24;
+/** hero-prep.ts planHeroArmourCoins sells armour below this budget: the item costs with a margin and a reserve. */
+export const HERO_PRICE_MARGIN = 1.12, HERO_COIN_RESERVE = 300;
+
+/**
+ * The coins the row spends from what the account owns: the armour not owned, the teleport runes short of
+ * heroTeleportBill at Aubury's highest price, then Gerrant and the ships. Live NotHaggis farmed the armour alone: the
+ * runes took 22 coins of the platelegs' price, and the walk to Louie Legs in Al Kharid cost about 300 ticks.
+ */
+export function heroRowCoins(have: (id: number) => number): number {
+    const armour = HERO_ARMOUR.filter(a => have(a.id) < 1);
+    const runes = have(563) < 1 ? 0 : [554, 555, 556].reduce((n, id) => n + Math.max(0, (heroTeleportBill()[id] ?? 0) - have(id)), 0);
+    const exact = armour.reduce((n, a) => n + a.price, 0) + runes * HERO_RUNE_PRICE_MAX + HERO_POST_ARMOUR_COINS + HERO_RESUME_FARES;
+    const budget = Math.ceil(armour.reduce((n, a) => n + a.cost, 0) * HERO_PRICE_MARGIN) + HERO_COIN_RESERVE;
+    return Math.max(exact, budget);
 }
 
 /** The coins a resumed Black Arm run can still spend: the Brimhaven customs ship and Captain Barnaby, 30 each. */

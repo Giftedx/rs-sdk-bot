@@ -55,6 +55,10 @@ describe('heroBlackArmPlan', () => {
         expect(heroBlackArmPlan(13, counts([2149])).eel).toBe(false);
         expect(heroBlackArmPlan(9, counts([])).hideout).toBe(false);
         expect(heroBlackArmPlan(9, counts([])).garv).toBe(true);
+        // Gerrant's slime with a rod and bait: the druids and the oil are on the eel trip.
+        expect(heroBlackArmPlan(13, counts([1583, 1581, 307, 313])).gerrant).toBe(false);
+        expect(heroBlackArmPlan(13, counts([1583, 1582, 307, 313])).gerrant).toBe(false);
+        expect(heroBlackArmPlan(13, counts([1583, 1581, 307])).gerrant).toBe(true);
     });
 });
 
@@ -79,6 +83,10 @@ describe('heroResumeKitHeld', () => {
         expect(heroResumeKitHeld(counts([1588, 2148, 590, 1511]))).toBe(true);
         expect(heroResumeKitHeld(counts([1588, 1585, 590, 1511]))).toBe(false);
         // A deferred-Gerrant kit holds harralander (unf) + >=125 coins (buys rod + bait at Gerrant during quest-hero).
+        // A vial in place of the potion: quest-hero hunts the harralander on the eel trip.
+        const noPotion = LIVE.filter(i => i !== 97);
+        expect(heroResumeKitHeld(counts(noPotion))).toBe(false);
+        for (const vial of [227, 229]) expect(heroResumeKitHeld(counts([...noPotion, vial]))).toBe(true);
         const noRodBait = LIVE.filter(i => i !== 307 && i !== 313 && i !== 995);
         expect(heroResumeKitHeld(id => (id === 995 ? 125 : counts(noRodBait)(id)))).toBe(true);
         expect(heroResumeKitHeld(id => (id === 995 ? 124 : counts(noRodBait)(id)))).toBe(false);

@@ -246,7 +246,19 @@ export function shopRoomDrops(pack: readonly { id: number; slot: number }[], req
     return pack.filter((i) => junk.has(i.id)).slice(0, short).map((i) => i.slot);
 }
 
+/** The most units, up to `need`, that `coins` buy one at a time: `price` is the unit price at a shelf count. */
+export function unitsWithin(coins: number, need: number, shelf: number, price: (shelf: number) => number): number {
+    let left = coins;
+    for (let n = 0; n < need; n++) {
+        left -= price(shelf - n);
+        if (left < 0) return n;
+    }
+    return need;
+}
+
 export interface ShopBuyOptions {
+    /** Coins that stay in the pack: each buy stops at the unit whose live shelf price would go under `keep`. */
+    coins?: { keep: number; price: (id: number, shelf: number) => number };
     /** Items the caller does not need: dropped, before the shop opens, when the pack has no room for the buy. */
     junk?: ReadonlySet<number>;
 }
@@ -294,7 +306,14 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
                 markShopItemDrained(npcPattern, spec.id);
                 continue;
             }
-            const buyAmt = shopBuyAmount(need, match.count, spec.leave);
+            const shelfAmt = shopBuyAmount(need, match.count, spec.leave);
+            const buyAmt = opts.coins && shelfAmt > 0
+                ? unitsWithin(q.cnt(995) - opts.coins.keep, shelfAmt, match.count, (shelf) => opts.coins!.price(spec.id, shelf))
+                : shelfAmt;
+            if (shelfAmt > 0 && buyAmt <= 0) {
+                console.log(`SHOP_BUY_COINS_SHORT ${JSON.stringify({ id: spec.id, shelf: match.count, coins: q.cnt(995), keep: opts.coins?.keep })}`);
+                continue;
+            }
             if (buyAmt <= 0) {
                 console.log(`SHOP_BUY_LEAVE ${JSON.stringify({ id: spec.id, shelf: match.count, leave: spec.leave ?? 0 })}`);
                 continue;
