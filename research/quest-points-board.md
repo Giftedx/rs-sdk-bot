@@ -2146,3 +2146,15 @@ Hitpoints with 99 in every skill. Left out: Shield of Arrav, Hero's Quest and Le
 data (`packages/dashboard/client-assets/quest-reqs.json`) and the practice pack. Gap: the practice runs start at 99 in
 every skill with a full pack, so a lower account is a first live pilot, not a proved run; no account holds the pack of most
 quests yet.
+
+### Tribal Totem and Tai Bwo Wannai Trio in one Karamja visit
+
+**Claim:** the row `qp-mid-late` takes 3,853, 3,674 and 3,622 ticks with one Karamja visit, against 4,044, 4,067 and 4,347 with two (MEASURED practice, seeds 7, 8, 9). Conditions: the start beside the Gnome Stronghold (2570,3461), every skill 99, Shilo Village and the spirit trees open. Evidence: bench case `extra:totem-tbwt-row`, hosted runs 51401298316 and 51400711823.
+
+- The 2 toad's legs of the Agility potion come before Tribal Totem (`tbwt-agility-potion.ts legs`, 162 ticks). Without them the potion step leaves Karamja for the Gnome swamp and comes back.
+- After Tribal Totem the pack holds the small net and the coins, so the step needs no bank. It drops food and low runes, fishes 22 karambwanji, starts the quest at Timfraku and serves Lubufu before the arena (`quest-tbwt.ts` with `until: 'lubufu'`). The quest's own pack holds 13 of the 20 fish, so it walks the lake and Lubufu twice.
+- The cart from Brimhaven goes to Shilo Village, where Obli sells the vials and the bank holds the quest kit.
+- A click on the net spot right after each catch gives the next karambwanji 5 ticks later. The spot's own loop takes 6, and a click between two catches stops it (`skill_fishing/scripts/fishing_spots/tbwt.rs2`, `attempt_fish_karambwanji` and `fish_karambwanji`).
+- Each try for a raw karambwan uses its bait, also a failed one. At Fishing 99 a try has 62%, so 2 baits give 86%.
+
+**Gap:** the arena takes about 630 of these ticks and waits for its ticket pillar.

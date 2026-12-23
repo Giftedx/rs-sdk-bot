@@ -7,7 +7,7 @@
 // `legs` takes the 2 toad's legs alone, before Tribal Totem: the potion then needs no trip off Karamja.
 // Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
 //        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
-import { ensureBankOpen } from '../../packages/core/src/bank-trip';
+import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import { gameTextWatch } from '../../packages/core/src/game-messages';
@@ -1119,13 +1119,9 @@ async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boo
     await walkToTile(s, SHILO_BANK, 'Shilo bank for the legs', 3);
     const open = await ensureBankOpen(s as any, { targetBank: SHILO_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
     if (!open.ok) throw Error(`failed to open the Shilo bank: ${open.message ?? 'unknown'}`);
-    for (const [id, want] of [[TOADS_LEGS, 2], [VIAL_WATER, 2]] as const) {
-        const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id), need = Math.min(want - held(s, id), row?.count ?? 0);
-        if (!row || need <= 0) continue;
-        const goal = held(s, id) + need;
-        await s.bot.withdrawItem(row, need);
-        await waitUntil(s, () => held(s, id) >= goal, { timeoutTicks: 5 });
-    }
+    const take = ([[TOADS_LEGS, 2], [VIAL_WATER, 2]] as const)
+        .map(([id, want]) => ({ id, amount: Math.min(want - held(s, id), banked(s, id)) })).filter(r => r.amount > 0);
+    if (take.length && !(await withdrawBatchFast(s as any, take, undefined, { requireObservation: true })).ok) throw Error('the Shilo bank gave no potion kit');
     await s.bot.closeBank();
     await brewAgilityPotion(s);
     return true;
