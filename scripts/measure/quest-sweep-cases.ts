@@ -1441,7 +1441,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     ...([['extra:hero-row-live', { 995: 1786, 563: 102, 554: 30, 556: 117 }],
       ['extra:hero-row-live-no-air', { 995: 1746, 563: 84, 554: 28, 555: 2 }]] as const).map(([key, stacks]): BenchCase => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
-      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest', '--staged-helper', 'quest_hero_assist_staged'],
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest'],
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
       pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
       presetConfig: {
