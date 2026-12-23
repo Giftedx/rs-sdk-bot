@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
 import type { Race } from '../packages/planner/src/race-splits';
-import { joinLogs, readRace } from '../scripts/ironman-live-run/race-read';
+import { joinLogs, loggedAt, readRace } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
@@ -19,6 +19,31 @@ test('the log count adds every attempt, a relog, and lines cut between two reads
         countLog(parts, log.slice(cut));
         expect(parts).toEqual(read(log));
     }
+});
+
+test('a session total counts the ticks after the last health line', () => {
+    const lines = [head('01:00:00', 'plan-02'), 'START 1 1 0', health(300), 'LOGOUT logged-out', 'LEDGER ticks=412 xp=1', 'START 1 1 0', health(90), 'LEDGER ticks=60 xp=1', health(60), ''];
+    expect(countedTicks(read(lines.join('\n')))).toBe(412 + 90 + 60);
+});
+
+test('a helper bot in the same log starts no session of the account', () => {
+    const helper = ['START 9 9 0', 'LEDGER ticks=136 xp=1 bot=Helper', ''];
+    const fresh = read([head('01:00:00', 'plan-02'), 'START 1 1 0', health(150), health(300), ...helper, health(450), 'LEDGER ticks=500 xp=1 bot=Runner', ''].join('\n'));
+    expect(countedTicks(fresh)).toBe(500);
+    // The session came from the stage before, so the only login line in this log is the helper's.
+    const carried = read([head('02:00:00', 'plan-03'), ...helper, health(1500), health(1700), ''].join('\n'));
+    expect(countedTicks(carried)).toBe(200);
+    const before = read([head('01:00:00', 'plan-02'), 'START 1 1 0', health(100), health(1400), ''].join('\n'));
+    expect(joinLogs([{ stage: 'plan-02', count: before }, { stage: 'plan-03', count: carried }]).clock).toBe(1700);
+});
+
+test('the clock at an earlier time is never above the ticks that can have passed', () => {
+    const starts = [{ at: 1000, clock: 0 }, { at: 101_000, clock: 200 }];
+    expect(loggedAt(starts, 500, 400, 900)).toBe(0);
+    expect(loggedAt(starts, 41_000, 400, 900)).toBe(100);
+    expect(loggedAt(starts, 99_000, 400, 900)).toBe(200);
+    expect(loggedAt(starts, 141_000, 400, 900)).toBe(300);
+    expect(loggedAt(starts, 9_000_000, 400, 900)).toBe(900);
 });
 
 test('stages that share a session lose no ticks between their logs, in the order they were played', () => {
@@ -66,5 +91,10 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
         expect(run!.splits).toHaveLength(22);
         // Offline, the run keeps the clock of its last status.
         expect(readRace(root, now + 3_600_000).runs[0]).toMatchObject({ state: 'offline', clock: 426 });
+        appendFileSync(join(logs, 'plan-14-witchs-house.log'), 'LEDGER ticks=120 bot=RaceTest\n');
+        // A new login does not add the ticks of the session before it, which the status file still holds.
+        const next = new Date(now + 1000).toISOString();
+        writeFileSync(join(logs, 'plan-15-druidic-ritual.log'), `=== [${next}] START plan-15-druidic-ritual account=RaceTest ===\nSTART 1 1 0\n`);
+        expect(readRace(root, now + 2000).runs[0]!.clock).toBe(300 + 120 + 12);
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
