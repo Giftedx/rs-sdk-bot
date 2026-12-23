@@ -46,7 +46,11 @@ import {
     shouldAttemptShopUpgrade,
     tierBoundaryOf,
 } from './tools';
-import { offlineRespawnAsk } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, offlineRespawnAsk, respawnWatch, type RespawnWatch } from '../../../core/src/wait-offline';
+import { readWorldRoster } from '../../../core/src/site-census';
+import { accountServer } from '../../../core/src/quest-complete';
+import { isLiveWorld } from '../../../core/src/websocket-proxy';
+import { respawnTicks } from './mining-rotation';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 import { countById } from '../../../core/src/inventory-count';
 
@@ -1112,6 +1116,37 @@ export function seersProcessingGrove(tree: string) {
     throw Error('unsupported Seers processing grove');
 }
 
+/** The three magic trees of the Seers grove (maps m42_53). A camp of rival accounts cuts each one about 25 ticks after
+ *  it grows back, so an account that arrives finds three stumps. */
+export const SEERS_MAGIC_TREES: readonly { x: number; z: number }[] = [{ x: 2690, z: 3427 }, { x: 2691, z: 3424 }, { x: 2696, z: 3423 }];
+/** trees.dbrow magic_tree_table respawnrate, before the player count scales it (woodcut.rs2 get_logs). */
+export const MAGIC_TREE_RESPAWN = 400;
+/** The players online that size the respawn when the world feed gives no count. */
+const LIVE_PLAYERS_GUESS = 1_000;
+/** The logged-out wait for stumps whose cut tick was not seen. The trees stand for about 25 ticks each and grow back
+ *  within about 50 ticks of each other, so a longer wait can pass over all three. */
+const UNSEEN_STUMP_WAIT = 60;
+/** The relog (9 ticks) and the scan of a rerun. A shorter wait stays in game. */
+const GROVE_RERUN_TICKS = 15;
+
+/** Record each grove tree as standing or cut. True when every tree of the grove is in view as a stump. */
+export function observeMagicGrove(locs: readonly NearbyLoc[], watch: RespawnWatch, tick: number): boolean {
+    let stumps = 0;
+    for (const t of SEERS_MAGIC_TREES) {
+        const at = locs.filter(l => l.x === t.x && l.z === t.z);
+        const up = at.some(l => l.optionsWithIndex.some(o => /^chop down$/i.test(o.text)));
+        const stump = !up && at.some(l => /stump/i.test(l.name));
+        if (up || stump) watch.observe(`${t.x},${t.z}`, up, tick);
+        if (stump) stumps++;
+    }
+    return stumps === SEERS_MAGIC_TREES.length;
+}
+
+/** The logged-out wait of a grove of stumps, or null when the wait in game is cheaper. */
+export function magicGroveWait(watch: RespawnWatch, players: number, tick: number): string | null {
+    return offlineRespawnAsk({ waitTicks: watch.remaining(respawnTicks(MAGIC_TREE_RESPAWN, players), tick, UNSEEN_STUMP_WAIT), rerunCostTicks: GROVE_RERUN_TICKS });
+}
+
 export function processingTreeEdges(tree: { x: number; z: number }, width: number, length: number) {
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(length) || width < 1 || width > 4 || length !== width) {
         throw Error('native square tree footprint unknown');
@@ -1880,7 +1915,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const bankTile = local || draynor ? { x: 3092, z: 3243 } : { x: 2727, z: 3492 };
     let treeKind = explicitTree ?? (draynor ? 'normal' : 'yew');
     if (woodGroveArg !== undefined) {
-        if (woodGroveArg !== 'native-processing' || local || draynor) throw Error('invalid WOOD_GROVE');
+        const groveOk = woodGroveArg === 'native-processing' || (woodGroveArg === 'seers-magic' && treeKind === 'magic');
+        if (!groveOk || local || draynor) throw Error('invalid WOOD_GROVE');
         spot = seersProcessingGrove(treeKind);
     }
     if (normalGroveArg && (!draynor || treeKind !== 'normal')) throw Error('NORMAL_GROVE requires Draynor normal trees');
@@ -1941,6 +1977,8 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
     const xp0 = s.sdk.getSkillXp('Woodcutting') ?? 0;
     const used = () => s.tick() - t0;
     let ended = false;
+    const groveWatch = respawnWatch();
+    let groveAsk: string | null = null;
     let died = false;
     const life = pos()?.lifeId;
     const respawns = pos()?.respawnCount ?? 0;
@@ -2264,6 +2302,10 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         };
 
         let activeTree: { id: number; x: number; z: number } | undefined;
+        // The players online scale the respawn. The read runs beside the walk to the grove.
+        const camped = woodGroveArg === 'seers-magic' && isLiveWorld(accountServer(s.name));
+        let players = LIVE_PLAYERS_GUESS;
+        if (camped) void readWorldRoster().then(rows => { if (rows.length > 0) players = rows.length; }, () => {});
         const dropMode = resolveSetting(cfg, 'WC_DROP') === '1';
         const buryEnabled = resolveSetting(cfg, 'WC_BURY') !== '0';
         let lastWcLevel = s.sdk.getSkill('Woodcutting')?.baseLevel ?? 0;
@@ -2374,8 +2416,11 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
                   );
             if (matching.length > 1) matching.sort((a, b) => a.distance - b.distance);
             const tree = sameActive ?? woodTreeOrder(matching, s.sdk.getState()?.nearbyPlayers ?? [])[0];
+            const allStumps = camped && observeMagicGrove(nearbyLocs, groveWatch, s.tick());
             if (!tree) {
                 activeTree = undefined;
+                groveAsk = allStumps ? magicGroveWait(groveWatch, players, s.tick()) : null;
+                if (groveAsk) break;
                 await waitTicks(s, 1);
                 continue;
             }
@@ -2648,7 +2693,7 @@ export async function runYewsGather(s: Session, cfg: NormalizedGatherConfig, sto
         chops = banked + heldLogs();
         const perK = ((chops * 1000) / Math.max(1, used())).toFixed(2);
         const ok = chops > 0 && !died && !ended;
-        const offlineAsk = !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
+        const offlineAsk = groveAsk && !ok && !died && !ended ? `${CONTESTED_WORD} magic grove ${groveAsk}` : !ok && !died && !ended && (treeKind === 'yew' || treeKind === 'magic')
             ? offlineRespawnAsk({ waitTicks: treeKind === 'magic' ? 390 : 100, rerunCostTicks: 25, targetMet: ok })
             : null;
         const line = `ticks=${used()} died=${died} tree=${treeKind} ${counters()} logsPer1kTicks=${perK}${offlineAsk ? ` ${offlineAsk}` : ''}`;

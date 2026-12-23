@@ -358,7 +358,8 @@ export function gatherPreflight(
                 if (oakGroveName && oakGroveName !== 'north' && oakGroveName !== 'west') {
                     blockers.push({ kind: 'invalid_config', message: `invalid OAK_GROVE: ${oakGroveName}` });
                 }
-                if (woodGrove !== undefined && (woodGrove !== 'native-processing' || reg === 'lumbridge' || reg === 'draynor')) {
+                const groveOk = woodGrove === 'native-processing' || (woodGrove === 'seers-magic' && tree === 'magic');
+                if (woodGrove !== undefined && (!groveOk || reg === 'lumbridge' || reg === 'draynor')) {
                     blockers.push({ kind: 'invalid_config', message: `invalid WOOD_GROVE: ${woodGrove}` });
                 }
                 if (normGrove && (reg !== 'draynor' || tree !== 'normal')) {
