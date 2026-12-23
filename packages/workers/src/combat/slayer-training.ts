@@ -11,6 +11,8 @@ import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { wornWeaponStyle } from '../../../core/src/opponent';
+import { accountServer } from '../../../core/src/quest-complete';
+import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
@@ -18,6 +20,8 @@ import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/sr
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { waitOfflineText } from '../../../core/src/wait-offline';
+import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
@@ -26,8 +30,9 @@ import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
-import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot } from './tick-combat';
+import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
 type Camp = Point & { ids: readonly number[]; first?: readonly number[] };
@@ -147,8 +152,12 @@ export const STRONG_SLAYER_CAMPS: Partial<Record<keyof typeof SLAYER_CAMPS, Camp
 };
 const STRONG_CAMP_LEVELS = { Attack: 70, Strength: 70, Defence: 70, Hitpoints: 70, Prayer: 43 } as const;
 export function slayerCamp(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp {
+    return slayerCamps(name, baseLevel)[0]!;
+}
+/** Every camp of a task that the levels allow, the usual one first. */
+export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => number): Camp[] {
     const strong = STRONG_SLAYER_CAMPS[name as keyof typeof SLAYER_CAMPS];
-    return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? strong : ALL_SLAYER_CAMPS[name];
+    return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? [strong, ALL_SLAYER_CAMPS[name]] : [ALL_SLAYER_CAMPS[name]];
 }
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
@@ -468,6 +477,31 @@ export const HELLHOUND_CHAMBERS: readonly Point[] = [
     { x: 2860, z: 9840, level: 0 }, // West chamber (7 spawns: 2851..2864, 9837..9852)
     { x: 2869, z: 9835, level: 0 }, // East corridor (5 spawns: 2867..2871, 9822..9840, safely north of Poison spiders)
 ];
+/** The area whose players share the spawns of a camp: 15 tiles around it, or both hellhound chambers. */
+export function slayerSiteBox(site: Point): SiteBox {
+    const tiles = HELLHOUND_CHAMBERS.some(c => c.x === site.x && c.z === site.z) ? HELLHOUND_CHAMBERS : [site];
+    const xs = tiles.map(p => p.x), zs = tiles.map(p => p.z);
+    return { minX: Math.min(...xs) - 15, maxX: Math.max(...xs) + 15, minZ: Math.min(...zs) - 15, maxZ: Math.max(...zs) + 15, level: site.level };
+}
+
+/** Logged-out ticks before the next look at a crowded camp whose task Turael does not replace: 10 minutes. */
+const CROWD_WAIT_TICKS = 1_500;
+/** slayer_master.rs2 slayer_master_assign: Turael replaces a task that is not in his own table (~has_turael_task). */
+export const turaelReplaces = (name: string): boolean => !Object.hasOwn(SLAYER_CAMPS, name);
+
+/** Counts the other players in a box: the live world feed, or the CROWD=<task>:<n> argument of a practice run. */
+type Census = (task: string, box: SiteBox) => number;
+export type PracticeCrowd = { task: string; players: number };
+export async function readSlayerCensus(account: string, server: string | undefined, practice?: PracticeCrowd, read = () => readWorldRoster()): Promise<Census | null> {
+    if (!isLiveWorld(server)) return practice ? task => task === practice.task ? practice.players : 0 : null;
+    try {
+        const rows = await read(), own = new Set([account.toLowerCase()]);
+        return (_task, box) => playersIn(rows, box, own).length;
+    } catch {
+        return null;
+    }
+}
+
 const HELLHOUND_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
 const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone else is fighting/i;
 
@@ -491,9 +525,12 @@ export function shouldDropStalledSlayerTarget(opts: {
     lastProgressTick: number;
     refusalTick: number;
     targetedByOther?: boolean;
+    /** We hit this target. Another player who hits first holds it, and the chase only counts as progress. */
+    hit?: boolean;
     stallTicks?: number;
 }): boolean {
     if (opts.refusalTick > opts.victimSince) return true;
+    if (opts.targetedByOther && opts.hit === false) return true;
     if (opts.targetedByOther && opts.now - opts.lastProgressTick >= 5) return true;
     return opts.now - opts.lastProgressTick >= (opts.stallTicks ?? 12);
 }
@@ -1787,8 +1824,8 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
     return true;
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0): Promise<number> {
-    const site: Camp = slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1);
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+    const site: Camp = crowd.site;
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
@@ -1881,6 +1918,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
+    const noTarget: Partial<Record<NoTargetReason, number>> = {};
+    let others: number | undefined;
     try {
         await enterSite();
         if (stop()) return 0;
@@ -1897,6 +1936,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
+        const crowdBox = slayerSiteBox(site);
+        let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false;
         const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
@@ -1908,6 +1949,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 since = s.tick();
                 lastRepositionAt = -99;
                 emptySince = undefined;
+                ownDamage = 0;
                 credited++;
                 victim = undefined;
                 lostAt = undefined;
@@ -1940,7 +1982,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                     await enterSite();
-                    since = s.tick();
+                    since = campFrom = s.tick();
                     continue;
                 }
                 // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
@@ -1954,11 +1996,34 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     skipNpcUntil.clear();
                     emptySince = undefined;
                     if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
-                    since = s.tick();
+                    since = campFrom = s.tick();
                     continue;
                 }
             }
-            if (slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall)) {
+            for (const e of state.combatEvents ?? []) {
+                if (e.tick <= damageAt || e.type !== 'damage_dealt' || e.sourceType !== 'player' || e.targetType !== 'npc' || !(e.damage > 0)) continue;
+                if (e.targetIndex !== victim) continue;
+                ownDamage += e.damage;
+                victimHit = true;
+            }
+            damageAt = Math.max(damageAt, ...(state.combatEvents ?? []).map(e => e.tick));
+            const inBoxNow = (state.nearbyPlayers ?? []).filter(o => o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
+            others = meanOthers(others, inBoxNow);
+            const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
+            if (victim === undefined && s.tick() - campFrom >= 50) {
+                const left = task.left - credited, gap = s.tick() - since;
+                if (turaelReplaces(task.name) && crowdLeaves(site, left, others, gap >= minStall ? gap : 0)) {
+                    console.log('SLAYER_CROWD ' + JSON.stringify({ task: task.name, left, others: Math.round(others * 10) / 10, killTicks: Math.round(slayerKillTicks(site, others)), gap, act: 'skip' }));
+                    crowd.leave = true;
+                    return credited;
+                }
+                // The rest of the task costs less than a new one, or Turael gives the same one. The wait costs no tick logged out.
+                if (stalled && isCrowdStall(site, others, ownDamage)) {
+                    throw Error('contested ' + task.name + ' left=' + left + ' ' + waitOfflineText(CROWD_WAIT_TICKS));
+                }
+            }
+            // With other players in the camp a lost target ends in the crowd rule above, not here.
+            if (stalled && !(isCrowdStall(site, others, ownDamage) && s.tick() - since < 2 * maxStall)) {
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
@@ -1985,7 +2050,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 prayer = protectSessionPrayer(s.sdk, protection);
                 victim = undefined;
                 lostAt = undefined;
-                since = s.tick();
+                since = campFrom = s.tick();
                 continue;
             }
             if (await maybeCurePoison(s, poison)) {
@@ -2017,7 +2082,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 const refusalAfter = Math.max(victimSince, lastRefusalTick);
                 const refusalTick = sawTargetRefusalMessage(state.gameMessages, refusalAfter);
                 const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
-                if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther })) {
+                if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther, hit: victimHit })) {
                     if (refusalTick > lastRefusalTick) lastRefusalTick = refusalTick;
                     skipNpcUntil.set(victim, now + 20);
                     victim = undefined;
@@ -2040,6 +2105,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 if (target) emptySince = undefined;
+                else if (canPull) {
+                    const why = noTargetReason(state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => ({ hp: n.hp, reachable: n.reachable, distance: n.distance,
+                        taken: isNpcTargetingOtherPlayer(state, n, self) || (n.inCombat && !isNpcTargetingMe(state, n, self)), failed: (skipNpcUntil.get(n.index) ?? -Infinity) > now })));
+                    noTarget[why] = (noTarget[why] ?? 0) + 1;
+                }
                 // An attack clears the level-up modal. After kill credit the next valid pull
                 // does both jobs. Keep Continue for a camp with no eligible target.
                 if (levelUp && !target && !state.dialog?.isWaiting && s.tick() - lastLevelClick >= 2) {
@@ -2085,6 +2155,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     const hit = await attackNpcNonBlocking(s, target, { xp, stop });
                     if (hit.success) {
                         if (victim !== target.index) {
+                            victimHit = false;
                             victimSince = sentAt;
                             victimLastProgress = sentAt;
                             victimLastHp = target.hp ?? undefined;
@@ -2108,7 +2179,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         prayer?.release();
         if (fightTicks) {
             fightTicks.dispose();
-            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0));
+            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget));
         }
         if (leafBlade && !stop() && prevWeaponId !== undefined && prevWeaponId !== LEAF_BLADED_SPEAR) {
             const restoreIds = [prevWeaponId, ...(prevShieldId ? [prevShieldId] : [])].filter(id => countById(s.sdk.getInventory(), id) > 0);
@@ -2243,7 +2314,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
-export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean) {
+export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd) {
     const start = s.tick(), born = s.sdk.getState()?.player;
     const poison: PoisonState = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
     // Ignore stale poison messages predating this session.
@@ -2262,7 +2333,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start, crowded = false;
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
@@ -2305,7 +2376,15 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
         const preferred = chooseSlayerMaster(remainingXp, carriesStaff && lostCity,
             countById(s.sdk.getInventory(), 995) + countById(s.bankView?.() ?? [], 995));
-        let task = await assignment(s, walk, stop, tasks === 0, preferred);
+        // One read of the feed during the walk to the master counts the players at every camp. It costs no tick.
+        let census: Census | null = null;
+        let censusRead = false;
+        void readSlayerCensus(s.name, accountServer(s.name), practiceCrowd).then(c => { census = c; censusRead = true; });
+        const count = (name: string, site: Point) => census?.(name, slayerSiteBox(site)) ?? 0;
+        let task = crowded ? await talkToMaster(s, 'turael', walk, stop, true) : await assignment(s, walk, stop, tasks === 0, preferred);
+        crowded = false;
+        // A resumed task reads the gem in a few ticks and has no walk to hide the read.
+        if (!censusRead) await waitUntil(s, () => censusRead, { timeoutTicks: 10 });
         const eq = s.sdk.getEquipment();
         const inv = s.sdk.getInventory();
         const bank = s.bankView?.() ?? [];
@@ -2335,8 +2414,21 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left);
             task = await talkToMaster(s, 'turael', walk, stop, true);
         }
-        if (!Object.hasOwn(ALL_SLAYER_CAMPS, task.name)) throw Error('unsupported Slayer assignment ' + task.name);
+        const siteFor = (name: string, left: number) => {
+            if (!Object.hasOwn(ALL_SLAYER_CAMPS, name)) throw Error('unsupported Slayer assignment ' + name);
+            const camps = slayerCamps(name as SlayerTaskName, k => s.sdk.getSkill(k)?.baseLevel ?? 1), others = camps.map(c => count(name, c));
+            const i = pickSlayerSite(camps, others, left);
+            return { site: camps[i]!, others: others[i]! };
+        };
+        let at = siteFor(task.name, task.left);
+        if (turaelReplaces(task.name) && crowdLeaves(at.site, task.left, at.others)) {
+            skips++;
+            console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left + ' others=' + at.others);
+            task = await talkToMaster(s, 'turael', walk, stop, true);
+            at = siteFor(task.name, task.left);
+        }
         const activeName = task.name as SlayerTaskName;
+        console.log('SLAYER_TASK_START ' + JSON.stringify({ task: activeName, left: task.left, site: [at.site.x, at.site.z], others: at.others }));
         if (activeName === 'cave crawlers' && points() < crawlerPrayer(task.left)) {
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer crawlers');
             if (stop() || points() < crawlerPrayer(task.left)) throw Error('Slayer crawler Prayer reserve unavailable');
@@ -2344,12 +2436,14 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             await rechargeSlayerPrayer(s, walk, stop, 'Slayer ' + activeName);
         }
         const before = skill()!.experience;
-        const count = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison, remainingXp);
+        const crowd = { site: at.site, leave: false };
+        const credited = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison, remainingXp, crowd);
+        if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
-        kills += count;
+        kills += credited;
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
-        console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before));
+        console.log('MILESTONE slayer task=' + activeName + ' credited=' + credited + ' xp=' + (skill()!.experience - before));
         console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: s.tick() - taskFrom, at: s.tick() - start }));
         taskFrom = s.tick();
     }
@@ -2364,16 +2458,18 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
 export function parseSlayerTrainingArgs(argv: readonly string[], envCap = process.env.CAP) {
     const [account, ...args] = argv;
     const caps = args.filter(a => a.startsWith('CAP='));
-    const levels = args.filter(a => !a.startsWith('CAP='));
+    const crowds = args.filter(a => a.startsWith('CROWD='));
+    const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD='));
     const cap = Number(caps[0]?.slice(4) ?? envCap ?? 1_500_000), target = Number(levels[0] ?? 99);
-    if (!account || levels.length > 1 || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
-        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks]');
+    const crowd = crowds[0] === undefined ? undefined : /^CROWD=([a-z ]+):(\d+)$/.exec(crowds[0]);
+    if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
+        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>]');
     }
-    return { account, cap, target };
+    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}) };
 }
 
 export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
-    const { account, cap, target } = parseSlayerTrainingArgs(argv);
+    const { account, cap, target, crowd } = parseSlayerTrainingArgs(argv);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
@@ -2384,7 +2480,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     process.once('SIGTERM', interrupt);
     let detail: string, ok = false;
     try {
-        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds));
+        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd);
         detail = JSON.stringify(result);
         ok = true;
     } catch (e) {

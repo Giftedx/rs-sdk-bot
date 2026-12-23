@@ -1197,6 +1197,16 @@ export function isNpcTargetingOtherPlayer(st: any, npc: any, selfSlot?: number):
     );
 }
 
+export type NoTargetReason = 'none-in-view' | 'other-player' | 'dying' | 'retry-later' | 'out-of-reach';
+/** Why a tick has no target: the reason of the target NPC that came closest to a pick. */
+export function noTargetReason(npcs: readonly { hp?: number | null; reachable?: boolean; distance: number; taken: boolean; failed: boolean }[]): NoTargetReason {
+    const live = npcs.filter(n => n.hp !== 0);
+    if (!live.length) return npcs.length ? 'dying' : 'none-in-view';
+    const free = live.filter(n => !n.taken);
+    if (!free.length) return 'other-player';
+    return free.some(n => n.failed) ? 'retry-later' : 'out-of-reach';
+}
+
 export const GLOBAL_COMBAT_STACKABLE_IDS: readonly number[] = [
     563, 561, 564, 560, 565, 562, 556, 555, 554, 557, // Law, Nature, Cosmic, Death, Blood, Chaos, Air, Water, Fire, Earth
     995, 314, // Coins, Feather

@@ -72,6 +72,29 @@ export function readWorldRoster(timeoutMs = 15_000): Promise<RosterRow[]> {
     });
 }
 
+/**
+ * The other players at each site of a job, from one read of the live world feed, or null on a practice server or a feed
+ * fault. The farm of the limpwurt roots and the Slayer camps choose a site with it (cheapestSite).
+ */
+export async function siteCrowd<K extends string>(
+    boxes: Readonly<Record<K, SiteBox>>, account: string, server: string | undefined, read: () => Promise<RosterRow[]> = () => readWorldRoster(),
+): Promise<Record<K, number> | null> {
+    if (!isLiveWorld(server)) return null;
+    try {
+        const rows = await read(), own = new Set([account.toLowerCase()]);
+        return Object.fromEntries(Object.entries<SiteBox>(boxes).map(([k, box]) => [k, playersIn(rows, box, own).length])) as Record<K, number>;
+    } catch {
+        return null;
+    }
+}
+
+/** The site with the lowest price in ticks. Another site than the first must be 10% cheaper: one look counts the players. */
+export function cheapestSite<K extends string>(ticks: Readonly<Record<K, number>>, first: K): K {
+    let best = first;
+    for (const k of Object.keys(ticks) as K[]) if (ticks[k] < 0.9 * ticks[first] && ticks[k] < ticks[best]) best = k;
+    return best;
+}
+
 /** The longest logged-out wait for a camped site to clear. After it the rerun logs in as before. */
 export const SITE_GATE_MAX_MS = 30 * 60_000;
 /** The time between two censuses of a camped site. */
