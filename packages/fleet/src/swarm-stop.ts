@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { RefusalCause } from '../../core/src/order-refusal';
 import type { LiveRepairKind } from './live-repair';
-import { failedStageVerdict } from '../../core/src/ironman-accounts';
+import { failedStageVerdict, RETRY_REPEAT_FLAG } from '../../core/src/ironman-accounts';
 import { stopFilePaths } from '../../core/src/practice-paths';
 import { successfulEnd } from '../../core/src/session-admission';
 import { isAutoStopText, swarmWroteStop } from '../../core/src/stop-text';
@@ -173,6 +173,13 @@ export function releasePauseWaitMs(
     return wait > 0 ? wait : 0;
 }
 
+/** Whether the job has a repair mark that the stopped run did not have. A stop file ends a run for a repair, and the new mark starts it. */
+export function stoppedMarkAdded(end: { reason: string; revision?: string } | undefined, revision: string | undefined): boolean {
+    if (!end || !/^stopped after \d+ runs$/.test(end.reason)) return false;
+    const had = revisionArgs(end.revision);
+    return revisionArgs(revision).some((v, i, args) => args[i - 1] === RETRY_REPEAT_FLAG && !had.includes(v));
+}
+
 /** The end record fields that startable reads. */
 type StartEnd = {
     reason: string; at?: number; revision?: string; release?: string;
@@ -220,7 +227,7 @@ export function startable(
             (/^refused\b/.test(end.reason) && !!end.revision && !!revision && end.revision !== revision)
             || (/^release-paused\b/.test(end.reason) && releaseWait <= 0)
             || /^released\b/.test(end.reason)
-            || brainSwitched || releaseChanged || stageVerdict?.act === 'resume' || readyNow
+            || brainSwitched || releaseChanged || stoppedMarkAdded(end, revision) || stageVerdict?.act === 'resume' || readyNow
         );
         if (stopped?.(a)) blocked[a] = 'paused: stop file';
         else {

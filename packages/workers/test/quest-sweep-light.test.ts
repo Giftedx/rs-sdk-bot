@@ -1006,3 +1006,15 @@ test('tbwtMonkeyCastTools nets against preset need so melee+Prayer TBWT with 14 
         { id: 554, count: 300 },
     ]);
 });
+
+// Live FastHaggis: 4 of 6 planks in the pack, the spawns 4 tiles away, and a sweep that left for Varrock first.
+test('a bank pass takes the spawns beside the account before it leaves for a far bank', async () => {
+    const { besideGathers } = await import('../src/quest/sweep-plan');
+    const here = { x: 2552, z: 3574, level: 0 }, varrock = { x: 3185, z: 3440, level: 0 }, near = { x: 2580, z: 3560, level: 0 };
+    const plank = { id: 960, count: 2, how: 'spawn' as const }, tar = { id: 1939, count: 1, how: 'spawn' as const };
+    const sets = [[{ x: 2556, z: 3573, level: 0 }], [{ x: 3160, z: 3170, level: 0 }]];
+    expect(besideGathers([plank, tar], sets, here, varrock, 6)).toEqual([plank]);
+    expect(besideGathers([plank, tar], sets, here, varrock, 1)).toEqual([]);
+    expect(besideGathers([plank], sets, here, near, 6)).toEqual([]);
+    expect(besideGathers([plank], sets, here, undefined, 6)).toEqual([]);
+});

@@ -1107,6 +1107,7 @@ Findings:
   `extra:sweep-mortton-altar-in-place`). Razmire sells the six planks of In Search of the Myreque on the oil visit, while
   he is cured. Without them the nearest open spawns are at the Barbarian Outpost: 565 ticks from Paterdomus and back with the
   Camelot and Varrock Teleports, 1,209 by tree, foot and boat (bench `extra:sweep-routequest-planks-outpost`).
+  A spawn beside the account goes before a far bank stop (`besideGathers`; bench `extra:sweep-routequest-planks-resume`).
 - Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
   bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
   `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).

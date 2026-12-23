@@ -1317,6 +1317,25 @@ export function bankPassWork(pass: { deposits: readonly Item[]; withdraw: readon
     return null;
 }
 
+/** A spawn this near is beside the account, and a bank past the second distance is a trip of its own. */
+const BESIDE_SPAWN_TILES = 15, FAR_BANK_TILES = 60;
+/**
+ * The spawn gathers that a bank pass takes before it leaves for a far bank: a spawn lies beside the account and the pack
+ * has the slots. FastHaggis relogged beside the Barbarian Outpost planks with 4 of 6, and a top-up of 2 sharks sent it to
+ * Varrock and back (bench extra:sweep-routequest-planks-resume).
+ */
+export function besideGathers<G extends Gather>(gathers: readonly G[], sets: readonly (readonly Tile[] | null)[], here: Tile, bank: Tile | undefined, free: number): G[] {
+    if (!bank || cheb(here, bank) <= FAR_BANK_TILES) return [];
+    const out: G[] = [];
+    let left = free;
+    for (const [i, g] of gathers.entries()) {
+        if (g.how !== 'spawn' || g.count > left || !sets[i]?.some((t) => t.level === here.level && cheb(t, here) <= BESIDE_SPAWN_TILES)) continue;
+        out.push(g);
+        left -= g.count;
+    }
+    return out;
+}
+
 /**
  * A bank pass that deposits an item and withdraws the same item ends with the same pack as a pass that does neither:
  * the deposit only made room for the withdrawal. The bank-view check nets the two before it decides to walk to a bank
