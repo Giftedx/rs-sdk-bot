@@ -38,6 +38,9 @@ export function setRelogHook(s: Session, key: typeof RELOG_REOPEN | typeof RELOG
 /** True when this session can log in again in place (it has a reopen hook). */
 export const canRelog = (s: Session): boolean => typeof hooksOf(s)[RELOG_REOPEN] === 'function';
 
+const logOf = (s: Session) => sessionLogs.get(s)
+    ?? ((l: string) => { const hosted = currentHostedScope(); if (hosted) hosted.log(l); else console.log(l); });
+
 /**
  * Logs one real session out for a relog: prints its LEDGER line, then logs out with no end callback, then closes
  * the socket and stops the session's monitors. Throws when the server did not end the session.
@@ -46,7 +49,7 @@ export async function relogLogout(
     s: Session,
     o: { log?: (line: string) => void; logout?: (s: Session) => Promise<string> } = {},
 ): Promise<void> {
-    const write = o.log ?? sessionLogs.get(s) ?? ((l: string) => { const hosted = currentHostedScope(); if (hosted) hosted.log(l); else console.log(l); });
+    const write = o.log ?? logOf(s);
     settling.add(s);
     const out = await (o.logout ?? logoutSession)(s);
     if (out !== 'logged-out' && out !== 'disconnected') {
@@ -66,9 +69,19 @@ export async function relogLogout(
 }
 
 /** A login refusal that a short wait clears: the server still holds the old player or GitHub locked the claim ref briefly. */
-export const RELOG_CLAIM_RETRY = /fleet swarm claim authority unavailable|etimedout|gitcredentialmanager/i;
-export const RELOG_RETRY = /already logged in|try again|econnreset|timeout|etimedout|fleet swarm claim authority unavailable|gitcredentialmanager/i;
+export const RELOG_CLAIM_RETRY = /fleet swarm claim authority (?:unavailable|timed out)|etimedout|gitcredentialmanager/i;
+export const RELOG_RETRY = /already logged in|try again|econnreset|timeout|etimedout|fleet swarm claim authority (?:unavailable|timed out)|gitcredentialmanager/i;
 export const RELOG_ATTEMPTS = 5;
+/**
+ * A refusal of the live release gate (worker-release/peers.ts) that another process ends: a peer session on another
+ * release logs out, a stale peer row settles, or a release build finishes. The account is logged out, so a wait costs
+ * no tick, while a failed relog ends the attempt and the next one pays the bank trip and the walk again. Each try asks
+ * the whole gate again. A changed release source, a stop file and a held claim never match: only a new process, the
+ * owner or a recovery clears those.
+ */
+export const RELOG_GATE_WAIT = /no worker progress: (?:active legacy\/different release|release peer state unknown|release build in progress)/i;
+export const RELOG_GATE_PAUSE_MS = 5_000;
+export const RELOG_GATE_WAIT_MS = 180_000;
 
 /**
  * Logs `s` out and in again and returns the new session. The caller goes on with the returned session; the old one
@@ -85,12 +98,20 @@ export async function relogSession(s: Session, opts: { sleep?: (ms: number) => P
         if (typeof logout === 'function') await logout();
         else await relogLogout(s);
         const sleep = opts.sleep ?? ((ms: number) => Bun.sleep(ms));
+        let gateMs = 0;
         for (let attempt = 1; ; attempt++) {
             try {
                 const next = await reopen();
                 setSuccessor(s, next);
                 return next;
             } catch (error) {
+                if (RELOG_GATE_WAIT.test(String(error)) && gateMs < RELOG_GATE_WAIT_MS) {
+                    if (!gateMs) logOf(s)(`RELOG_GATE_WAIT max=${RELOG_GATE_WAIT_MS / 1000}s ${String(error).slice(0, 160)} bot=${s.name}`);
+                    gateMs += RELOG_GATE_PAUSE_MS;
+                    attempt--; // The gate refused before the claim and the login, so no login try is spent.
+                    await sleep(RELOG_GATE_PAUSE_MS);
+                    continue;
+                }
                 if (attempt >= RELOG_ATTEMPTS || !RELOG_RETRY.test(String(error))) throw error;
                 await sleep(RELOG_CLAIM_RETRY.test(String(error)) ? 1000 * attempt : 100 * attempt);
             }

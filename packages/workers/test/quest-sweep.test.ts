@@ -4599,7 +4599,9 @@ test('nearestBanks from Karamja prices ferry exits (Ardougne South Bank from TBW
 
 test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for Troll Romance at Magic >= 45 without making them required', async () => {
  const { QUEST_EXIT_RUNES, withExitRunes, mealPlan } = await import('../src/quest/sweep-plan');
- const { reservedUpcomingExitLaws } = await import('../src/quest/sweep');
+ const { reservedUpcomingExitLaws, stagingReserve } = await import('../src/quest/sweep');
+ const { approachRunes } = await import('../src/quest/sweep-plan');
+ const { canCastTrollheimTeleport } = await import('../src/quest/sweep-travel');
 
  expect(QUEST_EXIT_RUNES.trolllove).toEqual({ magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] });
  expect(reservedUpcomingExitLaws(['trolllove'], 44)).toBe(0);
@@ -4619,6 +4621,19 @@ test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for Trol
  expect(withBank).toContainEqual({ id: 556, count: 5 });
  const dryBank = mealPlan(high.food, [], [{ id: 563, count: 6 }], [{ id: 563, count: 6 }], high.base);
  expect(dryBank.some((i) => i.id === 563 || i.id === 556)).toBe(false);
+
+ // From Magic 61 the staging also carries one Trollheim cast to the start (reachStart), beside the quest's own three.
+ expect(approachRunes('trolllove', 60)).toEqual([]);
+ expect(approachRunes('eadgar', 99)).toEqual([]);
+ const cast = withExitRunes(base, food, 'trolllove', 61);
+ expect(cast.base.get(563)).toBe(6);
+ expect([cast.food.get(563), cast.food.get(554)]).toEqual([3, 2]);
+ const reserve = stagingReserve(cast.base, cast.food);
+ for (const i of approachRunes('trolllove', 61)) reserve.set(i.id, reserve.get(i.id)! - i.count);
+ const acct = { skills: { magic: 74 }, varps: { eadgar_quest: 110 } } as any;
+ expect(canCastTrollheimTeleport(acct, [{ id: 563, count: 9 }, { id: 554, count: 8 }], [], reserve)).toBe(true);
+ // A bank short of laws keeps the quest's own casts and walks to the start.
+ expect(canCastTrollheimTeleport(acct, [{ id: 563, count: 8 }, { id: 554, count: 8 }], [], reserve)).toBe(false);
 
  // Below Magic 45: no exit runes staged.
  const low = withExitRunes(base, food, 'trolllove', 44);

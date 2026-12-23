@@ -1642,7 +1642,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // One task from the master who gives it, with the first SLAYER_TASK_TICKS line as the result: the walk to the camp and all
     // kills. The target level is above the XP of the task, so a next task follows.
-    ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 33, 2931, 3536], ['blue-dragons', 25, 30, 40, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
+    ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 33, 2931, 3536], ['blue-dragons', 25, 30, 50, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
       key: 'extra:slayer-site-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 180_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=' + left + ' '),

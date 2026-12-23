@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { fleetGitWindowAsync } from '../fleet-lease';
+import { rejection } from '../../test/fixtures/rejection';
 import type { Session } from '../inprocess';
 import { ledgers, settling } from './monitors';
-import { RELOG_LOGOUT, RELOG_REOPEN, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './relog';
+import { RELOG_GATE_PAUSE_MS, RELOG_GATE_WAIT_MS, RELOG_LOGOUT, RELOG_REOPEN, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './relog';
 
 const fake = (name = 'Relogger', ticks = 40): Session => ({
     name,
@@ -14,7 +16,7 @@ describe('relogSession', () => {
     test('a session with no reopen hook cannot relog', async () => {
         const s = fake();
         expect(canRelog(s)).toBe(false);
-        await expect(relogSession(s)).rejects.toThrow(/no reopen hook/);
+        expect(String(await rejection(relogSession(s)))).toMatch(/no reopen hook/);
     });
 
     test('runs the session logout hook, then the reopen hook, and links the new session', async () => {
@@ -52,7 +54,7 @@ describe('relogSession', () => {
         let tries = 0;
         setRelogHook(s, RELOG_LOGOUT, async () => {});
         setRelogHook(s, RELOG_REOPEN, async () => { tries++; throw new Error('invalid password'); });
-        await expect(relogSession(s, { sleep: async () => {} })).rejects.toThrow(/invalid password/);
+        expect(String(await rejection(relogSession(s, { sleep: async () => {} })))).toMatch(/invalid password/);
         expect(tries).toBe(1);
     });
 
@@ -73,6 +75,63 @@ describe('relogSession', () => {
         expect(sleeps).toEqual([1000, 2000]);
     });
 
+    test('retries a claim whose Git time budget ended', async () => {
+        const s = fake('CT');
+        const next = fake('CT');
+        let tries = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            // The real text of a spent Git time budget; no Git command starts.
+            if (++tries < 2) await fleetGitWindowAsync('.', 'fleet swarm claim authority', 0)(['version']);
+            return next;
+        });
+        expect(await relogSession(s, { sleep: async () => {} })).toBe(next);
+        expect(tries).toBe(2);
+    });
+
+    test('waits offline for a release gate that another process clears, and spends no login try on it', async () => {
+        const s = fake('G');
+        const next = fake('G');
+        const refusals = [
+            ...Array(8).fill('no worker progress: active legacy/different release; wait offline for coordinated rollout'),
+            'no worker progress: release peer state unknown; verify offline before rollout',
+            ...Array(4).fill('login refused: already logged in'),
+        ];
+        const sleeps: number[] = [];
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            const refusal = refusals.shift();
+            if (refusal) throw new Error(refusal);
+            return next;
+        });
+        expect(await relogSession(s, { sleep: async ms => { sleeps.push(ms); } })).toBe(next);
+        expect(sleeps.slice(0, 9)).toEqual(Array(9).fill(RELOG_GATE_PAUSE_MS));
+    });
+
+    test('the wait for the release gate has a bound', async () => {
+        const s = fake('GB');
+        let waited = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => { throw new Error('no worker progress: active legacy/different release; wait offline for coordinated rollout'); });
+        expect(String(await rejection(relogSession(s, { sleep: async ms => { waited += ms; } })))).toMatch(/different release/);
+        expect(waited).toBe(RELOG_GATE_WAIT_MS);
+    });
+
+    test.each([
+        'no worker progress: release source changed; live starts paused',
+        'no worker progress: release pin missing; live starts paused',
+        'live admission paused by stop file',
+        'fleet account claim held by swarm (a by pid 1 since 2026-01-01T00:00:00.000Z; logout unproved)',
+        'fleet account claim held by swarm (a by pid 1 since 2026-01-01T00:00:00.000Z; logout held)',
+    ])('fails at once on a refusal that no wait clears: %s', async refusal => {
+        const s = fake('N');
+        let tries = 0;
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => { tries++; throw new Error(refusal); });
+        expect(String(await rejection(relogSession(s, { sleep: async () => {} })))).toContain(refusal);
+        expect(tries).toBe(1);
+    });
+
     test('does not retry a real held claim conflict', async () => {
         const s = fake('CH');
         let tries = 0;
@@ -81,7 +140,7 @@ describe('relogSession', () => {
             tries++;
             throw new Error('fleet swarm claim held by cloud');
         });
-        await expect(relogSession(s, { sleep: async () => {} })).rejects.toThrow(/fleet swarm claim held by cloud/);
+        expect(String(await rejection(relogSession(s, { sleep: async () => {} })))).toMatch(/fleet swarm claim held by cloud/);
         expect(tries).toBe(1);
     });
 });
@@ -111,7 +170,7 @@ describe('relogLogout', () => {
 
     test('a refused logout keeps the session and its end callbacks', async () => {
         const s = fake('E');
-        await expect(relogLogout(s, { log: () => {}, logout: async () => 'timeout' })).rejects.toThrow(/relog logout: timeout/);
+        expect(String(await rejection(relogLogout(s, { log: () => {}, logout: async () => 'timeout' })))).toMatch(/relog logout: timeout/);
         expect(settling.has(s)).toBe(false);
         expect(isRelogEnded(s)).toBe(false);
     });
@@ -130,7 +189,7 @@ describe('relog chain', () => {
         const dead = fake('P');
         setRelogHook(dead, RELOG_LOGOUT, async () => {});
         setRelogHook(dead, RELOG_REOPEN, async () => { throw new Error('banned'); });
-        await expect(relogSession(dead)).rejects.toThrow(/banned/);
+        expect(String(await rejection(relogSession(dead)))).toMatch(/banned/);
         expect(isRelogPending(dead)).toBe(false);
     });
 
