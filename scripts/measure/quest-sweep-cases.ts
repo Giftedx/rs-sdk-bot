@@ -698,6 +698,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_squire!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], coins: 0,
         bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => i.id !== 2325), { id: 995, count: 500 }] },
       pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
+    // The same sweep as an Ironman row takes it: no teleport runes, so each walk counts. The route must be Falador ->
+    // Varrock (water, pie dish, Reldo) -> Port Sarim (Wydin, the pie, the range) -> Thurgo (squirePieNeeds).
+    { key: 'extra:sweep-squire-pie-walk', script: 'scripts/aio-quester.ts', preset: 'quest_squire', scriptArgs: ['sweep', 'squire'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_squire!, position: { x: 2945, z: 3368, level: 0 }, inventory: [], coins: 0,
+        bank: [...(PRESETS.quest_squire!.inventory ?? []).filter(i => ![2325, 554, 555, 556, 563].includes(i.id)), { id: 995, count: 20_000 }] },
+      pass: (s: string) => ok(s) && /^MILESTONE 100 /m.test(s) },
     // The redberry pie burnt (about 21% at MoreHaggis's Cooking 30): the account holds the burnt pie (2329) and no pie
     // part, at %squire 2 on the Falador road. bakePie buys the redberries and the flour at Wydin, makes the dough, empties
     // the burnt pie to its dish, combines the shell and the uncooked pie, and cooks again at Port Sarim.

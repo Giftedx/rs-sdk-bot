@@ -2740,7 +2740,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Mining: 99, Smithing: 96, Magic: 66, Attack: 99, Strength: 99, Defence: 98, Hitpoints: 82, Agility: 75 },
         bank: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 1387, count: 1 }, { id: 561, count: 80 }, { id: 995, count: 1000 }],
       },
-      pass: s => /ok=1 failed=0/.test(s) && /SMITH_SUPERHEAT_SHORT \{"natures":80,"bars":205,"furnaceBars":125\}/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":80,/.test(s),
+      pass: s => /ok=1 failed=0/.test(s) && /SMITH_SUPERHEAT_SHORT \{"natures":80,"bars":205,"furnaceBars":125[,}]/.test(s) && /"smithingLevel":99,/.test(s) && /"barsSuperheated":80,/.test(s),
     },
     // The candidate row smith-superheat-shop-99 (scripts/ironman-live-run/plan-stages.ts; plan-stages.test.ts holds the
     // steps equal) from HaggisIron's live state before it (Smithing 87, Magic 65): the Lundail natures less the 130 that
@@ -2765,7 +2765,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
       },
       pass: s => /ok=3 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s)
-        && /SMITH_SUPERHEAT_SHORT \{"natures":120,"bars":684,"furnaceBars":564\}/.test(s) && /"barsSuperheated":120,/.test(s),
+        && /SMITH_SUPERHEAT_SHORT \{"natures":120,"bars":684,"furnaceBars":564[,}]/.test(s) && /"barsSuperheated":120,/.test(s),
     },
     // The control of extra:smith-superheat-shop-99: the same start, smith-iron-furnace to Smithing 99 at the furnace only.
     {
