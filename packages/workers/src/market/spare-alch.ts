@@ -14,10 +14,9 @@ import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { heldAlchRecipe, itemMagicRecipe, runItemMagic } from '../bank-artisan/magic';
-import { parseRunesHeld } from '../quest/lundail-runes';
 import { withdrawFastOrBot } from '../combat/tick-combat';
 import { isStopFilePresent } from '../stop';
-import { LUNDAIL_SHELF, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from './lundail-shelf';
+import { LUNDAIL_SHELF, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, parseRunesHeld } from './lundail-shelf';
 import { PROFILES } from './preflight';
 import { shopUnitPrice } from './shop-price';
 

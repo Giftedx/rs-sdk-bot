@@ -167,3 +167,23 @@ export function lundailSelfFundPlan(o: {
         endCoins: eligible ? coins - o.otherRunesCost : 0,
     };
 }
+
+// Lundail's runes other than the law (mage_arena.inv magearena_runeshop), by name on the shop. This file holds them, not
+// quest/lundail-runes.ts: that one imports the Legends' Quest code, which the market release must not carry.
+export const LUNDAIL_RUNES: Readonly<Record<number, RegExp>> = {
+    554: /^fire rune$/i, 555: /^water rune$/i, 556: /^air rune$/i, 557: /^earth rune$/i, 558: /^mind rune$/i,
+    559: /^body rune$/i, 561: /^nature rune$/i, 562: /^chaos rune$/i, 564: /^cosmic rune$/i, 560: /^death rune$/i,
+};
+/** RUNES_HELD=<id>:<count>,...: the bank count of each Lundail rune that a later row's teleports need. With it the
+ *  trip buys these runes (and NATURES_TO_LEVEL natures) and not the preset runes. */
+export function parseRunesHeld(v: string | undefined): Record<number, number> {
+    const out: Record<number, number> = {};
+    for (const part of (v ?? '').split(',').filter(Boolean)) {
+        const [id, count] = part.split(':').map(Number);
+        if (!Number.isSafeInteger(id) || !LUNDAIL_RUNES[id!] || !Number.isSafeInteger(count) || count! < 1) {
+            throw Error(`RUNES_HELD=${v}: expected <Lundail rune id>:<count>,...`);
+        }
+        out[id!] = count!;
+    }
+    return out;
+}
