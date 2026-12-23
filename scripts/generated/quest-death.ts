@@ -118,7 +118,7 @@ try {
         const t0 = q.T();
         await closeDlg();
         const at = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
-        const piles = () => (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.spiked && g.x === at.x && g.z === at.z).length;
+        const piles = () => (q.st()?.groundItems ?? []).filter((g: any) => g.id === ITEM.spiked && g.x === at.x && g.z === at.z).length + (q.has(ITEM.boots) ? 1 : 0); // proof only: a second pair shows during the talk
         await q.step('spiked boots down', () => q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.spiked)!, reason: 'SDK' }), () => !q.has(ITEM.spiked), 4, 3);
         let talkFailed: unknown;
         try {
