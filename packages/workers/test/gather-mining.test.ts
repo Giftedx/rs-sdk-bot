@@ -24,6 +24,7 @@ import {
     escortInterceptDecision,
     essenceKnifeStand,
     essencePickWieldLevel,
+    essenceRunSwapsWeapon,
     essenceRockFootprintDist,
     essenceTeleportProblem,
     isEssenceKnifeSideTile,
@@ -835,6 +836,26 @@ test('native base Attack requirement avoids a known Rune wield refusal across re
     } finally {
         f.done();
     }
+});
+
+test('a long essence run wears the pickaxe and banks the worn sword; a short run keeps the sword', async () => {
+    for (const swap of [true, false]) {
+        const f = ownedPickBank('observed');
+        f.equipment[0] = { id: 1287, name: 'Adamant sword', count: 1, slot: 3 };
+        try {
+            const r = await upgradeOwnedEssencePick(f.s, { openBank: f.open, stop: f.stop, swapWeapon: () => swap });
+            expect(r).toEqual({ id: 1275, worn: swap, preserved: true });
+            expect(f.equipment[0].id).toBe(swap ? 1275 : 1287);
+            expect(f.bank.find(i => i.id === 1287)?.count).toBe(swap ? 1 : undefined);
+            expect(f.inventory.map(i => i.id)).toEqual(swap ? [] : [1275]);
+        } finally {
+            f.done();
+        }
+    }
+    expect(essenceRunSwapsWeapon({ bankTarget: 5710 }, 775)).toBe(true);
+    expect(essenceRunSwapsWeapon({ bankTarget: 5710 }, 5650)).toBe(false);
+    expect(essenceRunSwapsWeapon({ bankTarget: 50 })).toBe(false);
+    expect(essenceRunSwapsWeapon({ maxTrips: 2 })).toBe(false);
 });
 
 // --- Gather ore & pickaxe reconciliation (formerly gather-ore.test.ts) ---

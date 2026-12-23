@@ -528,6 +528,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     },
     // The Runecraft 99 tail: the essence leg with full 28-essence trips, and the craft leg at each members altar from its
     // own bank (2 trips each), to compare ticks per essence against extra:ironman-self-mined-fire.
+    // A sword is worn and the pickaxe, a knife and a log are banked, as DeadHaggis started its Runecraft row.
+    skiller('mining', 'essence', 'fresh_lumbridge', ['1200', '28', 'ALLOW_SHOP_UPGRADE=0', 'MAX_TRIPS=4', 'ESSENCE_SITE=distentor'], {
+      key: 'extra:essence-worn-sword', timeoutMs: 120_000,
+      presetConfig: {
+        position: { x: 2613, z: 3092, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Attack: 99, Mining: 99, Runecraft: 99, Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99 },
+        equipment: [{ id: 1287, count: 1, slot: 3 }],
+        bank: [{ id: 1275, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+      },
+      pass: (s: string) => ok(s) && /"totalBanked":112\b/.test(s) && /"died":false/.test(s),
+    }),
     ...([
       ['extra:essence-28-trip', 'aubury', { x: 3253, z: 3420 }],
       ['extra:essence-28-distentor', 'distentor', { x: 2613, z: 3092 }],
