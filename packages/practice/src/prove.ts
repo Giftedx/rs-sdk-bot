@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { withIronmanBlock } from '../../core/src/player-save';
 import { join, resolve } from 'node:path';
 import { killTree } from '../../core/src/proc';
 import { createBot } from './bots';
@@ -134,6 +135,8 @@ export const realInProcessDeps: InProcessDeps = {
             const p = PRESETS[preset];
             if (!p) throw new Error(`unknown preset ${preset}`);
             await applyPreset(bot, p);
+            const save = playerSavePath(bot);
+            writeFileSync(save, withIronmanBlock(readFileSync(save)));
         }
     },
     run: (script, bot, timeoutMs, args = []) => runBun([resolve(script), bot, ...args], timeoutMs, REPO_ROOT),

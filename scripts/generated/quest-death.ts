@@ -12,6 +12,7 @@
 // secret way 8 (quest_death.rs2:130-136). Denulth with the map and the combination completes the quest
 // (death_ig_commander.rs2:186-221).
 import { countById } from '../../packages/core/src/inventory-count';
+import { accountServer, fetchIronmanStatus, ironmanStatusUrl } from '../../packages/core/src/ironman-status';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { deathJournalStage } from '../../packages/workers/src/quest/resume';
 import { castsFaladorExit, nextSweep, takesSpareBoots } from '../../packages/workers/src/quest/troll-rocks';
@@ -98,12 +99,14 @@ try {
         await q.step('tenzing door', async () => { if (q.dialogOpen()) return q.converse([/i'm not the milkman/i], () => !q.dialogOpen(), 8); return q.opLoc(loc(TENZING_DOOR), 1); }, () => (q.pos()?.worldX ?? 9999) <= TENZING_DOOR.x, 10, 6);
         await closeDlg();
     };
+    const ironLine = async (when: string) => console.log(`IRONMAN_STATUS ${when} tick=${q.T()} ${JSON.stringify(await fetchIronmanStatus(ironmanStatusUrl(accountServer(q.s.name) ?? 'localhost:8888', q.s.name)))}`);
     const spareBoots = async () => {
         const bank: { id: number; count: number }[] | null = (q.s as any).bankView?.() ?? null;
         const worn = q.s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }));
         if (!takesSpareBoots(nextSweep(), (id) => q.cnt(id) + countById(worn, id), bank && ((id) => countById(bank, id)), q.st()?.groundItems ?? [])) return;
         const t0 = q.T();
         await closeDlg();
+        await ironLine('before drop');
         await q.step('spiked boots down', () => q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.spiked)!, reason: 'SDK' }), () => !q.has(ITEM.spiked), 4, 3);
         let talkFailed: unknown;
         try {
@@ -113,6 +116,7 @@ try {
         // The pair lies there for 300 ticks and only this account sees it for the first 100. A pair that stays out of
         // reach ends the sweep here, and its rerun gets new spikes from Dunstan (takesSpareBoots).
         await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 10);
+        await ironLine('after own pickup');
         if (talkFailed) throw talkFailed;
         console.log(`DEATH_SPARE_BOOTS ${JSON.stringify({ ticks: q.T() - t0, held: q.cnt(ITEM.boots) })}`);
     };
@@ -327,5 +331,6 @@ try {
         await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 6);
         await q.teleport('death falador exit', 'magic:falador_teleport', 2965, 3378, { noWalkFallback: true });
     }
+    await ironLine('after Death Plateau');
     await q.end(questDone, 'qp=1');
 } catch (e) { await q.fail(String(e)); }
