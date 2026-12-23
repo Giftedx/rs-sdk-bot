@@ -29,7 +29,9 @@ import {
     heroBlackArmStage,
     heroIceWeaponId,
     heroQuestCap,
+    HERO_VIALS,
 } from '../../packages/workers/src/quest/hero-resume';
+import { DRUID_FOOD_MIN, DRUID_PLAIN_FOOD, FALADOR_WATERPUMP, brewHarralander, fillVialAtFountain, huntHarralander } from '../../packages/workers/src/quest/hero-herb';
 import {
     canUseMeleeProtectFlick,
     holdSessionPrayer,
@@ -50,6 +52,7 @@ import {
     closeBankChecked,
     depositAllExcept,
     openBankChecked,
+    prepMeleeTier,
     unequipAll,
     withdrawIdsChecked,
     type QuestPrepHandle,
@@ -81,6 +84,27 @@ export function pickPreEntranaBank(pos: { worldX: number; worldZ: number; level?
 }
 
 export { isArdougneTeleportUnlocked };
+
+const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
+/** The quest items and supplies that the druid stop of the eel trip keeps in the pack; the rest goes to the bank. */
+const HERB_STOP_KEEP: ReadonlySet<number> = new Set([
+    995, 563, 556, 555, 554, 1579, 1583, 1580, 1581, 1582, 1585, 307, 313, 1511, 590, 1590, 97, 205, 255, ...HERO_VIALS, ...DRUID_PLAIN_FOOD,
+]);
+/** The food for the druid hunt: with the 15 kept stacks and tools it leaves room for the herbs the hunt picks up. */
+const HERB_STOP_FOOD = 7;
+
+/** What the druid stop withdraws: the melee weapon when it is banked, and food up to HERB_STOP_FOOD. */
+export function heroHerbStopWithdraw(bank: Readonly<Record<number, number>>, foodHeld: number, weapon: number | undefined): Array<{ id: number; amount: number }> {
+    const out: Array<{ id: number; amount: number }> = [];
+    if (weapon !== undefined && (bank[weapon] ?? 0) > 0) out.push({ id: weapon, amount: 1 });
+    let short = Math.max(0, HERB_STOP_FOOD - foodHeld);
+    for (const id of DRUID_PLAIN_FOOD) {
+        const amount = Math.min(short, bank[id] ?? 0);
+        if (amount > 0) out.push({ id, amount });
+        short -= amount;
+    }
+    return out;
+}
 
 /** The first candidate NPC that no other nearby player targets, else the first candidate. */
 export function heroCastTarget<T extends { index: number }>(q: { st(): unknown }, candidates: readonly T[]): T | undefined {
@@ -676,22 +700,63 @@ async function gerrant(q: Q): Promise<void> {
         ]);
     }
     await q.talk('gerrant', /^gerrant$/i, [/how to catch a lava eel/i], () => q.has(ITEM.slime) && !q.dialogOpen(), AT.gerrant, 60);
-    await q.step('blamish oil', () => q.useOnItem(ITEM.slime, ITEM.harra), () => q.has(ITEM.oil), 6, 3);
+    // Without the harralander potion the slime waits for the druids of the eel trip (eel).
+    if (q.has(ITEM.harra) || q.has(ITEM.oil)) await makeOilyRod(q);
+}
+
+async function makeOilyRod(q: Q): Promise<void> {
+    if (!q.has(ITEM.oil)) await q.step('blamish oil', () => q.useOnItem(ITEM.slime, ITEM.harra), () => q.has(ITEM.oil), 6, 3);
     await q.step('oily rod', () => q.useOnItem(ITEM.oil, ITEM.rod), () => q.has(ITEM.oilyRod), 6, 3);
     await dropIds(q, [ITEM.vial]);
     q.milestone('oily rod');
+}
+
+const wantsHerb = (q: Q) => !q.has(ITEM.oilyRod) && !q.has(ITEM.oil) && !q.has(ITEM.harra);
+
+// Falador West bank and the water pump are on the walk from the Falador landing to the Taverley ladder. Entrana allows
+// no weapon, so the hunt takes one here: a fight without it takes longer than the stop.
+async function herbStop(q: Q): Promise<void> {
+    const handle = prepHandle(q);
+    if (!q.has(HERO_VIALS[0]) && q.has(ITEM.vial)) await fillVialAtFountain(handle);
+    const food = () => q.inv().filter((i: any) => (DRUID_PLAIN_FOOD as readonly number[]).includes(i.id)).length;
+    if (food() >= DRUID_FOOD_MIN && (q.st()?.equipment ?? []).some((e: any) => e?.slot === 3)) return;
+    await openBankChecked(handle, 'druid hunt bank', FALADOR_WEST_BANK);
+    await depositAllExcept(handle, HERB_STOP_KEEP);
+    const bank = bankCounts(q.s);
+    await withdrawIdsChecked(handle, heroHerbStopWithdraw(bank, food(), prepMeleeTier(handle, bank)[0]));
+    await closeBankChecked(handle);
+    q.milestone('herb stop');
 }
 
 // Taverley dungeon as in quest-scorpion.ts: the Jailer's key, Velrak's cell, the dusty key, the deep gate; then the lava
 // spot. Baby blue dragons at the spot restart the fishing roll with every hit (lavafish.rs2:46-67), so they die first.
 async function eel(q: Q): Promise<void> {
     if (!q.has(ITEM.rawEel)) {
+        if (!wantsHerb(q) && !q.has(ITEM.oilyRod)) await makeOilyRod(q);
         if (onEntrana(q) || (!under(q) && (q.cheb(LOC.tavLadder.x, LOC.tavLadder.z) > 190 || q.cnt(563) >= 2))) {
             await teleIfCastable(q, 'falador teleport', 'magic:falador_teleport');
         }
-        await q.walk('taverley ladder', [{ x: LOC.tavLadder.x, z: LOC.tavLadder.z + 1, tol: 1 }]);
-        await q.climb('taverley ladder', () => liveLoc(q, LOC.tavLadder), /climb-down/i, () => under(q));
+        if (!under(q)) {
+            if (wantsHerb(q)) await herbStop(q);
+            await q.walk('taverley ladder', [{ x: LOC.tavLadder.x, z: LOC.tavLadder.z + 1, tol: 1 }]);
+            await q.climb('taverley ladder', () => liveLoc(q, LOC.tavLadder), /climb-down/i, () => under(q));
+        }
         q.blockDoor(0, LOC.gate.x, LOC.gate.z);
+        if (wantsHerb(q)) {
+            const handle = prepHandle(q);
+            if (!(await huntHarralander(handle))) await q.fail('no harralander from the Taverley druids');
+            q.milestone('harralander');
+            if (!(await brewHarralander(handle))) {
+                // A bank trip of the hunt deposits the vial of water with the druid loot: fetch it and come back.
+                await openBankChecked(handle, 'harralander vial', FALADOR_WEST_BANK);
+                const vial = HERO_VIALS.find(id => (bankCounts(q.s)[id] ?? 0) > 0);
+                if (vial !== undefined) await withdrawIdsChecked(handle, [{ id: vial, amount: 1 }]);
+                await closeBankChecked(handle);
+                if (!(await brewHarralander(handle, FALADOR_WATERPUMP))) await q.fail('no harralander potion (unf)');
+                return eel(q);
+            }
+            await makeOilyRod(q);
+        }
         await pfm(q, true);
         if (!q.has(ITEM.dusty)) {
             await q.walk('to jailer', [{ ...AT.jailer, tol: 3 }]);
