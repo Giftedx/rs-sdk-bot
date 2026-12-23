@@ -1097,6 +1097,22 @@ export function shouldFireMsbSpec(o: {
     return o.targetHp === undefined || o.targetHp === null || o.targetHp >= MSB_SPEC_MIN_TARGET_HP;
 }
 
+/** Hitpoints of the hobgoblins (hobgoblin_unarmed and hobgoblin_armed, all.npc). */
+export const HOBGOBLIN_HITPOINTS: Readonly<Record<number, number>> = { [HOBGOBLIN_UNARMED]: 29, [HOBGOBLIN_ARMED]: 49 };
+/** Ranged XP for one hitpoint of damage: 4 on Accurate and Rapid (combat.rs2 give_combat_experience) at 25x. */
+const RANGED_XP_PER_DAMAGE = 4 * 25;
+/**
+ * True when the arrows already fired kill the target. The XP of a hit comes at the shot and the damage lands one to
+ * three ticks later (player_ranged.rs2: npc_queue), so the walk to the next target can start in the bow's cooldown.
+ */
+export function firedArrowsKill(o: { hitpoints: number | undefined; rangedXpGained: number }): boolean {
+    return o.hitpoints !== undefined && o.hitpoints > 0 && o.rangedXpGained >= o.hitpoints * RANGED_XP_PER_DAMAGE;
+}
+/** A hunt takes all its arrows: 20 roots cost about 800, and each return to the bank for more costs about 200 ticks. */
+export const HUNT_ARROW_CARRY = 2_000;
+/** Longest walk to a drop. The way between the two rooms of the ice dungeon is about 26 tiles round the wall. */
+const LOOT_WALK_TICKS = 30;
+
 /** Only pause for death-animation drop spawn on the final drop or when the pack is about to fill for banking. */
 export function shouldWaitForKillDrop(o: {
     expectsDropOnKill: boolean;
@@ -1114,6 +1130,8 @@ type IkovCombatJob = {
     isTargetNpc: (n: any) => boolean;
     inBounds?: (n: any) => boolean;
     preferNpc?: (a: any, b: any) => number;
+    /** Full hitpoints of a target: a bow hunt leaves a target that its fired arrows kill. */
+    npcHitpoints?: (id: number) => number | undefined;
     wantLootId: (id: number) => boolean;
     expectsDropOnKill?: boolean;
     nearFinalDrop: () => boolean;
@@ -1149,7 +1167,7 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
 
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
     await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0;
+    let kills = 0, trips = 0, missedLoot = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
@@ -1163,6 +1181,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
         const kit = await reconcileCombatLoadout(s, {
             ...openBoardLoadoutOptions(loadoutStyle, 'strength'),
+            ...(loadoutStyle === 'ranged' ? { ammo: HUNT_ARROW_CARRY } : {}),
             bankOpen: true,
             leaveBankOpen: true,
             strict: false,
@@ -1238,11 +1257,17 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         };
 
         await enterAndExit(true);
+        trips++;
         const guard = ownKillLootGuardOf(s);
         const failedLootUntil = new Map<string, number>();
         const failedNpcUntil = new Map<number, number>();
         let tripKills = 0;
         let lastSpecAt = -99;
+        const wantedDrop = (g: { id: number; x: number; z: number; distance: number; reachable?: boolean }, st: unknown, now: number) =>
+            job.wantLootId(g.id)
+            && g.reachable !== false && g.distance <= 16
+            && (failedLootUntil.get(`${g.x},${g.z},${g.id}`) ?? 0) <= now
+            && (!guard || guard.canLoot(st, g, now));
         const tryMsbSnapshotSpec = (targetHp: number | null | undefined) => {
             if (loadoutStyle !== 'ranged' || typeof s.sdk.sendClickComponent !== 'function') return;
             const eq = s.sdk.getEquipment();
@@ -1270,14 +1295,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             const now = s.tick();
             if (st?.groundItems?.length) {
                 const lootCand = st.groundItems
-                    .filter(g => {
-                        if (!job.wantLootId(g.id)) return false;
-                        if (g.reachable === false || g.distance > 16) return false;
-                        const key = `${g.x},${g.z},${g.id}`;
-                        if ((failedLootUntil.get(key) ?? 0) > now) return false;
-                        if (guard && !guard.canLoot(st, g, now)) return false;
-                        return true;
-                    })
+                    .filter(g => wantedDrop(g, st, now))
                     .sort((a, b) => a.distance - b.distance)[0];
                 if (lootCand) {
                     const stacksIntoLaw = lootCand.id === LAW_RUNE && held(s, LAW_RUNE) > 0;
@@ -1285,10 +1303,14 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                         if (!(await freeFoodSlot())) break;
                     }
                     const r = await pickupFastOrBot(s as any, lootCand, {
-                        timeoutTicks: Math.min(10, Math.max(4, lootCand.distance + 3)),
+                        timeoutTicks: 4,
+                        walkTicks: LOOT_WALK_TICKS,
                         stop: () => s.tick() >= deadlineTick || died() || job.goalMet(),
                     });
-                    if (!r.success) failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + (r.blockedOwn ? 300 : 60));
+                    if (!r.success) {
+                        missedLoot++;
+                        failedLootUntil.set(`${lootCand.x},${lootCand.z},${lootCand.id}`, s.tick() + (r.blockedOwn ? 300 : 60));
+                    }
                     continue;
                 }
             }
@@ -1333,6 +1355,10 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
 
             tryMsbSnapshotSpec(monster.hp);
+            // Read before the attack: its wait can already hold the first shot.
+            const rangedXp = () => s.sdk.getSkill('Ranged')?.experience ?? 0;
+            const rangedXpBefore = rangedXp();
+            const targetHp = loadoutStyle === 'ranged' ? monster.hp ?? job.npcHitpoints?.(monster.id) : undefined;
             const atk = await attackNpcNonBlocking(s as any, monster, {
                 xp: () => totalCombatXp(s),
                 stop: () => s.tick() >= deadlineTick || died() || job.goalMet(),
@@ -1348,7 +1374,8 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             let lastNpcX = monster.x;
             let lastNpcZ = monster.z;
             const waitKillDrop = async () => {
-                if (!shouldWaitForKillDrop({ expectsDropOnKill: !!job.expectsDropOnKill, nearFinalDrop: job.nearFinalDrop(), invLength: inv(s).length })) return;
+                // A rare last drop is taken from inside the next fight, not waited for.
+                if (!shouldWaitForKillDrop({ expectsDropOnKill: !!job.expectsDropOnKill, nearFinalDrop: !!job.expectsDropOnKill && job.nearFinalDrop(), invLength: inv(s).length })) return;
                 const dropT0 = s.tick();
                 await waitUntil(
                     s,
@@ -1374,8 +1401,15 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                 if (npc) {
                     lastNpcX = npc.x;
                     lastNpcZ = npc.z;
-                    if (npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 }
+                if (npc && npc.hp !== 0 && firedArrowsKill({ hitpoints: targetHp, rangedXpGained: rangedXp() - rangedXpBefore })) {
+                    kills++;
+                    tripKills++;
+                    failedNpcUntil.set(monster.index, s.tick() + 8);
+                    break;
+                }
+                if (!job.expectsDropOnKill && job.nearFinalDrop() && (cst?.groundItems ?? []).some(g => wantedDrop(g, cst, s.tick()))) break;
+                if (npc && npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 // Another player hit it before our first hit: its fight is not ours, and the kill gives us no drop.
                 if (npc && npc.hp !== 0 && isNpcTargetingOtherPlayer(cst, npc, selfSlot) && totalCombatXp(s) === xpBefore) break;
                 if (npc && ((cst?.player?.combat?.targetType === 'npc' && cst.player.combat.targetIndex === monster.index) || npc.inCombat)) {
@@ -1419,7 +1453,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 
@@ -1492,6 +1526,7 @@ async function gatherIkovHobgoblins(
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
             inBounds: n => hobgoblinInBounds(site, n),
+            npcHitpoints: id => HOBGOBLIN_HITPOINTS[id],
             idleRecenterRadius: 2,
             preferNpc: (a, b) => Number(a.id !== HOBGOBLIN_UNARMED) - Number(b.id !== HOBGOBLIN_UNARMED),
             wantLootId: id =>
