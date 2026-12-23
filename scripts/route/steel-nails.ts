@@ -172,22 +172,15 @@ async function topUpCoinsFromBankPlates(s: Session) {
     }
 }
 
-async function withdraw(s: Session, id: number, what: string) {
+async function withdraw(s: Session, id: number, what: string, count = 1) {
     if (held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id)) return;
     const row = s.sdk.getState()?.bank?.items.find(i => i.id === id);
     if (!row) throw Error(`no ${what} in the bank`);
-    if (!(await s.bot.withdrawItem(row, 1)).success) throw Error(`${what} withdraw refused`);
+    if (!(await s.bot.withdrawItem(row, count)).success) throw Error(`${what} withdraw refused`);
     await waitUntil(s, () => held(s, id) > 0, { timeoutTicks: 4 });
 }
 
 const HAMMER_COINS = 5;
-async function withdrawHammerCoins(s: Session) {
-    if (held(s, COINS) >= HAMMER_COINS) return;
-    const row = s.sdk.getState()?.bank?.items.find(i => i.id === COINS);
-    if (!row) throw Error('no hammer and no coins in the bank');
-    if (!(await s.bot.withdrawItem(row, HAMMER_COINS)).success) throw Error('hammer coins withdraw refused');
-    await waitUntil(s, () => held(s, COINS) > 0, { timeoutTicks: 4 });
-}
 
 // smithing.rs2 [proc,smithing_anvil] takes 5 ticks per item inside Make 5 / Make 10 (p_delay(1) = 2t, inv_del/inv_add,
 // p_delay(2) = 3t), and leaves the player delayed for SMITH_POST_DELAY_TICKS (3t) after the last bar leaves the pack.
@@ -362,7 +355,7 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
         await s.bot.closeBank();
         return { nails: held(s, STEEL_NAILS), bars: 0, smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, ticks: s.tick() - start };
     }
-    if (needsHammer(ownedIds(true))) await withdrawHammerCoins(s);
+    if (needsHammer(ownedIds(true))) await withdraw(s, COINS, 'hammer and no coin', HAMMER_COINS);
     else await withdraw(s, HAMMER, 'hammer');
     if (!s.sdk.getEquipment().some(e => PICKAXES.includes(e.id)) && !PICKAXES.some(id => held(s, id) > 0)) {
         const row = s.sdk.getState()?.bank?.items.find(i => PICKAXES.includes(i.id));
