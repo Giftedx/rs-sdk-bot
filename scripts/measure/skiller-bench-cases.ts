@@ -1663,10 +1663,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
     })),
-    // One long task inside its camp in the kit of a strict run, to price a boost potion: alone, with super strength, and with
-    // super attack too. Every arm makes the same number of kills, so the FIGHT_TICKS lines and the total ticks compare.
+    // One long task inside its camp in the kit of a strict run, to price a boost potion: alone, with super strength, with
+    // super attack too, and with the strength potion of tarromin. Every arm makes the same number of kills, so the FIGHT_TICKS lines and the total ticks compare.
     ...([['fire-giants', 16, 100, 67, 1110, 2565, 9886], ['hellhounds', 31, 100, 68, 1160, 2868, 9833], ['lesser-demons', 28, 100, 62, 790, 2838, 9559]] as const)
-      .flatMap(([name, task, left, target, xp, x, z]) => ([['', 0, 0], ['-strength', 3, 0], ['-both', 3, 3]] as const).map(([arm, strength, attack]): BenchCase => ({
+      .flatMap(([name, task, left, target, xp, x, z]) => ([['', []], ['-strength', [157, 157, 157]], ['-both', [157, 157, 157, 145, 145, 145]], ['-tarromin', [115, 115, 115]]] as const).map(([arm, vials]): BenchCase => ({
       key: 'extra:slayer-boost-' + name + arm, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=15000'], timeoutMs: 300_000,
       pass: (s: string) => ok(s) && Number(/MILESTONE slayer task=[a-z ]+ credited=(\d+) /.exec(s)?.[1]) >= Math.floor(xpForLevel(target) / xp),
@@ -1675,7 +1675,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 65: 10, 394: left, 395: task },
         equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1097, count: 1, slot: 7 }, { id: 776, count: 1, slot: 9 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 },
-          ...(strength ? [{ id: 157, count: strength }] : []), ...(attack ? [{ id: 145, count: attack }] : [])],
+          ...vials.map(id => ({ id, count: 1 }))],
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
     }))),
     // One task from the master who gives it, with the first SLAYER_TASK_TICKS line as the result: the walk to the camp and all
@@ -1862,6 +1862,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     })),
+    // Twelve roots from the same peninsula in the kit of the row slayer-99, to price a root for a strength potion there.
+    {
+      key: 'extra:slayer-boost-roots', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=9000', 'HOB_SITE=peninsula'],
+      pass: (s: string) => ok(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
+      timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 99, Magic: 99, Prayer: 99, Agility: 99 },
+        equipment: [{ id: 1169, count: 1, slot: 0 }, { id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1133, count: 1, slot: 4 }, { id: 1540, count: 1, slot: 5 }, { id: 1097, count: 1, slot: 7 }, { id: 776, count: 1, slot: 9 }, { id: 3105, count: 1, slot: 10 }],
+        bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 }, { id: 329, count: 20 },
+          { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    },
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {

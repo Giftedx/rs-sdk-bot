@@ -185,12 +185,17 @@ export const SUPER_ATTACK_IDS = [2436, 145, 147, 149] as const; // (4),(3),(2),(
 export const SUPER_STRENGTH_IDS = [2440, 157, 159, 161] as const; // (4),(3),(2),(1)
 const SUPER_ATTACK_DRINK_ORDER = [149, 147, 145, 2436] as const;
 const SUPER_STRENGTH_DRINK_ORDER = [161, 159, 157, 2440] as const;
-const BOOST_POTION_IDS: ReadonlySet<number> = new Set([...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS]);
+export const STRENGTH_IDS = [113, 115, 117, 119] as const; // (4),(3),(2),(1)
+const STRENGTH_DRINK_ORDER = [119, 117, 115, 113] as const;
+const BOOST_POTION_IDS: ReadonlySet<number> = new Set([...SUPER_ATTACK_IDS, ...SUPER_STRENGTH_IDS, ...STRENGTH_IDS]);
 const BOOST_POTION_NEXT: Record<number, number> = {
     2436: 145, 145: 147, 147: 149, 149: 229,
     2440: 157, 157: 159, 159: 161, 161: 229,
+    113: 115, 115: 117, 117: 119, 119: 229,
 };
 const SLAYER_BOOST_REDRINK_DELTA = 6;
+/** A Strength potion gives 12 levels at 99, so its next dose waits longer. */
+const SLAYER_STRENGTH_REDRINK_DELTA = 3;
 const SLAYER_MAX_AIR_RUNES = 450;
 const SLAYER_MAX_WATER_RUNES = 60;
 const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
@@ -288,6 +293,12 @@ export function pickSlayerBoostPotion(
     }
     if (strength && strength.level <= strength.baseLevel + SLAYER_BOOST_REDRINK_DELTA) {
         for (const id of SUPER_STRENGTH_DRINK_ORDER) {
+            const item = inv.find(i => i.id === id);
+            if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
+        }
+    }
+    if (strength && strength.level <= strength.baseLevel + SLAYER_STRENGTH_REDRINK_DELTA) {
+        for (const id of STRENGTH_DRINK_ORDER) {
             const item = inv.find(i => i.id === id);
             if (item) return { slot: item.slot, id, next: BOOST_POTION_NEXT[id]! };
         }
