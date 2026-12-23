@@ -54,8 +54,12 @@ import {
 type StepOutcome = 'wait' | 'continue' | 'break' | 'unreachable' | 'depleted' | 'taken' | { error: string };
 /** The most taken rocks or trees that take no try from a series. */
 const TAKEN_ROCKS = 60;
-/** A stop on another walk leaves a crowded mine after this many taken rocks: a live stop spent 300 ticks on 4 coal. */
+/**
+ * A stop on another walk leaves a mine after this many taken rocks or ticks, counted over all its rock groups: live stops
+ * at the Coal Trucks spent 300 ticks on 3 and 4 coal, and one limit a group only moved the bot to the next group.
+ */
 const PASSING_TAKEN_ROCKS = 3;
+const PASSING_MINE_TICKS = 100;
 /** An own ore or log can reach the pack a tick after its source turns bare. */
 const OWN_ORE_TICKS = 1;
 // A live Ironman mine gather that may settle a coal respawn offline: `mined` when this gather has confirmed ore,
@@ -1443,11 +1447,14 @@ export async function gatherItems(
         const gatherStart = held(g.id);
         let walks = 0, refused = 0;
         let nearBlocked: Tile | null = null, nearRetries = 0;
+        let passingTaken = 0, passingSince: number | undefined;
+        const passingOver = () => !!opts.passing && g.how === 'mine' && passingSince !== undefined
+            && (passingTaken >= PASSING_TAKEN_ROCKS || s.tick() - passingSince >= PASSING_MINE_TICKS);
         for (let k = 0; k < sources.length; k++) {
             const at = sources[k]!;
             if (nearBlocked && farFromNear(opts.near!, at)) continue;
             // No walk to a source for a spare alone.
-            if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS) break;
+            if (held(g.id) >= target || held(g.id) >= floor || walks >= SOURCE_WALKS || passingOver()) break;
             if (bare.some(u => sameCluster(u, at))) continue;
             if (unreachable.some(u => sameCluster(u, at))) continue;
             walks++;
@@ -1482,6 +1489,7 @@ export async function gatherItems(
             // A kill's attempt budget counts fights begun, not waits for a free animal or refused clicks; 400 rounds bound the rest.
             const tally = { kills: 0, drops: 0, idle: 0, fights: 0, switchedAt: 0, start: s.tick() };
             const onArrival = held(g.id);
+            passingSince ??= s.tick();
             const missedPlants = new Set<string>();
             let takenRocks = 0;
             // A swing at a rock misses as often as it hits at Mining 1, so a mine has four tries an ore.
@@ -1524,7 +1532,8 @@ export async function gatherItems(
                     break;
                 }
                 if (outcome === 'taken' && takenRocks++ < TAKEN_ROCKS) tries--;
-                if (opts.passing && takenRocks >= PASSING_TAKEN_ROCKS) break;
+                if (outcome === 'taken') passingTaken++;
+                if (passingOver()) break;
                 if (outcome === 'continue' || outcome === 'taken') continue;
                 await waitUntil(s, () => held(g.id) > before, { timeoutTicks: 15 });
             }
