@@ -339,7 +339,7 @@ export const REGICIDE_BANK_LAWS = 5;
 // Additional Lundail law holds funded on the self-funded magic-alch-lundail cellar trip (PR #3022 + Rev 289 calibration
 // from 50761061312 s7/s8, where plan-47..64 spent 71/77 of 79 laws leaving 1/0 laws for dwarf-cannon and 0/0 for
 // qp-mid-late..fishing-contest): all well within Lundail's 250-law shelf (~3 extra buy-10 clicks, zero extra trips).
-export const TROLL_CHAIN_LAWS = 11;
+export const TROLL_CHAIN_LAWS = 14;
 export const RUNE_MYSTERIES_LAWS = 2;
 export const MORYTANIA_TELEPORT_LAWS = 8;
 export const LATE_QP_FREE_LAWS = 14;
@@ -957,7 +957,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('death', 'Death Plateau'), sweep('troll', 'Troll Stronghold'), sweep('eadgar', "Eadgar's Ruse"),
             sweep('trolllove', 'Troll Romance'),
         ],
-        evidence: 'research/quest-points-board.md (the 4 quests of the row)',
+        evidence: 'extra:troll-chain-row and research/quest-points-board.md (the 4 quests of the row)',
     },
     'dwarf-cannon': { steps: [quester('dwarfcannon', 'Dwarf Cannon')], evidence: 'haggis-boards.json cannon' },
     watchtower: {

@@ -190,3 +190,41 @@ test('withExitRunes stages optional Camelot exit runes (+1 Law, +5 Air) for trol
     expect(trollSrc).toContain("q.teleport('troll camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
     expect(eadgarSrc).toContain("q.teleport('eadgar camelot exit', 'magic:camelot_teleport', 2757, 3477, { noWalkFallback: true })");
 });
+
+test('Death Plateau takes a second pair of climbing boots from Tenzing only for Troll Stronghold and with none owned', async () => {
+    const { nextSweep, takesSpareBoots, castsFaladorExit } = await import('../src/quest/troll-rocks');
+    const { withExitRunes } = await import('../src/quest/sweep-plan');
+    expect(nextSweep({ QUEST_CHAIN_NEXT: 'troll,eadgar,trolllove' })).toBe('troll');
+    expect(nextSweep({})).toBeUndefined();
+    const has = (...ids: number[]) => (id: number) => ids.filter((i) => i === id).length;
+    expect(takesSpareBoots('troll', has(3107), has(2351), [])).toBe(true);
+    // No banked iron bar for new spikes, or another player's spiked boots in view: the boots stay in the pack.
+    expect(takesSpareBoots('troll', has(3107), has(), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), has(2351), [{ id: 3107 }])).toBe(false);
+    // Tenzing gives a pair only while the account owns neither, and a second talk with the same pair costs ticks.
+    expect(takesSpareBoots('troll', has(3107, 3105), has(2351), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), has(3105, 2351), [])).toBe(false);
+    expect(takesSpareBoots('troll', has(3107), null, [])).toBe(false);
+    expect(takesSpareBoots('troll', has(), has(2351), [])).toBe(false);
+    expect(takesSpareBoots('eadgar', has(3107), has(2351), [])).toBe(false);
+    // Lost spiked boots: a rerun resumes at the certificate stage with the spare pair, and stages the iron bar again.
+    const { deathHeld, deathSpent } = await import('../src/quest/resume');
+    expect(deathHeld(705)).toContain(3105);
+    expect(deathSpent(705)).not.toContain(2351);
+    // One pile, still private: take it. A second pair on the tile, seen at once or turned public during the talk, leaves
+    // both on the floor at every age, and so does a pair old enough to be public.
+    const { spareBootsPickup, SPARE_BOOTS_TICKS } = await import('../src/quest/troll-rocks');
+    expect(spareBootsPickup(1, 9)).toBe('take');
+    expect(spareBootsPickup(0, 1)).toBe('wait');
+    for (const age of [0, 9, SPARE_BOOTS_TICKS - 1, SPARE_BOOTS_TICKS]) expect(spareBootsPickup(2, age)).toBe('leave');
+    expect(spareBootsPickup(1, SPARE_BOOTS_TICKS)).toBe('leave');
+    expect(spareBootsPickup(0, SPARE_BOOTS_TICKS)).toBe('leave');
+    expect(SPARE_BOOTS_TICKS).toBeLessThan(100);
+    // The exit runes are optional: a bank without laws walks to Falador as before.
+    const exit = withExitRunes(new Map([[2351, 1]]), new Map(), 'death', 37);
+    expect([...exit.base]).toEqual([[2351, 1]]);
+    expect(Object.fromEntries(exit.food)).toEqual({ 563: 1, 556: 3, 555: 1 });
+    expect(castsFaladorExit(37, (id) => exit.food.get(id) ?? 0)).toBe(true);
+    expect(castsFaladorExit(36, (id) => exit.food.get(id) ?? 0)).toBe(false);
+    expect(castsFaladorExit(37, has(556, 556, 556, 555))).toBe(false);
+});
