@@ -120,37 +120,62 @@ export function holdText(hold: string | null, firstLine: (file: string) => strin
     return `stop file ${shortPath(stop[1]!)}${text ? `: "${text.slice(0, 120)}"` : ''}`;
 }
 
-/** A part of a stage log in one login session: the first and the last session tick that a health line gave. */
-export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number }
+/** A part of a stage log in one login session: the first and the last session tick that its lines gave. */
+export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean }
 /** The spans of one stage log, read line by line, so a later read takes only the new bytes. */
-export interface LogCount { size: number; rest: string; at: number; spans: LogSpan[] }
-export const emptyCount = (): LogCount => ({ size: 0, rest: '', at: 0, spans: [] });
+export interface LogCount { size: number; rest: string; account: string | undefined; spans: LogSpan[] }
+export const emptyCount = (): LogCount => ({ size: 0, rest: '', account: undefined, spans: [] });
 
 const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
-const ATTEMPT = /^=== \[([^\]]+)\] START /;
-/** Adds `text` to the count. An attempt header and a login each start a span; so does a tick that falls (a relog). */
+// The last line of a session: its ticks from the login to the logout.
+const LEDGER = /^LEDGER ticks=(\d+)\b(?:.*\bbot=(\S+))?/;
+const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
+// A new session has a health line well before this tick.
+const FIRST_LINE_TICKS = 400;
+/**
+ * Adds `text` to the count. An attempt header starts a span. So does a login after the account's own LEDGER line, and a
+ * tick that falls (a relog with no LEDGER line). A helper bot writes in the same log: its LEDGER line names it, and its
+ * login line comes while the session of the account is open.
+ */
 export function countLog(count: LogCount, text: string): void {
     const lines = (count.rest + text).split('\n');
     count.rest = lines.pop()!;
-    const open = (login: boolean) => count.spans.push({ at: count.at, login, first: login ? 0 : undefined, last: 0 });
+    const { spans } = count;
+    const open = (at: number, login: boolean) => spans.push({ at, login, first: undefined, last: 0, closed: false });
     for (const raw of lines) {
         const line = raw.trim();
-        const at = ATTEMPT.exec(line)?.[1];
-        if (at !== undefined) { count.at = Date.parse(at) || count.at; open(false); continue; }
-        if (LOGIN.test(line)) { open(true); continue; }
-        const tick = HEALTH.exec(line)?.[1];
+        const attempt = ATTEMPT.exec(line);
+        if (attempt) {
+            count.account = attempt[2] ?? count.account;
+            open(Date.parse(attempt[1]!) || (spans.at(-1)?.at ?? 0), false);
+            continue;
+        }
+        if (LOGIN.test(line)) {
+            const span = spans.at(-1);
+            if (!span || span.closed) open(span?.at ?? 0, true);
+            else if (span.first === undefined) span.login = true;
+            continue;
+        }
+        const ledger = LEDGER.exec(line);
+        if (ledger?.[2] && count.account && ledger[2] !== count.account) continue;
+        const tick = ledger?.[1] ?? HEALTH.exec(line)?.[1];
         if (tick === undefined) continue;
         const t = Number(tick);
-        if (!count.spans.length) open(false);
-        if (t < count.spans.at(-1)!.last) open(true);
-        const span = count.spans.at(-1)!;
-        span.first ??= t;
+        if (!spans.length) open(0, false);
+        if (t < spans.at(-1)!.last) open(spans.at(-1)!.at, true);
+        const span = spans.at(-1)!;
+        if (span.first === undefined) {
+            span.first = t;
+            // The login line was the helper's: this session came from the stage before.
+            if (t > FIRST_LINE_TICKS) span.login = false;
+        }
         span.last = t;
+        if (ledger) span.closed = true;
     }
 }
 
-/** The ticks that the health lines of one log cover. */
-export const countedTicks = (count: LogCount): number => count.spans.reduce((n, s) => n + s.last - (s.first ?? s.last), 0);
+/** The ticks that the lines of one log cover. */
+export const countedTicks = (count: LogCount): number => count.spans.reduce((n, s) => n + s.last - (s.login ? 0 : s.first ?? s.last), 0);
 
 const counts = new Map<string, LogCount>();
 /** The count of a stage log, with only the bytes read that a call before did not read. */
