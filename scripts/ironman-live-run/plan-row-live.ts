@@ -534,6 +534,11 @@ export function alchLundailStep(): { laws: number; toLevel: number; held: Record
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
+const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
+/** The least coins with which slayer-training.ts keeps its best master and every task but the leaf-blade ones: Chaeldar's
+ *  antipoison (CHAELDAR_MIN_COINS) and, without one, the mirror shield (shouldSkipSlayerTask). */
+export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
+
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
 export function purchaseCost(row: string, cost: number, view: AccountView | null): number {
@@ -545,6 +550,11 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view);
+    // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
+    // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
+    if (row === 'slayer-99' && (view?.skills.Slayer ?? 0) > 0 && DRAGON_DAGGERS.some(id => (view!.ownedCounts?.get(id) ?? 0) > 0)) {
+        return Math.min(cost, SLAYER_RESUME_COINS + ((view!.ownedCounts!.get(MIRROR_SHIELD) ?? 0) > 0 ? 0 : SLAYER_MIRROR_COINS));
+    }
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
         // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the

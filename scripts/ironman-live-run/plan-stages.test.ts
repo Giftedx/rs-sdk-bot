@@ -14,7 +14,8 @@ import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { CHAELDAR_MIN_COINS } from '../../packages/workers/src/combat/slayer-training';
+import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -833,6 +834,21 @@ describe('the row runner rules', () => {
         if (plan.includes('lundail-runes') && plan.includes('craft-flax') && plan.indexOf('lundail-runes') + 1 < plan.indexOf('craft-flax')) {
             expect(runeHolds(plan[plan.indexOf('lundail-runes') + 1]!, plan)).toMatchObject(grab);
         }
+    });
+
+    test('a resumed Slayer row prices only what the worker can still use, not the dagger that it wears', () => {
+        const at = (slayerXp: number, dagger: boolean, coins: number, shield = false) => parseStatusView({ name: 'Solo', skills: [{ name: 'Slayer', xp: slayerXp }, { name: 'Thieving', xp: XP_99 }],
+            inventory: [{ id: 995, name: 'Coins', count: coins }], equipment: dagger ? [{ id: 1231, name: 'Dragon dagger(p)', count: 1 }] : [],
+            bank: shield ? [{ id: 4156, name: 'Mirror shield', count: 1 }] : [] }, 'Solo')!;
+        // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no shield. The row farmed 34,580 coins.
+        const live = at(28_300, true, 20_420);
+        expect(purchaseCost('slayer-99', 55_000, live)).toBe(SLAYER_RESUME_COINS + SLAYER_MIRROR_COINS);
+        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, live), live)).toBeNull();
+        expect(purchaseCost('slayer-99', 55_000, at(28_300, true, 0, true))).toBe(SLAYER_RESUME_COINS);
+        expect(SLAYER_RESUME_COINS).toBe(CHAELDAR_MIN_COINS);
+        // A row that did not start, and one that stopped before the dagger, keep the planner's cost.
+        expect(purchaseCost('slayer-99', 55_000, at(0, true, 20_420))).toBe(55_000);
+        expect(purchaseCost('slayer-99', 55_000, at(28_300, false, 20_420))).toBe(55_000);
     });
 
     test('lundail-runes farms for the float and the Telekinetic Grab runes before the trip', async () => {
