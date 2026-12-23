@@ -368,6 +368,16 @@ describe('goutweed trip', () => {
         } finally { f.done(); }
     });
 
+    test('banked goutweed that fills the pack goes to Sanfew with no visit to the crate', async () => {
+        const f = fake({ at: { x: 2946, z: 3368, level: 0 }, inv: [], bank: [{ id: GOUTWEED_ID, count: 25 }, { id: 563, count: 40 }, { id: 554, count: 50 }, { id: 556, count: 90 }, { id: 555, count: 50 }, { id: 385, count: 10 }] });
+        try {
+            const r = await runGoutweedTrip(f.s, f.deps, { bank: { x: 2946, z: 3368, level: 0 }, stop: () => false, log: () => {} });
+            expect(r.herbs).toBeGreaterThanOrEqual(24);
+            expect(f.calls).not.toContain('teleport trollheim');
+            expect(f.calls).toContain('teleport falador');
+        } finally { f.done(); }
+    });
+
     test('a Falador teleport that the knock-out dropped is cast again, and the trip stops after 3 lost casts', async () => {
         const start = { at: { x: 2865, z: 3800, level: 0 }, inv: [{ id: GOUTWEED_ID, count: 25 }], bank: [] };
         for (const lost of [1, 3]) {
