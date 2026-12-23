@@ -1827,6 +1827,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 888, count: 1 }, { id: 886, count: 1 }, { id: 884, count: 250 }, { id: 1590, count: 1 },
           { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 6000 }] },
     },
+    // The same step in pray-finish (plan-stages.ts), which starts at the Ardougne bank with Ranged 99, 92 iron arrows and
+    // 10 dragon bones short: live FastHaggis before plan-62.
+    {
+      key: 'extra:ranged-dragons-pray-finish-few-arrows', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'PRAYER_99_BONES=1', 'PRAYER_PENDING_XP=quests'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=99->99 /.test(s),
+      timeoutMs: 900_000, output: /RESULT ok ranged-dragons .*ticks=(\d+)/,
+      presetConfig: { position: { x: 2615, z: 3332, level: 0 }, varps: completeQuestVarps([]), skills: { Ranged: 99, Hitpoints: 99, Defence: 99, Prayer: 98, Magic: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 92 }, { id: 1590, count: 1 },
+          { id: 536, count: 27 }, { id: 385, count: 60 }, { id: 563, count: 24 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 13_000 }] },
+    },
     // The same step when the account logs in at the safespot with the kit worn and food in the pack (a rerun after a
     // stopped trip): it shoots at once and walks to the bank only at the end.
     {
