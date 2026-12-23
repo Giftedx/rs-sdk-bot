@@ -17,6 +17,7 @@ import {
     MAGIC_SHORTBOW_ID,
     MITHRIL_SPEAR_ID,
     UNIDENTIFIED_GUAM_ID,
+    UNIDENTIFIED_RANARR_ID,
     GUAM_LEAF_ID,
     SHARK_ID,
     STUDDED_BODY_ID,
@@ -55,6 +56,7 @@ import {
     collectCampArrows,
     recoverDroppedDragonLoot,
     shouldPrelootDragonTbwtSpear,
+    shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
     campResumeArrow,
     shouldBuryExcessDragonBones,
@@ -1989,6 +1991,14 @@ describe('dragon off-safespot loot melee protection', () => {
         } finally {
             clearInterval(timer);
         }
+    });
+
+    test("shouldPrelootDragonEadgarRanarr takes one ranarr for Eadgar's Ruse and keeps the slots of the bones and the hide", () => {
+        expect(UNIDENTIFIED_RANARR_ID).toBe(207);
+        expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: false, ownedRanarrs: 0, freeSlots: 3, hidesRemaining: 1 })).toBe(true);
+        expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: false, ownedRanarrs: 0, freeSlots: 2, hidesRemaining: 1 })).toBe(false);
+        expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: false, ownedRanarrs: 1, freeSlots: 10, hidesRemaining: 0 })).toBe(false);
+        expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: true, ownedRanarrs: 0, freeSlots: 10, hidesRemaining: 0 })).toBe(false);
     });
 
     test('shouldPrelootDragonWatchtowerGuam reserves slots for mandatory bones + hide and caps at 1 guam', () => {
