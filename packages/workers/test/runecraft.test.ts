@@ -128,6 +128,9 @@ import {
     selectRuinApproachTile,
     shouldBurstDuelingRub,
     turnaroundDepartureTile,
+    ENTRANA_BOAT,
+    lawBankFor,
+    planLawTeleportRunes,
 } from '../src/runecraft/bank-craft';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../..');
@@ -5494,4 +5497,22 @@ test('runRuneBankCraft bursts walkTo+useInventoryItem at Castle Wars without dup
         goSpy.mockRestore();
         walkSpy.mockRestore();
     }
+});
+
+test('law trips: teleport runes, bank choice, boat plans and the law rune that a teleport uses', () => {
+    const plan = (magic: number, bank: Record<number, number>, held: Record<number, number> = {}, essence = 50) =>
+        planLawTeleportRunes({ magic, essence, held: id => held[id] ?? 0, banked: id => bank[id] ?? 0 });
+    expect(plan(99, { 556: 100, 555: 100 })).toEqual([{ id: 556, amount: 6 }, { id: 555, amount: 2 }]);
+    expect(plan(99, { 556: 4, 555: 100 })).toEqual([{ id: 556, amount: 4 }, { id: 555, amount: 2 }]);
+    expect(plan(99, {}, { 556: 6, 555: 2 })).toEqual([]);
+    expect(plan(99, { 556: 2, 555: 100 })).toBeUndefined();
+    expect(plan(36, { 556: 100, 555: 100 })).toBeUndefined();
+    expect(lawBankFor({ worldX: 2965, worldZ: 3379 })).toMatchObject({ x: 3013, z: 3355 });
+    expect(lawBankFor({ worldX: 3048, worldZ: 3234 })).toMatchObject({ x: 3092, z: 3243 });
+    // One token a page: the outward monk talks for six pages, the island monk for four.
+    expect(ENTRANA_BOAT.out.plan).toEqual(['R', 2462, 'R', 'R', 'R', 'R']);
+    expect(ENTRANA_BOAT.back.plan).toEqual(['R', 2461, 'R', 'R']);
+    const law = (spent?: number) => ledger({ air: 30, crafted: 30, runes: { 563: { before: 5, after: 33, crafted: 30, spent } } });
+    expect(runeBankBalanced(law(2))).toBe(true);
+    expect(runeBankBalanced(law())).toBe(false);
 });

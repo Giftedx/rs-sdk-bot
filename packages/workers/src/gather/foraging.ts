@@ -1,6 +1,6 @@
 // Consolidated foraging module: flax, wool, feathers, ground spawns, Cooks' Guild grapes, and Taverley crystal chests.
+import { sendTalkPlan } from '../../../core/src/boat';
 import { resolve } from 'node:path';
-import { ClientProt } from '../../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
@@ -410,30 +410,7 @@ export function pickWoollySheep<T extends SheepCandidate>(
 // duke_horacio.rs2:2-35 sets %runemysteries = 1 at token 8 and adds Air talisman (1438) after token 10.
 export const DUKE_TALISMAN_PLAN = ['R', 2461, 'R', 'R', 'R', 'R', 2461, 'R', 'R', 'R'] as const;
 
-// Writes a server-truth dialogue plan in one flush (5 USER_EVENT packets per tick); returns drain ticks or 0 on mocks.
-export function sendDukeTalkPlan(client: unknown, plan: readonly ('R' | number)[] = DUKE_TALISMAN_PLAN): number {
-    const c = client as {
-        chatModalId?: number;
-        writeOpcode?: (opcode: number) => void;
-        out?: { p2?: (value: number) => void };
-        flush?: () => void;
-    } | undefined;
-    if (!c || typeof c.writeOpcode !== 'function' || typeof c.out?.p2 !== 'function') return 0;
-    let n = 0;
-    const modalId = typeof c.chatModalId === 'number' && c.chatModalId !== -1 ? c.chatModalId : 0;
-    for (const token of plan) {
-        if (token === 'R') {
-            c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
-            c.out.p2(modalId);
-        } else {
-            c.writeOpcode(ClientProt.IF_BUTTON);
-            c.out.p2(token);
-        }
-        n++;
-    }
-    c.flush?.();
-    return Math.ceil(n / 5);
-}
+export const sendDukeTalkPlan = (client: unknown, plan: readonly ('R' | number)[] = DUKE_TALISMAN_PLAN): number => sendTalkPlan(client, plan);
 
 const AIR_TALISMAN = 1438;
 const LUMBRIDGE_SPIN_DOOR = { x: 3207, z: 3214 };

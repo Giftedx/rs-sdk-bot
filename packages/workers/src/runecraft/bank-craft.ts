@@ -12,7 +12,10 @@ import {
     tryOpenBankerNpc,
     withdrawBatchFast,
 } from '../../../core/src/bank-trip';
+import { disembark, sail, sendTalkPlan } from '../../../core/src/boat';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
+import { componentId } from '../../../core/src/logout';
+import { onEntrana } from '../../../core/src/danger';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -176,7 +179,8 @@ export type RuneBankLedger = {
     air: number;
     consumed: number;
     crafted: number;
-    runes?: Record<number, { before: number; after: number; crafted: number }>;
+    /** `spent` counts runes of this kind that a teleport of the run used. */
+    runes?: Record<number, { before: number; after: number; crafted: number; spent?: number }>;
 };
 
 export function runeBankBalanced(l: RuneBankLedger): boolean {
@@ -186,7 +190,7 @@ export function runeBankBalanced(l: RuneBankLedger): boolean {
         products = true;
         for (const k in l.runes) {
             const r = l.runes[k]!;
-            if (r.after - r.before !== r.crafted) {
+            if (r.after - r.before !== r.crafted - (r.spent ?? 0)) {
                 products = false;
                 break;
             }
@@ -223,6 +227,47 @@ export function runeBankOk(p: {
 }
 
 const tile = (x: number, z: number, level = 0): Tile => ({ x, z, level });
+
+const LAW_RUNE = 563;
+const WATER_RUNE = 555;
+const FALADOR_EAST_BANK = tile(3013, 3355);
+const FALADOR_TELE = tile(2965, 3379);
+const FALADOR_TELE_MAGIC = 37;
+/** Runes of a Falador teleport that the crafter carries. The altar supplies the law rune. */
+const FALADOR_TELE_RUNES: readonly { id: number; per: number }[] = [{ id: AIR, per: 3 }, { id: WATER_RUNE, per: 1 }];
+
+type EntranaLeg = { stand: Tile; deck: { x: number; z: number }; plank: { id: number; x: number; z: number }; choice: RegExp; plan: readonly ('R' | number)[] };
+/**
+ * The monks' boat. `plan` is each dialogue page in order (area_port_sarim and area_entrana monk_of_entrana.rs2):
+ * R continues, 2461 and 2462 are options 1 and 2 of a two-option page.
+ */
+export const ENTRANA_BOAT: Readonly<Record<'out' | 'back', EntranaLeg>> = {
+    out: { stand: tile(3047, 3235), deck: { x: 2834, z: 3331 }, plank: { id: 2415, x: 2834, z: 3333 }, choice: /^yes, okay/i, plan: ['R', 2462, 'R', 'R', 'R', 'R'] },
+    back: { stand: tile(2835, 3335), deck: { x: 3048, z: 3231 }, plank: { id: 2413, x: 3048, z: 3232 }, choice: /^yes, i'm ready/i, plan: ['R', 2461, 'R', 'R'] },
+};
+
+/** The bank of a law trip: Falador east after the teleport, Draynor after the boat. */
+export function lawBankFor(p: { worldX: number; worldZ: number } | null | undefined): Tile {
+    const d = (b: Tile) => (p ? Math.max(Math.abs(p.worldX - b.x), Math.abs(p.worldZ - b.z)) : 0);
+    return d(FALADOR_EAST_BANK) < d(DRAYNOR_BANK) ? FALADOR_EAST_BANK : DRAYNOR_BANK;
+}
+
+/**
+ * Air and water runes to take for the Falador teleports of the remaining law trips, or undefined when the account
+ * cannot cast one. They stay in the pack between trips, so a trip carries two essence less than a boat return.
+ */
+export function planLawTeleportRunes(p: {
+    magic: number;
+    essence: number;
+    held: (id: number) => number;
+    banked: (id: number) => number;
+}): { id: number; amount: number }[] | undefined {
+    if (p.magic < FALADOR_TELE_MAGIC || FALADOR_TELE_RUNES.some(r => p.held(r.id) + p.banked(r.id) < r.per)) return undefined;
+    const trips = Math.max(1, Math.ceil(p.essence / (28 - 1 - FALADOR_TELE_RUNES.length)));
+    return FALADOR_TELE_RUNES
+        .map(r => ({ id: r.id, amount: Math.min(p.banked(r.id), Math.max(0, r.per * trips - p.held(r.id))) }))
+        .filter(r => r.amount > 0);
+}
 const RING_OF_DUELING_1 = RING_OF_DUELING_IDS[RING_OF_DUELING_IDS.length - 1]!;
 
 /** Pick the lowest-charge held Ring of Dueling so a backup ring stays intact until Ring(1) crumbles. */
@@ -498,7 +543,12 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
     const countAny = (ids: readonly number[]) => ids.reduce((n, id) => n + count(id), 0);
     const DUEL_ARENA_TELE: Tile = { x: 3315, z: 3235, level: 0 };
     const CASTLE_WARS_TELE: Tile = { x: 2440, z: 3090, level: 0 };
-    const bankSpot = () => (fireDueling ? CASTLE_WARS_BANK : nearestBankForAltar(forced ?? chosen?.name ?? 'air'));
+    let lawSpent = 0;
+    const isLaw = () => (forced ?? chosen?.name) === 'law';
+    const magicLevel = () => s.sdk.getSkill('Magic')?.level ?? 0;
+    const keepsForTeleport = (id: number) => isLaw() && magicLevel() >= FALADOR_TELE_MAGIC && FALADOR_TELE_RUNES.some(r => r.id === id);
+    const holdsTeleport = () => isLaw() && magicLevel() >= FALADOR_TELE_MAGIC && FALADOR_TELE_RUNES.every(r => count(r.id) >= r.per);
+    const bankSpot = () => (isLaw() ? lawBankFor(pos()) : fireDueling ? CASTLE_WARS_BANK : nearestBankForAltar(forced ?? chosen?.name ?? 'air'));
     const hasFastBank = hasFastBankDirect(s);
     const fastBankWait = (pred: () => boolean, timeout: number) => waitUntil(s, () => stop() || pred(), { timeoutTicks: timeout });
     let cachedWalker: Promise<PathDeps> | undefined;
@@ -724,7 +774,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         }
     };
     const secure = async () => {
-        const ids = [...new Set(inv().map(i => i.id))].filter(id => id !== chosen?.talisman && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
+        const ids = [...new Set(inv().map(i => i.id))].filter(id => id !== chosen?.talisman && !keepsForTeleport(id) && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
         await depositIds(ids);
     };
     const craft = async (a: RuneAltar) => {
@@ -909,8 +959,81 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         check();
         if (!outside()) throw Error(`${a.name} exit stopped`);
     };
+    const crossPlank = async (leg: EntranaLeg) => {
+        // The plank click also closes the arrival message of sail.rs2.
+        if (typeof s.sdk.sendInteractLoc === 'function') {
+            await action('entrana-plank', async () => {
+                await s.sdk.sendInteractLoc(leg.plank.x, leg.plank.z, leg.plank.id, 1);
+                await waitUntil(s, () => stop() || pos()?.level === 0, { timeoutTicks: 6 });
+            });
+            check();
+        }
+        if (pos()?.level !== 0) {
+            const off = await action('entrana-disembark', () => disembark(s, { stop }));
+            check();
+            if (!off.ok) throw Error(`Entrana gangplank ${off.detail}`);
+        }
+    };
+    const sailEntrana = async (which: 'out' | 'back') => {
+        const leg = ENTRANA_BOAT[which];
+        const monk = () => (state()?.nearbyNpcs ?? [])
+            .filter(n => /^monk of entrana$/i.test(n.name) && n.reachable !== false && n.distance <= 12)
+            .sort((a, b) => a.distance - b.distance)[0];
+        if (!monk()) {
+            const walked = await walkAbortUntil(leg.stand, () => !!monk());
+            check();
+            if (!walked.ok && !monk()) throw Error(`route refusal ${stage}: ${JSON.stringify(walked)}`);
+        }
+        const boat = await action(`entrana-boat-${which}`, () => sail(s, {
+            npc: /^monk of entrana$/i,
+            choices: [leg.choice],
+            deck: leg.deck,
+            stop,
+            ...(typeof s.sdk.sendInteractNpc === 'function' ? {
+                talk: async () => {
+                    const n = monk();
+                    if (!n) return { success: false, message: 'monk unobserved' };
+                    const op = n.optionsWithIndex.find(o => /^talk-to$/i.test(o.text))?.opIndex ?? 1;
+                    const reply = await s.sdk.sendInteractNpc(n.index, op);
+                    if (!reply.success) return reply;
+                    const opened = await waitUntil(s, () => stop() || !!state()?.dialog?.isOpen, { timeoutTicks: 16 });
+                    return { success: opened, message: opened ? undefined : 'monk dialogue unobserved' };
+                },
+                answerAll: () => sendTalkPlan(s.client, leg.plan),
+            } : {}),
+        }));
+        check();
+        if (!boat.ok) throw Error(`Entrana boat ${which} ${boat.detail}`);
+        await crossPlank(leg);
+    };
+    /** Bring a law crafter to the mainland: off a deck, then by boat when it still stands on the island. */
+    const leaveEntrana = async () => {
+        for (const leg of [ENTRANA_BOAT.out, ENTRANA_BOAT.back]) {
+            const p = pos();
+            if (p?.level === 1 && Math.max(Math.abs(p.worldX - leg.deck.x), Math.abs(p.worldZ - leg.deck.z)) <= 8) await crossPlank(leg);
+        }
+        const p = pos();
+        if (p && onEntrana({ x: p.worldX, z: p.worldZ, level: p.level })) await sailEntrana('back');
+    };
+    const teleportFalador = async (): Promise<boolean> => {
+        const landed = () => {
+            const p = pos();
+            return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - FALADOR_TELE.x), Math.abs(p.worldZ - FALADOR_TELE.z)) <= 12;
+        };
+        await action('falador-teleport', async () => {
+            await s.direct({ type: 'clickComponent', componentId: componentId('magic:falador_teleport'), reason: 'SDK' });
+            await waitUntil(s, () => stop() || landed(), { timeoutTicks: 10 });
+        });
+        check();
+        if (!landed()) return false;
+        lawSpent++;
+        const row = ledger?.runes?.[LAW_RUNE];
+        if (row) row.spent = lawSpent;
+        return true;
+    };
     const travelAndEnter = async (a: RuneAltar) => {
         check();
+        if (a.name === 'law') await sailEntrana('out');
         if (!hasFastBank) {
             await travel(runeAltarStaging(a));
             await enter(a);
@@ -994,6 +1117,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 await waitTicks(s, delayLeft);
                 check();
             }
+            if (a.name === 'law' && holdsTeleport() && count(LAW_RUNE) > 0 && typeof s.direct === 'function' && await teleportFalador()) return;
             await exit(a);
         };
     const xpBalanced = () => {
@@ -1105,6 +1229,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
         while (true) {
             check();
             stage = 'bank';
+            if (forced === 'law') await leaveEntrana();
             let entryBank: Tile | undefined;
             const here = pos();
             const nearBank = !!here && here.level === 0 && Math.max(Math.abs(here.worldX - CASTLE_WARS_BANK.x), Math.abs(here.worldZ - CASTLE_WARS_BANK.z)) <= 25;
@@ -1136,6 +1261,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                     before: initialRunes[a.rune]! + bankCount(a.rune),
                     after: 0,
                     crafted: tripResults.filter(t => t.altar === a.name).reduce((n, t) => n + t.crafted, 0),
+                    ...(a.rune === LAW_RUNE && lawSpent > 0 ? { spent: lawSpent } : {}),
                 }])),
             };
             const owned = new Set([...inv(), ...(s.bankObservation?.()?.items ?? [])].filter(i => i.count > 0).map(i => i.id));
@@ -1174,6 +1300,9 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 );
                 return { needTal, ringToWithdraw, needRing, essenceCount };
             };
+            const lawTurnaroundReady = () => chosen?.name !== 'law'
+                || (entranaContraband(inv(), state()?.equipment ?? []).length === 0
+                    && (holdsTeleport() || planLawTeleportRunes({ magic: magicLevel(), essence: bankCount(ESSENCE), held: count, banked: bankCount }) === undefined));
             let burstCompleted = false;
             let preRubbedForTrip = false;
             if (pauseForRestockNextBank) {
@@ -1246,10 +1375,10 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                         bankClosedOnFinal = true;
                         break;
                     }
-                } else if (chosen && chosen.name !== 'law' && !(production && bankEssence < essenceTarget! - consumed)) {
+                } else if (chosen && lawTurnaroundReady() && !(production && bankEssence < essenceTarget! - consumed)) {
                     const chosenAltar = chosen;
                     const depositIdsList = [...new Set(invNow.map(i => i.id))]
-                        .filter(id => id !== chosenAltar.talisman && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
+                        .filter(id => id !== chosenAltar.talisman && !(holdsTeleport() && keepsForTeleport(id)) && !(fireDueling && RING_OF_DUELING_IDS.includes(id)));
                     const depositSet = new Set(depositIdsList);
                     const keptSlots = invNow.filter(i => !depositSet.has(i.id)).length;
                     const load = computeBankLoad(chosenAltar, bankEssence, 28 - keptSlots);
@@ -1315,7 +1444,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                                 hasFastBank,
                                 closesForTeleport: needsCloseForTeleport,
                                 packetCount: acts.length,
-                                approach: selectRuinApproachTile(chosenAltar, pos()),
+                                approach: chosenAltar.name === 'law' ? ENTRANA_BOAT.out.stand : selectRuinApproachTile(chosenAltar, pos()),
                                 fromBank: pos(),
                                 pathReaches: to => {
                                     if (typeof s.sdk.findPath !== 'function') return false;
@@ -1349,6 +1478,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 bankEssence = bankCount(ESSENCE);
                 if (runeBankDone(level(), target, bankEssence, essenceTarget, consumed)) {
                     if (level() < target && consumed === 0) throw Error('next acquisition: rune essence1436 exhausted before any crafting');
+                    await depositIds([...new Set(inv().map(i => i.id))].filter(keepsForTeleport));
                     break;
                 }
                 if (production && bankEssence < essenceTarget! - consumed) {
@@ -1356,11 +1486,15 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
                 }
                 if (!chosen) throw Error('next acquisition: no accessible altar talisman in pack or bank');
                 console.log('RUNE_BANK_ALTAR ' + JSON.stringify({ trip: trips + 1, altar: chosen.name, level: level(), xpPerEssence: chosen.xp }));
-                const load = computeBankLoad(chosen, bankEssence, 28 - inv().length);
+                const teleportRunes = chosen.name === 'law'
+                    ? planLawTeleportRunes({ magic: magicLevel(), essence: production ? essenceTarget! - consumed : bankEssence, held: count, banked: bankCount }) ?? []
+                    : [];
+                const load = computeBankLoad(chosen, bankEssence, 28 - inv().length - teleportRunes.filter(r => count(r.id) === 0).length);
                 if (load.essenceCount < 1) throw Error('next acquisition: free pack slots for rune essence');
                 await withdrawBatch([
                     ...(load.needTal ? [{ id: chosen.talisman, amount: 1 }] : []),
                     ...(load.ringToWithdraw ? [{ id: load.ringToWithdraw, amount: 1 }] : []),
+                    ...teleportRunes,
                     { id: ESSENCE, amount: load.essenceCount },
                 ]);
                 if (load.needRing > 0) bankDuelingRings = Math.max(0, bankDuelingRings - load.needRing);

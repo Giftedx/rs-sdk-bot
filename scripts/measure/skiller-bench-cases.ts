@@ -662,6 +662,39 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           && !/dueling-tele/.test(s);
       },
     }),
+    // Law runes on Entrana: the monks' boat both ways from Draynor bank, or a Falador teleport home from the altar.
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=law', 'ESSENCE_TARGET=54', 'CAP=3000'], {
+      key: 'extra:rc-law-boat',
+      presetConfig: {
+        position: { x: 3092, z: 3243, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99 },
+        bank: [{ id: 1436, count: 54 }, { id: 1458, count: 1 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'law' && r.consumed === 54 && r.xp === 54 * 237.5 && r.xpBalanced === true && r.bankEssence === 0
+          && !/"action":"falador-teleport"/.test(s);
+      },
+    }),
+    skiller('runecraft', 'bank-craft', 'fresh_lumbridge', ['99', 'RUNE_ALTAR=law', 'ESSENCE_TARGET=50', 'CAP=3000'], {
+      key: 'extra:rc-law-falador',
+      presetConfig: {
+        position: { x: 3013, z: 3355, level: 0 },
+        varps: { 63: 6, 101: 1, 281: 1000 },
+        skills: { Runecraft: 99, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99 },
+        bank: [{ id: 1436, count: 50 }, { id: 1458, count: 1 }, { id: 556, count: 6 }, { id: 555, count: 2 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RUNE_BANK_CRAFT_RESULT (.+)$/m)?.[1];
+        if (!ok(s) || !loggedOutOnce(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.ok === true && r.altar === 'law' && r.consumed === 50 && r.xp === 50 * 237.5 && r.xpBalanced === true && r.bankEssence === 0
+          && /"action":"falador-teleport"/.test(s);
+      },
+    }),
     skiller('runecraft', 'fire-yanille', 'fresh_lumbridge', ['35', 'CAP=8000'], {
       timeoutMs: 900_000,
       presetConfig: {
