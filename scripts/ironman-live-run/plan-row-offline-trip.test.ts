@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { inPlaceResumeStepIndex, withOfflineTrip } from './plan-row-live';
+import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, parseStatusView, withOfflineTrip } from './plan-row-live';
+import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
 // Live IronKilt plan-45: a 35-tile walk to Varrock West bank timed out at the 2 s live wait, and the production step
@@ -45,4 +46,19 @@ test('inPlaceResumeStepIndex skips pre-quest prep steps when resuming Dragon Sla
 test('offline wait release reload bypasses code-only pin via null drift', () => {
     expect(stepReleaseHold('old-sha', 'new-sha', [])).toBeNull();
     expect(stepReleaseHold('old-sha', 'new-sha', null)).toBe(STEP_RELEASE_HOLD);
+});
+
+test('a started Morytania quest goes on in place before the supply step of the row', () => {
+    const rowSteps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as Extract<RowSpec, { steps: unknown }>).steps;
+    const steps = rowSteps('qp-morytania-chain');
+    const mortton = steps.findIndex(s => s.text.endsWith('sweep mortton'));
+    const base = parseStatusView({ name: 'Iron', bank: [] }, 'Iron')!;
+    const view = { ...base, completeQuests: new Set(['priest in peril', 'nature spirit']), startedQuests: new Set(['shades of mortton']) };
+    expect(inPlaceBehindPrep(steps, view)).toBe('mortton');
+    expect(inPlaceBehindPrep(steps, { ...view, startedQuests: new Set() })).toBeUndefined();
+    expect(inPlaceBehindPrep(rowSteps('qp-troll-chain'), view)).toBeUndefined();
+    const order = inPlaceStepOrder(steps, mortton);
+    expect(order.slice(0, mortton + 1)).toEqual([...steps.keys()].slice(1, mortton + 1).concat(0));
+    expect([...order].sort((a, b) => a - b)).toEqual([...steps.keys()]);
+    expect(inPlaceStepOrder(steps, -1)).toEqual([...steps.keys()]);
 });

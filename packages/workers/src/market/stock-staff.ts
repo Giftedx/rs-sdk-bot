@@ -49,6 +49,31 @@ export function salePlan(own: (id: number) => number, coins: number): Record<num
     return sold;
 }
 
+/** The floor price of a willow longbow at the store: a tenth of 320 coins, from the eleventh unit on. */
+export const BOW_FLOOR_COINS = 32;
+const WILLOW_LONGBOW = 847;
+/** The willow longbows to sell for `short` coins, priced at the floor. The store takes any number of notes. */
+export const bowsForCoins = (short: number, owned: number): number => Math.min(owned, Math.ceil(Math.max(0, short) / BOW_FLOOR_COINS));
+
+/** Sells every held willow longbow note at the Varrock general store, 5 clicks of 10 a tick. */
+export async function sellBowNotes(s: Session, stop: () => boolean = () => false): Promise<{ sold: number; coins: number; ticks: number }> {
+    const start = s.tick(), note = certId(WILLOW_LONGBOW);
+    const { over, held, walk } = storeTrip(s, stop);
+    const bows = held(note), coins = held(COINS);
+    if (!bows) return { sold: 0, coins: 0, ticks: 0 };
+    await walk(STORE.spot, 3);
+    if (!(await s.bot.openShop(STORE.npc)).success) return { sold: 0, coins: 0, ticks: s.tick() - start };
+    try {
+        for (let idle = 0; held(note) > 0 && idle < 4 && !over();) {
+            const before = held(note), slot = s.sdk.getInventory().find(i => i.id === note)!.slot;
+            await Promise.all(Array.from({ length: Math.min(5, Math.ceil(before / 10)) }, () => s.direct({ type: 'shopSell', slot, amount: 10, reason: 'SDK' })));
+            await waitUntil(s, () => held(note) < before, { timeoutTicks: 2 });
+            idle = held(note) < before ? 0 : idle + 1;
+        }
+    } finally { await s.bot.closeShop(); }
+    return { sold: bows - held(note), coins: held(COINS) - coins, ticks: s.tick() - start };
+}
+
 const nearVarrock = (p: { x: number; z: number; level: number } | undefined) => !!p && p.level === 0 && p.x >= 3170 && p.x <= 3290 && p.z >= 3370 && p.z <= 3500;
 
 /** The Varrock visit pays: the account stands in Varrock without a staff, and its coins and stock reach `coins`. */

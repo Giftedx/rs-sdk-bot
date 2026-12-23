@@ -73,6 +73,8 @@ export interface RowStep {
     prayerBones?: true;
     /** With prayerBones: the step runs only when at least this many dragon bones are short (default 1). */
     prayerBonesMin?: number;
+    /** The row's supply step: a quest that goes on where the account stands runs before it, and the step then serves the rest. */
+    afterInPlace?: true;
     /** The step buys the arrows of the blue dragon camp: it runs when enough are short and the coins buy a start (campArrowsPay). */
     campArrows?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
@@ -1070,7 +1072,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-morytania-chain': {
         steps: [
-            { text: 'scripts/route/morytania-prep.ts' },
+            { text: 'scripts/route/morytania-prep.ts', afterInPlace: true },
             { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),

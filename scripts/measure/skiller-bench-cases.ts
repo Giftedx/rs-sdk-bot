@@ -3149,7 +3149,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[1-9]/.test(s) && /arrows-own \{.*"ironArrows":15(?:7[89]|[89]\d)/.test(s),
     },
     // Live HaggisBTW after the hobgoblin hunt of qp-frem-ikov-misc: 15 iron arrows, 3,351 coins, 18 dragons short of Ranged 99.
-    // The camp step buys at Lowe with the coins and makes none of its 669 tips.
+    // The camp step sells the 324 willow longbows at the Varrock general store, buys at Lowe and makes none of its 669 tips.
     {
       key: 'extra:arrows-own-camp',
       engineEnv: { NODE_MEMBERS: 'true' },
@@ -3159,11 +3159,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 600_000,
       output: /"ticks":(\d+)/,
       presetConfig: {
-        position: { x: 3177, z: 3476, level: 0 },
+        position: { x: 2946, z: 3368, level: 0 },
         skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 96, Prayer: 70, Hitpoints: 99 },
-        bank: [{ id: 884, count: 15 }, { id: 40, count: 669 }, { id: 52, count: 9 }, { id: 2351, count: 118 }, { id: 995, count: 3351 }],
+        bank: [{ id: 884, count: 15 }, { id: 40, count: 669 }, { id: 52, count: 9 }, { id: 2351, count: 118 }, { id: 995, count: 3351 }, { id: 847, count: 324 }],
       },
-      pass: s => ok(s) && /ARROW_SHOP \{.*"bought":[2-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"xpGain":0/.test(s),
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":324,/.test(s) && /ARROW_SHOP \{.*"bought":[6-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"xpGain":0/.test(s),
     },
     // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
     // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank

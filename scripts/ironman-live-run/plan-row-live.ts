@@ -65,7 +65,7 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
+import { BOW_FLOOR_COINS, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
@@ -458,7 +458,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.campArrows && view.bankObserved && view.ownedCounts) {
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
         const goal = campArrowGoal(view.skills.Ranged ?? 0, prayerBonesShort(view));
-        if (!campArrowsPay(goal, owned, view.coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${view.coins} coins` };
+        const coins = view.coins + BOW_FLOOR_COINS * (view.ownedCounts.get(847) ?? 0);
+        if (!campArrowsPay(goal, owned, coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${coins} coins with the longbows` };
     }
     if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
         const strings = (view.ownedCounts.get(BOW_STRING) ?? 0) - step.skipIfStringsCover.reserve, bows = view.ownedCounts.get(UNSTRUNG_WILLOW_LONGBOW) ?? 0;
@@ -718,6 +719,21 @@ export function startedResumeSweep(steps: readonly RowStep[], view: AccountView 
     if (!quest || !view.startedQuests.has(quest)) return undefined;
     const sweep = steps.map(s => s.quest?.toLowerCase() === quest ? sweepQuestName(s.text) : undefined).find(Boolean);
     return sweep && QUEST_RESUME[sweep] ? sweep : undefined;
+}
+
+/** The started quest behind the row's supply step that can go on where the account stands, or undefined. */
+export function inPlaceBehindPrep(steps: readonly RowStep[], view: AccountView | null): string | undefined {
+    if (!view || !steps.find(s => stepDecision(s, view).run)?.afterInPlace) return undefined;
+    const quest = startedResumeSweep(steps.filter(s => !s.afterInPlace), view);
+    return quest && QUEST_RESUME[quest]?.inPlace ? quest : undefined;
+}
+
+/** The order of a row's steps: an in-place resume runs its quest first and the supply steps before it next. */
+export function inPlaceStepOrder(steps: readonly RowStep[], inPlaceIndex: number): number[] {
+    const all = steps.map((_, i) => i);
+    if (inPlaceIndex < 0) return all;
+    const late = all.filter(i => i < inPlaceIndex && steps[i]!.afterInPlace);
+    return [...all.filter(i => i <= inPlaceIndex && !late.includes(i)), ...late, ...all.filter(i => i > inPlaceIndex)];
 }
 
 /**
@@ -2116,7 +2132,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     // The quest's floor counts its preset coins until its journal stage shows them spent (resumedSweepFloor).
     const startView = curView;
     const candidateResume = !idle && !itemOnlySatisfied ? startedResumeSweep(info.spec.steps, startView) : undefined;
-    const resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : undefined;
+    const behindPrep = !idle && !itemOnlySatisfied && !candidateResume ? inPlaceBehindPrep(info.spec.steps, startView) : undefined;
+    let resumeSweep = candidateResume && (farm || QUEST_RESUME[candidateResume]?.inPlace) ? candidateResume : behindPrep;
     let resumeStage: number | undefined;
     let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
     if (resumeSweep) {
@@ -2147,6 +2164,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     }
     const inPlaceIndex = inPlaceResumeStepIndex(info.spec.steps, resumeSweep, resumeStage, liveAt);
+    // Away from the quest's place the supply step comes first, as in any other start.
+    if (behindPrep && inPlaceIndex < 0) resumeSweep = undefined;
     if (inPlaceIndex >= 0) {
         emit(`PLAN_ROW_INPLACE_RESUME ${JSON.stringify({ stage: stage.id, quest: resumeSweep, journalStage: resumeStage, stepIndex: inPlaceIndex })}`);
     }
@@ -2178,8 +2197,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     } else {
         let errands: StackedErrand[] | undefined;
-        for (let i = 0; i < info.spec.steps.length; i++) {
-            if (inPlaceIndex >= 0 && i < inPlaceIndex) {
+        for (const i of inPlaceStepOrder(info.spec.steps, inPlaceIndex)) {
+            const late = inPlaceIndex >= 0 && i < inPlaceIndex && !!info.spec.steps[i]!.afterInPlace;
+            if (inPlaceIndex >= 0 && i < inPlaceIndex && !late) {
                 skipped++;
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: info.spec.steps[i]!.text, why: `in-place resume of ${resumeSweep}` })}`);
                 continue;
@@ -2191,7 +2211,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);
                 continue;
             }
-            if (farmDeferred && i >= farmBefore) await deferredFarm();
+            if (farmDeferred && (late || i >= farmBefore)) await deferredFarm();
             // Ground errands of later rows whose source is near this step's place (errand-stack.ts). A failed errand
             // leaves the gather to the later row.
             errands ??= hostErrands(stage.id, stepView);

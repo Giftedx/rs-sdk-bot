@@ -29,7 +29,8 @@ export function campArrowGoal(rangedXp: number, bonesShort: number): number {
 }
 /**
  * Whether the camp first buys at Lowe: at least two starts of arrows are short and the coins buy one. Each refill from the
- * camp costs 106 to 547 ticks (live RANGED_DRAGONS_EMERGENCY_RESTOCK), and Dargaud's shelf of 500 empties.
+ * camp costs 106 to 547 ticks (live RANGED_DRAGONS_EMERGENCY_RESTOCK), and Dargaud's shelf of 500 empties. `coins` counts
+ * the owned willow longbows at the store's floor (stock-staff.ts bowsForCoins).
  */
 export const campArrowsPay = (goal: number, owned: number, coins: number): boolean =>
     goal - owned >= 2 * CAMP_START_ARROWS && loweArrowsFor(coins, LOWE_IRON_ARROWS.base / 2) >= CAMP_START_ARROWS;
