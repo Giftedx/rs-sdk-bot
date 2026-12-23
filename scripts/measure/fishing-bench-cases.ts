@@ -71,4 +71,28 @@ const shiloFly99: BenchCase = {
   },
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+// The live rows fish-3t-shilo and cook-catherby together, from the state FastHaggis brings (Fishing 74, Cooking 33,
+// Firemaking 99, willow logs in the bank). 'bank' banks the raw fish and cooks them at the Catherby range; 'fire' cooks
+// them beside the river (FISH_COOK_FIRE=1). Both end at Arhein's shop in Catherby with the 10 buckets.
+const fishCookShilo = (mode: 'bank' | 'fire'): BenchCase => ({
+  key: `extra:fish-cook-shilo-${mode}`,
+  engineEnv: {NODE_MEMBERS: 'true'},
+  script: 'scripts/chain.ts',
+  preset: 'fresh_lumbridge',
+  scriptArgs: [
+    `scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=shilo FISH_UNTIL_LEVEL=99 FISH_COOK_99=1${mode === 'fire' ? ' FISH_COOK_FIRE=1' : ''}`,
+    ...(mode === 'bank' ? ['scripts/aio-skiller.ts cooking food 15000 shilo TARGET_LEVEL=99'] : []),
+    'scripts/aio-market.ts ITEMS=^Bucket$ STOCK_TARGET=10 STOP_AT_TARGET=1 MAX_ITEMS=10 MAX_SPEND=100 FLOAT=100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy data:arheinstore 600',
+  ],
+  pass: s => /ok=[23] failed=0/.test(s) && /level=99\b/.test(s) && /LOGOUT logged-out/.test(s) && (mode === 'bank' || /cooked=[1-9]/.test(s)),
+  output: /cooked=(\d+)/,
+  timeoutMs: 1_200_000,
+  presetConfig: {
+    position: {x: 2852, z: 2953, level: 0},
+    varps: {116: 15},
+    skills: {Fishing: 74, Cooking: 33, Firemaking: 99, Attack: 99, Strength: 83, Defence: 50, Hitpoints: 75, Agility: 40},
+    bank: [{id: 995, count: 28_000}, {id: 314, count: 50}, {id: 946, count: 1}, {id: 1511, count: 1}, {id: 1519, count: 151}, {id: 590, count: 1}],
+  },
+});
+
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];

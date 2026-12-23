@@ -48,7 +48,7 @@ describe('the optimized-order stage plan', () => {
         expect(index).toBeGreaterThan(order.indexOf('sea-slug'));
         expect(index + 2).toBeLessThan(order.indexOf('qp-free-early'));
         const spec = PLAN_ROWS['fish-3t-shilo'] as { steps: RowStep[] };
-        expect(parseStep(spec.steps[0]!.text).env.FISH_COOK_99).toBe('1');
+        expect(parseStep(spec.steps[0]!.text).env).toMatchObject({ FISH_COOK_99: '1', FISH_COOK_FIRE: '1' });
         expect(stepDecision(spec.steps[0]!, view({ skills: { Fishing: XP_99 } })).run).toBe(true);
     });
     test('qp-free-early buys the dig kit at the thread shop before dig-site, unless the account owns it', () => {
