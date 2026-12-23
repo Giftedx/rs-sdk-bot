@@ -1857,7 +1857,7 @@
     },
     {
       "id": "lundail-runes",
-      "label": "Lundail Trip for the Teleport and Telekinetic Grab Runes: 126 Law, 209 Air, 9 Fire, 7 Water, 3 Earth",
+      "label": "Lundail Trip for the Teleport and Telekinetic Grab Runes: 86 Law, 169 Air, 9 Fire, 7 Water, 3 Earth",
       "guideOrder": 31.95,
       "kind": "prep",
       "place": "ardougne",
@@ -1873,11 +1873,11 @@
         "count": 24,
         "float": true,
         "evidence": "CODE-READ",
-        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (126, skipIfOwnedMin 126): the 24 of the teleport float and the 102 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL), and the stage skips the trip below it (needsLevel Magic 45): minLevel holds the row to it. The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
+        "source": "plan-stages.ts LUNDAIL_FLOAT_STEP: lundail-laws.ts buys laws up to LUNDAIL_ROW_BUY (86, skipIfOwnedMin 86): the 24 of the teleport float and the 62 Telekinetic Grab casts that craft-flax uses up, with the elementals of 24 Varrock, Camelot, Falador and Lumbridge casts (107 air, 9 fire, 7 water, 3 earth). The float counts the 24 only. The spells need Magic 45 (EARLY_TELEPORT_MAGIC_LEVEL), and the stage skips the trip below it (needsLevel Magic 45): minLevel holds the row to it. The planner casts them in the moves after this row while quests are open (ironman-travel.json teleportEarly)."
       },
       "coins": {
-        "cost": 17334,
-        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): plan-stages.ts LUNDAIL_ROW_BUY buys 126 laws (24 teleport float and 102 Telekinetic Grab casts of craft-flax) 14,440 coins, and holds 209 air, 31 fire (9 float + 22 smith-superheat-shop-99 forging/Varrock tele), 7 water, 5 earth (3 float + 2 Lumbridge tele), and 4 cosmic (Ring of Forging enchant); less the tutorial's runes (tutorial.rs2: 25 air, 6 water, 4 earth) that is 184 air 2,659, 31 fire 130, 1 water 4, 1 earth 4 and 4 cosmic 97. 17,334 coins in all, shelfCostSpan from a full shelf. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
+        "cost": 9770,
+        "source": "Lundail's Arena-side Rune Shop (mage_arena.inv magearena_runeshop, shop_sell_multiplier 1000, shop_delta 30; workers/src/market/shop-price.ts): plan-stages.ts LUNDAIL_ROW_BUY buys 86 laws (24 teleport float and 62 Telekinetic Grab casts of craft-flax) 7,792 coins, and holds 169 air, 31 fire (9 float + 22 smith-superheat-shop-99 forging/Varrock tele), 7 water, 5 earth (3 float + 2 Lumbridge tele), and 4 cosmic (Ring of Forging enchant); less the tutorial's runes (tutorial.rs2: 25 air, 6 water, 4 earth) that is 144 air 1,743, 31 fire 130, 1 water 4, 1 earth 4 and 4 cosmic 97. 9,770 coins in all, shelfCostSpan from a full shelf. Lundail held 250 laws on all 5 logged visits; the Magic Guild store held 0 on 33 of 36 (.practice/live/shop-seen)."
       },
       "evidence": "MEASURED",
       "source": "ironman-plan-stages 31-lundail-runes on HaggisIron's order (plan_account HaggisIron, hosted run 50009473118): 412/412/472 ticks at seeds 7/8/9 from the cook-catherby end to the Ardougne north bank, less the planner's 110-tick Catherby to Ardougne walk. lundail-laws.ts 24 RUNES_HELD=554:9,555:7,556:107,557:3 at the start of flax-bowstrings, from the cook-catherby end of HaggisIron's order (row 31): hosted probe run 50006358123 took 3,035/3,029/3,071 ticks (seeds 7/8/9), the same row without the trip run 50006362729 took 2,830/2,833/2,830, so the trip costs 205/196/241. The trip step itself took 431-474 ticks; the row after it starts at the Ardougne north bank, nearer the Seers flax. 24 laws bought at each seed. The runes let the route planner cast Varrock, Camelot, Falador and Lumbridge Teleport (Magic 45) in later quest sweeps: an offline replay of 208 logged walks with and without them saved about 3,565 running ticks in rows 33-58 of HaggisIron's order (.practice/walk-ticks/teleport); those rows' tick prices do not count the saving yet.",
@@ -3366,6 +3366,13 @@
       "requires": [
         "flax-bowstrings"
       ],
+      "minLevel": {
+        "magic": 33
+      },
+      "coins": {
+        "cost": 300,
+        "source": "plan-stages.ts TELEGRAB_AIR_STEP: up to 62 air runes at Betty for the Telekinetic Grab, 297 coins from a full 1,000 shelf. The step is skipped with 62 airs owned."
+      },
       "train": {
         "skill": "crafting",
         "toLevel": 99,
@@ -3396,7 +3403,7 @@
             "floor": 0.9117,
             "realistic": 0.9117
           },
-          "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 102 laws and 102 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
+          "source": "The Telekinetic Grab runes that lundail-runes buys (plan-stages.ts TELEGRAB_GLASS, 62 laws and 62 air): the Entrana glass worker grabs the 2 water seaweed spawns a cycle (bank-artisan/crafting.ts entranaTelegrabRunes). Hosted run 50018078942 made 530 glass in 13,925 ticks with the runes against 15,274 without (plan-stages.ts note): 13,925 / 15,274. The row rate (run 48184926601) is the rate without them."
         }
       ]
     },
