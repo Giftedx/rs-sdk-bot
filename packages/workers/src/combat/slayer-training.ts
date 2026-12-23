@@ -14,7 +14,7 @@ import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
 import { stopFilePaths } from '../../../core/src/practice-paths';
-import { hasSessionPrayerGuard, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, PROTECT, protectSessionPrayer } from '../../../core/src/prayer-guard';
 import { questFlags } from '../../../core/src/quest-status';
 import { isInputDelayed, observeSpecialAttackInputDelay } from '../../../core/src/sustain';
 import { inferWeaponSpeedTicks } from '../../../core/src/weapon-speed';
@@ -29,6 +29,7 @@ import { isStopFilePresent } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
+import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -1938,6 +1939,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let prayer = deferProtect ? null : protectSessionPrayer(s.sdk, protection);
     let lastSpecAt = -99;
     let fightTicks: ReturnType<typeof watchFightTicks> | undefined;
+    // Ultimate Strength and Incredible Reflexes beside the protection prayer, at no point cost: the flick clears the drain
+    // timer (prayer.rs2:30-43). It holds the prayer guard, so each trip, walk and drink releases it first.
+    let offence: ReturnType<typeof createMeleeBossFlick> | undefined;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
     try {
@@ -1947,6 +1951,15 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         fightTicks = watchFightTicks(s, { ids: new Set(site.ids), speed: () => inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
             away: () => !near(s, site, 45) });
         prayer ??= protectSessionPrayer(s.sdk, protection);
+        offence = createMeleeBossFlick({
+            tick: () => s.tick(),
+            st: () => s.sdk.getState(),
+            togglePrayer: prayerIndex => s.direct?.({ type: 'togglePrayer', prayerIndex, reason: 'SDK' }),
+            holdPrayer: () => holdSessionPrayer(s.sdk),
+            protectIndex: protection,
+            attackSpeed: inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
+        });
+        let lastFightAt = -99;
         const plan = burrow || hellhounds || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
         const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
@@ -2000,6 +2013,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 if (credited === task.left || done()) return credited;
                 if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
+                    offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                     await enterSite();
                     since = campFrom = s.tick();
@@ -2007,6 +2021,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
                 if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
+                    offence.release();
                     if (deferProtect) { prayer?.release(); prayer = null; }
                     const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
                     await rechargeSlayerPrayer(s, safeWalk, halted, 'Slayer');
@@ -2051,12 +2066,14 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
+                offence.release();
                 safeUntil = await antipoison(s);
                 poison.immuneUntil = safeUntil;
                 poison.poisoned = false;
                 continue; // Refresh combat state after the drink delay.
             }
             if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
+                offence.release();
                 const tripFrom = s.tick(), teleport = canCastCamelot(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
                 // The walk out along the coast costs about 80 ticks. The missile prayer stays on until the teleport lands.
                 if (!teleport) await leaveLighthouseCavern(s, stop);
@@ -2113,6 +2130,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     active = undefined;
                 }
             }
+            // The boosts stay on across the short gap between two kills.
+            if (active) lastFightAt = now;
+            const toggled = now - lastFightAt <= 5 && offence.tick(!!state.dialog?.isOpen);
+            if (now - lastFightAt > 5) offence.release();
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
@@ -2185,6 +2206,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     }
                     if (s.tick() !== sentAt) continue;
                 }
+            } else if (toggled) {
+                // A prayer click ends the attack, as it does for the guard's own flick. Four clicks and the attack fill the 5 inputs.
+                const opIndex = findAttackOp(active);
+                if (opIndex !== undefined) void s.direct?.({ type: 'interactNpc', npcIndex: active.index, optionIndex: opIndex, reason: 'SDK' });
             } else if (!state.dialog?.isOpen && typeof s.direct === 'function') {
                 const specBar = shouldFireSlayerSpec(weaponNow()?.id, state.specialEnergy, state.specialActive, active.hp, s.tick(), lastSpecAt);
                 if (specBar) {
@@ -2196,6 +2221,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         }
         throw Error('Slayer hunt stopped');
     } finally {
+        offence?.release();
         prayer?.release();
         if (fightTicks) {
             fightTicks.dispose();
