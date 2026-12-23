@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { DEFER_SITE_ENV, deferSiteOf, deferTarget, isRowContested, siteCrowd, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
+import { DEFER_SITE_ENV, deferSiteOf, deferTarget, hardNeedsMet, holdsRow, isRowContested, siteCrowd, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -671,7 +671,7 @@ export async function pinLoadedRelease(
 
 /**
  * The site of the row at `idx` and the place of the row to play first when other players hold that site, or null when
- * the row needs no such site or no later row can go first. `stages` is the whole planned order.
+ * the row needs no such site or no later row can go first. `hold` is true when that row goes first also at a free site. `stages` is the whole planned order.
  */
 export function rowDeferral(plan: readonly StageDef[], idx: number, stages: readonly StageDef[]) {
     const stage = plan[idx]!, spec = planRowInfo(stage.id)?.spec;
@@ -679,10 +679,10 @@ export function rowDeferral(plan: readonly StageDef[], idx: number, stages: read
     if (!site) return null;
     const ids = new Set(plan.map(s => s.id)), last = Math.max(...stages.map((s, i) => ids.has(s.id) ? i : -1));
     const rows = (list: readonly StageDef[]) => list.map(s => stageRowId(s.id));
-    const target = deferTarget(rows(plan), idx, order => orderPlays(order, SPEED_ONLY_REQUIRES), {
+    const target = deferTarget(rows(plan), idx, order => hardNeedsMet(order) && orderPlays(order, SPEED_ONLY_REQUIRES), {
         before: rows(stages.slice(0, last).filter(s => !ids.has(s.id))), after: rows(stages.slice(last + 1)),
     });
-    return target < 0 ? null : { site, target };
+    return target < 0 ? null : { site, target, hold: holdsRow(rows(plan), idx, target) };
 }
 
 async function main(): Promise<void> {
@@ -808,18 +808,18 @@ async function main(): Promise<void> {
         const stallReruns = new Map<string, number>();
         const lostRace = new Set<string>();
         for (let idx = 0; idx < plan.length; idx++) {
-            // A row whose resource other players hold waits: a later row that does not need it goes first, and the next
-            // stage edge looks again (contested-defer.ts).
+            // A row whose resource other players hold waits, and so does a row with a cheaper later place: a later row that
+            // does not need it goes first, and the next stage edge looks again (contested-defer.ts).
             const deferral = rowDeferral(plan, idx, stages);
             let deferSite: string | undefined = deferral?.site;
             if (deferral) {
                 const contested = plan[idx]!, lost = lostRace.delete(contested.id);
-                const crowd = lost ? [] : await siteCrowd({ site: deferral.site, account, server: ironServer ?? undefined, owned: ownedAccounts });
-                if (lost || crowd.length) {
+                const crowd = lost || deferral.hold ? [] : await siteCrowd({ site: deferral.site, account, server: ironServer ?? undefined, owned: ownedAccounts });
+                if (lost || deferral.hold || crowd.length) {
                     const [next] = plan.splice(deferral.target, 1);
                     plan.splice(idx, 0, next!);
                     deferSite = undefined;
-                    console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, players: crowd, lostRace: lost, next: next!.id })}`);
+                    console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, players: crowd, lostRace: lost, hold: deferral.hold, next: next!.id })}`);
                 }
             }
             const stage = withoutWaiting(plan[idx]!, stages, plan.slice(idx + 1));
