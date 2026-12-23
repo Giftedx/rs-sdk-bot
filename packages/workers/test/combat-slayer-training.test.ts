@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { affordableBottles, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { affordableBottles, antidoteWithdrawals, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -220,6 +220,25 @@ test('a dagannoth task banks the kit of other tasks for food, and keeps the rune
     const food = (items: typeof pack) => dagannothFood(items, bank, 45)[0]!.amount;
     expect(food(pack)).toBe(9);
     expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(17);
+});
+
+test('the antidote stock takes two bottles at most, and a banked task kit asks for the next bank stop', () => {
+    const doses = [{ id: 179, count: 13 }];
+    expect(antidoteWithdrawals([], doses, 900).reduce((n, r) => n + r.amount, 0)).toBeGreaterThan(2);
+    expect(antidoteWithdrawals([], doses, 900, 2)).toEqual([{ id: 179, amount: 2 }]);
+    expect(antidoteWithdrawals([], doses, 900, 0)).toEqual([]);
+    expect(taskKitBanked([{ id: 295, count: 1 }], [{ id: 4155, count: 1 }])).toBe(true);
+    expect(taskKitBanked([{ id: 295, count: 1 }, { id: 179, count: 3 }], [{ id: 295, count: 1 }])).toBe(false);
+});
+
+test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async () => {
+    let at = { worldX: 3212, worldZ: 9551, level: 0 };
+    const walks: number[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const ok = await rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, 'test',
+        { leave: async () => {}, recharge: async () => at.worldZ < 6400 });
+    expect(ok).toBe(true);
+    expect(walks).toEqual([3207]);
 });
 
 test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {

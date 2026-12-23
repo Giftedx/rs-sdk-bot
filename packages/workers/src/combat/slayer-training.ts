@@ -43,7 +43,7 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
     vannaka: { id: 1597, name: 'Vannaka', pos: VANNAKA },
     chaeldar: { id: 1598, name: 'Chaeldar', pos: CHAELDAR },
 };
-const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, ANTIDOTE = 175;
+const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
@@ -565,6 +565,7 @@ const EDGE_APPROACH = { x: 3095, z: 3469, level: 0 };
 const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skeletons, VANNAKA_CAMPS['hill giants'], VANNAKA];
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
+const LUMBRIDGE_CHURCH = { x: 3243, z: 3207, level: 0 };
 const SEERS_BANK = { x: 2724, z: 3493, level: 0 };
 const WF_RAFT_STAND = { x: 2511, z: 3494, level: 0 }, WF_RAFT = { id: 1987, x: 2509, z: 3493 };
 const WF_ROCK = { id: 1996, x: 2512, z: 3468 }, WF_TREE = { id: 2020, x: 2512, z: 3465 };
@@ -616,9 +617,12 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number): { id: num
     }
     return out;
 }
+/** Kit that one kind of task uses. */
+const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
 /** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
-export const dagannothSpare = (id: number): boolean =>
-    [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET].includes(id) || antidotes.some(d => d.id === id);
+export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || antidotes.some(d => d.id === id);
+/** Kit that a task put in the bank, for the next bank stop to take back. */
+export const taskKitBanked = (bank: Stock, carried: Stock): boolean => TASK_KIT.some(id => countById(bank, id) > 0 && !countById(carried, id));
 /** Leave the cavern for more food while the exit food is still in the pack. */
 export const dagannothRestockDue = (hp: number, pack: Stock): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL;
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
@@ -1205,6 +1209,8 @@ export async function rechargeSlayerPrayer(
     } = {},
 ): Promise<boolean> {
     await (deps.leave ?? leaveCamp)(s, walk, stop);
+    // The altar search serves the surface only, and Chaeldar gives her task in Zanaris.
+    if (!stop() && s.sdk.getState()?.player && inZanarisRealm(s.sdk.getState()!.player!)) await walk(LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
@@ -1245,7 +1251,6 @@ export function slayerGoal(skill: {baseLevel: number; experience: number} | null
     return skill.baseLevel >= target && skill.experience >= xpForLevel(target);
 }
 
-const PASS = 1854;
 /** The bottles that the shelf, the coins and the free pack slots allow. The price climbs with each bottle. */
 export const affordableBottles = (want: number, stock: number, price: number, coins: number, freeSlots: number): number =>
     Math.max(0, Math.min(want, stock, freeSlots, Math.max(coins - 60 >= price ? 1 : 0, Math.floor((coins - 60) / (price * 1.2)))));
@@ -1265,12 +1270,14 @@ const crawlerBudget = (left: number) => 30 * left + 60;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
 // stop reserve and the ordinary assignment floor even on a short gem resume.
 export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
-function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number) {
+/** `slots` limits the bottles: a bank of one-dose bottles filled the pack, and the next task had no room for its kit. */
+export function antidoteWithdrawals(pack: Stock, bank: Stock, budget: number, slots = 28) {
     let missing = budget - cover(pack);
     const requests: {id: number; amount: number}[] = [];
     for (const d of antidotes) {
         if (missing <= 0) break;
-        const amount = Math.min(countById(bank, d.id), Math.ceil(missing / d.cover));
+        const amount = Math.min(countById(bank, d.id), Math.ceil(missing / d.cover), slots);
+        slots -= Math.max(0, amount);
         if (amount > 0) requests.push({ id: d.id, amount });
         missing -= amount * d.cover;
     }
@@ -1293,6 +1300,25 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
 
+
+/** Makes room for a purchase: banks the boosts, the empty vials, the food above six and the kit that task `name` does not use. */
+async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean) {
+    const uses: Partial<Record<SlayerTaskName, readonly number[]>> = {
+        banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+        kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
+    };
+    const spare = TASK_KIT.filter(id => !uses[name]?.includes(id));
+    await leaveCamp(s, walk, stop);
+    const p = s.sdk.getState()?.player;
+    if (!p || stop()) throw Error('Slayer spare kit bank start unknown or stopped');
+    if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer spare kit bank unavailable');
+    try {
+        const foods = s.sdk.getInventory().filter(i => PLAIN_FOOD.includes(i.id));
+        await depositPack(s, i => i.id !== 229 && !BOOST_POTION_IDS.has(i.id) && !spare.includes(i.id) && !(foods.length > 6 && PLAIN_FOOD.includes(i.id)));
+        if (foods.length > 6) await withdrawFastOrBot(s, [{ id: foods[0]!.id, amount: 6 }]);
+    } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
 
 // The paid Shantay crossing requires a pass even if the rope is already in the pack.
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12) {
@@ -1323,6 +1349,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         const before = held(id);
         const want = total - before;
         if (want <= 0) return;
+        if (s.sdk.getInventory().length + want > 28) await bankSpareKit(s, name, walk, stop);
         await walk(where, 3);
         if (stop() || !(await s.bot.openShop(shop)).success) throw Error('Slayer supply shop unavailable ' + shop.source);
         try {
@@ -2096,7 +2123,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     };
     take(995, 15_000 - have(995));
     for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
-    const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle);
+    const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
     // in one visit (plus Air buffer for mid-grind looted Laws) so later tasks need no bank stop.
@@ -2285,7 +2312,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         if (!stop()) await maybeCurePoison(s, poison);
         kills += count;
         tasks++;
-        kitBanked = activeName === 'dagannoth' && (s.bankView?.() ?? []).some(i => dagannothSpare(i.id));
+        kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + count + ' xp=' + (skill()!.experience - before)
             + ' ticks=' + (s.tick() - taskFrom) + ' at=' + (s.tick() - start));
         taskFrom = s.tick();
