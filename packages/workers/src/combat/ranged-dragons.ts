@@ -24,6 +24,7 @@ import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
+import { BLUE_DRAGON_RANGED_XP } from '../market/iron-arrow-supply';
 import { KNIGHT_PATROL_WAYPOINTS, KNIGHT_SPOT, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 
 export const MAGIC_SHORTBOW_ID = 861;
@@ -49,8 +50,6 @@ const BLUE_DRAGON_FOOD_ID_SET: ReadonlySet<number> = new Set(BLUE_DRAGON_FOOD_TI
 export const BLUE_DRAGONHIDE_ID = 1751;
 /** The dragon bone that Watch Tower gives Toban, kept from every burial. */
 const WATCHTOWER_BONES = 1;
-/** Ranged XP of one blue dragon kill: 105 Hitpoints at 4 XP each and XP_RATE 25. */
-const BLUE_DRAGON_RANGED_XP = 105 * 4 * XP_RATE;
 /** Mithril spear (blue_dragon.rs2:23) — backup pre-loot for Tai Bwo Wannai Trio when Hobgoblins drop none. */
 export const MITHRIL_SPEAR_ID = 1243;
 /** Unidentified guam (blue_dragon.rs2:39 ~randomherb) — pre-loot for Watch Tower so watchtower-prep skips Chaos Druids. */
@@ -646,6 +645,10 @@ export interface EmergencyDargaudRestockPlan {
 }
 
 const DARGAUD_IRON_ARROW = { id: 884, name: 'iron_arrow' as const, baseCost: 3, baseStock: 500 } as const;
+
+/** With no arrows left the camp ends well when Ranged is done and only the bones of Prayer 99 are short. */
+export const bonesCanWait = (o: { targetReached: boolean; prayerBones: boolean; dragonBones: number; dragonBonesMin: number }): boolean =>
+    o.targetReached && o.prayerBones && o.dragonBones >= o.dragonBonesMin;
 
 /**
  * Emergency post-death arrow restock at Dargaud's Bow & Arrows (Camelot/walk -> optional Ardougne Knight coins -> Dargaud -> home bank).
@@ -2026,6 +2029,7 @@ export async function runRangedDragons(
 
     const startXp = currentXp();
     let emergencyArrowRestocks = 0;
+    let bonesLater = false;
     const MAX_EMERGENCY_ARROW_RESTOCKS = 6;
     const runEmergencyArrowRestock = async (restockPlan: EmergencyDargaudRestockPlan): Promise<boolean> => {
         const t0 = s.tick();
@@ -2265,7 +2269,10 @@ export async function runRangedDragons(
             }
         }
         if (!arrow) {
-            failure = `out of usable arrows (<${tripMinArrows})`;
+            // pray-finish gets the bones still short. A stop here failed a row whose Ranged was 99 (live HaggisAgain plan-49).
+            bonesLater = bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
+            if (bonesLater) console.log('RANGED_DRAGONS_BONES_LATER ' + JSON.stringify({ short: bonesNeeded() }));
+            else failure = `out of usable arrows (<${tripMinArrows})`;
             break;
         }
         const extraArrows = arrowChain.slice(1);
@@ -2395,7 +2402,7 @@ export async function runRangedDragons(
     const finalLevel = currentLevel();
     const xpGain = currentXp() - startXp;
     const ticks = s.tick() - start;
-    const bonesLeft = bonesShort();
+    const bonesLeft = !bonesLater && bonesShort();
     const ok = !failure && finalLevel >= opts.targetLevel && currentXp() >= targetXp && !bonesLeft;
     return {
         ok,

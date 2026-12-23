@@ -73,6 +73,10 @@ export interface RowStep {
     prayerBones?: true;
     /** With prayerBones: the step runs only when at least this many dragon bones are short (default 1). */
     prayerBonesMin?: number;
+    /** The row's supply step: a quest that goes on where the account stands runs before it, and the step then serves the rest. */
+    afterInPlace?: true;
+    /** The step buys the arrows of the blue dragon camp: it runs when enough are short and the coins buy a start (campArrowsPay). */
+    campArrows?: true;
     /** The step consumes this item id: it is skipped when the account's observed bank, pack and gear hold none. */
     needsOwnedId?: number;
     /** With needsOwnedId: the least count the step needs to run (default 1). A bury step that keeps a reserve of N needs N + 1. */
@@ -961,6 +965,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
+            // The hobgoblin hunt of qp-frem-ikov-misc shoots up to 778 arrows (live HaggisBTW) before this row starts beside Lowe.
+            { text: 'scripts/route/arrows-own.ts camp CAP=1500', trains: { skill: 'Ranged', level: 99 }, campArrows: true },
             // The camp goes on past Ranged 99 until the bones cover Prayer 99 with the quest XP still to come: 1,800 Prayer
             // XP a kill, buried on the spot (live DeadHaggis: 49 bones and 534,700 Ranged XP in 5,092 ticks).
             { text: PRAYER_DRAGON_STEP, trains: { skill: 'Ranged', level: 99 } },
@@ -1066,7 +1072,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-morytania-chain': {
         steps: [
-            { text: 'scripts/route/morytania-prep.ts' },
+            { text: 'scripts/route/morytania-prep.ts', afterInPlace: true },
             { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),

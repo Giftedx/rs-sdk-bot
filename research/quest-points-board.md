@@ -1101,6 +1101,10 @@ Findings:
   still lacks). A live restart that asked for the used kit was stopped after 785 ticks.
 - Another player's Serum 207 shows Razmire and Ulsquire healed to all, but they talk sense only to a player with an own
   cure (`morttonNpcOption`), and a Loar kill counts only after Razmire's task (`morttonShadesToKill`).
+- The Flamtaer altar lights only for 99 ticks after a build with every wall up (loc 4091), and shades break it again (4092,
+  no option). The script brings the oil first and repairs until the altar is ready (`morttonAltar`). A live run clicked
+  the broken altar until the quest stopped. A restart in the town skips the bank (`morttonInPlace`; bench
+  `extra:sweep-mortton-altar-in-place`).
 - Observatory Quest ends on a hill whose only way down is the dungeon. Two live runs walked 177 ticks to the Castle Wars
   bank before Goblin Diplomacy. The sweep carries the Falador Teleport runes for that exit (`QUEST_EXIT_RUNES`; bench
   `extra:sweep-gobdip-dyes-gather-exit` and `extra:sweep-gobdip-dyes-banked-exit` against the cases without `-exit`).

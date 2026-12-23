@@ -922,7 +922,7 @@ describe('the row runner rules', () => {
 
     test('a step that makes an owned item is skipped: ranged-dragons reuses a banked magic shortbow', () => {
         expect(PLAN_ROWS['ranged-dragons']).toMatchObject({ stockBank: [3185, 3436] });
-        const [chop, cut, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
+        const [chop, cut, arrows, camp] = (planRowInfo(planStageForRow('ranged-dragons')!.id)!.spec as { steps: { text: string; skipIfOwnedIds?: number[] }[] }).steps as any[];
         const bow = parseStatusView({ name: 'Iron', bank: [{ id: 861, name: 'Magic shortbow', count: 1 }] }, 'Iron');
         expect(stepDecision(chop, bow)).toEqual({ run: false, why: 'item 861 already owned' });
         expect(stepDecision(cut, bow).run).toBe(false);
@@ -932,6 +932,11 @@ describe('the row runner rules', () => {
         expect(stepDecision(cut, logs).run).toBe(true);
         expect(stepDecision(chop, view()).run).toBe(true);
         expect(camp.text).toContain('RETURN_BY=teleport');
+        // Live HaggisBTW after the hobgoblin hunt: 15 iron arrows and 3,351 coins, beside Lowe.
+        const quiver = (count: number, coins: number) => ({ ...parseStatusView({ name: 'Iron', bank: [{ id: 884, name: 'Iron arrow', count }, { id: 995, name: 'Coins', count: coins }] }, 'Iron')!, skills: { Ranged: 814_000, Prayer: XP_99 } });
+        expect(stepDecision(arrows, quiver(15, 3_351)).run).toBe(true);
+        expect(stepDecision(arrows, quiver(700, 3_351)).run).toBe(false);
+        expect(stepDecision(arrows, quiver(15, 300)).run).toBe(false);
     });
 
     test('magic-alch-lundail: staff, Lundail natures to 99, platebody then willow longbow alchs, and magic-curse-99 trains the rest; rows 1-54 keep their ids', () => {

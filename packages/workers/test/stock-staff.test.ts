@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { nextSale, runStockStaffCli, salePlan, stockStaffWanted } from '../src/market/stock-staff';
+import { BOW_FLOOR_COINS, bowsForCoins, nextSale, runStockStaffCli, salePlan, stockStaffWanted } from '../src/market/stock-staff';
 import { shopUnitPrice } from '../src/market/shop-price';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -42,4 +42,11 @@ test('the entry script passes its own arguments: a live row runs it in process',
     const entry = await Bun.file(new URL('../../../scripts/route/stock-staff.ts', import.meta.url)).text();
     expect(entry).toContain('runStockStaffCli(process.argv.slice(2))');
     await expect(runStockStaffCli(['Solo', 'plan-46-magic-alch-lundail'])).rejects.toThrow('Usage');
+});
+
+test('the longbows for a coin shortage are priced at the store floor and stop at the stock', () => {
+    expect(BOW_FLOOR_COINS).toBe(shopUnitPrice(320, 400, 30, 11, 0));
+    expect(bowsForCoins(1_000, 324)).toBe(32);
+    expect(bowsForCoins(50_000, 324)).toBe(324);
+    expect(bowsForCoins(-5, 324)).toBe(0);
 });

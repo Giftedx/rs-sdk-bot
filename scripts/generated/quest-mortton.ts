@@ -14,7 +14,7 @@ import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
@@ -144,8 +144,8 @@ try {
         if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /building store/i], () => !!q.st()?.shop?.isOpen, 40);
         if (!q.st()?.shop?.isOpen) await q.fail(`${label}: store not open`);
         const free = 28 - q.inv().length;
-        // Buy olive oil on store 2 (after Ulsquire takes 1 remains) or store 1 when an odd slot wouldn't hold another set.
-        const wantOliveNow = !first(ITEM.olive) && (label === 'store 2' || (free >= 2 && free % 2 === 0));
+        // The oil comes with the first sets: the altar takes it only for the 99 ticks after a build, too short for this trip.
+        const wantOliveNow = !first(ITEM.olive) && free >= 2;
         if (wantOliveNow) {
             await q.s.bot.closeShop();
             await q.waitTicks(1);
@@ -398,19 +398,23 @@ try {
     // 7. The temple: Repair on each wall until all 15 are templewall_10 (temple_repaired_p 100, flamtaer_temple.rs2:
     // 236-252); one build every 3 ticks while the bot stands (:21-46,155-156); the stages need %current_temple_build
     // (:138-153). A trip ends when the pack has no set left and the pool is under 100 (:27-33,64-66).
+    // A build with all 15 walls up turns the broken altar (4092) into one that lights (4091) for 99 ticks (:91-93), and
+    // walls of an old temple fall back alone. So the repair ends when the altar is ready, not when the walls are, and
+    // starts again when the altar goes cold (live FastHaggis clicked Light on 4092 until the step failed).
     let trips = 1, ops = 0;
-    if (STAGE < 60) {
+    const altar = () => q.findLoc((l: any) => l.x === ALTAR.x && l.z === ALTAR.z && l.id >= 4090 && l.id <= 4092);
+    const altarState = () => morttonAltar(altar()?.id);
+    const repairTemple = async () => {
         const wallAt = (x: number, z: number) => q.findLoc((l: any) => l.x === x && l.z === z && wallLevel(l.id) >= 0);
         const levels = () => WALLS.map(([x, z]) => wallLevel(wallAt(x, z)?.id ?? -1));
         await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
         console.log(`TEMPLE start levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} at ${q.T()}`);
         const hasSet = () => q.has(ITEM.plank) && q.has(ITEM.brick) && q.cnt(ITEM.paste) >= 5;
-        // Done when the overlay counts all 15 walls (temple_repaired_p 100, :236-252), a build saw it and moved the stage
-        // to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil need (:176,290) after the
-        // drain of 30 a 100 ticks (:160-164). A temple that another player built still needs that build.
-        // Lighting the altar and sanctifying olive oil only require 10% sanctity (flamtaer_temple.rs2:178,287).
-        const allowed = () => q.msgCount(/allowed to light the holy fire/i) > 0;
-        for (let i = 0; i < 400 && !(repairedP() >= 100 && allowed() && sanctityP() >= 15); i++) {
+        // A build moved the stage to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil
+        // need (:176,290) after the drain of 30 a 100 ticks (:160-164).
+        const allowed = () => STAGE >= 60 || q.msgCount(/allowed to light the holy fire/i) > 0;
+        const ready = () => allowed() && altarState() !== 'broken' && sanctityP() >= MORTTON_ALTAR_SANCTITY;
+        for (let i = 0; i < 400 && !ready(); i++) {
             await q.guard('temple');
             if (!hasSet() && resourcesP() < 1) {
                 // Out of resources: the next trip to the builders' store.
@@ -448,34 +452,48 @@ try {
                 const moved = !!p && (p.worldX !== prevX || p.worldZ !== prevZ);
                 if (p) { prevX = p.worldX; prevZ = p.worldZ; }
                 return (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
-                    || q.dialogOpen() || (repairedP() >= 100 && allowed() && sanctityP() >= 15)
+                    || q.dialogOpen() || ready()
                     || (!hasSet() && resourcesP() < 1)
                     || interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832);
             }, 60);
             if (i % 10 === 0) console.log(`TEMPLE ${q.T()} levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} sets=${q.cnt(ITEM.plank)}`);
         }
-        if (repairedP() < 100 || !allowed()) await q.fail(`temple ${repairedP()} allowed=${allowed()}`);
-        console.log(`TEMPLE done ops=${ops} trips=${trips} sanctity=${sanctityP()} at ${q.T()}`);
+        if (!ready()) await q.fail(`temple ${repairedP()} allowed=${allowed()} altar=${altarState()}`);
+        console.log(`TEMPLE done ops=${ops} trips=${trips} sanctity=${sanctityP()} altar=${altarState()} at ${q.T()}`);
         q.milestone(60);
-    }
+    };
 
     // 8. The altar lit with the tinderbox (flamtaer_temple.rs2:167-234); olive oil from Razmire's general store,
     // sanctified in the flame (65, :280-304); the sacred oil on the logs (70, mortton_pyre.rs2:1-42).
     if (STAGE < 65 && !first(ITEM.sacred)) {
         await shut();
-        const altar = () => q.findLoc((l: any) => l.x === ALTAR.x && l.z === ALTAR.z && l.id >= 4090 && l.id <= 4092);
-        if (!altar()) await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
-        await q.step('light altar', () => { const a = altar(); return a ? q.opLoc(a, q.opIndex(a, /light/i)) : q.waitTicks(1); }, () => altar()?.id === 4090, 20, 4);
-        q.milestone('altar');
-        if (!first(ITEM.olive)) {
-            await open('general store', 'razmire', 3);
-            if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
-            await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
-            await q.s.bot.closeShop();
-            await q.waitTicks(1);
-            await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+        for (let t = 0; t < 6 && !first(ITEM.sacred); t++) {
+            await shut();
+            if (!first(ITEM.olive)) {
+                await open('general store', 'razmire', 3);
+                if (!q.st()?.shop?.isOpen) await chat([/open a store for me/i, /general store/i], () => !!q.st()?.shop?.isOpen, 40);
+                await q.s.bot.buyFromShop(/^olive oil\(3\)$/i, 1);
+                await q.waitUntil(() => !!first(ITEM.olive), 4);
+                await q.s.bot.closeShop();
+                await q.waitTicks(1);
+                if (!first(ITEM.olive)) await q.fail('no olive oil at Razmire');
+            }
+            if (!altar()) await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
+            if (altarState() === 'broken' || sanctityP() < 10) { await repairTemple(); await shut(); }
+            const a = altar();
+            if (a && altarState() === 'ready') {
+                await q.opLoc(a, q.opIndex(a, /light/i));
+                await q.waitUntil(() => altarState() !== 'ready' || q.dialogOpen(), 20);
+            }
+            const lit = altar();
+            if (lit && altarState() === 'lit') {
+                q.milestone('altar');
+                await q.useOnLoc(first(ITEM.olive)!, lit);
+                await q.waitUntil(() => !!first(ITEM.sacred) || altarState() !== 'lit' || q.dialogOpen(), 12);
+            }
+            if (!first(ITEM.sacred)) console.log(`MORTTON_ALTAR_AGAIN try=${t + 1} altar=${altarState()} sanctity=${sanctityP()} at ${q.T()}`);
         }
-        await q.step('sacred oil', () => { const a = altar(); return a ? q.useOnLoc(first(ITEM.olive)!, a) : q.waitTicks(1); }, () => !!first(ITEM.sacred), 15, 4);
+        if (!first(ITEM.sacred)) await q.fail(`sacred oil altar=${altarState()} sanctity=${sanctityP()}`);
         await shut();
         q.milestone(65);
     }

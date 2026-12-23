@@ -5,6 +5,8 @@ import {
     LOWE_IRON_ARROWS,
     LOWE_SPOT,
     arrowsToBuy,
+    campArrowGoal,
+    campArrowsPay,
     ironArrowCoins,
     ironArrowSupplyCoins,
     loweArrowCost,
@@ -64,4 +66,15 @@ test('the coin price is Lowe for his shelf and Gerrant feathers past it, or the 
     expect(ironArrowSupplyCoins(1578, 1522, haggis, 16_910)).toBe(17_919);
     expect(ironArrowSupplyCoins(1578, 1522, haggis, 50_000)).toBe(17_919);
     expect(ironArrowSupplyCoins(1578, 1522, { ...haggis, arrows: 1578 }, 0)).toBe(0);
+});
+
+test('the dragon camp buys at Lowe for its kills when at least 200 arrows are short and the coins buy 100', () => {
+    // Live HaggisBTW: 814,000 Ranged XP is 18 dragons short of 99, and the bones ask for 48.
+    expect(campArrowGoal(814_000, 0)).toBe(18 * 24 + 100);
+    expect(campArrowGoal(814_000, 48)).toBe(48 * 24 + 100);
+    expect(campArrowGoal(998_458, 0)).toBe(0);
+    expect(campArrowsPay(532, 15, 3_351)).toBe(true);
+    expect(campArrowsPay(532, 400, 3_351)).toBe(false);
+    expect(campArrowsPay(532, 15, 900)).toBe(false);
+    expect(campArrowsPay(0, 0, 3_351)).toBe(false);
 });

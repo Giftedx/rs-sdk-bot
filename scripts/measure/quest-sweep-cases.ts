@@ -2003,6 +2003,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_mortton!.inventory!, ...(pack as readonly number[]).map(id => ({ id, count: 1 }))],
         bank: (bank as readonly number[]).map(id => ({ id, count: 1 })) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && !/^QUEST_SWEEP_DEPOSIT .*"id":(3408|3410|3412|3414|3396),/m.test(s) } as BenchCase)),
+    // Live FastHaggis at stage 60 beside the broken altar: the script goes on where it stands, buys the oil and the sets, builds
+    // until the altar lights, and pours the oil inside its 99 ticks.
+    { key: 'extra:sweep-mortton-altar-in-place', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'mortton', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3506, z: 3313, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 339: 60 },
+        inventory: [[2347, 1], [590, 1], [1511, 1], [995, 4000], [3412, 1], [385, 1], [3396, 1], [3396, 1]].map(([id, count]) => ({ id: id!, count: count! })), bank: [] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_WITHDRAW /m.test(s) } as BenchCase,
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },

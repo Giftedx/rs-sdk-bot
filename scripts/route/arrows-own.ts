@@ -4,6 +4,7 @@
 // from scratch: own iron bars -> arrowtips at the Varrock west anvil, Gerrant or Lumbridge chicken feathers, and
 // normal-log shafts with the 3-tick knife reset, Make-X shafts, 5/t bursting and walk-weaving.
 // Usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows] (or ARROWS_NEED=)
+//        bun scripts/route/arrows-own.ts <account> camp   (buys at Lowe what the blue dragon camp needs, with the coins held; makes none)
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -26,10 +27,13 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { LOWE_SPOT, arrowsToBuy, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { bowsForCoins, sellBowNotes } from '../../packages/workers/src/market/stock-staff';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
+import { pendingQuestPrayerXp, prayerBonesTarget, BIG_BONES, DRAGON_BONES } from '../../packages/core/src/prayer-bones';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { countById } from '../../packages/core/src/inventory-count';
 
 export const IRON_ARROW = 884;
@@ -48,7 +52,7 @@ export const VARROCK_WEST_BANK = { x: 3185, z: 3436, level: 0 } as const;
 export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 } as const;
 export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
-const COINS = 995;
+const COINS = 995, WILLOW_LONGBOW = 847;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 export const DRAYNOR_TREES_SPOTS = [
     { x: 3079, z: 3268, level: 0 },
@@ -177,12 +181,12 @@ export function arrowsOwnFinalBank(
 
 export async function makeArrowsOwn(
     s: Session,
-    opts: { targetArrows?: number; needArrows?: number; cap?: number; stop?: () => boolean } = {},
+    opts: { targetArrows?: number; needArrows?: number; cap?: number; stop?: () => boolean; shopOnly?: boolean; bonesArrows?: (bank: (id: number) => number) => number } = {},
 ) {
     const cap = opts.cap ?? Number(process.env.CAP ?? 12000);
-    const goalArrows = opts.targetArrows ?? DEFAULT_ARROWS_TARGET;
+    let goalArrows = opts.targetArrows ?? DEFAULT_ARROWS_TARGET;
     // Lowe's arrows go to the goal; arrows made from scratch stop at the need (plan-stages.ts IRON_ARROW_NEED).
-    const needArrows = Math.min(goalArrows, opts.needArrows ?? Number(process.env.ARROWS_NEED ?? goalArrows));
+    let needArrows = Math.min(goalArrows, opts.needArrows ?? Number(process.env.ARROWS_NEED ?? goalArrows));
     if (!Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(goalArrows) || goalArrows < 1 || !Number.isSafeInteger(needArrows) || needArrows < 1) {
         throw Error('invalid arrows-own bounds');
     }
@@ -336,6 +340,7 @@ export async function makeArrowsOwn(
     const bankCount = (id: number) => countById(bankItemsSnap(), id);
     const total = (id: number) => held(id) + bankCount(id);
     const initialArrows = total(IRON_ARROW);
+    if (opts.bonesArrows) targetArrows = goalArrows = needArrows = Math.max(1, opts.bonesArrows(total));
     const planNow = () => planArrowsOwn({
         targetArrows,
         ironArrows: total(IRON_ARROW),
@@ -358,15 +363,18 @@ export async function makeArrowsOwn(
     const stockNow = (): IronArrowStock => ({
         arrows: total(IRON_ARROW), tips: total(IRON_TIP), headless: total(HEADLESS), feathers: total(FEATHER), shafts: total(SHAFT),
     });
-    const toBuy = arrowsToBuy(goalArrows, stockNow());
+    const toBuy = opts.shopOnly ? Math.max(0, goalArrows - total(IRON_ARROW)) : arrowsToBuy(goalArrows, stockNow());
     let activeBank: { x: number; z: number; level: number } = inspectBank;
     let shoppedAtLowe = false;
-    if (toBuy > 0 && total(COINS) > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
+    const bows = opts.shopOnly ? bowsForCoins(toBuy * IRON_ARROW_TOP_PRICE - total(COINS), bankCount(WILLOW_LONGBOW)) : 0;
+    if (toBuy > 0 && total(COINS) + bows > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
         // Lowe's buyer goes straight to the shop when the pack holds only coins (runShopBuy preFundedStackable).
         await depositPack(s, i => i.id === COINS);
         const coinRow = bankItems().find(i => i.id === COINS && i.count > 0);
         if (coinRow && hasDirectChannel(s)) await withdrawItemsBatchFast(s, [{ id: COINS, amount: coinRow.count, name: coinRow.name }], { stop: over, timeoutTicks: 6 });
+        if (bows > 0) await withdrawItemsBatchFast(s, [{ id: WILLOW_LONGBOW, amount: bows, asNote: true }], { stop: over, timeoutTicks: 6 });
         await s.bot.closeBank().catch(() => undefined);
+        if (bows > 0) console.log(`ARROW_BOWS ${JSON.stringify(await sellBowNotes(s, over))}`);
         const coins = held(COINS);
         const banked = bankCount(IRON_ARROW);
         if (coins > 0 && !over()) {
@@ -389,17 +397,20 @@ export async function makeArrowsOwn(
             }, over);
             console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
         }
-        activeBank = postLoweBank(inspectBank, shoppedAtLowe);
-        await openTargetBank(activeBank);
+        // The camp's own bank visit in Falador takes the arrows: no walk to a bank of Varrock on the way.
+        if (!opts.shopOnly) {
+            activeBank = postLoweBank(inspectBank, shoppedAtLowe);
+            await openTargetBank(activeBank);
+        }
     }
     // The maker gathers only for the arrows short of the need: Lowe's arrows past it are a margin, not worth the chickens.
     // The owned parts still make their arrows up to the goal.
     targetArrows = Math.max(needArrows, Math.min(goalArrows, ownedArrowYield(stockNow())));
     plan = planNow();
-    if (held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
-        // Bank the bought arrows where the bank was read: no walk to the maker's bank.
+    if (opts.shopOnly || held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
         const finalArrows = held(IRON_ARROW) + bankCount(IRON_ARROW);
-        await depositPack(s, i => i.id === COINS);
+        // Bank the bought arrows where the bank was read: no walk to the maker's bank.
+        if (!opts.shopOnly) await depositPack(s, i => i.id === COINS);
         await s.bot.closeBank().catch(() => undefined);
         return {
             ok: !over(),
@@ -749,11 +760,15 @@ if (import.meta.main) {
         console.log('RESULT fail usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows]');
         process.exit(2);
     }
-    const targetArrows = Number(targetArg ?? process.env.ARROWS_TARGET ?? DEFAULT_ARROWS_TARGET);
+    const camp = targetArg === 'camp';
+    const targetArrows = camp ? 1 : Number(targetArg ?? process.env.ARROWS_TARGET ?? DEFAULT_ARROWS_TARGET);
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     try {
-        const r = await makeArrowsOwn(s, { targetArrows, ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });
+        const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, Math.max(0, prayerBonesTarget({
+            prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: pendingQuestPrayerXp(questFlags(s.client)), bigBones: owned(BIG_BONES),
+        }) - owned(DRAGON_BONES)));
+        const r = await makeArrowsOwn(s, { targetArrows, ...(camp ? { shopOnly: true, bonesArrows } : {}), ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });
         const ok = await settle([s], r.ok, `arrows-own ${JSON.stringify(r)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} arrows-own ${JSON.stringify(r)}`);
         if (!ok) process.exitCode = 1;
