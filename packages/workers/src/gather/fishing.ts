@@ -1,6 +1,7 @@
 // Consolidated fishing module: Catherby sharks/lobsters/swordfish, staged native methods, Barbarian Village, and Lumbridge fly/cook.
 import { LIVE_SERVER } from '../../../core/src/websocket-proxy';
 import { tickSplit } from '../../../core/src/tick-split';
+import { tileKnownBlocked } from '../../../core/src/world/pathfinding';
 import { packObserved } from '../../../core/src/container-observation';
 import { isStopFilePresent } from '../stop';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -113,6 +114,7 @@ export function fishingApproachSteps(
 export function pickFishingApproachTile(
     s: Pick<Session, 'sdk' | 'client'>,
     spot: { x: number; z: number },
+    blocked: (level: number, x: number, z: number) => boolean = tileKnownBlocked,
 ): { x: number; z: number; steps: number; runOn: boolean } | null {
     const p = s.sdk.getState()?.player;
     if (!p || typeof s.sdk.findPath !== 'function') return null;
@@ -133,6 +135,8 @@ export function pickFishingApproachTile(
     let best: { x: number; z: number; steps: number } | null = null;
     for (const t of tiles) {
         if (best && t.cheb >= best.steps) break;
+        // Most tiles beside a spot are water. A query to one finds no route and searches all the ground in reach.
+        if (blocked(p.level, t.x, t.z)) continue;
         const path = s.sdk.findPath(t.x, t.z);
         if (!path.success || path.reachedDestination !== true) continue;
         const steps = fishingApproachSteps(from, t, path.waypoints);

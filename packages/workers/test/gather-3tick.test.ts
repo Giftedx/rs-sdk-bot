@@ -1118,6 +1118,22 @@ test('pickFishingApproachTile picks shortest expanded-step cardinal tile and rea
     });
 });
 
+test('pickFishingApproachTile asks for no path to a blocked tile beside the spot', () => {
+    const asked: string[] = [];
+    const s = {
+        sdk: {
+            getState: () => ({ player: { worldX: 2857, worldZ: 2972, level: 0, runEnergy: 100 } }),
+            findPath: (x: number, z: number) => { asked.push(`${x},${z}`); return { success: true, reachedDestination: true, waypoints: [{ x, z }] }; },
+        },
+        client: { var: { 173: 1 } },
+    } as unknown as Session;
+    const water = (_level: number, x: number, z: number) => !(x === 2841 && z === 2970);
+    expect(pickFishingApproachTile(s, { x: 2841, z: 2971 }, water)).toMatchObject({ x: 2841, z: 2970 });
+    expect(asked).toEqual(['2841,2970']);
+    expect(pickFishingApproachTile(s, { x: 2841, z: 2971 }, () => true)).toBeNull();
+    expect(asked).toHaveLength(1);
+});
+
 test('findKnifeResetLog and runMiningSession support willow/oak reset logs when Fletching level allows', async () => {
     expect(pickKnifeResetLog([{ id: WILLOW_LOGS, count: 5 }], 34)).toBeUndefined();
     expect(pickKnifeResetLog([{ id: OAK_LOGS, count: 2 }, { id: WILLOW_LOGS, count: 5 }], 35)).toEqual({
