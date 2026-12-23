@@ -85,7 +85,7 @@ import { newGiver, stage, refollow, beside, handOver, staged, giverStats, type G
 import { countById, countWhere, sumCounts } from '../../packages/core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { castable } from '../../packages/workers/src/quest/teleport-runes';
-import { passAsh, QUEST_ASH_TARGET, recordQuestFire } from '../../packages/workers/src/gather/wc-burn';
+import { passAsh, QUEST_ASH_TARGET, recordQuestFire, WILLOW_LOGS } from '../../packages/workers/src/gather/wc-burn';
 
 const CAP = Number(process.env.CAP ?? 3000);
 const TARGET = Number(process.env.TARGET ?? 45);
@@ -245,7 +245,7 @@ try {
     let walkTicks = 0, thiefTicks = 0, shopTicks = 0, chopTicks = 0, dropTicks = 0, approachTicks = 0, bankTicks = 0, noTreeTicks = 0;
     let fletchTicks = 0, fletchCalls = 0, logsCut = 0, bowsDropped = 0, bowsBanked = 0, headlessMade = 0, arrowsMade = 0;
     // WC_BANK_LOGS: logs banked, each trip's logs and ticks, and the tick the open trip started (-1: none).
-    let logsBanked = 0, tripStart = -1, wielded = false;
+    let logsBanked = 0, tripStart = -1, wielded = false, bankLogsRead = false;
     const tripLogs: number[] = [], tripTicks: number[] = [];
     // WC_BURN_TARGET: logs burnt, burn passes, the pass ticks and their walks, refused lights and relights.
     let burnt = 0, burnPasses = 0, burnTicks = 0, burnWalkTicks = 0, burnRefusals = 0, burnRelights = 0;
@@ -376,6 +376,14 @@ try {
         await waitUntil(s, () => clutter() === 0, { timeoutTicks: 4 });
         console.log(`WC_PACK_BANKED ${JSON.stringify({ items: n0, left: clutter(), pack: (s.sdk.getInventory() ?? []).length })}`);
     };
+    // The first open bank gives the willows that an earlier session of this stage banked. Without them a resumed stage
+    // at Woodcutting 99 banked all 145 again beside the 83 there, 554 ticks (live run, wc-3t-draynor).
+    const readBankedLogs = () => {
+        if (BANK_LOGS <= 0 || bankLogsRead) return;
+        bankLogsRead = true;
+        logsBanked = countById((st()?.bank?.items ?? []) as any[], WILLOW_LOGS);
+        if (logsBanked > 0) console.log(`WC_LOGS_IN_BANK ${JSON.stringify({ willows: logsBanked, target: BANK_LOGS })}`);
+    };
 
     let bankBowStrings = 0;
     let bankUnstrungLongbows = 0;
@@ -429,6 +437,7 @@ try {
                 || (FLETCH === 'longbow' && 28 - (s.sdk.getInventory() ?? []).length < 12 && clutter() >= 1)
                 || 28 - (s.sdk.getInventory() ?? []).length < 3) await bankClutter();
             const items = () => (st()?.bank?.items ?? []) as any[];
+            readBankedLogs();
             readFletchBankCounts(items());
             const reqs: { id: number; amount: number; item: any }[] = [];
             const knife = slotOf(/^knife$/i) === undefined ? items().find(i => /^knife$/i.test(i.name) && i.count > 0) : undefined;
@@ -630,6 +639,7 @@ try {
         const opened = await openBankBoothDirect(s, { bankTile: site.bank, maxDist: 14, timeoutTicks: 18, stop: () => died || left() <= 0 });
         if (opened) {
             if (clutter() >= 1) await bankClutter();
+            readBankedLogs();
             if (deferredStartBank) {
                 const items = () => (st()?.bank?.items ?? []) as any[];
                 readFletchBankCounts(items());
@@ -773,6 +783,7 @@ try {
                 });
             }
             if (!opened) { lastFail = 'openBank failed'; bankBones = 0; return; }
+            readBankedLogs();
 
             const inv = (s.sdk.getInventory() ?? []) as any[];
             const heldBetter = inv.filter(i => DROP_LOGS.test(i.name)).length;
