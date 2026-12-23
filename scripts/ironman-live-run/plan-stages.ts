@@ -61,6 +61,9 @@ export interface RowStep {
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
      *  (bank, pack and gear counts of the last status; default 1). */
     skipIfOwnedMin?: number;
+    /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
+     *  reach the trained level. */
+    skipIfStringsCover?: { reserve: number };
     /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve. */
     skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
@@ -869,11 +872,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:fletch-banked-willows (cuts banked Draynor willow logs into unstrung willow longbows)',
     },
     'fletch-willow': {
+        // The first step decides on the banked bows and strings, so a status with no bank reads the nearest one.
+        fundingBank: 'nearest',
         steps: [
-            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 } },
+            { text: 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=draynor WC_TREE=willow WC_BURY=0 WC_FLETCH=longbow WC_FLETCH_BANK=1 FLETCH_USE_BANK_STRINGS=1 FLETCH_STRING_RESERVE=2 FLETCH_TARGET=99 CAP=80000', trains: { skill: 'Fletching', level: 99 }, skipIfStringsCover: { reserve: 2 } },
             { text: 'scripts/aio-skiller.ts crafting inventory bow-string:willow_longbow MAX_MAKE=10000 CAP=3000 MEMBERS=1 ORDER_MODE=best-effort ALLOW_EMPTY=1 TARGET_LEVEL=99 INPUT_RESERVES={"1777":2}', trains: { skill: 'Fletching', level: 99 } },
         ],
-        evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99)',
+        evidence: 'extra:fletch-willow-99 (cuts and strings Draynor willow longbows using banked bow strings to Fletching 99); extra:row-fletch-willow-resumed',
     },
     'arrows-own': {
         steps: [{ text: `scripts/route/arrows-own.ts ${IRON_ARROW_GOAL} CAP=20000 ARROWS_NEED=${IRON_ARROW_NEED}` }],

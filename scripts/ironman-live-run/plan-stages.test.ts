@@ -1476,6 +1476,15 @@ test('finish Fletching before the long quest sweep and leave strings for Ikov an
     const [chop, string] = (PLAN_ROWS['fletch-willow'] as { steps: RowStep[] }).steps;
     expect(chop!.text).toContain('FLETCH_STRING_RESERVE=2');
     expect(string!.text).toContain('INPUT_RESERVES={"1777":2}');
+    // A resumed row strings the banked bows with no walk to the willows: live NotHaggis had 346 bows and 348 strings at
+    // Fletching 92, and its second cut step walked 225 ticks and cut nothing.
+    const view = (bows: number, strings: number) => parseStatusView({ name: 'x', skills: [{ name: 'Fletching', xp: 639877 }], inventory: [], equipment: [], bank: [{ id: 58, count: bows }, { id: 1777, count: strings }] }, 'x');
+    expect(stepDecision(chop!, view(346, 348))).toMatchObject({ run: false, why: expect.stringContaining('346 unstrung bows') });
+    expect(stepDecision(string!, view(346, 348)).run).toBe(true);
+    expect(stepDecision(chop!, view(340, 348)).run).toBe(true);
+    expect(stepDecision(chop!, view(346, 347)).run).toBe(true);
+    // With no bank read the counts are unknown.
+    expect(stepDecision(chop!, parseStatusView({ name: 'x', skills: [], inventory: [{ id: 58, count: 346 }, { id: 1777, count: 348 }] }, 'x')).run).toBe(true);
 });
 
 test('the magic log is chopped on the Ikov prep Seers visit; ranged-dragons keeps the step and skips on the owned log', async () => {
