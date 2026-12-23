@@ -19,7 +19,7 @@ import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
 import { REPO_ROOT, type Pt, type SaveConfig } from './types';
-import { BARCRAWL_FULL_COST, barcrawlCost, type BarcrawlBar } from './barcrawl';
+import { BARCRAWL_CARD, BARCRAWL_FULL_COST, SCORPION_CASTS, barcrawlCost, castRunes, type BarcrawlBar } from './barcrawl';
 import { antipoisonRequired } from './scorpion-poison';
 import { conductorRunes } from './fenk';
 import { TROLL_MELEE_WEAPONS, trollMeleeWeaponId } from './troll-rocks';
@@ -119,7 +119,7 @@ export function stageQuestTeleRunes(
     coinsOwned: number,
     base: Map<number, number>,
     food?: Map<number, number>,
-    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number> },
+    stock?: { pack: readonly Item[]; bank: readonly Item[]; reserve: ReadonlyMap<number, number>; gliders?: boolean },
 ): void {
     if (spendableLaws <= 0 || (quest !== 'fenk' && coinsOwned < 500)) return;
     const add = (entries: readonly [number, number][]) => {
@@ -153,6 +153,16 @@ export function stageQuestTeleRunes(
     }
 
     if (quest === 'scorpion') {
+        // The tour (barcrawl.ts SCORPION_TOUR) replaces the plain order's runes while no bar is signed yet. The laws come
+        // from the account. The Magic Guild store sells the elemental runes beside the portal to Thormac's tower.
+        const tour = castRunes(SCORPION_CASTS.tour);
+        const owned = (id: number) => countItems(stock?.pack ?? [], id) + countItems(stock?.bank ?? [], id) - (stock?.reserve.get(id) ?? 0);
+        if (stock?.gliders && haveLaws > 0 && countItems(stock.pack, BARCRAWL_CARD) + countItems(stock.bank, BARCRAWL_CARD) === 0
+            && magicLevel >= 45 && spendableLaws >= tour.get(563)!
+            && [...tour].every(([id, n]) => id === 563 || owned(id) >= n || magicLevel >= MAGIC_GUILD.magic)) {
+            add([...tour].map(([id, n]): [number, number] => [id, Math.max(0, n - (base.get(id) ?? 0))]));
+            return;
+        }
         if (magicLevel >= 45 && extraLaws >= 3) add([[563, 3], [556, 11], [555, 2]]);
         else if (magicLevel >= 37 && extraLaws >= 2) add([[563, 2], [556, 6], [555, 2]]);
         else if (magicLevel >= 37 && extraLaws >= 1) add([[563, 1], [556, 3], [555, 1]]);

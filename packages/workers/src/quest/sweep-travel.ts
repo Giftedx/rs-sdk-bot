@@ -1866,6 +1866,17 @@ async function walkFarLegs(
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
+    } else if (curPos.level !== 0 && curPos.z < UNDERGROUND && to.z < UNDERGROUND && cheb(curPos, to) > MAX_HOP && !crossesWilderness(curPos, to)) {
+        // From an upper floor to a far upper floor (the Magic Guild store to Thormac): a transport up here can beat the
+        // way down and the ground walk. Without one the ground walk below keeps its ways down.
+        const approach = approachOf(world.offThread ? loadTransports() : (world.navigationGraph?.().transports ?? loadTransports()), to);
+        const plan = await sweepPlan(world, curPos, approach, acct);
+        if (plan?.legs.some((l) => l.kind === 'travel')) {
+            console.log(`QUEST_SWEEP_UPSTAIRS ${JSON.stringify({ from: curPos, to: approach, cost: plan.cost })}`);
+            const approached = await router(approach, { from: curPos, to: approach, plan });
+            if (stopped()) return STOPPED;
+            if (approached.ok) return router(to);
+        }
     } else if (curPos.level === 0 && curPos.z < UNDERGROUND) {
         const transports = to.level === 0 && to.z < UNDERGROUND
             ? null
