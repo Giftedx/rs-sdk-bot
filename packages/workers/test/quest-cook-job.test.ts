@@ -3,7 +3,7 @@ import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -941,4 +941,18 @@ test('the cook job takes the Lumbridge knife only from close by, with room and w
     expect(takesLumbridgeKnife(true, coffin, [{ id: 946 }])).toBe(false);
     expect(takesLumbridgeKnife(true, { x: 3092, z: 3243, level: 0 }, [])).toBe(false);
     expect(takesLumbridgeKnife(true, coffin, Array.from({ length: 25 }, (_, i) => ({ id: 2000 + i })))).toBe(false);
+});
+
+test('a cook job leaves Morytania before its first planned walk',async()=>{
+ const at=(worldX:number,worldZ:number):any=>({tick:()=>0,sdk:{getState:()=>({player:{worldX,worldZ,level:0}})}});
+ const leave=spyOn(cookJobRuntime,'leaveMorytania').mockResolvedValue({ok:true});
+ try{
+  // The gate of Fenkenstrain's castle, where the quest before Witch's Potion can end.
+  await leaveMorytaniaFirst(at(3549,3552));
+  expect(leave).toHaveBeenCalledTimes(1);
+  await leaveMorytaniaFirst(at(3222,3218));
+  expect(leave).toHaveBeenCalledTimes(1);
+  leave.mockResolvedValue({ok:false,detail:'pipe east trapdoor'});
+  await expect(leaveMorytaniaFirst(at(3549,3552))).rejects.toThrow('Morytania exit failed: pipe east trapdoor');
+ }finally{leave.mockRestore();}
 });

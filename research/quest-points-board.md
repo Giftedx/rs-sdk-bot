@@ -1088,6 +1088,8 @@ Findings:
 - The same tour passes the 18 coal rocks of the Coal Trucks on its last walk, so it takes the 4 coal of Elemental
   Workshop (`coalStop`; the next quest is bench `extra:sweep-coal-elemental`). Live FastHaggis staged Elemental Workshop
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
+- Witch's Potion can start in Morytania when Legends' Quest waits for the rune axe: the job leaves through Paterdomus first
+  (`leaveMorytaniaFirst` in `cook-job.ts`; bench `extra:hetty-from-fenk-castle`).
 - Haunted Mine exit: the bag of the sweep fills all 28 slots, so one meal gives its slot to a Law rune and
   `morytania-prep.ts exit` casts Varrock Teleport in the mine (`hauntedMineExitTelePlan`; `extra:ironman-hauntedmine-exit-tele`
   against `extra:ironman-hauntedmine-exit-walk`). The walk through Paterdomus took 397 to 405 ticks in 4 live runs.

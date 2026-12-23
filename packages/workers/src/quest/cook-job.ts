@@ -16,6 +16,7 @@ import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './it
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
 import { resolveCompleteCook, resolveCompleteHetty, resolveLeaveRuneStarter } from './runtime';
+import { inMorytania, leaveMorytania } from './sweep-travel';
 
 export type CookPlanToken = 'R' | 'F' | number;
 // father_urhney.rs2:2-51: 11 tokens (3 server ticks) advance through Aereck's branch, set %prieststart = 2 and add amulet 552.
@@ -65,7 +66,18 @@ export const cookJobRuntime = {
     planTrip: planTripOffThread,
     walkRoute,
     depositPack,
+    leaveMorytania,
 };
+
+/** The planned walks of these jobs refuse a route with a trapdoor or a teleport, and Morytania has no other way west. */
+export async function leaveMorytaniaFirst(s: Session): Promise<void> {
+    const p = s.sdk.getState()?.player;
+    if (!p || !inMorytania(p)) return;
+    const start = s.tick();
+    const left = await cookJobRuntime.leaveMorytania(s);
+    console.log(`QUEST_COOK_JOB_MORYTANIA_EXIT ${JSON.stringify({ from: [p.worldX, p.worldZ], ok: left.ok, ticks: s.tick() - start, detail: left.detail })}`);
+    if (!left.ok) throw Error(`route: Morytania exit failed: ${left.detail ?? 'no detail'}`);
+}
 
 // One planned walk to a fixed tile, as gatherQuestItems walks its far legs: the world planner prices danger against
 // the account's Hitpoints, and a route with a fare or a bank stop is refused. A short walk stays one walkPath.
@@ -892,6 +904,8 @@ export async function runQuestHettyJob(
         respawns = start.respawnCount;
         if (!matchesLogin(start.name, name)) throw Error('Hetty identity mismatch');
         await leaveRuneStarter(s, stopped);
+        guard();
+        await leaveMorytaniaFirst(s);
         guard();
         await observe(() => {
             try {
