@@ -5,6 +5,7 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createExclusiveAtomic, sleepSync } from './atomic-file';
 import { LEASE_MAX_AGE_MS, SIDE_NAME } from './fleet';
+import { keepTreePriority } from './process-priority';
 import { renameRetry } from './status';
 import { maskUrlCredentials } from './url-mask';
 
@@ -122,6 +123,7 @@ async function spawnGitAsync(root: string, args: string[], { input, timeout }: {
         windowsHide: true,
         env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' },
     });
+    const stopPriority = keepTreePriority(child.pid);
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
     child.stdout?.on('data', chunk => { outChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); });
@@ -179,6 +181,7 @@ async function spawnGitAsync(root: string, args: string[], { input, timeout }: {
         }
         return stdout;
     } finally {
+        stopPriority();
         if (timer) clearTimeout(timer);
         if (!closed && child.exitCode === null && child.signalCode === null) {
             await killGitTreeAsync(child.pid, () => { child.kill('SIGKILL'); });

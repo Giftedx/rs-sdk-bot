@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { getPriority } from 'node:os';
 import { join } from 'node:path';
-import { CPU_PRIORITY_ABOVE_NORMAL, ensureLiveProcessPriority, liveCpuPriority, raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
+import { CPU_PRIORITY_ABOVE_NORMAL, CPU_PRIORITY_HIGH, ensureLiveProcessPriority, keepTreePriority, liveCpuPriority, PROCESS_TREE_POLL_MS, raiseToNormalPriority, windowsPriorityAccess, type PriorityAccess } from '../src/process-priority';
 import { ROUTE_SERVICE_CPU_PRIORITY, raiseCpuPriority } from '../src/route-service';
 
 const repo = join(import.meta.dir, '..', '..', '..');
@@ -110,4 +112,41 @@ test('ensureLiveProcessPriority swallows bun:ffi invoke thunk OOM errors instead
     };
     expect(() => ensureLiveProcessPriority(() => {}, failingAccess)).not.toThrow();
     expect(ensureLiveProcessPriority(() => {}, failingAccess)).toBeNull();
+});
+
+// On a full CPU the fleet lease push took longer than its budget at normal priority, and every live run logged out.
+test('a fleet Git command and each process that it starts later run at high priority until the command ends', async () => {
+    const live = [7], sets: [number, number][] = [];
+    let closed = 0;
+    const stop = keepTreePriority(7, undefined, () => ({ pids: () => [...live], close: () => { closed++; } }), (pid, cpu) => {
+        sets.push([pid, cpu]);
+        if (pid === 8) throw Error('ended');
+    });
+    expect(sets).toEqual([[7, CPU_PRIORITY_HIGH]]);
+    live.push(8, 9);
+    await Bun.sleep(PROCESS_TREE_POLL_MS * 3);
+    expect(sets).toEqual([[7, CPU_PRIORITY_HIGH], [8, CPU_PRIORITY_HIGH], [9, CPU_PRIORITY_HIGH]]);
+    stop(); stop();
+    live.push(10);
+    await Bun.sleep(PROCESS_TREE_POLL_MS * 2);
+    expect([sets.length, closed]).toEqual([3, 1]);
+    // No child, no group, or a child that ended: nothing to raise, and Git goes on.
+    keepTreePriority(undefined, undefined, () => { throw Error('not called'); })();
+    keepTreePriority(7, undefined, () => null)();
+    keepTreePriority(7, undefined, () => { throw Error('ended'); })();
+    const git = source('packages/core/src/fleet-lease.ts');
+    const body = git.slice(git.indexOf('async function spawnGitAsync('), git.indexOf('export type FleetGitAsync'));
+    expect(body).toContain('const stopPriority = keepTreePriority(child.pid);');
+    expect(body).toMatch(/finally \{\n {8}stopPriority\(\);/);
+});
+
+test.skipIf(process.platform !== 'win32')('a Windows child and its own child get the high priority', async () => {
+    const inner = `const c = require('node:child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 1500)'], { windowsHide: true }); console.log(c.pid); setTimeout(() => {}, 1500);`;
+    const child = spawn(process.execPath, ['-e', inner], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const stop = keepTreePriority(child.pid);
+    try {
+        const grandchild = await new Promise<number>(done => child.stdout!.once('data', d => done(Number(String(d)))));
+        await Bun.sleep(PROCESS_TREE_POLL_MS * 3);
+        expect([getPriority(child.pid!), getPriority(grandchild)]).toEqual([CPU_PRIORITY_HIGH, CPU_PRIORITY_HIGH]);
+    } finally { stop(); child.kill(); }
 });
