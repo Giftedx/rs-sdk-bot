@@ -166,11 +166,12 @@ test('the pack after Tribal Totem gives the lake its slots: food, the totem key 
     // NotHaggis plan-67 after Tribal Totem, with the net alone from the next quest's kit.
     const inv = [
         { id: 995, count: 1227 }, ...Array.from({ length: 11 }, () => ({ id: 329, count: 1 })), ...Array.from({ length: 5 }, () => ({ id: 373, count: 1 })),
-        ...Array.from({ length: 4 }, () => ({ id: 385, count: 1 })), { id: 556, count: 12 }, { id: 555, count: 2 }, { id: 563, count: 2 }, { id: 275, count: 1 }, { id: 1, count: 1 }, { id: 303, count: 1 },
+        ...Array.from({ length: 2 }, () => ({ id: 385, count: 1 })), { id: 556, count: 12 }, { id: 555, count: 2 }, { id: 563, count: 2 }, { id: 275, count: 1 }, { id: 1, count: 1 }, { id: 303, count: 1 }, { id: 2152, count: 1 }, { id: 2152, count: 1 },
     ];
     const drops = lakeDrops(inv);
     expect(drops).not.toContain(563);
     expect(drops).not.toContain(303);
+    expect(drops).not.toContain(2152);
     expect(drops).not.toContain(995);
     expect(28 - inv.filter(i => !drops.includes(i.id)).length).toBeGreaterThanOrEqual(LAKE_FREE_SLOTS);
     expect(lakeDrops([{ id: 554, count: 5000 }])).toEqual([]);

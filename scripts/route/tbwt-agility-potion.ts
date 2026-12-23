@@ -347,7 +347,7 @@ async function ensureMainland(s: Session) {
 }
 
 // wantToadflax 0 from inside the arena (or its pit) only leaves it: no ticket, no trade.
-async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean, beforeSail?: () => Promise<void>) {
+async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () => boolean, beforeSail?: () => Promise<void>, sail = true) {
     const pEnter = s.sdk.getState()!.player!;
     const inside = inBrimhavenArena(pEnter) || inBrimhavenPit(pEnter);
     if (!inside && pEnter.worldX < 2740) {
@@ -786,6 +786,7 @@ async function earnBrimhavenToadflax(s: Session, wantToadflax: number, stop: () 
     if (held(s, TOADFLAX) < wantToadflax) throw Error(`only traded ${held(s, TOADFLAX)}/${wantToadflax} Toadflax`);
 
     await beforeSail?.();
+    if (!sail) return;
     await charterShip(
         s,
         /^customs officer$/i,
@@ -1005,13 +1006,14 @@ export function tbwtLubufuOnTheWay(o: {
         && o.level('Fishing') >= 65 && o.level('Cooking') >= 30 && o.level('Agility') >= 15 && o.level('Hitpoints') >= 90;
 }
 
-/** Free pack slots that the lake needs without a bank stop: 20 karambwanji for Lubufu, 2 baits and the seaweed. */
-export const LAKE_FREE_SLOTS = 23;
+/** Free pack slots that the lake needs without a bank stop: 20 karambwanji for Lubufu, 1 bait and the seaweed. */
+export const LAKE_FREE_SLOTS = 22;
 // Food, Tribal Totem's own key and tool kit, and the few elemental runes that a teleport left: nothing a bank must keep.
+// Toad's legs are food too, and the potion needs them.
 const TOTEM_LEFTOVERS: ReadonlySet<number> = new Set([275, 1]);
 const LOW_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 558]);
 export function lakeDrops(inv: readonly { id: number; count: number }[]): number[] {
-    return [...new Set(inv.filter(i => TOTEM_LEFTOVERS.has(i.id) || (LOW_RUNES.has(i.id) && i.count <= 40) || (foodTotalHeal(i.id) ?? 0) > 0).map(i => i.id))];
+    return [...new Set(inv.filter(i => TOTEM_LEFTOVERS.has(i.id) || (LOW_RUNES.has(i.id) && i.count <= 40) || (i.id !== TOADS_LEGS && (foodTotalHeal(i.id) ?? 0) > 0)).map(i => i.id))];
 }
 
 /**
@@ -1076,7 +1078,7 @@ async function brewAgilityPotion(s: Session) {
 
 /**
  * The potion with no trip off Karamja: the lake, Timfraku and Lubufu, the arena, then the Shilo Village bank by cart for
- * the toad's legs that takeToadLegsFirst left there and the vials of Obli beside it. The quest takes its kit from the same
+ * the vials of Obli beside it, and for the toad's legs of takeToadLegsFirst when the pack does not hold them. The quest takes its kit from the same
  * bank. False when the account lacks something for it; the bank route then does the whole step.
  */
 async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boolean> {
@@ -1103,12 +1105,16 @@ async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boo
     }
     const { runTbwt } = await import('../generated/quest-tbwt');
     await runTbwt({ session: s, until: 'lubufu' });
-    await earnBrimhavenToadflax(s, 2, stop);
+    await earnBrimhavenToadflax(s, 2, stop, undefined, false);
     if (held(s, VIAL_WATER) < 2) {
         const p = s.sdk.getState()!.player!;
         const obli = sellerBuy(VIAL_WATER, 2 - held(s, VIAL_WATER), { ...SHILO_BANK });
         const why = obli ? await buyFromShops(s, await getWorld(), [obli]) : 'no seller';
         console.log(`[TBWT_POT] vial buy around Karamja from=${obli?.npc} at=${p.worldX},${p.worldZ} vials=${held(s, VIAL_WATER)}/2${why ? ` ${why}` : ''}`);
+    }
+    if (held(s, TOADS_LEGS) >= 2 && held(s, VIAL_WATER) >= 2) {
+        await brewAgilityPotion(s);
+        return true;
     }
     await walkToTile(s, SHILO_BANK, 'Shilo bank for the legs', 3);
     const open = await ensureBankOpen(s as any, { targetBank: SHILO_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
