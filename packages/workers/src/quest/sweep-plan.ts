@@ -2919,9 +2919,12 @@ export function prestageBankHubItems(
     freeSlotsAfterCurrent: number,
 ): Item[] {
     if (!upcomingQuests.length || BARE.has(currentQuest) || freeSlotsAfterCurrent < 6) return [];
+    // The Agility potion step stands between this quest and Tai Bwo Wannai Trio, and it ends at a bank with the rest of
+    // the kit. It uses the small net on the way (scripts/route/tbwt-agility-potion.ts).
+    const potionFirst = (uq: string) => uq === 'tbwt' && countItems(pack, 3032) + countItems(bank, 3032) < 1;
     const want = new Map<number, number>();
     for (const uq of upcomingQuests) {
-        if (!uq || uq === currentQuest) continue;
+        if (!uq || uq === currentQuest || potionFirst(uq)) continue;
         let preset: ReturnType<typeof presetFor>;
         try {
             preset = presetFor(uq);
@@ -2954,7 +2957,7 @@ export function prestageBankHubItems(
     const next = upcomingQuests.find((q) => !!q && q !== currentQuest);
     if (next) {
         for (const [id, needCount] of upcomingQuestNeeds(next, pack, bank)) {
-            if (id === COINS || STACKS.has(id)) continue;
+            if (id === COINS || STACKS.has(id) || (potionFirst(next) && id !== 303)) continue;
             const already = countItems(pack, id) + countItems(withdraw, id) + countItems(extra, id);
             const avail = countItems(bank, id) - countItems(withdraw, id) - countItems(extra, id);
             const take = Math.min(Math.max(0, needCount - already), Math.max(0, avail), slotsLeft);

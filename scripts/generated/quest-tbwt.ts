@@ -452,13 +452,18 @@ try {
     }
     const lub = /^lubufu$/i;
     const fishKji = async (targetCount: number, fullPack = 27) => {
-        await q.walk('to holy lake gather', [{ ...T.lake, tol: 3 }]);
+        // The corridor walk goes straight at the lake, and Shilo Village has no way out on that side.
+        if (early) await q.travel('to holy lake gather', { ...T.lake, tol: 3 });
+        else await q.walk('to holy lake gather', [{ ...T.lake, tol: 3 }]);
         let lastSend = -100, lastCount = q.cnt(ITEM.kji), lastGain = q.T();
         for (let t = 0; t < 400 && q.cnt(ITEM.kji) < targetCount && q.inv().length < fullPack; t++) {
             await q.guard('karambwanji gather');
             if (q.has(ITEM.shrimp)) await dropIds('shrimp gather', [ITEM.shrimp]);
-            if (q.cnt(ITEM.kji) > lastCount) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
-            if (q.T() - lastSend >= 30 || (q.T() - lastGain >= 8 && q.T() - lastSend >= 8)) {
+            // A click right after a catch gives the next one 5 ticks later, the spot's own loop 6; a click between two
+            // catches stops the loop (tbwt.rs2 attempt_fish_karambwanji, fish_karambwanji).
+            const caught = q.cnt(ITEM.kji) > lastCount;
+            if (caught) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
+            if (caught || (q.T() - lastGain >= 8 && q.T() - lastSend >= 8)) {
                 const sp = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1174 && n.distance <= 14).sort((a: any, b: any) => a.distance - b.distance)[0];
                 if (sp) { lastSend = q.T(); await q.s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: 1, reason: 'SDK' }); }
             }
@@ -962,8 +967,11 @@ try {
                 if (q.has(ITEM.vessel)) break;
                 continue;
             }
-            if (q.cnt(ITEM.kji) > lastCount) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
-            if (q.T() - lastSend >= 30 || (q.T() - lastGain >= 8 && q.T() - lastSend >= 8)) {
+            // A click right after a catch gives the next one 5 ticks later, the spot's own loop 6; a click between two
+            // catches stops the loop (tbwt.rs2 attempt_fish_karambwanji, fish_karambwanji).
+            const caught = q.cnt(ITEM.kji) > lastCount;
+            if (caught) { lastCount = q.cnt(ITEM.kji); lastGain = q.T(); }
+            if (caught || (q.T() - lastGain >= 8 && q.T() - lastSend >= 8)) {
                 const sp = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1174 && n.distance <= 14).sort((a: any, b: any) => a.distance - b.distance)[0];
                 if (sp) { lastSend = q.T(); await q.s.direct({ type: 'interactNpc', npcIndex: sp.index, optionIndex: 1, reason: 'SDK' }); }
             }

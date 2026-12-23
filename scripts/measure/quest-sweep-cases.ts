@@ -689,14 +689,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [227, 227, 385, 385, 385, 385].map(id => ({ id, count: 1 })),
         bank: [{ id: 3168, count: 1 }, { id: 3130, count: 1 }, { id: 3157, count: 1 }, { id: 1963, count: 1 }, { id: 995, count: 25_000 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":40,/m.test(s) && /^TBWT_LATE \{"from":40,"lost":\[\]\}/m.test(s) },
-    // The potion step and the quest from Brimhaven, where Tribal Totem ends (NotHaggis plan-67: 1,229 ticks for the
-    // potion, 2,300 for the quest). The potion walk from Shilo starts the quest and serves Lubufu.
-    { key: 'extra:tbwt-potion-and-quest', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
+    // The whole row from the live start beside the Gnome Stronghold (NotHaggis plan-67: 4,155 ticks): the toad's legs,
+    // Tribal Totem, the potion with Lubufu served before the arena, the quest.
+    { key: 'extra:totem-tbwt-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-mid-late'],
-      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2791, z: 3182, level: 0 }, coins: 300, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
-        varps: { ...PRESETS.quest_tbwt!.varps, 116: 15, 200: 5 },
-        bank: [[995, 15_000], [385, 40], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [1387, 1], [554, 80], [556, 220], [558, 15], [563, 30]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: s => /^PLAN_ROW_DONE /m.test(s) },
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2570, z: 3461, level: 0 }, coins: 1_200, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 116: 15 },
+        bank: [[995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [1387, 1], [554, 80], [556, 220], [558, 15], [563, 30]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && /^MILESTONE 100 |sweep tbwt","result":"RESULT ok qp=2/m.test(s) },
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },

@@ -788,6 +788,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // Tribal Totem gives Thieving XP, at 99 by then; Tai Bwo Wannai Trio needs Jungle Potion (shilo-village).
     'qp-mid-late': {
         steps: [
+            // The stage starts beside the Gnome Stronghold: the potion's toad's legs come first, so it needs no trip off Karamja.
+            { text: 'scripts/route/tbwt-agility-potion.ts legs', quest: 'Tribal Totem' },
             sweep('totem', 'Tribal Totem'),
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),

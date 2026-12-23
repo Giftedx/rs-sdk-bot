@@ -3,7 +3,8 @@
 // (229) filled at the nearest sink, then the nearest seller (Jiminua before the boat leaves Karamja), then the Ardougne
 // Chaos Druid Tower (Thieving >= 46) or Taverley Chaos Druids -> collects 2x Swamp toad (2150) at Gnome Stronghold ->
 // brews 2x Agility potion(3) (3034) and decants them into Agility potion(4) (3032) -> banks at Ardougne North Bank.
-// Usage: bun scripts/route/tbwt-agility-potion.ts <account>
+// Usage: bun scripts/route/tbwt-agility-potion.ts <account> [legs]
+// `legs` takes the 2 toad's legs alone, before Tribal Totem: the potion then needs no trip off Karamja.
 // Bench: extra:tbwt-agility-potion-resume (live HaggisIron plan-66 logout state, inside the druid tower).
 //        extra:tbwt-agility-potion-arena (live HaggisIron plan-66 retry 3: inside the agility arena, Tamayu holds the potion).
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
@@ -15,6 +16,7 @@ import { ledgerPhaseOf, setLedgerPhase } from '../../packages/core/src/ledger';
 import { componentId } from '../../packages/core/src/logout';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { foodTotalHeal } from '../../packages/core/src/sustain';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { hasIronmanLossGate } from '../../packages/core/src/ironman-loss-gate';
 import { PROTECT, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
@@ -990,17 +992,137 @@ export async function makeTbwtAgilityPotion(s: Session, opts: { cap?: number; st
 
 const SMALL_NET = 303;
 /**
- * Whether the walk from Shilo to the Brimhaven arena also does the lake, Timfraku's start and Lubufu
- * (quest-tbwt.ts until 'lubufu'). The walk passes all three, and the pack is near empty. The levels are the quest's
+ * Whether the lake, Timfraku's start and Lubufu come before the Brimhaven arena (quest-tbwt.ts until 'lubufu'), with a
+ * near-empty pack. The levels are the quest's
  * Agility 15 and Cooking 30, and Fishing 65 for the raw karambwan. The arena traps take about 25 Hitpoints, so an
  * account at 90 leaves its food in the bank for more karambwanji.
  */
 export function tbwtLubufuOnTheWay(o: {
-    fromShilo: boolean; toadflaxShort: number; trio?: string; junglePotion?: string; nets: number;
+    onKaramja: boolean; toadflaxShort: number; trio?: string; junglePotion?: string; nets: number;
     level: (skill: string) => number;
 }): boolean {
-    return o.fromShilo && o.toadflaxShort > 0 && o.trio === 'not started' && o.junglePotion === 'complete' && o.nets > 0
+    return o.onKaramja && o.toadflaxShort > 0 && o.trio === 'not started' && o.junglePotion === 'complete' && o.nets > 0
         && o.level('Fishing') >= 65 && o.level('Cooking') >= 30 && o.level('Agility') >= 15 && o.level('Hitpoints') >= 90;
+}
+
+/** Free pack slots that the lake needs without a bank stop: 20 karambwanji for Lubufu, 2 baits and the seaweed. */
+export const LAKE_FREE_SLOTS = 23;
+// Food, Tribal Totem's own key and tool kit, and the few elemental runes that a teleport left: nothing a bank must keep.
+const TOTEM_LEFTOVERS: ReadonlySet<number> = new Set([275, 1]);
+const LOW_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 558]);
+export function lakeDrops(inv: readonly { id: number; count: number }[]): number[] {
+    return [...new Set(inv.filter(i => TOTEM_LEFTOVERS.has(i.id) || (LOW_RUNES.has(i.id) && i.count <= 40) || (foodTotalHeal(i.id) ?? 0) > 0).map(i => i.id))];
+}
+
+/**
+ * Whether the potion's 2 toad's legs come before Tribal Totem. The stage starts beside the Gnome Stronghold; without
+ * them the potion step leaves Karamja for the swamp and comes back.
+ */
+export function wantsLegsFirst(o: {
+    totem?: string; trio?: string; junglePotion?: string; shiloBank: boolean; spiritTree: boolean; legs: number; potions: number;
+}): boolean {
+    return o.totem === 'not started' && o.trio === 'not started' && o.junglePotion === 'complete' && o.shiloBank && o.spiritTree
+        && o.legs < 2 && o.potions < 1;
+}
+
+export async function takeToadLegsFirst(s: Session, stop: () => boolean) {
+    const flags = questFlags(s.client);
+    const flag = (name: string) => flags?.find(f => f.name === name)?.state;
+    const known = (id: number) => held(s, id) + countById(s.bankView?.() ?? [], id);
+    const start = s.tick();
+    const want = wantsLegsFirst({
+        totem: flag('Tribal Totem'), trio: flag('Tai Bwo Wannai Trio'), junglePotion: flag('Jungle Potion'),
+        shiloBank: hasShiloBankAccess(s.client), spiritTree: hasSpiritTreeAccess(s.client),
+        legs: known(TOADS_LEGS), potions: known(AGILITY_POT_4),
+    });
+    if (want) {
+        for (let i = 0; i < 3 && s.sdk.getInventory().length > 26; i++) {
+            const food = s.sdk.getInventory().find(it => (foodTotalHeal(it.id) ?? 0) > 0);
+            if (!food) break;
+            const n = s.sdk.getInventory().length;
+            await s.direct({ type: 'dropItem', slot: food.slot, reason: 'SDK' });
+            await waitUntil(s, () => s.sdk.getInventory().length < n, { timeoutTicks: 4 });
+        }
+        await gatherSwampToads(s, 2, stop);
+    }
+    return { ok: true, ticks: s.tick() - start, legs: known(TOADS_LEGS), needed: want };
+}
+
+async function brewAgilityPotion(s: Session) {
+    // Brew Toadflax (2998) + Vial of water (227) -> Toadflax potion(unf) (3002)
+    while (held(s, TOADFLAX) > 0 && held(s, VIAL_WATER) > 0) {
+        const herb = s.sdk.getInventory().find(i => i.id === TOADFLAX)!;
+        const vial = s.sdk.getInventory().find(i => i.id === VIAL_WATER)!;
+        const before = held(s, TOADFLAX_UNF);
+        await s.sdk.sendUseItemOnItem(herb.slot, vial.slot);
+        await waitUntil(s, () => held(s, TOADFLAX_UNF) > before, { timeoutTicks: 5 });
+    }
+    // Brew Toad's legs (2152) + Toadflax potion(unf) (3002) -> Agility potion(3) (3034)
+    while (held(s, TOADS_LEGS) > 0 && held(s, TOADFLAX_UNF) > 0) {
+        const legs = s.sdk.getInventory().find(i => i.id === TOADS_LEGS)!;
+        const unf = s.sdk.getInventory().find(i => i.id === TOADFLAX_UNF)!;
+        const before = held(s, AGILITY_POT_3);
+        await s.sdk.sendUseItemOnItem(legs.slot, unf.slot);
+        await waitUntil(s, () => held(s, AGILITY_POT_3) > before, { timeoutTicks: 5 });
+    }
+    // Decant 2x Agility potion(3) -> Agility potion(4) (3032)
+    if (held(s, AGILITY_POT_4) < 1 && held(s, AGILITY_POT_3) >= 2) {
+        const pots = s.sdk.getInventory().filter(i => i.id === AGILITY_POT_3);
+        await s.sdk.sendUseItemOnItem(pots[0]!.slot, pots[1]!.slot);
+        await waitUntil(s, () => held(s, AGILITY_POT_4) >= 1, { timeoutTicks: 5 });
+    }
+    if (held(s, AGILITY_POT_4) < 1) throw Error('failed to brew Agility potion(4) (3032)');
+}
+
+/**
+ * The potion with no trip off Karamja: the lake, Timfraku and Lubufu, the arena, then the Shilo Village bank by cart for
+ * the toad's legs that takeToadLegsFirst left there and the vials of Obli beside it. The quest takes its kit from the same
+ * bank. False when the account lacks something for it; the bank route then does the whole step.
+ */
+async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boolean> {
+    const flags = questFlags(s.client);
+    const flag = (name: string) => flags?.find(f => f.name === name)?.state;
+    const known = (id: number) => held(s, id) + countById(s.bankView?.() ?? [], id);
+    const toadflaxShort = 2 - held(s, TOADFLAX);
+    const ready = hasShiloBankAccess(s.client) && known(TOADS_LEGS) >= 2 && known(AGILITY_POT_4) < 1 && held(s, COINS) >= 320
+        && tbwtLubufuOnTheWay({
+            onKaramja: onKaramjaIsland(s.sdk.getState()!.player!), toadflaxShort,
+            trio: flag('Tai Bwo Wannai Trio'), junglePotion: flag('Jungle Potion'), nets: held(s, SMALL_NET),
+            level: skill => s.sdk.getSkill(skill)?.baseLevel ?? 1,
+        });
+    if (!ready) return false;
+    const inv = s.sdk.getInventory(), drops = lakeDrops(inv);
+    const free = 28 - inv.filter(i => !drops.includes(i.id)).length;
+    console.log(`[TBWT_POT] around Karamja free=${free} drops=${drops.join(',')}`);
+    if (free < LAKE_FREE_SLOTS) return false;
+    for (let round = 0; round < 6 && s.sdk.getInventory().some(i => drops.includes(i.id)); round++) {
+        const n = s.sdk.getInventory().length;
+        // The server takes 5 clicks a tick.
+        for (const i of s.sdk.getInventory().filter(i => drops.includes(i.id)).slice(0, 5)) await s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+        await waitUntil(s, () => s.sdk.getInventory().length < n, { timeoutTicks: 3 });
+    }
+    const { runTbwt } = await import('../generated/quest-tbwt');
+    await runTbwt({ session: s, until: 'lubufu' });
+    await earnBrimhavenToadflax(s, 2, stop);
+    if (held(s, VIAL_WATER) < 2) {
+        const p = s.sdk.getState()!.player!;
+        const obli = sellerBuy(VIAL_WATER, 2 - held(s, VIAL_WATER), { ...SHILO_BANK });
+        const why = obli ? await buyFromShops(s, await getWorld(), [obli]) : 'no seller';
+        console.log(`[TBWT_POT] vial buy around Karamja from=${obli?.npc} at=${p.worldX},${p.worldZ} vials=${held(s, VIAL_WATER)}/2${why ? ` ${why}` : ''}`);
+    }
+    await walkToTile(s, SHILO_BANK, 'Shilo bank for the legs', 3);
+    const open = await ensureBankOpen(s as any, { targetBank: SHILO_BANK, boundsRadius: 4, requireObservation: true, timeoutTicks: 15, stop });
+    if (!open.ok) throw Error(`failed to open the Shilo bank: ${open.message ?? 'unknown'}`);
+    for (const [id, want] of [[TOADS_LEGS, 2], [VIAL_WATER, 2]] as const) {
+        const row = (s.sdk.getState()?.bank?.items ?? []).find(i => i.id === id), need = Math.min(want - held(s, id), row?.count ?? 0);
+        if (!row || need <= 0) continue;
+        const goal = held(s, id) + need;
+        await s.bot.withdrawItem(row, need);
+        await waitUntil(s, () => held(s, id) >= goal, { timeoutTicks: 5 });
+    }
+    await s.bot.closeBank();
+    await brewAgilityPotion(s);
+    return true;
 }
 
 async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number, stop: () => boolean) {
@@ -1016,6 +1138,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     await dropUnbankables(s);
     await leaveArdyDruidTower(s);
     const p0 = s.sdk.getState()!.player!;
+    if (await potionAroundKaramja(s, stop)) return { ok: true, ticks: s.tick() - start, potion4: held(s, AGILITY_POT_4), alreadyOwned: false, karamjaOnly: true };
     const startPlan = chooseTbwtInitialBank(p0, held(s, COINS), hasShiloBankAccess(s.client));
     if (startPlan.sailToMainlandFirst) await ensureMainland(s);
     const initBank = startPlan.bank;
@@ -1121,7 +1244,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
     const flags = questFlags(s.client);
     const flag = (name: string) => flags?.find(f => f.name === name)?.state;
     const lubufu = tbwtLubufuOnTheWay({
-        fromShilo: atKaramjaBank, toadflaxShort: Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3)) - held(s, TOADFLAX),
+        onKaramja: atKaramjaBank, toadflaxShort: Math.max(0, 2 - held(s, TOADFLAX_UNF) - held(s, AGILITY_POT_3)) - held(s, TOADFLAX),
         trio: flag('Tai Bwo Wannai Trio'), junglePotion: flag('Jungle Potion'), nets: owned(s, SMALL_NET),
         level: skill => s.sdk.getSkill(skill)?.baseLevel ?? 1,
     });
@@ -1183,29 +1306,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
         await gatherSwampToads(s, wantLegsTotal, stop);
     }
 
-    // Brew Toadflax (2998) + Vial of water (227) -> Toadflax potion(unf) (3002)
-    while (held(s, TOADFLAX) > 0 && held(s, VIAL_WATER) > 0) {
-        const herb = s.sdk.getInventory().find(i => i.id === TOADFLAX)!;
-        const vial = s.sdk.getInventory().find(i => i.id === VIAL_WATER)!;
-        const before = held(s, TOADFLAX_UNF);
-        await s.sdk.sendUseItemOnItem(herb.slot, vial.slot);
-        await waitUntil(s, () => held(s, TOADFLAX_UNF) > before, { timeoutTicks: 5 });
-    }
-    // Brew Toad's legs (2152) + Toadflax potion(unf) (3002) -> Agility potion(3) (3034)
-    while (held(s, TOADS_LEGS) > 0 && held(s, TOADFLAX_UNF) > 0) {
-        const legs = s.sdk.getInventory().find(i => i.id === TOADS_LEGS)!;
-        const unf = s.sdk.getInventory().find(i => i.id === TOADFLAX_UNF)!;
-        const before = held(s, AGILITY_POT_3);
-        await s.sdk.sendUseItemOnItem(legs.slot, unf.slot);
-        await waitUntil(s, () => held(s, AGILITY_POT_3) > before, { timeoutTicks: 5 });
-    }
-    // Decant 2x Agility potion(3) -> Agility potion(4) (3032)
-    if (held(s, AGILITY_POT_4) < 1 && held(s, AGILITY_POT_3) >= 2) {
-        const pots = s.sdk.getInventory().filter(i => i.id === AGILITY_POT_3);
-        await s.sdk.sendUseItemOnItem(pots[0]!.slot, pots[1]!.slot);
-        await waitUntil(s, () => held(s, AGILITY_POT_4) >= 1, { timeoutTicks: 5 });
-    }
-    if (held(s, AGILITY_POT_4) < 1) throw Error('failed to brew Agility potion(4) (3032)');
+    await brewAgilityPotion(s);
 
     // Bank at Gnome Stronghold Bank (beside the Stronghold Spirit Tree) when Spirit Trees are unlocked;
     // otherwise exit Gnome gate and bank at Ardougne North Bank.
@@ -1230,7 +1331,7 @@ async function makeTbwtAgilityPotionInner(s: Session, start: number, cap: number
 }
 
 if (import.meta.main) {
-    const [account] = process.argv.slice(2);
+    const [account, mode] = process.argv.slice(2);
     if (!account) {
         console.log('RESULT fail usage: bun scripts/route/tbwt-agility-potion.ts <account>');
         process.exit(2);
@@ -1238,7 +1339,7 @@ if (import.meta.main) {
     let stopped = '';
     const s = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
     try {
-        const receipt = await makeTbwtAgilityPotion(s, { stop: () => !!stopped });
+        const receipt = mode === 'legs' ? await takeToadLegsFirst(s, () => !!stopped) : await makeTbwtAgilityPotion(s, { stop: () => !!stopped });
         const ok = await settle([s], receipt.ok, `tbwt-agility-potion ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} tbwt-agility-potion ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;
