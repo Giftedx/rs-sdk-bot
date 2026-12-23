@@ -1,6 +1,7 @@
 // Bounded charter-boat legs, extracted from scripts/foodcourier.ts (sail, converse, disembark).
 // Callers keep their own fare accounting, health checks and route policy. Pass a `before` hook for health,
 // a `stop` for death or a cap, and an absolute `deadline` tick. Results report the observed boundary.
+import { ClientProt } from '../../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { waitTicks, waitUntil, type TickSource } from './ticks';
 
 type Pos = { worldX: number; worldZ: number; level: number };
@@ -46,6 +47,10 @@ export interface SailOptions extends BoatLimits {
     converseTicks?: number;                  // dialogue ticks per attempt, default 60
     retryTicks?: number;                     // wait after a rejected talk, default 2
     onTalkFail?: (message: string) => void;
+    talk?: () => Promise<{ success: boolean; message?: string }>; // opens the dialogue in place of bot.talkTo
+    // Answers the whole dialogue in one flush when the first page opens. Returns the ticks the server needs to drain
+    // it, or 0 when nothing was sent. The page-by-page answers start again 2 ticks after the drain.
+    answerAll?: () => number;
 }
 export interface DisembarkOptions extends BoatLimits {
     attempts?: number;                       // default 4
@@ -68,6 +73,31 @@ export function onDeck(p: Pos | undefined, deck: { x: number; z: number }, range
     return !!p && p.level === 1 && Math.max(Math.abs(deck.x - p.worldX), Math.abs(deck.z - p.worldZ)) <= range;
 }
 
+// Writes a server-truth dialogue plan in one flush (5 USER_EVENT packets per tick); returns drain ticks or 0 on mocks.
+export function sendTalkPlan(client: unknown, plan: readonly ('R' | number)[]): number {
+    const c = client as {
+        chatModalId?: number;
+        writeOpcode?: (opcode: number) => void;
+        out?: { p2?: (value: number) => void };
+        flush?: () => void;
+    } | undefined;
+    if (!c || typeof c.writeOpcode !== 'function' || typeof c.out?.p2 !== 'function') return 0;
+    let n = 0;
+    const modalId = typeof c.chatModalId === 'number' && c.chatModalId !== -1 ? c.chatModalId : 0;
+    for (const token of plan) {
+        if (token === 'R') {
+            c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON);
+            c.out.p2(modalId);
+        } else {
+            c.writeOpcode(ClientProt.IF_BUTTON);
+            c.out.p2(token);
+        }
+        n++;
+    }
+    c.flush?.();
+    return Math.ceil(n / 5);
+}
+
 // Talk to the boat NPC and answer its dialogue until the player stands on the destination deck.
 export async function sail(s: BoatSession, o: SailOptions): Promise<BoatResult> {
     const start = s.tick(), { halted, left } = limits(s, o);
@@ -79,17 +109,23 @@ export async function sail(s: BoatSession, o: SailOptions): Promise<BoatResult> 
         await o.before?.();
         if ((why = halted())) return done(why, `${why} before talk at=${at(pos(s))}`);
         talks++;
-        const t = await s.bot.talkTo(o.npc);
+        const t = o.talk ? await o.talk() : await s.bot.talkTo(o.npc);
         if (!t.success) {
             rejected++; o.onTalkFail?.(t.message ?? '');
             if ((why = halted())) return done(why, `${why} after rejected talk at=${at(pos(s))}`);
             const n = left(o.retryTicks ?? 2); if (n > 0) await waitTicks(s, n);
             continue;
         }
+        let answered = false, quietUntil = -1;
         for (let i = 0; i < (o.converseTicks ?? 60) && !landed(); i++) {
             if ((why = halted())) return done(why, `${why} in dialogue at=${at(pos(s))}`);
             const d = s.sdk.getDialog();
-            if (d?.isOpen && !d.isWaiting) {
+            if (d?.isOpen && !answered && o.answerAll) {
+                answered = true;
+                const drain = o.answerAll();
+                if (drain > 0) quietUntil = s.tick() + drain + 2;
+            }
+            if (d?.isOpen && !d.isWaiting && s.tick() >= quietUntil) {
                 const opt = d.options.find(c => o.choices.some(re => re.test(c.text)));
                 await s.sdk.sendClickDialog(opt ? opt.index : 0);
             }
