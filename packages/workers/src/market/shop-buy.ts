@@ -484,6 +484,24 @@ export function approachLegs(via: { x: number; z: number }[] | undefined, from: 
     return (via ?? []).filter(w => d(w) < left && ((left = d(w)), true));
 }
 
+/** The farthest door, in tiles, that can part the buyer from a shopkeeper it already sees. */
+const SHOP_ROOM_DOOR_REACH = 5;
+
+/**
+ * Opens the nearest shut door when the shopkeeper is out of reach. Lowe wanders into the side room of his Varrock shop,
+ * and its door at 3234,3426 stands shut on the map: live HaggisBTW stood one tile from him and sent six dead trades.
+ */
+export async function openShopRoomDoor(s: Pick<Session, 'sdk' | 'bot'>, failure: string | undefined): Promise<boolean> {
+    if (!/cannot reach|can't reach/i.test(failure ?? '')) return false;
+    const door = (s.sdk.getState()?.nearbyLocs ?? [])
+        .filter(l => /door|gate/i.test(l.name) && l.distance <= SHOP_ROOM_DOOR_REACH && l.optionsWithIndex.some(o => /^open$/i.test(o.text)))
+        .sort((a, b) => a.distance - b.distance)[0];
+    if (!door) return false;
+    const opened = await s.bot.openDoor(door);
+    console.log(`SHOP_ROOM_DOOR ${JSON.stringify({ x: door.x, z: door.z, opened: opened.success })}`);
+    return opened.success;
+}
+
 export async function approachShop(
     conf: Pick<ShopProfile, 'npcSpot' | 'realm'>,
     from: { worldX: number; worldZ: number } | null | undefined,
@@ -1247,6 +1265,7 @@ export async function runShopBuy(
                         if (over() || ended) break;
                     } else {
                         combatBlockedFails = 0;
+                        await openShopRoomDoor(s, shopRes.message);
                     }
                     if (openShopFails >= 6) {
                         stopReason = 'shop-blocked';
