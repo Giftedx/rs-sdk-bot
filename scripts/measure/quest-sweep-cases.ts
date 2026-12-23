@@ -805,6 +805,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_cog!, varps: { ...PRESETS.quest_cog!.varps, 10: 3, 35: (1 << 2) | (1 << 4) } },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"stage":3/m.test(s) && /^COG_RESUME .*"placed":\["black","red"\]/m.test(s)
         && /^MILESTONE white /m.test(s) && /^MILESTONE blue /m.test(s) && /^MILESTONE 100 /m.test(s) && !/^MILESTONE (?:1|black|red) /m.test(s) },
+    // The Digsite shop kit bought on the pass of Jatix. The same start with no coins buys nothing: the cost of the stop.
+    ...[60, 0].map((coins) => ({ key: coins ? 'extra:druid-direct-dig-kit' : 'extra:druid-direct-dig-kit-no-coins', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_druid!, inventory: [...(PRESETS.quest_druid!.inventory ?? []), ...(coins ? [{ id: 995, count: coins }] : [])] },
+      pass: (s: string) => ok(s) && /^MILESTONE 4 /m.test(s) && /^QUEST_PASSING_SHOP .*"bought":\[229,233\]/m.test(s) === coins > 0 } as BenchCase)),
     { key: 'extra:druid-direct-s2-cauldron', script: 'scripts/aio-quester.ts', preset: 'quest_druid', scriptArgs: ['druid'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_druid!, position: { x: 2889, z: 9830, level: 0 }, varps: { ...PRESETS.quest_druid!.varps, 80: 2 } },
       pass: (s: string) => ok(s) && /^DRUID_FROM 2$/m.test(s) && /^MILESTONE meats /m.test(s) && /^MILESTONE 4 /m.test(s) && !/^MILESTONE [12] /m.test(s) },

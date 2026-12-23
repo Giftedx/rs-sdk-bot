@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buyFromNpcShop, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
+import { buyFromNpcShop, buyPassingJatix, digShopKitShort, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 const COINS = 995, ANTIPOISON = 175, MACKEREL = 353, SEAWEED = 401, COD = 341, OYSTER = 407, SALMON = 329;
 const stackable = (id: number) => id === COINS;
@@ -65,4 +65,36 @@ test('buyFromNpcShop drops junk before the shop opens so every unit of the buy f
     expect(order.indexOf('dropItem')).toBeLessThan(order.indexOf('interactNpc'));
     expect(order.filter(a => a === 'dropItem').length).toBe(1);
     expect(tick).toBeLessThan(3);
+});
+
+test('the Digsite shop kit is bought only while it is missing and the pack coins cover it', () => {
+    expect(digShopKitShort([], 60)).toEqual([229, 233]);
+    expect(digShopKitShort([{ id: 233, count: 1 }], 60)).toEqual([229]);
+    expect(digShopKitShort([{ id: 229, count: 1 }, { id: 233, count: 1 }], 60)).toEqual([]);
+    expect(digShopKitShort([], 12)).toEqual([229]);
+    expect(digShopKitShort([], 0)).toEqual([]);
+});
+
+test('a passing look at Jatix buys what the shelf holds and does not fail on an empty one', async () => {
+    const run = async (vials: number, near = true) => {
+        const pack: { id: number; count: number }[] = [], bought: string[] = [];
+        let opens = 0;
+        const shopItems = [{ id: 229, name: 'Vial', count: vials }, { id: 233, name: 'Pestle and mortar', count: 3 }];
+        const q = {
+            has: (id: number) => pack.some((i) => i.id === id),
+            st: () => ({ nearbyNpcs: near ? [{ name: 'Jatix', index: 1, distance: 3 }] : [], shop: { isOpen: true, shopItems } }),
+            waitUntil: async (done: () => boolean) => done(),
+            fail: async (m: string) => { throw new Error(m); },
+            s: { bot: {
+                openShop: async () => { opens++; return { success: true }; },
+                buyFromShop: async (p: RegExp) => { const row = shopItems.find((i) => p.test(i.name))!; bought.push(row.name); pack.push({ id: row.id, count: 1 }); },
+                closeShop: async () => undefined,
+            } },
+        };
+        await buyPassingJatix(q as never, [229, 233]);
+        return { bought, opens };
+    };
+    expect(await run(1)).toEqual({ bought: ['Vial', 'Pestle and mortar'], opens: 1 });
+    expect(await run(0)).toEqual({ bought: ['Pestle and mortar'], opens: 1 });
+    expect(await run(1, false)).toEqual({ bought: [], opens: 0 });
 });

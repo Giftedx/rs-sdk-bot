@@ -429,6 +429,9 @@ export const FIRE_MELEE_WEAPON_IDS: readonly number[] = [
     MITHRIL_SCIMITAR, 1213, 1215, 1229, 1231, 1249, 1263, 1287, 1289, 1303, 1305, 1319, 1331, 1333, 1347, 1373, 1377, 1432, 1434,
     3100, 3101, 3176, 3202, 3204, 3757, 4151, 4153, 4158,
 ];
+// The 12 steel nails of Dragon Slayer's ship and the mithril axe, on one Dwarven Mine pass. No nail trip when the bank or the
+// pack holds both.
+const DRAGON_NAIL_STEP: RowStep = { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1' };
 export const FIRE_MELEE_WEAPON_STEP: RowStep = {
     text: 'scripts/aio-market.ts ITEMS=^Mithril.scimitar$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zeke 1500',
     skipIfOwnedIds: [...FIRE_MELEE_WEAPON_IDS],
@@ -525,7 +528,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 15 || bars < 2) throw Error(`smith-15-unlock ended at Smithing ${level} with ${bars} iron bars banked`);
         },
     },
-    'knights-sword': { steps: [strictSweep('squire', "The Knight's Sword")], evidence: 'route ironman-board-order 12-knights-sword' },
+    // The quest ends in Falador at Smithing 82 and Mining 56, so the nail trip of Dragon Slayer runs here: the same mine
+    // pass makes the mithril axe that wc-3t-draynor chops with (willow roll 40/125 against 32/100 for steel).
+    // dragon-slayer then takes the 12 nails from the bank. The step names no quest: a named quest is an output of its row.
+    'knights-sword': {
+        steps: [strictSweep('squire', "The Knight's Sword"), DRAGON_NAIL_STEP],
+        evidence: 'route ironman-board-order 12-knights-sword; extra:steel-nails-12-mithril-axe',
+    },
     'witchs-house': { steps: [strictSweep('ball', "Witch's House")], evidence: 'route ironman-board-order 14-witchs-house' },
     // The planner row takes one Agility and one Smithing pick (ironman-boards.json tourist-trap).
     'tourist-trap': {
@@ -548,7 +557,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // The account smiths the ship's 12 steel nails and buys full cakes from the NPC baker.
     'dragon-slayer': {
         steps: [
-            { text: 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1', quest: 'Dragon Slayer' },
+            { ...DRAGON_NAIL_STEP, quest: 'Dragon Slayer' },
             // The Baker's cakes only when the fish rows have not banked enough cooked fish: the Draynor repack
             // (sweep-plan.ts dragonSailingMeals) takes fish then. The stall is contested: live HaggisIron waited 2400
             // ticks logged out and lost the attempt, IronKilt waited 4 times and relogged 4 times.
@@ -587,7 +596,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (level < 99) throw Error(`fm-willows ended at Firemaking ${level}, not 99`);
         },
     },
-    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2' },
+    'druidic-ritual': { steps: [sweep('druid', 'Druidic Ritual')], evidence: 'extra:sweep-druid-resume-s2; Digsite shop kit extra:druid-direct-dig-kit against extra:druid-direct-dig-kit-no-coins' },
     'herb-34-unlock': {
         steps: [{ text: 'scripts/route/herb-34-unlock.ts 34 CAP=30000', trains: { skill: 'Herblore', level: 34 } }],
         evidence: 'extra:herb-34-unlock via herblore-druids (Edgeville/Ardougne chaos druids + spiders eggs)',

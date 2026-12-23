@@ -23,6 +23,7 @@ import {
     steelMineGoals,
     steelMineTarget,
     steelPackSpace,
+    needsHammer,
     tripDone,
     wantsMithrilAxe,
 } from './steel-nails';
@@ -116,6 +117,11 @@ test('the nail trip makes a mithril axe only when asked, none of mithril or bett
     expect(wantsMithrilAxe(true, [1359], 99, 99)).toBe(false);
     expect(wantsMithrilAxe(true, [], 54, 82)).toBe(false);
     expect(wantsMithrilAxe(true, [], 56, 50)).toBe(false);
+});
+
+test('the nail trip buys a hammer only when the pack, the worn kit and the bank hold none', () => {
+    expect(needsHammer([1265, 946, 995])).toBe(true);
+    expect(needsHammer([1265, 2347])).toBe(false);
 });
 
 test('nails already held or banked end the trip only when no mithril axe is still wanted', () => {

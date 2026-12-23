@@ -7,6 +7,7 @@
 // (packages/workers/src/quest/resume.ts druidJournalStage); a direct run with no stage reads the journal itself.
 // Kaqemeex at 1-2 says only "speak to my fellow druid Sanfew" (kaqemeex.rs2:6-8), so a restart at step 1 cannot pass.
 import { questFlags } from '../../packages/core/src/quest-status';
+import { buyPassingJatix, digShopKitShort } from '../../packages/workers/src/quest/prep-utils';
 import { druidJournalStage } from '../../packages/workers/src/quest/resume';
 import { openQuest, readQuestJournalStage } from './quest-lib';
 
@@ -49,6 +50,13 @@ try {
     // The SDK route from the circle runs through the Witch's House front door (witchhousedoor 2861 at 2901,3473), which is locked.
     if (!q.blockDoor(0, 2901, 3473)) console.log('WARN witch house door not blocked');
 
+    // The Digsite Quest's vial and pestle, on the two passes of the shop under Sanfew.
+    const digKit = async (): Promise<void> => {
+        const dig = questFlags((q.s as any).client)?.find(f => f.name === 'Digsite Quest')?.state;
+        if (dig !== 'not started' && dig !== 'started') return;
+        await buyPassingJatix(q, digShopKitShort([...q.inv(), ...((q.s as any).bankView?.() ?? [])], q.cnt(995)));
+    };
+
     // 1. Kaqemeex: "I'm in search of a quest.", "Ok, I will try and help." sets 1 (kaqemeex.rs2 druid_agree_to_help).
     if (FROM < 1) {
         await q.talk('kaqemeex 1', /^kaqemeex$/i, [/search of a quest/i, /will try and help/i], () => q.sawText(/speak to my fellow sanfew|go to the village south/i), KAQEMEEX, 60, false, KAQEMEEX_1_PLAN);
@@ -69,6 +77,7 @@ try {
     if (FROM < 3) {
         if (q.lvl() === 1) await q.climb('stairs down', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /climb-down/i, () => q.lvl() === 0);
         if (!inDungeon()) {
+            await digKit();
             await q.walk('to dungeon ladder', [{ x: LADDER_DOWN.x + 1, z: LADDER_DOWN.z + 1, tol: 4 }]);
             await q.climb('ladder down', () => q.locAt(LADDER_DOWN.x, LADDER_DOWN.z), /climb-down/i, inDungeon);
         }
@@ -104,6 +113,7 @@ try {
         await q.talk('sanfew 2', /^sanfew$/i, [], () => ENCH.every(id => !q.has(id)), SANFEW, 60, false, SANFEW_2_PLAN);
         q.milestone(3);
         await q.climb('stairs down 2', () => q.locAt(STAIRS_TOP.x, STAIRS_TOP.z), /climb-down/i, () => q.lvl() === 0);
+        await digKit();
     }
 
     // 5. Kaqemeex: the completion is queued (kaqemeex.rs2 druid_completion, quest_druid.rs2).
