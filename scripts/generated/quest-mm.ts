@@ -8,6 +8,7 @@
 //   50 the reinitialisation puzzle (raw OPHELD5, mm-puzzle.ts)     60 Daero, Waydar's glider to Crash Island
 //   70 Lumdo, Waydar orders him: chapter 2 cutscene, Ape Atoll (2801,2707)
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
+// MM_RELOG=0 waits online for the jail guard and the child toy; else those waits run logged out for the price of a relog.
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import { relogAllowed, relogSession } from '../../packages/core/src/bot/relog';

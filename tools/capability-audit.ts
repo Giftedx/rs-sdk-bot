@@ -17,9 +17,10 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         owner: [glossary('relog", "the log out thing", "6 extra ticks per log out', 'CA-3')], source: `${AUDIT} 1.3`,
         words: ['relog', 'log out', 'offline wait', 'restock ticks', 'OFFLINE_WAIT_TICKS', 'relogBeatsWait', 'shopRestockTicks'],
         scope: 'Every wait picks the cheaper of standing online and a logged-out wait plus a relog, from the board count and the real restock or respawn time.',
-        modules: ['packages/core/src/relog-cost.ts', 'packages/core/src/wait-offline.ts', 'packages/core/src/shop-index.ts'],
+        modules: ['packages/core/src/relog-cost.ts', 'packages/core/src/wait-offline.ts', 'packages/core/src/shop-index.ts', 'packages/core/src/bot/relog.ts'],
         places: [
             { place: 'The thieving worker', kind: 'worker', files: ['packages/workers/src/gather/thieving.ts'], via: ['packages/core/src/relog-cost.ts'] },
+            { place: 'The Monkey Madness jail wait and toy timer', kind: 'stage-row', files: ['scripts/generated/quest-mm.ts'], via: ['packages/core/src/bot/relog.ts', 'packages/core/src/wait-offline.ts'] },
             { place: 'The quest sweep shelf wait', kind: 'need-kind', files: ['packages/workers/src/quest/sweep-travel.ts'], via: ['packages/core/src/relog-cost.ts'] },
             { place: 'The shop-buy worker offline wait', kind: 'worker', files: ['packages/workers/src/market/shop-buy.ts'], via: ['packages/core/src/relog-cost.ts'] },
             { place: 'The plan steps with a hand-set OFFLINE_WAIT_TICKS=1000', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: '^(?![\\s\\S]*OFFLINE_WAIT_TICKS=1000)' },
