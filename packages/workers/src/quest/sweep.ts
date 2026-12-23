@@ -149,6 +149,7 @@ import {
     takeOffWornStacks,
     QUEST_PICKUP_SLOTS,
     questGatherPlan,
+    creditFilledInputs,
     creditSpawnInputs,
     withOwnedAxe,
     withOwnedIkovBow,
@@ -2394,6 +2395,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     gather = melee;
                 }
             }
+            const filled = creditFilledInputs(gather, need, pack(), viewRows ? [] : rows(), p.withdraw);
+            gather = { ...gather, gathers: filled.gathers, still: filled.still };
+            p.withdraw.push(...filled.withdraw);
             const killWeapon = armMeleeKills(gather.gathers, owned, worn(), skill);
             gatherWeapon = killWeapon;
             if (killWeapon !== undefined) gather.tools.push({ id: killWeapon, count: 1 });
@@ -2458,7 +2462,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             const inputs = creditSpawnInputs(gather.gathers, need, pack(), viewRows ? [] : rows(), p.withdraw);
             gather.gathers = inputs.remaining;
             p.withdraw.push(...inputs.withdraw);
-            for (const id of inputs.keep) toolIds.add(id);
+            for (const id of [...inputs.keep, ...filled.keep]) toolIds.add(id);
             const combinedShopNeeds = mergeShopAndToolMissing(shopNeeds, tools.missing, pMissingIds);
             let shop = shops(combinedShopNeeds);
             const instead = pickInstead(shop.buys, here(), preset.position);
@@ -3029,7 +3033,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
                     const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
-                    const again = short.length ? gatherWith(1, short) : undefined;
+                    const plan = short.length ? gatherWith(1, short) : undefined;
+                    const again = plan && { ...plan, ...creditFilledInputs(plan, need, pack()) };
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;
                     if (again && reshop) spareBuys(reshop.buys, again.still);
