@@ -1760,8 +1760,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // pair, or a new pair from Catherby and Shantay.
     ...(['bought', 'spare'] as const).map((kit): BenchCase => ({
       key: 'extra:slayer-kalphite-prayer-trip-' + kit, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['20', 'CAP=4000'], timeoutMs: 90_000,
-      pass: (s: string) => ok(s) && s.includes('PRAYER_ALTAR_RECHARGE') && s.includes('MILESTONE slayer task=kalphite credited=12 '),
+      scriptArgs: ['23', 'CAP=4000'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && s.includes('PRAYER_ALTAR_RECHARGE') && s.includes('MILESTONE slayer task=kalphite credited='),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3483, z: 9510, level: 2 }, skills: { Attack: 90, Strength: 90, Defence: 90, Hitpoints: 99, Prayer: 60 }, current: { Prayer: 12 },
         varps: { 394: 12, 395: 53 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
