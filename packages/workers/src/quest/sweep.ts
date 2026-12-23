@@ -1710,7 +1710,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (quest === 'scorpion') base = scorpionAntipoisonNeeds(base, st()?.inventory ?? [], [], baseLevel('Hitpoints'));
         if (quest === 'crest') base = crestAntipoisonNeeds(base, st()?.inventory ?? [], []);
         if (quest === 'dig') base = digOpalKitNeeds(base, st()?.inventory ?? [], [], s.sdk.getEquipment());
-        if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], []);
+        if (quest === 'squire') base = squirePieNeeds(base, st()?.inventory ?? [], null);
         // An owned elemental staff in place of the runes it stands in for (cast-staff.ts): the script wields it for the cast.
         const castStaff = (bank: readonly { id: number; count: number }[], log = false) => {
             const owned = [...(st()?.inventory ?? []), ...bank, ...s.sdk.getEquipment()];

@@ -632,19 +632,30 @@ export function digOpalKitNeeds(
     return need;
 }
 
-// The Knight's Sword gives Thurgo a redberry pie (2325). The sweep stages the uncooked pie (2321) in its place, and
-// quest-squire.ts cooks it at the Port Sarim range on its walk to Thurgo: Wydin, the only redberry seller (port_sarim.inv,
-// 1 in stock, 1 more each 100 ticks), stands beside that range, so a burn there (21% at Cooking 30,
-// cooking_generic_redberry_pie) costs a short walk to his shop. A burn at the Varrock range with no spare redberry took
-// the sweep's replan back to Port Sarim and Varrock: 495 ticks on route chain 50267156882 seeds 8 and 9, and a second
-// burn failed the row. An owned cooked pie stays the need.
+// The Knight's Sword gives Thurgo a redberry pie (2325). quest-squire.ts makes and cooks it on its walk to Thurgo
+// (bakePie): Wydin, the only redberry seller (port_sarim.inv, 1 in stock, 1 more each 100 ticks), stands beside the Port
+// Sarim range, so a burn there (21% at Cooking 30, cooking_generic_redberry_pie) costs a short walk to his shop. The
+// sweep stages only what the walk to Reldo passes: a bucket of water and the pie dish of the Varrock palace, and coins
+// for Wydin. A sweep that also stages the redberries walks Falador -> Port Sarim -> Varrock -> Port Sarim. An owned
+// cooked or uncooked pie stays the need. Without a bank view (null) the pie stays the need until the bank is read.
 export const SQUIRE_PIE = 2325, SQUIRE_RAW_PIE = 2321;
-export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): Map<number, number> {
+const SQUIRE_WATER = 1929, SQUIRE_DISH = 2313, SQUIRE_WYDIN_ITEMS = [1951, 1933];
+// Redberries 3 and flour 10, for the first pie and three remakes.
+const SQUIRE_WYDIN_COINS = 52;
+export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[] | null): Map<number, number> {
     const need = new Map(base);
+    const owned = (id: number) => countItems(pack, id) + countItems(bank ?? [], id);
     const pies = need.get(SQUIRE_PIE) ?? 0;
-    if (pies === 0 || countItems(pack, SQUIRE_PIE) + countItems(bank, SQUIRE_PIE) >= pies) return need;
+    if (pies === 0 || owned(SQUIRE_PIE) >= pies) return need;
+    const raw = owned(SQUIRE_RAW_PIE) >= pies;
+    if (!raw && !bank) return need;
     need.delete(SQUIRE_PIE);
-    need.set(SQUIRE_RAW_PIE, (need.get(SQUIRE_RAW_PIE) ?? 0) + pies);
+    if (raw) {
+        need.set(SQUIRE_RAW_PIE, pies);
+        return need;
+    }
+    for (const id of [SQUIRE_WATER, SQUIRE_DISH, ...SQUIRE_WYDIN_ITEMS.filter((i) => owned(i) > 0)]) need.set(id, Math.max(need.get(id) ?? 0, 1));
+    need.set(COINS, (need.get(COINS) ?? 0) + SQUIRE_WYDIN_COINS);
     return need;
 }
 
