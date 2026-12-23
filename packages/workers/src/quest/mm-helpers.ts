@@ -549,10 +549,11 @@ export const JAIL_PERIOD_TICKS = 114;
 /**
  * Ticks until the active guard leaves the lane, which is when jailPickBranch picks: one value for each place of the
  * shift that fits its tile, its last tile and its time there. The two rounds of the lane look the same, so there can be
- * two values, 40 ticks apart. With no guard on shift the next shift starts, at the earliest, on the next tick. Empty
- * with no guard in view.
+ * two values, 40 ticks apart. With no guard on shift, `sinceExit` (ticks since a guard was seen leaving the lane) gives the
+ * next exit one period after that one; else the next shift starts, at the earliest, on the next tick. Empty with no guard
+ * in view.
  */
-export function jailExitTicks(guards: readonly PatrolGuardState[]): number[] {
+export function jailExitTicks(guards: readonly PatrolGuardState[], sinceExit?: number): number[] {
     if (!guards.length) return [];
     const out: number[] = [];
     for (const g of guards) {
@@ -567,13 +568,18 @@ export function jailExitTicks(guards: readonly PatrolGuardState[]): number[] {
             out.push(left);
         }
     }
-    return out.length ? [...new Set(out)].sort((a, b) => a - b) : [JAIL_SHIFT_TICKS];
+    if (out.length) return [...new Set(out)].sort((a, b) => a - b);
+    return [sinceExit === undefined ? JAIL_SHIFT_TICKS : Math.max(JAIL_SHIFT_TICKS, JAIL_PERIOD_TICKS - sinceExit)];
 }
+
+/** True on the tick the active guard steps off the lane top on its way out: the exit that jailExitTicks counts to. */
+export const jailExitSeen = (guards: readonly PatrolGuardState[]): boolean =>
+    guards.some(g => g.x === 2771 && g.z === 2801 && g.prevX === 2772 && !g.stood);
 
 /** The new session needs this many ticks in the cell before the guard leaves: its last tile and the step to the door. */
 export const JAIL_READY_TICKS = 2;
-/** Relogs for one jail wait: the second one follows a first that aimed at the wrong round of the lane. */
-export const JAIL_RELOG_MAX = 2;
+/** A bound on the relogs of one jail wait. Each is priced on its own: the wrong round of the lane, then a failed pick. */
+export const JAIL_RELOG_MAX = 6;
 
 /**
  * Whether a relog costs each open board fewer ticks than the rest of the jail wait. The price is the relog, the ticks the

@@ -23,6 +23,7 @@ import {
     inAuntGarden,
     JAIL_FALLBACK_ITER,
     jailDashBranch,
+    jailExitSeen,
     jailExitTicks,
     jailPickBranch,
     jailRelogPays,
@@ -571,6 +572,11 @@ describe('Monkey Madness pure helpers', () => {
         expect(jailExitTicks([{ x: 2771, z: 2796 }, REST])[0]).toBe(21);
         expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2800, stood: 0 }, REST])).toEqual([94]);
         expect(jailExitTicks([])).toEqual([]);
+        // The exit was seen 6 ticks ago (a failed pick): the next one is a period after it.
+        expect(jailExitTicks([{ x: 2769, z: 2798, prevX: 2770, prevZ: 2798, stood: 0 }, REST], 6)).toEqual([108]);
+        expect(jailExitTicks([REST], 40)).toEqual([94]);
+        expect(jailExitSeen([{ x: 2771, z: 2801, prevX: 2772, prevZ: 2801, stood: 0 }, REST])).toBe(true);
+        expect(jailExitSeen([{ x: 2771, z: 2801, prevX: 2770, prevZ: 2801, stood: 0 }, REST])).toBe(false);
     });
 
     test('a jail relog waits out only what costs more than the relog', () => {

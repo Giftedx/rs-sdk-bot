@@ -32,6 +32,7 @@ import {
     auntLoginWait,
     auntTicksToGarden,
     jailDashBranch,
+    jailExitSeen,
     jailExitTicks,
     jailPickBranch,
     jailRelogPays,
@@ -1074,7 +1075,8 @@ try {
         }
         return out;
     };
-    addTick(() => { if (nearJail()) jailGuards(); });
+    let laneLeftAt = -1;
+    addTick(() => { if (nearJail() && jailExitSeen(jailGuards())) laneLeftAt = q.T(); });
     const fmtGuards = (gs: readonly PatrolGuardState[]): string => gs.map(g => `${g.x},${g.z}${g.prevX !== undefined ? `<${g.prevX},${g.prevZ}` : ''}`).join(' ');
     // Out of the door (2771,2796): up the lane to its top (2772,2801), hold there while jailDashBranch says so, then
     // run past the rest room door to 2764,2798, along z 2799 ('direct') or z 2798 by 2769,2798 ('south'). The NOTE
@@ -1156,7 +1158,7 @@ try {
         if (!inCell()) {
             const p0 = q.pos();
             if (p0 && p0.worldX > 2736 && p0.worldZ < 2755) {
-                await walkStop(`${label} to jungle edge`, [{ x: 2735, z: 2732, tol: 2 }], inCell);
+                await walkStop(`${label} to jungle edge`, [{ x: 2735, z: 2729, tol: 2 }], inCell);
             }
             const reachedCell = (): boolean => {
                 if (!inCell()) return false;
@@ -1195,23 +1197,24 @@ try {
             const guards = jailGuards();
             // Stage on 2771,2795 while no guard is within 1 tile of the door so pick starts on tick 0; drop back to 2771,2794 otherwise.
             const inputReady = jailStagingWalkReady(ravineArrival, q.T());
-            const stage = jailStagingTile(guards);
-            if (!q.near(stage.x, stage.z, 0) && inputReady) {
+            const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
+            // Logged out, the wait for the guard to leave costs the relog and not its ticks. An early login meets the guard
+            // low in the lane, and there only 2771,2794 is out of its reach, so the bot logs out on that tile.
+            const clock = branch === 'wait' && gateOpen ? newClock() : null;
+            const exits = clock ? jailExitTicks(guards, laneLeftAt < 0 ? undefined : q.T() - laneLeftAt) : [];
+            const relog = clock !== null && jailRelogPays(exits, clock.dialTicks, leg.jailRelogs > 0);
+            const stage = relog ? { x: 2771, z: 2794 } : jailStagingTile(guards);
+            const staged = q.near(stage.x, stage.z, 0);
+            if (!staged && inputReady) {
                 void q.s.direct({ type: 'walkTo', x: stage.x, z: stage.z, running: true, reason: 'SDK' });
             }
-            const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
-            // Logged out, the wait for the guard to leave costs the relog and not its ticks. The server refuses a logout
-            // for the 16 ticks after a hit (logout.rs2), and the knockout to here takes about 8 of them.
-            if (branch === 'wait' && reentry !== undefined && gateOpen && q.near(2771, 2794, 0)
-                && (leg.jailRelogs > 0 || q.T() - cellAt >= JAIL_LOGOUT_TICKS)) {
-                const clock = newClock(), exits = jailExitTicks(guards);
-                if (clock && jailRelogPays(exits, clock.dialTicks, leg.jailRelogs > 0)) {
-                    console.log(`NOTE ${label} relog exits=${exits.join('/')} guards=${fmtGuards(guards)}`);
-                    gateOpen = false;
-                    const events = exits.map(e => e - JAIL_READY_TICKS);
-                    await relogTo(label, clock, () => waitForEvent(events, JAIL_PERIOD_TICKS, clock.elapsed(), clock.dialTicks),
-                        { from: reentry, jailRelogs: leg.jailRelogs + 1 });
-                }
+            // The server refuses a logout for the 16 ticks after a hit (logout.rs2), and the knockout takes about 8 of them.
+            if (relog && staged && (leg.jailRelogs > 0 || q.T() - cellAt >= JAIL_LOGOUT_TICKS)) {
+                console.log(`NOTE ${label} relog exits=${exits.join('/')} guards=${fmtGuards(guards)}`);
+                gateOpen = false;
+                const events = exits.map(e => e - JAIL_READY_TICKS);
+                await relogTo(label, clock, () => waitForEvent(events, JAIL_PERIOD_TICKS, clock.elapsed(), clock.dialTicks),
+                    { from: reentry!, jailRelogs: leg.jailRelogs + 1 });
             }
             if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
