@@ -1625,14 +1625,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 394: 30, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }] },
     })),
-    // Hellhounds from inside the Taverley camp. The plain case is one player alone and needs all 30 kills. -crowd puts ten
+    // Hellhounds from inside the Taverley camp. The plain case is one player alone and needs all 31 kills. It resumes
+    // in the camp with no antipoison, so it must not leave for one. -crowd puts ten
     // players in the count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker takes a new task.
-    ...([['', 30, 39], ['-crowd', 34, 10]] as const).map(([name, left, target]): BenchCase => ({
+    ...([['', 31, 51], ['-crowd', 34, 10]] as const).map(([name, left, target]): BenchCase => ({
       key: 'extra:slayer-hellhounds' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800', ...(name ? ['CROWD=hellhounds:10'] : [])], timeoutMs: 120_000,
       pass: (s: string) => ok(s) && (name
         ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/slayer task=hellhounds/.test(s)
-        : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=30 xp=34800')),
+        : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=31 xp=35960')),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 394: left, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
@@ -1641,7 +1642,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // One task from the master who gives it, with the first SLAYER_TASK_TICKS line as the result: the walk to the camp and all
     // kills. The target level is above the XP of the task, so a next task follows.
-    ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 26, 2931, 3536], ['blue-dragons', 25, 30, 40, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
+    ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 33, 2931, 3536], ['blue-dragons', 25, 30, 40, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
       key: 'extra:slayer-site-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 180_000,
       pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=' + left + ' '),
