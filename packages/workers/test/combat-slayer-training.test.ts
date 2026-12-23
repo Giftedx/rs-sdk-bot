@@ -1227,7 +1227,7 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
 
     // 7) hunt() wires wall-aware plan, stall drop, patrol, and Ironman-guarded Law rune looting.
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const plan = burrow || hellhounds || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;');
+    expect(slayerSrc).toContain('const plan = burrow || hellhounds || task.name === \'rats\' ? (await sessionWalker(s)).plan : undefined;');
     expect(slayerSrc).toContain('shouldDropStalledSlayerTarget(');
     expect(slayerSrc).toContain('nextSlayerPatrolPoint(task.name, activeSite)');
     expect(slayerSrc).toContain('shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)');
