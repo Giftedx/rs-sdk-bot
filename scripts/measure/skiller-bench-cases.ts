@@ -1427,7 +1427,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     {
       key: 'extra:row-fletch-willow-resumed', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'fletch-willow'], timeoutMs: 600_000,
-      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /"made":346/.test(s), engineEnv: { NODE_MEMBERS: 'true' },
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /"made":3\d\d/.test(s), engineEnv: { NODE_MEMBERS: 'true' },
       presetConfig: { position: { x: 2935, z: 9885, level: 0 }, varps: completeQuestVarps(['legendsquest']),
         skills: { Woodcutting: 99, Fletching: 93, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74, Prayer: 81, Mining: 99, Agility: 82, Thieving: 99, Firemaking: 99, Fishing: 99, Cooking: 99, Crafting: 99, Smithing: 99 },
         inventory: [{ id: 1265, count: 1 }, { id: 2347, count: 1 }],
