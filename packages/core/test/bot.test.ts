@@ -1,5 +1,6 @@
 import { test, expect } from 'bun:test';
-import { attachTickStallWatch, botWork, closeWithin, releaseLine, settle, sessionDied, watchUnexpectedEnd } from '../src/bot';
+import { SWARM_CLAIM_PAUSE_MS, SWARM_CLAIM_PUSH_MS, SWARM_CLAIM_TRIES } from '../src/fleet-trade-claim';
+import { attachTickStallWatch, botWork, closeTimeoutMs, closeWithin, releaseLine, settle, sessionDied, watchUnexpectedEnd } from '../src/bot';
 
 test('explicit composed work arguments do not change complete recorded CLI arguments',()=>{
     const argv=['Donor','Receiver','90:Iron arrowtips','--notes'],env={HANDOFF_ORDER:'record-cli-order',PROGRESSION_CONSUMER:'{"bank":{"40":90}}'};
@@ -157,4 +158,11 @@ test('isNoGuardOpenScript keeps aio-quester guarded while disabling eat-guard on
     for (const s of ['scripts/quest-sweep.ts', 'scripts/generated/quest-crest.ts', 'scripts/Quest-order.ts', 'scripts/microbot-c-clue-guardian.ts']) {
         expect(isNoGuardOpenScript(s)).toBe(true);
     }
+});
+
+test('a confirmed logout waits for every try of the claim release; a session still in the world does not', () => {
+    const release = SWARM_CLAIM_TRIES * SWARM_CLAIM_PUSH_MS + (SWARM_CLAIM_TRIES - 1) * SWARM_CLAIM_PAUSE_MS;
+    expect(closeTimeoutMs(['logged-out'])).toBeGreaterThan(release);
+    expect(closeTimeoutMs(['logged-out', 'timeout'])).toBe(25_000);
+    expect(closeTimeoutMs([])).toBe(25_000);
 });

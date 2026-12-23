@@ -23,8 +23,15 @@ import { borrowedFrom, settleTargets } from './relog';
 
 // A record whose file is not complete in this time is left as it is; the exit does not wait longer.
 const RECORD_FLUSH_MS = 3000;
-// Exceeds one SWARM_CLAIM_PUSH_MS (20 s) release push while staying inside the 30 s exit backstop.
+// Exceeds one SWARM_CLAIM_PUSH_MS (20 s) release push. A session that did not log out keeps scoring, so it ends soon.
 const CLOSE_TIMEOUT_MS = 25_000;
+// After a confirmed logout the close only releases the account claim, and no tick counts. The release tries 3 pushes of
+// SWARM_CLAIM_PUSH_MS (fleet-trade-claim.ts). A slow GitHub answer must not fail a finished stage.
+const LOGGED_OUT_CLOSE_TIMEOUT_MS = 75_000;
+export const closeTimeoutMs = (logouts: readonly string[]): number =>
+    logouts.length > 0 && logouts.every(o => o === 'logged-out') ? LOGGED_OUT_CLOSE_TIMEOUT_MS : CLOSE_TIMEOUT_MS;
+/** The process exit when a settle hangs: the longest close and the 5 s that the logout and the record take. */
+const FINISH_BACKSTOP_MS = LOGGED_OUT_CLOSE_TIMEOUT_MS + 5_000;
 
 export async function finish(sessions: Session[], ok: boolean, detail: FinishDetail, opts: Pick<SettlementOptions, 'logout'> = {}): Promise<never> {
     const hosted = currentHostedScope();
@@ -43,7 +50,7 @@ export async function finish(sessions: Session[], ok: boolean, detail: FinishDet
         ...opts,
         // Backstop: two proving runs printed RESULT ok and then sat until the 300 s kill (cause not found).
         // Logout runs first, so the account leaves the world either way; this only bounds the process.
-        onReported: okNow => { setTimeout(() => { console.log('WARN finish backstop exit'); process.exit(okNow() ? 0 : 1); }, 30_000).unref?.(); },
+        onReported: okNow => { setTimeout(() => { console.log('WARN finish backstop exit'); process.exit(okNow() ? 0 : 1); }, FINISH_BACKSTOP_MS).unref?.(); },
     });
     process.exit(final ? 0 : 1);
 }
@@ -158,7 +165,7 @@ async function settleOnce(sessions: Session[], ok: boolean, detail: FinishDetail
         for (const s of sessions) { const l = ledgers.get(s); if (l) log(`${formatLedger(l.stop())} at=${Date.now()} bot=${s.name}`); }
         // A session the server did not end keeps adding scored playtime until its 500-tick timeout, so it fails the run.
         if (outs.some(o => o !== 'logged-out')) { log(`WARN logout did not complete: ${outs.join(' ')}`); ok = false; }
-        const c = await closeWithin(sessions, CLOSE_TIMEOUT_MS);
+        const c = await closeWithin(sessions, closeTimeoutMs(outs));
         if (c.timedOut > 0) log(`WARN ${c.timedOut} session close(s) timed out`);
         if (c.timedOut > 0) ok = false;
         // The session end normally ends its record; a close that timed out may not have. Then wait for the file.
