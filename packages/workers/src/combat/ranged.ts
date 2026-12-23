@@ -184,6 +184,10 @@ export function selectRecoveredArrows<T extends { id: number; x: number; z: numb
     return eligible.slice(0, wide ? 4 : 2);
 }
 
+/** Targets lost in a row. A chicken that another player takes is no reason for a bank trip, so a kill clears the count:
+ *  live HaggisAgain left the pen at 15 kills with 51 arrows, and the walk took about 200 ticks. */
+export const lostInARow = (lost: number, killed: boolean): number => killed ? 0 : lost + 1;
+
 export function shouldEndRangedTrainTrip(opts: {
     carriedAmmo: number;
     activeKit: boolean;
@@ -1373,7 +1377,7 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 let lastAttack = attackStarted;
                 const atk = await attackNpcNonBlocking(s, fresh, { xp, stop: over });
                 if (!atk.success) {
-                    lostTargets++;
+                    lostTargets = lostInARow(lostTargets, false);
                     await waitTicks(s, 1);
                     continue;
                 }
@@ -1489,10 +1493,8 @@ export async function runRangedTrain(s: CombatSession, o: RangedTrainOptions) {
                 } finally {
                     clearPendingPostDelayAction(s);
                 }
-                if (!credited) {
-                    lostTargets++;
-                    continue;
-                }
+                lostTargets = lostInARow(lostTargets, credited);
+                if (!credited) continue;
                 let lootedKillTile = false;
                 if (o.loot === false && keepBonePickup(o.keepBones ?? 0, bonesPicked, inv().length)) {
                     bonesPicked += await pickup(BONES, x, z, false);
