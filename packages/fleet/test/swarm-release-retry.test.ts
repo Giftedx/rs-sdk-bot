@@ -1,6 +1,12 @@
 import { expect, test } from 'bun:test';
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { writeFence } from '../../core/src/fleet-lease';
 import { DRAIN_STOP_MS } from '../../core/src/live-update-pending';
 import {
+    acquireAsyncFleetLease,
     createTickProfiler,
     FLEET_LEASE_GIT_BUDGET_MS,
     FLEET_LEASE_RETRY_MAX_MS,
@@ -83,7 +89,7 @@ test('swarm host pool env delegates to hostPoolBunEnv with bounded RAM cap, caps
     expect(POOL_MAX_BOTS).toBe(4);
     expect(DRAIN_STOP_MS).toBe(5 * 60_000);
     expect(MAX_RECOVERY_DISPATCHES_PER_TICK).toBe(1);
-    expect(FLEET_LEASE_GIT_BUDGET_MS).toBe(20_000);
+    expect(FLEET_LEASE_GIT_BUDGET_MS).toBe(60_000);
     const env = hostPoolEnv({
         BUN_JSC_forceRAMSize: '268435456',
         BUN_JSC_numberOfGCMarkers: '1',
@@ -132,6 +138,39 @@ test('tick profiler tracks p50/p95/max and flags ticks over 2000ms; lease retry 
     const dMax = leaseRetryDelayMs(10, () => 1);
     expect(d2).toBeGreaterThan(d1);
     expect(dMax).toBeLessThanOrEqual(FLEET_LEASE_RETRY_MAX_MS);
+});
+
+test('the lease start and each renewal get the long Git budget, and a renewal that does not land names the Git error', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'lease-budget-'));
+    try {
+        const at = Date.now(), budgets: number[] = [];
+        let startWindow: unknown;
+        const holder = 'local:' + randomUUID(), sha = 'a'.repeat(40);
+        writeFence(root, holder, at + 8 * 60_000);
+        const lease = await acquireAsyncFleetLease(root, 'local', {
+            now: () => at,
+            acquireInitial: ((_root: string, _side: string, _now: unknown, start: unknown) => {
+                startWindow = start;
+                return { holder, allows: () => true, renew() {} };
+            }) as never,
+            window: ((_root: string, authority?: string, budgetMs?: number) => {
+                if (authority) budgets.push(budgetMs!);
+                return async (args: string[]) => {
+                    if (args[0] === 'ls-remote') return sha + '\trefs/heads/fleet-lease/local';
+                    if (args.includes('push')) throw Error('fleet controller lease authority timed out');
+                    return args.includes('commit-tree') || args[0] === 'hash-object' ? 'b'.repeat(40) : sha;
+                };
+            }) as never,
+        });
+        for (let i = 0; i < 4; i++) await expect(lease.renewAsync()).rejects.toThrow(/did not land; .*: fleet controller lease authority timed out/);
+        // The first window is the ref read of the acquisition.
+        expect(budgets).toEqual([60_000, 60_000, 60_000, 60_000, 60_000]);
+        expect(startWindow).toBeFunction();
+        expect(lease.consecutiveFailures).toBe(4);
+        expect(lease.allows()).toBe(true);
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test('setEndedCaseInsensitive and dedupeEnded prevent duplicate-case account keys in ended maps', () => {
