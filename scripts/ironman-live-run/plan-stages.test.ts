@@ -1452,6 +1452,7 @@ test('bank the beads before the tower and get glass buckets while already cookin
     });
     expect(planStageForRow('imp-catcher')!.outputs.questsComplete).toEqual(['Imp Catcher']);
     expect(steps('imp-catcher').map(s => sweepQuestName(s.text))).toEqual(['imp']);
+    expect(parseStep(steps('imp-catcher')[0]!.text).env).toMatchObject({ QUEST_SWEEP_NO_TOLL_BANK: '1', QUEST_SWEEP_CARRY: '946:1@2903/3148' });
     const buckets = steps('cook-catherby')[1]!;
     expect(buckets.text).toContain('shop-buy data:arheinstore');
     const { derivedProfile } = await import('../../packages/workers/src/market/shop-profiles');
