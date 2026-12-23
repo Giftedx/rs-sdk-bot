@@ -19,6 +19,14 @@ test('Lost City goes on inside the Entrana dungeon with the knife in the pack, a
     expect(selfResumesHere('priestperil', 'started', tree, knife)).toBe(false);
 });
 
+test('quest-ikov fights the next Fire Warrior when one leaves with no kill, and only his open door ends the fight', () => {
+    const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-ikov.ts'), 'utf8');
+    const fight = src.slice(src.indexOf('const fw = () =>'), src.indexOf('q.milestone(40)'));
+    expect(fight).toContain('const through = () => z() >= 9871;');
+    expect(fight).toContain('for (let round = 0; round < 6 && !through(); round++)');
+    expect(fight).toContain("if (!through()) await q.fail('fire warrior door shut');");
+});
+
 test('the arena floor handoff requires the ogre journal, protection budget and entry kit', () => {
     const at = { worldX: 2598, worldZ: 3160, level: 0 };
     const kit = [74, 75, 76].map(id => ({ id }));
