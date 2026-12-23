@@ -45,6 +45,7 @@ import {
     planStrictHerbloreAction,
     prepareSecondaryBank,
     readyStockBrewXp,
+    secondaryKeepsBankOpen,
     shouldLeaveContestedSpawnPatch,
     shouldLootEdgevilleUnlockItem,
     vialsNeededForTargetXp,
@@ -86,6 +87,16 @@ test('low HP after goutweed requires observed food before entering a secondary g
     bank.items.length = 0;
     await expect(prepare()).rejects.toThrow(/no food: taverley_scales/);
     expect(closes).toBe(2);
+});
+
+test('a combat trip that starts at its own bank keeps the bank open for the food', () => {
+    const at = (b: { x: number; z: number; level: number }, dx = 0) => ({ worldX: b.x + dx, worldZ: b.z, level: b.level });
+    expect(secondaryKeepsBankOpen('scales', at(FALADOR_WEST_BANK))).toBe(true);
+    expect(secondaryKeepsBankOpen('scales', at(FALADOR_WEST_BANK, 5))).toBe(false);
+    expect(secondaryKeepsBankOpen('scales', at(EDGEVILLE_BANK))).toBe(false);
+    expect(secondaryKeepsBankOpen('unicorn', at(EDGEVILLE_BANK))).toBe(true);
+    expect(secondaryKeepsBankOpen('snape', at(FALADOR_WEST_BANK))).toBe(false);
+    expect(secondaryKeepsBankOpen('scales', undefined)).toBe(false);
 });
 
 test('a restart at Edgeville still checks for a bulk water order before going to Yanille', () => {

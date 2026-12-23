@@ -1166,6 +1166,19 @@ async function depositPackFastOrBot(s: Session, stop: () => boolean, keepIds: Re
     }
 }
 
+const secondaryCombatBank = (method: SecondarySourceKind) => (method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK);
+
+/**
+ * A combat trip that starts at its own bank keeps the open bank for prepareSecondaryBank. closeBankForWalk does not wait
+ * for the close, so without a walk the bank still reads open for a tick and the food withdraw goes to a closed bank
+ * (hosted bench 51343526741 seed 9: Hitpoints 31 of 99, about 150 fish banked, `no food`).
+ */
+export function secondaryKeepsBankOpen(method: SecondarySourceKind, at: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    if (!at || method === 'eggs' || method === 'snape') return false;
+    const bank = secondaryCombatBank(method);
+    return at.level === bank.level && Math.max(Math.abs(at.worldX - bank.x), Math.abs(at.worldZ - bank.z)) <= 4;
+}
+
 export async function prepareSecondaryBank(
     s: Session, bank: { x: number; z: number; level: number }, target: string, stop: () => boolean,
 ): Promise<void> {
@@ -3998,9 +4011,10 @@ export async function runHerbloreDruids(
                 });
             } else {
                 const combatTarget = method === 'limpwurt' ? 'giant' : method === 'scales' ? 'taverley_scales' : 'unicorn';
-                const combatBank = method === 'scales' ? FALADOR_WEST_BANK : EDGEVILLE_BANK;
+                const combatBank = secondaryCombatBank(method);
                 await walkToTile(s, combatBank, `secondary ${combatTarget} bank`, stop, 4);
                 await prepareSecondaryBank(s, combatBank, combatTarget, stop);
+                if (s.sdk.getState()?.bank?.isOpen) await closeBankForWalk(s);
                 if (stop()) return;
                 const prevBotAttack = s.bot.attack;
                 let gRes: Awaited<ReturnType<typeof runGenericCombatSession>>;
@@ -4151,7 +4165,8 @@ export async function runHerbloreDruids(
                 ? action.want
                 : 0;
             if (action.kind === 'gather_secondary' && eggWant === 0) {
-                if (action.method !== 'eggs' && action.method !== 'snape' && s.sdk.getState()?.bank?.isOpen) {
+                if (action.method !== 'eggs' && action.method !== 'snape' && s.sdk.getState()?.bank?.isOpen
+                    && !secondaryKeepsBankOpen(action.method, s.sdk.getState()?.player)) {
                     await closeBankForWalk(s);
                 }
                 await runSecondaryGather(action.method, action.want);
