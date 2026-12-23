@@ -115,6 +115,8 @@ try {
         } catch (e) { talkFailed = e; }
         // The pair lies there for 300 ticks and only this account sees it for the first 100. A pair that stays out of
         // reach ends the sweep here, and its rerun gets new spikes from Dunstan (takesSpareBoots).
+        for (let i = 0; i < 110; i++) await q.waitTicks(1);
+        console.log(`SPARE_BOOTS_PUBLIC tick=${q.T()} pile=${JSON.stringify(ground(ITEM.spiked))}`);
         await q.step('spiked boots up', () => { const g = ground(ITEM.spiked); return g ? q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' }) : q.waitTicks(1); }, () => q.has(ITEM.spiked), 8, 10);
         await ironLine('after own pickup');
         if (talkFailed) throw talkFailed;
