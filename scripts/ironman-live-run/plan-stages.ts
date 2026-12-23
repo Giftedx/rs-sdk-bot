@@ -1117,7 +1117,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             GOUTWEED_RUNES_STEP,
             { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
         ],
-        evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries',
+        evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries; extra:herb-eyes-betty (the pestle from Jatix, the eyes of newt from Betty)',
     },
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.

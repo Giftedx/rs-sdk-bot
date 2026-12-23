@@ -2423,13 +2423,39 @@ async function buyJatixPestlePack(
     console.log(`DRUID_SUPPLY jatix_pestle pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[RECIPES.super_attack!.sec] ?? 0} tick=${s.tick()}`);
 }
 
+/** The sellers of a goutweed run's supply trips from the Falador west bank. */
+const EYE_SELLERS = {
+    jatix: { npc: /^jatix$/i, tile: JATIX_SHOP_TILE, label: 'Jatix herblore shop' },
+    betty: { npc: /^betty$/i, tile: { x: 3013, z: 3258, level: 0 }, label: 'Betty magic emporium' },
+} as const;
+
+/** The eyes to buy of `missing`: a last trip (about 85 ticks and a law) for fewer than 8 eyes saves less than it costs. */
+export function eyesInWholeLoads(missing: number, eyesPerTrip: number): number {
+    const rest = missing % eyesPerTrip;
+    return missing > eyesPerTrip && rest < 8 ? missing - rest : missing;
+}
+
 /**
- * Buys Pestle & mortar (when needed) and Eyes of newt from Jatix in Falador-teleport return loops (~85t/trip
+ * The supply trips of a goutweed run: Jatix sells the pestle and mortar, Betty the eyes of newt. Betty's shelf read 300
+ * eyes on nearly every one of 38 opens. Jatix's read 0 at the median of 48, so live DeadHaggis got 7 eyes in 299 ticks
+ * and ended the row with 25 irit (2,500 XP each) and 106 guam in the bank. The pestle trip takes the eyes Jatix has.
+ */
+export function goutweedSupplyTrips(o: { needPestle: boolean; missingEyes: number; eyesPerTrip: number }): { seller: keyof typeof EYE_SELLERS; maxTrips: number }[] {
+    const trips: { seller: keyof typeof EYE_SELLERS; maxTrips: number }[] = [];
+    if (o.needPestle) trips.push({ seller: 'jatix', maxTrips: 1 });
+    if (o.missingEyes > 0) trips.push({ seller: 'betty', maxTrips: Math.ceil(o.missingEyes / Math.max(1, o.eyesPerTrip)) + 1 });
+    return trips;
+}
+
+/**
+ * Buys Pestle & mortar (when needed) and Eyes of newt in Falador-teleport return loops (~85t/trip to Jatix
  * instead of ~147t walking both ways), carrying coins + 1 Falador Teleport cast per trip.
  */
-async function buyJatixSupplyWithTele(
+async function buyEyeSupplyWithTele(
     s: Session,
     o: {
+        seller: keyof typeof EYE_SELLERS;
+        maxTrips: number;
         needPestle: boolean;
         eyeTarget: number;
         maxSpend: number;
@@ -2438,6 +2464,7 @@ async function buyJatixSupplyWithTele(
     },
 ): Promise<void> {
     const start = s.tick();
+    const { npc, tile: shopTile, label } = EYE_SELLERS[o.seller];
     const eyeId = RECIPES.super_attack!.sec;
     const runeIds = o.teleRunes.map(r => r.id);
     const keepIds = new Set<number>([995, ...runeIds]);
@@ -2445,13 +2472,13 @@ async function buyJatixSupplyWithTele(
     let trips = 0;
     let coinsWithdrawn = 0;
     const wornWeapon = () => s.sdk.getEquipment().find(e => e.slot === 3)?.id;
-    for (let trip = 0; trip < 6 && !o.stop(); trip++) {
-        await openBankAt(s, FALADOR_WEST_BANK, 'jatix tele bank', o.stop);
+    for (let trip = 0; trip < o.maxTrips && !o.stop(); trip++) {
+        await openBankAt(s, FALADOR_WEST_BANK, `${o.seller} tele bank`, o.stop);
         await depositPackFastOrBot(s, o.stop, keepIds);
         captureOpenBank(s);
         const stockNow = currentStock(s);
         if (needPestle && (stockNow[PESTLE_AND_MORTAR] ?? 0) > 0) needPestle = false;
-        const eyesLeft = isShopItemDrained('jatix', eyeId) ? 0 : Math.max(0, o.eyeTarget - (stockNow[eyeId] ?? 0));
+        const eyesLeft = isShopItemDrained(o.seller, eyeId) ? 0 : Math.max(0, o.eyeTarget - (stockNow[eyeId] ?? 0));
         if (!needPestle && eyesLeft <= 0) {
             await depositPackFastOrBot(s, o.stop, new Set());
             captureOpenBank(s);
@@ -2484,19 +2511,19 @@ async function buyJatixSupplyWithTele(
         await closeBankForWalk(s);
         if (o.stop()) break;
         trips++;
-        // Keep noSpells: true so goTo never spends the carried return Falador Teleport on the outbound walk to Jatix.
-        await walkToTile(s, JATIX_SHOP_TILE, 'Jatix herblore shop', o.stop, 2, { noSpells: true });
+        // Keep noSpells: true so goTo never spends the carried return Falador Teleport on the outbound walk.
+        await walkToTile(s, shopTile, label, o.stop, 2, { noSpells: true });
         if (o.stop()) break;
         let boughtAny = false;
         let shopOpened = false;
         for (let attempt = 0; attempt < 3 && !o.stop(); attempt++) {
-            const open = await s.bot.openShop(/^jatix$/i);
+            const open = await s.bot.openShop(npc);
             if (open.success && await waitUntil(s, () => !!s.sdk.getState()?.shop?.isOpen || o.stop(), { timeoutTicks: 8 })) {
                 shopOpened = true;
                 break;
             }
             if (attempt < 2 && !o.stop()) {
-                await walkToTile(s, JATIX_SHOP_TILE, 'Jatix retry position', o.stop, 1, { noSpells: true });
+                await walkToTile(s, shopTile, `${label} retry`, o.stop, 1, { noSpells: true });
                 await waitTicks(s, 2);
             }
         }
@@ -2504,13 +2531,13 @@ async function buyJatixSupplyWithTele(
             const shelf = s.sdk.getState()?.shop?.shopItems ?? [];
             const pestle = needPestle ? shelf.find(i => i.id === PESTLE_AND_MORTAR && i.count > 0) : undefined;
             if (needPestle && !pestle) {
-                markShopItemDrained('jatix', PESTLE_AND_MORTAR);
+                markShopItemDrained(o.seller, PESTLE_AND_MORTAR);
                 needPestle = false;
             }
             const freeSlots = Math.max(0, 28 - s.sdk.getInventory().length - (pestle ? 1 : 0));
             const eyeWant = Math.min(freeSlots, eyesLeft);
             const eyeShelf = eyeWant > 0 ? shelf.find(i => i.id === eyeId && i.count > 0) : undefined;
-            if (eyeWant > 0 && !eyeShelf) markShopItemDrained('jatix', eyeId);
+            if (eyeWant > 0 && !eyeShelf) markShopItemDrained(o.seller, eyeId);
             if (hasDirectChannel(s) && (pestle || eyeShelf)) {
                 const ops: { slot: number; amount: 1 | 5 | 10 }[] = [];
                 if (pestle) ops.push({ slot: pestle.slot, amount: 1 });
@@ -2552,13 +2579,13 @@ async function buyJatixSupplyWithTele(
         if (!boughtAny) break;
     }
     if (!o.stop()) {
-        await openBankAt(s, FALADOR_WEST_BANK, 'jatix tele bank end', o.stop);
+        await openBankAt(s, FALADOR_WEST_BANK, `${o.seller} tele bank end`, o.stop);
         await depositPackFastOrBot(s, o.stop, new Set());
         captureOpenBank(s);
         await s.bot.closeBank();
     }
     const after = currentStock(s);
-    console.log(`DRUID_SUPPLY jatix_tele pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[eyeId] ?? 0} trips=${trips} ticks=${s.tick() - start}`);
+    console.log(`DRUID_SUPPLY ${o.seller}_tele pestle=${after[PESTLE_AND_MORTAR] ?? 0} eyes=${after[eyeId] ?? 0} trips=${trips} ticks=${s.tick() - start}`);
 }
 
 /** 'skipped': the seller's shelf was camped or seen short and another source serves; a later trip past it can buy. */
@@ -2567,6 +2594,9 @@ async function stockDruidSupplies(
     herbSource?: 'druids' | 'goutweed',
 ): Promise<'skipped' | 'done'> {
     if (stop()) return 'done';
+    // A goutweed run buys its eyes at Betty's (goutweedSupplyTrips); only the pestle comes from Jatix.
+    const pestleStop = profile === 'taverley';
+    if (pestleStop && herbSource === 'goutweed') profile = 'betty';
     const water = profile === 'ardy';
     const npc = water ? 'aemad' : profile === 'taverley' ? 'jatix' : 'betty';
     const id = water ? VIAL_WATER_ID : RECIPES.super_attack!.sec;
@@ -2574,32 +2604,38 @@ async function stockDruidSupplies(
     const level = levelForXp(xp);
     const stock = currentStock(s);
     let order = druidSupplyOrder(profile, stock, level, targetXp - xp, { herbSource });
-    const needPestle = profile === 'taverley'
+    const needPestle = pestleStop
         && shouldBuyJatixPestle(stock, level, targetXp - xp, herbSource)
         && !isShopItemDrained('jatix', PESTLE_AND_MORTAR);
-    if (profile === 'taverley' && herbSource === 'goutweed' && (needPestle || (order && !isShopItemDrained(npc, id)))) {
+    if (pestleStop && herbSource === 'goutweed' && (needPestle || (order && !isShopItemDrained(npc, id)))) {
         const { campedFor, seenShortFor } = await import('../quest/sweep-travel');
         const npcId = DRUID_SUPPLY_SELLER[profile];
         const skipEyes = !!order && skipDruidSupplyShop({
             npcId, itemId: id, want: order.maxItems ?? 1, otherSource: (stock[id] ?? 0) > 0,
             camped: campedFor(s.name), seenShort: seenShortFor(s.name),
         });
-        const eyeTarget = !skipEyes && order && !isShopItemDrained(npc, id) ? (order.stockTarget ?? 0) : (stock[id] ?? 0);
-        const missingEyes = Math.max(0, eyeTarget - (stock[id] ?? 0));
         const wornWeapon = s.sdk.getEquipment().find(e => e.slot === 3)?.id;
         const perTripItems = 27 - (goutweedSupplyFaladorRunes(wornWeapon, stock, targetXp - xp, 1).length || 3);
-        const plannedTrips = Math.max(1, Math.ceil(((needPestle ? 1 : 0) + missingEyes) / Math.max(1, perTripItems)));
+        const eyesShort = !skipEyes && order && !isShopItemDrained(npc, id) ? Math.max(0, (order.stockTarget ?? 0) - (stock[id] ?? 0)) : 0;
+        const missingEyes = eyesInWholeLoads(eyesShort, perTripItems);
+        const eyeTarget = (stock[id] ?? 0) + missingEyes;
+        const trips = goutweedSupplyTrips({ needPestle, missingEyes, eyesPerTrip: perTripItems });
+        const plannedTrips = Math.max(1, (needPestle ? 1 : 0) + Math.ceil(missingEyes / Math.max(1, perTripItems)));
         const teleRunes = (s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 37 && hasDirectChannel(s)
             ? goutweedSupplyFaladorRunes(wornWeapon, stock, targetXp - xp, plannedTrips)
             : [];
         if (teleRunes.length > 0 && (needPestle || missingEyes > 0)) {
-            await buyJatixSupplyWithTele(s, {
-                needPestle,
-                eyeTarget,
-                maxSpend: Math.min(750, Math.max(50, order?.maxSpend ?? 50)),
-                teleRunes,
-                stop,
-            });
+            for (const { seller, maxTrips } of trips) {
+                await buyEyeSupplyWithTele(s, {
+                    seller,
+                    maxTrips,
+                    needPestle: needPestle && seller === 'jatix',
+                    eyeTarget,
+                    maxSpend: Math.min(750, Math.max(50, order?.maxSpend ?? 50)),
+                    teleRunes,
+                    stop,
+                });
+            }
             return skipEyes && !needPestle ? 'skipped' : 'done';
         }
     }

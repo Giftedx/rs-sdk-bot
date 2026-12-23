@@ -32,6 +32,8 @@ import {
     druidTripReady,
     OBLI_REVISIT_TICKS, obliVialOrder, druidSupplyOrder,
     druidSupplyBank,
+    eyesInWholeLoads,
+    goutweedSupplyTrips,
     shouldBuyJatixPestle,
     DRUID_SUPPLY_SELLER,
     druidSiteMemoryFile,
@@ -130,6 +132,17 @@ test('the long druid row tops up only the missing supply and leaves empty shelve
     expect(shouldBuyJatixPestle({ 995: 50, 1540: 1 }, 92, 360_000, 'goutweed')).toBe(false);
     expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1 }, 92, 360_000, 'druids')).toBe(false);
     expect(shouldBuyJatixPestle({ 995: 50, 1540: 1, 1590: 1 }, 92, 19_000, 'goutweed')).toBe(false);
+});
+
+test('a goutweed run buys the pestle at Jatix and the eyes of newt at Betty', () => {
+    // Live DeadHaggis: three Jatix trips for 7 eyes in 299 ticks, then 25 irit and 106 guam left in the bank.
+    expect(goutweedSupplyTrips({ needPestle: true, missingEyes: 72, eyesPerTrip: 24 })).toEqual([
+        { seller: 'jatix', maxTrips: 1 }, { seller: 'betty', maxTrips: 4 },
+    ]);
+    expect(goutweedSupplyTrips({ needPestle: false, missingEyes: 20, eyesPerTrip: 24 })).toEqual([{ seller: 'betty', maxTrips: 2 }]);
+    expect(goutweedSupplyTrips({ needPestle: true, missingEyes: 0, eyesPerTrip: 24 })).toEqual([{ seller: 'jatix', maxTrips: 1 }]);
+    expect(goutweedSupplyTrips({ needPestle: false, missingEyes: 0, eyesPerTrip: 24 })).toEqual([]);
+    expect([73, 80, 72, 108, 5].map(n => eyesInWholeLoads(n, 24))).toEqual([72, 80, 72, 108, 5]);
 });
 
 test('a supply seller camped or seen short is skipped only while held stock or guild vials serve', () => {
