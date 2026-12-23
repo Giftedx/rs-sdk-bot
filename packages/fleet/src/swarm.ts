@@ -30,6 +30,7 @@ import {
     FLEET_LEASE_RETRY_MS,
     FLEET_LEASE_TTL_MS,
     fleetCheckoutId,
+    fleetGitWindow,
     fleetGitWindowAsync,
     fleetLeaseAllowsWorker,
     fleetPushRetryable,
@@ -508,7 +509,10 @@ export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T
 }
 
 export const FLEET_LEASE_RETRY_MAX_MS = 60_000;
-export const FLEET_LEASE_GIT_BUDGET_MS = 20_000;
+// On a full CPU one lease push takes 31 s (gh.exe, which gives Git the credential, starts twice). With a budget of 20 s
+// each renewal of eight minutes failed, the lease ended and all five live Ironman runs logged out. A renewal does not
+// block the swarm loop, and the lease deadline still ends it, so the long budget costs nothing.
+export const FLEET_LEASE_GIT_BUDGET_MS = 60_000;
 export function leaseRetryDelayMs(consecutiveFailures: number, random: () => number = Math.random): number {
     const base = Math.min(FLEET_LEASE_RETRY_MAX_MS, FLEET_LEASE_RETRY_MS * 2 ** Math.min(Math.max(0, consecutiveFailures - 1), 2));
     const jitter = 0.8 + 0.4 * Math.min(1, Math.max(0, random()));
@@ -595,7 +599,7 @@ export async function refreshProcessStartsAsync(pids: readonly number[]): Promis
 }
 
 const LEASE_DRAIN_MS = 2 * 60_000;
-const LEASE_REF_CHECK_MS = 5_000;
+const LEASE_REF_CHECK_MS = 15_000;
 export type AsyncFleetLease = {
     readonly holder: string;
     allows(): boolean;
@@ -618,7 +622,9 @@ export async function acquireAsyncFleetLease(
     const now = opts.now ?? Date.now;
     const perfNow = opts.perfNow ?? (() => performance.now());
     const windowFn = opts.window ?? fleetGitWindowAsync;
-    const initial = (opts.acquireInitial ?? acquireFleetLease)(root, side, now);
+    // The default budget of a sync window is 11 s: on a full CPU the first push failed and the controller stayed down.
+    const startWindow: typeof fleetGitWindow = (dir, authority, budgetMs = FLEET_LEASE_GIT_BUDGET_MS, run) => fleetGitWindow(dir, authority, budgetMs, run);
+    const initial = (opts.acquireInitial ?? acquireFleetLease)(root, side, now, startWindow);
     const workerHolder = initial.holder;
     const epoch = workerHolder.slice(workerHolder.indexOf(':') + 1);
     const holder = fleetCheckoutId(root);
@@ -676,7 +682,7 @@ export async function acquireAsyncFleetLease(
             } catch (error) {
                 let remote: string | undefined | null;
                 try { remote = (await readFleetGitRefsAsync(windowFn(root, undefined, LEASE_REF_CHECK_MS), [ref])).get(ref); } catch { remote = null; }
-                const pending = Error('fleet controller lease renewal did not land; the lease stands until its deadline');
+                const pending = Error('fleet controller lease renewal did not land; the lease stands until its deadline: ' + String((error as Error)?.message ?? error));
                 if (sent && remote === sent.commit) {
                     try { confirm(sent); unseen.clear(); return; } catch { /* fence write failed */ }
                 } else if (typeof remote === 'string' && unseen.has(remote)) {
