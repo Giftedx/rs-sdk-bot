@@ -56,6 +56,14 @@ export const MITHRIL_SPEAR_ID = 1243;
 /** Unidentified guam (blue_dragon.rs2:39 ~randomherb) — pre-loot for Watch Tower so watchtower-prep skips Chaos Druids. */
 export const UNIDENTIFIED_GUAM_ID = 199;
 export const GUAM_LEAF_ID = 249;
+/**
+ * Unidentified ranarr (blue_dragon.rs2:39 ~randomherb, 15/128 of 11/128 a kill) — pre-loot for the troll potion of
+ * Eadgar's Ruse. The stage's 50 kills give one in 40 of 100 runs, and the druid hunt it replaces takes 26 kills.
+ */
+export const UNIDENTIFIED_RANARR_ID = 207;
+export const RANARR_WEED_ID = 257;
+/** The unfinished ranarr potion of Eadgar's Ruse. */
+export const RANARR_POTION_UNF_ID = 99;
 
 /**
  * Loot at most 1 bonus Mithril spear on a Blue Dragon's death tile when Tai Bwo Wannai Trio is incomplete, no
@@ -83,6 +91,17 @@ export function shouldPrelootDragonWatchtowerGuam(o: {
 }): boolean {
     const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
     return !o.watchtowerComplete && o.ownedGuams === 0 && o.freeSlots >= reservedForMandatory + 1;
+}
+
+/** Loot at most 1 bonus Unidentified ranarr while Eadgar's Ruse still needs one; the slot rule is the guam's. */
+export function shouldPrelootDragonEadgarRanarr(o: {
+    eadgarComplete: boolean;
+    ownedRanarrs: number;
+    freeSlots: number;
+    hidesRemaining: number;
+}): boolean {
+    const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
+    return !o.eadgarComplete && o.ownedRanarrs === 0 && o.freeSlots >= reservedForMandatory + 1;
 }
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
@@ -1247,6 +1266,7 @@ export async function campBlueDragonKills(
         keepBankedBones?: number;
         prelootTbwtSpear?: boolean;
         prelootWatchtowerGuam?: boolean;
+        prelootEadgarRanarr?: boolean;
         /** Ordered arrow IDs carried on this trip (strongest first, e.g. mithril -> steel -> iron). */
         arrowChain?: readonly number[];
     },
@@ -1489,9 +1509,16 @@ export async function campBlueDragonKills(
                 freeSlots,
                 hidesRemaining,
             });
+            const wantBonusRanarr = Boolean(o.prelootEadgarRanarr) && shouldPrelootDragonEadgarRanarr({
+                eadgarComplete: false,
+                ownedRanarrs: drops[UNIDENTIFIED_RANARR_ID] ?? 0,
+                freeSlots,
+                hidesRemaining,
+            });
             const bonusLootIds = [
                 ...(wantBonusSpear ? [MITHRIL_SPEAR_ID] : []),
                 ...(wantBonusGuam ? [UNIDENTIFIED_GUAM_ID] : []),
+                ...(wantBonusRanarr ? [UNIDENTIFIED_RANARR_ID] : []),
             ];
             const campOpts = {
                 cap: o.perKillCap,
@@ -2284,6 +2311,8 @@ export async function runRangedDragons(
         const tbwtComplete = flags?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
         const prelootTbwtSpear = !resumeTrip && !tbwtComplete && TBWT_SPEARS.every(id => (stock[id] ?? 0) === 0);
         const prelootWatchtowerGuam = !resumeTrip && !watchtowerDone() && (stock[UNIDENTIFIED_GUAM_ID] ?? 0) === 0 && (stock[GUAM_LEAF_ID] ?? 0) === 0;
+        const eadgarComplete = flags?.some(f => f.name === "Eadgar's Ruse" && f.state === 'complete') === true;
+        const prelootEadgarRanarr = !resumeTrip && !eadgarComplete && [UNIDENTIFIED_RANARR_ID, RANARR_WEED_ID, RANARR_POTION_UNF_ID].every(id => (stock[id] ?? 0) === 0);
 
         let campRes: Awaited<ReturnType<typeof campBlueDragonKills>> | undefined;
         const trip = await combatTrip(
@@ -2306,6 +2335,7 @@ export async function runRangedDragons(
                     keepBankedBones,
                     prelootTbwtSpear,
                     prelootWatchtowerGuam,
+                    prelootEadgarRanarr,
                     ...(arrowChain.length > 1 ? { arrowChain: arrowChain.map(a => a.id) } : {}),
                 });
                 return campRes;
