@@ -954,6 +954,11 @@ single spawns are left out. Measured candidates, same gear and script as section
   first. Preset `combat_iw_<band>`, start 2866,9946. The walk into the lair was not checked.
 - **ks**: Kalphite lair, 5 soldiers within 10 tiles at 3463-3469, 9476-9489, plane 2 (`kalphite.npc:62-95`: HP 90,
   attack, strength and defence 70, poison 20, cowardly, huntrange 5). Preset `combat_ks_<band>`.
+  A Slayer task there can need a Prayer trip in the middle: the burrow takes the rope (it hangs 200 ticks) and the
+  Shantay guard takes the pass, so the way back needs both again. Hosted run 51384637698, start in the lair at 12
+  Prayer, seeds 8 and 10: 588 and 605 ticks with a spare rope and pass in the pack, 1,238 and 1,262 when both are
+  bought again (bench `extra:slayer-kalphite-prayer-trip-spare` and
+  `extra:slayer-kalphite-prayer-trip-bought`).
 - **sk**: Temple of Ikov dungeon, 9 skeletons at 2637-2660, 9885-9894 (`all.npc` id 93: HP 59, defence 36, cowardly,
   huntrange 1). Preset `combat_sk_<band>`. Entry may need the Temple of Ikov quest (not checked).
 

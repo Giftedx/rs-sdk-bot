@@ -436,6 +436,27 @@ test('bank supplies preserve the gem, spend high-heal stock first and batch shor
     ])).toEqual([{ id: 995, amount: 1000 }, { id: 175, amount: 2 }, { id: 385, amount: 3 }, { id: 329, amount: 3 }]);
 });
 
+test('a kalphite task carries a spare rope and pass, and an owned rope skips the Catherby walk', async () => {
+    const run = async (owned: number[], filler = 0) => {
+        const pack: { id: number; count: number }[] = [{ id: 995, count: 810 }, ...owned.map(id => ({ id, count: 1 })), ...Array.from({ length: filler }, () => ({ id: 385, count: 1 }))];
+        const bought: [number, number][] = [];
+        const shopItems = [{ id: 954, count: 2, buyPrice: 18 }, { id: 1854, count: 500, buyPrice: 5 }];
+        const state = { player: { worldX: 2946, worldZ: 3368, level: 0 }, shop: { isOpen: true, shopItems }, nearbyLocs: [] };
+        const session = { tick: () => 0, sdk: { getEquipment: () => [], getInventory: () => pack, getSkill: () => ({ level: 1, baseLevel: 1 }), getState: () => state },
+            bot: { openShop: async () => ({ success: true }), closeShop: async () => {},
+                buyFromShop: async (item: { id: number; buyPrice: number }, amount: number) => {
+                    bought.push([item.id, amount]);
+                    pack[0]!.count -= item.buyPrice * amount;
+                    pack.push({ id: item.id, count: amount });
+                } } } as unknown as Session;
+        await slayerSupplies(session, 'kalphite', async () => {}, () => false);
+        return bought;
+    };
+    expect(await run([])).toEqual([[954, 2], [1854, 2]]);
+    expect(await run([954])).toEqual([[1854, 2]]);
+    expect(await run([], 24)).toEqual([[954, 1], [1854, 1]]);
+});
+
 test('an owned kit skips the supply shop and a missing item needs observed stock', async () => {
     let walks = 0;
     const walk = async () => { walks++; };

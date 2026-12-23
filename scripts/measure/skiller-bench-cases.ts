@@ -1756,6 +1756,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 12, 395: 53 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 1 }] },
     },
+    // Prayer runs out inside the burrow. The way in took the rope and the Shantay pass, so the way back needs the spare
+    // pair, or a new pair from Catherby and Shantay.
+    ...(['bought', 'spare'] as const).map((kit): BenchCase => ({
+      key: 'extra:slayer-kalphite-prayer-trip-' + kit, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['23', 'CAP=4000'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && s.includes('PRAYER_ALTAR_RECHARGE') && s.includes('MILESTONE slayer task=kalphite credited='),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3483, z: 9510, level: 2 }, skills: { Attack: 90, Strength: 90, Defence: 90, Hitpoints: 99, Prayer: 60 }, current: { Prayer: 12 },
+        varps: { 394: 12, 395: 53 }, equipment: [{ id: 1333, count: 1, slot: 3 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 1 }, ...(kit === 'spare' ? [{ id: 954, count: 1 }, { id: 1854, count: 1 }] : [])] },
+    })),
     // A first task needs the master's dialogue, a free gem, travel and XP without any injected assignment.
     {
       key: 'extra:slayer-training-first', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
