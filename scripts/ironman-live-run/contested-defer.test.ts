@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
-import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
-import { DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, rowContestedError, SPEED_ONLY_REQUIRES, siteCrowd, withoutWaiting } from './contested-defer';
+import { LIVE_SERVER, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { afterLostRace, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -68,6 +71,17 @@ describe('NotHaggis with both runite rocks held', () => {
             const left = stages.slice(first).filter(s => !played.test(s.id));
             expect(left[rowDeferral(left, 0, stages)!.target]!.id).toMatch(/-fletch-willow$/);
             expect(rowDeferral(stages.slice(first), 1, stages)).toBeNull();
+            // A restart goes on with the stage that it stopped in, before a nearer row and also at free rocks.
+            const plan = stages.slice(first), flax = plan.findIndex(s => s.id.endsWith('-craft-flax'));
+            expect(flax).toBeGreaterThan(1);
+            expect(rowDeferral(plan, 0, stages, plan[flax]!.id)).toEqual({ site: 'heroes-runite', target: flax, hold: true, resume: true });
+            // The willows need the banked bows first.
+            expect(rowDeferral(plan, 0, stages, plan.find(s => s.id.endsWith('-fletch-willow'))!.id)).toMatchObject({ target: 1, resume: false });
+            // The live restart: the willows stopped between their two steps.
+            expect(rowDeferral(left, 0, stages, left[1]!.id)).toMatchObject({ target: 1, hold: true, resume: true });
+            // Legends needs the axe, a passed stage is not in the plan, and the lost race of the axe row itself is no part-way stage.
+            const legends = plan.find(s => s.id.endsWith('-legends-quest'))!.id;
+            for (const id of [legends, stages[0]!.id, plan[0]!.id]) expect(rowDeferral(plan, 0, stages, id)).toMatchObject({ resume: false, target: 1 });
             expect(rowDeferral([stages[first]!], 0, stages)).toBeNull();
         } finally {
             if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
@@ -141,12 +155,88 @@ describe('NotHaggis with both runite rocks held', () => {
     });
 });
 
-test('the crowd leaves out own accounts and is empty with no feed', async () => {
-    const o = { site: 'heroes-runite' as const, account: 'NotHaggis', server: LIVE_SERVER, owned: () => ['helper'] };
-    const read = async () => [[1, 'Treebeard', 2937, 9883, 0, 126], [2, 'Helper', 2940, 9884, 0, 3], [3, 'Away', 2935, 9890, 0, 126]] as never;
-    expect(await siteCrowd({ ...o, read })).toEqual(['Treebeard']);
-    expect(await siteCrowd({ ...o, read: async () => { throw Error('down'); } })).toEqual([]);
-    expect(await siteCrowd({ ...o, server: 'localhost', read })).toEqual([]);
+test('the stage that a run stopped in is the last one it started, when it has not passed', () => {
+    const cut = { status: 'failed', startedAt: '2030-01-01T06:32:20Z' }, axe = { status: 'failed', startedAt: '2030-01-01T04:00:00Z' };
+    expect(partWayStage({ axe, cut, flax: { status: 'passed', startedAt: '2030-01-01T05:00:00Z' } })).toBe('cut');
+    expect(partWayStage({ axe, cut: { ...cut, status: 'running' } })).toBe('cut');
+    expect(partWayStage({ axe, cut: { ...cut, status: 'passed' } })).toBeNull();
+    expect(partWayStage({ axe: { status: 'pending' } })).toBeNull();
+});
+
+const look = { site: 'heroes-runite' as const, account: 'NotHaggis', server: LIVE_SERVER, owned: () => ['helper'] };
+const roster = async () => [[1, 'Treebeard', 2937, 9883, 0, 126], [2, 'Helper', 2940, 9884, 0, 3], [3, 'Away', 2935, 9890, 0, 126]] as never;
+const elsewhere = async () => [[3, 'Away', 3200, 3200, 0, 126]] as never;
+const down = async () => { throw Error('down'); };
+
+test('a look gives the other players, or the reason why there is no roster', async () => {
+    expect(await lookAtSite({ ...look, read: roster })).toEqual({ players: ['Treebeard'], rows: 3 });
+    expect(await lookAtSite({ ...look, read: elsewhere })).toEqual({ players: [], rows: 1 });
+    expect(await lookAtSite({ ...look, read: down })).toEqual({ error: 'down' });
+    expect(await lookAtSite({ ...look, read: async () => [] })).toEqual({ error: 'empty roster' });
+    expect(await lookAtSite({ ...look, server: 'localhost', read: roster })).toBeNull();
+});
+
+describe('the memory of a site', () => {
+    const respawn = siteRespawnMs('heroes-runite'), empty = { players: [], rows: 900 }, crowd = { players: ['Jamesvale'], rows: 900 }, error = { error: 'down' };
+
+    test('a site with no crowd before is free after one empty look, and after a feed fault', () => {
+        expect(respawn).toBe(2400 * LIVE_TICK_MS);
+        expect(judgeSite({}, empty, 0, respawn)).toEqual({ defer: false, why: 'free', memory: {} });
+        expect(judgeSite({}, error, 0, respawn)).toMatchObject({ defer: false, why: 'feed-error-no-crowd' });
+    });
+    test('a site that was held is free only after one respawn of empty looks', () => {
+        const held = judgeSite({}, crowd, 1000, respawn);
+        expect(held).toEqual({ defer: true, why: 'players', memory: { heldAt: 1000, players: ['Jamesvale'] } });
+        const first = judgeSite(held.memory, empty, 5000, respawn);
+        expect(first).toMatchObject({ defer: true, why: 'held-before', memory: { emptySince: 5000 } });
+        expect(judgeSite(first.memory, empty, 5000 + respawn - 1, respawn).defer).toBe(true);
+        expect(judgeSite(first.memory, empty, 5000 + respawn, respawn)).toEqual({ defer: false, why: 'free', memory: {} });
+        // A player seen between the two looks starts the time again.
+        expect(judgeSite(first.memory, crowd, 9000, respawn).memory).toEqual({ heldAt: 9000, players: ['Jamesvale'] });
+    });
+    test('a feed fault beside a remembered crowd defers, and an old crowd does not', () => {
+        expect(judgeSite({ heldAt: 0 }, error, 1000, respawn)).toMatchObject({ defer: true, why: 'feed-error' });
+        expect(judgeSite({ heldAt: 0 }, error, CROWD_MEMORY_MS, respawn).defer).toBe(false);
+        expect(judgeSite({ heldAt: 0 }, empty, CROWD_MEMORY_MS, respawn)).toMatchObject({ defer: false, why: 'free' });
+    });
+    test('a lost race keeps the wait of the worker', () => {
+        const text = ['RUNITE_PLAYERS [{"name":"Based","x":2937,"z":9883},{"name":"Jamesvale","x":2940,"z":9884}]',
+            'RESULT fail other wait_offline=5', 'RESULT fail Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite'].join('\n');
+        const lost = afterLostRace({ emptySince: 1 }, text, 'heroes-runite', 1000);
+        expect(lost).toEqual({ heldAt: 1000, players: ['Based', 'Jamesvale'], waitUntil: 1000 + 2402 * LIVE_TICK_MS });
+        expect(judgeSite(lost, empty, 2000, respawn)).toMatchObject({ defer: true, why: 'respawn' });
+        expect(judgeSite(lost, error, 2000, respawn)).toMatchObject({ defer: true, why: 'respawn' });
+        expect(afterLostRace({}, '', 'heroes-runite', 0).waitUntil).toBe(respawn);
+    });
+    test('the look reads and writes one file for all runs, logs each read, and reads again only before a login', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'site-memory-')), path = join(dir, 'sites.json'), lines: string[] = [];
+        let t = 0, reads = 0;
+        const run = (account: string, read: () => Promise<never>, extra = {}) =>
+            siteDefers({ ...look, account, stage: 'plan-40-rune-axe', path, now: () => t, log: l => lines.push(l), read: () => { reads++; return read(); }, ...extra });
+        try {
+            expect(await run('NotHaggis', down as never)).toBe(false);
+            expect(reads).toBe(2);
+            expect(await run('NotHaggis', down as never, { readAgain: false })).toBe(false);
+            expect(reads).toBe(3);
+            expect(await run('NotHaggis', roster)).toBe(true);
+            expect(readSiteMemory('heroes-runite', path)).toEqual({ heldAt: 0, players: ['Treebeard'] });
+            t = 1000;
+            // Another run, and a feed fault: the crowd of the first run holds the row with one read.
+            expect(await run('FastHaggis', elsewhere)).toBe(true);
+            expect(await run('FastHaggis', down as never)).toBe(true);
+            expect(reads).toBe(6);
+            t += respawn;
+            expect(await run('HaggisAgain', elsewhere)).toBe(false);
+            expect(lines[0]).toContain('"error":"down"');
+            expect(lines[3]).toContain('"players":["Treebeard"],"rows":3,"defer":true,"why":"players"');
+            writeFileSync(path, 'broken');
+            expect(readSiteMemory('heroes-runite', path)).toEqual({});
+            writeSiteMemory('heroes-runite', { heldAt: 5 }, path);
+            expect(readSiteMemory('heroes-runite', path)).toEqual({ heldAt: 5 });
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
 
 test('the stage failure names the contested row', () => {

@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { DEFER_SITE_ENV, deferSiteOf, deferTarget, hardNeedsMet, holdsRow, isRowContested, siteCrowd, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting } from './contested-defer';
+import { afterLostRace, DEFER_SITE_ENV, deferSiteOf, deferTarget, hardNeedsMet, holdsRow, isRowContested, partWayStage, readSiteMemory, siteDefers, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -672,17 +672,23 @@ export async function pinLoadedRelease(
 /**
  * The site of the row at `idx` and the place of the row to play first when other players hold that site, or null when
  * the row needs no such site or no later row can go first. `hold` is true when that row goes first also at a free site. `stages` is the whole planned order.
+ * `partWay` is the stage that the run stopped in (contested-defer.ts partWayStage): it goes first when its order is valid.
  */
-export function rowDeferral(plan: readonly StageDef[], idx: number, stages: readonly StageDef[]) {
+export function rowDeferral(plan: readonly StageDef[], idx: number, stages: readonly StageDef[], partWay: string | null = null) {
     const stage = plan[idx]!, spec = planRowInfo(stage.id)?.spec;
     const site = spec && 'steps' in spec ? deferSiteOf(spec.steps.map(s => s.text)) : null;
     if (!site) return null;
     const ids = new Set(plan.map(s => s.id)), last = Math.max(...stages.map((s, i) => ids.has(s.id) ? i : -1));
     const rows = (list: readonly StageDef[]) => list.map(s => stageRowId(s.id));
-    const target = deferTarget(rows(plan), idx, order => hardNeedsMet(order) && orderPlays(order, SPEED_ONLY_REQUIRES), {
-        before: rows(stages.slice(0, last).filter(s => !ids.has(s.id))), after: rows(stages.slice(last + 1)),
-    });
-    return target < 0 ? null : { site, target, hold: holdsRow(rows(plan), idx, target) };
+    const around = { before: rows(stages.slice(0, last).filter(s => !ids.has(s.id))), after: rows(stages.slice(last + 1)) };
+    const plays = (order: string[]) => hardNeedsMet(order) && orderPlays(order, SPEED_ONLY_REQUIRES);
+    const started = partWay === null ? -1 : plan.findIndex((s, i) => i > idx && s.id === partWay);
+    if (started > 0) {
+        const row = rows(plan)[started]!;
+        if (deferTarget(rows(plan), idx, order => order[around.before.length + idx] === row && plays(order), around) === started) return { site, target: started, hold: true, resume: true };
+    }
+    const target = deferTarget(rows(plan), idx, plays, around);
+    return target < 0 ? null : { site, target, hold: holdsRow(rows(plan), idx, target), resume: false };
 }
 
 async function main(): Promise<void> {
@@ -809,17 +815,19 @@ async function main(): Promise<void> {
         const lostRace = new Set<string>();
         for (let idx = 0; idx < plan.length; idx++) {
             // A row whose resource other players hold waits, and so does a row with a cheaper later place: a later row that
-            // does not need it goes first, and the next stage edge looks again (contested-defer.ts).
-            const deferral = rowDeferral(plan, idx, stages);
-            let deferSite: string | undefined = deferral?.site;
+            // does not need it goes first, and the next stage edge looks again (contested-defer.ts). With no such row left the
+            // row plays at once, with no look: its worker then waits logged out for the respawn, at most
+            // OFFLINE_CONTESTED_MAX_RERUNS times (plan-row-live.ts), and the stage fails after that.
+            const deferral = rowDeferral(plan, idx, stages, partWayStage(state.stages));
+            let deferSite = deferral?.site;
             if (deferral) {
                 const contested = plan[idx]!, lost = lostRace.delete(contested.id);
-                const crowd = lost || deferral.hold ? [] : await siteCrowd({ site: deferral.site, account, server: ironServer ?? undefined, owned: ownedAccounts });
-                if (lost || deferral.hold || crowd.length) {
+                const crowded = !lost && !deferral.hold && await siteDefers({ stage: contested.id, site: deferral.site, account, server: ironServer ?? undefined, owned: ownedAccounts, readAgain: !carriedSession });
+                if (lost || deferral.hold || crowded) {
                     const [next] = plan.splice(deferral.target, 1);
                     plan.splice(idx, 0, next!);
                     deferSite = undefined;
-                    console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, players: crowd, lostRace: lost, hold: deferral.hold, next: next!.id })}`);
+                    console.log(`[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: contested.id, site: deferral.site, crowded, lostRace: lost, hold: deferral.hold, resume: deferral.resume, next: next!.id })}`);
                 }
             }
             const stage = withoutWaiting(plan[idx]!, stages, plan.slice(idx + 1));
@@ -1052,6 +1060,7 @@ async function main(): Promise<void> {
                 // The respawn race went to another player: play another row now. This is no fault and no repeat.
                 if (isRowContested(text)) {
                     lostRace.add(stage.id);
+                    if (deferSite) writeSiteMemory(deferSite, afterLostRace(readSiteMemory(deferSite), text, deferSite, Date.now()));
                     saveState(state);
                     idx--;
                     continue;

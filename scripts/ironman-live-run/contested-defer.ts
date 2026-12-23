@@ -2,8 +2,14 @@
 // row that does not need it, and looks at the site again at the next stage edge. The world feed census costs no
 // logged-in tick (packages/core/src/site-census.ts), and a login that finds the rocks taken costs 348 ticks on each open
 // board (live NotHaggis plan-40-rune-axe, both runite rocks held by two players for more than an hour).
-import { censusExclude, playersIn, readWorldRoster, RESOURCE_SITES, siteToken, type ResourceSite, type RosterRow } from '../../packages/core/src/site-census';
-import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeAtomicFile } from '../../packages/core/src/atomic-file';
+import { liveRoot } from '../../packages/core/src/practice-paths';
+import { censusExclude, parseSiteToken, playersIn, readWorldRoster, RESOURCE_SITES, siteToken, type ResourceSite, type RosterRow } from '../../packages/core/src/site-census';
+import { isSpotSite, SPOT_SITES } from '../../packages/core/src/spot-hold';
+import { offlineWaitMs, parseWaitOffline } from '../../packages/core/src/wait-offline';
+import { isLiveWorld, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { siteOfStep } from '../../packages/workers/src/gather/runite-spot';
 import type { StageDef } from './stage-receipt';
 
@@ -49,6 +55,20 @@ export const HOLD_ROWS: readonly { row: string; after: readonly string[]; until:
 export function holdsRow(rows: readonly string[], at: number, target: number): boolean {
     const hold = HOLD_ROWS.find(h => h.row === rows[at]), later = rows.slice(at + 1);
     return !!hold && target > at && !hold.after.some(r => later.includes(r)) && rows.indexOf(hold.until, at + 1) > target;
+}
+
+/**
+ * The stage that the run started last, when it has not passed: a new release, a stop or a fault ended it part-way. A restart
+ * plays it before a contested row, because the account stands at its place with its kit, and the contested row is a trip
+ * away and back (live NotHaggis: 571 ticks between the two steps of fletch-willow).
+ */
+export function partWayStage(records: Readonly<Record<string, { status: string; startedAt?: string }>>): string | null {
+    let last: { id: string; at: number } | null = null;
+    for (const [id, r] of Object.entries(records)) {
+        const at = Date.parse(r.startedAt ?? '');
+        if (Number.isFinite(at) && (!last || at > last.at)) last = { id, at };
+    }
+    return last && records[last.id]!.status !== 'passed' ? last.id : null;
 }
 
 /** Set for a stage that the runner can defer: its lost respawn race ends the stage (plan-row-live.ts), with no wait. */
@@ -123,15 +143,108 @@ export function withEnvOutputs(planned: StageDef, value: string | undefined): St
     return set.stage === planned.id ? { ...planned, outputs: set.outputs } : planned;
 }
 
-/** The other players at `site`; none when the world is not live or the feed gives no roster, so the row plays as planned. */
-export async function siteCrowd(o: {
+/** One look at a site: the other players there and the rows of the roster, or why the feed gave no roster. */
+export type SiteLook = { players: string[]; rows: number } | { error: string };
+
+/**
+ * Reads the world feed once; null when the world is not live, so the row plays as planned. A roster with no row is a feed
+ * fault, because the live world always holds players. The read ends after `timeoutMs`: a carried session can be logged in.
+ */
+export async function lookAtSite(o: {
     site: ResourceSite; account: string; server: string | undefined; owned: (server: string) => Iterable<string>;
-    read?: () => Promise<RosterRow[]>;
-}): Promise<string[]> {
-    if (!isLiveWorld(o.server)) return [];
+    read?: () => Promise<RosterRow[]>; timeoutMs?: number;
+}): Promise<SiteLook | null> {
+    if (!isLiveWorld(o.server)) return null;
     try {
-        return playersIn(await (o.read ?? readWorldRoster)(), RESOURCE_SITES[o.site], censusExclude({ site: o.site, account: o.account, owned: o.owned(o.server!) }));
+        const roster = await (o.read ?? (() => readWorldRoster(o.timeoutMs ?? LOOK_TIMEOUT_MS)))();
+        if (!roster.length) return { error: 'empty roster' };
+        return { players: playersIn(roster, RESOURCE_SITES[o.site], censusExclude({ site: o.site, account: o.account, owned: o.owned(o.server!) })), rows: roster.length };
+    } catch (e) {
+        return { error: String(e instanceof Error ? e.message : e) };
+    }
+}
+/** The longest read of one look. A read takes about 4 seconds. */
+export const LOOK_TIMEOUT_MS = 10_000;
+
+/** What the runs know of a site. Times are wall-clock milliseconds. */
+export interface SiteMemory {
+    /** The last look with other players, or the last lost race, and the players of the last look that saw any. */
+    heldAt?: number; players?: string[];
+    /** The first look that saw no player after `heldAt`. */
+    emptySince?: number;
+    /** After a lost race: the end of the worker's wait_offline. It is the full respawn delay when nobody saw the ore go. */
+    waitUntil?: number;
+}
+export type SiteVerdict = { defer: boolean; why: 'players' | 'respawn' | 'held-before' | 'feed-error' | 'free' | 'feed-error-no-crowd'; memory: SiteMemory };
+
+/** A crowd older than this does not hold a site. The longest planned row (qp-frem-ikov-misc, 15,497 ticks) is 1.7 hours. */
+export const CROWD_MEMORY_MS = 4 * 3600_000;
+/** The full respawn delay of the site: the player count only shortens it (spot-hold.ts SPOT_SITES). */
+export const siteRespawnMs = (site: ResourceSite): number => (isSpotSite(site) ? SPOT_SITES[site].respawnTicks : SPOT_SITES['heroes-runite'].respawnTicks) * LIVE_TICK_MS;
+
+/**
+ * Whether the row of a site waits after `look`. Players come back to a runite rock at each respawn, so one empty look after
+ * a crowd proves nothing: the site is free when two looks at least one respawn apart, and each look between them, saw no
+ * other player. A lost race holds the site until its wait ends. A feed fault defers beside a remembered crowd.
+ */
+export function judgeSite(memory: SiteMemory, look: SiteLook, nowMs: number, respawnMs: number): SiteVerdict {
+    if ('players' in look && look.players.length) {
+        const { emptySince: _, ...rest } = memory;
+        return { defer: true, why: 'players', memory: { ...rest, heldAt: nowMs, players: look.players } };
+    }
+    const held = memory.heldAt !== undefined && nowMs - memory.heldAt < CROWD_MEMORY_MS;
+    const next: SiteMemory = 'players' in look && held ? { ...memory, emptySince: memory.emptySince ?? nowMs } : memory;
+    if (memory.waitUntil !== undefined && nowMs < memory.waitUntil) return { defer: true, why: 'respawn', memory: next };
+    if ('error' in look) return held ? { defer: true, why: 'feed-error', memory: next } : { defer: false, why: 'feed-error-no-crowd', memory: next };
+    if (held && nowMs - next.emptySince! < respawnMs) return { defer: true, why: 'held-before', memory: next };
+    return { defer: false, why: 'free', memory: {} };
+}
+
+/** The memory after a lost race. `text` is the output of the stage (rune-axe.ts RUNITE_PLAYERS and wait_offline lines). */
+export function afterLostRace(memory: SiteMemory, text: string, site: ResourceSite, nowMs: number): SiteMemory {
+    const line = text.split('\n').filter(l => /^RESULT fail /.test(l) && parseSiteToken(l) === site).at(-1);
+    const ticks = line ? parseWaitOffline(line) : null;
+    const names = [...(text.match(/^RUNITE_PLAYERS (\[.*\])\s*$/m)?.[1] ?? '').matchAll(/"name":"([^"]+)"/g)].map(m => m[1]!);
+    const { emptySince: _, ...rest } = memory;
+    return { ...rest, heldAt: nowMs, ...(names.length ? { players: names } : {}), waitUntil: nowMs + (ticks === null ? siteRespawnMs(site) : offlineWaitMs(ticks)) };
+}
+
+/** The memory of every deferred site, one file for all runs of this machine. It stays through a runner restart. */
+export const siteMemoryPath = (base?: string): string => join(liveRoot(base), 'contested-sites.json');
+function readSites(path: string): Record<string, SiteMemory> {
+    try {
+        const all: unknown = JSON.parse(readFileSync(path, 'utf8'));
+        return all && typeof all === 'object' && !Array.isArray(all) ? all as Record<string, SiteMemory> : {};
     } catch {
-        return [];
+        return {};
+    }
+}
+export const readSiteMemory = (site: ResourceSite, path = siteMemoryPath()): SiteMemory => readSites(path)[site] ?? {};
+/** A failed write only loses the memory, so it does not stop a run. */
+export function writeSiteMemory(site: ResourceSite, memory: SiteMemory, path = siteMemoryPath()): void {
+    try {
+        writeAtomicFile(path, `${JSON.stringify({ ...readSites(path), [site]: memory })}\n`, { ensureDir: true });
+    } catch (e) {
+        console.log(`[live-runner] SITE_MEMORY_WRITE_FAILED ${String(e)}`);
+    }
+}
+
+/**
+ * The look of the runner before a row that needs `site`: true defers the row. It reads the feed a second time after a
+ * fault, only when the row would play. Each read and the verdict go to the log. False on a world that is not live.
+ */
+export async function siteDefers(o: Parameters<typeof lookAtSite>[0] & {
+    stage: string; now?: () => number; path?: string; log?: (line: string) => void;
+    /** False for one read only: a carried session is logged in, and each read costs its ticks. */
+    readAgain?: boolean;
+}): Promise<boolean> {
+    const now = o.now ?? Date.now, log = o.log ?? (l => console.log(l));
+    for (let read = 1; ; read++) {
+        const look = await lookAtSite(o);
+        if (!look) return false;
+        const { defer, why, memory } = judgeSite(readSiteMemory(o.site, o.path), look, now(), siteRespawnMs(o.site));
+        writeSiteMemory(o.site, memory, o.path);
+        log(`[live-runner] SITE_LOOK ${JSON.stringify({ stage: o.stage, site: o.site, read, ...look, defer, why, memory })}`);
+        if (defer || !('error' in look) || read === 2 || o.readAgain === false) return defer;
     }
 }

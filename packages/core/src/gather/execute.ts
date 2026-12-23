@@ -234,12 +234,22 @@ export function tourCostToGo(rest: readonly (readonly Tile[] | null)[], destinat
 }
 
 // A gather's sources ranked by the walk to each plus the cheapest walk on through the later gathers to the destination.
-// With nothing after it the nearest-first order stands.
-export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Tile[], here: Tile, toGo: ((t: Tile) => number) | null): Tile[] {
+// With nothing after it the nearest-first order stands. `credit` is taken off a source's cost (stopCredit).
+export function rankSourcesForTour(sources: readonly Tile[], extra: readonly Tile[], here: Tile, toGo: ((t: Tile) => number) | null, credit: (t: Tile) => number = () => 0): Tile[] {
     if (!toGo) return [...sources];
     const all = [...sources];
     for (const t of extra) if (!all.some(u => u.x === t.x && u.z === t.z && u.level === t.level)) all.push(t);
-    return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
+    return all.map((t, i) => ({ t, i, c: cheb(here, t) + toGo(t) - credit(t) })).sort((a, b) => a.c - b.c || a.i - b.i).map(x => x.t);
+}
+
+// A `use` source beside a source of a later gather adds no walk, while a source between two stops only seems to add none:
+// the straight line passes walls. From the Falador general store to the pie dish in the Varrock palace kitchen, the pump
+// at 3038,3353 is 4 Chebyshev tiles cheaper than the kitchen sink at 3224,3494, and its walk is 474 tiles against 331.
+const STOP_REACH = 4;
+const STOP_CREDIT = 8;
+export function stopCredit(rest: readonly (readonly Tile[] | null)[]): (t: Tile) => number {
+    const stops = rest.flatMap(set => set ?? []);
+    return t => (stops.some(u => u.level === t.level && cheb(u, t) <= STOP_REACH) ? STOP_CREDIT : 0);
 }
 
 // The shortest walk from `start` through one tile of each set, in list order, to the destination (Chebyshev tiles). A
@@ -1348,7 +1358,7 @@ export async function gatherItems(
         }
         const rest = tourSets.slice(i + 1);
         const toGo = ranksByTour(gathers, i, destination) ? tourCostToGo(rest, destination) : null;
-        if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo);
+        if (toGo) sources = rankSourcesForTour(sources, tourSets[i] ?? [], here(), toGo, g.how === 'use' ? stopCredit(rest) : undefined);
         if (g.how === 'mine') sources = preferMineClusters(sources, g.id, Math.max(1, target - held(g.id)), here());
         if (g.how === 'spawn' && g.id === 401 && gathers[i + 1]?.id === 1781) sources = seaweedForRange(sources, destination);
         // The rat pen (RAT_PEN) beats the southern site by distance but has no route
