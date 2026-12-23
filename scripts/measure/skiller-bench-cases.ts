@@ -1761,6 +1761,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 857, count: 1 }, { id: 884, count: 1000 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 225, count: 8 },
           { id: 563, count: 3 }, { id: 556, count: 3 }, { id: 555, count: 1 }, { id: 385, count: 5 }] },
     },
+    // The same gather with melee, as the live DeadHaggis and MoreHaggis played it: the adamant sword and no arrows. The
+    // peninsula case is one player alone there; the ice-dungeon case is the site that pickHobgoblinSite
+    // (frem-ikov-misc-prep.ts) takes when two or more players share the peninsula.
+    ...(['peninsula', 'ice-dungeon'] as const).map(site => ({
+      key: `extra:ikov-limps-melee-${site}`, script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=9000', `HOB_SITE=${site}`],
+      pass: (s: string) => ok(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
+      timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 74, Magic: 74, Prayer: 81, Agility: 82 },
+        equipment: [{ id: 1287, count: 1, slot: 3 }],
+        bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
+          { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    })),
     // The same gather from the Seers bank, where the step opens on a first run: the Magic shortbow from the banked magic
     // log and bow string (Fletching 99 after plan-43 fletch-willow), then the peninsula hobgoblins.
     {

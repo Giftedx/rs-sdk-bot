@@ -3,7 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
-import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
+import { DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, noTargetReason, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -28,6 +29,50 @@ test('the peninsula spawn list matches the server map square m45_51', () => {
         .filter((m): m is RegExpExecArray => m !== null)
         .map(m => ({ x: 45 * 64 + Number(m[1]), z: 51 * 64 + Number(m[2]) }));
     expect(spawns.sort((a, b) => a.x - b.x || a.z - b.z)).toEqual([...PENINSULA_HOBGOBLIN_SPAWNS].sort((a, b) => a.x - b.x || a.z - b.z));
+});
+
+test('the ice dungeon spawn list matches the server map square m47_149, and its spot sees every spawn', () => {
+    const { spot } = HOBGOBLIN_SITES['ice-dungeon'];
+    for (const sp of ICE_HOBGOBLIN_SPAWNS) {
+        expect(hobgoblinInBounds('ice-dungeon', sp)).toBe(true);
+        expect(Math.max(Math.abs(sp.x - spot.x), Math.abs(sp.z - spot.z))).toBeLessThanOrEqual(15);
+    }
+    // The pirates east of the hobgoblins.
+    expect(hobgoblinInBounds('ice-dungeon', { x: 3044, z: 9581 })).toBe(false);
+    const map = join(import.meta.dir, '../../vendor/rs-sdk/server/content/maps/m47_149.jm2');
+    if (!existsSync(map)) return;
+    const spawns = readFileSync(map, 'utf8').split('==== NPC ====')[1]!.split('====')[0]!.split(/\r?\n/)
+        .map(line => /^0 (\d+) (\d+): (122|123)$/.exec(line.trim()))
+        .filter((m): m is RegExpExecArray => m !== null)
+        .map(m => ({ x: 47 * 64 + Number(m[1]), z: 149 * 64 + Number(m[2]) }));
+    expect(spawns).toEqual([...ICE_HOBGOBLIN_SPAWNS]);
+});
+
+test('the farm leaves the peninsula for the ice dungeon when two or more players share it', () => {
+    const at = (peninsula: number, ice: number) => pickHobgoblinSite({ peninsula, 'ice-dungeon': ice }, 20);
+    expect(at(0, 0)).toBe('peninsula');
+    expect(at(1, 0)).toBe('peninsula');
+    expect(at(2, 0)).toBe('ice-dungeon');
+    expect(at(4, 0)).toBe('ice-dungeon');
+    expect(at(4, 4)).toBe('peninsula');
+    // Too few roots left to pay for the longer walk.
+    expect(pickHobgoblinSite({ peninsula: 2, 'ice-dungeon': 0 }, 1)).toBe('peninsula');
+});
+
+test('the census counts the other players at each site on the live server only', async () => {
+    const rows = [[1, 'Steve044', 2917, 3270, 0, 60], [2, 'NotHaggis', 2911, 3281, 0, 123], [3, 'Icy', 3012, 9580, 0, 60], [4, 'Upstairs', 2911, 3281, 1, 60]] as never;
+    expect(await hobgoblinCrowd('NotHaggis', LIVE_SERVER, async () => rows)).toEqual({ peninsula: 1, 'ice-dungeon': 1 });
+    expect(await hobgoblinCrowd('NotHaggis', 'localhost', async () => rows)).toBeNull();
+    expect(await hobgoblinCrowd('NotHaggis', LIVE_SERVER, async () => { throw Error('feed'); })).toBeNull();
+});
+
+test('a tick with no target names its reason', () => {
+    const npc = { hp: 29, reachable: true, distance: 4, taken: false, failed: false };
+    expect(noTargetReason([])).toBe('none-in-view');
+    expect(noTargetReason([{ ...npc, hp: 0 }])).toBe('dying');
+    expect(noTargetReason([{ ...npc, taken: true }, { ...npc, hp: 0 }])).toBe('other-player');
+    expect(noTargetReason([{ ...npc, taken: true }, { ...npc, failed: true }])).toBe('retry-later');
+    expect(noTargetReason([{ ...npc, reachable: false }])).toBe('out-of-reach');
 });
 
 test('idleRecenterTile walks back to the spot only from beyond the radius', () => {
@@ -70,6 +115,7 @@ test('magicShortbowMakeable needs Fletching 80, a bow string, and a log with a k
 test('a session that ended on the hobgoblin peninsula resumes at Falador West, not Seers', () => {
     // Live IronKilt plan-44: the session dropped at (2909,3287) mid-kills; the Seers bank walk from there failed to plan.
     expect(ikovResumeBank({ worldX: 2909, worldZ: 3287, level: 0 })).toEqual({ x: 2946, z: 3368, level: 0 });
+    expect(ikovResumeBank({ worldX: 3012, worldZ: 9580, level: 0 })).toEqual({ x: 2946, z: 3368, level: 0 });
     expect(ikovResumeBank({ worldX: 2948, worldZ: 3370, level: 0 })).toEqual({ x: 2946, z: 3368, level: 0 });
     expect(ikovResumeBank({ worldX: 3094, worldZ: 3493, level: 0 })).toEqual({ x: 3094, z: 3491, level: 0 });
     // A fresh arrival from Rellekka, and a player upstairs, go to Seers.
