@@ -1332,23 +1332,23 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The quest sweep at that state from the Ardougne south bank (the walker has no route from the Grand Tree bank on
     // level 1): it packs no blood runes and no prayer potion (melee at
     // Strength 83, FIRE_MELEE_STRENGTH), the bronze sword from the bank and the coins for the gnome food.
-    { key: 'extra:ironman-mm-melee', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
+    { key: 'extra:ironman-mm-melee', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['sweep', 'mm'], timeoutMs: 900_000,
       presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: IRONMAN_MM_SKILLS, varps: { 111: 9, 150: 160 }, inventory: [], equipment: [],
         bank: [{ id: 1277, count: 1 }, { id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2060 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_FIRE_MELEE /m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // The whole quest from preset quest_mm's start at that state: the gold bar, the ball of wool and 2,000 coins for the
     // Gnome Waiter's battas and crunchies; no runes, no prayer potions, no food, no antipoison.
-    { key: 'extra:ironman-mm-direct', script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
+    { key: 'extra:ironman-mm-direct', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm', scriptArgs: ['mm'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mm!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
         inventory: [{ id: 2357, count: 1 }, { id: 1759, count: 1 }, { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^NOTE meals bought [1-9]/m.test(s) && /^NOTE demon down after \d+ ticks casts=0 melee=[1-9]/m.test(s) },
     // Two parts of that quest at that state, each with the patrol trace (MM_TRACE): the Ape Atoll landing to the first
     // knockout and the jail lock (stage 80), and the monkey child's garden from 2746,2800 to the talisman (stage 108).
-    { key: 'extra:ironman-mm-jail', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s70', scriptArgs: ['mm', 'MM_FROM=70', 'MM_STOP=80', 'MM_TRACE=1'], timeoutMs: 300_000,
+    { key: 'extra:ironman-mm-jail', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s70', scriptArgs: ['mm', 'MM_FROM=70', 'MM_STOP=80', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s70!, skills: IRONMAN_MM_SKILLS, equipment: [{ id: 1277, count: 1, slot: 3 }],
         inventory: [{ id: 4004, count: 1 }, ...Array.from({ length: 10 }, () => ({ id: 2227, count: 1 }))] },
       pass: (s: string) => ok(s) && /^NOTE jail1 out at \d+ wait=\d+/m.test(s) },
-    { key: 'extra:ironman-mm-garden', script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
+    { key: 'extra:ironman-mm-garden', offlineWait: true, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s107', scriptArgs: ['mm', 'MM_FROM=107', 'MM_STOP=108', 'MM_TRACE=1'], timeoutMs: 300_000,
       presetConfig: { ...PRESETS.quest_mm_s107!, skills: IRONMAN_MM_SKILLS },
       pass: (s: string) => ok(s) && /^NOTE child done /m.test(s) },
     // From Awowogei to the zoo. Collect the monkey and get the minder to let the player out.

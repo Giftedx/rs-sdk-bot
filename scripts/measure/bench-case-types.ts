@@ -17,4 +17,11 @@ export type BenchCase = {
   companions?: { suffix: string; preset: string; presetConfig?: SaveConfig }[];
   output?: RegExp;
   known?: string;
+  // The worker waits for a world event logged out (packages/core/src/wait-offline.ts offlineClock): the engine gets the
+  // save port, which runs the parked world.
+  offlineWait?: boolean;
 };
+
+/** True when a lockstep case needs the engine's save port (packages/practice/src/save-endpoint.ts). */
+export const needsSavePort = (c: Pick<BenchCase, 'key' | 'offlineWait'>): boolean =>
+  c.offlineWait === true || c.key.startsWith('extra:route:ironman-plan-stages:');

@@ -14,6 +14,7 @@ import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
 import { isActiveSpecialist } from '../specialist-boards';
+import { loginWaitOf } from '../relog-chain';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
 import { assertVendorRewritesApplied } from '../vendor-rewrite';
 import { gameDialAddress, installGameWebSocketProxy } from '../websocket-proxy';
@@ -209,9 +210,10 @@ export async function startInProcessSession(
                     patient: !deps.planLock && (deps.patientClaim === true || ((deps.soloProcess ?? soloProcess()) && (deps.countBots ?? botsInThisProcess)() === 1)),
                 });
             }
-            await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call.
+            await loginWaitOf(opts.name)?.();
+            await deps.beforeConnect?.(); // A stop or expired permit can land during the Git call or the wait.
             if (trade && tradeClaim) trade.prepare(tradeClaim);
-        }
+        } else await loginWaitOf(opts.name)?.();
         const claim = sharedClaim ?? tradeClaim;
         const lifecycle = claim ? {
             ...deps.lifecycle,

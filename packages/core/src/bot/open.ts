@@ -41,7 +41,7 @@ import {
 } from './rules';
 import { finish } from './settle';
 import { currentHostedScope } from './host-scope';
-import { RELOG_REOPEN, setRelogHook } from './relog';
+import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
 
@@ -483,6 +483,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
     }
     // A relog (relog.ts) logs in again with the same options, so the script's stop callbacks follow the new session.
     setRelogHook(s, RELOG_REOPEN, () => openBot(name, opts));
+    if (!localServer) setRelogHook(s, RELOG_GATE, async () => (await import('../worker-release')).assertLiveWorkerReleaseAsync(server));
     return s;
     } catch (err) {
         stopSessionMonitors(s);

@@ -15,13 +15,17 @@ import {
     gardenWalkPrayer,
     GARDEN_BEND,
     templeEdgeStall,
+    AUNT_LAP_TICKS,
     auntGardenExitTicks,
+    auntLoginWait,
     auntTicksToGarden,
     bridgeStagingWaypoints,
     inAuntGarden,
     JAIL_FALLBACK_ITER,
     jailDashBranch,
+    jailExitTicks,
     jailPickBranch,
+    jailRelogPays,
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
@@ -553,6 +557,51 @@ describe('Monkey Madness pure helpers', () => {
         // Fallback after JAIL_FALLBACK_ITER loops: no guard within 4 tiles of 2771,2796.
         expect(jailPickBranch([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800 }, REST], JAIL_FALLBACK_ITER)).toBe('fallback');
         expect(jailPickBranch([{ x: 2772, z: 2797, prevX: 2772, prevZ: 2798 }, REST], JAIL_FALLBACK_ITER)).toBe('wait');
+    });
+
+    test('jailExitTicks counts the rest of the guard shift that the live tick record shows', () => {
+        // FastHaggis, second jail wait: in at 2770,2799 on tick 616, down on 628, out of the lane on 708.
+        expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2798, stood: 0 }, REST])).toEqual([92]);
+        expect(jailExitTicks([{ x: 2772, z: 2801, prevX: 2771, prevZ: 2801, stood: 0 }, REST])).toEqual([88]);
+        // The two rounds of the lane look the same: 40 ticks apart.
+        expect(jailExitTicks([{ x: 2772, z: 2800, prevX: 2772, prevZ: 2801, stood: 0 }, REST])).toEqual([40, 80]);
+        expect(jailExitTicks([{ x: 2771, z: 2796, prevX: 2772, prevZ: 2796, stood: 3 }, REST])).toEqual([25, 65]);
+        expect(jailExitTicks([{ x: 2772, z: 2801, prevX: 2772, prevZ: 2800, stood: 7 }, REST])).toEqual([1, 41]);
+        // First seen standing: the least that fits. Leaving or resting guards: a whole shift. No guard: nothing known.
+        expect(jailExitTicks([{ x: 2771, z: 2796 }, REST])[0]).toBe(21);
+        expect(jailExitTicks([{ x: 2770, z: 2799, prevX: 2770, prevZ: 2800, stood: 0 }, REST])).toEqual([94]);
+        expect(jailExitTicks([])).toEqual([]);
+    });
+
+    test('a jail relog waits out only what costs more than the relog', () => {
+        expect(jailRelogPays([88], 17)).toBe(true);
+        expect(jailRelogPays([19], 17)).toBe(false);
+        expect(jailRelogPays([5, 45], 17)).toBe(false);
+        expect(jailRelogPays([20, 60], 17)).toBe(true);
+        expect(jailRelogPays([], 17)).toBe(false);
+        // After a relog the nearest exit was the aim: it goes again only when that one is past.
+        expect(jailRelogPays([1, 41, 81], 17, true)).toBe(false);
+        expect(jailRelogPays([40, 80], 17, true)).toBe(true);
+    });
+
+    test('auntLoginWait lands in the garden only while the aunt stays away', () => {
+        const need = 14;
+        // Live FastHaggis: the bananas go at 1580 with the aunt in her house, and she is away for 76 ticks more.
+        for (const [x, z, stood] of [[2733, 2792, 0], [2742, 2794, 3], [2743, 2792, 30], [2737, 2794, 10], [2741, 2786, 1]] as const) {
+            for (const dial of [3, 17]) for (const elapsed of [1, 45, 120]) {
+                const wait = auntLoginWait({ x, z }, stood, elapsed, dial, need);
+                expect(wait).toBeLessThan(AUNT_LAP_TICKS);
+                // Her place on each arrival tick, played forward from the forecast that the garden jobs use.
+                const ahead = (t: number): number => (elapsed + wait + t) % AUNT_LAP_TICKS;
+                const toGarden = auntTicksToGarden({ x, z }, stood)!;
+                if (toGarden > 0) {
+                    const due = toGarden % AUNT_LAP_TICKS, first = ahead(Math.floor(dial / 4)), last = ahead(dial + need);
+                    if (first <= last) expect(due < first || due > last).toBe(true);
+                }
+            }
+        }
+        // Off her patrol there is no forecast: log in at once.
+        expect(auntLoginWait({ x: 2750, z: 2790 }, 0, 10, 17, need)).toBe(0);
     });
 
     test('jailDashBranch runs west only when no guard can come within 1 tile of the run', () => {

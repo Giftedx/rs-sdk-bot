@@ -32,4 +32,4 @@ export {
 export { closeTimeoutMs, finish, settle } from './bot/settle';
 export { accountOnline, bindHostedScope, currentHostedScope, rawConsole } from './bot/host-scope';
 export { accountOf, getWorld, openBot, warmStaticBotTables } from './bot/open';
-export { BORROWED_FROM, RELOG_LOGOUT, RELOG_REOPEN, borrowedFrom, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogLogout, relogSession, setRelogHook, settleTargets } from './bot/relog';
+export { BORROWED_FROM, RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, borrowedFrom, canRelog, chainTick, isRelogEnded, isRelogPending, latestSession, relogAllowed, relogLogout, relogSession, setRelogHook, settleTargets } from './bot/relog';

@@ -1,5 +1,6 @@
 // Pure spatial and patrol helpers for Monkey Madness (scripts/generated/quest-mm.ts):
 // Dugopul corridor staging, temple guard 2x2 BFS escape, and jail patrol lockpick timing.
+import { relogTicksPerBoard } from '../../../core/src/relog-cost';
 
 export interface Point2D {
     x: number;
@@ -474,6 +475,8 @@ export interface PatrolGuardState {
     z: number;
     prevX?: number;
     prevZ?: number;
+    /** Ticks it has stood on its tile (0 on the tick it arrived); undefined when its arrival was not seen. */
+    stood?: number;
 }
 
 export type JailPickBranch = 'outbound' | 'fallback' | 'wait';
@@ -521,6 +524,68 @@ export function jailPickBranch(guards: readonly PatrolGuardState[], iter: number
     if (out && guards.every(g => g === out || inRestRoom(g))) return 'outbound';
     if (iter >= JAIL_FALLBACK_ITER && !guards.some(g => cheb(g, 2771, 2796) <= 4)) return 'fallback';
     return 'wait';
+}
+
+/**
+ * One shift of the active guard: each SW tile from its first step off route stop 0 to the lane top it leaves by, and
+ * the ticks on it (route 1 to 10 of quest_mm.enum mm_jail_patrol_route, a pause of 6 and the timer=2 rounding at the lane
+ * stops). FastHaggis' tick record holds three shifts of exactly these ticks, and its three exits are 228 and 684 ticks
+ * apart, 2 and 6 periods, also with nobody in the jail in between.
+ */
+const JAIL_SHIFT: readonly (readonly [x: number, z: number, ticks: number])[] = (() => {
+    const top = [2772, 2801, 8] as const;
+    const down = [2800, 2799, 2798, 2797].map(z => [2772, z, 1] as const);
+    const low = [[2772, 2796, 8], [2771, 2796, 8], [2772, 2796, 8]] as const;
+    const up = [2797, 2798, 2799, 2800].map(z => [2772, z, 1] as const);
+    return [
+        [2769, 2798, 1], [2770, 2798, 1], [2770, 2799, 1], [2770, 2800, 1], [2770, 2801, 1], [2771, 2801, 1],
+        top, ...down, ...low, ...up, top, ...down, ...low, ...up, top,
+    ];
+})();
+export const JAIL_SHIFT_TICKS = JAIL_SHIFT.reduce((n, [, , t]) => n + t, 0);
+/** Ticks from one exit window of the jail to the next. The other guard's walk to route stop 0 can add a few. */
+export const JAIL_PERIOD_TICKS = 114;
+
+/**
+ * Ticks until the active guard leaves the lane, which is when jailPickBranch picks: one value for each place of the
+ * shift that fits its tile, its last tile and its time there. The two rounds of the lane look the same, so there can be
+ * two values, 40 ticks apart. With no guard on shift the next shift starts, at the earliest, on the next tick. Empty
+ * with no guard in view.
+ */
+export function jailExitTicks(guards: readonly PatrolGuardState[]): number[] {
+    if (!guards.length) return [];
+    const out: number[] = [];
+    for (const g of guards) {
+        for (let i = 0; i < JAIL_SHIFT.length; i++) {
+            const [x, z, ticks] = JAIL_SHIFT[i]!;
+            if (g.x !== x || g.z !== z) continue;
+            const before = JAIL_SHIFT[i - 1];
+            if (g.prevX !== undefined && before && (before[0] !== g.prevX || before[1] !== g.prevZ)) continue;
+            if (g.prevX !== undefined && !before && g.prevX > x) continue; // on its way out, west of the column
+            let left = ticks - Math.min(g.stood ?? ticks - 1, ticks - 1);
+            for (let k = i + 1; k < JAIL_SHIFT.length; k++) left += JAIL_SHIFT[k]![2];
+            out.push(left);
+        }
+    }
+    return out.length ? [...new Set(out)].sort((a, b) => a - b) : [JAIL_SHIFT_TICKS];
+}
+
+/** The new session needs this many ticks in the cell before the guard leaves: its last tile and the step to the door. */
+export const JAIL_READY_TICKS = 2;
+/** Relogs for one jail wait: the second one follows a first that aimed at the wrong round of the lane. */
+export const JAIL_RELOG_MAX = 2;
+
+/**
+ * Whether a relog costs each open board fewer ticks than the rest of the jail wait. The price is the relog, the ticks the
+ * login is early (half the dial spread, on average) and, when two exits fit, half of a second relog. `again`: the bot
+ * logged in for the nearest exit, so it stays while that one can still come.
+ */
+export function jailRelogPays(exits: readonly number[], dialTicks: number, again = false): boolean {
+    if (!exits.length) return false;
+    const price = relogTicksPerBoard() + JAIL_READY_TICKS + dialTicks / 2;
+    if (again) return Math.min(...exits) > price;
+    const mean = exits.reduce((n, e) => n + e, 0) / exits.length;
+    return mean > price * (exits.length > 1 ? 1.5 : 1);
 }
 
 export type JailDashBranch = 'direct' | 'south' | 'hold';
@@ -612,6 +677,36 @@ export function auntTicksToGarden(at: { x: number; z: number }, stood?: number):
         }
     }
     return best;
+}
+
+// The aunt's tile on each tick of one lap of her patrol, from her arrival at stop 0.
+const AUNT_LAP: readonly { x: number; z: number; stood: number }[] = AUNT_PATROL.flatMap((stop, i) => [
+    ...Array.from({ length: stop.wait }, (_, stood) => ({ x: stop.x, z: stop.z, stood })),
+    ...auntLeg(i).slice(0, -1).map(p => ({ ...p, stood: 0 })),
+]);
+export const AUNT_LAP_TICKS = AUNT_LAP.length;
+
+/**
+ * The logged-out ticks to wait before a login into her garden, so that the aunt is out of it when the bot arrives and
+ * stays out for `need` ticks. `at` and `stood` are her place when the clock started, `elapsed` the ticks since then. The
+ * login ends `dialTicks` / 4 to `dialTicks` ticks after the wait. 0 when she is off her patrol: no forecast.
+ */
+export function auntLoginWait(at: { x: number; z: number }, stood: number | undefined, elapsed: number, dialTicks: number, need: number): number {
+    const onTile = AUNT_LAP.flatMap((p, i) => p.x === at.x && p.z === at.z ? [i] : []);
+    if (!onTile.length) return 0;
+    const longest = Math.max(...onTile.map(i => AUNT_LAP[i]!.stood));
+    const places = stood === undefined ? onTile : onTile.filter(i => AUNT_LAP[i]!.stood === Math.min(stood, longest));
+    const inGarden = (from: number, t: number): boolean => {
+        const p = AUNT_LAP[(from + Math.round(t)) % AUNT_LAP_TICKS]!;
+        return inAuntGarden(p.x, p.z);
+    };
+    const clear = (wait: number): boolean => {
+        const from = elapsed + wait + Math.floor(dialTicks / 4), to = elapsed + wait + dialTicks + need;
+        for (let t = from; t <= to; t++) if (places.some(i => inGarden(i, t))) return false;
+        return true;
+    };
+    for (let wait = 0; wait < AUNT_LAP_TICKS; wait++) if (clear(wait)) return wait;
+    return 0;
 }
 
 /** Ticks the bot needs to leave the aunt's garden from (x,z): run to 2746,2799 (the garden's way out, 2746,2796) plus 1. */

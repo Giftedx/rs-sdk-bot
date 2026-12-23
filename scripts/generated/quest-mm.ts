@@ -10,6 +10,8 @@
 // MM_STOP=<n> ends the run (as a pass) at that milestone.
 import { openQuest, fireCast, fireSpell as resolveFireSpell, type PlanToken } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
+import { relogAllowed, relogSession } from '../../packages/core/src/bot/relog';
+import { offlineClock, waitForEvent, type OfflineClock } from '../../packages/core/src/wait-offline';
 import { componentId } from '../../packages/core/src/logout';
 import { holdSessionPrayer, protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -27,9 +29,15 @@ import {
     gardenCrossingReady,
     gardenWalkPrayer,
     auntGardenExitTicks,
+    auntLoginWait,
     auntTicksToGarden,
     jailDashBranch,
+    jailExitTicks,
     jailPickBranch,
+    jailRelogPays,
+    JAIL_PERIOD_TICKS,
+    JAIL_READY_TICKS,
+    JAIL_RELOG_MAX,
     jailStagingTile,
     jailStagingWalkReady,
     demonOffencePrayers,
@@ -132,7 +140,41 @@ export interface QuestMMOptions {
     onBattleOrders?: (s: Session) => Promise<void>;
 }
 
+/** Where a new session goes on after a relog inside the quest, with the state that the first login read. */
+interface MMLeg {
+    from: number;
+    session?: Session;
+    weapon0?: number;
+    travelCoins: number;
+    /** Relogs spent on the jail wait that the leg starts in. */
+    jailRelogs: number;
+    /** The child has the bananas and the relog cleared his toy timer. */
+    toyReady: boolean;
+}
+/** Thrown by a leg when its session was replaced: the next leg starts on the new one. */
+class MMRelogged { constructor(readonly leg: MMLeg) {} }
+// A relog that fails after the logout ends the quest, and Monkey Madness has no resume, so its login gets more tries.
+const MM_RELOG_ATTEMPTS = 40;
+/** Ticks in the cell before the first logout click: the last arrow is about 8 ticks old on arrival, and 16 block it. */
+const JAIL_LOGOUT_TICKS = 8;
+/** Ticks the aunt's forecast can be off after a logged-out wait of up to one lap. */
+const AUNT_LOGIN_SPARE = 6;
+
+/**
+ * Plays Monkey Madness. A leg that relogs (the jail's exit window, the child's toy timer) hands the new session to the
+ * next leg. A caller that passes its own session keeps using it, so that run never relogs. MM_RELOG=0 turns relogs off.
+ */
 export async function runQuestMM(opts: QuestMMOptions = {}): Promise<void> {
+    const mayRelog = !opts.session && !opts.keepAlive && process.env.MM_RELOG !== '0';
+    let leg: MMLeg = { from: Number(process.env.MM_FROM ?? 0), travelCoins: 0, jailRelogs: 0, toyReady: false };
+    for (;;) {
+        const next = await runMMLeg(opts, leg, mayRelog);
+        if (!next) return;
+        leg = next;
+    }
+}
+
+async function runMMLeg(opts: QuestMMOptions, leg: MMLeg, mayRelog: boolean): Promise<MMLeg | null> {
 const handoff = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevQuestId = handoff.QUEST_SCRIPT_ID;
 handoff.QUEST_SCRIPT_ID = 'quest-mm';
@@ -140,7 +182,8 @@ handoff.QUEST_SCRIPT_ID = 'quest-mm';
 // at 20 HP on the jail lane), so eatAt 0 turns it off and the tick below eats at MM_EAT_AT.
 let eatBananas = false;
 const q = await openQuest({
-    session: opts.session,
+    session: leg.session ?? opts.session,
+    ownsSession: !!leg.session,
     stop: opts.stop,
     cap: opts.cap ?? Number(process.env.MM_CAP ?? 9000),
     eatAt: opts.eatAt ?? 0,
@@ -203,7 +246,7 @@ try {
         }
         hp0 = h;
     });
-    const FROM = Number(process.env.MM_FROM ?? 0);
+    const FROM = leg.from;
     const STOP = Number(process.env.MM_STOP ?? 999);
     const ms = async (k: number | string): Promise<void> => { q.milestone(k); if (typeof k === 'number' && k >= STOP) await q.end(true, `stopped at ${k}`); };
     const near3 = (l: any, p: { x: number; z: number }, r: number) => Math.max(Math.abs(l.x - p.x), Math.abs(l.z - p.z)) <= r;
@@ -213,7 +256,7 @@ try {
     const client: any = (q.s as any).client;
     // The melee weapon worn at the start (a strict account's, quest sweep fireMeleeWeapon): the greegree takes the weapon
     // slot on the atoll, so the weapon goes back on at the demon. A start on the atoll with the greegree worn has none.
-    const weapon0: number | undefined = q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387 && i.id !== ITEM.greegree)?.id;
+    const weapon0: number | undefined = leg.weapon0 ?? q.s.sdk.getEquipment().find((i: any) => i?.slot === 3 && i.id !== 1387 && i.id !== ITEM.greegree)?.id;
 
     // A page that opens during a walk (a level-up, a stray NPC line) is clicked through, so the walk goes on.
     let walking = false;
@@ -510,7 +553,7 @@ try {
     // The staged kit has seven items. Daero takes the orders before the
     // five-banana handoff, releasing the fifth slot.
     const MEAL_TARGET = 20, MEAL_SPARE_SLOTS = process.env.IRONMAN_LIVE_STAGE === '1' ? 4 : 6;
-    let travelCoins = 0;
+    let travelCoins = leg.travelCoins;
     const buyMeals = async (target = MEAL_TARGET): Promise<void> => {
         const want = target - meals();
         if (want <= 0 || q.cnt(995) - travelCoins < 212) return;
@@ -1016,7 +1059,7 @@ try {
     const DOOR = { x: 2771, z: 2795 };
     // Each patrol guard's SW tile (tileX/tileZ; x/z is the render tile, 1 off for a 2x2 and behind a walker) and the
     // last different tile it stood on, each tick near the jail.
-    const guardTrack = new Map<number, PatrolGuardState>();
+    const guardTrack = new Map<number, PatrolGuardState & { since?: number }>();
     const nearJail = (): boolean => { const p = q.pos(); return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - 2768), Math.abs(p.worldZ - 2798)) <= 16; };
     const jailGuards = (): PatrolGuardState[] => {
         const out: PatrolGuardState[] = [];
@@ -1024,7 +1067,8 @@ try {
             if (!/^(aberab|trefaji)$/i.test(n.name)) continue;
             const x = n.tileX ?? n.x - 1, z = n.tileZ ?? n.z - 1;
             const t = guardTrack.get(n.index);
-            const s: PatrolGuardState = !t ? { x, z } : t.x === x && t.z === z ? t : { x, z, prevX: t.x, prevZ: t.z };
+            const s: PatrolGuardState & { since?: number } = !t ? { x, z } : t.x === x && t.z === z ? t : { x, z, prevX: t.x, prevZ: t.z, since: q.T() };
+            if (s.since !== undefined) s.stood = q.T() - s.since;
             guardTrack.set(n.index, s);
             out.push(s);
         }
@@ -1075,7 +1119,38 @@ try {
         if (sig !== dlg0) { dlg0 = sig; console.log(`DLG ${q.T()} ${sig}`); }
     });
     let rejails = 0;
-    const knockout = async (label: string): Promise<void> => {
+    // Replaces the session with a new login and starts the leg `from` on it. `wait` gives the logged-out ticks before
+    // the dial. It returns only when the logout was refused or the live release gate is shut: the leg then goes on.
+    let gate: Promise<boolean> | null = null;
+    const relogReady = (): Promise<boolean> => gate ??= mayRelog ? relogAllowed(q.s) : Promise.resolve(false);
+    const relogTo = async (label: string, clock: OfflineClock, wait: () => number, next: Partial<MMLeg> & { from: number }): Promise<void> => {
+        const old = q.s, t0 = q.T();
+        let waited = 0, ended = false;
+        void old.ended.then(() => { ended = true; });
+        let session: Session;
+        try {
+            session = await relogSession(old, {
+                attempts: MM_RELOG_ATTEMPTS,
+                beforeLogin: async () => {
+                    const n = Math.max(0, Math.round(wait()));
+                    waited += n;
+                    await clock.wait(n);
+                },
+            });
+        } catch (error) {
+            console.log(`NOTE relog ${label} failed at ${q.T()} ended=${ended}: ${String(error).slice(0, 160)}`);
+            if (ended) throw error;
+            gate = Promise.resolve(false);
+            return;
+        }
+        (session as { questReserved?: unknown }).questReserved = (old as { questReserved?: unknown }).questReserved;
+        console.log(`NOTE relog ${label} from=${next.from} at=${t0} logout=${old.tick() - t0} offline=${waited} elapsed=${Math.round(clock.elapsed())}`);
+        throw new MMRelogged({ weapon0, travelCoins, jailRelogs: 0, toyReady: false, ...next, session });
+    };
+    const newClock = (): OfflineClock | null => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick: () => q.s.tick() });
+    // `reentry`: the stage that starts with this knockout, so a new session can go on from the cell. Without it the wait
+    // stays online.
+    const knockout = async (label: string, reentry?: number): Promise<void> => {
         want = 'auto';   // the archers win in auto; jungle spiders and snakes on the way get Protect from Melee
         let ravineArrival: number | undefined;
         if (!inCell()) {
@@ -1105,6 +1180,10 @@ try {
             if (!inCell()) await q.fail(`${label}: no knockout`);
         }
         q.milestone(`${label} jailed`);
+        // The gate check takes about a second live: it runs beside the wait, which it can shorten.
+        let gateOpen = false;
+        if (reentry !== undefined && leg.jailRelogs < JAIL_RELOG_MAX) void relogReady().then(ok => { gateOpen = ok; });
+        const cellAt = q.T();
         const fails0 = q.msgCount(/fail to pick the lock/i);
         // The only way out is north up the lane (x 2772-2773, z 2796-2802) and west through the guards' room.
         const t0 = q.T();
@@ -1121,6 +1200,19 @@ try {
                 void q.s.direct({ type: 'walkTo', x: stage.x, z: stage.z, running: true, reason: 'SDK' });
             }
             const branch = inputReady ? jailPickBranch(guards, i) : 'wait';
+            // Logged out, the wait for the guard to leave costs the relog and not its ticks. The server refuses a logout
+            // for the 16 ticks after a hit (logout.rs2), and the knockout to here takes about 8 of them.
+            if (branch === 'wait' && reentry !== undefined && gateOpen && q.near(2771, 2794, 0)
+                && (leg.jailRelogs > 0 || q.T() - cellAt >= JAIL_LOGOUT_TICKS)) {
+                const clock = newClock(), exits = jailExitTicks(guards);
+                if (clock && jailRelogPays(exits, clock.dialTicks, leg.jailRelogs > 0)) {
+                    console.log(`NOTE ${label} relog exits=${exits.join('/')} guards=${fmtGuards(guards)}`);
+                    gateOpen = false;
+                    const events = exits.map(e => e - JAIL_READY_TICKS);
+                    await relogTo(label, clock, () => waitForEvent(events, JAIL_PERIOD_TICKS, clock.elapsed(), clock.dialTicks),
+                        { from: reentry, jailRelogs: leg.jailRelogs + 1 });
+                }
+            }
             if (branch === 'wait') { await q.waitTicks(1); continue; }
             const door = q.findLoc(l => l.x === DOOR.x && l.z === DOOR.z && /jail door/i.test(l.name));
             if (!door) { await q.waitTicks(1); continue; }
@@ -1165,7 +1257,7 @@ try {
     if (q.has(ITEM.seal)) void q.s.direct({ type: 'dropItem', slot: q.slot(ITEM.seal)!, reason: 'SDK' } as any);
     // 80. Knockout, jail, lock.
     if (FROM < 80) {
-        await knockout('jail1');
+        await knockout('jail1', 70);
         want = 'auto';
         await ms(80);
     }
@@ -1467,8 +1559,8 @@ try {
         // The walker can skip intermediate points in a batched walk.
         for (const stop of dungeonStops(direction)) await walk(label, [stop]);
     };
-    const toDungeon = async (label: string, tries = 0): Promise<void> => {
-        if (inCell()) await knockout(`${label} jail`);
+    const toDungeon = async (label: string, tries = 0, reentry?: number): Promise<void> => {
+        if (inCell()) await knockout(`${label} jail`, reentry);
         // Stage at (2791,2747) outside Dugopul's 10-tile hunt zone (mm_dugopul.rs2:1-24), then sprint directly onto
         // mm_bridge_ladder (4743 at 2803,2734) while dismissing dugopul_caught dialogs in the same tick.
         const sprintLoc = async (subLabel: string, id: number, xLoc: number, zLoc: number, nameRe: RegExp, maxTicks: number, done: () => boolean): Promise<void> => {
@@ -1502,7 +1594,7 @@ try {
         };
         for (let k = 0; k < 8 && z() < 6400 && z() > 2727; k++) {
           try {
-            if (inCell()) { rejails++; await knockout(`${label} jail`); }
+            if (inCell()) { rejails++; await knockout(`${label} jail`, reentry); }
             if (level() !== 2) {
                 const p = q.pos() ?? { worldX: 2764, worldZ: 2763 };
                 const pts = bridgeStagingWaypoints({ x: p.worldX, z: p.worldZ });
@@ -1533,7 +1625,7 @@ try {
             if (inCell() && tries < 4) {
                 rejails++;
                 console.log(`NOTE ${label} ladder walk jailed at ${q.T()} try ${tries + 1}`);
-                return toDungeon(label, tries + 1);
+                return toDungeon(label, tries + 1, reentry);
             }
             if (!q.near(2763, 2704, 2)) await q.fail(`walk ${label} to dungeon ladder`);
             await locOp(`${label} dungeon down`, { x: 2763, z: 2703 }, /ladder/i, /climb/i, [], () => z() > 9000, 10);
@@ -1589,7 +1681,7 @@ try {
     // half is open from :315).
     if (FROM < 100) {
         want = 'auto';
-        await toDungeon('zooknock1');
+        await toDungeon('zooknock1', 0, 90);
         q.milestone('dungeon1');
         const optSeen = (re: RegExp): boolean => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => re.test(o.text));
         // A hit closes his pages; his varps keep the story's place, so each new talk goes on from there.
@@ -1767,7 +1859,7 @@ try {
             want = 'auto';
             await locOp('dungeon up', { x: 2763, z: 9103 }, /ladder/i, /climb/i, [], () => z() < 6400, 10);
         }
-        await knockout('jail2');
+        await knockout('jail2', 100);
         want = 'auto';
         await prayAtStatue();
         const templeInPfm = q.prayerGuardOn() && (q.pos()?.worldX ?? 0) >= 2785 ? q.protectPrayer(PFM) : null;
@@ -2163,7 +2255,7 @@ try {
                 .filter(l => (l.id >= 4749 && l.id <= 4753 || /banana tree/i.test(l.name)) && l.x >= 2740 && l.x <= 2747 && l.z >= 2791 && l.z <= 2798 && !bad.has(`${l.x},${l.z}`) && (l.optionsWithIndex ?? []).length > 0)
                 .sort((a: any, b: any) => Math.max(Math.abs(a.x - cur.worldX), Math.abs(a.z - cur.worldZ)) - Math.max(Math.abs(b.x - cur.worldX), Math.abs(b.z - cur.worldZ)))[0];
         };
-        for (let i = 0; i < 20 && q.cnt(ITEM.banana) < 5; i++) {
+        for (let i = 0; !leg.toyReady && i < 20 && q.cnt(ITEM.banana) < 5; i++) {
             await q.guard('bananas');
             await toOutside();
             await auntWait('banana', auntNeed(5));
@@ -2174,14 +2266,28 @@ try {
             await q.waitUntil(() => q.cnt(ITEM.banana) > n0, 5);
             if (q.cnt(ITEM.banana) === n0) bad.add(`${t.x},${t.z}`);
         }
-        if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
-        await childTalk('child', [/monkey's uncle/i, /how many bananas/i], () => !q.has(ITEM.banana), 10);
-        const gaveAt = q.T();
+        if (!leg.toyReady) {
+            if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
+            void relogReady();
+            await childTalk('child', [/monkey's uncle/i, /how many bananas/i], () => !q.has(ITEM.banana), 10);
+        }
+        const gaveAt = leg.toyReady ? -100 : q.T();
         eatBananas = true;
-        console.log(`NOTE bananas given at ${gaveAt}`);
+        if (!leg.toyReady) console.log(`NOTE bananas given at ${gaveAt}`);
+        // The child gives the talisman when gettimer(mm_give_child_toy) < 1 (mm_monkey_child.rs2:46). A logout drops the
+        // player's timers and gettimer reads a missing one as -1, so a relog here takes the place of the 100 ticks. The
+        // login lands while the aunt is out of the garden.
+        if (!leg.toyReady && await relogReady()) {
+            const clock = newClock(), aunt = q.npc(/monkey's aunt/i);
+            if (clock) {
+                const at = aunt && { x: aunt.tileX ?? aunt.x, z: aunt.tileZ ?? aunt.z }, stood = auntSince < 0 ? undefined : q.T() - auntSince;
+                const need = childTalkTicks(7, true) + auntGardenExitTicks(CHILD.x, CHILD.z) + AUNT_LOGIN_SPARE;
+                await relogTo('child toy', clock, () => at ? auntLoginWait(at, stood, clock.elapsed(), clock.dialTicks, need) : 0, { from: 107, toyReady: true });
+            }
+        }
         // The toy's 100-tick timer: the bot picks the garden's other bananas while the aunt is away (each tree holds 5,
         // banana_tree.rs2; 2 HP each, eaten on the walks below).
-        await toOutside();
+        if (!leg.toyReady) await toOutside();
         let picked = 0;
         for (let i = 0; i < 200 && q.T() - gaveAt < 95; i++) {
             await q.guard('extra bananas');
@@ -2842,10 +2948,15 @@ try {
     q.milestone('training');
     await q.end(q.xp('Strength') > str0, `qp=3 questMsg=${questDone} fightTicks=${fightTicks} casts=${casts} potions=${potions} prayerLeft=${points()}`);
 } catch (e) {
+    if (e instanceof MMRelogged) {
+        await q.dispose().catch(() => undefined);
+        return e.leg;
+    }
     await q.fail(`error ${String(e).slice(0, 200)}`);
 } finally {
     for (const u of tickOffs) u();
     handoff.QUEST_SCRIPT_ID = prevQuestId;
 }
+return null;
 }
 if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) await runQuestMM();

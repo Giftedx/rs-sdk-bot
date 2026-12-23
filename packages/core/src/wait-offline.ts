@@ -26,6 +26,89 @@ export function parseWaitOffline(result: string): number | null {
     return ticks > 0 ? Math.min(ticks, OFFLINE_WAIT_MAX_TICKS) : null;
 }
 
+/**
+ * The world ticks from the end of a logged-out wait to the first tick of the new session. Live, 8 relogs of FastHaggis
+ * took 2.0 to 6.5 s from `connecting` to `ready` (.practice/live/session-lifecycle receipts), which is 5 to 17 ticks: the
+ * upper end, so a login that aims at a world event is early and not late. A lockstep login takes 2 ticks.
+ */
+export const LIVE_DIAL_TICKS = 17;
+export const PRACTICE_DIAL_TICKS = 3;
+
+/** Runs the parked practice world `ticks` ticks with nobody logged in (packages/practice/src/save-endpoint.ts). */
+export async function practiceOfflineWait(port: number, ticks: number, fetchFn: typeof fetch = fetch): Promise<{ start: number; tick: number }> {
+    const out = await fetchFn(`http://127.0.0.1:${port}/offline/${ticks}`, { method: 'POST', signal: AbortSignal.timeout(30_000) });
+    if (!out.ok) throw Error(`Practice offline wait failed: ${out.status} ${await out.text()}`);
+    const { start, tick } = await out.json() as { start: number; tick: number };
+    if (tick - start !== ticks) throw Error('Incorrect offline world tick count');
+    const { advancePracticeShopWait } = await import('./shop-memory');
+    advancePracticeShopWait(offlineWaitMs(ticks));
+    return { start, tick };
+}
+
+/** World ticks since the clock started, logged in or out, and a logged-out wait on the same clock. */
+export interface OfflineClock {
+    elapsed(): number;
+    wait(ticks: number): Promise<void>;
+    /** Ticks from the end of a wait to the new session's first tick, at most. */
+    dialTicks: number;
+}
+
+/**
+ * The clock for a relog that aims at a world event (relogSession `beforeLogin`). Live, the world runs on the wall clock.
+ * In a lockstep bench the world stands still with nobody logged in, so the wait runs it through the bench's save port.
+ * null when the world cannot be timed logged out: a bench with no such port, or one whose NPCs stop with no player near
+ * (SIM_NPC_NEAR).
+ */
+export function offlineClock(o: {
+    live: boolean;
+    /** Logged-in ticks of the session that logs out. */
+    tick: () => number;
+    env?: Readonly<Record<string, string | undefined>>;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<unknown>;
+    fetchFn?: typeof fetch;
+}): OfflineClock | null {
+    const env = o.env ?? process.env, now = o.now ?? Date.now;
+    if (o.live) {
+        const t0 = now(), sleep = o.sleep ?? ((ms: number) => Bun.sleep(ms));
+        return {
+            elapsed: () => (now() - t0) / LIVE_TICK_MS,
+            wait: async ticks => { if (ticks > 0) await sleep(offlineWaitMs(ticks)); },
+            dialTicks: LIVE_DIAL_TICKS,
+        };
+    }
+    const port = Number(env.BENCH_SNAPSHOT_PORT);
+    if (env.SIM_LOCKSTEP !== '1' || !Number.isInteger(port) || port < 1 || Number(env.SIM_NPC_NEAR ?? 0) > 0) return null;
+    const t0 = o.tick();
+    let run = 0;
+    return {
+        elapsed: () => o.tick() - t0 + run,
+        wait: async ticks => {
+            const n = Math.round(ticks);
+            if (n < 1) return;
+            await practiceOfflineWait(port, n, o.fetchFn);
+            run += n;
+        },
+        dialTicks: PRACTICE_DIAL_TICKS,
+    };
+}
+
+/**
+ * The logged-out ticks to wait before the dial, so that the first tick of the new session is on or just before the next
+ * of `events` (ticks from the clock's start; each repeats every `period` ticks). An event that the dial can no longer
+ * reach gives its next repeat: the wait is logged out and costs no board tick, and a login after the event does.
+ */
+export function waitForEvent(events: readonly number[], period: number, elapsed: number, dialTicks: number): number {
+    if (!events.length) return 0;
+    const first = elapsed + dialTicks;
+    let best = Infinity;
+    for (const e of events) {
+        const k = Math.max(0, Math.ceil((first - e) / period));
+        best = Math.min(best, e + k * period);
+    }
+    return best - first;
+}
+
 export const OFFLINE_WAIT_RERUN_DEFAULT_TICKS = 10;
 
 /**
