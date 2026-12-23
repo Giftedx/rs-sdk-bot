@@ -1,0 +1,114 @@
+// The staff of fire for the alchemy row, bought in Varrock with the coins of the row's own stock: noted willow longbows
+// and iron platebodies go to the general store, and Zaff sells the staff on the way back to the bank. The smithing row
+// before it ends at the Varrock west bank. The knight farm for the same coins and the Magic Guild visit for the staff
+// took 304 and 297 ticks live (MoreHaggis, DeadHaggis plan-46), and 381 on the bench.
+import { withdrawManyFast } from '../../../core/src/bank-fast';
+import { ensureBankOpen, walkFromBank } from '../../../core/src/bank-trip';
+import { finish, openBot } from '../../../core/src/bot';
+import { depositPack } from '../../../core/src/deposit';
+import type { Session } from '../../../core/src/inprocess';
+import { countById } from '../../../core/src/inventory-count';
+import { certId } from '../../../core/src/obj-pack';
+import { stopFilePaths } from '../../../core/src/practice-paths';
+import { waitUntil } from '../../../core/src/ticks';
+import { withdrawFastOrBot } from '../combat/tick-combat';
+import { isStopFilePresent } from '../stop';
+import { SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES } from './lundail-shelf';
+import { PROFILES } from './preflight';
+import { shopUnitPrice } from './shop-price';
+import { storeTrip } from './spare-alch';
+
+const COINS = 995, STAFF_OF_FIRE = 1387;
+/** varrock.npc generalshopkeeper2: shop_buy_multiplier 400, shop_delta 30. */
+const STORE = { npc: /^shop (keeper|assistant)$/i, spot: { x: 3217, z: 3414 }, buy: 400, delta: 30 };
+/** Zaff's dearer staff: 1,500 coins and 2% for the one sold before it. */
+export const ZAFF_STAFF_COINS = 1_530;
+/** The item costs (willow_longbow, iron_platebody) and what a High Alchemy cast on one leaves over its nature rune. */
+const COST: Readonly<Record<number, number>> = { 847: 320, 1115: 560 };
+const NATURE_COINS = 45;
+/** Store units past which the price is at its floor of a tenth. */
+const SALE_MAX = 11;
+
+const salePrice = (id: number, stock: number) => shopUnitPrice(COST[id]!, STORE.buy, STORE.delta, stock, 0);
+
+/** The item to sell next: the one whose store price is nearest to what High Alchemy would pay for it. */
+export function nextSale(held: (id: number) => number, stock: (id: number) => number): number | undefined {
+    const gain = (i: { id: number; alchGp: number }) => salePrice(i.id, stock(i.id)) - (i.alchGp - NATURE_COINS);
+    return SELF_FUND_ALCH_ITEMS.filter(i => held(i.id) > 0).sort((a, b) => gain(b) - gain(a))[0]?.id;
+}
+
+/** The units of each item that bring `coins` from an empty store shelf, or null when the stock does not reach it. */
+export function salePlan(own: (id: number) => number, coins: number): Record<number, number> | null {
+    const sold: Record<number, number> = {};
+    for (let got = 0; got < coins;) {
+        const id = nextSale(i => (sold[i] ?? 0) < SALE_MAX ? own(i) - (sold[i] ?? 0) : 0, i => sold[i] ?? 0);
+        if (id === undefined) return null;
+        got += salePrice(id, sold[id] ?? 0);
+        sold[id] = (sold[id] ?? 0) + 1;
+    }
+    return sold;
+}
+
+const nearVarrock = (p: { x: number; z: number; level: number } | undefined) => !!p && p.level === 0 && p.x >= 3170 && p.x <= 3290 && p.z >= 3370 && p.z <= 3500;
+
+/** The Varrock visit pays: the account stands in Varrock without a staff, and its coins and stock reach `coins`. */
+export function stockStaffWanted(o: { pos?: { x: number; z: number; level: number }; own: (id: number) => number; coins: number }): boolean {
+    return nearVarrock(o.pos) && !SELF_FUND_FIRE_STAVES.some(id => o.own(id) > 0)
+        && (o.own(COINS) >= o.coins || salePlan(o.own, o.coins - o.own(COINS)) !== null);
+}
+
+/** Sells stock until the pack holds `coins`, then buys the staff at Zaff. The next step banks what is left. */
+export async function runStockStaff(s: Session, coins: number, stop: () => boolean = () => false) {
+    const start = s.tick(), zaff = PROFILES.zaff!;
+    const { over, held, walk } = storeTrip(s, stop);
+    if (!s.sdk.getState()?.bank.isOpen) await walk(zaff.bankSpot!, 4);
+    if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Stock staff bank unavailable');
+    await depositPack(s, i => i.id === COINS);
+    const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+    const banked = countById(rows, COINS);
+    if (banked && !(await withdrawFastOrBot(s, [{ id: COINS, amount: banked }])).ok) throw Error('Stock staff coins short');
+    // The live shelf can hold other players' bows, so take the most units that a sale can use.
+    const notes = held(COINS) >= coins ? [] : SELF_FUND_ALCH_ITEMS.map(i => ({ id: i.id, amount: Math.min(3 * SALE_MAX, countById(rows, i.id)) })).filter(n => n.amount > 0);
+    if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Stock staff notes short');
+    const sold: Record<number, number> = {};
+    if (notes.length) {
+        await walkFromBank(s, () => walk(STORE.spot, 3));
+        if (!(await s.bot.openShop(STORE.npc)).success) throw Error('Varrock general store did not open');
+        try {
+            while (held(COINS) < coins && !over()) {
+                const shelf = s.sdk.getState()?.shop.shopItems ?? [];
+                const id = nextSale(i => held(certId(i)), i => countById(shelf, i));
+                if (id === undefined) break;
+                const before = held(COINS);
+                if (!(await s.bot.sellToShop(s.sdk.getInventory().find(i => i.id === certId(id))!, 1)).success) break;
+                await waitUntil(s, () => held(COINS) > before, { timeoutTicks: 5 });
+                sold[id] = (sold[id] ?? 0) + 1;
+            }
+        } finally { await s.bot.closeShop(); }
+        await walk(zaff.npcSpot!, 3);
+    } else await walkFromBank(s, () => walk(zaff.npcSpot!, 3));
+    if (held(COINS) >= ZAFF_STAFF_COINS && !over() && (await s.bot.openShop(zaff.npc)).success) {
+        try {
+            const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === STAFF_OF_FIRE && i.count > 0);
+            if (row) {
+                await s.bot.buyFromShop(row, 1);
+                await waitUntil(s, () => held(STAFF_OF_FIRE) > 0, { timeoutTicks: 8 });
+            }
+        } finally { await s.bot.closeShop(); }
+    }
+    return { ok: held(STAFF_OF_FIRE) > 0, sold, coins: held(COINS), ticks: s.tick() - start };
+}
+
+export async function runStockStaffCli(account = process.argv[2], coins = Number(process.argv[3])) {
+    if (!account || !Number.isSafeInteger(coins) || coins < ZAFF_STAFF_COINS) throw Error(`Usage: bun scripts/route/stock-staff.ts <account> <coins, at least ${ZAFF_STAFF_COINS}>`);
+    const holds = stopFilePaths(account);
+    if (isStopFilePresent(account, holds)) throw Error('Stock staff owner stop before login');
+    const s = await openBot(account);
+    let detail: string, ok = false;
+    try {
+        const r = await runStockStaff(s, coins, () => isStopFilePresent(account, holds));
+        ok = r.ok;
+        detail = JSON.stringify(r);
+    } catch (e) { detail = String(e); }
+    return await finish([s], ok, 'stock-staff ' + detail);
+}

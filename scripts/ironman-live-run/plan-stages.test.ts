@@ -782,11 +782,11 @@ describe('the row runner rules', () => {
         const spec = PLAN_ROWS['craft-flax'] as { steps: RowStep[] };
         expect(TELEGRAB_GLASS.law).toBeGreaterThan(0);
         const [runes, airs, glass] = spec.steps;
-        // The Guild visit pays from 20 laws short and needs the door's Magic 66.
+        // The Guild visit pays from 25 laws short and needs the door's Magic 66.
         const lawsAt = (n: number, magic: number) => view({ skills: { Magic: xpForLevel(magic), Crafting: 228_000 }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
         expect(runes).toBe(GLASS_RUNES_STEP);
-        expect(stepDecision(runes!, lawsAt(42, 66)).run).toBe(true);
-        expect(stepDecision(runes!, lawsAt(43, 66)).run).toBe(false);
+        expect(stepDecision(runes!, lawsAt(37, 66)).run).toBe(true);
+        expect(stepDecision(runes!, lawsAt(38, 66)).run).toBe(false);
         expect(stepDecision(runes!, lawsAt(0, 65)).run).toBe(false);
         expect(parseStep(glass!.text).env.TELEGRAB).toBe('1');
         // The buy leaves the 6 airs of the forging ring trip's two teleports.
@@ -861,7 +861,7 @@ describe('the row runner rules', () => {
         expect(((PLAN_ROWS['magic-alch-lundail'] as { steps: RowStep[] }).steps.find(st => st.text.includes('lundail-laws.ts')))!.text)
             .toBe(`scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=554:70,555:16,556:100,557:15,560:24,564:${REGICIDE_FLOAT_COSMICS} RUNES_IF_FUNDED=555:118,556:200,557:126,562:50`);
         // The Guild visit before it buys every one of those runes but the cosmics, at the larger of the two counts.
-        expect(ALCH_GUILD_STEP.text).toBe(`scripts/route/guild-runes.ts STAFF=1 ALCH=1 LAWS=${ALCH_TRIP_LAWS} RUNES_HELD=554:70,555:118,556:200,557:126,560:24,562:50`);
+        expect(ALCH_GUILD_STEP.text).toBe(`scripts/route/guild-runes.ts ALCH=1 LAWS=${ALCH_TRIP_LAWS} RUNES_HELD=554:70,555:118,556:200,557:126,560:24,562:50`);
         // The Legends laws cover the prep with an empty Magic Guild law shelf (live HaggisIron plan-61): the Yanille
         // trip carries up to 4 (legends-prep.ts takeLaw), the guild target is met by those, the dungeon exit teleport
         // spends LEGENDS_YANILLE_EXIT_LAWS, and the bank keeps the quest budget, so no Lundail trip (300 ticks live).
@@ -938,8 +938,13 @@ describe('the row runner rules', () => {
         expect(order.indexOf('watchtower')).toBe(53);
         expect(order.indexOf('magic-alch-lundail')).toBe(54);
         expect(order.indexOf('magic-curse-99')).toBe(55);
-        const [guild, ...steps] = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
-        expect(guild).toBe(ALCH_GUILD_STEP);
+        const all = (planRowInfo(planStageForRow('magic-alch-lundail')!.id)!.spec as { steps: RowStep[] }).steps;
+        // The Guild visit follows Lundail and runs only when Lundail sold too few laws.
+        expect(all[2]).toBe(ALCH_GUILD_STEP);
+        const lawsAt = (n: number) => view({ skills: { Magic: xpForLevel(80) }, ownedCounts: new Map([[563, n]]), ownedIds: new Set([563]) });
+        expect(stepDecision(ALCH_GUILD_STEP, lawsAt(82)).run).toBe(true);
+        expect(stepDecision(ALCH_GUILD_STEP, lawsAt(83)).run).toBe(false);
+        const steps = all.filter(st => st !== ALCH_GUILD_STEP);
         expect(steps.map(st => parseStep(st.text).script)).toEqual([
             'scripts/aio-market.ts', 'scripts/route/lundail-laws.ts', 'scripts/aio-skiller.ts', 'scripts/aio-skiller.ts',
         ]);
@@ -1184,7 +1189,7 @@ describe('the row runner rules', () => {
         const p = PROFILES.magic_guild!;
         expect(FIRE_STAFF_PRICE).toBe(unitBound({ name: 'Staff of fire', baseCost: 1500 }, undefined, undefined, shopRules(p.npc, p.npcSpot)));
         expect(alchToLevel()).toBe(99);
-        // Below the Guild door's Magic 66 every rune comes from Lundail. Open quests still pay 507,175 Magic XP.
+        // Open quests still pay 507,175 Magic XP.
         const magic = xpForLevel(65);
         const casts = Math.min(250, Math.ceil((xpForLevel(99) - magic - 507_175) / 1625));
         const v = parseStatusView({
@@ -1206,16 +1211,6 @@ describe('the row runner rules', () => {
         const cost = purchaseCost('magic-alch-lundail', fixed, v);
         expect(cost).toBe(FIRE_STAFF_PRICE + lundailShelfCost(561, casts) + runes + laws);
         expect(coinFarmStep(cost, v)).toMatchObject({ short: cost - 300 });
-        // From Magic 66 the Guild sells all but the cosmics. With no item to cast on, its price is the farm.
-        const { guildRunesCost } = await import('../../packages/workers/src/market/spare-alch');
-        const atGuild = (bank: [number, number][]) => purchaseCost('magic-alch-lundail', fixed, parseStatusView({
-            name: 'Solo', skills: [{ name: 'Magic', xp: xpForLevel(70) }], bank: bank.map(([id, count]) => ({ id, name: String(id), count })),
-        }, 'Solo')!);
-        const guild = guildRunesCost([[563, 107], [554, 70], [555, 118], [556, 200], [557, 126], [560, 24], [562, 50]].map(([id, short]) => ({ id: id!, short: short! })));
-        expect(atGuild([[995, 465]])).toBe(FIRE_STAFF_PRICE + guild + lundailShelfCost(564, REGICIDE_FLOAT_COSMICS));
-        expect(atGuild([[995, 465]])).toBeLessThan(20_000);
-        // Live FastHaggis: 10 platebodies and 354 willow longbows pay for it all.
-        expect(atGuild([[995, 465], [1115, 10], [847, 354]])).toBe(FIRE_STAFF_PRICE + 600);
         v.ownedCounts!.set(1387, 1);
         v.ownedCounts!.set(561, 40);
         expect(purchaseCost('magic-alch-lundail', 0, v)).toBe(lundailShelfCost(561, casts - 40) + runes + laws);

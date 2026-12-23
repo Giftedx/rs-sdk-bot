@@ -55,7 +55,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { ALCH_GUILD_STEP, ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -65,7 +65,8 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { GUILD_CAST_MIN_GAIN, guildAlchPlan, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
+import { stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
+import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -553,9 +554,6 @@ export function alchLundailStep(): { laws: number; toLevel: number; held: Record
         : undefined;
     return { laws: Number(parsed.args[0] ?? 0), toLevel, held };
 }
-const COSMIC_RUNE = 564;
-/** Coins for the first natures of a Guild visit: about 20 runes and a ferry. */
-const SELF_FUND_SEED_COINS = 600;
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
 const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
@@ -615,14 +613,6 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
         const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        // The Guild visit buys every rune but the cosmics, and its casts pay for them: then only the staff and the first
-        // natures need coins.
-        if (levelForXp(view.skills.Magic ?? 0) >= 66 && stepDecision(ALCH_GUILD_STEP, view).run) {
-            const runes = guildRunesCost(guildRunesShort(have, guildRunesOrder(parseStep(ALCH_GUILD_STEP.text).env)))
-                + lundailShelfCost(COSMIC_RUNE, Math.max(0, (step.held?.[COSMIC_RUNE] ?? 0) - have(COSMIC_RUNE)));
-            const casts = sumCounts(guildAlchPlan(have));
-            return staff + (casts > 0 ? Math.max(SELF_FUND_SEED_COINS, runes - casts * GUILD_CAST_MIN_GAIN) : runes);
-        }
         const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()));
         const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
         const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
@@ -2080,9 +2070,15 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         quote = price(curView);
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
-    const sale = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    const spare = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    // The alch row's staff of fire: bows sold in Varrock pay for it at Zaff, on the way from the anvil.
+    const here = curView?.pos;
+    const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
+        && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
+    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')}`, ...spare }
+        : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
     if (sale) {
-        const step = `scripts/route/spare-alch.ts ${sale.items.join(' ')}`;
+        const step = sale.step;
         emit(`PLAN_ROW_SPARE_ALCH ${JSON.stringify({ stage: stage.id, short: quote.farm && !('error' in quote.farm) ? quote.farm.short : 0, ...sale })}`);
         try {
             await runStep(step);

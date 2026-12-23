@@ -99,8 +99,8 @@ test('the Guild casts stop where a cast pays less than the knight farm', () => {
 });
 
 test('the Guild order buys the laws first and refuses cosmic runes', () => {
-    const o = guildRunesOrder({ STAFF: '1', ALCH: '1', LAWS: '107', RUNES_HELD: '554:70,556:200' });
-    expect(o).toEqual({ staff: true, alch: true, laws: 107, held: { 554: 70, 556: 200 } });
+    const o = guildRunesOrder({ ALCH: '1', LAWS: '107', RUNES_HELD: '554:70,556:200' });
+    expect(o).toEqual({ alch: true, laws: 107, held: { 554: 70, 556: 200 } });
     expect(guildRunesShort(owned({ 563: 7, 556: 200 }), o)).toEqual([{ id: 563, short: 100 }, { id: 554, short: 70 }]);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');

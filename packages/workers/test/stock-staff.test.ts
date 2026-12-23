@@ -1,0 +1,39 @@
+import { expect, test } from 'bun:test';
+import { nextSale, salePlan, stockStaffWanted } from '../src/market/stock-staff';
+import { shopUnitPrice } from '../src/market/shop-price';
+import { loadItems } from '../../knowledge/src/runtime-catalog';
+
+const own = (o: Record<number, number>) => (id: number) => o[id] ?? 0;
+const VARROCK = { x: 3188, z: 3427, level: 0 };
+
+test('live FastHaggis pays the staff and its first natures from bows and platebodies', () => {
+    const plan = salePlan(own({ 995: 465, 1115: 10, 847: 354 }), 2_121 - 465)!;
+    const coins = Object.entries(plan).reduce((sum, [id, n]) => {
+        for (let k = 0; k < n; k++) sum += shopUnitPrice(id === '847' ? 320 : 560, 400, 30, k, 0);
+        return sum;
+    }, 0);
+    expect(coins).toBeGreaterThanOrEqual(1_656);
+    expect(plan[847]).toBeGreaterThan(plan[1115]!);
+    expect(plan[1115]).toBeLessThanOrEqual(10);
+});
+
+test('the item costs of the sale match the catalog', () => {
+    const cost = new Map(loadItems().map(i => [i.id, i.cost]));
+    expect([cost.get(847), cost.get(1115), cost.get(1387)]).toEqual([320, 560, 1500]);
+});
+
+test('a shelf full of other players bows sends the platebodies first', () => {
+    expect(nextSale(own({ 847: 10, 1115: 10 }), own({}))).toBe(847);
+    expect(nextSale(own({ 847: 10, 1115: 10 }), own({ 847: 8781 }))).toBe(1115);
+    expect(nextSale(own({}), own({}))).toBeUndefined();
+});
+
+test('the visit runs only in Varrock, without a staff, and when the stock reaches the coins', () => {
+    const stock = { 995: 465, 1115: 10, 847: 354 };
+    expect(stockStaffWanted({ pos: VARROCK, own: own(stock), coins: 2_121 })).toBe(true);
+    expect(stockStaffWanted({ pos: VARROCK, own: own({ 995: 9_000 }), coins: 2_121 })).toBe(true);
+    expect(stockStaffWanted({ pos: { x: 2618, z: 3332, level: 0 }, own: own(stock), coins: 2_121 })).toBe(false);
+    expect(stockStaffWanted({ pos: VARROCK, own: own({ ...stock, 1387: 1 }), coins: 2_121 })).toBe(false);
+    expect(stockStaffWanted({ pos: VARROCK, own: own({ 995: 465, 847: 3 }), coins: 2_121 })).toBe(false);
+    expect(stockStaffWanted({ own: own(stock), coins: 2_121 })).toBe(false);
+});

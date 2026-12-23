@@ -445,11 +445,12 @@ export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fro
 export const HORROR_TRIP_RUNES: Readonly<Record<number, number>> = {
     555: 102 + ALCH_TRIP_RUNES[555]!, 556: LUNDAIL_SHELF[556]!.base, 557: 111 + ALCH_TRIP_RUNES[557]!, 562: 50,
 };
-/** The alch row's Guild visit: the staff of fire, the casts that pay, and every rune of the Lundail step but its cosmics.
- *  The Lundail step after it then buys the cosmics, and the natures and laws only when the store ran short. */
+/** The alch row's Guild visit after its Lundail trip, for an account that Lundail sold too few laws. A full Lundail shelf
+ *  serves the whole row in one trip: 1,973 to 2,021 ticks, against 2,570 to 2,689 with the Guild visit first (bench
+ *  extra:alch-row-farm, runs 51361072866 and its base). The shelf gains one rune in 300 ticks, and five runs take 107 each. */
 export const ALCH_GUILD_STEP: RowStep = {
-    text: guildRunes('STAFF=1 ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
-    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 10,
+    text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
+    needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
@@ -509,8 +510,9 @@ export const TELEGRAB_AIR_STEP: RowStep = {
     skipIfOwnedIds: [556], skipIfOwnedMin: TELEGRAB_AIR_MIN, skipIfOwnedCovers: { id: LAW_RUNE, spare: TELEGRAB_AIR_SPARE }, needsLevel: { skill: 'Magic', level: 33 },
 };
 /** A Grab saves about 20 ticks: live FastHaggis with 0 laws took 7,876 ticks for the glass, and DeadHaggis with 60 took 6,662.
- *  The Guild visit costs about 250 ticks and 50 more for its coins, so it pays from 20 laws short. */
-export const GLASS_LAW_MIN = TELEGRAB_GLASS.law - 19;
+ *  The Guild visit takes 288 ticks from the Seers bank (extra:guild-runes-glass), and its coins and the longer way to
+ *  Entrana about 150 more, so it pays from 25 laws short. */
+export const GLASS_LAW_MIN = TELEGRAB_GLASS.law - 24;
 export const GLASS_RUNES_STEP: RowStep = {
     text: guildRunes('', TELEGRAB_GLASS.law, { 556: TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS }),
     needsLevel: GUILD_DOOR, extra: true, skipAtLevel: { skill: 'Crafting', level: 99 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: GLASS_LAW_MIN,
@@ -1117,9 +1119,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // bank first, so the knight farm covers them.
         fundingBank: 'nearest',
         steps: [
-            ALCH_GUILD_STEP,
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
             { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}` },
+            ALCH_GUILD_STEP,
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
         ],
