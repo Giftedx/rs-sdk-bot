@@ -644,7 +644,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
         expect(shouldSkipSlayerTask(tav, { ...rich, hasAntiDragonShield: true })).toBe(true);
         expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true, hasAntiDragonShield: true })).toBe(false);
     }
-    // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Trollheim tele.
+    // Bloodveld requires Slayer 60 + Nose peg (or 300 gp); Shadow warriors requires Legends' Quest; Trolls requires Troll Stronghold.
     expect(shouldSkipSlayerTask('bloodveld', rich)).toBe(true);
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 59, hasNosePeg: true })).toBe(true);
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 200 })).toBe(true);
@@ -659,7 +659,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(inLighthouseCavern({ worldX: ALL_SLAYER_CAMPS.dagannoth.x, worldZ: ALL_SLAYER_CAMPS.dagannoth.z, level: 0 })).toBe(true);
     expect(inLighthouseCavern({ worldX: 2509, worldZ: 3640, level: 0 })).toBe(false);
     expect(shouldSkipSlayerTask('trolls', rich)).toBe(true);
-    expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollheimTele: true })).toBe(false);
+    expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollAccess: true })).toBe(false);
 
     // Air/Water rune top-up covers all starting Laws + looted Laws across 1-99 Slayer, plus mid-grind top-up if dry.
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 240, water: 35 });

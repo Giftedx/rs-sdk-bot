@@ -128,7 +128,9 @@ export const VANNAKA_CAMPS = {
     'bloodveld': camp(3417, 3565, [1618, 1619], 1),
     // Legends' Guild basement (11 spawns, 67 HP, 36 def, pure melee, zero hostile bystanders; requires Legends' Quest).
     'shadow warriors': camp(2701, 9775, [158]),
-    // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered via Trollheim teleport).
+    // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered by Trollheim teleport or on foot from Burthorpe).
+    // The best XP a tick of all tasks: 51,300 XP in 2,320 ticks live, against 14 XP a tick for a whole run.
+    // Cases extra:slayer-trolls-on-foot and extra:slayer-trolls-on-foot-short.
     'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
     // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
     // The six babies behind the dusty gate stand among three blue dragons (105 HP) that attack first: a fight with one ran past
@@ -216,7 +218,7 @@ export function shouldSkipSlayerTask(
         hasNosePeg?: boolean;
         hasLegendsAccess?: boolean;
         hasLighthouseAccess?: boolean;
-        hasTrollheimTele?: boolean;
+        hasTrollAccess?: boolean;
         hasDustyKey?: boolean;
         hasAntiDragonShield?: boolean;
         hasLeafBladedSpear?: boolean;
@@ -230,7 +232,7 @@ export function shouldSkipSlayerTask(
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
-    if (name === 'trolls') return !opts.hasTrollheimTele;
+    if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
     if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 5_100;
@@ -302,6 +304,9 @@ export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
         || (magic >= 31 && countById(inv, 557) >= 1)
         || (magic >= 37 && countById(inv, 555) >= 1);
 }
+
+/** Runes and level for a Trollheim Teleport. The spell also needs Eadgar's Ruse. */
+export const canCastTrollheim = (inv: Stock, magic: number): boolean => magic >= 61 && countById(inv, 563) >= 2 && countById(inv, 554) >= 2;
 
 /** Runes and level for a Camelot Teleport, which lands 32 tiles from the Seers bank. */
 export const canCastCamelot = (inv: Stock, magic: number): boolean => magic >= 45 && countById(inv, 563) >= 1 && countById(inv, 556) >= 5;
@@ -692,6 +697,8 @@ export const behindTaverleyDustyGate = (p: Pos) =>
         || (p!.worldX >= 2875 && p!.worldX < 2895 && p!.worldZ >= 9760 && p!.worldZ <= 9791)
         || (p!.worldX < 2880 && p!.worldZ >= 9760 && p!.worldZ <= 9860)
     );
+// Outside the two gates of Dad's arena (quest_troll.rs2:74-106): 3782 at 2897,3618 and 3785 at 2916,3629.
+const TROLL_ARENA_WEST = { x: 2895, z: 3618, level: 0 }, TROLL_ARENA_NORTH = { x: 2916, z: 3631, level: 0 };
 const isEdgeDest = (dest: Point) => EDGE_POINTS.some(e => e.x === dest.x && e.z === dest.z && e.level === dest.level);
 type Walk = (p: Point, tolerance: number) => Promise<void>;
 
@@ -1938,6 +1945,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (!stop()) await walkLocal(s, site, 4, stop, 200);
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
+            const eadgar = (questFlags(s.client) ?? []).some(f => /eadgar/i.test(f.name) && f.state === 'complete');
+            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && canCastTrollheim(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1))) {
+                // The SDK walk opens the arena gates only on the way back (actions-helpers.ts isPassage). walkPath opens them.
+                await walk(TROLL_ARENA_WEST, 1);
+                if (!stop()) await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
+            }
         }
         if (!stop()) await walk(site, 4);
     };
@@ -2448,7 +2461,6 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const owned = (id: number) => eq.some(i => i.id === id) || countById(inv, id) > 0 || countById(bank, id) > 0;
         const flags = questFlags(s.client) ?? [];
         const questDone = (re: RegExp) => flags.some(f => re.test(f.name) && f.state === 'complete');
-        const magicLevel = s.sdk.getSkill('Magic')?.level ?? 1;
         const skipOpts = {
             hasWaterfallAccess: owned(GLARIAL_AMULET) || owned(GLARIAL_PEBBLE),
             hasMirrorShield: owned(MIRROR_SHIELD),
@@ -2458,8 +2470,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLegendsAccess: questDone(/^legends/i),
             hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left + DAGANNOTH_EXIT_HEAL
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
-            hasTrollheimTele: questDone(/eadgar/i) && magicLevel >= 61
-                && countById(inv, 563) >= 6 && countById(inv, 554) >= 6 && countById(inv, 556) >= 6,
+            // On foot the camp is past Turael: the stile, the rocks (Troll Stronghold) and the cave under Death Plateau.
+            hasTrollAccess: questDone(/^troll stronghold/i),
             hasDustyKey: owned(DUSTY_KEY),
             hasAntiDragonShield: owned(ANTI_DRAGON_SHIELD),
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
