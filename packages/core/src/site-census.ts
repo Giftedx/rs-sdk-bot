@@ -83,6 +83,13 @@ export const SITE_GATE_MAX_MS = 30 * 60_000;
 /** The time between two censuses of a camped site. */
 export const SITE_GATE_INTERVAL_MS = 30_000;
 
+/**
+ * The empty censuses in a row that clear a site; 1 where not named. The Shilo bank is about 30 tiles from the gem rocks, so
+ * a camper that banks is away for one census: live HaggisAgain logged in after one empty look, found the camper back and
+ * lost 97 ticks. Four looks 30 seconds apart cost no board tick.
+ */
+export const SITE_CLEAR_LOOKS: Readonly<Partial<Record<ResourceSite, number>>> = { 'shilo-gems': 4 };
+
 export type SiteGateEnd = 'clear' | 'timeout' | 'feed-error' | 'stopped';
 export type SiteGateResult = { end: SiteGateEnd; samples: number; waitedMs: number; others: string[]; error?: string };
 
@@ -100,8 +107,8 @@ export interface SiteGateOptions {
 }
 
 /**
- * Waits logged out until no other player stands at `site`. The first census with no other player ends the gate: a
- * camper that steps away to bank leaves the resource to the next login. A feed failure ends the gate, so the rerun logs
+ * Waits logged out until no other player stands at `site`: SITE_CLEAR_LOOKS censuses in a row with no other player end the
+ * gate. A feed failure ends the gate, so the rerun logs
  * in as it did with no census. At most `maxMs`.
  */
 export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult> {
@@ -111,7 +118,7 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
     const intervalMs = Math.max(1, o.intervalMs ?? SITE_GATE_INTERVAL_MS);
     const start = now();
     let samples = 0;
-    let others: string[] = [];
+    let others: string[] = [], empty = 0;
     for (;;) {
         if (o.stop?.()) return { end: 'stopped', samples, waitedMs: now() - start, others };
         try {
@@ -120,7 +127,8 @@ export async function waitSiteClear(o: SiteGateOptions): Promise<SiteGateResult>
             return { end: 'feed-error', samples, waitedMs: now() - start, others, error: String(e instanceof Error ? e.message : e) };
         }
         samples++;
-        if (others.length === 0) return { end: 'clear', samples, waitedMs: now() - start, others };
+        empty = others.length ? 0 : empty + 1;
+        if (empty >= (SITE_CLEAR_LOOKS[o.site] ?? 1)) return { end: 'clear', samples, waitedMs: now() - start, others };
         if (now() - start + intervalMs > maxMs) return { end: 'timeout', samples, waitedMs: now() - start, others };
         await o.sleep(intervalMs);
     }
