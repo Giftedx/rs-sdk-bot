@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { openQuest } from './quest-lib';
 import { loadPathfinding } from '../../packages/core/src/pathcache';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { herdStep, ownMove, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
+import { herdStep, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type Dir, type Pending, type Tile } from '../../packages/workers/src/quest/sheepherder-plan';
 
 const HALGRIVE = { x: 2617, z: 3299 };
 const ORBON = { x: 2614, z: 3306 };
@@ -57,7 +57,11 @@ try {
         // The quest varps are not sent, so a started quest (the journal flag) is resumed from Halgrive's own branch
         // (councillor_halgrive.rs2): "more protective clothing" names stage 1, "managed to find and dispose" stage 2, and
         // either hands over feed when the pack holds none; with every sheep burned he queues the completion instead.
-        if (questFlags((q.s as any).client)?.find(f => /^sheep herder$/i.test(f.name))?.state === 'started') {
+        // A sheep's bones come only from the poisoned feed of stage 2, so a pack with bones, feed, suit and prod goes on herding.
+        if (Object.values(BONES).some(id => q.has(id)) && q.has(ITEM.feed) && suited() && held(ITEM.prod)) {
+            console.log('NOTE sheep herder resumed at stage 2 from the bones in the pack');
+            q.milestone(1);
+        } else if (questFlags((q.s as any).client)?.find(f => /^sheep herder$/i.test(f.name))?.state === 'started') {
             await q.walk('to halgrive', [{ x: HALGRIVE.x, z: HALGRIVE.z + 1, tol: 2 }]);
             await q.talk('halgrive resume', /^councillor halgrive$/i, [], () => questDone || q.sawText(/protective clothing|find and dispose/i), HALGRIVE, 60, true);
             await q.converse([], () => !q.dialogOpen(), 10);
@@ -104,10 +108,15 @@ try {
     // The tick of the bot's last step: p_arrivedelay holds a prod one tick after a step (sheepherder-plan.ts).
     let botMovedAt = -1, lastTile = '';
     const offMove = q.s.onTick(() => { const t = `${x()},${z()}`; if (t !== lastTile) { lastTile = t; botMovedAt = q.s.tick(); } });
-    // The push path from a tile: other NPCs within 2 tiles block it; when they box the sheep in, the path without them.
+    const walls = new PlayerWalls();
+    const offWalls = q.s.onTick(() => walls.see(q.s.tick(), q.st()?.nearbyPlayers ?? [], q.st()?.player?.index));
+    // The push path from a tile: other NPCs within 2 tiles and players in the way block it; when they box the sheep in,
+    // the path without the NPCs, then without the players.
     const planFrom = (selfIndex: number) => (t: Tile, lastDir: Dir | null): Tile[] | null => {
         const occ = new Set<number>((q.st()?.nearbyNpcs ?? []).filter((o: any) => o.index !== selfIndex && Math.max(Math.abs(o.x - t.x), Math.abs(o.z - t.z)) <= 2).map((o: any) => tileKey(o.x, o.z)));
-        return pushPath(t.x, t.z, canPush, open, occ, lastDir) ?? pushPath(t.x, t.z, canPush, open, new Set(), lastDir);
+        const players = walls.tiles(t);
+        return pushPath(t.x, t.z, canPush, open, occ, lastDir, players) ?? pushPath(t.x, t.z, canPush, open, new Set(), lastDir, players)
+            ?? pushPath(t.x, t.z, canPush, open, new Set(), lastDir);
     };
     // The copy (each sheep has 3 spawns) with the fewest push ticks plus the bot's walk to it (2 tiles a tick).
     const pick = (n: number): any => copies(n).map((m: any) => ({ m, p: planFrom(m.index)({ x: m.x, z: m.z }, null) }))
@@ -142,7 +151,7 @@ try {
         const j0 = jumps(), t0 = q.T();
         let m: any = pick(n), pending: Pending | null = null, lastTick = -1, walkTo = '';
         let prods = 0, walks = 0, waits = 0, missed = 0, noSheep = 0, lastSeen: Tile | null = null, bestAt = Infinity, bestTick = q.T();
-        let ownBefore = false, noPush = 0, stops = 0;
+        let ownBefore = false, noPush = 0, stops = 0, wallKey = '';
         while (jumps() === j0) {
             await q.waitUntil(() => q.s.tick() > lastTick, 2);
             await q.guard(`sheep ${n}`);
@@ -170,7 +179,10 @@ try {
             lastSeen = sheepAt;
             // A copy that gets no closer to the gate zone in 28 ticks is boxed in (a pocket, or other NPCs): the next copy.
             const left2 = planFrom(cur.index)(sheepAt, null)?.length ?? Infinity;
-            if (left2 < bestAt) { bestAt = left2; bestTick = q.T(); }
+            // A player who comes to stand in the way makes the path longer, so the count starts again.
+            const wallNow = [...walls.tiles(sheepAt)].sort().join();
+            if (left2 < bestAt || (wallNow !== wallKey && left2 > bestAt + 1)) { bestAt = left2; bestTick = q.T(); }
+            wallKey = wallNow;
             // If a previously jumped sheep nears the 150-tick pen despawn timer, pause to feed it safely.
             if (inPenQueue.length > 0 && q.T() - inPenQueue[0]!.jumpedAt >= 115) {
                 await feedPending();
@@ -238,5 +250,6 @@ try {
     q.milestone(3);
     off();
     offMove();
+    offWalls();
     await q.end(questDone, 'qp=4');
 } catch (e) { await q.fail(String(e)); }

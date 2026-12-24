@@ -415,6 +415,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2945, z: 3368, level: 0 }, equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
+    // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
+    { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'sheepherder'],
+      presetConfig: { ...PRESETS.quest_sheepherder!, position: { x: 2594, z: 3379, level: 0 }, varps: { ...PRESETS.quest_sheepherder!.varps, 60: 2, 61: 2 * (2 + 16 + 128) },
+        equipment: [{ id: 278, count: 1, slot: 3 }, { id: 284, count: 1, slot: 4 }, { id: 285, count: 1, slot: 7 }],
+        inventory: [{ id: 279, count: 1 }, { id: 280, count: 1 }, { id: 281, count: 1 }, { id: 282, count: 1 }, { id: 995, count: 4821 }, { id: 329, count: 6 }] },
+      pass: (s: string) => ok(s) && /resumed at stage 2 from the bones in the pack/.test(s) && /MILESTONE sheep4 /.test(s) && !/MILESTONE sheep[123] /.test(s) },
     // HaggisIron plan-33's Gertrude's Cat sweep from the Sheep Herder end (2617,3299), with the doogle leaves errand of Big
     // Chompy Bird Hunting carried (errand-stack.ts carryStep) or not: the sweep gathers its own leaves at 3152,3401 for the
     // seasoned sardine, and 'carry' takes one more there. The carry's cost is the tick difference of the two cases.

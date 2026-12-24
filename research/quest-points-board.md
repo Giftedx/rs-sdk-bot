@@ -1477,6 +1477,9 @@ Findings:
   the sheep are client-routed dashes.
 - No helper items: feed, suit, prod and bones are untradeable (`quest_sheepherder.obj`). Coins: 100.
 
+A player blocks a sheep's step (`Npc.ts` `PLAYER_OCC`), so the push plan goes round one who stands in the way. With bones, feed,
+suit and prod in the pack a restart goes on herding with no walk to Halgrive (`extra:sweep-sheepherder-last-sheep`).
+
 ### Planner change for `qp-filler`
 
 The row keeps its QP (18, or 14 with lever `combat-hp-bound`). Ticks in `packages/planner/src/haggis-boards.json`
