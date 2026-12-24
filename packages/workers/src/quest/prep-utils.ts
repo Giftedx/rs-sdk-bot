@@ -377,9 +377,9 @@ export async function buyPassingJatix(q: Pick<QuestPrepHandle, 'st' | 's' | 'has
     console.log(`QUEST_PASSING_SHOP ${JSON.stringify({ shop: 'Jatix', opened: opened.success, shelf, bought: wanted.filter((id) => q.has(id)) })}`);
 }
 
+/** The shops with vials of water on the way south from Ardougne. Jatix in Taverley sells only the empty vial. */
 export const VIAL_OF_WATER_SHOPS: ReadonlyArray<{ label: string; pattern: RegExp; tile: { x: number; z: number; tol: number } }> = [
     { label: 'to aemad vials', pattern: /^aemad$/i, tile: { x: 2613, z: 3294, tol: 2 } },
-    { label: 'to jatix vials', pattern: /^jatix$/i, tile: { x: 2899, z: 3427, tol: 2 } },
     { label: 'to jiminua vials', pattern: /^jiminua$/i, tile: { x: 2767, z: 3122, tol: 2 } },
 ];
 
