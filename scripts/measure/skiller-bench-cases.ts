@@ -1742,15 +1742,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           ...(name === 'late' ? [{ id: 4156, count: 1 }] : [])] },
     })),
-    // Live FastHaggis after its dragon dagger: 62 basilisks left, no mirror shield, 500 coins in the pack and the rest in the bank.
+    // Live FastHaggis: it buys the dragon dagger, then has 62 basilisks and no mirror shield. The dagger leaves 25,000 of its coins.
     { key: 'extra:slayer-basilisks-bank-coins', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['75', 'CAP=40000'], timeoutMs: 300_000,
       pass: (s: string) => ok(s) && /MILESTONE slayer task=basilisks credited=[1-9]/.test(s) && !/skip=basilisks/.test(s), output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3212, z: 3237, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 86, Magic: 99, Ranged: 99, Agility: 99, Slayer: 43 },
         varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16), 394: 62, 395: 43 },
-        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
+        equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 995, count: 500 }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 333, count: 6 }],
-        bank: [{ id: 995, count: 24_500 }, { id: 333, count: 60 }] } },
+        bank: [{ id: 995, count: 54_500 }, { id: 1601, count: 1 }, { id: 333, count: 60 }] } },
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
