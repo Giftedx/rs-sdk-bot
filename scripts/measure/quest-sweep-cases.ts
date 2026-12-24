@@ -2077,10 +2077,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Ranged: 1 },
         inventory: PRESETS.quest_regicide!.inventory!.map(i => i.id === 884 ? { ...i, count: 12 } : i) } },
     // Agility 56, the level of the quest, falls from a broken bridge on 17 of 256 rolls (upass_obstacles.rs2
-    // upass_cross_bridge). The cleared bit 17 of %ibanmulti (varp 162) makes the first fall open Koftik's talk. The pass
-    // reads the first way through the Underground Pass only: the pit jumps of Tirannwn roll the same, and
-    // quest-regicide.ts has no way out of a pit (quest_regicide.rs2 regicide_pitfall_falldown).
-    { key: 'extra:regicide-bridge-fall', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: s => /^MILESTONE tirannwn1 /m.test(s), timeoutMs: 900_000,
+    // upass_cross_bridge). The cleared bit 17 of %ibanmulti (varp 162) makes the first fall open Koftik's talk.
+    { key: 'extra:regicide-bridge-fall', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: ok, timeoutMs: 900_000,
+      known: 'the pit jumps of Tirannwn roll Agility as the bridges do, and quest-regicide.ts has no way out of a pit (quest_regicide.rs2 regicide_pitfall_falldown): seed 12 stops there after its bridge fall, seeds 7 to 11 pass (hosted run 51655584629)',
       presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Agility: 56 },
         varps: { ...PRESETS.quest_regicide!.varps, 162: PRESETS.quest_regicide!.varps![162]! & ~(1 << 17) } } },
     { key: 'extra:upass-pure-iban', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['upass'], pass: questKeepsBuild('pure-iban', levelsBeforeRoute('pure-iban')), timeoutMs: 900_000,
