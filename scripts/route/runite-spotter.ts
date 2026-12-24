@@ -15,6 +15,7 @@
 // Usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems | AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import LocType from '../../vendor/rs-sdk/server/webclient/src/config/LocType';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { hasStopFile, readStatusRow, repoRoot } from '../../packages/core/src/practice-paths';
@@ -86,6 +87,18 @@ export function spotterArgs(argv: readonly string[]): SpotterArgs | { error: str
     return { ...common, site };
 }
 
+type LocDef = { op: (string | null)[] | null } | null;
+/** The loc's op text in the client's own config table, or null for an id the table does not hold. */
+const clientLocDef = (locId: number): LocDef => Number.isInteger(locId) && locId >= 0 && locId < LocType.numDefinitions ? LocType.list(locId) : null;
+type LocOp = Parameters<typeof installWatchOnlyGate>[1]['locOp'];
+/**
+ * The loc op text for the watch-only gate: the state's, else the config table's. The state does not list a loc that
+ * the map holds one level up, such as the Coal Trucks log bridge (mine_log_balance1 at 2599,3477), and the gate
+ * refuses an op with no text: live IrnBru ended twice at that bridge. The gate still refuses a gather op by its text.
+ */
+export const spotterLocOp = (shown: LocOp, def: (locId: number) => LocDef = clientLocDef): LocOp =>
+    (x, z, locId, optionIndex) => shown(x, z, locId, optionIndex) ?? (def(locId)?.op?.[optionIndex - 1] || null);
+
 type Stop = () => string | null;
 
 /** Watches `site` from `s` until `stop` gives a reason. Walks to the stand first. Returns the reason and the changes. */
@@ -156,7 +169,7 @@ if (import.meta.main) {
     const open = async () => {
         if (held.s) return held.s;
         const session = await openBot(account, { onStop: async (_session, detail) => { stopped = String(detail); } });
-        installWatchOnlyGate(session.client as unknown as Record<string, unknown>, { account, locOp: stateLocOp(() => session.sdk.getState() as never) });
+        installWatchOnlyGate(session.client as unknown as Record<string, unknown>, { account, locOp: spotterLocOp(stateLocOp(() => session.sdk.getState() as never)) });
         held.s = session;
         return session;
     };
