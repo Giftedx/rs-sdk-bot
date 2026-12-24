@@ -1592,8 +1592,8 @@ export function trySimulate(
  * One quest that another row plays in an order that trains every skill before the last quests (skillsFirst). Legends'
  * Quest needs 107 Quest Points, so the rows before it hold the quests with the most points a tick, and a quest that
  * trains no open skill waits: Romeo & Juliet gives 5 points in about 360 ticks, Throne of Miscellania 1 in about 1,200
- * (whole-route practice run 51630491033). Nature Spirit and In Search of the Myreque give 4 points in about 2,100 ticks
- * with their silver sickle and steel weapons, and Ernest the Chicken gives 4 in about 570. `first`: the quest opens its new row.
+ * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
+ * 3,600 ticks with their kit and meals. Ernest the Chicken and Black Knight's Fortress give 7 in about 1,000. `first`: the quest opens its new row.
  */
 export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true }
 export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
@@ -1601,8 +1601,10 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     { quest: 'Romeo & Juliet', qp: 5, ticks: 360, from: 'qp-free-late', to: 'family-crest' },
     // Rune Mysteries ends at the Wizards' Tower, beside Draynor Manor.
     { quest: 'Ernest the Chicken', qp: 4, ticks: 570, from: 'qp-free-late', to: 'rune-mysteries' },
+    { quest: "Black Knight's Fortress", qp: 3, ticks: 430, from: 'qp-early-late', to: 'rune-mysteries' },
     { quest: 'Nature Spirit', qp: 2, ticks: 1_100, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
     { quest: 'In Search of the Myreque', qp: 2, ticks: 1_000, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
+    { quest: 'Haunted Mine', qp: 2, ticks: 1_500, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
     { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
 ];
 

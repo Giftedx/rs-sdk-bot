@@ -2,7 +2,7 @@
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
 // Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton]
-// mortton makes nothing for Nature Spirit and In Search of the Myreque, which a later row plays.
+// mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
 // fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
@@ -1394,9 +1394,9 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  */
 type SilverMode = 'fenk' | 'fenk-bar' | 'mortton' | undefined;
 
-/** The quests that a prep makes nothing for: the done ones, and in mode `mortton` the two that a later row plays. */
+/** The quests that a prep makes nothing for: the done ones, and in mode `mortton` the three that a later row plays. */
 export function prepDone(done: ReadonlySet<string>, mode: SilverMode): ReadonlySet<string> {
-    return mode === 'mortton' ? new Set([...done, 'nature spirit', 'in search of the myreque']) : done;
+    return mode === 'mortton' ? new Set([...done, 'nature spirit', 'in search of the myreque', 'haunted mine']) : done;
 }
 
 type PrepCheckOutcome =

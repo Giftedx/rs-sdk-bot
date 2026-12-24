@@ -448,11 +448,11 @@ test('a run at Canifis with only the Haunted Mine open fights with its salmon (l
     expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
 });
 
-test('mode mortton makes no kit for the two quests that a later row plays, and keeps the free herb table', () => {
+test('mode mortton makes no kit for the three quests that a later row plays, and keeps the free herb table', () => {
     const done = prepDone(new Set<string>(), 'mortton');
     const work = (quests: ReadonlySet<string>) => morytaniaPrepTrip(planMorytaniaPrep(() => 0, 99, 99, quests, true));
     expect(work(new Set())).toEqual(expect.arrayContaining(['sickle', 'nails', 'steel weapons']));
-    for (const item of ['sickle', 'nails', 'steel weapons', 'tarromin']) expect(work(done)).not.toContain(item);
-    expect(work(done)).toContain('fire staff');
+    for (const item of ['sickle', 'nails', 'steel weapons', 'tarromin', 'fire staff', 'chisel']) expect(work(done)).not.toContain(item);
+    expect(work(done)).toContain('logs');
     expect(prepDone(new Set(['priest in peril']), 'fenk')).toEqual(new Set(['priest in peril']));
 });
