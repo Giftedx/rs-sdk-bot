@@ -188,3 +188,18 @@ test('setEndedCaseInsensitive and dedupeEnded prevent duplicate-case account key
         ['Other', { at: 150, reason: 'stopped' }],
     ]);
 });
+
+test('a controller start tries its lease claim again after a network fault, and ends at once for another holder', async () => {
+    const { claimLeaseAtStart } = await import('../src/swarm');
+    const fault = Error("fleet controller lease authority unavailable or changed: fatal: unable to access 'https://github.com/': Recv failure: Connection was reset");
+    let calls = 0, waited = 0;
+    const pause = async (ms: number) => { waited += ms; };
+    expect(await claimLeaseAtStart(async () => { if (++calls < 3) throw fault; return 'held'; }, pause)).toBe('held');
+    expect([calls, waited]).toEqual([3, 20_000]);
+    calls = 0;
+    await expect(claimLeaseAtStart(async () => { calls++; throw Error('fleet controller lease held by another checkout'); }, pause)).rejects.toThrow('held by another');
+    expect(calls).toBe(1);
+    calls = 0; waited = 0;
+    await expect(claimLeaseAtStart(async () => { calls++; throw fault; }, pause)).rejects.toThrow('Connection was reset');
+    expect([calls, waited]).toEqual([13, 120_000]);
+});

@@ -26,8 +26,9 @@ const LEGACY_REF = 'refs/heads/fleet-data';
 type RemoteLease = { side: string; host: string; holder: string; epoch: string; pid: number; at: number };
 
 // Git errors of the network, not of the refs: a retry inside the budget can pass. A rejected push (another writer moved
-// the ref) is never one of these, so a claim keeps exactly one winner.
-export const TRANSIENT_GIT = /Could not resolve host|Failed to connect|Connection (?:reset|refused|timed out)|Operation timed out|early EOF|unexpected disconnect|RPC failed|The requested URL returned error: 5\d\d|gnutls|SSL|TLS|schannel/i;
+// the ref) is never one of these, so a claim keeps exactly one winner. Git on Windows writes "Recv failure: Connection
+// was reset".
+export const TRANSIENT_GIT = /Could not resolve host|Failed to connect|(?:Recv|Send) failure|Empty reply from server|Connection (?:was )?(?:reset|refused|timed out)|Operation timed out|early EOF|unexpected disconnect|RPC failed|The requested URL returned error: 5\d\d|gnutls|SSL|TLS|schannel/i;
 export const NETWORK_RETRIES = 2;
 const REF_REJECTION = /\b(?:non-fast-forward|fetch first|stale info|cannot lock ref|cannot update ref|reference already exists)\b/i;
 // True for a failure that says nothing about the ref: the time budget ended, the Git process timed out or the network
