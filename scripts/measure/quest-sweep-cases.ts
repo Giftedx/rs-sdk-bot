@@ -1142,7 +1142,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_hauntedmine!.varps, 382: 8, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         inventory: [{ id: 1755, count: 1 }, { id: 562, count: 57 }, { id: 4078, count: 1 }, { id: 995, count: 3507 }, { id: 556, count: 171 }, { id: 2958, count: 4 }, { id: 329, count: 1 }, { id: 4075, count: 1 }],
         bank: [{ id: 329, count: 91 }, { id: 333, count: 129 }, { id: 554, count: 76 }, { id: 555, count: 39 }, { id: 556, count: 15 }, { id: 557, count: 82 }, { id: 563, count: 18 }, { id: 995, count: 1092 }, { id: 560, count: 13 }, { id: 558, count: 15 }] },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":8,/m.test(s) && /^MILESTONE 11 /m.test(s) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":7,/m.test(s) && /^MILESTONE 11 /m.test(s) },
     // Live IronKilt plan-70: Magic 99, 55,099 coins, no blood, death or chaos runes, and the Magic Guild shelf with 0
     // blood, 0 death and 1000 chaos. shop-drain.ts buys out the guild's blood and death shelves first. The sweep plans
     // blood and, at the empty shelf, buys chaos for Fire Bolt there (buyFromShops castSwapAt) in place of a logged-out

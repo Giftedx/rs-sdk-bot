@@ -2522,6 +2522,16 @@ async function crossMortMyreGateNorth(s: Session): Promise<{ ok: boolean; detail
 }
 
 /**
+ * The light stairs out of the Haunted Mine boss level (hauntedmine_darkstairs.rs2:53-55). The east pair stands behind
+ * the boss door and lands on 2750,4437, 30 tiles from the lift; the west pair lands on 2691,4437. A run that left the
+ * fight for food waits at 2808,4453, and its walk through the boss room to the west pair ended at 2775,4459.
+ */
+export function hauntedMineLightStairs(x: number): { stand: { x: number; z: number; tol: number }; loc: { x: number; z: number } } {
+    return x >= 2799 ? { stand: { x: 2811, z: 4454, tol: 1 }, loc: { x: 2812, z: 4452 } }
+        : { stand: { x: 2758, z: 4454, tol: 2 }, loc: { x: 2755, z: 4452 } };
+}
+
+/**
  * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
  * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
  */
@@ -2538,9 +2548,10 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             if (!d.ok) return d;
         }
         if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {
-            const w = await morytaniaWalk(s, [{ x: 2758, z: 4454, tol: 2 }]);
+            const { stand, loc } = hauntedMineLightStairs(pos()!.worldX);
+            const w = await morytaniaWalk(s, [stand]);
             if (!w.ok) return w;
-            const s1 = await morytaniaLocStep(s, 'haunted mine lightW', [4973], 2755, 4452, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470);
+            const s1 = await morytaniaLocStep(s, 'haunted mine light stairs', [4973], loc.x, loc.z, /./, () => (pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470);
             if (!s1.ok) return s1;
         }
         if ((pos()?.worldX ?? 9999) <= 2750 && (pos()?.worldZ ?? 9999) <= 4470) {

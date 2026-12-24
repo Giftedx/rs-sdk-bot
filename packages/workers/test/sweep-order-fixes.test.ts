@@ -8,7 +8,7 @@ import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, mealPlan, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
-import { seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
+import { hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -481,4 +481,9 @@ test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Tr
     const late = withOwnedTbwtSpear(new Map([[1712, 1]]), new Map(), [], [{ id: 1241, count: 1 }]);
     expect(late.base.has(1241)).toBe(false);
     expect(late.food.has(1239)).toBe(false);
+});
+
+test('the way out of the Haunted Mine boss level takes the stairs on the side of the bot (live HaggisBTW at 2808,4453)', () => {
+    expect(hauntedMineLightStairs(2808)).toEqual({ stand: { x: 2811, z: 4454, tol: 1 }, loc: { x: 2812, z: 4452 } });
+    expect(hauntedMineLightStairs(2772).loc).toEqual({ x: 2755, z: 4452 });
 });
