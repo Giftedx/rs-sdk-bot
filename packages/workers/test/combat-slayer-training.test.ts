@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { FIRE_GIANT_ROOMS, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -1383,4 +1383,23 @@ test('a chased NPC that leaves the view unhit is dropped, one that was hit waits
     expect(lostUnhitVictim({ ...gone, active: true })).toBe(false);
     expect(lostUnhitVictim({ ...gone, target: true })).toBe(false);
     expect(lostUnhitVictim({ ...gone, canPull: false })).toBe(false);
+});
+
+test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pays for', () => {
+    // Live HaggisBTW at Slayer 68: an amulet of accuracy, 4 diamonds, and the gold bars and cosmics of Legends' Quest.
+    const have: Record<number, number> = { 1478: 1, 1601: 4, 1755: 1, 557: 74, 554: 21 };
+    const stock = { craftingLevel: 99, magicLevel: 99, runecraftLevel: 99, cosmics: 14, goldBars: 2, amuletMoulds: 0, ballsOfWool: 0,
+        shears: 3, hasPickaxe: true, legendsDone: false, watchtowerDone: true, familyCrestDone: true };
+    const choose = (remainingXp: number, more: Record<number, number> = {}, s: Partial<typeof stock> = {}) =>
+        chooseSlayerAmulet({ remainingXp, count: id => ({ ...have, ...more })[id] ?? 0, stock: { ...stock, ...s } });
+    expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 1464, cost: 340, goldBar: false, wool: false, mould: false });
+    expect(choose(200_000)).toBeNull();
+    expect(choose(881_000, { 1601: 1 })).toBeNull();
+    // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.
+    expect(choose(881_000, { 1619: 2 })?.kind).toBe('amulet_of_strength');
+    expect(choose(881_000, { 1619: 1 })?.kind).toBe('amulet_of_power');
+    // A run with an amulet of power gains 2.8 % and needs most of the grind ahead.
+    expect(choose(998_000, { 1731: 1, 1619: 1 }, { legendsDone: true, amuletMoulds: 1 })?.kind).toBe('amulet_of_strength');
+    expect(choose(998_000, { 1725: 1, 1619: 2 })).toBeNull();
+    expect(choose(400_000, { 1731: 1, 1619: 2 })).toBeNull();
 });

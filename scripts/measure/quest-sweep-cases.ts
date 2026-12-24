@@ -526,7 +526,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_routequest!, varps: { ...PRESETS.quest_routequest!.varps, 387: stage, 388: multi, 389: bits } },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s)
-        && (stage < 52) === /^POUCH /m.test(s) } as BenchCase)),
+        && (stage < 52) === /^POUCH /m.test(s) && (stage >= 85 || /^MYREQUE_RUBIES 2$/m.test(s)) } as BenchCase)),
     // Monk's Friend from a started journal (resume.ts drunkmonkJournalStage): at 10 the den trip for the blanket, at 50
     // Cedric's cart (he took the water). Before the reader, the sweep refused any started Monk's Friend.
     ...([10, 50, 60] as const).map(stage => ({ key: `extra:sweep-drunkmonk-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_drunkmonk',
