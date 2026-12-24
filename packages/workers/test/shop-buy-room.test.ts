@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { buyFromNpcShop, buyPassingJatix, digShopKitShort, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
+import { sellersByDistance } from '../../core/src/shop-index';
+import { VIAL_OF_WATER_SHOPS, buyFromNpcShop, buyPassingJatix, digShopKitShort, shopBuySlots, shopRoomDrops, type QuestPrepHandle } from '../src/quest/prep-utils';
 
 const COINS = 995, ANTIPOISON = 175, MACKEREL = 353, SEAWEED = 401, COD = 341, OYSTER = 407, SALMON = 329;
 const stackable = (id: number) => id === COINS;
@@ -9,6 +10,14 @@ test('shopBuySlots counts one slot for each unstackable unit and one for a new s
     expect(shopBuySlots(pack, [{ id: ANTIPOISON, need: 2 }], stackable)).toBe(2);
     expect(shopBuySlots(pack, [{ id: COINS, need: 500 }], stackable)).toBe(0);
     expect(shopBuySlots([], [{ id: COINS, need: 500 }, { id: ANTIPOISON, need: 1 }], stackable)).toBe(2);
+});
+
+test('each shop of the vial of water list sells it, beside the tile of the list', () => {
+    for (const { pattern, tile } of VIAL_OF_WATER_SHOPS) {
+        const seller = sellersByDistance('vial_water', { ...tile, level: 0 }).find(s => pattern.test(s.npc));
+        expect(seller, String(pattern)).toBeDefined();
+        expect(Math.max(Math.abs(seller!.tile.x - tile.x), Math.abs(seller!.tile.z - tile.z))).toBeLessThan(10);
+    }
 });
 
 test('shopRoomDrops drops only junk, and only the slots the buy is short', () => {
