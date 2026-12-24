@@ -1090,6 +1090,10 @@ Findings:
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
 - Witch's Potion can start in Morytania when Legends' Quest waits for the rune axe: the job leaves through Paterdomus first
   (`leaveMorytaniaFirst` in `cook-job.ts`; bench `extra:hetty-from-fenk-castle`).
+- An adamant sword (2,080 coins, Varrock) does not pay for Underground Pass. With every melee level at 99 the pass takes 2,512,
+  2,527 and 2,574 ticks with it and 2,609, 2,557 and 2,560 with the mithril scimitar (`extra:sweep-upass-adamant-sword`,
+  `extra:sweep-upass-mithril-scimitar`, hosted run 51471816235): 37 ticks on average, inside the spread, before the walk to the
+  shop. Gap: the dragon dagger (30,000 coins) is not measured there.
 - Biohazard needs no Law rune. From Yanille it takes 1,430 and 1,434 ticks with none and 1,291 and 1,285 with 4 owned
   (`extra:sweep-biohazard-laws-0`, `extra:sweep-biohazard-laws-4`, hosted run 51468952373). The sweep drops the teleport laws when
   another player takes each law that the Magic Guild restocks (`shelfTaken`: two opens with none, two restocks apart).
