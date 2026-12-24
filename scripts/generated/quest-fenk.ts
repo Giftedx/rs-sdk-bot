@@ -260,7 +260,8 @@ try {
         throw Error('Fenkenstrain progress does not match the quest list');
     }
     q.keepForQuest(new Map([...holds].map(([id, held]) => [id, Math.max(held, q.cnt(id))])));
-    if (initial !== 8) await front(true);
+    // At stage 6 the way in is done: the garden passage has its own shut door to the laboratory.
+    if (initial !== 8 && !(initial === 6 && z() > 3543)) await front(true);
     if (stage() === 0) {
         await q.talk('interview', doc, [/what job/i, /^yes/i, /braindead/i, /grave-digging/i], () => stage() === 1, lab, 45, true);
         q.milestone(1);

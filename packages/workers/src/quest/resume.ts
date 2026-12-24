@@ -1738,6 +1738,15 @@ export function cogJournalStage(body: string): number | undefined {
 export function cogCellarBlackRed(here: { x: number; z: number; level: number }): boolean {
     return here.level === 0 && here.x >= 2562 && here.x <= 2613 && here.z >= 9637 && here.z <= 9648;
 }
+
+/**
+ * The Ring of Charos needs no item: at stage 6 the bot goes on from the laboratory or the garden passage beside it.
+ * A bank pass costs about 106 ticks, and the stage's supply steps would fetch the used wire, thread and silver bar again.
+ */
+export function fenkResumeInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
+    return stage === 6 && here.level === 0 && here.x >= 3546 && here.x <= 3556 && here.z >= 3544 && here.z <= 3557 ? 6 : undefined;
+}
+
 export function cogResumeInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     if (stage < 1 || stage > 4 || !cogCellarBlackRed(here)) return undefined;
     // A bucket of water (1929) cools the black cog; a held cog (20-23) goes on its spindle first.
@@ -1865,6 +1874,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
             return undefined;
         },
         spent: stage => [...(stage >= 2 ? [952, 995] : []), ...(stage >= 3 ? [1733, 1734] : []), ...(stage >= 4 ? [1794, 2355] : [])],
+        inPlace: fenkResumeInPlace,
     },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
     // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The

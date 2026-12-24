@@ -462,7 +462,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       timeoutMs: 300_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3549, z: 3552, level: 0 }, inventory: [{ id: 995, count: 60 }], bank: [{ id: 995, count: 5_000 }],
         varps: { ...PRESETS.quest_fenk!.varps, 399: 6, 400: 0xbf | (1 << 8) | (1 << 20) | (1 << 21) | (1 << 22) } },
-      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
     // Witch's Potion from the castle where Creature of Fenkenstrain ends: the job leaves through Paterdomus first.
     { key: 'extra:hetty-from-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
       scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],

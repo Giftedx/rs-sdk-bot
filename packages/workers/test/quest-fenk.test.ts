@@ -424,3 +424,12 @@ test('the last try of a click past a door ends only with the target', async () =
     expect(clicks).toBe(3);
     expect(last!()).toBe(false);
 });
+
+test('the last step of Creature of Fenkenstrain resumes where the bot stands beside the laboratory', () => {
+    const at = (x: number, z: number, level = 0) => ({ here: { x, z, level }, held: () => 0 });
+    const start = (stage: number, where: ReturnType<typeof at>) => resumeStart(QUEST_RESUME.fenk!, 'Creature of Fenkenstrain', stage, where);
+    expect(start(6, at(3549, 3552))).toMatchObject({ kind: 'resume', from: 6, inPlace: true });
+    expect(start(6, at(3551, 3550))).toMatchObject({ inPlace: true });
+    for (const [stage, where] of [[5, at(3549, 3552)], [6, at(3549, 3552, 1)], [6, at(3548, 3533)]] as const)
+        expect((start(stage, where) as { inPlace?: true }).inPlace).toBeUndefined();
+});
