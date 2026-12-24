@@ -280,7 +280,7 @@ try {
     if (stage() === 6) {
         await clickPastDoor({
             done: () => stage() === 8 && q.has(4202) && journal() === 'complete',
-            cutOff: () => !!shutDoor(3548, 3551) && q.npc(doc)?.reachable === false,
+            cutOff: () => false,
             open: () => q.openDoor('garden passage', 3548, 3551),
             click: ok => q.step('pickpocket Ring of Charos', () => {
                 const n = q.npc(doc);
