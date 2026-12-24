@@ -311,15 +311,25 @@ export const BLUE_TRIP_FOOD = 8;
 // Teleport trips carry 3 rune stacks (law, air, water/fire), so 5 food keeps the same 18 free loot slots/trip
 // (53 kills + 1 hide across 3 trips) while leaving 45-100 HP of emergency food on top of 99 Hitpoints.
 export const BLUE_TRIP_FOOD_TELEPORT = 5;
+// A trip that buries its bones at the camp needs fewer free slots, so it carries more food. With 5 salmon (45 HP) a practice
+// trip had no food after 17 of 50 kills, and the HP floor ended the stage at 58 HP.
+export const BLUE_TRIP_FOOD_BURY = 10;
 // A blue dragon hits up to 31 off the safespot (HP_FLOOR maxHit=31): a walk off it needs one max hit plus a margin, and
 // the camp eats back above it between kills (live: a loot walk at 49 HP took two hits to 20 and ended the stage).
 export const CAMP_WALK_MIN_HP = 60;
 export const CAMP_EAT_TO_HP = 70;
+// The HP floor ends the stage at two max hits (58 HP) with no food. From this HP one hit of 29 stays above it, so a camp
+// without food goes to the bank below it.
+export const CAMP_NO_FOOD_MIN_HP = 88;
+export const campLeavesForFood = (o: { hp: number; food: number; kills: number; bankFood: number }): boolean =>
+    o.food === 0 && o.bankFood > 0 && o.kills > 0 && o.hp < CAMP_NO_FOOD_MIN_HP;
 export function blueTripFoodLimit(
     o: { sharks: number; explicitSharks?: boolean; keepAllHides?: boolean },
     teleportReturn = false,
+    bury = false,
 ): number {
     if (o.explicitSharks || o.keepAllHides) return o.sharks;
+    if (bury) return BLUE_TRIP_FOOD_BURY;
     return teleportReturn ? BLUE_TRIP_FOOD_TELEPORT : BLUE_TRIP_FOOD;
 }
 
@@ -1285,6 +1295,8 @@ export async function campBlueDragonKills(
         safe?: { x: number; z: number };
         buryExcessBones?: boolean;
         bankedBones?: number;
+        /** Food pieces in the bank after this trip took its own: with none, a trip back for food gains nothing. */
+        bankFood?: number;
         keepBankedBones?: number;
         prelootTbwtSpear?: boolean;
         prelootWatchtowerGuam?: boolean;
@@ -1434,6 +1446,11 @@ export async function campBlueDragonKills(
         while (kills < o.kills && !o.stop()) {
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < CAMP_WALK_MIN_HP) foods += await eatSharkIfLow(s, CAMP_EAT_TO_HP);
             if ((s.sdk.getSkill('Hitpoints')?.level ?? 0) < 30) break;
+            const campFood = { hp: s.sdk.getSkill('Hitpoints')?.level ?? 0, food: BLUE_DRAGON_FOOD_TIERS.reduce((n, t) => n + heldCount(s, t.id), 0), kills, bankFood: o.bankFood ?? 0 };
+            if (campLeavesForFood(campFood)) {
+                console.log('RANGED_DRAGONS_FOOD_TRIP ' + JSON.stringify(campFood));
+                break;
+            }
             await equipBowAndArrows();
             const xpShort = o.targetXp === undefined ? undefined : o.targetXp - (s.sdk.getSkillXp('Ranged') ?? 0);
             const minAmmo = campMinArrows(CAMP_KILL_ARROWS, xpShort);
@@ -2309,13 +2326,13 @@ export async function runRangedDragons(
         const arrowCount = extraArrows.length > 0
             ? Math.min(2000, arrow.count)
             : computeTripArrowWithdraw(arrow.count, tripMinArrows, 2000);
-        const sharkLimit = blueTripFoodLimit(opts, effectiveReturn === 'teleport');
-        const foodItems = selectBlueDragonFood(stock, sharkLimit);
-        const sharkCount = sumCounts(foodItems);
         const hidesNeeded = opts.keepAllHides || opts.explicitKillsPerTrip
             ? undefined
             : Math.max(0, 1 - (stock[BLUE_DRAGONHIDE_ID] ?? 0));
         const buryEnabled = shouldBuryExcessDragonBones(opts);
+        const sharkLimit = blueTripFoodLimit(opts, effectiveReturn === 'teleport', buryEnabled);
+        const foodItems = selectBlueDragonFood(stock, sharkLimit);
+        const sharkCount = sumCounts(foodItems);
         const keepBankedBones = Math.max(reservedBones(), opts.dragonBonesMin ?? 0);
         const tripKillsCap = buryEnabled
             ? Math.max(opts.killsPerTrip, 100)
@@ -2364,6 +2381,7 @@ export async function runRangedDragons(
                     safe: BLUE_DRAGON_MULTI_SAFE,
                     buryExcessBones: buryEnabled,
                     bankedBones: stock[DRAGON_BONES_ID] ?? 0,
+                    bankFood: sumCounts(selectBlueDragonFood(stock, Infinity)) - sharkCount,
                     keepBankedBones,
                     prelootTbwtSpear,
                     prelootWatchtowerGuam,

@@ -34,6 +34,7 @@ import {
     COINS_ID,
     BLUE_TRIP_FOOD_TELEPORT,
     blueTripFoodLimit,
+    campLeavesForFood,
     buildBlueDragonTripKit,
     canBlueTripTeleport,
     campOccupied,
@@ -123,10 +124,17 @@ describe('ranged-dragons helpers', () => {
         expect(stagingFoodPlan([{ id: 329, count: 149 }], 45, 70, 2)).toEqual([{ id: 329, n: 2 }]);
     });
 
+    test('a camp without food goes to the bank before the HP floor ends the stage', () => {
+        const at = { hp: 85, food: 0, kills: 21, bankFood: 40 };
+        expect(campLeavesForFood(at)).toBe(true);
+        for (const stays of [{ hp: 88 }, { food: 1 }, { kills: 0 }, { bankFood: 0 }]) expect(campLeavesForFood({ ...at, ...stays })).toBe(false);
+    });
     test('blueTripFoodLimit: walk carries 8 food, teleport carries 5 to preserve 18 loot slots unless SHARKS or KEEP_HIDES set it', () => {
         expect(blueTripFoodLimit({ sharks: 2 })).toBe(8);
         expect(blueTripFoodLimit({ sharks: 2 }, true)).toBe(BLUE_TRIP_FOOD_TELEPORT);
         expect(BLUE_TRIP_FOOD_TELEPORT).toBe(5);
+        expect(blueTripFoodLimit({ sharks: 2 }, true, true)).toBe(10);
+        expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true }, true, true)).toBe(2);
         expect(blueTripFoodLimit({ sharks: 2, explicitSharks: true }, true)).toBe(2);
         expect(blueTripFoodLimit({ sharks: 6, keepAllHides: true }, true)).toBe(6);
     });
