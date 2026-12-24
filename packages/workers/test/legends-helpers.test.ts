@@ -1479,8 +1479,8 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         const part = legendsArdougneGemShopPlan({ 995: 3400 });
         expect(part.specs.map((s) => s.id)).toEqual([1603, 1605]);
         expect(part.totalCost).toBe(2250);
-        // Live FastHaggis: 3,002 coins bought no gem, and the ruby then took thousands of ticks at the contested rocks.
-        expect(legendsArdougneGemShopPlan({ 995: 3002 }).specs.map((s) => s.id)).toEqual([1603]);
+        // Live FastHaggis: 3,002 coins bought no gem under the all-or-nothing rule, and the ruby then took thousands of ticks at the contested rocks.
+        expect(legendsArdougneGemShopPlan({ 995: 3002 }).specs.map((s) => s.id)).toEqual([1603, 1607]);
         expect(legendsArdougneGemShopPlan({ 995: 1100 })).toEqual({ specs: [], totalCost: 0 });
         // Drained shelf for ruby -> skips ruby, still buys emerald & sapphire.
         const drained = legendsArdougneGemShopPlan({ 995: 5000 }, (id) => id === 1603);
