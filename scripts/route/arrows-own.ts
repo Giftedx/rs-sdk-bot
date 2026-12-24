@@ -27,7 +27,7 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, loweArrowCost, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
 import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
@@ -367,7 +367,8 @@ export async function makeArrowsOwn(
     let activeBank: { x: number; z: number; level: number } = inspectBank;
     let shoppedAtLowe = false;
     // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
-    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
+    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
+    const needToBuy = opts.shopOnly ? CAMP_START_ARROWS : arrowsToBuy(needArrows, stockNow());
     let bought = 0;
     if (toBuy > 0 && total(COINS) + bows > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
         // Lowe's buyer goes straight to the shop when the pack holds only coins (runShopBuy preFundedStackable).
@@ -392,7 +393,7 @@ export async function makeArrowsOwn(
                 maxItems: toBuy,
                 stopAtTarget: true,
                 coinReserve: 0,
-                maxSpend: coins,
+                maxSpend: coins - coinsKeptFromLowe(coins, needToBuy),
                 float: coins,
                 noBuyTicks: 2,
                 cap: left(),

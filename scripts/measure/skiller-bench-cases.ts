@@ -3283,7 +3283,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       timeoutMs: 600_000,
       output: /"ticks":(\d+)/,
       presetConfig: {
-        position: { x: 3175, z: 3479, level: 0 },
+        position: { x: 3175, z: 3479, level: 0 }, varps: { 26: 80 }, // in Lucien's house: his door opens from Temple of Ikov on
         skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 90, Prayer: 70, Hitpoints: 99 },
         bank: [{ id: 884, count: 40 }, { id: 40, count: 671 }, { id: 53, count: 39 }, { id: 995, count: 2754 }, { id: 847, count: 209 }],
       },

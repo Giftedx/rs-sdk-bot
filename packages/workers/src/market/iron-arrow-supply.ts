@@ -56,6 +56,12 @@ export function loweArrowsFor(coins: number, shelf: number = LOWE_IRON_ARROWS.ba
     return k;
 }
 
+/** The coins that Lowe does not get: Plague City after the dragons costs 374, and live runs stole 218 to 365 coins for it. */
+export const COINS_AFTER_ARROWS = 400;
+/** The coins to keep from an arrow buy, once the coins also pay for the `need` arrows from a full shelf. */
+export const coinsKeptFromLowe = (coins: number, need: number): number =>
+    coins - loweArrowCost(need) > COINS_AFTER_ARROWS ? COINS_AFTER_ARROWS : 0;
+
 export interface IronArrowStock {
     readonly arrows: number;
     readonly tips: number;

@@ -8,6 +8,8 @@ import {
     campArrowGoal,
     campArrowsPay,
     ironArrowCoins,
+    COINS_AFTER_ARROWS,
+    coinsKeptFromLowe,
     ironArrowSupplyCoins,
     loweArrowCost,
     loweArrowsFor,
@@ -66,6 +68,12 @@ test('the coin price is Lowe for his shelf and Gerrant feathers past it, or the 
     expect(ironArrowSupplyCoins(1578, 1522, haggis, 16_910)).toBe(17_919);
     expect(ironArrowSupplyCoins(1578, 1522, haggis, 50_000)).toBe(17_919);
     expect(ironArrowSupplyCoins(1578, 1522, { ...haggis, arrows: 1578 }, 0)).toBe(0);
+});
+
+test('an arrow buy keeps coins for the next quest only past the arrows the row needs', () => {
+    expect(coinsKeptFromLowe(9_000, 616)).toBe(COINS_AFTER_ARROWS);
+    expect(coinsKeptFromLowe(loweArrowCost(616) + 100, 616)).toBe(0);
+    expect(coinsKeptFromLowe(0, 100)).toBe(0);
 });
 
 test('the coins of the spare longbows lower the price, down to no farm once they pay for the need', () => {
