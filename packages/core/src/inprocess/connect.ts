@@ -13,7 +13,7 @@ import { loadPathfinding, pathfindingSnapshotUsable } from '../pathcache';
 import { hasStopFile, lifecycleRootForServer } from '../practice-paths';
 import { beginSessionAttempt, lifecycleOwner, type SessionAttempt } from '../session-lifecycle';
 import type { RecoveryConnectionAdmission } from '../session-recovery-permit';
-import { installShopTradeResend } from '../shop-open';
+import { installShopBuyBatch, installShopTradeResend } from '../shop-open';
 import { isActiveSpecialist } from '../specialist-boards';
 import { loginWaitOf } from '../relog-chain';
 import { recordOwnedAccount, tradePartners, tradeRefusal } from '../tradeguard';
@@ -327,6 +327,7 @@ export async function startInProcessSession(
         },
     };
     installShopTradeResend(result);
+    installShopBuyBatch(result);
     // Every session gets the HP floor (hp-floor.ts) here, before any script or guard holds it: a script that starts
     // no guard of its own still cannot fight on to a death. Only a local practice server can turn it off (hpFloorOff).
     const floorMod = await import('../hp-floor');

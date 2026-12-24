@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { installShopTradeResend, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
+import { installShopBuyBatch, installShopTradeResend, tickPackets, TRADE_DROPPED_TICKS, tradeClickDropped } from '../src/shop-open';
 
 function shop(opts: { opensOnClick: number; dialog?: boolean; keeperGone?: boolean }) {
     let tick = 100;
@@ -61,5 +61,77 @@ describe('a dropped Trade click is sent again (route chain 51583938254 seed 12)'
         expect(tradeClickDropped(110, { sentAt: 100, movedAt: 109, resent: 0 }, false)).toBe(false);
         expect(tradeClickDropped(113, { sentAt: 100, movedAt: 109, resent: 0 }, false)).toBe(true);
         expect(tradeClickDropped(200, { sentAt: 100, movedAt: 109, resent: 4 }, false)).toBe(false);
+    });
+});
+
+/** A server that handles five Buy clicks a tick, and gives what the shelf, the coins and the pack allow. */
+function shelf(opts: { count?: number; coins?: number; refuse?: boolean; items?: number } = {}) {
+    let tick = 100, coins = opts.coins ?? 1e6, held = 0;
+    const row = { id: 884, name: 'Iron arrow', slot: 1, count: opts.count ?? 1500 };
+    const state = { shop: { isOpen: true, shopItems: [row, { id: 1, name: 'Iron arrowtips', slot: 2, count: 5 }] } };
+    const clicks: [number, number][] = [], queue: number[] = [];
+    let singles = 0;
+    const step = () => {
+        tick++;
+        for (const n of queue.splice(0, 5)) {
+            const got = Math.min(n, row.count, coins);
+            row.count -= got; coins -= got; held += got;
+        }
+    };
+    const sdk = {
+        getState: () => state,
+        getInventory: () => [...Array(opts.items ?? 0).fill({ id: 2, name: 'Coal', count: 1 }), ...(held ? [{ id: 884, name: 'Iron arrow', count: held }] : [])],
+        async sendShopBuy(slot: number, n: number) {
+            if (opts.refuse) return { success: false, message: 'Iron Man shop guard: no' };
+            clicks.push([slot, n]); queue.push(n);
+            return { success: true, message: '' };
+        },
+        async waitForCondition(done: () => boolean) {
+            for (let i = 0; i < 12; i++) { step(); if (done()) return state; }
+            throw Error('timeout');
+        },
+    };
+    const bot = { async buyFromShop() { singles++; return { success: true, message: 'sdk' }; } };
+    const s = { sdk, bot, tick: () => tick };
+    installShopBuyBatch(s as never);
+    return { buy: (bot.buyFromShop as unknown as (t: unknown, n?: number) => Promise<any>), clicks, singles: () => singles, ticks: () => tick - 100 };
+}
+
+describe('the Buy clicks of one tick go together', () => {
+    test('859 arrows take 18 ticks and 90 clicks, not 90 ticks', async () => {
+        const run = shelf();
+        expect(await run.buy(/^iron arrow$/i, 859)).toMatchObject({ success: true, amountBought: 859, message: 'Bought Iron arrow x859' });
+        expect(run.clicks).toHaveLength(85 + 1 + 4);
+        expect(run.clicks.every(([slot]) => slot === 1)).toBe(true);
+        expect(run.ticks()).toBe(18);
+        expect(run.singles()).toBe(0);
+    });
+
+    test('a shelf, a purse or a pack that ends gives a partial buy, with no wait for the rest', async () => {
+        for (const opts of [{ count: 73 }, { coins: 73 }]) {
+            const run = shelf(opts);
+            expect(await run.buy('Iron arrow', 500)).toMatchObject({ success: false, partial: true, amountBought: 73, reason: 'partial_fill' });
+            expect(run.ticks()).toBeLessThanOrEqual(5);
+        }
+    });
+
+    test('a refused click buys nothing and says why', async () => {
+        expect(await shelf({ refuse: true }).buy('Iron arrow', 50)).toMatchObject({ success: false, amountBought: 0, message: 'Iron Man shop guard: no' });
+    });
+
+    test('one click, an unknown item, a full pack and a bad amount go to the SDK', async () => {
+        const run = shelf();
+        for (const [t, n] of [['Iron arrow', 10], ['Iron arrow', undefined], ['Rune arrow', 50], ['Iron arrow', -3], ['Iron arrow', 5000]] as const) await run.buy(t, n);
+        expect(run.singles()).toBe(5);
+        const full = shelf({ items: 28 });
+        await full.buy('Iron arrow', 50);
+        expect(full.singles()).toBe(1);
+        expect([...run.clicks, ...full.clicks]).toEqual([]);
+    });
+
+    test('the clicks of one tick', () => {
+        expect(tickPackets(300)).toEqual([10, 10, 10, 10, 10]);
+        expect(tickPackets(28)).toEqual([10, 10, 5, 1, 1]);
+        expect(tickPackets(0)).toEqual([]);
     });
 });
