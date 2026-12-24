@@ -52,6 +52,7 @@ export function withOwnedBridgeBow(base: ReadonlyMap<number, number>, owned: rea
 export const SURE_PASS_ROLL_LEVEL = 68;
 export const ROPE_MISS_RE = /just misses the rope/i;
 // A shot uses up the lit arrow, also a miss. Below the sure level a crossing takes spare arrows from the owned ones.
+// Bench: extra:regicide-rope-miss.
 export const BRIDGE_ARROWS = 5;
 export function withSpareBridgeArrows(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number): Map<number, number> {
     const out = new Map(base), arrow = 884;
