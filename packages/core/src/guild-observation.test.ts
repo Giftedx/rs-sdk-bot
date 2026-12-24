@@ -163,3 +163,25 @@ test('travel that uses >= checks unlocks for completed quests up to completion v
  expect(travelAllowed(edge('treequest', '>', 9), acct(['complete:treequest']))).toBe(false);
  expect(travelAllowed(edge('treequest', '<', 99), acct(['complete:treequest']))).toBe(false);
 });
+
+import {noteSpellRefused,readScrollStages} from './guild-facts';
+import {accountForSdk,registerRouteActor} from './door-policy';
+test('a finished Plague City with no scroll in the pack opens Ardougne Teleport until the server refuses the cast',()=>{
+ const {c,table}=fixture();
+ const elena=questDefinitions().find(q=>questFinals().get(questFolder(q.key))?.varp==='elenaquest')!;
+ const state:any={inGame:true,player:{worldX:3200,worldZ:3200,level:0},inventory:[],skills:[],equipment:[]};
+ const sdk={getState:()=>state};registerRouteActor(sdk,c);
+ const need=[{varp:'elenaquest',op:'>=',value:30}];
+ const spell={id:'spell:ardougne',kind:'spell',name:'Ardougne teleport',from:null,to:{x:0,z:0,level:0},coins:0,needs:need,runes:[],run:{how:'spell',component:'x'},cost:5} as unknown as Travel;
+ expect(travelAllowed(spell,accountForSdk(sdk))).toBe(false);
+ table[elena.id]={colour:0x00f800};
+ expect(travelAllowed(spell,accountForSdk(sdk))).toBe(true);
+ state.inventory=[{id:1505,count:1}];
+ expect(travelAllowed(spell,accountForSdk(sdk))).toBe(false);
+ state.inventory=[];
+ noteSpellRefused(c,need);
+ expect(accountForSdk(sdk).questStages?.elenaquest).toBe(29);
+ expect(travelAllowed(spell,accountForSdk(sdk))).toBe(false);
+ expect(readScrollStages(['complete:itwatchtower'],undefined)).toEqual({});
+ expect(readScrollStages(['complete:itwatchtower'],[])).toEqual({itwatchtower:14});
+});

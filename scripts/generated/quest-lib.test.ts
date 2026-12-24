@@ -2598,3 +2598,28 @@ test('q.attack, q.attackNpc, and q.fireBlow skip dying NPCs (hp===0 in npc_delay
  await session.direct({ type: 'interactNpc', npcIndex: pluckable.index, optionIndex: 1, reason: 'SDK' });
  expect(sent).toHaveLength(3);
 });
+
+test('the HP floor holds its eats and its escape while a scene locks the input', async () => {
+ const { installHpFloor } = await import('../../packages/core/src/hp-floor');
+ const { openQuest } = await import('./quest-lib');
+ let locked = false;
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'LockedBot', tick: () => 1, ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: { ifMutable: () => ({ text: '' }), chatModalId: -1, writeOpcode: () => {}, out: { p2: () => {} } },
+  sdk: {
+   getState: () => ({ player: { lifeId: 1, respawnCount: 0, worldX: 2138, worldZ: 4647, level: 1 }, inventory: [], recentDialogs: [], gameMessages: [] }),
+   getInventory: () => [], getDialog: () => ({ isOpen: false }), getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }), clickDialogByText: async () => ({ success: true }),
+  },
+  direct: async () => ({ success: true }),
+ };
+ const floor = installHpFloor(session, { log: () => {}, stop: () => {} });
+ const q = await openQuest({ session, burst: false, inputLocked: () => locked });
+ try {
+  expect(floor.isPlannedLowHp()).toBe(false);
+  locked = true;
+  expect(floor.isPlannedLowHp()).toBe(true);
+ } finally { await q.dispose(); floor.stop(); }
+});
