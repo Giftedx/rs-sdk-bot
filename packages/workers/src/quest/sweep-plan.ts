@@ -2999,9 +2999,13 @@ export function morttonShadeTarget<T extends { name: string; hp?: number | null;
         ?? best(live.filter(n => n.reachable !== false && !onOther(n)), cost);
 }
 
-export function razmirePlanks(next: string | undefined, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
-    if (next !== 'routequest' || !bank) return 0;
-    const want = upcomingQuestNeeds(next, pack, bank).get(960) ?? 0;
+/**
+ * The planks that In Search of the Myreque still lacks, bought at Razmire's store. The quest can come many rows later
+ * (qp-fenkenstrain), and the other source is the plank spawns at the Barbarian Outpost, a trip of about 450 ticks.
+ */
+export function razmirePlanks(myrequeDone: boolean, pack: readonly Item[], bank: readonly Item[] | null | undefined): number {
+    if (myrequeDone || !bank) return 0;
+    const want = upcomingQuestNeeds('routequest', pack, bank).get(960) ?? 0;
     const short = want - countItems(pack, 960) - countItems(bank, 960);
     return short > 0 && 28 - pack.length >= short && countItems(pack, COINS) >= 100 * short ? short : 0;
 }

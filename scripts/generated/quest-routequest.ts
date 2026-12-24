@@ -14,7 +14,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -122,6 +122,10 @@ try {
                 for (let i = 0; i < 12 && harvest() < 3; i++) {
                     await q.guard('harvest');
                     if (prayerPts() < 7) await rechargeAtGrotto(true);
+                    for (let slot = bloomDropSlot(q.inv(), harvest()), k = 0; slot !== undefined && k < 3; slot = bloomDropSlot(q.inv(), harvest()), k++) {
+                        await q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+                        await q.waitTicks(1);
+                    }
                     if (!grownNear()) { await q.s.direct({ type: 'useInventoryItem', slot: q.slot(ITEM.blessed)!, optionIndex: 3, reason: 'SDK' }); await q.waitUntil(() => !!grownNear(), 4); }
                     const g = grownNear();
                     if (!g) continue;

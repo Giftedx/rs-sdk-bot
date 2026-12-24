@@ -12,6 +12,7 @@
 // MT_STAGE=<stage>: it skips each step whose stage is reached. Benches: extra:sweep-mortton-resume-*.
 import { actionInterrupted, openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
+import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
     MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
@@ -465,7 +466,7 @@ try {
 
     // Razmire sells the planks of In Search of the Myreque: the next plank spawns are at the Barbarian Outpost.
     const nextQuestPlanks = async () => {
-        const planks = razmirePlanks(process.env.QUEST_CHAIN_NEXT?.split(',')[0], q.inv(), q.s.bankView?.());
+        const planks = razmirePlanks(questFlags((q.s as any).client)?.find(f => /^in search of the myreque$/i.test(f.name))?.state === 'complete', q.inv(), q.s.bankView?.());
         if (!planks || (q.T() >= curedUntil.razmire && !serum())) return;
         const had = q.cnt(ITEM.plank);
         await open('Myreque planks', 'razmire', 4);
