@@ -40,7 +40,8 @@ import {
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
-import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
+import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
+import { LEGENDS_STARTED_COINS, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1013,6 +1014,14 @@ describe('ensurePrayerPots', () => {
         expect(nearestLegendsCoinSeller({ x: 2758, z: 3479 }).label).toBe('catherby arhein store');
         expect(nearestLegendsCoinSeller({ x: 2809, z: 3441 }).label).toBe('catherby arhein store');
         expect(nearestLegendsCoinSeller({ x: 2964, z: 3378 }).label).toBe('falador general store');
+    });
+
+    test('the row asks the coins of its missing supplies, and a started quest only the fares', () => {
+        const bare = legendsRowCoins({}, false);
+        expect(bare).toBeGreaterThan(4_000);
+        expect(legendsRowCoins({ 995: 3_238, 566: 1 }, false)).toBeLessThan(bare);
+        expect(legendsRowCoins({ 995: 19 }, true)).toBe(LEGENDS_STARTED_COINS);
+        expect(LEGENDS_STARTED_COINS).toBeGreaterThan(30);
     });
 
     test('planLegendsCoinBudget covers Soul rune, Yanille exit runes, Cosmic, and Obli store', () => {
