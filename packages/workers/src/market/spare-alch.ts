@@ -102,8 +102,21 @@ export function storeTrip(s: Session, stop: () => boolean) {
     return { over, held, walk };
 }
 
-/** Withdraws the planned items, buys the nature runes short of one a cast at the Magic Guild store, and casts. */
-export async function runSpareAlch(s: Session, ids: readonly number[], stop: () => boolean = () => false) {
+/** Buys the units of rune `id` that the open store and the coins above `keep` allow. Returns the units got. */
+async function buyGuildRune(s: Session, id: number, want: number, keep = 0): Promise<number> {
+    const held = () => countById(s.sdk.getInventory(), id);
+    const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
+    const n = row ? guildAffordable(id, want, row.count, countById(s.sdk.getInventory(), COINS) - keep) : 0;
+    if (!row || n < 1) return 0;
+    const before = held();
+    await s.bot.buyFromShop(row, n);
+    await waitUntil(s, () => held() >= before + n, { timeoutTicks: 8 });
+    return held() - before;
+}
+
+/** Withdraws the planned items, buys the nature runes short of one a cast at the Magic Guild store, and casts.
+ *  At the store the coins then buy the runes short of `order`, so the row needs no visit of its own for them. */
+export async function runSpareAlch(s: Session, ids: readonly number[], stop: () => boolean = () => false, order?: GuildRunesOrder) {
     const start = s.tick(), store = PROFILES.magic_guild!;
     const items = ids.map(id => SPARE_ALCH_ITEMS.find(i => i.id === id) ?? (() => { throw Error('Not a spare item: ' + id); })());
     if (!items.length) throw Error('Spare alchemy needs an item');
@@ -117,12 +130,14 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Spare alchemy bank unavailable');
     const need = [...items.map(i => ({ id: i.id, amount: 1 })), { id: FIRE_RUNE, amount: items.length * FIRE_PER_CAST }, { id: NATURE_RUNE, amount: items.length }];
     const runes = atStore ? TELEPORT_RUNES : [];
+    let banked: readonly { id: number; count: number }[] = [];
     try {
         await depositPack(s, i => i.id === COINS || [...need, ...runes].some(n => n.id === i.id));
         const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
         const take = [...need, ...runes, { id: COINS, amount: atStore ? countById(rows, COINS) : 0 }]
             .map(n => ({ id: n.id, amount: Math.min(countById(rows, n.id), n.id === COINS ? n.amount : n.amount - held(n.id)) })).filter(n => n.amount > 0);
         if (take.length && !(await withdrawFastOrBot(s, take)).ok) throw Error('Spare alchemy withdrawal short');
+        banked = rows.map(i => ({ id: i.id, count: i.count - (take.find(n => n.id === i.id)?.amount ?? 0) }));
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     if (held(FIRE_RUNE) < items.length * FIRE_PER_CAST) throw Error('Spare alchemy fire runes short');
     if (atStore) await walk(store.npcSpot!, 3);
@@ -148,20 +163,27 @@ export async function runSpareAlch(s: Session, ids: readonly number[], stop: () 
         casts += r.casts;
     }
     if (!casts) throw Error('Spare alchemy made no cast: no nature rune on the Magic Guild shelf or in the bank');
+    const gain = held(COINS) - coins;
+    const lines = order && atStore ? guildRunesShort(id => countById(banked, id) + held(id), order) : [];
+    const bought: { id: number; short: number; got: number }[] = [];
+    if (lines.length && !over() && (await s.bot.openShop(store.npc)).success) {
+        try { for (const l of lines) bought.push({ ...l, got: await buyGuildRune(s, l.id, l.short, order!.keepCoins) }); } finally { await s.bot.closeShop(); }
+    }
     // The next step banks its kit, so the walk back to the bank is on its way.
-    return { ok: true, casts, left: queue.map(i => i.id), coins: held(COINS) - coins, ticks: s.tick() - start };
+    return { ok: true, casts, left: queue.map(i => i.id), coins: gain, bought, runeCoins: coins + gain - held(COINS), ticks: s.tick() - start };
 }
 
 export async function runSpareAlchCli(argv: readonly string[] = process.argv.slice(2)) {
     const [account, ...args] = argv;
     const ids = args.filter(a => /^\d+$/.test(a)).map(Number);
-    if (!account || !ids.length || ids.length !== args.length) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...>');
+    if (!account || !ids.length || ids.length !== args.length) throw Error('Usage: bun scripts/route/spare-alch.ts <account> <item id ...> [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
+    const order = guildRunesOrder(process.env);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Spare alchemy owner stop before login');
     const s = await openBot(account);
     let detail: string, ok = false;
     try {
-        const r = await runSpareAlch(s, ids, () => isStopFilePresent(account, holds));
+        const r = await runSpareAlch(s, ids, () => isStopFilePresent(account, holds), order);
         ok = r.ok;
         detail = JSON.stringify(r);
     } catch (e) { detail = String(e); }
@@ -267,15 +289,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const notes = plan.map(i => ({ id: i.id, amount: i.count }));
     if (notes.length && !(await withdrawManyFast(s, notes, { asNote: true })).ok) throw Error('Guild runes note withdrawal short');
     await walkFromBank(s, () => walk(store.npcSpot!, 3));
-    const buy = async (id: number, want: number) => {
-        const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
-        const n = row ? guildAffordable(id, want, row.count, held(COINS) - (o.keepCoins ?? 0)) : 0;
-        if (!row || n < 1) return 0;
-        const before = held(id);
-        await s.bot.buyFromShop(row, n);
-        await waitUntil(s, () => held(id) >= before + n, { timeoutTicks: 8 });
-        return held(id) - before;
-    };
+    const buy = (id: number, want: number) => buyGuildRune(s, id, want, o.keepCoins);
     const open = async () => (await s.bot.openShop(store.npc)).success;
     let casts = 0, natures = 0;
     const left = plan.map(i => ({ ...i }));

@@ -55,7 +55,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -577,6 +577,8 @@ const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
 /** The least coins with which slayer-training.ts keeps its best master and every task but the leaf-blade ones: Chaeldar's
  *  antipoison (CHAELDAR_MIN_COINS) and, without one, the mirror shield (shouldSkipSlayerTask). */
 export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
+/** The part of the Slayer cost that buys law and air runes: live, 28 laws at 240 coins from a shelf that others emptied. */
+export const SLAYER_LAW_COINS = 6_500;
 
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
@@ -594,6 +596,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'slayer-99' && (view?.skills.Slayer ?? 0) > 0 && DRAGON_DAGGERS.some(id => (view!.ownedCounts?.get(id) ?? 0) > 0)) {
         return Math.min(cost, SLAYER_RESUME_COINS + ((view!.ownedCounts!.get(MIRROR_SHIELD) ?? 0) > 0 ? 0 : SLAYER_MIRROR_COINS));
     }
+    // The visit that sells the spare gear buys the laws, so the coins for them are already spent.
+    if (row === 'slayer-99' && view?.bankObserved && (view.ownedCounts?.get(563) ?? 0) >= SLAYER_ROW_LAWS - 6) return cost - SLAYER_LAW_COINS;
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
         // the laws short, the 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws) and the
@@ -2123,7 +2127,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const here = curView?.pos;
     const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
         && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
-    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')}`, ...spare }
+    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`, ...spare }
         : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
     if (sale) {
         const step = sale.step;
