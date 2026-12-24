@@ -9,7 +9,7 @@ import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
 import { inTirannwn } from '../src/quest/tirannwn';
-import { elfAccess, elfFood, elfKitMissing, FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { ELF_MIN_KILLS, elfAccess, elfFood, elfKitMissing, FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -208,7 +208,7 @@ test('an antipoison trip buys what the coins, the shelf and the pack allow', () 
     expect(affordableBottles(4, 0, 432, 5_000, 5)).toBe(0);
 });
 
-test('an elf task needs Regicide, 20 kills, the kit of the Underground Pass, food and laws for the way out', () => {
+test('an elf task needs Regicide, enough kills, the kit of the Underground Pass, food and laws for the way out', () => {
     const levels: Record<string, number> = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 70, Magic: 80, Agility: 99, Ranged: 60 };
     const level = (k: string) => levels[k] ?? 1;
     const kit = [{ id: 841, count: 1 }, { id: 884, count: 60 }, { id: 952, count: 1 }, { id: 329, count: 40 }, { id: 995, count: 5_000 },
@@ -216,7 +216,8 @@ test('an elf task needs Regicide, 20 kills, the kit of the Underground Pass, foo
     const without = (id: number) => kit.filter(i => i.id !== id);
     expect(elfAccess(true, level, kit, 35)).toBe(true);
     expect(elfAccess(false, level, kit, 35)).toBe(false);
-    expect(elfAccess(true, level, kit, 19)).toBe(false);
+    expect(elfAccess(true, level, kit, ELF_MIN_KILLS)).toBe(true);
+    expect(elfAccess(true, level, kit, ELF_MIN_KILLS - 1)).toBe(false);
     // A fall from a bridge of the pass has no way back in the worker.
     expect(elfAccess(true, k => (k === 'Agility' ? 67 : level(k)), kit, 35)).toBe(false);
     // The bow, the arrow and the spade come from the bank. Aemad sells the tinderbox and the rope.

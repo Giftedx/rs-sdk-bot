@@ -1729,12 +1729,12 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Elf warriors in Tirannwn after Regicide, with the kit that an Iron Man run holds late (poisoned dragon dagger, salmon, the
     // shortbow, the arrows and the spade of Regicide, no tinderbox and no rope). The plain case and -skip start at Vannaka with
     // the same 35 elves and end at the same XP. -skip has no spade, so it takes other tasks: the two give the worth of the
-    // elf camp. -long has a roll of Chaeldar. -camp logs in inside the camp and leaves it for a next task. -low has the lowest levels.
-    ...([['', 35, 73, 3145, 9914], ['-skip', 35, 73, 3145, 9914], ['-short', 20, 72, 3145, 9914], ['-short-skip', 20, 72, 3145, 9914], ['-long', 70, 76, 3145, 9914], ['-long-skip', 70, 76, 3145, 9914], ['-low', 35, 73, 3145, 9914], ['-camp', 4, 71, 2205, 3251]] as const)
+    // elf camp. -short has too few elves for the way in, so it skips them. -long has a roll of Chaeldar. -camp logs in inside the camp and leaves it for a next task. -low has the lowest levels.
+    ...([['', 35, 73, 3145, 9914], ['-skip', 35, 73, 3145, 9914], ['-short', 20, 72, 3145, 9914], ['-long', 70, 76, 3145, 9914], ['-long-skip', 70, 76, 3145, 9914], ['-low', 35, 73, 3145, 9914], ['-camp', 4, 71, 2205, 3251]] as const)
       .map(([name, left, target, x, z]): BenchCase => ({
       key: 'extra:slayer-elves' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 120_000,
-      pass: (s: string) => ok(s) && !/HP_FLOOR escape/.test(s) && (name.endsWith('-skip') ? /MILESTONE slayer skip=elves/.test(s) && !/slayer task=elves/.test(s)
+      pass: (s: string) => ok(s) && !/HP_FLOOR escape/.test(s) && (name === '-short' || name.endsWith('-skip') ? /MILESTONE slayer skip=elves/.test(s) && !/slayer task=elves/.test(s)
         : (name === '-camp' || !/MILESTONE slayer skip=elves/.test(s)) && /MILESTONE slayer task=elves credited=[1-9]\d* xp=[1-9]\d*/.test(s) && (name !== '-camp' || /MILESTONE slayer task=(?!elves).+ credited=[1-9]/.test(s))),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x, z, level: 0 }, skills: name === '-low' ? { Attack: 80, Strength: 80, Defence: 75, Hitpoints: 80, Prayer: 52, Magic: 60, Agility: 68, Ranged: 40, Thieving: 55, Slayer: 70 }
@@ -1759,19 +1759,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
-    // live NotHaggis at Slayer 94 with its laws spent.
-    ...([['full', 1, 84, 55_000, 1287], ['few-laws', 1, 28, 55_000, 1287], ['late', 94, 0, 11_100, 1231]] as const).map(([name, slayer, laws, coins, weapon]): BenchCase => ({
+    // live NotHaggis at Slayer 94 with its laws spent. -elves is -few-laws after Regicide with the kit of the Underground Pass, and
+    // -elves-skip lacks the spade, so it skips each elf task: the two give the worth of the elf camp for the whole row.
+    ...([['full', 1, 84, 55_000, 1287], ['few-laws', 1, 28, 55_000, 1287], ['late', 94, 0, 11_100, 1231],
+      ['elves', 1, 28, 55_000, 1287], ['elves-skip', 1, 28, 55_000, 1287]] as const).map(([name, slayer, laws, coins, weapon]): BenchCase => ({
       key: 'extra:slayer-ironman-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes('"level":99'),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: slayer },
-        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16),
+          ...(name.startsWith('elves') ? { 68: 16, 161: 10, 162: 1022 + 2048 + 114688 + 131072 + 262144 + (333 << 22), 165: 30, 328: 15 } : {}) },
         equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : []), { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
+          ...(name.startsWith('elves') ? [{ id: 841, count: 1 }, { id: 884, count: 60 }] : []), ...(name === 'elves' ? [{ id: 952, count: 1 }] : []),
           ...(name === 'late' ? [{ id: 4156, count: 1 }] : [])] },
     })),
     // Live FastHaggis: it buys the dragon dagger, then has 62 cockatrice and no mirror shield. The dagger leaves 25,000 of its coins.

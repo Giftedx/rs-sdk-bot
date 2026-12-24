@@ -155,8 +155,7 @@ export const VANNAKA_CAMPS = {
     'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
     // Lord Iorwerth's camp in Tirannwn (6 melee elf warriors, 105 HP, not aggressive, no damage through Protect from Melee; needs
     // Regicide). From Vannaka to the camp 884 ticks, the Underground Pass 612 of them, and 65 ticks a kill with the dragon dagger.
-    // A skip gives about 4,900 XP in 1,000 ticks live. To the same XP 35 elves take 2,794 ticks against 3,083 with the skip, and
-    // 70 elves 5,163 against 5,562 (extra:slayer-elves, -skip, -long and -long-skip).
+    // The skip pays for a short task only (ELF_MIN_KILLS).
     'elves': camp(2198, 3252, [1184]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
@@ -266,8 +265,10 @@ export function shouldSkipSlayerTask(
     return false;
 }
 
-/** The way in costs 880 ticks from Vannaka and a kill 65, so a short rest of a task does not pay. */
-const ELF_MIN_KILLS = 20;
+/** Mean ticks to the same Slayer XP on 8 hosted seeds, elf camp against a skip: 20 elves 2,133 against 1,952, 35 elves 2,821
+ *  against 3,076, 70 elves 5,147 against 5,793 (7 seeds). The lines cross near 26 kills. The 4 extra kills pay for the way out,
+ *  which these ticks do not hold. Cases extra:slayer-elves, -skip, -long and -long-skip. */
+export const ELF_MIN_KILLS = 30;
 /** Two teleports of two laws on the way to Ardougne take the most, and the way out takes one more. */
 const ELF_MIN_LAWS = 4;
 /** Ten salmon for the traps of the Underground Pass. */
