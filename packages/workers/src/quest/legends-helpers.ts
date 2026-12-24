@@ -1189,3 +1189,50 @@ export function isLegendsFinalHeroSummonLocked(o: {
     if (o.sawReadyMessage) return false;
     return o.nowTick - o.firstSeenTick < LEGENDS_FINAL_HERO_DELAY_CAP_TICKS;
 }
+
+/** The coins of a started quest: the prep has bought its supplies, so the ship to Brimhaven (30) and the later fares are left. */
+export const LEGENDS_STARTED_COINS = 500;
+
+/** The coins that the prep's shops and the quest's fares take, for the supplies that `missingLegendsSupplies` lists. */
+export function planLegendsCoinBudget(miss: {
+    needSoul: number;
+    needLaw: number;
+    needWater: number;
+    needMind: number;
+    needEarth: number;
+    needAir: number;
+    needCosmic: number;
+    needLockpick: boolean;
+    needPapyrus: number;
+    needCharcoal: number;
+    needHammer: boolean;
+    needChisel: boolean;
+    needRope: boolean;
+    needVialWater: boolean;
+}): number {
+    const guild =
+        miss.needSoul * 1500 +
+        (miss.needLaw + (miss.needLockpick ? 2 : 0)) * 250 +
+        (miss.needWater + (miss.needLockpick ? 2 : 0)) * 20 +
+        (miss.needAir + (miss.needLockpick ? 6 : 0)) * 20 +
+        miss.needMind * 20 +
+        miss.needEarth * 20 +
+        (miss.needLockpick ? 40 : 0);
+    const cosmic = miss.needCosmic * 120;
+    const obli =
+        miss.needPapyrus * 30 +
+        miss.needCharcoal * 60 +
+        (miss.needHammer ? 30 : 0) +
+        (miss.needChisel ? 20 : 0) +
+        (miss.needRope ? 30 : 0) +
+        (miss.needVialWater ? 20 : 0);
+    return Math.max(1500, guild + cosmic + obli + 1200);
+}
+
+/**
+ * The coins that the legends-quest row needs before it starts. Live FastHaggis started it with 3,238 coins against a budget of
+ * 5,570: the prep sold steel goods for 1,559 more and spent all but 19, and Captain Barnaby asks 30.
+ */
+export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean): number {
+    return started ? LEGENDS_STARTED_COINS : planLegendsCoinBudget(missingLegendsSupplies(owned));
+}

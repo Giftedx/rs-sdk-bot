@@ -69,6 +69,7 @@ import {
     shiloGemExtraDropSlots,
     shiloSwapLoadout,
     YANILLE_MAGIC_GUILD,
+    planLegendsCoinBudget,
 } from './legends-helpers';
 import {
     bankCounts,
@@ -1928,41 +1929,6 @@ export async function ensurePrayerPots(
         bank = bankCounts(q.s);
     }
     return bank;
-}
-
-export function planLegendsCoinBudget(miss: {
-    needSoul: number;
-    needLaw: number;
-    needWater: number;
-    needMind: number;
-    needEarth: number;
-    needAir: number;
-    needCosmic: number;
-    needLockpick: boolean;
-    needPapyrus: number;
-    needCharcoal: number;
-    needHammer: boolean;
-    needChisel: boolean;
-    needRope: boolean;
-    needVialWater: boolean;
-}): number {
-    const guild =
-        miss.needSoul * 1500 +
-        (miss.needLaw + (miss.needLockpick ? 2 : 0)) * 250 +
-        (miss.needWater + (miss.needLockpick ? 2 : 0)) * 20 +
-        (miss.needAir + (miss.needLockpick ? 6 : 0)) * 20 +
-        miss.needMind * 20 +
-        miss.needEarth * 20 +
-        (miss.needLockpick ? 40 : 0);
-    const cosmic = miss.needCosmic * 120;
-    const obli =
-        miss.needPapyrus * 30 +
-        miss.needCharcoal * 60 +
-        (miss.needHammer ? 30 : 0) +
-        (miss.needChisel ? 20 : 0) +
-        (miss.needRope ? 30 : 0) +
-        (miss.needVialWater ? 20 : 0);
-    return Math.max(1500, guild + cosmic + obli + 1200);
 }
 
 async function topUpLegendsCoins(
