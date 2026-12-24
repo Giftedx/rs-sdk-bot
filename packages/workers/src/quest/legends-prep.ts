@@ -58,6 +58,7 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
+    legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
     obliShiloBuySpecs,
@@ -2197,7 +2198,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     const obliNeed = planObliShiloNeed(bank);
     const needObliNow = hasObliShiloNeed(obliNeed);
     const deferObliToShilo = process.env.LEG_PREP_ONLY !== '1' && needObliNow;
-    const gemShop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    const gemShop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     const anyGemMissing = LEGENDS_GEM_PAIRS.some(([cutId]) => (bank[cutId] ?? 0) === 0);
     const needResetLog = anyGemMissing
@@ -2305,6 +2306,12 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
     await buyFromNpcShop(q, /^obli$/i, specs);
 }
 
+/** The gems that the Gem Merchant's shelf lacks, by the shop record and by this account's own visit. */
+const gemSoldOut = (q: QuestPrepHandle) => {
+    const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, soldOut = Boolean(q.s.name && legendsRubySoldOut(q.s.name));
+    return (cutId: number) => (cutId === ruby && soldOut) || isShopItemDrained(/^gem merchant$/i, cutId);
+};
+
 /** A run that starts again before the golden bowl (quest-legends.ts LEG_B_BOWL) and owns no ruby buys the missing gems in
  *  East Ardougne when its coins pay for the ruby, then goes back to the Shilo cart. Other players empty the Shilo rocks:
  *  live FastHaggis mined 29 gems in 3,100 ticks there, and none was a ruby. */
@@ -2317,7 +2324,7 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
-    const shop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
     const buy = shop.specs.some((s) => s.id === ruby);
     if (!buy && onKaramja()) return;

@@ -42,7 +42,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1025,6 +1025,14 @@ describe('ensurePrayerPots', () => {
         const noRuby = legendsRowCoins({ 995: 19 }, true);
         expect(legendsArdougneGemShopPlan({ 995: noRuby, 1605: 1, 1607: 1 }).specs.map((s) => s.id)).toEqual([1603]);
         for (const id of [1603, 1619, 730]) expect(legendsRowCoins({ 995: 19, [id]: 1 }, true)).toBe(LEGENDS_STARTED_COINS);
+        // A sold-out shelf asks no ruby price: the ruby comes from the Shilo rocks.
+        expect(legendsRowCoins({ 995: 19 }, true, true)).toBe(LEGENDS_STARTED_COINS);
+        const look = (at: number, count: number) => ({ at, tick: 1, bot: 'A', shop: 'ardougne-gem-stall', items: [{ id: 1603, name: 'Ruby', count }] });
+        const refill = 60_000 * 400;
+        expect(legendsRubySoldOut('A', 1_000, [])).toBe(false);
+        expect(legendsRubySoldOut('A', 1_000, [look(0, 0), look(500, 1)])).toBe(false);
+        expect(legendsRubySoldOut('A', refill - 1, [look(0, 0)])).toBe(true);
+        expect(legendsRubySoldOut('A', refill, [look(0, 0)])).toBe(false);
         // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
         const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
         expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);
