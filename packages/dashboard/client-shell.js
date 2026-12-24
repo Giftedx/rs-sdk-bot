@@ -2592,9 +2592,10 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       if(window.atlasFollowOther)q.set('watch',window.atlasFollowOther);
       else if(window.atlasFreeCamera)q.set('cam','free');
       if(wall||wallLinked)wallLinkWrite(q);
+      if(window.atlasTrack)q.set('track','1');
     }else{
       const pending=new URLSearchParams(location.hash.slice(1));
-      for(const key of ['a','watch','cam','wall','wl','wm'])if(pending.has(key))q.set(key,pending.get(key));
+      for(const key of ['a','watch','cam','wall','wl','wm','track'])if(pending.has(key))q.set(key,pending.get(key));
     }
     const hash='#'+q;if(location.hash!==hash)history.replaceState(null,'',location.pathname+location.search+hash);
   }

@@ -422,6 +422,11 @@ One board of a run on the board clock: the hiscore time when it is done, else th
 _Avoid_: lap, milestone
 _Source_: `packages/planner/src/race-splits.ts`
 
+**Race track**:
+The wide view of the Race panel: one lane for each of the 22 boards on one board clock. A lane shows where the run finished or will finish that board, where the run beside it did, and where rank 1 did. The clock moves to any tick of the run.
+_Avoid_: board (a hiscore board), timeline
+_Source_: `openTrack` in `packages/dashboard/race.js`
+
 **Time to beat**:
 The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
 _Avoid_: target, record (our own best run)

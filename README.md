@@ -6,7 +6,7 @@ Each Iron Man run races Overall, 20 skills and Quest Points at the same time, al
 
 The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
 
-![The dashboard on a live run: the game world on the left, the Race panel on the right, with the time to beat, the board clock and the splits](docs/images/race-panel.webp)
+![The race track of a live run: 22 lanes, one for each board, and one yellow clock line. Green is ahead of our best run, red is behind it, a white mark is rank 1](docs/images/race-track.webp)
 
 ## See the race
 
@@ -17,6 +17,10 @@ bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
 
 The first line of a run says how many ticks its Overall finish is ahead of rank 1, or behind it. That is the [time to beat](GLOSSARY.md#language).
+
+In the dashboard, open the Race panel, then **Race track**. Drag the clock to see any tick of the run, or press **Replay**. Each run can race any other run, or the best time of all our runs on each board.
+
+![The dashboard on a live run: the game world on the left, the Race panel on the right, with the time to beat, the board clock and the splits](docs/images/race-panel.webp)
 
 A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the ticks that our last runs took for the stages still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
 
