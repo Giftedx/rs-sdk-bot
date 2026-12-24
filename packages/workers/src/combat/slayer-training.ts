@@ -1301,6 +1301,9 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     }
 }
 
+/** The hunt walks to an altar: with a target only when the points are nearly out, else early. */
+export const slayerAltarDue = (points: number, fighting: boolean): boolean => points < (fighting ? 4 : 8);
+
 export async function rechargeSlayerPrayer(
     s: Session,
     walk: Walk,
@@ -1919,7 +1922,7 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
     return true;
 }
 
-async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, halted: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
+async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
     const site: Camp = crowd.site;
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
@@ -2105,21 +2108,21 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     since = campFrom = s.tick();
                     continue;
                 }
-                // Mid-task Prayer top-up for long high-HP tasks so we never abort at points < 4.
-                if ((state.prayers?.prayerPoints ?? 0) < 8 && !halted()) {
-                    offence.release();
-                    if (deferProtect) { prayer?.release(); prayer = null; }
-                    const safeWalk: Walk = (dest, r) => travel(s, dest, r, halted);
-                    await rechargeSlayerPrayer(s, safeWalk, halted, 'Slayer');
-                    if (stop()) break;
-                    await enterSite();
-                    activeSite = site;
-                    skipNpcUntil.clear();
-                    emptySince = undefined;
-                    if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
-                    since = campFrom = s.tick();
-                    continue;
-                }
+            }
+            // Not only after a kill: the points also fall on the walks and waits between two kills.
+            if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined)) {
+                offence.release();
+                if (deferProtect) { prayer?.release(); prayer = null; }
+                await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
+                if (stop()) break;
+                if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
+                await enterSite();
+                activeSite = site;
+                skipNpcUntil.clear();
+                emptySince = victim = lostAt = undefined;
+                if (deferProtect && !stop()) prayer ??= protectSessionPrayer(s.sdk, protection);
+                since = campFrom = s.tick();
+                continue;
             }
             for (const e of state.combatEvents ?? []) {
                 if (e.tick <= damageAt || e.type !== 'damage_dealt' || e.sourceType !== 'player' || e.targetType !== 'npc' || !(e.damage > 0)) continue;
@@ -2465,24 +2468,23 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const initial = skill()?.experience;
     const melee = ['Attack', 'Strength', 'Defence'].map(name => ({ name, startXp: s.sdk.getSkill(name)?.experience }));
     const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
-    const halted = () => {
+    const stop = () => {
         const state = s.sdk.getState(), p = state?.player;
         return !p || !born || sessionDied(born, p) || p.isDead || p.hp < 20 || inWilderness(p.worldX, p.worldZ) ||
             s.tick() - start >= cap || interrupted();
     };
-    const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
     let lawVisits = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start, crowded = false;
     while (!done()) {
-        if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
+        if (stop()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
             (born?.combatLevel ?? 0) < 70 || (s.sdk.getSkill('Prayer')?.baseLevel ?? 0) < 43 ||
             ['Attack', 'Strength'].some(k => (s.sdk.getSkill(k)?.baseLevel ?? 0) < 60)) {
             throw Error('Slayer needs combat 70, Attack and Strength 60, Prayer 43 with guard');
         }
         if (points() < 12) {
-            await rechargeSlayerPrayer(s, (dest, radius) => travel(s, dest, radius, halted), halted, 'Slayer');
+            await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
         }
         if (stop() || points() < 12) throw Error('Slayer needs at least 12 Prayer points before the next assignment');
         // Each hit closes the gem's dialog, so a login inside the lighthouse cavern leaves before it reads the task.
@@ -2584,7 +2586,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         }
         const before = skill()!.experience;
         const crowd = { site: at.site, leave: false };
-        const credited = await hunt(s, { name: activeName, left: task.left }, done, stop, halted, walk, poison, remainingXp, crowd);
+        const credited = await hunt(s, { name: activeName, left: task.left }, done, stop, walk, poison, remainingXp, crowd);
         if (crowd.leave) { crowded = true; skips++; }
         if (!stop()) await maybeCurePoison(s, poison);
         kills += credited;
