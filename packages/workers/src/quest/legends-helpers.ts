@@ -1243,7 +1243,12 @@ export function planLegendsCoinBudget(miss: {
 /**
  * The coins that the legends-quest row needs before it starts. Live FastHaggis started it with 3,238 coins against a budget of
  * 5,570: the prep sold steel goods for 1,559 more and spent all but 19, and Captain Barnaby asks 30.
+ * The cave wall takes the Soul rune. A started quest that still owns it has the shops of the prep ahead, so it needs the
+ * budget too: with 719 coins the prep of live FastHaggis bought law runes for 717.
  */
 export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean): number {
-    return started ? LEGENDS_STARTED_COINS : planLegendsCoinBudget(missingLegendsSupplies(owned));
+    return started && !owned[LEGENDS_ITEMS.soul] ? LEGENDS_STARTED_COINS : planLegendsCoinBudget(missingLegendsSupplies(owned));
 }
+
+/** Coins that the prep keeps out of the Magic Guild shop: the ship to Brimhaven (30) and the cart to Shilo Village. */
+export const LEGENDS_FARE_COINS = 250;
