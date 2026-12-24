@@ -41,7 +41,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_STARTED_COINS, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1022,6 +1022,15 @@ describe('ensurePrayerPots', () => {
         expect(legendsRowCoins({ 995: 3_238, 566: 1 }, false)).toBeLessThan(bare);
         expect(legendsRowCoins({ 995: 19 }, true)).toBe(LEGENDS_STARTED_COINS);
         expect(LEGENDS_STARTED_COINS).toBeGreaterThan(30);
+    });
+
+    test('a started quest takes the notes and the machete from the bank, and then skips the guild', () => {
+        const kit = shiloSwapLoadout('A', { 995: 900, 714: 1, 975: 1 }, true);
+        expect(kit).toContainEqual({ id: 714, amount: 1 });
+        expect(kit).toContainEqual({ id: 975, amount: 1 });
+        expect(legendsGuildDone(id => kit.some(i => i.id === id))).toBe(true);
+        expect(legendsGuildDone(id => id === 714)).toBe(false);
+        expect(kit).toContainEqual({ id: 995, amount: LEGENDS_STARTED_COINS });
     });
 
     test('planLegendsCoinBudget covers Soul rune, Yanille exit runes, Cosmic, and Obli store', () => {

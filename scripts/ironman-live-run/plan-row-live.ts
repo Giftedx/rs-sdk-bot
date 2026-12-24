@@ -59,7 +59,7 @@ import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, 
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
-import { legendsRowCoins } from '../../packages/workers/src/quest/legends-helpers';
+import { LEGENDS_STARTED_COINS, legendsRowCoins } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { QUEST_RESUME, resumeStart } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
@@ -825,6 +825,7 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
             quest = name;
         }
         if (name !== quest) return i;
+        if (name === 'legends quest' && view.coins < LEGENDS_STARTED_COINS) return 0;
         const sweep = sweepQuestName(step.text);
         if (sweep && sweepFloor(sweep) > view.coins) return 0;
     }

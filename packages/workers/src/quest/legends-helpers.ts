@@ -649,6 +649,9 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.papyrus, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.charcoal, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        // A started quest owns these two already, and then the guild has nothing more to give (legendsGuildDone).
+        addIfAvail(out, bank, LEGENDS_ITEMS.map, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 20);
         addIfAvail(out, bank, LEGENDS_ITEMS.water, 5);
@@ -767,6 +770,14 @@ export function watchGujuoMeditation(texts: readonly string[]) {
         return tick < until;
     };
 }
+
+/** The guild's part of the quest is done: Radimus gave the notes, and the cupboard the machete. */
+export function legendsGuildDone(has: (id: number) => boolean): boolean {
+    return has(LEGENDS_ITEMS.map) && has(LEGENDS_ITEMS.machete);
+}
+
+/** Captain Barnaby's quay in Ardougne. */
+export const LEGENDS_BARNABY = { x: 2681, z: 3275 } as const;
 
 // A wandering guard can take the player north of the gate while still outside its eastern wall.
 export function legendsGateLanding(x: number, z: number): boolean {
@@ -1190,8 +1201,8 @@ export function isLegendsFinalHeroSummonLocked(o: {
     return o.nowTick - o.firstSeenTick < LEGENDS_FINAL_HERO_DELAY_CAP_TICKS;
 }
 
-/** The coins of a started quest: the prep has bought its supplies, so the ship to Brimhaven (30) and the later fares are left. */
-export const LEGENDS_STARTED_COINS = 500;
+/** The coins of a started quest: the float of its first kit (shiloSwapLoadout 'A'), for the ship (30), the cart and Obli's shop. */
+export const LEGENDS_STARTED_COINS = 700;
 
 /** The coins that the prep's shops and the quest's fares take, for the supplies that `missingLegendsSupplies` lists. */
 export function planLegendsCoinBudget(miss: {
