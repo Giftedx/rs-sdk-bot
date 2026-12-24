@@ -570,6 +570,42 @@ export function lightPlan(need: ReadonlyMap<number, number>, pack: readonly Item
     return out;
 }
 
+// An empty container and the filled one whose Empty click (opheld4, skill_herblore/scripts/emptying/empty_vial.rs2) leaves it
+// in the same slot.
+export const EMPTIED_SOURCES: Readonly<Record<number, number>> = { 229: 227 };
+export const EMPTY_OPTION = 4;
+export type EmptyStep = { id: number; from: number; count: number };
+/**
+ * The empty vials that a quest pack takes out of owned vials of water, and the pack with those vials of water in their
+ * place. It takes only the vials of water that the pack does not need itself. Jatix's vial shelf in Taverley reads 0 or 1
+ * on most live opens, and one click makes the vial with no shop (bench case extra:dig-sweep-vial-emptied).
+ */
+export function emptySteps(need: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[]): { steps: EmptyStep[]; need: Map<number, number> } {
+    const owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    const steps: EmptyStep[] = [], out = new Map(need);
+    for (const [key, from] of Object.entries(EMPTIED_SOURCES)) {
+        const id = Number(key), want = need.get(id) ?? 0, own = need.get(from) ?? 0;
+        const count = Math.min(want - owned(id), owned(from) - own);
+        if (count <= 0) continue;
+        steps.push({ id, from, count });
+        if (want > count) out.set(id, want - count); else out.delete(id);
+        out.set(from, own + count);
+    }
+    return { steps, need: out };
+}
+
+/**
+ * The gather plan after a gather failed: an item that `why` names as a floor item with none taken goes to the shops when a
+ * seller stocks it. Live HaggisNew plan-26-dig-site: three empty looks at Jatix priced his shelf at Infinity, both vial
+ * spawns had no route, and the second plan named the same spawns.
+ */
+export function shopFailedSpawns<P extends { gathers: Gather[]; still: Item[] }>(plan: P, why: string, sold: (id: number) => boolean): P {
+    const failed = Number(/gathered 0 of \d+ item (\d+) \(spawn\)/.exec(why)?.[1] ?? NaN);
+    const moved = plan.gathers.filter((g) => g.id === failed && g.how === 'spawn' && sold(g.id));
+    if (!moved.length) return plan;
+    return { ...plan, gathers: plan.gathers.filter((g) => !moved.includes(g)), still: [...plan.still, ...moved.map((g) => ({ id: g.id, count: g.count }))] };
+}
+
 export const QUEST_KEEP: Record<string, number[]> = {
     runemysteries: [1438, 290, 291],
     totem: [1858, 1857],

@@ -1462,6 +1462,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => ropes || i.id !== 954), { id: 995, count: 2000 }] },
       pass: (s: string) => ok(s) && /^MILESTONE quest-sweep dig staged at \{.*"ticks":\d+\}/m.test(s),
     }) as BenchCase),
+    // Digsite with two vials of water and no empty vial banked: the sweep empties one and visits no vial shop.
+    { key: 'extra:dig-sweep-vial-emptied', script: 'scripts/aio-quester.ts', preset: 'quest_dig', scriptArgs: ['sweep', 'dig'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_dig!, position: { x: 3269, z: 3167, level: 0 }, inventory: [],
+        bank: [...(PRESETS.quest_dig!.inventory ?? []).filter(i => i.id !== 229), { id: 227, count: 2 }, { id: 995, count: 2000 }] },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_EMPTIED \[\{"id":229,"from":227,"count":1\}\]/m.test(s) && !/^QUEST_SWEEP_BUY \{"item":229,/m.test(s) } as BenchCase,
     // Digsite from the Al Kharid bank with no opal, as on the live row: with no kit the tray pans for the opal (3 in 40
     // an uncut opal, half crushed at Crafting 1); with leather gloves and boots banked the sweep packs them and the opal
     // comes from level-1 digs (1 in 12). The pass needs the quest done; MILESTONE 5 (exam 3 passed) gives the opal's ticks.
