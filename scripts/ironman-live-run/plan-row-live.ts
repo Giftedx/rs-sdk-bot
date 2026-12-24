@@ -430,7 +430,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const { pick, shortXp } = legendsFourthPick(view);
         if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };
     }
-    if (!view) return { run: true, why: 'no status row' };
+    // A step that needs coins is an extra trip, and nobody knows the coins or the quests here.
+    if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
     if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view.completeQuests.has(q.toLowerCase()))) {

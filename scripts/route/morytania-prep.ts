@@ -26,7 +26,7 @@ import {
     smithBatchClickOption,
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
-import { inMorytania, leaveMorytania, onMorytaniaSurface, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
@@ -1198,6 +1198,16 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
     return slots;
 }
 
+/**
+ * Whether the owned cooked meals cover the start reserve of the Treus fight. A run at Canifis with only the Haunted Mine
+ * open then fights with them: the shark trip to Catherby and back takes about 1,200 ticks. With salmon alone the fight won
+ * at 4 of 4 seeds with 2 to 7 meals (extra:sweep-hauntedmine-resume-8-boss).
+ */
+export function treusMealsCarry(countOf: (id: number) => number, hitpoints: number): boolean {
+    const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
+    return !treusReserve(hitpoints, mealPlan(food, [], MEALS.map(id => ({ id, count: countOf(id) }))), true).leave;
+}
+
 /** Serum 207 by its doses. A cure lasts 200 ticks: one dose for Razmire and one for Ulsquire. */
 const SERUM_DOSES: readonly (readonly [number, number])[] = [[3408, 4], [3410, 3], [3412, 2], [3414, 1]];
 const MIN_SERUM_DOSES = 2;
@@ -1362,7 +1372,8 @@ export function varrockShopOrder(startSide: VarrockBankSide): readonly VarrockSh
 /**
  * The bank where a prep reads its stock before it plans: Canifis on the Morytania surface (the bank list of the
  * walker has no Morytania bank), else the nearest bank. The cellar, the grotto and the Haunted Mine have none: the prep
- * leaves Morytania first.
+ * walks from the mine to Canifis (a way out by Paterdomus and back costs the whole Mort Myre twice) and leaves Morytania
+ * from the other two.
  */
 export function prepCheckBank(p: { worldX: number; worldZ: number; level: number }): { x: number; z: number; level: number } | null {
     if (onMorytaniaSurface(p)) return CANIFIS_BANK;
@@ -1387,8 +1398,8 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
     const here = () => s.sdk.getState()?.player;
     let p = here();
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
-        const left = await leaveMorytania(s);
-        if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+        const left = inHauntedMineGrid(p) ? await reachCanifisBank(s) : await leaveMorytania(s);
+        if (!left.ok) throw Error(left.detail ?? 'the way out of Morytania failed');
         p = here();
     }
     const bank = p ? prepCheckBank(p) : null;
@@ -1407,7 +1418,9 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
     );
-    const work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    let work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
+        && treusMealsCarry(countOf, s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) work = [];
     if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);

@@ -435,3 +435,11 @@ test('varrockBankSide and varrockShopOrder reuse Varrock West Bank and sweep sho
     expect(varrockShopOrder('west')).toEqual(['zaff', 'sword', 'general', 'aubury']);
     expect(varrockShopOrder('east')).toEqual(['aubury', 'general', 'sword', 'zaff']);
 });
+
+test('a run at Canifis with only the Haunted Mine open fights with its salmon (live HaggisBTW: 91 salmon, 0 sharks)', async () => {
+    const { treusMealsCarry, treusSharkShortfall } = await import('./morytania-prep');
+    const owned = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+    expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBeGreaterThan(0);
+    expect(treusMealsCarry(owned({ 329: 91, 333: 129 }), 99)).toBe(true);
+    expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
+});

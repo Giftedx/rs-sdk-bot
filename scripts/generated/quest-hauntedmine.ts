@@ -17,7 +17,7 @@
 // joins the lift side only through the surface, so the fungus goes by cart (the points puzzle) to the cart end.
 import { openQuest, readQuestJournalStage } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
-import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusReserve, treusWaypoints } from '../../packages/workers/src/quest/treus';
+import { approachMineLift, beyondTreusDoor, cutMineCrystal, followMineTarget, mineLandingTicks, MINE_FOOD, runMineLane, takeTreusRewardKey, treusDefeated, treusReserve, treusTrackCross, treusWaypoints } from '../../packages/workers/src/quest/treus';
 import { HAUNTEDMINE_BOSS_SUMMON_CUTSCENE_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 type L = { id: number; x: number; z: number };
@@ -201,8 +201,10 @@ try {
     await go('secondary entrance', LOC.secondary!, () => z() > 9000, { x: 3441, z: 3232 });
     if (STAGE < 3) q.milestone(3);
     // From 8 the dark stairs lead to the boss level with no fungus (hauntedmine_darkstairs.rs2:36), and a fungus
-    // held from before the relog lights them below 8: either way the cart puzzle is not needed.
-    if (STAGE >= 8 || q.has(ITEM.fungus)) {
+    // held from before the relog lights them below 8: either way the cart puzzle is not needed. The journal prints one
+    // text for 7 and 8 (hauntedmine_journal.rs2:81), and only the few ticks from the stairs to the boss key are 7, so a
+    // 7 from the journal counts as 8. An account that is at 7 with no fungus fails at the dark stairs.
+    if (STAGE >= 7 || q.has(ITEM.fungus)) {
         await go('ladder area 1', LOC.top1!, () => sq() === '43_71', { x: 3414, z: 9633 });
         await go('ladder 43_71 north', LOC.swN!, () => sq() === '42_70', { x: 2797, z: 4598 });
     } else {
@@ -386,6 +388,8 @@ try {
                 await q.waitUntil(() => q.near(wx, wz, 0), 7);
             }
         };
+        let flipCross = false;
+        const cross = (north: boolean) => treusTrackCross(q.st()?.nearbyNpcs ?? [], north, flipCross);
         // The north spot (2788-2789,4463): cast from 2787,4461 (off the track), reached along the z 4461 row from the
         // west end of the track (the proven route of the earlier fight logic).
         const NORTH = { x: 2787, z: 4461 };
@@ -393,13 +397,13 @@ try {
         // column between the x 2785 track and the crane at 2787,4451 to the south, row 4454 then 4455 to the east, the
         // z 4461 row from its west end to the north.
         type Spot = { name: string; x: number; z: number; cast: Array<[number, number]>; route: (mx: number, mz: number) => Array<[number, number]> | undefined };
-        const exitNe = (mx: number, mz: number): Array<[number, number]> => (mx >= 2790 && mz >= 4455 ? [[2794, 4457], [2794, 4455], [2791, 4455], [HOME.x, HOME.z]] : []);
+        const exitNe = (mx: number, mz: number): Array<[number, number]> => (mx < 2790 || mz < 4455 ? [] : [...(mz === 4455 ? [[2791, 4455] as [number, number]] : cross(false)), [HOME.x, HOME.z]]);
         // Exiting row 4462 west of x=2790 steps south off the track at x=2780 so a parked cart at 2781,4462 is bypassed.
         const exitNorthWest = (mx: number, mz: number): Array<[number, number]> => (mz >= 4462 && mx < 2790 ? [[2780, 4461], [2781, 4461], [2781, 4457]] : exitNe(mx, mz));
         const SPOTS: Spot[] = [
             { name: 'E', x: 2794, z: 4452, cast: [[2794, 4454], [2794, 4453]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2793, 4455]] },
-            // NE: cross the z=4456 cart track cleanly at walkable x=2794 (x=2795,4455-4456 are blocked machinery) and end on 2796,4457 (never 2794,4455 which pulls onto track).
-            { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], [2791, 4455], [2794, 4455], [2794, 4457], [2796, 4457]] },
+            // NE: cross the z=4456 cart track (treusTrackCross; x=2795,4455-4456 are blocked machinery) and end on 2796,4457 (never 2794,4455 which pulls onto track).
+            { name: 'NE', x: 2796, z: 4460, cast: [[2796, 4457]], route: (mx, mz) => [...exitNorthWest(mx, mz), [2790, 4454], ...cross(true), [2796, 4457]] },
             { name: 'N', x: 2788, z: 4463, cast: [[NORTH.x, NORTH.z]], route: (mx, mz) => [...exitNe(mx, mz), ...(mz >= 4459 && mz <= 4461 && mx < 2790 ? [] : mz >= 4462 && mx < 2790 ? [[2780, 4461] as [number, number], [2783, 4461] as [number, number]] : [[2781, 4457] as [number, number], [2781, 4461] as [number, number]])] },
             { name: 'NW', x: 2780, z: 4460, cast: [[2780, 4459], [2779, 4458], [2780, 4460]], route: (mx, mz) => (mz >= 4462 && mx < 2790 ? [[2780, 4461]] : mz >= 4459 && mx < 2790 ? [[2781, 4461], [2780, 4461]] : exitNe(mx, mz)) },
             { name: 'W', x: 2780, z: 4454, cast: [[2782, 4454], [2786, 4454]], route: exitNorthWest },
@@ -425,7 +429,7 @@ try {
         let zeroT = -1;
         const exitToCenter = async () => {
             for (let k = 0; k < 8 && (ne(x(), z()) || z() >= 4457); k++) {
-                if (x() >= 2790 && z() >= 4457) await via([[2794, 4457], [2794, 4455], [2791, 4455], [HOME.x, HOME.z]]);
+                if (x() >= 2790 && z() >= 4457) await via([...cross(false), [HOME.x, HOME.z]]);
                 else if (x() < 2790 && z() >= 4462) await via([[2780, 4461], [2781, 4461], [2781, 4457], [HOME.x, HOME.z]]);
                 else if (x() < 2790 && z() >= 4457) await via([[2781, 4461], [2781, 4457], [HOME.x, HOME.z]]);
                 if (z() >= 4457) await q.waitTicks(2);
@@ -489,7 +493,7 @@ try {
                     pushes++;
                     console.log(`BOSS ${q.T()} pushed to ${mx},${mz}`);
                     // Out of the pocket by its east side (2796,4457-4461); off the west half of the z 4462 track to row 4461.
-                    if (ne(mx, mz) || (mz === 4462 && mx >= 2790)) await via([[2796, 4457], [2794, 4457], [2794, 4455], [2791, 4455], [HOME.x, HOME.z]]);
+                    if (ne(mx, mz) || (mz === 4462 && mx >= 2790)) await via([[2796, 4457], ...cross(false), [HOME.x, HOME.z]]);
                     else if (mz >= 4462 && mx <= 2781) await via([[2780, 4461], [2783, 4461]]);
                     else if (mz >= 4461) await via([[Math.min(mx, 2786), 4461]]);
                     else await via([[HOME.x, HOME.z]]);
@@ -541,6 +545,7 @@ try {
                         await via([...(sp.route(mx, mz) ?? []), [cx, cz]]);
                         walked += q.T() - t0;
                         if (!q.near(cx, cz, 0) && boss()) {
+                            if (sp.name === 'NE') flipCross = !flipCross;
                             bad.add(`${cx},${cz}>${sp.name}`);
                             console.log(`BOSS ${q.T()} move to ${cx},${cz} (${sp.name}) failed at ${q.pos()?.worldX},${q.pos()?.worldZ}`);
                             if (sp.cast.every(([x0, z0]) => bad.has(`${x0},${z0}>${sp.name}`))) for (const [x0, z0] of sp.cast) bad.delete(`${x0},${z0}>${sp.name}`);

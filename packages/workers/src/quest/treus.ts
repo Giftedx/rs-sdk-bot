@@ -103,6 +103,18 @@ export function treusWaypoints(x: number, z: number, path: Array<[number, number
     return path;
 }
 
+/**
+ * The way over the z 4456 cart track east of the crane, from 2791,4455 to 2794,4457 or back. A cart is an NPC and blocks
+ * its tile. Live HaggisBTW stood 640 ticks at 2794,4455 before a cart parked on 2794,4456 until its food was gone. The
+ * west way crosses 2792,4456 on a diagonal run, so neither way stops on the track. `flip` takes the other way after a
+ * walk that did not arrive.
+ */
+export function treusTrackCross(npcs: readonly { x: number; z: number }[], north: boolean, flip = false): Array<[number, number]> {
+    const parked = npcs.some(n => n.x === 2794 && n.z === 4456);
+    const way: Array<[number, number]> = parked !== flip ? [[2791, 4455], [2793, 4457], [2794, 4457]] : [[2791, 4455], [2794, 4455], [2794, 4457]];
+    return north ? way : way.reverse();
+}
+
 // The ghost can fade on the final hit without advancing the quest. Reserve
 // healing for the walk to the east door even during a long round.
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {

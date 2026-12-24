@@ -3082,8 +3082,27 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
       timeoutMs: 900_000,
       presetConfig: IRONKILT_MORYTANIA_RESUME(),
-      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts".*stayed/m.test(s)
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts(?: fenk)?".*stayed/m.test(s)
         && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s) && /^PLAN_ROW_STEP .*morytania-prep\.ts exit.*RESULT ok morytania-exit/m.test(s),
+    },
+    // The same row from HaggisBTW's restart behind the boss door of the Haunted Mine: one salmon left, the ghost alive. The
+    // prep reads the Canifis bank and stays, and the sweep takes meals there and wins the second fight.
+    {
+      key: 'extra:morytania-chain-resume-row-boss',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/ironman-live-run/run-module.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-morytania-chain'],
+      timeoutMs: 900_000,
+      presetConfig: (() => {
+        const st = IRONKILT_MORYTANIA_RESUME();
+        return { ...st, position: { x: 2808, z: 4453, level: 0 }, varps: { ...st.varps, 302: 61, 382: 8, 383: (1 << 10) | (1 << 22) },
+          equipment: [{ id: 1387, count: 1, slot: 3 }],
+          inventory: [{ id: 1755, count: 1 }, { id: 562, count: 57 }, { id: 4078, count: 1 }, { id: 995, count: 3507 }, { id: 556, count: 171 }, { id: 2958, count: 4 }, { id: 329, count: 1 }, { id: 4075, count: 1 }],
+          bank: [{ id: 329, count: 91 }, { id: 333, count: 129 }, { id: 554, count: 76 }, { id: 555, count: 39 }, { id: 556, count: 15 }, { id: 557, count: 82 }, { id: 563, count: 18 }, { id: 995, count: 1092 }, { id: 560, count: 13 }, { id: 558, count: 15 }, { id: 590, count: 1 }, { id: 2355, count: 1 }] };
+      })(),
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /^MORYTANIA_PREP_CHECK \{"bank":\{"x":3512,"z":3480,"level":0\},"work":\[\],/m.test(s)
+        && /^PLAN_ROW_STEP .*sweep hauntedmine.*"result":"RESULT ok qp=2/m.test(s),
     },
     // The same row from the Magic Guild upstairs in Yanille (IronKilt's restart after its Haunted Mine sweep waited for
     // blood runes): the row time, prep and sweep travel together, for any prep behaviour.
