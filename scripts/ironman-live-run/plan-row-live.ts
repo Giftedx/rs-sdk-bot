@@ -953,6 +953,8 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
     const origClickDialogByText = sdk?.clickDialogByText;
     const origGetState = sdk?.getState;
     const hadOwnGetState = sdk ? Object.prototype.hasOwnProperty.call(sdk, 'getState') : false;
+    const origWaitForCondition = sdk?.waitForCondition;
+    const hadOwnWaitForCondition = sdk ? Object.prototype.hasOwnProperty.call(sdk, 'waitForCondition') : false;
     let wrappedSdkOnInstance = false;
     const client = real.client as Record<string, unknown> | undefined;
     const origIfMutable = client?.ifMutable;
@@ -1054,8 +1056,7 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
         let cachedDlgs: unknown;
         let cachedDlgsLen = -1;
         let cachedView: Record<string, unknown> | null = null;
-        const wrappedGetState = function (this: unknown, ...args: unknown[]) {
-            const raw = (origGetState as (...a: unknown[]) => unknown).apply(sdk, args);
+        const viewOf = (raw: unknown): unknown => {
             if (!raw || typeof raw !== 'object' || (!('gameMessages' in raw) && !('recentDialogs' in raw))) return raw;
             const st = raw as Record<string, unknown>;
             const rawMsgs = st.gameMessages;
@@ -1099,7 +1100,16 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             cachedView = view;
             return view;
         };
+        const wrappedGetState = (...args: unknown[]) => viewOf((origGetState as (...a: unknown[]) => unknown).apply(sdk, args));
+        // A wait must read the same messages as getState. The SDK takes its message mark from getState and then waits on
+        // its own state: with the filtered list still empty the mark is 0, and an old "This door is locked." of an
+        // earlier stage reads as the answer of the door that the walker just clicked (live HaggisAgain plan-58).
+        const wrappedWaitForCondition = typeof origWaitForCondition === 'function'
+            ? async (predicate: (state: unknown) => boolean, ...rest: unknown[]) => viewOf(
+                await (origWaitForCondition as (...a: unknown[]) => Promise<unknown>).call(sdk, (st: unknown) => predicate(viewOf(st)), ...rest))
+            : undefined;
         try {
+            if (wrappedWaitForCondition) sdk.waitForCondition = wrappedWaitForCondition;
             // Keep real.sdk identity intact so WeakMap-keyed registries (e.g. prayer-guard hold via unwrapGuarded) still match.
             sdk.getState = wrappedGetState;
             wrappedSdkOnInstance = true;
@@ -1107,6 +1117,7 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             localOverrides.set('sdk', new Proxy(sdk, {
                 get(target, prop) {
                     if (prop === 'getState') return wrappedGetState;
+                    if (prop === 'waitForCondition' && wrappedWaitForCondition) return wrappedWaitForCondition;
                     const v = Reflect.get(target, prop, target);
                     return typeof v === 'function' ? v.bind(target) : v;
                 },
@@ -1190,6 +1201,8 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
             if (wrappedSdkOnInstance && origGetState !== undefined) {
                 if (hadOwnGetState) sdk.getState = origGetState;
                 else delete sdk.getState;
+                if (hadOwnWaitForCondition) sdk.waitForCondition = origWaitForCondition;
+                else delete sdk.waitForCondition;
             }
             if (origSendClickDialog !== undefined && sdk.sendClickDialog !== origSendClickDialog) {
                 sdk.sendClickDialog = origSendClickDialog;
