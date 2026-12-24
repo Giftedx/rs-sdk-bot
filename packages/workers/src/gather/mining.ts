@@ -4317,7 +4317,14 @@ export interface BankedRotationMiningOptions {
     /** The item each trip banks and targetOres counts, when toBank turns the ore into it (an iron bar). Default: the ore.
      * Items of this id held at the start were made before this loop: the first deposit banks them but does not count them. */
     bankedId?: number;
+    /** A second site on the way: each trip first mines the rocks that stand there, until `targetOres` of its ore are banked. */
+    side?: { siteKey: string; targetOres: number };
 }
+
+/** The ores a trip takes at its side site: one a standing rock, no more than are still missing, and one pack slot stays
+ *  free for the main ore. */
+export const sideOreGoal = (standing: number, missing: number, freeSlots: number): number =>
+    Math.max(0, Math.min(standing, missing, freeSlots - 1));
 
 /** The count the first deposit adds to the banked total. A bankedId item held at the start (an iron bar from an
  * interrupted trip) was made before the loop, so it is banked but not counted. */
@@ -4373,6 +4380,11 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     }
     const productId = profile.products[0]!;
     const countedId = opts.bankedId ?? productId;
+    const sideSite = opts.side && opts.side.targetOres > 0 ? MINING_SITES.find(t => t.key === opts.side!.siteKey) : undefined;
+    const sideProfile = sideSite && miningProfiles().find(p => p.name === sideSite.profile);
+    if (opts.side && opts.side.targetOres > 0 && !sideProfile) throw Error(`unknown side MINING_SITE ${opts.side.siteKey}`);
+    const sideId = sideProfile?.products[0];
+    let sideBanked = 0;
     const start = s.tick();
     const inv = () => s.sdk.getInventory() ?? [];
     const held = (id: number) => countById(inv(), id);
@@ -4439,6 +4451,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
         const seenLog = { v: !keepLog };
         const toDeposit = [...new Set(inv().filter(i => !keepForMining(i, seenLog)).map(i => i.id))];
         const oresHere = held(countedId);
+        const sideHere = sideId === undefined ? 0 : held(sideId);
         if (toDeposit.length > 0) {
             if (hasFastBankDirect(s)) {
                 await depositBatchFast(s as any, toDeposit.map(id => ({ id })), fastBankWaitUntil(s as any));
@@ -4451,12 +4464,13 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
                 if (extraLog) await depositFast(s, extraLog, held(NORMAL_LOGS) - 1);
             }
         }
+        if (sideId !== undefined) sideBanked += Math.max(0, sideHere - held(sideId));
         return Math.max(0, oresHere - held(countedId));
     };
 
     const xp0 = s.sdk.getSkillXp('Mining') ?? 0;
     if (opts.targetOres === 0) {
-        return { ok: true, banked: 0, mined: 0, trips: 0, xpGain: 0, ticks: 0, legTicks: { walk: 0, mine: 0, bank: 0 } };
+        return { ok: true, banked: 0, sideBanked: 0, mined: 0, trips: 0, xpGain: 0, ticks: 0, legTicks: { walk: 0, mine: 0, bank: 0 } };
     }
     await equipUsablePickaxeInPack(s);
     await openSiteBank();
@@ -4492,12 +4506,48 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     const rocks = siteTiles(profile, site);
     let mined = 0;
     let trips = 0;
+    const sideRocks = sideSite && sideProfile ? siteTiles(sideProfile, sideSite) : [];
+    const mineSide = async () => {
+        if (!sideSite || !sideProfile || sideId === undefined || sideBanked + held(sideId) >= opts.side!.targetOres || over()) return;
+        const from = s.tick();
+        if (!near(sideSite.center, 3)) await walkToTile(sideSite.center, 2);
+        await bankShut(s);
+        const ids = new Set(sideProfile.rocks);
+        const standing = (s.sdk.getState()?.nearbyLocs ?? []).filter(l => ids.has(l.id) && sideRocks.some(r => r.x === l.x && r.z === l.z)).length;
+        const goal = sideOreGoal(standing, opts.side!.targetOres - sideBanked - held(sideId), 28 - inv().length);
+        const before = held(sideId);
+        const at = s.tick();
+        let stop = 'done';
+        if (goal > 0) {
+            try {
+                await runAtSiteMining(createMiningSessionDriver(s, over), sideProfile, {
+                    maximum: goal,
+                    cap: Math.max(1, left()),
+                    // Another player can take a counted rock: leave for the main ore, not for its respawn.
+                    idleTicks: 45,
+                    rotation: {
+                        knife: hasKnifeAndLogs(inv()),
+                        drop: false,
+                        bankWhenFull: false,
+                        make1: componentId('skill_multi3:make1_a'),
+                        keep: [...MINING_PICKAXES_DESC, KNIFE, NORMAL_LOGS, ...keepExtra],
+                        rocks: sideRocks,
+                    },
+                });
+            } catch (e) {
+                if (over() || !/no useful ore progress/.test(String(e))) throw e;
+                stop = 'taken';
+            }
+        }
+        console.log(`MINE_SIDE ${JSON.stringify({ site: sideSite.key, standing, goal, got: held(sideId) - before, banked: sideBanked, walk: at - from, mine: s.tick() - at, stop })}`);
+    };
     // The walk, mine and bank ticks of every trip (the MINE_TRIP lines added up), plus the setup bank stop: its walk to
     // the site bank as walk, the rest (deposit, kit withdraw, pickaxe) as bank.
     const setupTicks = s.tick() - start;
     const legTicks = { walk: walkedTicks, mine: 0, bank: Math.max(0, setupTicks - walkedTicks) };
     while (banked < opts.targetOres && !over()) {
         const tripStart = s.tick();
+        await mineSide();
         if (!near(site.center, 6)) await walkToTile(site.center, 2);
         // A trip's bank leaves with no wait (leaveBank): the walk above closes it. With no walk the bank still reads
         // open, and the knife, the pickaxe and the rocks below need it closed.
@@ -4564,6 +4614,7 @@ export async function runBankedRotationMining(s: Session, opts: BankedRotationMi
     return {
         ok: banked >= opts.targetOres && !over(),
         banked,
+        sideBanked,
         mined,
         trips,
         xpGain: (s.sdk.getSkillXp('Mining') ?? 0) - xp0,

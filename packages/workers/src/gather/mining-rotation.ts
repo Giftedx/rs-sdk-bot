@@ -207,6 +207,9 @@ export const MINING_SITES: readonly MiningSite[] = [
         bank: { x: 2655, z: 3283, level: 0 },
         more: [{ center: { x: 2591, z: 3232, level: 0 }, radius: 2 }],
     },
+    // The 4 coal rocks 11 tiles south of the zoo iron (maps/m40_50.jm2 43,24 44,23 47,24 48,23). A rock is back after 100
+    // ticks, less than one banked iron trip, so runBankedRotationMining takes them as the side site of an iron trip.
+    { key: 'ardougne-zoo-coal', profile: 'coal_rock_table', center: { x: 2606, z: 3224, level: 0 }, radius: 3, bank: { x: 2655, z: 3283, level: 0 } },
     { key: 'wilderness-hobgoblin-iron', profile: 'iron_rock_table', center: { x: 3100, z: 3766, level: 0 }, radius: 2, bank: { x: 3094, z: 3493, level: 0 } },
     { key: 'varrock-east-iron', profile: 'iron_rock_table', center: { x: 3286, z: 3368, level: 0 }, radius: 3, bank: { x: 3253, z: 3420, level: 0 } },
     // Pinned maps/m45_154.jm2: Heroes' Guild basement safe non-Wilderness Runite rocks (2937,9882 id=2107; 2941,9884 id=2106).

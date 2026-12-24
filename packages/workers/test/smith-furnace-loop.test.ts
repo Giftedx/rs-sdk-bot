@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { bankedKitWithdrawals, IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
-import { MINING_SITES, computeMineTripGoal, mineTripLine } from '../src/gather/mining';
+import { planSteelKit, steelKitFromEnv, bankedKitWithdrawals, IRKSOL_RUBY_RING_BOUND, forgingRingsPlan, irksolRubyRingCost, ironOreTopUp, planBankedStandardTeleport, planFirstBankedStandardTeleport, planSmithFurnaceLoop, selectSuperheatFireStaff, smithFurnaceBank, superheatBarsFor, smithFurnaceLegLine, smithFurnaceTickFields, SMITH_FURNACE_PARTS } from '../src/bank-artisan/smithing';
+import { MINING_SITES, computeMineTripGoal, mineTripLine, miningProfiles, sideOreGoal } from '../src/gather/mining';
+import { siteTiles } from '../src/gather/mining-rotation';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { tickSplit } from '../../core/src/tick-split';
 
@@ -15,6 +16,31 @@ test('a relog after smelting inspects Shilo stock without walking back to Ardoug
     expect(smithFurnaceBank({ ...at, level: 1 }, member, fallback)).toEqual(fallback);
     expect(smithFurnaceBank({ ...at, worldX: 2856 }, member, fallback)).toEqual(fallback);
     expect(smithFurnaceBank({ ...at, worldX: 3092, worldZ: 3243 }, member, fallback)).toEqual({ x: 3092, z: 3243, level: 0 });
+});
+
+test('the steel kit plans only the missing nails and hammer, nails first when coal is short', () => {
+    const want = { nails: 38, warhammers: 1 }, none = { nails: 0, warhammers: 0, steelBars: 0 };
+    expect(planSteelKit(want, none)).toEqual({ nailBars: 19, hammerBars: 3, barsToSmelt: 22, coal: 44, xp: 22 * 437.5 + 22 * 937.5 });
+    // A restart after the smelt has the bars, and one after the anvil has the goods.
+    expect(planSteelKit(want, { ...none, steelBars: 22 })).toMatchObject({ barsToSmelt: 0, coal: 0, nailBars: 19, hammerBars: 3 });
+    expect(planSteelKit(want, { nails: 38, warhammers: 1, steelBars: 0 })).toEqual({ nailBars: 0, hammerBars: 0, barsToSmelt: 0, coal: 0, xp: 0 });
+    expect(planSteelKit(want, none, 20)).toMatchObject({ nailBars: 19, hammerBars: 0, barsToSmelt: 19 });
+    expect(planSteelKit(want, none, 5)).toMatchObject({ nailBars: 5, hammerBars: 0, barsToSmelt: 5 });
+    expect(planSteelKit(want, none, 0)).toEqual({ nailBars: 0, hammerBars: 0, barsToSmelt: 0, coal: 0, xp: 0 });
+    expect(steelKitFromEnv('38,1')).toEqual(want);
+    expect(steelKitFromEnv(undefined)).toBeUndefined();
+    expect(() => steelKitFromEnv('38')).toThrow('STEEL_KIT');
+});
+
+test('an iron trip takes one coal a standing rock and keeps a slot for the iron', () => {
+    expect(sideOreGoal(4, 44, 26)).toBe(4);
+    expect(sideOreGoal(4, 2, 26)).toBe(2);
+    expect(sideOreGoal(0, 44, 26)).toBe(0);
+    expect(sideOreGoal(4, 44, 3)).toBe(2);
+    expect(sideOreGoal(4, 44, 0)).toBe(0);
+    const coal = MINING_SITES.find(t => t.key === 'ardougne-zoo-coal')!, iron = MINING_SITES.find(t => t.key === 'ardougne-zoo-iron')!;
+    expect(coal.bank).toEqual(iron.bank);
+    expect(siteTiles(miningProfiles().find(p => p.name === coal.profile)!, coal).map(r => [r.x, r.z])).toEqual([[2603, 3224], [2604, 3223], [2607, 3224], [2608, 3223]]);
 });
 
 test('a short furnace batch can leave enough ore to finish without another mining trip', () => {

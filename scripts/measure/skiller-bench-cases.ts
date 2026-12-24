@@ -2964,7 +2964,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: [
         'scripts/route/lundail-laws.ts 0 NATURES_TOTAL=684 NATURES_LEAVE=130',
         'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500',
-        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=750',
+        'scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=750 STEEL_KIT=38,1',
       ],
       timeoutMs: 3_600_000,
       output: /"ticks":(\d+)/,
@@ -2992,6 +2992,23 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s) && /"barsSuperheated":0,/.test(s),
     },
+    // The row's furnace work with and without the steel for Horror from the Deep and In Search of the Myreque (STEEL_KIT).
+    ...(['', ' STEEL_KIT=38,1'] as const).map((kit): BenchCase => ({
+      key: kit ? 'extra:smith-steel-kit' : 'extra:smith-steel-kit-off',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/chain.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [`scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=750${kit}`],
+      timeoutMs: 3_600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        skills: { Mining: 61, Smithing: 87, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
+        bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
+      },
+      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s)
+        && (!kit || /"steelKit":\{"nailBars":19,"hammerBars":3\}/.test(s)),
+    })),
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).
     {
       key: 'extra:rune-axe-route',
