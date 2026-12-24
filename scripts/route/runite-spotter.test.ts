@@ -74,3 +74,18 @@ test('the logged-out AHEAD wait prints a line before the supervisor stall limit'
     expect(aheadWaitLine(last, 'qp-troll-chain', AHEAD_WAIT_LINE_MS)).toBe(true);
     expect(aheadWaitLine(last, 'qp-morytania-chain', 1)).toBe(true);
 });
+
+test('the gate reads a loc that the state does not list from the config table, and still refuses a gather', async () => {
+    const { spotterLocOp } = await import('./runite-spotter');
+    const { stateLocOp, watchOnlyRefusal } = await import('../../packages/core/src/watch-only-gate');
+    const defs: Record<number, { op: (string | null)[] | null }> = {
+        2296: { op: ['Walk-across', null, null, null, null] }, 2106: { op: ['Mine', 'Prospect', null, null, null] }, 7: { op: null },
+    };
+    const locOp = spotterLocOp(stateLocOp(() => ({ nearbyLocs: [] })), id => defs[id] ?? null);
+    const why = (locId: number, optionIndex = 1) => watchOnlyRefusal({ type: 'interactLoc', x: 2599, z: 3477, locId, optionIndex }, { npcOp: () => null, locOp });
+    expect(why(2296)).toBeNull();
+    expect(why(2106)).toMatch(/Mine/);
+    expect(why(2296, 2)).toMatch(/no text/);
+    expect(why(7)).toMatch(/no text/);
+    expect(why(99999)).toMatch(/no text/);
+});
