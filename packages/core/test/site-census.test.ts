@@ -37,20 +37,22 @@ function clock() {
 
 test('a clear site ends the gate on the first census with no wait', async () => {
     const c = clock();
-    const r = await waitSiteClear({ site: 'shilo-gems', exclude: new Set(), read: async () => [row('Far', 3222, 3218)], ...c });
+    const r = await waitSiteClear({ site: 'heroes-runite', exclude: new Set(), read: async () => [row('Far', 3222, 3218)], ...c });
     expect(r).toEqual({ end: 'clear', samples: 1, waitedMs: 0, others: [] });
     expect(c.slept).toEqual([]);
 });
 
 test('a camped site keeps the account logged out until the camper leaves', async () => {
     const c = clock();
-    const frames = [[camper], [camper, row('Second', 2820, 2998)], [row('Gone', 2900, 3000)]];
+    // One empty look is a camper at the bank. Four in a row clear the site.
+    const gone = [row('Gone', 2900, 3000)];
+    const frames = [[camper], [camper, row('Second', 2820, 2998)], gone, [camper], gone, gone, gone, gone];
     let i = 0;
     const r = await waitSiteClear({ site: 'shilo-gems', exclude: new Set(), read: async () => frames[i++]!, intervalMs: 30_000, ...c });
     expect(r.end).toBe('clear');
-    expect(r.samples).toBe(3);
-    expect(r.waitedMs).toBe(60_000);
-    expect(c.slept).toEqual([30_000, 30_000]);
+    expect(r.samples).toBe(8);
+    expect(r.waitedMs).toBe(210_000);
+    expect(c.slept).toEqual(Array(7).fill(30_000));
 });
 
 test('own accounts at the site do not hold the gate', async () => {
@@ -140,8 +142,10 @@ test('a spotter alone at the Shilo rocks leaves the site clear; a stranger besid
 test('after a clear census the spotter holds the login until a rock is due within the lead', async () => {
     const c = clock();
     const respawn = 200;
-    // The rival took the last rock 10 ticks ago: it is due in 190 ticks, so the hold sleeps until 25 ticks remain.
-    const spot = (nowMs: number) => ({ at: nowMs, tickMs: 400, by: 'IrnBru', respawnTicks: respawn, rocks: [{ x: 2820, z: 2998, up: false, depletedAtMs: -10 * 400 }] });
+    // The rival took the last rock 10 ticks before the last of the four empty looks: it is due in 190 ticks, so the hold
+    // sleeps until 25 ticks remain.
+    const lastLook = 3 * 30_000;
+    const spot = (nowMs: number) => ({ at: nowMs, tickMs: 400, by: 'IrnBru', respawnTicks: respawn, rocks: [{ x: 2820, z: 2998, up: false, depletedAtMs: lastLook - 10 * 400 }] });
     const gate = await gateRerunLogin({
         result: `crest-prep shilo gem rocks contested ${siteToken('shilo-gems')}`, account: 'IronKilt', server: LIVE_SERVER,
         owned: () => [], sides: () => [], readSpot: spot, read: async () => [], ...c,
