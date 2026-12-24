@@ -1505,7 +1505,9 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     const prep = opening.some(s => s.quest === 'Nature Spirit') ? [{ text: 'scripts/route/morytania-prep.ts fenk', afterInPlace: true as const }] : [];
     const kept = spec.steps.filter(s => !s.quest || !gone.has(s.quest)).map(s => gone.has('Nature Spirit') && s.text === MORYTANIA_PREP
         ? { ...s, text: `${MORYTANIA_PREP} mortton` } : s);
-    return { ...spec, steps: [...prep, ...opening, ...kept, ...added(false)] };
+    // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
+    const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
+    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };
 }
 
 export interface PlanRowInfo {
