@@ -5,7 +5,7 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { firedArrowsKill, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { firedArrowsKill, huntsOnInPlace, turnsBackForDrop, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
 import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
@@ -147,6 +147,26 @@ test('shouldFireMsbSpec enforces Rev 289 35% energy, >=2 arrows, MSB worn, fresh
     expect(shouldFireMsbSpec({ ...base, weaponId: 857 })).toBe(false);
     expect(shouldFireMsbSpec({ ...base, targetHp: 11 })).toBe(false);
     expect(shouldFireMsbSpec({ ...base, lastSpecAt: 98 })).toBe(false);
+});
+
+test('the walk to the next hobgoblin turns back for a drop only while the target is unhurt and farther from it', () => {
+    // Live HaggisNew: the root of (3006,9593) showed with the player at (3009,9595) on the way to a hobgoblin at (3021,9591).
+    expect(turnsBackForDrop({ targetHurt: false, playerToDrop: 3, targetToDrop: 15 })).toBe(true);
+    // The root of (3007,9578) showed at (3011,9580) on the way to (3017,9595).
+    expect(turnsBackForDrop({ targetHurt: false, playerToDrop: 4, targetToDrop: 17 })).toBe(true);
+    expect(turnsBackForDrop({ targetHurt: true, playerToDrop: 3, targetToDrop: 15 })).toBe(false);
+    expect(turnsBackForDrop({ targetHurt: false, playerToDrop: 1, targetToDrop: 3 })).toBe(false);
+    expect(turnsBackForDrop({ targetHurt: false, playerToDrop: 9, targetToDrop: 6 })).toBe(false);
+});
+
+test('a session that ended at a hobgoblin site hunts on in place with the sword worn and room for the roots', () => {
+    const at = { site: 'ice-dungeon' as const, weapon: 1331, freeSlots: 18, limps: 8 };
+    expect(huntsOnInPlace(at)).toBe(true);
+    expect(huntsOnInPlace({ ...at, site: undefined })).toBe(false);
+    expect(huntsOnInPlace({ ...at, weapon: 861 })).toBe(false);
+    expect(huntsOnInPlace({ ...at, weapon: undefined })).toBe(false);
+    expect(huntsOnInPlace({ ...at, freeSlots: 11 })).toBe(false);
+    expect(huntsOnInPlace({ ...at, limps: 20 })).toBe(false);
 });
 
 test('shouldWaitForKillDrop skips intermediate death-anim stalls until final drop or full pack', () => {

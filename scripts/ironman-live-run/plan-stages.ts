@@ -981,7 +981,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/frem-ikov-misc-prep.ts ikov', quest: 'Temple of Ikov' },
             sweep('ikov', 'Temple of Ikov'),
         ],
-        evidence: 'research/quest-points-board.md (the 4 quests of the row), extra:row-frem-ikov-misc and extra:row-frem-ikov-misc-lundail; extra:sweep-ikov-closet (a resume beside the boots of lightness)',
+        evidence: 'research/quest-points-board.md (the 4 quests of the row), extra:row-frem-ikov-misc and extra:row-frem-ikov-misc-lundail; extra:sweep-ikov-closet (a resume beside the boots of lightness) and extra:ikov-limps-resume-ice-dungeon (a restart in the middle of the root hunt)',
     },
     'flax-bowstrings': {
         steps: [{ text: 'scripts/aio-skiller.ts crafting bowstrings 15000 PICK_FLAX=1 PRODUCT_TARGET=348 RAW_RESERVE=0 DEPOSIT_CLUTTER=1' }],
