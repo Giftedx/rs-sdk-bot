@@ -2207,8 +2207,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         if (laws) await s.bot.pickupItem(laws);
                     }
                 }
-                if (!done()) await bones.take();
-                if (credited === task.left || done()) return credited;
+                if (credited === task.left || done()) {
+                    await bones.last();
+                    return credited;
+                }
                 if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
                     offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
@@ -2343,7 +2345,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (active) lastFightAt = now;
             const toggled = now - lastFightAt <= 5 && offence.tick(!!state.dialog?.isOpen);
             if (now - lastFightAt > 5) offence.release();
-            if (bones.bury(victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0))) {
+            const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
+            if (await bones.take(noFight)) continue;
+            if (bones.bury(noFight)) {
                 await waitTicks(s, 1);
                 continue;
             }
