@@ -55,7 +55,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -67,7 +67,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
+import { guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -93,6 +93,8 @@ export interface AccountView {
     /** Pack slots in use in the status row (one inventory row a slot); absent when the row has no inventory list. */
     packUsed?: number;
     packIds?: ReadonlySet<number>;
+    /** Law runes on the Magic Guild shelf by the last recorded visit; set for the glass and goutweed rows. */
+    guildLaws?: number;
     /** The account's tile, for the boat fares of a coin quote. */
     pos?: { x: number; z: number; level: number };
     /** The last observed bank alone, for observedAccountView: a session view with no bank read adds its own pack. */
@@ -513,6 +515,12 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const owned = step.skipIfOwnedIds?.find(id => view.ownedIds?.has(id));
         if (owned !== undefined) return { run: false, why: `item ${owned} already owned` };
     }
+    if (step.guildLaws && view.guildLaws !== undefined && view.ownedCounts) {
+        const laws = view.ownedCounts.get(LAW_RUNE) ?? 0, airs = view.ownedCounts.get(556) ?? 0;
+        const saves = Math.floor(guildLawTicks(step.guildLaws - laws, view.guildLaws, GLASS_GUILD_VISIT.perLaw));
+        const costs = GLASS_GUILD_VISIT.ticks - (airs < telegrabAirMin(laws) ? GLASS_GUILD_VISIT.airStopTicks : 0);
+        if (saves < costs) return { run: false, why: `${view.guildLaws} laws on the Guild shelf: ${step.guildLaws - laws} more save ${saves} ticks after their price, the visit takes ${costs}` };
+    }
     const packBlocked = step.needsPackClearOf?.some(id => view.packIds?.has(id)) ?? false;
     if (step.needsFreeSlots !== undefined && view.packUsed !== undefined && !packBlocked && 28 - view.packUsed >= step.needsFreeSlots) {
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
@@ -688,7 +696,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const airs = view.ownedCounts?.get(556) ?? 0;
         // The Guild visit (GLASS_RUNES_STEP) buys the laws and the airs.
         if (stepDecision(GLASS_RUNES_STEP, view).run) {
-            return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env))) + 100;
+            return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env)), view.guildLaws) + 100;
         }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
     }
@@ -697,7 +705,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'herb-druids' && view?.bankObserved && !stepDecision(GOUTWEED_RUNES_STEP, view).run) return 0;
     // The Guild sells the goutweed runes for about half of the Lundail price that the planner row carries.
     if (row === 'herb-druids' && view?.bankObserved && stepDecision(GOUTWEED_GUILD_STEP, view).run) {
-        return Math.min(cost, guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GOUTWEED_GUILD_STEP.text).env))) + 100);
+        return Math.min(cost, guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GOUTWEED_GUILD_STEP.text).env)), view.guildLaws) + 100);
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
@@ -1795,9 +1803,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
+    const guildLaws = row === 'craft-flax' || row === 'herb-druids' ? guildLawShelf(ctx.account) : undefined;
+    const withShelf = (v: AccountView | null) => (v && guildLaws !== undefined ? { ...v, guildLaws } : v);
     const view = (): AccountView | null => {
         if (!existsSync(statusPath)) return null;
-        try { return parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account); } catch { return null; }
+        try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }
     };
     const abortIfFlagged = () => {
         if (existsSync(ABORT_FLAG)) throw new Error(`LIVE_ANOMALY_ABORT: ${readFileSync(ABORT_FLAG, 'utf8').trim() || 'graceful abort flag present'}`);
@@ -2014,12 +2024,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const session = activeEnded ? null : activeSession;
         if (!session) return null;
         const bank = session.bankObservation?.();
-        return parseStatusView({
+        return withShelf(parseStatusView({
             name: session.name, skills: session.sdk.getState()?.skills?.map(k => ({ name: k.name, xp: session.sdk.getSkillXp(k.name) })),
             quests: questFlags((session as { client?: unknown }).client),
             inventory: session.sdk.getInventory(), equipment: session.sdk.getEquipment(), bank: bank?.items,
             pos: (p => p ? { x: p.worldX, z: p.worldZ, level: p.level } : undefined)(session.sdk.getState()?.player),
-        }, ctx.account);
+        }, ctx.account));
     };
     const observedView = () => observedAccountView(sessionView(), view());
     let curView = observedView();

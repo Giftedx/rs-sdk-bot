@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -77,6 +77,16 @@ test('the Guild prices match the shop script and the store file', () => {
     const one = guildRunesCost([{ id: 563, short: 1 }]);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeGreaterThan(107 * one);
     expect(guildRunesCost([{ id: 563, short: 107 }])).toBeLessThan(lundailShelfCost(563, 107));
+});
+
+test('a low shelf makes the laws dearer, and the knight farm for them takes off the ticks they save', () => {
+    // Live HaggisAgain: 3,413 coins bought 27 laws and 19 airs from a shelf of 803.
+    const paid = guildRunesCost([{ id: 563, short: 27 }, { id: 556, short: 19 }], 803);
+    expect(paid).toBeLessThanOrEqual(3413);
+    expect(guildRunesCost([{ id: 563, short: 28 }, { id: 556, short: 19 }], 803)).toBeGreaterThan(3413);
+    expect(guildLawTicks(30, 1000, 20)).toBeGreaterThan(500);
+    expect(guildLawTicks(30, 134, 20)).toBeLessThan(260);
+    expect(guildLawTicks(30, 0, 20)).toBe(0);
 });
 
 test('the Guild visit buys what its coins pay for and no more', () => {

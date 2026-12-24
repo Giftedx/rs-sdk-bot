@@ -64,6 +64,9 @@ export interface RowStep {
     /** With skipIfOwnedMin: each output is spent with one of this item, so the step is also skipped when the account owns
      *  outputs for all but `spare` of the partner it holds. */
     skipIfOwnedCovers?: { id: number; spare: number };
+    /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
+     *  price of the shelf's last look (GLASS_GUILD_VISIT). */
+    guildLaws?: number;
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
@@ -570,11 +573,13 @@ export const TELEGRAB_AIR_STEP: RowStep = {
 };
 /** A Grab saves about 20 ticks: live FastHaggis with 0 laws took 7,876 ticks for the glass, and DeadHaggis with 60 took 6,662.
  *  The Guild visit takes 288 ticks from the Seers bank (extra:guild-runes-glass), and its coins and the longer way to
- *  Entrana about 150 more, so it pays from 25 laws short. */
+ *  Entrana about 150 more, so it pays from 25 laws short on a full shelf. guildLawTicks takes the farm for the real price
+ *  off: 134 laws on the live shelf cost 240 coins each. A skipped visit leaves the airs to the stop at Betty. */
+export const GLASS_GUILD_VISIT = { perLaw: 20, ticks: 438, airStopTicks: 169 } as const;
 export const GLASS_LAW_MIN = TELEGRAB_GLASS.law - 24;
 export const GLASS_RUNES_STEP: RowStep = {
     text: guildRunes('', TELEGRAB_GLASS.law, { 556: TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS }),
-    needsLevel: GUILD_DOOR, extra: true, skipAtLevel: { skill: 'Crafting', level: 99 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: GLASS_LAW_MIN,
+    needsLevel: GUILD_DOOR, extra: true, skipAtLevel: { skill: 'Crafting', level: 99 }, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: GLASS_LAW_MIN, guildLaws: TELEGRAB_GLASS.law,
 };
 // The melee fire quests' demons (quest-sweep fireMeleeWeapon wears the best owned weapon) fell to the starter bronze
 // sword. Zeke's mithril scimitar (Al Kharid, 1,040 coins) took the Grand Tree black demon in 326, 269 and 230 ticks

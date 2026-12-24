@@ -805,6 +805,18 @@ describe('the row runner rules', () => {
         expect(stepDecision(runes!, lawsAt(37, 66)).run).toBe(true);
         expect(stepDecision(runes!, lawsAt(38, 66)).run).toBe(false);
         expect(stepDecision(runes!, lawsAt(0, 65)).run).toBe(false);
+        // 134 laws on the live shelf cost 240 coins each: 29 of them save 240 ticks, less than the visit, and 62 still pay.
+        // 803 laws cost 119 and up.
+        const shelf = (laws: number, guildLaws: number) => ({ ...lawsAt(laws, 66), guildLaws });
+        expect(stepDecision(runes!, shelf(33, 134)).run).toBe(false);
+        expect(stepDecision(runes!, shelf(0, 134)).run).toBe(true);
+        expect(stepDecision(runes!, shelf(4, 803)).run).toBe(true);
+        expect(stepDecision(runes!, shelf(33, 1000)).run).toBe(true);
+        expect(stepDecision(runes!, shelf(0, 0)).run).toBe(false);
+        // The farm pays the shelf's price, and only the stop at Betty when the visit does not pay.
+        const farm = (v: ReturnType<typeof lawsAt>) => purchaseCost('craft-flax', 99_999, { ...v, bankObserved: true });
+        expect(farm(shelf(4, 803))).toBeGreaterThan(2 * farm(shelf(4, 1000)));
+        expect(farm(shelf(33, 134))).toBeLessThan(400);
         expect(parseStep(glass!.text).env.TELEGRAB).toBe('1');
         // The buy leaves the 6 airs of the forging ring trip's two teleports.
         expect(FORGING_TELEPORT_AIRS).toBe(2 * nativeTeleport('varrock').runes[556]!);
