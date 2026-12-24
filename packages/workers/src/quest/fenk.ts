@@ -242,6 +242,18 @@ export async function crossLibraries(io: Pick<Castle, 'openDoor'> & {
     await io.openDoor('east landing', 3558, 3554);
 }
 
+/**
+ * Clicks a target behind a door that the server shuts again. The door shut between the bot and Dr Fenkenstrain on the
+ * walk from the west stairs (live HaggisAgain, tick 1317): the click ended there, and each later click had no route.
+ * `cutOff` is true while the shut door parts them. It ends the attempt, and the next one opens the door first.
+ */
+export async function clickPastDoor(io: { done(): boolean; cutOff(): boolean; open(): Promise<void>; click(ok: () => boolean): Promise<void> }, tries = 6) {
+    for (let i = 1; i <= tries && !io.done(); i++) {
+        if (io.cutOff()) await io.open();
+        await io.click(i < tries ? () => io.done() || io.cutOff() : io.done);
+    }
+}
+
 export type DoorPassage = { x: number; z: number; label: string; southEdge?: boolean };
 export type FrontDoorsIO = {
     z(): number;
