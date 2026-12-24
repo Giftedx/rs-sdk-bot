@@ -1131,17 +1131,19 @@ export function buildQuestSweepCases(): BenchCase[] {
             { id: 385, count: 14 }, { id: 329, count: 20 }] },
         pass: (s: string) => ok(s) && /^MILESTONE 11 /m.test(s) && /^QUEST_SWEEP_HAUNTED_CAST .*"owned":\[/m.test(s) === (mode === 'owned') } as BenchCase)),
     // The way out after Haunted Mine: a full bag with 33 banked laws gives one meal slot to a Law rune and the exit step
-    // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus.
-    ...([['tele', 33], ['walk', 0]] as const).map(([mode, laws]) =>
+    // casts Varrock Teleport in the mine. With no law the exit step walks through Paterdomus. After Legends' Quest the last
+    // law pays the way out too.
+    ...([['tele', 33], ['walk', 0], ['last-law', 1]] as const).map(([mode, laws]) =>
       ({ key: `extra:ironman-hauntedmine-exit-${mode}`, script: 'scripts/chain.ts', preset: 'quest_hauntedmine', timeoutMs: 180_000,
         scriptArgs: ['scripts/aio-quester.ts sweep hauntedmine', 'scripts/route/morytania-prep.ts exit'],
         presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x: 3502, z: 3477, level: 0 }, coins: 8000, inventory: [{ id: 2958, count: 4 }],
           bank: [{ id: 1755, count: 1 }, { id: 1387, count: 1 }, { id: 2963, count: 1 }, { id: 2347, count: 1 }, { id: 556, count: 260 }, { id: 558, count: 15 }, { id: 560, count: 16 }, { id: 562, count: 37 },
-            { id: 385, count: 14 }, { id: 329, count: 20 }, ...(laws ? [{ id: 563, count: laws }] : [])] },
+            { id: 385, count: 14 }, { id: 329, count: 20 }, ...(laws ? [{ id: 563, count: laws }] : [])],
+          ...(mode === 'last-law' ? { varps: { ...PRESETS.quest_hauntedmine!.varps, 139: 75 } } : {}) },
         output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| MILESTONE 11 /m.test(s)
-          && s.includes(`RESULT ok morytania-exit {"exited":true,"tele":${mode === 'tele'}`)
-          && /^ {2}\| QUEST_SWEEP_HAUNTED_EXIT_TELE .*"cutMeal":/m.test(s) === (mode === 'tele') } as BenchCase)),
+          && s.includes(`RESULT ok morytania-exit {"exited":true,"tele":${mode !== 'walk'}`)
+          && /^ {2}\| QUEST_SWEEP_HAUNTED_EXIT_TELE .*"cutMeal":/m.test(s) === (mode !== 'walk') } as BenchCase)),
     // Haunted Mine from a started journal (resume.ts hauntedmineJournalStage), %hauntedmine is varp 382 and its bits
     // varp 383 (10 heard about the key, 22 the lift powered once). At 5 with nothing: no pickpocket and no valve, the
     // cart puzzle for a fungus. At 6 with a fungus kept: no cart puzzle. At 9 with no reward key: the boss key gives
@@ -2157,6 +2159,14 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS[`quest_${quest}`]!, position: { x: 3438, z: 9897, level: 0 }, varps: { ...PRESETS[`quest_${quest}`]!.varps, 302: 61, 307: 0 },
         inventory: [], bank: [...(PRESETS[`quest_${quest}`]!.inventory ?? []), ...(PRESETS[`quest_${quest}`]!.bank ?? [])] },
       pass: (s: string) => ok(s) && /^MORYTANIA_NATURE_START \{"state":"started"/m.test(s) } as BenchCase)),
+    // Shades of Mort'ton and the way out of Morytania, from beside Drezel after Priest in Peril (live HaggisNew plan-58): the
+    // sweep takes the Varrock Teleport runes along, and one store trip pays the whole temple.
+    { key: 'extra:ironman-mortton-exit', script: 'scripts/chain.ts', preset: 'quest_mortton', timeoutMs: 900_000,
+      scriptArgs: ['scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1', 'scripts/route/morytania-prep.ts exit'],
+      presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3440, z: 9896, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0 }, coins: 0,
+        inventory: [], bank: [[2347, 1], [590, 1], [1511, 2], [592, 3], [995, 28_771], [329, 88], [563, 40], [556, 34], [554, 80], [1387, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
+      output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
+      pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') && / trips=1 /.test(s) } as BenchCase,
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },

@@ -1,13 +1,13 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
-import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, mealPlan, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
+import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
+import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
 import { hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -420,6 +420,54 @@ test('hauntedMineExitTelePlan stages 1 Law rune with Staff of fire and deposits 
         need,
         shopCoins: 0,
     })).toEqual({ addLaw: false, depositCoins: false });
+});
+
+test('morytaniaExitRunes takes one Varrock Teleport for the way out after Shades of Mort\'ton', () => {
+    const staff = [{ id: 1387, count: 1 }], bank = [{ id: 563, count: 9 }, { id: 556, count: 34 }, { id: 554, count: 80 }];
+    const plan = { magicLevel: 99, spendableLaws: 1, pack: [], bank, worn: staff, withdraw: [] };
+    expect(morytaniaExitRunes(plan)).toEqual([{ id: 563, count: 1 }, { id: 556, count: 3 }]);
+    expect(morytaniaExitRunes({ ...plan, worn: [] })).toEqual([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }]);
+    expect(morytaniaExitRunes({ ...plan, pack: [{ id: 563, count: 1 }], withdraw: [{ id: 556, count: 2 }] })).toEqual([{ id: 556, count: 1 }]);
+    // The laws of a later row stay, and a short rune takes none.
+    expect(morytaniaExitRunes({ ...plan, spendableLaws: 0 })).toEqual([]);
+    expect(morytaniaExitRunes({ ...plan, magicLevel: 24 })).toEqual([]);
+    expect(morytaniaExitRunes({ ...plan, bank: [{ id: 563, count: 9 }] })).toEqual([]);
+});
+
+describe('the wall of the Mort\'ton temple to repair next', () => {
+    const at = (wall: number) => (i: number) => Math.abs(i - wall);
+
+    test('the bot leaves a wall that the build total does not raise for the nearest that it raises', () => {
+        expect(morttonNextWall([1, 0, 0], 350, at(0), 0)).toBe(1);
+        expect(morttonNextWall([1, 0, 0], 750, at(0), 0)).toBe(0);
+        expect(morttonNextWall([1, 1, 1], 350, at(0), 0)).toBe(0);
+        expect(morttonNextWall([10, 3, 0, 10], 0, at(3), 3)).toBe(2);
+        expect(morttonNextWall([10, 10], 5000, at(0), 0)).toBe(-1);
+        expect(morttonNextWall([-1, 0], 0, at(0))).toBe(1);
+    });
+
+    test('150 builds that count raise all 15 walls once the total is past the first step', () => {
+        const levels = Array<number>(15).fill(0);
+        let build = 0, wall = -1, builds = 0;
+        for (; builds < 400 && levels.some(l => l < 10); builds++) {
+            wall = morttonNextWall(levels, build, at(Math.max(0, wall)), wall);
+            build += 110;
+            if (build > 300 + 400 * levels[wall]!) levels[wall]!++;
+        }
+        // One wall alone to level 10 takes 36, and the 14 others 140.
+        expect(builds).toBeLessThanOrEqual(153);
+    });
+
+    test('Crafting XP gives the least total of the own builds', () => {
+        // 28 resources: 14 XP at 25x, and 140 on the counter.
+        expect(morttonBuildOf(350)).toBe(140);
+        expect(morttonBuildOf(0)).toBe(0);
+    });
+});
+
+test('Shades of Mort\'ton banks the Wolfbane of Nature Spirit', () => {
+    expect(keepsItem('mortton', 2952, () => false)).toBe(false);
+    expect(keepsItem('druidspirit', 2952, () => false)).toBe(true);
 });
 
 test('hauntedMineExitTelePlan swaps one salmon for the Law rune in the live bags that fill 28 slots', () => {
