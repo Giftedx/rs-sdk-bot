@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { PLAIN_FOOD, noGuardScript, startEatGuard, type EatGuardOptions, type EatGuardSession } from '../src/eat-guard';
-import { walkEat } from '../src/walk/harm';
+import { walkEat } from '../src/walk';
 import { canRestoreSessionEater, holdSessionEater, questFoodDefinitions, restoreSessionEater, startQuestSustain } from '../src/sustain';
 
 const SHARK = 385, LOBSTER = 379;
