@@ -1677,6 +1677,11 @@ async function withdrawFromNearestBank(
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
 
+const LOST_VICTIM_SKIP_TICKS = 50;
+/** A chased NPC that left the view before any hit. One that was hit may be dead, and its Slayer credit still comes. */
+export const lostUnhitVictim = (o: { canPull: boolean; active: boolean; target: boolean; hit: boolean }): boolean =>
+    o.canPull && !o.active && !o.target && !o.hit;
+
 /** Poisons an unpoisoned dragon dagger with an owned weapon poison and wields it again: 4 damage each 30 ticks on the target. */
 async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -2226,6 +2231,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
+                // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
+                // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-basilisks-bank-coins seed 12).
+                if (victim !== undefined && lostUnhitVictim({ canPull: !!canPull, active: !!active, target: !!target, hit: victimHit })) {
+                    skipNpcUntil.set(victim, now + LOST_VICTIM_SKIP_TICKS);
+                    victim = undefined;
+                    lostAt = undefined;
+                }
                 if (target) emptySince = undefined;
                 else if (canPull) {
                     const why = noTargetReason(state.nearbyNpcs.filter(n => site.ids.includes(n.id)).map(n => ({ hp: n.hp, reachable: n.reachable, distance: n.distance,
