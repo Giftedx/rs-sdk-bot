@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798111338157,
+ "at": 1798113378946,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -39,6 +39,7 @@
     "HOURS=11"
    ],
    "enabled": true,
+   "standing": true,
    "repeat": true,
    "goal": "Watch the Heroes' Guild runite rocks for the Iron Man runs until NotHaggis, FastHaggis, HaggisAgain and HaggisBTW have their rune axe (watch-only, owner approved)",
    "role": "rehearsal"
