@@ -480,6 +480,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         if (xp < need) return { run: false, why: `${step.needsLevel.skill} ${xp} XP < level ${step.needsLevel.level} (${need})` };
     }
     if (step.needsCoins !== undefined && view.coins < step.needsCoins) return { run: false, why: `${view.coins} coins < ${step.needsCoins}` };
+    if (step.skipIfCoins !== undefined && view.coins >= step.skipIfCoins) return { run: false, why: `${view.coins} coins >= ${step.skipIfCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
     if (step.needsOwnedId !== undefined && view.ownedCounts) {
@@ -492,7 +493,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
         const rawTrips = Math.ceil(left / per.xpPerTrip);
         const trips = per.maxTrips !== undefined ? Math.min(per.maxTrips, rawTrips) : rawTrips;
-        if (per.supplies.every(r => (view.ownedCounts!.get(r.id) ?? 0) >= trips * r.perTrip + r.spare)) {
+        const spare = (n: number) => (per.maxTrips !== undefined ? Math.ceil(n * trips / per.maxTrips) : n);
+        if (per.supplies.every(r => (view.ownedCounts!.get(r.id) ?? 0) >= trips * r.perTrip + spare(r.spare))) {
             return { run: false, why: `supplies owned for ${trips} ${per.skill} trips plus reserve` };
         }
     }

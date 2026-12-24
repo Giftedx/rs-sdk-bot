@@ -16,10 +16,11 @@ import {
 export const GOUTWEED_ID = 3261;
 /** Herbs gathered per full goutweed trip (28 pack slots minus 4 rune stacks). */
 export const GOUTWEED_TRIP_HERBS = 24;
-/** Conservative 2-sigma Herblore XP per goutweed (MoreHaggis s7 50732493264 rolled 498.4 XP/herb = 12,228 XP/trip). */
-export const GOUTWEED_HERB_XP = 500;
+/** Herblore XP per goutweed: 82 live trips of five runs gave 23,500 XP a trip, and this counts 21,600. A run that rolls
+ *  less buys the rest itself (MAX_GOUTWEED_RUNE_RESTOCKS). */
+export const GOUTWEED_HERB_XP = 900;
 export const GOUTWEED_TRIP_XP = GOUTWEED_TRIP_HERBS * GOUTWEED_HERB_XP;
-/** Proactive Lundail trip budget covering Herblore 92->99 at conservative GOUTWEED_TRIP_XP (ceil(358,703 / 12,000) = 30). */
+/** The trips that the Lundail order pays for. Herblore 87->99 (553,000 XP) takes 26 at GOUTWEED_TRIP_XP. */
 export const GOUTWEED_TRIPS = 30;
 /** City/secondary supply teleport casts plus two Watchtower casts (4 laws) kept above forward goutweed trips. */
 export const GOUTWEED_SUPPLY_CASTS = 18;
@@ -34,7 +35,7 @@ export const GOUTWEED_SUPPLY_WATERS = GOUTWEED_SUPPLY_CASTS;
 export const MAX_GOUTWEED_RUNE_RESTOCKS = 2;
 const MAX_REPLENISH_TRIPS = 10;
 
-/** Conservative estimate of remaining goutweed trips needed to cover `remainingXp`. */
+/** The goutweed trips that `remainingXp` takes. */
 export function goutweedTripsRemaining(remainingXp: number): number {
     return Math.max(1, Math.ceil(Math.max(0, remainingXp) / GOUTWEED_TRIP_XP));
 }

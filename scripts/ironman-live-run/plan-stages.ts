@@ -67,7 +67,8 @@ export interface RowStep {
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
-    /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve. */
+    /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve.
+     *  With maxTrips the reserve falls with the trips left. */
     skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
@@ -92,6 +93,8 @@ export interface RowStep {
     skipAtLevel?: { skill: string; level: number };
     /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
     needsCoins?: number;
+    /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
+    skipIfCoins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -241,9 +244,8 @@ export const MORYTANIA_LAW_STEP: RowStep = {
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
 // Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)
-// back to Falador West Bank (4 law, 6 air, 2 fire, 2 water per round-trip). Budget conservative 12,000 XP/trip
-// (500 XP/herb; MoreHaggis s7 50732493264 rolled 12,228 XP/trip over 28 trips) across 30 trips plus 18 supply casts
-// and two Watchtowers (4 laws) so return teleports and 2-sigma low rolls never starve runes.
+// back to Falador West Bank (4 law, 6 air, 2 fire, 2 water per round-trip). The order pays 30 trips plus 18 supply casts
+// and two Watchtowers (4 laws).
 export { GOUTWEED_TRIPS, GOUTWEED_TRIP_HERBS, GOUTWEED_HERB_XP } from '../../packages/workers/src/bank-artisan/goutweed';
 const goutweedSupplies = [
     { id: LAW_RUNE, perTrip: 4, spare: GOUTWEED_SUPPLY_LAWS },
@@ -257,6 +259,17 @@ export const GOUTWEED_RUNES_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${tripStock(goutweedLaws)} RUNES_HELD=${goutweedElements.map(r => `${r.id}:${tripStock(r)}`).join(',')}`,
     skipAtLevel: { skill: 'Herblore', level: 99 },
     skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_XP, maxTrips: GOUTWEED_TRIPS, supplies: goutweedSupplies },
+};
+/**
+ * The coins of the shop trips after the runes: Betty's eyes of newt (up to 474) and Obli's vials of water (obliVialOrder
+ * asks for 700 in the bank). The law order spends every coin that it finds: live HaggisBTW left Lundail with 154 coins,
+ * bought 41 eyes of 107 and made 15 Wizards' Guild trips of about 337 ticks, where the other runs made 2 trips to Obli.
+ * The Lundail trip ends at the Ardougne bank beside the knights, who give about 20 coins a tick.
+ */
+export const HERB_SHOP_COINS = 1_600;
+export const HERB_COINS_STEP: RowStep = {
+    text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${HERB_SHOP_COINS} TICKS=1300`,
+    skipIfCoins: HERB_SHOP_COINS - 200, skipAtLevel: { skill: 'Herblore', level: 99 }, needsLevel: { skill: 'Thieving', level: 99 }, extra: true,
 };
 /**
  * One visit to the Magic Guild store (workers/src/market/spare-alch.ts runGuildRunes). Its law shelf read 978 to 1,000 on
@@ -1210,6 +1223,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             GOUTWEED_GUILD_STEP,
             // Only for an account the store sold too few laws.
             GOUTWEED_RUNES_STEP,
+            HERB_COINS_STEP,
             { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
         ],
         evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries; extra:herb-eyes-betty (the pestle from Jatix, the eyes of newt from Betty)',
