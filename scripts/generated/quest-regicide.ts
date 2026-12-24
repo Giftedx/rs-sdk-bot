@@ -23,11 +23,11 @@ import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packag
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
+import { crossTempleBridges, FALL_TUNNEL, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
-import { BRIDGE_SHOT_TICKS } from '../../packages/workers/src/quest/upass-bow';
+import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -205,7 +205,7 @@ try {
     const bridge = async (label: string, lx: number, lz: number, ax: number, az: number) => {
         await q.walk(`${label} approach`, [{ x: ax, z: az, tol: 0 }]);
         const t0 = q.s.tick();
-        await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0), 25);
+        await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0) || q.lvl() === 0, 25);
     };
     const kill = async (label: string, pick: () => any, useIban = false) => {
         const regWalker = await sessionWalker(q.s as any);
@@ -329,27 +329,34 @@ try {
         // caveguide2, the default case) and the cloth on an iron arrow makes it (upass_bridge.rs2 make_clotharrow).
         // Free the slot for Koftik's cloth before spending a meal to make room.
         await wield(`bow ${n}`, ITEM.bow);
-        if (!q.has(ITEM.unlit)) {
-            if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
-            if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
-            // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
-            // eat one meal, or at full HP drop one.
-            if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
-                const before = q.inv().length;
-                if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
-                else {
-                    const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
-                    if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+        // The shot uses up the arrow, also when it misses the rope: a miss needs a new cloth and a new arrow. The
+        // held arrows bound the loop.
+        for (let shot = 1; x() > 2442; shot++) {
+            if (!q.has(ITEM.unlit)) {
+                if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
+                if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
+                // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
+                // eat one meal, or at full HP drop one.
+                if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
+                    const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
+                    const before = q.inv().length;
+                    if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
+                    else {
+                        const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
+                        if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+                    }
+                    await q.waitUntil(() => q.inv().length < before, 4);
                 }
-                await q.waitUntil(() => q.inv().length < before, 4);
+                await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
             }
-            await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
+            await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
+            await wield(`lit arrow ${n}`, ITEM.lit);
+            await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
+            const t0 = q.s.tick();
+            const missed = () => !equipped(ITEM.lit) && msgSince(ROPE_MISS_RE, t0);
+            await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442 || missed(), BRIDGE_SHOT_TICKS, 3);
+            if (x() > 2442) console.log(`ROPE missed shot ${shot}`);
         }
-        await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
-        await wield(`lit arrow ${n}`, ITEM.lit);
-        await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
-        await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, BRIDGE_SHOT_TICKS, 3);
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
         // only Ranged (quest-upass.ts has the same rule).
         const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
@@ -427,9 +434,17 @@ try {
         await cross(`skull door ${n}`, 2368, 9717, 3220, /open/i, () => q.lvl() === 1, 15);
         // Main cavern (2173,4725 level 1): the bridge east at 2121,4686, two bridges south, Iban's temple door.
         await q.walk(`to bridge north ${n}`, [{ x: 2120, z: 4686, tol: 0 }]);
-        await bridge(`bridge north ${n}`, 2121, 4686, 2120, 4686);
-        await bridge(`bridge temple 1.${n}`, 2162, 4663, 2162, 4666);
-        await bridge(`bridge temple 2.${n}`, 2161, 4654, 2161, 4657);
+        await crossTempleBridges({
+            cross: b => bridge(`bridge ${b.name}.${n}`, b.x, b.z, b.from.x, b.from.z),
+            fell: () => q.lvl() === 0,
+            climb: async fall => {
+                await q.waitTicks(2);
+                // The first arrival in the cave ever starts a talk with Koftik (koftik.rs2 koftik_isthatyou).
+                if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 40);
+                await q.walk(`to tunnel up ${n}.${fall}`, [{ x: FALL_TUNNEL.from.x, z: FALL_TUNNEL.from.z, tol: 1 }]);
+                await cross(`tunnel up ${n}.${fall}`, FALL_TUNNEL.x, FALL_TUNNEL.z, FALL_TUNNEL.id, /ascend/i, () => q.lvl() === 1, 15);
+            },
+        });
         await q.walk(`to temple door ${n}`, [{ x: 2145, z: 4647, tol: 1 }]);
         await cross(`temple door ${n}`, 2143, 4647, 3334, /open/i, () => x() < 2100, 12);
         q.milestone(`temple${n}`);
