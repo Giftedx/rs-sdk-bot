@@ -2265,6 +2265,8 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
 export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId;
     const onKaramja = () => x(q) >= 2740 && z(q) < 3240;
+    // The way to Ardougne can leave only the two laws of the rune wall, so the ways to the shop and to Shilo keep them.
+    q.keepForQuest?.(LEGENDS_RUNE_WALL);
     if (q.has(ruby) && onKaramja()) return;
     await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());

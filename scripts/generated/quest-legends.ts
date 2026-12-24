@@ -581,7 +581,8 @@ try {
             await beltNorth('out B');
         }
         if (SOLO) {
-            await (await loadPrep()).soloSwapB(q as any);
+            // A run that starts again at the bowl can have spent the laws of the rune wall: it buys them before the cave.
+            await (await loadPrep()).soloSwapB(q as any, askWater ? {} : { wallLaws: 2 });
         } else {
             await meet('B');
         }
