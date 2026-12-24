@@ -155,6 +155,9 @@ export const RANGED_DRAGONS_XP = 540_658;
 export const IRON_ARROWS_PER_KXP = 1.1;
 export const IRON_ARROW_NEED = Math.ceil(RANGED_DRAGONS_XP * IRON_ARROWS_PER_KXP / 1000) + 100;
 export const IRON_ARROW_GOAL = 750;
+/** Steel nails and warhammers that rows after smith-superheat-shop-99 use: 8 nails for Horror from the Deep (steel-nails.ts 8),
+ *  30 nails and a warhammer for In Search of the Myreque (morytania-prep.ts). Both steps skip their trip for banked goods. */
+export const LATER_STEEL_KIT = '38,1';
 // The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
 // (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
@@ -930,7 +933,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_LEAVE=250`, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES, needsOwnedId: NATURE_RUNE, needsOwnedMin: LUNDAIL_TOPUP_MIN, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
-            { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, trains: { skill: 'Smithing', level: 99 } },
+            { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL} STEEL_KIT=${LATER_STEEL_KIT}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'Lundail nature runes and, with natures held, Zaff staff of fire, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, the rest smelted at the furnace, keeping 119 iron bars)',
         checkSaves: (_before, after) => {

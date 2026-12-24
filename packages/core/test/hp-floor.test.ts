@@ -8,7 +8,7 @@ import { classify as classifyHost, keptHostLine, superviseHost } from '../../pra
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
 import { FLEE_HP } from '../src/death-recovery';
-import { CALM_TICKS, ESCAPE_BUDGET, anyPlannedLowHp, floorLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
+import { CALM_TICKS, ESCAPE_BUDGET, FREEZE_RUN_TICKS, anyPlannedLowHp, floorLine, freezeLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
 import { startPrayerGuard } from '../src/prayer-guard';
 import { startInProcessSession } from '../src/inprocess';
 import { questFoodDefinitions } from '../src/sustain';
@@ -244,6 +244,32 @@ test('eats held food at the floor with no script attack, and logs one HP_FLOOR e
     expect(floor.stats().eats).toBe(1);
     expect(lines.filter(l => l.startsWith('HP_FLOOR eat ')).length).toBe(1);
     expect(floor.escaping()).toBe(false);
+});
+
+test('food that freezes the player never pins it in a crowd (route chain 51582777842 seed 11)', () => {
+    const BATTA = 2231;
+    const eatTicks = (w: any) => w.sent.filter((a: any) => a.type === 'useInventoryItem').length;
+    expect(freezeLine(168, 14, 75)).toBe(37);
+    expect(freezeLine(168, 25, 75)).toBe(50);
+    expect(freezeLine(20, 25, 75)).toBe(20);
+    // Seven archers in view: the line is above 75 Hitpoints. One hit of 14 is no reason to stand still.
+    const crowd = (attacker: any) => Array.from({ length: 7 }, (_, i) => attacker({ index: 10 + i, id: 1458, name: 'Monkey Archer', combatLevel: 86 }));
+    const run = world({ hp: 75, max: 75, inventory: Array.from({ length: 12 }, (_, i) => food(BATTA, i)) });
+    const { floor } = start(run.s);
+    run.w.npcs = crowd(run.attacker);
+    run.advance(2); run.hit(14); run.advance(6);
+    expect(floor.line().floor).toBeGreaterThan(75);
+    expect(eatTicks(run.w)).toBe(0);
+    expect(floor.escaping()).toBe(false);
+    // At low Hitpoints it eats once, then leaves ticks to move.
+    run.hit(30); run.advance(4 + FREEZE_RUN_TICKS - 1);
+    expect(eatTicks(run.w)).toBe(1);
+    // Food with no freeze goes first, at the full line.
+    const both = world({ hp: 75, max: 75, inventory: [food(BATTA, 0), food(SHARK, 1)] });
+    start(both.s);
+    both.w.npcs = crowd(both.attacker);
+    both.advance(2); both.hit(14); both.advance(2);
+    expect(both.w.inventory.map((i: any) => i.id)).toEqual([BATTA]);
 });
 
 test('does not eat above the floor, and not while no damage arrives', () => {

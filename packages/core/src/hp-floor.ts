@@ -11,6 +11,10 @@
 //   floor eats any held food that is not reserved. It does not wait for a script attack, and a hold or a yield of the
 //   eat guard does not stop it. It eats at most once in EAT_TICKS ticks, and never in the EAT_TICKS ticks after any
 //   eat of the session.
+// - Some food (gnome battas, crunchies and bowls, karambwan) runs p_delay on the server: the player stands still for 4
+//   ticks (consume_effects.rs2). Many attackers in view can give a line above the maximum Hitpoints, and an eat every 4
+//   ticks at such a line pins the player among them until the food is gone. The floor takes other food first, takes this
+//   food only at the freezeLine, and leaves FREEZE_RUN_TICKS ticks to move after it.
 // - With no food (or REFUSED_EATS eats in a row that removed no food), the floor escapes. It refuses each script input
 //   that moves the player or starts an interaction, casts a free-to-play teleport when the runes and the Magic level
 //   are held outside deep Wilderness, and walks away from the attackers: first to a tile of its own trail from the
@@ -37,7 +41,7 @@ import { completedQuestUnlocks } from './guild-facts';
 import { logout, LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { clientHasNpcMatch, hasLazyOwnGetter, splatReader } from './own-hitsplats';
 import { meleeGap, PROTECT, protectSessionPrayer } from './prayer-guard';
-import { allFoodIds, selectQuestFood } from './sustain';
+import { allFoodIds, consumeInputDelayMap, selectQuestFood } from './sustain';
 
 // Named Ape Atoll patrol captains (aa_monkey_guard.rs2:35-36) knock out to jail with zero Hitpoints damage.
 const KNOCKOUT_ONLY_GUARDS = new Set([1442, 1443, 1444, 1445, 1446]);
@@ -116,6 +120,7 @@ export const CALM_TICKS = LOGOUT_QUIET_TICKS;
 const RETREAT_TICKS = 8;
 export const ESCAPE_BUDGET = 60;
 export const EAT_TICKS = 3;
+export const FREEZE_RUN_TICKS = 4;
 export const REFUSED_EATS = 3;
 export const TRAIL_TICKS = 400;
 export const ESCAPE_DIST = 10;
@@ -148,6 +153,13 @@ export const playerMaxHitEstimate = (combatLevel: number | null | undefined): nu
 
 /** The Hitpoints at or under which the floor acts: FLOOR_HITS hits of the largest hit in reach. 0 with no hit known. */
 export const floorLine = (maxHit: number): number => maxHit > 0 ? FLOOR_HITS * maxHit : 0;
+
+/**
+ * The Hitpoints at or under which the floor eats food that freezes the player: half the maximum, or FLOOR_HITS of the
+ * largest drop seen, never above the floor line. A drop is a fact; the summed estimate of a crowd is not a reason to stand in it.
+ */
+export const freezeLine = (floor: number, biggestDrop: number, maxHp: number): number =>
+    Math.min(floor, Math.max(floorLine(biggestDrop), Math.floor(maxHp / 2)));
 
 // quest_dragon.rs2 checks this rectangle on completion. The west gate is the
 // only walk out. Breath still hits up to 10 through melee protection and shield.
@@ -242,7 +254,11 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
     const send = s.direct.bind(s);
     let edible: ReadonlySet<number>;
     try { edible = new Set([...PLAIN_FOOD, ...allFoodIds()]); } catch { edible = new Set(PLAIN_FOOD); }
-    const foodList = [...edible];
+    const freezeTicks = consumeInputDelayMap();
+    const foodList = [...edible].filter(id => !freezeTicks.has(id));
+    const freezeList = [...edible].filter(id => freezeTicks.has(id));
+    // The first tick at which the floor may take freezing food again: the freeze of the last one, then ticks to move.
+    let freezeAgainAt = -Infinity;
     const edibleBits = new Uint8Array(8192);
     for (const id of edible) if (id >= 0 && id < 8192) edibleBits[id] = 1;
     let attackStylesCache: ReadonlyMap<number, readonly AttackStyle[]> | null | undefined;
@@ -402,8 +418,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         return names.length ? names.join(',') : 'unseen';
     };
 
-    const foodChoice = (st: any, line: number) =>
-        selectQuestFood(st, { food: foodList, eatAt: line, reserved: cfg.reserved?.() });
+    const foodChoice = (st: any, line: number, hp: number, maxHp: number, biggestDrop: number, now: number) => {
+        const reserved = cfg.reserved?.();
+        const free = selectQuestFood(st, { food: foodList, eatAt: line, reserved });
+        if (free || hp > freezeLine(line, biggestDrop, maxHp) || (now < freezeAgainAt && hp > biggestDrop)) return free;
+        return selectQuestFood(st, { food: freezeList, eatAt: line, reserved });
+    };
     // True while the pack holds food with an Eat or Drink option above its reserve, at any Hitpoints.
     const holdsFood = (st: any): boolean => {
         const reserved = cfg.reserved?.() ?? {};
@@ -594,12 +614,14 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
 
         // The eat: at or under the floor while damage arrives, with no eat of the session in the last EAT_TICKS ticks.
         if (h.hp <= curFloor && attacked && !pendingEat && now - consumedAt >= EAT_TICKS) {
-            const choice = foodChoice(st, curFloor);
+            const choice = foodChoice(st, curFloor, h.hp, h.max, biggest, now);
             if (choice) {
                 const before = countOf(st, choice.item.id);
                 void ownSend({ type: 'useInventoryItem', slot: choice.item.slot, optionIndex: choice.opIndex, reason: 'hp-floor' });
                 pendingEat = { id: choice.item.id, before, at: now };
                 floorMealAt = now;
+                const freeze = freezeTicks.get(choice.item.id) ?? 0;
+                if (freeze) freezeAgainAt = now + freeze + FREEZE_RUN_TICKS;
                 log(`HP_FLOOR eat hp=${h.hp}/${h.max} floor=${curFloor} maxHit=${curMaxHit} food=${choice.item.id} left=${food - 1} by=${describe(att)}${s.name ? ` bot=${s.name}` : ''}`);
             }
         }

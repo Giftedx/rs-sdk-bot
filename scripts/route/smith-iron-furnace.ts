@@ -3,10 +3,11 @@
 // west anvil. IRON_ARROW_TARGET makes the tips for arrows-own before platebodies. The bar reserve stays unworked.
 // SUPERHEAT=1 (candidate row smith-superheat-shop-99): Superheat Item each trip's ore on the walk to the Ardougne south
 // bank in place of the furnace; needs Magic 43, a staff of fire and one nature rune a bar.
+// STEEL_KIT=<nails>,<warhammers> also makes this steel on the furnace trips, with coal from the rocks beside the zoo iron.
 // Usage: bun scripts/route/smith-iron-furnace.ts <account> [targetLevel=99] [reserveBars=119] [barType=iron|steel] [SUPERHEAT=1]
 import { openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { runSmithFurnaceLoop, type SmithFurnaceLoopOptions } from '../../packages/workers/src/bank-artisan/smithing';
+import { runSmithFurnaceLoop, steelKitFromEnv, type SmithFurnaceLoopOptions } from '../../packages/workers/src/bank-artisan/smithing';
 
 export async function smithIronFurnace(
     s: Session,
@@ -19,6 +20,7 @@ export async function smithIronFurnace(
         barType: opts.barType ?? 'iron',
         cap: opts.cap ?? Number(process.env.CAP ?? 40000),
         superheat: opts.superheat ?? process.env.SUPERHEAT === '1',
+        steelKit: opts.steelKit ?? steelKitFromEnv(process.env.STEEL_KIT),
         stop: opts.stop,
     });
 }
