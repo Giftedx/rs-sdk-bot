@@ -98,3 +98,44 @@ test('a passing look at Jatix buys what the shelf holds and does not fail on an 
     expect(await run(0)).toEqual({ bought: ['Pestle and mortar'], opens: 1 });
     expect(await run(1, false)).toEqual({ bought: [], opens: 0 });
 });
+
+// Route chain 51578887401 seed 7: the king's messenger talked to the bot at Lowe's counter, the talk shut the shop, and
+// Regicide's preparation ended one Shortbow short.
+test('buyFromNpcShop opens the shop again when a talk shut it, and does not when the shelf refuses the buy', async () => {
+    const BOW = 841;
+    const run = async (talkShutsShop: boolean) => {
+        let shopOpen = false, opens = 0, buys = 0, bows = 0;
+        const q = {
+            s: {
+                client: { objType: () => ({ stackable: false }) },
+                direct: async (a: { type: string }) => { if (a.type === 'interactNpc') { shopOpen = true; opens++; } return { success: true }; },
+                bot: {
+                    openShop: async () => { shopOpen = true; opens++; },
+                    buyFromShop: async () => {
+                        buys++;
+                        if (buys === 1) { if (talkShutsShop) shopOpen = false; return; }
+                        bows++;
+                    },
+                    closeShop: async () => { shopOpen = false; },
+                },
+            },
+            st: () => ({
+                shop: { isOpen: shopOpen, shopItems: shopOpen ? [{ id: BOW, name: 'Shortbow', count: 4 }] : [] },
+                nearbyNpcs: [{ index: 7, name: 'Lowe', distance: 1, optionsWithIndex: [{ text: 'Trade', opIndex: 3 }] }],
+            }),
+            inv: () => [],
+            cnt: (id: number) => id === BOW ? bows : 0,
+            guard: async () => {},
+            opIndex: (t: { optionsWithIndex?: { text: string; opIndex: number }[] }, re: RegExp) => t.optionsWithIndex?.find(o => re.test(o.text))?.opIndex ?? 0,
+            talkTo: async () => {},
+            dialogOpen: () => false,
+            waitTicks: async () => {},
+            waitUntil: async (pred: () => boolean) => pred(),
+            fail: async (msg: string) => { throw Error(msg); },
+        } as unknown as QuestPrepHandle;
+        await buyFromNpcShop(q, /^lowe$/i, [{ id: BOW, pattern: /^shortbow$/i, wantTotal: 1 }]);
+        return { opens, buys, bows };
+    };
+    expect(await run(true)).toEqual({ opens: 2, buys: 2, bows: 1 });
+    expect(await run(false)).toEqual({ opens: 1, buys: 1, bows: 0 });
+});

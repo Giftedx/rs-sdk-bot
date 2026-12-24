@@ -266,9 +266,19 @@ export interface ShopBuyOptions {
 // crest-prep (route chain 50253846552 seed 8) went to Jiminua with 27 items, 9 of them big-net by-catch: the first
 // Antipoison(3) took the last slot and the second had no room, so the row failed. The pack is made to fit every
 // shortfall before the shop opens (the shop's own inventory panel hides the pack, and a drop under it is refused).
+// A person who talks to the bot shuts the shop: in route chain 51578887401 the king's messenger of Regicide came while
+// Lowe's shop was open, the bow was not bought, and the row failed. A shop that shut before its purchases opens again.
 export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions = {}): Promise<void> {
+    for (let visit = 0; visit < 3; visit++) {
+        if (await buyShopVisit(q, npcPattern, specs, opts)) return;
+        console.log(`SHOP_BUY_REOPEN ${JSON.stringify({ shop: String(npcPattern), visit: visit + 1 })}`);
+    }
+}
+
+/** One visit to the shop. False when the shop shut by itself before every purchase was tried. */
+async function buyShopVisit(q: QuestPrepHandle, npcPattern: RegExp, specs: readonly ShopBuySpec[], opts: ShopBuyOptions): Promise<boolean> {
     const pending = specs.filter((s) => q.cnt(s.id) < s.wantTotal);
-    if (!pending.length) return;
+    if (!pending.length) return true;
     const required = shopBuySlots(q.inv(), pending.map((s) => ({ id: s.id, need: s.wantTotal - q.cnt(s.id) })), (id) => itemStackable(q.s.client, id));
     const drops = opts.junk ? shopRoomDrops(q.inv(), required, opts.junk) : [];
     if (drops.length) {
@@ -300,6 +310,7 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
         for (const spec of pending) {
             const need = spec.wantTotal - q.cnt(spec.id);
             if (need <= 0) continue;
+            if (!q.st()?.shop?.isOpen) return false;
             const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
             const match = shopItems.find((si) => si.id === spec.id || spec.pattern.test(si.name ?? ''));
             if (!match || match.count <= 0) {
@@ -322,7 +333,9 @@ export async function buyFromNpcShop(q: QuestPrepHandle, npcPattern: RegExp, spe
             await q.s.bot.buyFromShop(spec.pattern, buyAmt);
             const bought = await q.waitUntil(() => q.cnt(spec.id) > before, 6);
             if (bought) clearShopItemDrained(npcPattern, spec.id);
+            else if (!q.st()?.shop?.isOpen) return false;
         }
+        return true;
     } finally {
         if (q.st()?.shop?.isOpen) {
             await q.s.bot.closeShop();
