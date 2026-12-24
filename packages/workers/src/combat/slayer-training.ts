@@ -236,8 +236,8 @@ export function shouldSkipSlayerTask(
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
     if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
-    // Three live basilisk tasks gave 12.6 Slayer XP a tick, the 116 live tasks 15.9 and a Turael task after a skip 10.2 with
-    // half the ticks: a skip saves about 384 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
+    // Four live basilisk tasks gave 13.0 Slayer XP a tick, the 117 live tasks 15.9 and a Turael task after a skip 10.2 with
+    // half the ticks: a skip saves about 293 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
     if (name === 'basilisks' && !opts.atCamp) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
