@@ -81,6 +81,9 @@ export function dyeWithdraw(flags: Flags, owned: (id: number) => number, pack: (
 }
 
 type Rows = readonly { id: number; count: number }[];
+const KNIFE = 946, LOGS = 1511;
+/** The pickaxe, the log, four coal and the two keys of Scorpion Catcher. */
+const COAL_KIT_SLOTS = 8;
 /** The bank items that Holy Grail withdraws for its stops: the bucket that Entrana's sandpit fills and Wyson's coins. */
 export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; bank: Rows; free: number }, env: Readonly<Record<string, string | undefined>> = process.env): { id: number; count: number }[] {
     if (!passingStopsOn(env)) return [];
@@ -89,8 +92,12 @@ export function passingWithdraw(quest: string, flags: Flags, o: { pack: Rows; ba
         // The bank must hold the coins of the Barcrawl too, so a poor account skips the stop and keeps its bars.
         const seasonings = hudoShort(flags, owned).length && countById(o.bank, COINS) >= BARCRAWL_FULL_COST + HUDO_COINS ? [{ id: COINS, count: HUDO_COINS }] : [];
         // The coal stop mines with the best pickaxe owned, and Elemental Workshop mines its ore with it next.
-        const pickaxe = coalShort(flags, owned(COAL)) && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
-        return pickaxe === undefined ? seasonings : [...seasonings, { id: pickaxe, count: 1 }];
+        const coal = coalShort(flags, owned(COAL)) > 0;
+        const pickaxe = coal && !MINING_PICKAXES_DESC.some(id => countById(o.pack, id) > 0) ? MINING_PICKAXES_DESC.find(id => countById(o.bank, id) > 0) : undefined;
+        // A knife and a log give a swing each 3 ticks (gather/execute.ts stepMine) where a bronze pickaxe alone swings
+        // each 8. The sweep takes the knife for the spider webs, so the log is the missing half.
+        const log = coal && owned(KNIFE) > 0 && !countById(o.pack, LOGS) && countById(o.bank, LOGS) > 0 && o.free >= COAL_KIT_SLOTS;
+        return [...seasonings, ...(pickaxe === undefined ? [] : [{ id: pickaxe, count: 1 }]), ...(log ? [{ id: LOGS, count: 1 }] : [])];
     }
     if (quest !== 'grail') return [];
     const glass = glassWithdraw(flags, o);
