@@ -810,7 +810,7 @@ export function dragonSailingMeals(bank: readonly Item[], occupied: number) {
 /**
  * The Camelot Teleport runes that the Draynor bank gives Dragon Slayer before it sails: the quest ends in Elvarg's lair,
  * where the way out on foot is the volcano rope, the Karamja boat and a walk to Falador (hosted run 51602406761: 44 ticks
- * out of the lair and 127 to 176 to the bank). They take the slots of up to two meals. None at a Magic level below 45,
+ * out of the lair and 127 to 176 to the bank; bench cases extra:sweep-dragon-dyes-plain and extra:sweep-dragon-dyes-foot). They take the slots of up to two meals. None at a Magic level below 45,
  * with a short bank, or when the other meals leave less than `floor` effective Hitpoints.
  */
 export function dragonExitRunes(o: { magic: number; bank: readonly Item[]; pack: readonly Item[]; hp: number; floor: number; healOf: (items: readonly Item[]) => number }): { id: number; amount: number }[] {

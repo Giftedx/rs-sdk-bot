@@ -931,14 +931,15 @@ export function buildQuestSweepCases(): BenchCase[] {
         && /^QUEST_PASSING_STOP \{"stop":"bartender","ticks":\d+\}/m.test(s) === (mode === 'stops') } as BenchCase)),
     // Dragon Slayer as extra:sweep-dragon-passing-planks (whose preset has Goblin Diplomacy complete) and with
     // the live Draynor food pass in both arms: the redberries and the woad leaves in the bank or not.
-    // 'exit' owns Camelot Teleport runes: the Draynor pass packs them (sweep-plan.ts dragonExitRunes) and the quest casts from the lair.
-    ...(['plain', 'stops', 'exit'] as const).map((mode) => ({ key: `extra:sweep-dragon-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
+    // The Draynor pass packs Camelot Teleport runes (sweep-plan.ts dragonExitRunes) and the quest casts from the lair. 'foot'
+    // owns no law rune and walks out.
+    ...(['plain', 'stops', 'foot'] as const).map((mode) => ({ key: `extra:sweep-dragon-dyes-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_dragon', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'dragon', ...STRICT_SWEEP_CASE_ENV, 'QUEST_PASSING_STOPS=1', 'IRONMAN_LIVE_STAGE=1'],
       presetConfig: { ...PRESETS.quest_dragon!, position: { x: 2951, z: 3451, level: 0 }, inventory: [], coins: 0, varps: { ...PRESETS.quest_dragon!.varps, 62: 1 },
-        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 950].includes(i.id)), { id: 995, count: 20_000 }, { id: 1925, count: 10 }, { id: 1265, count: 1 },
+        bank: [...(PRESETS.quest_dragon!.inventory ?? []).filter((i) => ![379, 960, 1907, 1791, 950, ...(mode === 'foot' ? [563] : [])].includes(i.id)), { id: 995, count: 20_000 }, { id: 1925, count: 10 }, { id: 1265, count: 1 },
           { id: 1355, count: 1 }, { id: 329, count: 193 }, { id: 333, count: 318 }, { id: 960, count: 4 },
-          ...[2229, 2233, 2235, 2227].map((id) => ({ id, count: 3 })), ...(mode === 'stops' ? [{ id: 1951, count: 3 }, { id: 1793, count: 2 }] : mode === 'exit' ? [{ id: 563, count: 20 }, { id: 556, count: 100 }] : [])] },
-      pass: (s: string) => ok(s) && /^QUEST_TELEPORT \{"label":"dragon exit camelot"/m.test(s) === (mode === 'exit') && /^DRAGON_SAIL /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":2/m.test(s)
+          ...[2229, 2233, 2235, 2227].map((id) => ({ id, count: 3 })), ...(mode === 'stops' ? [{ id: 1951, count: 3 }, { id: 1793, count: 2 }] : [])] },
+      pass: (s: string) => ok(s) && /^QUEST_TELEPORT \{"label":"dragon exit camelot"/m.test(s) === (mode !== 'foot') && /^DRAGON_SAIL /m.test(s) && /^MILESTONE 16 /m.test(s) && /^QUEST_PASSING_STOP .*"stop":"crandor-planks","item":960,"took":2/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"dyes","item":1769,"took":1/m.test(s) === (mode === 'stops') } as BenchCase)),
     // What the chain saves: Goblin Diplomacy from the Observatory Quest end. 'gather' owns 2 of the 3 redberries, so it
     // buys one at Wydin with no restock wait; a live account waits twice logged out, at 2 relogs. 'banked' owns the dyes
