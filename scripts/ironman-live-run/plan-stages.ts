@@ -831,7 +831,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'qp-early-late': {
         steps: [
             sweep('hazeelcult', 'Hazeel Cult'), sweep('drunkmonk', "Monk's Friend"),
-            sweep('sheepherder', 'Sheep Herder'), sweep('fluffs', "Gertrude's Cat"), sweep('hunt', "Pirate's Treasure"),
+            sweep('sheepherder', 'Sheep Herder'), sweep('hunt', "Pirate's Treasure"), sweep('fluffs', "Gertrude's Cat"),
             sweep('blackknight', "Black Knight's Fortress"),
         ],
         evidence: 'quest benches of hosted run 47447197255 (the other 6 quests of the old qp-early-xp row)',
