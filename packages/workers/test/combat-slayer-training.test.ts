@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -669,6 +669,13 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
+    // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 6,000 coins stay.
+    expect(slayerLawOrder(269_018, 99, 0, 11_121, true)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 6_000 });
+    expect(slayerLawOrder(998_457, 99, 3, 20_000, false)).toMatchObject({ laws: 77, keepCoins: 11_200 });
+    expect(slayerLawOrder(269_018, 99, 4, 11_121, true)).toBeNull(); // laws left
+    expect(slayerLawOrder(269_018, 65, 0, 11_121, true)).toBeNull(); // the Guild door needs Magic 66
+    expect(slayerLawOrder(74_999, 99, 0, 11_121, true)).toBeNull(); // the visit costs more than the walks
+    expect(slayerLawOrder(269_018, 99, 0, 7_499, true)).toBeNull(); // no coins for it
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);

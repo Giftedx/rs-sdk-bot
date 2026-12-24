@@ -176,7 +176,8 @@ const GUILD_STORE_TITLE = 'Magic Guild Store';
  *  slayer-99: 39,900 coins in 1,957 ticks), so a cast pays while its coins less its nature rune are above this. */
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * 20.5);
 
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>> }
+/** `keepCoins` stay unspent for the row that sends the visit. */
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number }
 
 /** The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
@@ -238,11 +239,13 @@ export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], n
     const laws = o.laws > 0 ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
     return laws !== null && laws < o.laws / 4 ? laws : null;
 }
+/** guildLawsTooFew on the store visits that the account's fleet recorded. */
+export const guildShelfTooFew = (account: string, o: GuildRunesOrder): number | null => guildLawsTooFew(o, readShopSeenFor(account, GUILD_STORE_TITLE));
 
 /** One visit to the Magic Guild store: casts on noted platebodies and bows (with an owned staff of fire), then the runes short. */
 export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => boolean = () => false) {
     const start = s.tick(), store = PROFILES.magic_guild!;
-    const shelf = guildLawsTooFew(o, readShopSeenFor(s.name, GUILD_STORE_TITLE));
+    const shelf = guildShelfTooFew(s.name, o);
     if (shelf !== null) {
         console.log(`GUILD_RUNES_SKIP ${JSON.stringify({ laws: o.laws, shelf })}`);
         return { ok: true, casts: 0, natures: 0, bought: [], coins: 0, runeCoins: 0, ticks: 0 };
@@ -266,7 +269,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     await walkFromBank(s, () => walk(store.npcSpot!, 3));
     const buy = async (id: number, want: number) => {
         const row = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
-        const n = row ? guildAffordable(id, want, row.count, held(COINS)) : 0;
+        const n = row ? guildAffordable(id, want, row.count, held(COINS) - (o.keepCoins ?? 0)) : 0;
         if (!row || n < 1) return 0;
         const before = held(id);
         await s.bot.buyFromShop(row, n);
