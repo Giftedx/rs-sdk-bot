@@ -37,6 +37,26 @@ export function questListUnlocks(quests: readonly { id?: unknown; state?: unknow
     }
     return out;
 }
+// Two teleport spells need one stage more than their quest's completion: the reward scroll is read
+// (elena_teleport_scroll.rs2, teleport.rs2:35). The quest list shows only the completion, and the quest scripts read the
+// scroll before they end. So a finished quest with no scroll in the pack gives the read stage. A cast that the server
+// refuses (noteSpellRefused) puts the completion stage on record, and the spell stays out for that client.
+export const SPELL_SCROLLS: readonly { varp: string; scroll: number; read: number }[] = [
+    { varp: 'elenaquest', scroll: 1505, read: 30 },
+    { varp: 'itwatchtower', scroll: 2396, read: 14 },
+];
+export function readScrollStages(unlocks: readonly string[], inventory: readonly { id?: number }[] | undefined): Record<string, number> {
+    return Object.fromEntries(SPELL_SCROLLS
+        .filter(s => unlocks.includes(`complete:${s.varp}`) && !!inventory && !inventory.some(i => i?.id === s.scroll))
+        .map(s => [s.varp, s.read]));
+}
+export function noteSpellRefused(client: unknown, needs: readonly unknown[]): void {
+    if (!client || typeof client !== 'object') return;
+    for (const n of needs) {
+        const s = SPELL_SCROLLS.find(x => x.varp === (n as { varp?: unknown } | null)?.varp);
+        if (s) savedGuildEvidence(client).stages[s.varp] = s.read - 1;
+    }
+}
 export const cleanGuildText = (v: unknown) => String(v ?? '').replace(/@[^@]{3}@/g, '').replace(/<[^>]*>/g, '').replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
 /** Returns the per-client mutable store backing observed guild stages and unlocks. */
 export function savedGuildEvidence(client: object) {

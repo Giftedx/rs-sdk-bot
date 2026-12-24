@@ -1025,7 +1025,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let lowHpPlanned = opts.lowHpPlanned ?? false;
     const planLowHp = (on: boolean): void => { lowHpPlanned = on; };
     // The session HP floor (packages/core/src/hp-floor.ts) keeps the same reserve as the quest sustain and honors plannedLowHp.
-    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned });
+    // A scene that locks input (opts.inputLocked) drops every eat, so three dropped eats there are no reason to flee: the
+    // Underground Pass run that fled in the temple collapse had its next walk refused and failed (route run 51626594693).
+    hpFloorOf(s)?.configure({ reserved: reservedNow, plannedLowHp: () => lowHpPlanned || opts.inputLocked?.(st() ?? {}, s.tick()) === true });
     // Food is what the eater would eat: the quest's food list and its later forms, beyond the reserved counts. A shrimp in
     // the pack of a lobster-only quest is not food and does not hold the retreat back.
     // The meal the eater would take now at any hitpoints. A quest's own top-up and food count use it, so the cakes and

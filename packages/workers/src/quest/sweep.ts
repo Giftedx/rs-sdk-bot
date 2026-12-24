@@ -2006,6 +2006,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // again from the open bank (sweepBankView).
             let viewRows = sweepBankView(s.bankView?.(), bare || seekGhostSkull);
             let bankApproach: Tile | undefined;
+            // The first stop after the bank: it picks between banks that are as near (nearestBanks).
+            let bankOnward: Tile = preset.position as Tile;
             const viewBase = new Map(base), viewFood = new Map(food), viewKit = wornKit;
             const resetPass = () => {
                 base = new Map(viewBase);
@@ -2047,7 +2049,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const tried = new Set<string>();
                 const isleBank = questIsleBank(quest, here());
                 for (let attempt = 0; attempt < 4; attempt++) {
-                    const bank = attempt === 0 && isleBank ? isleBank : nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
+                    const bank = attempt === 0 && isleBank ? isleBank : nearestBanks(bankApproach ?? here(), accountOf(s), bankTravel, bankOnward).find((b) => !tried.has(`${b.x},${b.z},${b.level}`) && !(noTollBank() && behindKharidToll(b) && !behindKharidToll(here())));
                     bankApproach = undefined;
                     if (!bank) break;
                     tried.add(`${bank.x},${bank.z},${bank.level}`);
@@ -2822,6 +2824,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                         console.log(`QUEST_SWEEP_BEFORE_BANK ${JSON.stringify({ quest, at: here(), why, held: countItems(pack(), 175) })}`);
                         // The open bank pass replans from the observed pack, including a missed purchase.
                     }
+                    bankOnward = stageStops[0] ?? teleDest;
                     dropView(work);
                     continue bankPass;
                 }

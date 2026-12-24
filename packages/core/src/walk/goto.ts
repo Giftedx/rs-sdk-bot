@@ -1,6 +1,7 @@
 // High-level goTo orchestration: guild preflight, ship-deck exit, trip planning, spell-fallback replan, and bank stops.
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
+import { noteSpellRefused } from '../guild-facts';
 import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
@@ -600,7 +601,9 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const { travelAllowed } = await import('../travel');
         const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from;
         const now = applyWalkMask(refreshAccount(s.sdk, acct), opts);
-        const grounded = spells.some(t => travelAllowed(t, now)) ? withoutSpells(now) : now;
+        const refused = spells.filter(t => travelAllowed(t, now));
+        for (const t of refused) noteSpellRefused(s.client, t.needs);
+        const grounded = refused.length ? withoutSpells(now) : now;
         const d = await packRoute(at, goal, grounded);
         console.log(`WALK_REPLAN_NO_SPELLS ${JSON.stringify({ from: at, to: goal, part, failed: done.detail, ok: !!d })}`);
         return d ? walkRoute(s, d.legs, opts) : done;

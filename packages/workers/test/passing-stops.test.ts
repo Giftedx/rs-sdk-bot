@@ -72,6 +72,13 @@ describe('passing stops', () => {
         const bank = [{ id: BRONZE, count: 1 }, { id: STEEL, count: 1 }], pack: { id: number; count: number }[] = [];
         expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank, free: 19 }, ON)).toEqual([{ id: STEEL, count: 1 }]);
         expect(passingWithdraw('scorpion', elemental('not started'), { pack: [{ id: BRONZE, count: 1 }], bank, free: 19 }, ON)).toEqual([]);
+        // The log of the 3-tick swing: only with a knife, once, and with room for it.
+        const LOG = { id: 1511, count: 1 }, kitBank = [...bank, { id: 946, count: 1 }, { id: 1511, count: 2 }];
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank: kitBank, free: 19 }, ON)).toEqual([{ id: STEEL, count: 1 }, LOG]);
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack: [LOG], bank: kitBank, free: 19 }, ON)).toEqual([{ id: STEEL, count: 1 }]);
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank: [...bank, LOG], free: 19 }, ON)).toEqual([{ id: STEEL, count: 1 }]);
+        expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank: kitBank, free: 7 }, ON)).toEqual([{ id: STEEL, count: 1 }]);
+        expect(passingWithdraw('scorpion', elemental('complete'), { pack, bank: kitBank, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('scorpion', elemental('not started'), { pack, bank: [...bank, { id: COAL, count: 4 }], free: 19 }, ON)).toEqual([]);
     });
 

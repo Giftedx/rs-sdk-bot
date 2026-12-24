@@ -1,7 +1,7 @@
 import { loadDoors } from '../../knowledge/src/catalog-doors';
 import { itemsById } from '../../knowledge/src/catalog-items';
 import type {Account,DoorBlock,Door} from './world-types';
-import {completedQuestUnlocks,guildActorFacts} from './guild-facts';
+import {completedQuestUnlocks,guildActorFacts,readScrollStages} from './guild-facts';
 import {equipmentObserved} from './container-observation';
 import {unwrapGuarded} from './worker-execution';
 import { countWhere } from './inventory-count';
@@ -15,7 +15,8 @@ export function accountForSdk(sdk:any):Account {
         if(!equipmentObserved(client))delete actor.worn;
         if((client as {ingame?:boolean}).ingame!==true)delete actor.doorStates;
     }
-    const facts=guildActorFacts(client,state),result={...actor,...facts,unlocks:[...facts.unlocks,...completedQuestUnlocks(client)]};
+    const facts=guildActorFacts(client,state),unlocks=[...facts.unlocks,...completedQuestUnlocks(client)];
+    const result={...actor,...facts,unlocks,questStages:{...readScrollStages(unlocks,state?.inventory),...facts.questStages}};
     // A retained account object must not retain a vanished dynamic world object.
     Object.defineProperty(result,'visibleLocs',{enumerable:true,get:()=>{if(!client||typeof client!=='object')return undefined;const c=client as {ingame?:boolean;isInGame?:()=>boolean};return (typeof c.isInGame==='function'?c.isInGame()===true:c.ingame===true)?visibleLocs(sdk.getState()):undefined;}});
     return result;

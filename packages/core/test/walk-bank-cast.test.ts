@@ -241,3 +241,28 @@ test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh
         g.stop();
     }
 });
+
+test('a cast that the pack still pays but the server did not take puts the scroll stage on record', async () => {
+    const { goTo } = await import('../src/walk');
+    const { savedGuildEvidence } = await import('../src/guild-facts');
+    const g = fakeGame({ x: rellekka.x, z: rellekka.z, level: 0 });
+    const ardougne = { ...travels.find(t => t.id === 'spell:ardougne_teleport:to')!, coins: 0, runes: [] };
+    // Only the quest need stays: the account meets it, so the failed cast is the server's refusal.
+    ardougne.needs = ardougne.needs.filter(n => 'varp' in n);
+    expect(ardougne.needs).toMatchObject([{ varp: 'elenaquest', value: 30 }]);
+    const client = (g as any).client ?? ((g as any).client = {});
+    const world: any = { route: (_a: Tile, b: Tile) => ({ ok: true, cost: 200, legs: [{ kind: 'walk', to: b }] }) };
+    const door = await import('../src/door-policy');
+    const real = door.accountForSdk;
+    const { mock } = await import('bun:test');
+    mock.module('../src/door-policy', () => ({ ...door, accountForSdk: (sdk: any) => ({ ...real(sdk), questStages: { elenaquest: 30 } }) }));
+    const log = console.log;
+    console.log = () => {};
+    try {
+        await goTo(g as any, world, seersBank, { skills: { magic: 88 }, varps: {}, items: [] }, {
+            noHarmCheck: true, legTimeoutTicks: 20,
+            precomputedPlan: { from: rellekka, to: seersBank, plan: { cost: 40, legs: [{ kind: 'travel', travel: ardougne, to: ardougne.to } as any, { kind: 'walk', to: seersBank }] } },
+        });
+    } finally { console.log = log; g.stop(); mock.module('../src/door-policy', () => door); }
+    expect(savedGuildEvidence(client).stages).toEqual({ elenaquest: 29 });
+});
