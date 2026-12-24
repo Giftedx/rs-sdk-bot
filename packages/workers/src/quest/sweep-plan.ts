@@ -2949,6 +2949,36 @@ export function wydinFlour(next: string | undefined, pack: readonly Item[], bank
         && countItems(pack, COINS) >= 30 * short ? short : 0;
 }
 
+// Jiminua and Obli: both hold vials of water and empty vials in stock on all 113 live opens but one.
+const KARAMJA_VIAL_NPCS: readonly number[] = [560, 516];
+/**
+ * What later quests of the Ironman route take from a shelf that is empty near them: a vial of water for Heroes' Quest,
+ * Watchtower and Legends' Quest, and an empty vial for the Digsite Quest.
+ */
+export const LATER_VIALS: readonly { id: number; count: number }[] = [{ id: 227, count: 3 }, { id: 229, count: 1 }];
+/**
+ * The vials that the Jungle Potion sweep buys at the Karamja shop where it already stops. Aemad beside Watchtower's prep
+ * showed 0 vials of water on 74 of 85 live opens, and that prep then fetched one through Taverley and Karamja: 759, 1,156
+ * and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) against 243 with the vial. `atLeast: 0` keeps an empty shelf
+ * from failing the sweep. The row sets QUEST_LATER_VIALS=1 (plan-stages.ts shilo-village).
+ */
+export function laterVialBuys(o: { quest: string; wanted: boolean; buys: readonly Buy[]; pack: readonly Item[]; bank: readonly Item[]; freeSlots: number; coins: number }): { buys: Buy[]; extraCoins: number } {
+    const stop = o.wanted && o.quest === 'junglepotion' ? o.buys.find((b) => KARAMJA_VIAL_NPCS.includes(b.npcId)) : undefined;
+    const out: Buy[] = [];
+    let slots = o.freeSlots, extraCoins = 0;
+    for (const v of stop ? LATER_VIALS : []) {
+        const it = catalogItem(v.id);
+        const count = Math.min(slots, v.count - countItems(o.pack, v.id) - countItems(o.bank, v.id));
+        if (!it || count <= 0 || o.buys.some((b) => b.id === v.id)) continue;
+        const price = 3 * Math.max(1, it.cost) * count;
+        if (price > o.coins - extraCoins) continue;
+        slots -= count;
+        extraCoins += price;
+        out.push({ id: v.id, count, name: it.name, npcId: stop!.npcId, npc: stop!.npc, tile: stop!.tile, atLeast: 0 });
+    }
+    return { buys: out, extraCoins };
+}
+
 export type PrestageSeller = { npc: string; npcId: number; tile: Tile; stock?: number };
 
 /**

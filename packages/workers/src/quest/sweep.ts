@@ -138,6 +138,7 @@ import {
     nearestBanks,
     nextBuyIndex,
     jungleChainNeeds,
+    laterVialBuys,
     withJungleChainBread,
     needs,
     pickInstead,
@@ -2548,6 +2549,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 console.log(`QUEST_SWEEP_ROUTE_PRESTAGE ${JSON.stringify({ quest, next: upcomingQuests[0], buys: routeShop.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })) })}`);
                 shop.buys.push(...routeShop.buys);
                 shop.coins += routeShop.extraCoins;
+            }
+            const vials = laterVialBuys({
+                quest, wanted: process.env.QUEST_LATER_VIALS === '1', buys: shop.buys, pack: pack(), bank: rows(),
+                freeSlots: 28 - pack().length - QUEST_PICKUP_SLOTS - slotsFor([...p.withdraw, ...shop.buys, ...gatherSlotRows(gather.gathers, shop.buys, p.withdraw, pack()), ...(QUEST_PICKUPS[quest] ?? [])], pack()),
+                coins: Math.max(0, countItems(rows(), COINS) - shop.coins - (p.withdraw.find((w) => w.id === COINS)?.count ?? 0)),
+            });
+            if (vials.buys.length) {
+                console.log(`QUEST_SWEEP_LATER_VIALS ${JSON.stringify(vials.buys.map((b) => ({ id: b.id, count: b.count, npc: b.npc })))}`);
+                shop.buys.push(...vials.buys);
+                shop.coins += vials.extraCoins;
             }
             // After the prestage merges, which can raise a count and its atLeast.
             spareBuys(shop.buys, gather.still);
