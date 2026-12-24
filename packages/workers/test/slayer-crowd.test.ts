@@ -6,7 +6,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { cheapestSite } from '../../core/src/site-census';
 import { parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../../core/src/wait-offline';
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
-import { CROWD_LOOK_MS, CROWD_MAX_LOOKS, crowdDelay, crowdLeaves, crowdWaits, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK, waitCrowdGone } from '../src/combat/slayer-crowd';
+import { CROWD_LOOK_MS, CROWD_MAX_LOOKS, crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK, waitCrowdGone } from '../src/combat/slayer-crowd';
 import {
     ALL_SLAYER_CAMPS, CAMP_ROOMS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
     slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
@@ -64,25 +64,15 @@ test('the hellhound price follows the live kill rate, and a crowd sells the task
     expect(crowdLeaves(hounds, 10, 0, 186)).toBe(false);
 });
 
-test('a camp whose players take more respawns than a fight leaves free is a logged-out wait, and a small task is not', () => {
-    // 62 ticks a kill alone (65 kills in 4,043 fight ticks): four others leave a hellhound in time, five do not.
-    expect(crowdDelay(hounds, 60, 3)).toBe(0);
-    expect(crowdWaits(hounds, 66, 4)).toBe(false);
-    expect(crowdWaits(hounds, 66, 6)).toBe(true);
-    expect(crowdWaits(hounds, 83, 8)).toBe(true);
-    expect(crowdWaits(hounds, 66, 0)).toBe(false);
-    expect(crowdWaits(hounds, 5, 6)).toBe(false);
-    expect(crowdWaits(ALL_SLAYER_CAMPS['fire giants'], 70, 5)).toBe(false);
-});
-
 test('the crowd wait ends after three good counts in a row, at the last look, at a feed fault and at a stop', async () => {
     const run = async (counts: (number | null)[], stopAt = Infinity) => {
         let looks = 0, slept = 0;
-        const out = await waitCrowdGone({ others: 6, holds: n => crowdWaits(hounds, 66, n), count: async () => counts[Math.min(looks++, counts.length - 1)]!,
+        const out = await waitCrowdGone({ others: 6, holds: n => crowdLeaves(hounds, 66, n), count: async () => counts[Math.min(looks++, counts.length - 1)]!,
             sleep: async ms => { slept += ms; }, stop: () => looks >= stopAt });
         return { ...out, slept: slept / CROWD_LOOK_MS };
     };
-    expect(await run([7, 2, 2, 8, 3, 1, 0])).toEqual({ end: 'clear', looks: 7, others: 0, slept: 7 });
+    // The usual five players at the hellhounds end the wait, and six do not.
+    expect(await run([7, 5, 5, 6, 5, 4, 5])).toEqual({ end: 'clear', looks: 7, others: 5, slept: 7 });
     expect(await run([9])).toEqual({ end: 'timeout', looks: CROWD_MAX_LOOKS, others: 9, slept: CROWD_MAX_LOOKS });
     expect(await run([9, null])).toEqual({ end: 'feed-error', looks: 2, others: 9, slept: 2 });
     expect(await run([9], 3)).toEqual({ end: 'stopped', looks: 4, others: 9, slept: 4 });

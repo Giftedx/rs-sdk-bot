@@ -1662,14 +1662,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // Hellhounds from inside the Taverley camp. The plain case is one player alone and needs all 31 kills. It resumes
     // in the camp with no antipoison, so it must not leave for one. -crowd puts ten
-    // players in each count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker waits logged out
-    // and then takes a new task. -crowd-leaves starts at Vannaka and has nobody after the first count: the
+    // players in each count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker takes a
+    // new task: a camp allows no logout. -crowd-leaves starts at Vannaka and has nobody after the first count: the
     // worker logs in again and keeps the task.
     ...([['', 31, 51, ''], ['-crowd', 34, 10, '10'], ['-crowd-leaves', 31, 51, '10,0']] as const).map(([name, left, target, crowd]): BenchCase => ({
       key: 'extra:slayer-hellhounds' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000,
       pass: (s: string) => ok(s) && (name !== '-crowd-leaves' || /SLAYER_CROWD_WAIT .*"end":"clear","looks":3,"others":0/.test(s)) && (name === '-crowd'
-        ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/slayer task=hellhounds/.test(s)
+        ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/SLAYER_CROWD_WAIT/.test(s) && !/slayer task=hellhounds/.test(s)
         : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=31 xp=35960')),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: name === '-crowd-leaves' ? { x: 3145, z: 9914, level: 0 } : { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
