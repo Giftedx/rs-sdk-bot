@@ -17,7 +17,6 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
-import { vendor } from '../../packages/core/src/inprocess/transport';
 import { hasStopFile, readStatusRow, repoRoot } from '../../packages/core/src/practice-paths';
 import { SPOT_HEARTBEAT_MS as SITE_HEARTBEAT_MS, isSpotSite, spotDonePath, spotSitePath, spotterAccountRefusal, type SpotSiteKey } from '../../packages/core/src/spot-hold';
 import { waitTicks } from '../../packages/core/src/ticks';
@@ -90,7 +89,7 @@ export function spotterArgs(argv: readonly string[]): SpotterArgs | { error: str
 type LocDef = { op: (string | null)[] | null } | null;
 /** The client's own loc table, read after the login loaded it. An id that the table does not hold gives null. */
 async function clientLocDefs(): Promise<(locId: number) => LocDef> {
-    const table = (await import(vendor('server/webclient/src/config/LocType.ts'))).default as { numDefinitions: number; list: (id: number) => LocDef };
+    const table = (await import(join(repoRoot, 'vendor', 'rs-sdk', 'server/webclient/src/config/LocType.ts'))).default as { numDefinitions: number; list: (id: number) => LocDef };
     return locId => Number.isInteger(locId) && locId >= 0 && locId < table.numDefinitions ? table.list(locId) : null;
 }
 type LocOp = Parameters<typeof installWatchOnlyGate>[1]['locOp'];
