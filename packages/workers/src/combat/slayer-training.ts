@@ -389,7 +389,8 @@ const AMULET_DAMAGE: ReadonlyMap<number, number> = new Map([
 ]);
 /** Live runs give 21 Slayer XP a tick and fight in 7 of 10 ticks. */
 const SLAYER_XP_PER_FIGHT_TICK = 30;
-/** extra:slayer-amulet-strength took 152 to 157 ticks from the Duel Arena with the wool. The furnace share allows for a farther start. */
+/** From the Duel Arena extra:slayer-amulet-strength took 152 to 157 ticks with the wool and extra:slayer-amulet-power 254 with
+ *  wool, gold and mould. The furnace share allows for a farther start. */
 const AMULET_TRIP_TICKS = { furnace: 110, wool: 95, gold: 60, mould: 60 };
 
 export interface SlayerAmuletPlan { kind: MeleeAmulet; saved: number; cost: number; goldBar: boolean; wool: boolean; mould: boolean }
@@ -2539,7 +2540,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
-export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd) {
+export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd, amuletXp?: number) {
     const start = s.tick(), born = s.sdk.getState()?.player;
     const poison: PoisonState = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
     // Ignore stale poison messages predating this session.
@@ -2592,7 +2593,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         } else if (!weaponChecked) {
             weaponChecked = true;
             await maybeUpgradeWeapon(s, remainingXp, walk, stop);
-            const crafted = await maybeMakeAmulet(s, remainingXp, walk, stop);
+            const crafted = await maybeMakeAmulet(s, amuletXp ?? remainingXp, walk, stop);
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
@@ -2692,17 +2693,19 @@ export function parseSlayerTrainingArgs(argv: readonly string[], envCap = proces
     const [account, ...args] = argv;
     const caps = args.filter(a => a.startsWith('CAP='));
     const crowds = args.filter(a => a.startsWith('CROWD='));
-    const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD='));
+    const grinds = args.filter(a => a.startsWith('AMULET_XP='));
+    const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD=') && !a.startsWith('AMULET_XP='));
+    const amuletXp = grinds[0] === undefined ? undefined : Number(grinds[0].slice(10));
     const cap = Number(caps[0]?.slice(4) ?? envCap ?? 1_500_000), target = Number(levels[0] ?? 99);
     const crowd = crowds[0] === undefined ? undefined : /^CROWD=([a-z ]+):(\d+)$/.exec(crowds[0]);
-    if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
-        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>]');
+    if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || grinds.length > 1 || (amuletXp !== undefined && !(amuletXp > 0)) || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
+        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>] [AMULET_XP=<Slayer XP that prices the amulet, benches only>]');
     }
-    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}) };
+    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}), ...(amuletXp === undefined ? {} : { amuletXp }) };
 }
 
 export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
-    const { account, cap, target, crowd } = parseSlayerTrainingArgs(argv);
+    const { account, cap, target, crowd, amuletXp } = parseSlayerTrainingArgs(argv);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
@@ -2713,7 +2716,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     process.once('SIGTERM', interrupt);
     let detail: string, ok = false;
     try {
-        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd);
+        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd, amuletXp);
         detail = JSON.stringify(result);
         ok = true;
     } catch (e) {

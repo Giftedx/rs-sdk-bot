@@ -1768,8 +1768,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The neck item before the grind. extra:slayer-amulet-power is live HaggisBTW with an amulet of accuracy, with 4 diamonds, no mould and both gold
     // bars kept for Legends' Quest. extra:slayer-amulet-strength is a run with Legends' Quest done and the spare ruby of the Myreque hellhound.
     ...([['power', 1478, 1601, 4, 0], ['strength', 1731, 1619, 1, 75]] as const).map(([name, worn, gem, gems, legendsStage]): BenchCase => ({
-      key: `extra:slayer-amulet-${name}`, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=1500'], timeoutMs: 120_000,
-      pass: (s: string) => new RegExp(`^SLAYER_AMULET .*"kind":"amulet_of_${name}".*"made":true`, 'm').test(s) && /^SLAYER_TASK_START /m.test(s),
+      key: `extra:slayer-amulet-${name}`, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=900000'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && new RegExp(`^SLAYER_AMULET .*"kind":"amulet_of_${name}".*"made":true`, 'm').test(s),
       output: /SLAYER_AMULET .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3313, z: 3235, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 86, Magic: 99, Ranged: 99, Agility: 99, Crafting: 99, Mining: 99, Smithing: 99, Runecraft: 99, Slayer: 43 },
