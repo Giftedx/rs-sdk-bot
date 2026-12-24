@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798065643257,
+ "at": 1798071257891,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -278,7 +278,9 @@
     "--retry-repeat",
     "plan-30-qp-free-early:1",
     "--retry-repeat",
-    "plan-49-ranged-dragons:2"
+    "plan-49-ranged-dragons:2",
+    "--retry-repeat",
+    "plan-52-biohazard:1"
    ],
    "enabled": true,
    "repeat": false,
