@@ -27,6 +27,8 @@ export interface SlayerBones {
     take(): Promise<void>;
     /** Buries one held bone when no swing is lost: right after a swing, or with nothing to fight. True when it sent one. */
     bury(idle: boolean): boolean;
+    /** The bones this hunt sent to bury. */
+    buried(): number;
 }
 
 /** `reach` is how far the player walks for a bone. A kill lies beside the player, and big NPCs drop at their corner tile. */
@@ -34,8 +36,10 @@ export function slayerBones(s: Session, reach = 4): SlayerBones {
     const legendsDone = (questFlags(s.client) ?? []).some(f => /^legends'? quest$/i.test(f.name) && f.state === 'complete');
     const prayerXp = () => s.sdk.getSkill('Prayer')?.experience ?? Infinity;
     const pay = () => slayerBonesPay(prayerXp(), s.sdk.getInventory(), legendsDone);
+    let buried = 0;
     return {
         pay,
+        buried: () => buried,
         async take() {
             if (s.sdk.getInventory().length >= 28 || !pay()) return;
             const bone = (s.sdk.getState()?.groundItems ?? [])
@@ -52,6 +56,7 @@ export function slayerBones(s: Session, reach = 4): SlayerBones {
             const op = bone?.optionsWithIndex?.find(o => /^bury$/i.test(o.text))?.opIndex;
             if (!bone || op === undefined || prayerXp() >= xpForLevel(99)) return false;
             void s.direct?.({ type: 'useInventoryItem', slot: bone.slot, optionIndex: op, reason: 'SDK' });
+            buried++;
             return true;
         },
     };

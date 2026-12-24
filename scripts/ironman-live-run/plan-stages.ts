@@ -88,6 +88,9 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
+    /** The Herblore reward picks of this step in an order whose Slayer kills pay the last Prayer XP (slayerPaysPrayer): the row
+     *  runner runs only the step with the count that plan-row-live.ts legendsHerbPicks chooses. */
+    legendsHerbPicks?: number;
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
@@ -1118,7 +1121,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
         spareAlch: SLAYER_SALE_RUNES,
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
@@ -1489,11 +1492,24 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 }
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** Whether `order` trains Slayer between Legends' Quest and the Prayer row. The bones of the Slayer kills
+ *  (packages/workers/src/combat/slayer-bones.ts) then pay Prayer, and the Legends' Quest rewards go to Herblore first. */
+export function slayerPaysPrayer(order: readonly string[]): boolean {
+    const [legends, slayer, prayer] = ['legends-quest', 'slayer-99', 'pray-finish'].map(row => order.indexOf(row)) as [number, number, number];
+    return legends >= 0 && legends < slayer && slayer < prayer;
+}
+/** Legends' Quest gives four picks. The last stays with Prayer, whose bones cannot replace all four. */
+export const LEGENDS_MAX_HERB_PICKS = 3;
+const legendsHerbSteps = (): RowStep[] => Array.from({ length: LEGENDS_MAX_HERB_PICKS + 1 }, (_, n) => LEGENDS_MAX_HERB_PICKS - n).map(herb => ({
+    text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=${[0, 1, 2, 3].map(i => (i < herb ? 'Herblore' : 'Prayer')).join(',')}`,
+    quest: 'Legends Quest', legendsHerbPicks: herb,
+}));
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
  *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
     const spec = PLAN_ROWS[row];
     if (!spec || !('steps' in spec)) return spec;
+    if (row === 'legends-quest' && slayerPaysPrayer(order)) return { ...spec, steps: legendsHerbSteps() };
     const moves = questMoves(order);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;

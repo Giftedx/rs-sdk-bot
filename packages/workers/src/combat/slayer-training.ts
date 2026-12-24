@@ -2436,6 +2436,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     } finally {
         offence?.release();
         prayer?.release();
+        if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();
             console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget));

@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import { CAMP_BOWS_KEPT } from '../../packages/workers/src/market/stock-staff';
 import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
-    BALL_OF_WOOL, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, planRowSpec, slayerPaysPrayer, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, HERB_COINS_STEP, HERB_SHOP_COINS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
@@ -153,9 +153,19 @@ describe('the optimized-order stage plan', () => {
         expect(before.reduce((n, s) => n + s.qpGained, 0)).toBeGreaterThanOrEqual(107);
         const finish = (id: string) => plan.boards.find(b => b.id === id)!.finish!;
         expect(finish('questpoints') - finish('overall')).toBeGreaterThan(9_000);
+        // The Slayer kills between Legends' Quest and the Prayer row pay Prayer with their bones, so the rewards go to Herblore.
+        expect(slayerPaysPrayer(order)).toBe(true);
+        const legends = (planRowSpec('legends-quest', order) as { steps: RowStep[] }).steps;
+        const picked = (herblore: number) => legends.filter(s => stepDecision(s, view({ skills: { Herblore: herblore } })).run).map(s => s.text.split('LEG_TRAIN=')[1]);
+        expect(picked(444_345)).toEqual(['Herblore,Herblore,Herblore,Prayer']);
+        expect(picked(XP_99 - 200_000)).toEqual(['Herblore,Herblore,Prayer,Prayer']);
+        expect(picked(XP_99)).toEqual(['Prayer,Prayer,Prayer,Prayer']);
+        expect(legends.filter(s => stepDecision(s, null).run).length).toBe(1);
         // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
         const again = loadIronmanAccountOrder('HaggisAgain')!;
         for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
+        expect(slayerPaysPrayer(again)).toBe(false);
+        expect(planRowSpec('legends-quest', again)).toBe(PLAN_ROWS['legends-quest']!);
         expect(runeHolds('slayer-99', order)).toEqual({});
     });
 

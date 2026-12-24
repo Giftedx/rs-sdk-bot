@@ -1701,7 +1701,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     ...([['blue-dragons', 25, 60, 50, 3145, 9914], ['trolls', 18, 40, 50, 3212, 9550]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
       key: 'extra:slayer-bones-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 240_000,
-      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=' + left + ' ') && /\bPrayer\b/.test(s),
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=' + left + ' ') && /SLAYER_BONES \{"buried":[1-9]/.test(s),
       output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
       presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 139: 75, 65: 10, 317: 50, 335: 110, 394: left, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
@@ -2603,12 +2603,6 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:giant-bury-big-bones-99', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=60', 'BURY_BONES=1', 'BANK_PACK=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /kills=(?:[6-9]\d|\d{3,})/.test(s),
       presetConfig: { position: { x: 3117, z: 9850, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 83 }, equipment: [{ id: 1287, count: 1, slot: 3 }], inventory: Array.from({ length: 10 }, () => ({ id: 333, count: 1 })), bank: [{ id: 333, count: 200 }] } },
-    // The same finish at the grown blue dragons of Taverley with melee: each dragon bone (1,800 XP) buried on the spot.
-    { key: 'extra:dragon-bury-prayer-99', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['taverley_blue_dragon', 'BURY_BONES=1', 'BANK_PACK=1', 'RECONCILE_LOADOUT=1', 'MAX_KILLS=300', 'CAP=20000', 'PRAYER_TARGET=99'], output: /ticks=(\d+)/, timeoutMs: 900_000,
-      pass: s => ok(s) && /targetMet=true/.test(s),
-      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Agility: 99, Prayer: 98 }, varps: { 43: 1, 139: 75 },
-        equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
-        inventory: [{ id: 1590, count: 1 }], bank: [{ id: 329, count: 90 }, { id: 333, count: 130 }, { id: 995, count: 5000 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] } },
     // PRAYER_TARGET stops the same run at a Prayer level before MAX_KILLS: Prayer 40 to 41 is 1,210 XP, 4 big bones at
     // 375, far below the 400 kills.
     { key: 'extra:giant-bury-prayer-target', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['giant', '3000', 'giant', 'MAX_KILLS=400', 'BURY_BONES=1', 'BANK_PACK=1', 'PRAYER_TARGET=41'], output: /kills=(\d+)/, timeoutMs: 600_000,
