@@ -62,3 +62,14 @@ export function withSpareBridgeArrows(base: ReadonlyMap<number, number>, owned: 
     out.set(arrow, Math.max(need, Math.min(BRIDGE_ARROWS, held)));
     return out;
 }
+
+/** Shoots until the bridge is down and the bot is across. `light` wields a lit arrow, a new one for each shot. */
+export async function shootBridge(ops: { across(): boolean; light(shot: number): Promise<void>; shoot(): Promise<void> }): Promise<number> {
+    let shot = 0;
+    while (!ops.across()) {
+        await ops.light(++shot);
+        await ops.shoot();
+        if (!ops.across()) console.log(`ROPE missed shot ${shot}`);
+    }
+    return shot;
+}

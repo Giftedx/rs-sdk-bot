@@ -9,7 +9,7 @@
 // UP_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { walkFromBank } from '../../packages/core/src/bank-trip';
 import { openQuest } from './quest-lib';
-import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
+import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, passBridgeOps, type PassBridge } from '../../packages/workers/src/quest/upass-ledge';
 import { openBoardFocus } from '../../packages/core/src/open-board-style';
 import { componentId } from '../../packages/core/src/logout';
 import { openBoardCast } from '../../packages/workers/src/combat/open-board-cast';
@@ -21,6 +21,8 @@ import {
     ibanCollapse,
     orbFurnaceDone,
     templeSpace,
+    ROPE_MISS_RE,
+    shootBridge,
 } from '../../packages/workers/src/quest/upass-bow';
 import { TEMPLE_JUNK, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
@@ -202,10 +204,10 @@ try {
     };
     // A broken bridge (bridgecollapsed1 3254 / bridgecollapsed2 3255, length 3): from the approach tile (ax, az) on
     // this side, "Cross" jumps to the far side (upass_obstacles.rs2:353-406).
-    const bridge = async (label: string, lx: number, lz: number, ax: number, az: number) => {
-        await q.walk(`${label} approach`, [{ x: ax, z: az, tol: 0 }]);
-        const t0 = q.s.tick();
-        await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0), 25);
+    // A fall leads to the dwarves' cave and back (upass-ledge.ts crossPassBridge).
+    const bridges = passBridgeOps(q, cross, msgSince);
+    const bridge = async (name: PassBridge, opts: { back?: boolean; stayDown?: boolean } = {}) => {
+        await crossPassBridge(name, bridges, opts);
         await q.waitTicks(2);
     };
 
@@ -271,16 +273,34 @@ try {
         // 4. Koftik at the bridge gives the damp cloth (koftik.rs2:76-98); cloth on an arrow, the tinderbox on that
         // (upass_bridge.rs2:1-31, skill_firemaking/scripts/firemaking.rs2:15-17); bow and lit arrow worn; "Fire-at" the
         // guide rope from x > 2443, z >= 9720 drops the bridge and sets 2 (upass_bridge.rs2:33-79).
-        await q.talk('koftik 2', /^koftik$/i, [/probably just litter/i], () => q.has(ITEM.cloth), KOFTIK2, 60);
-        await q.step('cloth arrow', () => q.useOnItem(ITEM.arrow, ITEM.cloth), () => q.has(ITEM.unlit), 4, 3);
-        await q.step('light arrow', () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
+        const cloth = () => q.talk('koftik 2', /^koftik$/i, [/probably just litter/i], () => q.has(ITEM.cloth), KOFTIK2, 60);
+        const litArrow = async () => {
+            await q.step('cloth arrow', () => q.useOnItem(ITEM.arrow, ITEM.cloth), () => q.has(ITEM.unlit), 4, 3);
+            await q.step('light arrow', () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
+        };
+        await cloth();
+        await litArrow();
         // The best held bow the Ranged level allows (the sweep stages an owned bow in place of the shop shortbow).
         const bow = bridgeBow(id => q.has(id), q.s.sdk.getSkill('Ranged')?.baseLevel ?? 1) ?? ITEM.bow;
         const hands = q.s.sdk.getEquipment().filter(e => e.slot === 3 || e.slot === 5);
         await wield('bow', bow);
-        await wield('lit arrow', ITEM.lit);
-        await q.walk('to shot', [{ x: 2447, z: 9722, tol: 0 }]);
-        await q.step('shoot rope', () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, BRIDGE_SHOT_TICKS, 3);
+        // The shot uses up the arrow, also when it misses the rope: a miss needs a new cloth and a new arrow.
+        await shootBridge({
+            across: () => x() <= 2442,
+            light: async shot => {
+                if (shot > 1) {
+                    await cloth();
+                    await litArrow();
+                }
+                await wield('lit arrow', ITEM.lit);
+            },
+            shoot: async () => {
+                await q.walk('to shot', [{ x: 2447, z: 9722, tol: 0 }]);
+                const t0 = q.s.tick();
+                const missed = () => msgSince(ROPE_MISS_RE, t0) && !q.s.sdk.getEquipment().some((e: any) => e?.id === ITEM.lit);
+                await q.step('shoot rope', () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442 || missed(), BRIDGE_SHOT_TICKS, 3);
+            },
+        });
         // An account that brings RANGED_ARROWS arrows fights the whole quest with the bow, in the style that trains only
         // Ranged: a build with an Attack or Defence level to keep (research/pvp-fight-loop.md, "Quest routes of the
         // builds"). Any other account takes the scimitar and drops the bow.
@@ -471,12 +491,12 @@ try {
         // witch's door (2158,4566) draws her off (kardia.rs2:28-36,69-78); the door, then the chest (2157,4564) gives
         // the doll, the journal and 2 potions and sets 7 (kardia.rs2:1-14,80-113).
         await cross('tunnel up', 2336, 9793, 3223, /ascend/i, () => q.lvl() === 1, 15);
-        await bridge('bridge witch', 2156, 4582, 2159, 4582);
-        await bridge('bridge cat', 2147, 4583, 2150, 4583);
+        await bridge('witch');
+        await bridge('cat');
         await q.step('cat', () => { const c = q.npc(/^witches cat$/i); return c ? q.s.direct({ type: 'interactNpc', npcIndex: c.index, optionIndex: 1, reason: 'SDK' }) : q.walk('to cat', [{ x: 2131, z: 4602, tol: 4 }]); }, () => q.has(ITEM.cat), 20, 4);
         // kardia.rs2:59-61 runs inv_add(cavewitchcat) -> p_delay(0) -> anim; wait 1t so the bridge walk does not fire delayed=true.
         await q.waitTicks(1);
-        await bridge('bridge cat back', 2147, 4583, 2146, 4583);
+        await bridge('cat', { back: true });
         await q.walk('to witch door', [{ x: 2159, z: 4566, tol: 1 }]);
         await q.step('cat on door', () => q.useOnLoc(ITEM.cat, q.findLoc((l: any) => l.id === 3270) ?? { id: 3270, x: 2158, z: 4566 }), () => !q.has(ITEM.cat), 15, 3);
         await q.waitUntil(() => q.msgCount(/witch takes the cat inside/i) > 0, 12);
@@ -499,20 +519,20 @@ try {
         // back and forth through the door for 90 ticks.
         if (x() <= 2157 && z() <= 4566) await cross('witch door out', 2158, 4566, 3270, /open/i, () => x() >= 2158, 12);
         await q.dash('witch corridor', 2159, 4569, 0, 12);
-        await bridge('bridge cat 2', 2147, 4583, 2150, 4583);
+        await bridge('cat');
         // A resume whose doll has the shadow goes on to the lower block from the far side of the cat bridge.
         if (!done.has('shadow')) {
             // Othainian first: west over 2 bridges (2127,4592 from 2130,4592 lands at 2127,4591; 2123,4582 from 2123,4585
             // lands at 2123,4581, trial w3), and back the same way.
-            await bridge('bridge west 1', 2127, 4592, 2130, 4592);
-            await bridge('bridge west 2', 2123, 4582, 2123, 4585);
+            await bridge('west 1');
+            await bridge('west 2');
             await topUp(80);
             await pfm(true);
             await kill('othainian', /^othainian$/i, ITEM.amuletO, { x: 2123, z: 4562 });
             await pfm(false);
-            await bridge('bridge west 2 back', 2123, 4582, 2123, 4581);
-            await bridge('bridge west 1 back', 2127, 4592, 2127, 4591);
-            await bridge('bridge demons', 2142, 4562, 2142, 4565);
+            await bridge('west 2', { back: true });
+            await bridge('west 1', { back: true });
+            await bridge('demons');
             await topUp(80);
             await pfm(true);
             await kill('doomion', /^doomion$/i, ITEM.amuletD, { x: 2134, z: 4563 });
@@ -533,17 +553,23 @@ try {
         // From the chest the walk to the bridge and on north ended at 2138,4579 twice (trials w4, f1); from the
         // demons' floor (2135,4556) it did not (trial l2), so the bot goes there first.
         // A resume in the dwarves' cave starts below the tunnel (upass-resume.ts upassInPlace).
+        // A fall from a bridge leads to the same cave, so it ends the way down.
         if (q.lvl() === 1) {
+            const up = () => q.lvl() === 1;
             if (z() < 4580 && x() < 2143) {
                 await q.walk('to demons floor', [{ x: 2135, z: 4556, tol: 1 }]);
-                await bridge('bridge demons out', 2142, 4562, 2142, 4561);
+                await bridge('demons', { back: true, stayDown: true });
             }
             // After the chest a walk to 2146,4583 ended at 2138,4579 (trial w4); the bot walks the column x 2142 first.
-            await q.walk('to bridge cat 3', [{ x: 2142, z: 4566, tol: 1 }, { x: 2142, z: 4582, tol: 1 }]);
-            await bridge('bridge cat 3', 2147, 4583, 2146, 4583);
-            await bridge('bridge witch back', 2156, 4582, 2155, 4582);
-            await q.walk('to tunnel down 2', [{ x: 2150, z: 4547, tol: 2 }]);
-            await cross('tunnel down 2', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
+            if (up()) {
+                await q.walk('to bridge cat 3', [{ x: 2142, z: 4566, tol: 1 }, { x: 2142, z: 4582, tol: 1 }]);
+                await bridge('cat', { back: true, stayDown: true });
+            }
+            if (up()) await bridge('witch', { back: true, stayDown: true });
+            if (up()) {
+                await q.walk('to tunnel down 2', [{ x: 2150, z: 4547, tol: 2 }]);
+                await cross('tunnel down 2', 2150, 4545, 3222, /descend/i, () => q.lvl() === 0, 15);
+            }
             await q.converse([], () => !q.dialogOpen(), 10);
         }
         if (!holds(ITEM.gauntlets)) await q.talk('klank', /^klank$/i, [/what happened to them/i], () => q.has(ITEM.gauntlets), { x: 2323, z: 9803 }, 60);
@@ -584,7 +610,7 @@ try {
         // gives Iban's dove (quest_upass.rs2:492-522), crushed on the doll (:549-555).
         // The bridge lands at x 2124 (upass_obstacles.rs2 upass_cross_bridge): a resume east of it does not cross.
         await wield('gauntlets', ITEM.gauntlets);
-        if (x() < 2121) await bridge('bridge north', 2121, 4686, 2120, 4686);
+        if (x() < 2121) await bridge('north');
         if (!done.has('dove')) {
             if (!q.has(ITEM.dove)) {
                 await q.walk('to dove cage', [{ x: 2133, z: 4701, tol: 1 }]);
@@ -609,8 +635,8 @@ try {
         // A resume on the temple side (upass-resume.ts upassInPlace) skips the bridges behind it: bridge 1 lands at
         // z 4662 and bridge 2 at z 4653 (upass_obstacles.rs2 upass_cross_bridge). It kills a disciple only for a robe that
         // it does not hold.
-        if (z() > 4662) await bridge('bridge temple 1', 2162, 4663, 2162, 4666);
-        if (z() > 4653) await bridge('bridge temple 2', 2161, 4654, 2161, 4657);
+        if (z() > 4662) await bridge('temple 1');
+        if (z() > 4653) await bridge('temple 2');
         if (!holds(ITEM.robeTop) || !holds(ITEM.robeBottom)) {
             await kill('disciple', /^iban disciple$/i, holds(ITEM.robeTop) ? ITEM.robeBottom : ITEM.robeTop, { x: 2155, z: 4648 });
             if (!holds(ITEM.robeBottom)) await pickup('robe bottom', ITEM.robeBottom);

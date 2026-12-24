@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tileKey } from '../../knowledge/src/jm2';
 import { loadCollision, smallRegion } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
-import { BRIDGE_FALLS, crossTempleBridges, inRatPit, LEDGE_STAND } from '../src/quest/upass-ledge';
+import { BRIDGE_FALLS, crossPassBridge, inRatPit, LEDGE_STAND, PASS_BRIDGES, type PassBridge, type PassBridgeOps, wayBack } from '../src/quest/upass-ledge';
 
 const COLLISION = join(contentRoot(), '..', '..', 'sdk', 'collision-data.json');
 
@@ -37,23 +37,56 @@ describe('Underground Pass ledge', () => {
     });
 });
 
-test('a fall from a temple bridge climbs out and starts again at the first bridge', async () => {
+// The bridges in the order that they are crossed; `fallAt` names the crossings (from 1) that end in the cave.
+const passOps = (fallAt: (crossing: number) => boolean) => {
     const seen: string[] = [];
-    let down = false;
-    const falls = await crossTempleBridges({
-        cross: async b => { seen.push(b.name); down = b.name === 'temple 2' && seen.length === 3; },
-        fell: () => down,
-        climb: async fall => { seen.push(`climb ${fall}`); down = false; },
-    });
-    expect(falls).toBe(1);
-    expect(seen).toEqual(['north', 'temple 1', 'temple 2', 'climb 1', 'north', 'temple 1', 'temple 2']);
+    let down = false, crossings = 0;
+    const ops: PassBridgeOps = {
+        cross: async label => { seen.push(label); down = fallAt(++crossings); },
+        below: () => down,
+        climb: async (_, tunnel) => { seen.push(`up ${tunnel.x}`); down = false; },
+    };
+    return { ops, seen };
+};
+
+test('a crossing with no fall takes one bridge', async () => {
+    const { ops, seen } = passOps(() => false);
+    expect(await crossPassBridge('cat', ops, { back: true })).toBe(0);
+    expect(seen).toEqual(['bridge cat back']);
 });
 
-test('no fall crosses each bridge once, and falls without end stop the run', async () => {
-    const seen: string[] = [];
-    expect(await crossTempleBridges({ cross: async b => { seen.push(b.name); }, fell: () => false, climb: async () => { throw Error('no climb'); } })).toBe(0);
-    expect(seen).toEqual(['north', 'temple 1', 'temple 2']);
-    let climbs = 0;
-    await expect(crossTempleBridges({ cross: async () => {}, fell: () => true, climb: async () => { climbs++; } })).rejects.toThrow(`${BRIDGE_FALLS} falls`);
-    expect(climbs).toBe(BRIDGE_FALLS - 1);
+test('after a fall the bot crosses from the hub to the side where the crossing ends', async () => {
+    const out = passOps(n => n === 1 || n === 3);
+    expect(await crossPassBridge('temple 2', out.ops, { tag: '.1' })).toBe(2);
+    expect(out.seen).toEqual(['bridge temple 2.1', 'up 2304', 'bridge north.1', 'bridge temple 1.1', 'up 2304',
+        'bridge north.1', 'bridge temple 1.1', 'bridge temple 2.1']);
+    // Back over west 2 ends between west 1 and west 2. Back over the witch's bridge ends in the hub, at the tunnel's top.
+    const west = passOps(n => n === 1);
+    await crossPassBridge('west 2', west.ops, { back: true });
+    expect(west.seen).toEqual(['bridge west 2 back', 'up 2336', 'bridge witch', 'bridge cat', 'bridge west 1']);
+    const witch = passOps(n => n === 1);
+    await crossPassBridge('witch', witch.ops, { back: true });
+    expect(witch.seen).toEqual(['bridge witch back', 'up 2336']);
+});
+
+test('a caller that goes down next stays down, and falls without end stop the run', async () => {
+    const stay = passOps(() => true);
+    expect(await crossPassBridge('demons', stay.ops, { back: true, stayDown: true })).toBe(1);
+    expect(stay.seen).toEqual(['bridge demons back']);
+    const fall = passOps(() => true);
+    await expect(crossPassBridge('north', fall.ops)).rejects.toThrow(`${BRIDGE_FALLS} falls`);
+    expect(fall.seen.filter(s => s.startsWith('up'))).toHaveLength(BRIDGE_FALLS - 1);
+});
+
+test.skipIf(!existsSync(COLLISION))('walks join both sides of each bridge to the parts of the cavern that the table names', () => {
+    const c = loadCollision()!;
+    const part = (t: { x: number; z: number }) => new Set(smallRegion(c, { ...t, level: 1 }, 100000) ?? []);
+    const hub = part({ x: 2173, z: 4725 });
+    const key = (t: { x: number; z: number }) => tileKey(t.x, t.z, 1);
+    expect(hub.has(key({ x: 2113, z: 4729 })) && hub.has(key({ x: 2150, z: 4546 }))).toBe(true);
+    for (const name of Object.keys(PASS_BRIDGES) as PassBridge[]) {
+        const b = PASS_BRIDGES[name], before = wayBack(name, true).at(-1);
+        const near = before ? part(PASS_BRIDGES[before].back) : hub;
+        expect([name, near.has(key(b.out)), near.has(key(b.back))]).toEqual([name, true, false]);
+    }
 });
