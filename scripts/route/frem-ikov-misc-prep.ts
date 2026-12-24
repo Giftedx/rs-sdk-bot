@@ -871,7 +871,25 @@ export function shouldWaitForKillDrop(o: {
     return o.nearFinalDrop || (o.expectsDropOnKill && o.invLength >= 27);
 }
 
+/** A target this near to a fresh drop is killed first: the drop is then a step away. */
+const DROP_NEAR_TARGET = 3;
+/**
+ * A drop shows 3 ticks after the last hitpoint, when the walk to the next target has begun. The walk turns back for it while
+ * the target is unhurt and farther from the drop than the player. After a fight in the other room the drop is out of view:
+ * live HaggisNew left 2 of 10 roots of the ice dungeon that way, and each root is 6 kills.
+ */
+export function turnsBackForDrop(o: { targetHurt: boolean; playerToDrop: number; targetToDrop: number }): boolean {
+    return !o.targetHurt && o.targetToDrop > DROP_NEAR_TARGET && o.playerToDrop < o.targetToDrop;
+}
+
+/** A session that starts at a hobgoblin site with a fast melee weapon in hand and room for the missing roots hunts on without a bank visit. */
+export function huntsOnInPlace(o: { site: HobgoblinSite | undefined; weapon: number | undefined; freeSlots: number; limps: number }): boolean {
+    return o.site !== undefined && (FAST_MELEE_WEAPONS as readonly (number | undefined)[]).includes(o.weapon) && o.limps < 20 && o.freeSlots >= 20 - o.limps;
+}
+
 type IkovCombatJob = {
+    /** The first trip starts at the spot with the kit worn: no bank visit and no walk before it. */
+    inPlace?: boolean;
     bankTile: { x: number; z: number; level: number };
     spotTile: { x: number; z: number; level: number };
     label: string;
@@ -915,46 +933,51 @@ export const hunterBuysSword = (o: { style: 'melee' | 'ranged'; ownsFastMelee: b
     o.style === 'melee' && !o.ownsFastMelee && o.coins >= 2150;
 
 async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick: number): Promise<number> {
-    await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
-    let kills = 0, trips = 0, missedLoot = 0;
+    let inPlace = job.inPlace === true;
+    if (!inPlace) await openBankAt(s, job.bankTile, `${job.bankLabel} init`);
+    let kills = 0, trips = 0, missedLoot = 0, turnedBack = 0;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     const startTick = s.tick();
     while (!job.goalMet() && s.tick() < deadlineTick) {
-        await depositPack(s, () => false);
+        const atSpot = inPlace;
+        inPlace = false;
+        if (!atSpot) await depositPack(s, () => false);
         if (job.goalMet()) {
             if (!job.leaveBankOpen) await s.bot.closeBank();
             break;
         }
         // A bow once every melee board is complete and Ranged is open (open-board-kit.ts); the fast melee weapon otherwise.
-        const loadoutStyle = gatherStyle(s);
-        const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
-        const kit = await reconcileCombatLoadout(s, {
-            ...openBoardLoadoutOptions(loadoutStyle, 'strength'),
-            ...(loadoutStyle === 'ranged' ? { ammo: HUNT_ARROW_CARRY } : {}),
-            bankOpen: true,
-            leaveBankOpen: true,
-            strict: false,
-            ...(weaponPin === undefined ? {} : { pin: { weapon: weaponPin } }),
-            label: `${job.label} loadout`,
-        });
-        if (weaponPin !== undefined && !equipped(s, weaponPin) && held(s, weaponPin) > 0) {
-            const wield = await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
-            if (!wield.ok) console.log(`EQUIP_REFUSED ${JSON.stringify({ id: weaponPin, label: job.label })}`);
+        const loadoutStyle = atSpot ? 'melee' : gatherStyle(s);
+        if (!atSpot) {
+            const weaponPin = loadoutStyle === 'ranged' ? undefined : ownedFastMeleeWeapon(s);
+            const kit = await reconcileCombatLoadout(s, {
+                ...openBoardLoadoutOptions(loadoutStyle, 'strength'),
+                ...(loadoutStyle === 'ranged' ? { ammo: HUNT_ARROW_CARRY } : {}),
+                bankOpen: true,
+                leaveBankOpen: true,
+                strict: false,
+                ...(weaponPin === undefined ? {} : { pin: { weapon: weaponPin } }),
+                label: `${job.label} loadout`,
+            });
+            if (weaponPin !== undefined && !equipped(s, weaponPin) && held(s, weaponPin) > 0) {
+                const wield = await equipBatchFastOrBot(s as any, [weaponPin], { timeoutTicks: 6 });
+                if (!wield.ok) console.log(`EQUIP_REFUSED ${JSON.stringify({ id: weaponPin, label: job.label })}`);
+            }
+            // PRAYER_GUARD keeps damage near zero here; 1 food item leaves 27 slots for drops.
+            let foodPicked = 0;
+            for (const fid of HOBGOBLIN_FOOD_IDS) {
+                if (foodPicked >= 1) break;
+                const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
+                if (!row) continue;
+                const take = Math.min(1 - foodPicked, row.count);
+                if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
+            }
+            if (job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic) {
+                await withdrawExactRunes(s, job.returnTeleport.runes, job.returnTeleport.minReserveLaws);
+            }
+            await s.bot.closeBank();
+            if (kit.weaponChanged || loadoutStyle === 'ranged') await applyOpenBoardKitStyle(s, job.label);
         }
-        // PRAYER_GUARD keeps damage near zero here; 1 food item leaves 27 slots for drops.
-        let foodPicked = 0;
-        for (const fid of HOBGOBLIN_FOOD_IDS) {
-            if (foodPicked >= 1) break;
-            const row = s.sdk.getState()?.bank?.items?.find((i: any) => i.id === fid && i.count > 0);
-            if (!row) continue;
-            const take = Math.min(1 - foodPicked, row.count);
-            if ((await s.bot.withdrawItem(row, take)).success) foodPicked += take;
-        }
-        if (job.returnTeleport && magicLevel(s) >= job.returnTeleport.minMagic) {
-            await withdrawExactRunes(s, job.returnTeleport.runes, job.returnTeleport.minReserveLaws);
-        }
-        await s.bot.closeBank();
-        if (kit.weaponChanged || loadoutStyle === 'ranged') await applyOpenBoardKitStyle(s, job.label);
 
         const p0 = s.sdk.getState()?.player;
         const born = p0 ? { lifeId: p0.lifeId, respawnCount: p0.respawnCount } : undefined;
@@ -1005,7 +1028,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
             }
         };
 
-        await enterAndExit(true);
+        if (!atSpot) await enterAndExit(true);
         trips++;
         const guard = ownKillLootGuardOf(s);
         const failedLootUntil = new Map<string, number>();
@@ -1161,6 +1184,15 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
                     break;
                 }
                 if (!job.expectsDropOnKill && job.nearFinalDrop() && (cst?.groundItems ?? []).some(g => wantedDrop(g, cst, s.tick()))) break;
+                const me = cst?.player;
+                if (!job.expectsDropOnKill && me && (cst?.groundItems ?? []).some(g => wantedDrop(g, cst, s.tick()) && turnsBackForDrop({
+                    targetHurt: totalCombatXp(s) !== xpBefore,
+                    playerToDrop: Math.max(Math.abs(g.x - me.worldX), Math.abs(g.z - me.worldZ)),
+                    targetToDrop: Math.max(Math.abs(g.x - lastNpcX), Math.abs(g.z - lastNpcZ)),
+                }))) {
+                    turnedBack++;
+                    break;
+                }
                 if (npc && npc.hp !== 0) tryMsbSnapshotSpec(npc.hp);
                 // Another player hit it before our first hit: its fight is not ours, and the kill gives us no drop.
                 if (npc && npc.hp !== 0 && isNpcTargetingOtherPlayer(cst, npc, selfSlot) && totalCombatXp(s) === xpBefore) break;
@@ -1205,7 +1237,7 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
         if (tripKills === 0 && !job.goalMet()) break;
     }
     if (!job.leaveBankOpen && s.sdk.getState()?.bank?.isOpen) await s.bot.closeBank();
-    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} noTarget=${JSON.stringify(noTarget)}`);
+    console.log(`NOTE ${job.label} kills=${kills} ticks=${s.tick() - startTick} trips=${trips} missedLoot=${missedLoot} turnedBack=${turnedBack} noTarget=${JSON.stringify(noTarget)}`);
     return kills;
 }
 
@@ -1252,19 +1284,20 @@ export function shouldPrelootTbwtSpear(o: {
 }
 
 async function gatherIkovHobgoblins(
-    s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite,
+    s: Session, deadlineTick: number, crowd: Promise<Record<HobgoblinSite, number> | null>, forced?: HobgoblinSite, inPlace = false,
 ): Promise<{ limps: number; laws: number; bowReady: boolean }> {
     let others: Record<HobgoblinSite, number> | null = null, read = false;
     void crowd.then(c => { others = c; read = true; });
-    await waitUntil(s, () => read, { timeoutTicks: HOBGOBLIN_CENSUS_WAIT_TICKS });
+    if (!inPlace) await waitUntil(s, () => read, { timeoutTicks: HOBGOBLIN_CENSUS_WAIT_TICKS });
     const p0 = s.sdk.getState()?.player;
     // A resumed farm goes on at the site that it stands in.
     const here = p0?.level === 0 ? (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => hobgoblinInBounds(k, { x: p0.worldX, z: p0.worldZ })) : undefined;
     const site = forced ?? (others ? pickHobgoblinSite(others, 20) : here ?? 'peninsula');
     console.log(`NOTE ikov-hobgoblin-site site=${site} others=${JSON.stringify(others)}`);
     let bankedLimps = 0;
-    let bankedLaws = 0;
-    let bankedSpears = 0;
+    // The bank is not read before a hunt in place. The laws and the spear count as owned: the bank visit after it reads them.
+    let bankedLaws = inPlace ? 2 : 0;
+    let bankedSpears = inPlace ? 1 : 0;
     const tbwtComplete = () => questFlags(s.client)?.some(f => f.name === 'Tai Bwo Wannai Trio' && f.state === 'complete') === true;
     const totalLimps = () => bankedLimps + held(s, LIMPWURT);
     const totalLaws = () => bankedLaws + held(s, LAW_RUNE);
@@ -1274,6 +1307,7 @@ async function gatherIkovHobgoblins(
         {
             bankTile: FALADOR_WEST_BANK,
             spotTile: HOBGOBLIN_SITES[site].spot,
+            inPlace,
             label: 'ikov-hobgoblins',
             bankLabel: 'Falador west bank',
             isTargetNpc: n => n.id === HOBGOBLIN_UNARMED || n.id === HOBGOBLIN_ARMED,
@@ -1351,6 +1385,12 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     const crowd = forcedSite ? Promise.resolve(null) : hobgoblinCrowd(s.name, accountServer(s.name));
     // 0. Arrive from Miscellania via Rellekka straight to Seers Bank first: fletch banked Willows -> 65 & Yew shortbow,
     // then Varrock Teleport (saving ~350t vs walking Miscellania -> Varrock -> Seers -> Varrock).
+    const p0 = s.sdk.getState()?.player;
+    const site = p0?.level === 0 ? (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => hobgoblinInBounds(k, { x: p0.worldX, z: p0.worldZ })) : undefined;
+    if (huntsOnInPlace({ site, weapon: s.sdk.getEquipment().find(i => i.slot === 3)?.id, freeSlots: 28 - inv(s).length, limps: held(s, LIMPWURT) })) {
+        console.log(`NOTE ikov-hunt-in-place site=${site} limps=${held(s, LIMPWURT)}`);
+        await gatherIkovHobgoblins(s, deadlineTick, Promise.resolve(null), site, true);
+    }
     const resumed = ikovResumeBank(s.sdk.getState()?.player);
     // A session that ended inside the temple holds the whole kit: the quest goes on where it stands (resume.ts ikovInPlace).
     if (ikovPrepDone(s.sdk.getState()?.player, id => held(s, id) + (equipped(s, id) ? 1 : 0))) {

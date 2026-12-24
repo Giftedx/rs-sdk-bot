@@ -1981,6 +1981,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
           { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
     })),
+    // A restart inside the ice dungeon with the sword worn and 8 of the 20 roots in the pack (live HaggisNew): the hunt goes on
+    // there, and the bank comes after the last root.
+    {
+      key: 'extra:ikov-limps-resume-ice-dungeon', script: 'scripts/route/frem-ikov-misc-prep.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['ikov', 'CAP=9000'],
+      pass: (s: string) => ok(s) && /ikov-hunt-in-place site=ice-dungeon limps=8/.test(s) && /ikov-hobgoblins-done limps=(2\d|[3-9]\d) /.test(s),
+      timeoutMs: 900_000, output: /NOTE ikov-hobgoblins kills=\d+ ticks=(\d+)/,
+      presetConfig: { position: { x: 3020, z: 9582, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Ranged: 74, Magic: 74, Prayer: 81, Agility: 82 },
+        equipment: [{ id: 1287, count: 1, slot: 3 }], inventory: Array.from({ length: 8 }, () => ({ id: 225, count: 1 })),
+        bank: [{ id: 861, count: 1 }, { id: 33, count: 1 }, { id: 532, count: 35 }, { id: 329, count: 20 },
+          { id: 563, count: 21 }, { id: 556, count: 30 }, { id: 555, count: 10 }] },
+    },
     // The ice dungeon with the bow, as the live NotHaggis and FastHaggis played it: Ranged 75, 1,000 iron arrows and no
     // root banked. A wall parts the two rooms of hobgoblins, so a root in the other room is a walk of up to 14 ticks.
     {
