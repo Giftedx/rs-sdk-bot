@@ -562,7 +562,8 @@ A pure has Defence 1 and Hitpoints 10. The kits are `pure-iban`, `pure-rock` and
   Level 11 needs 152 XP, so the first 5 damage end Hitpoints 10. About 64 damage give Hitpoints 20 and about 445 give
   Hitpoints 40. Four Hitpoints levels add 1 combat level. The cannon gives no Hitpoints XP (`cannon_fire.rs2:119`).
 - **Weapons in the content pack.** Dragon dagger, longsword, mace, battleaxe, spear and halberd, magic shortbow and
-  Iban's staff exist. There is no dragon scimitar, abyssal whip, granite maul, crystal bow or Ancient Magicks.
+  Iban's staff exist. The abyssal whip (abyssal demon, 1 in 512, Slayer 85) and the granite maul
+  (gargoyle) are Slayer drops only. There is no dragon scimitar, crystal bow or Ancient Magicks.
 
 | Kit | Levels | Combat | Attack | Attacks combat 3 from Wilderness level |
 |---|---|---|---|---|
@@ -1131,7 +1132,7 @@ Source -> local consumer -> adapt -> check: those pages -> `KITS` -> a build get
 gear that its level cap exists for -> `scripts/pk-kits.test.ts`, the bench cases `extra:spar-builds2-1` to `-5`.
 
 - **Builds with no kit, and the reason.** Attack 50 (granite maul), Attack 70 (whip) and Attack 75 (godsword): the
-  weapon is not in this content, so the levels add combat for nothing. The obsidian mauler and the free-to-play
+  maul and the whip are Slayer drops only and the godsword is not in this content, so the levels add combat for nothing. The obsidian mauler and the free-to-play
   Strength pure: no weapon with a high strength bonus at Attack 1. Defence 13, 20 and 25 (gloves, Initiate, infinity
   robes) and Defence 42 (Void): the gear is not in this content. Defence 70 and 75 (Barrows, Piety): the same. A
   pure with the dragon mace: the mace needs Heroes' Quest, which gives Defence XP (`levelrequire/scripts/tier60.rs2:4`).

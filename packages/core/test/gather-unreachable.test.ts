@@ -116,6 +116,20 @@ test('a mined-out coal pocket requests a settled wait only after confirmed ore',
     expect(session.tick()).toBeLessThan(5);
 });
 
+test('bare mithril and adamantite rocks end the gather at once, for they outlast any wait there', async () => {
+    for (const [id, at] of [[449, { x: 3042, z: 9772 }], [447, { x: 3035, z: 9771 }]] as const) {
+        const { session, walk } = spawnSession({ success: true });
+        const state = session.sdk.getState.bind(session.sdk);
+        session.sdk.getSkill = (() => ({ level: 70 })) as any;
+        session.sdk.getState = (() => ({ ...state(), inventory: [{ id: 1265, slot: 0, count: 1 }], nearbyLocs: [] })) as any;
+        const inside = async (to: { x: number; z: number }) => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > 14
+            ? { ok: false, reason: 'outside' } : walk(to);
+        const why = await gatherItems(session, {} as Parameters<typeof gatherItems>[1], [{ id, count: 1, how: 'mine' }], inside as typeof walk);
+        expect(why).toContain('gathered 0 of 1');
+        expect(session.tick()).toBeLessThan(5);
+    }
+});
+
 test('a coal site that runs bare sends the live gather to the next site on the way, not to a wait offline', async () => {
     // HaggisIron's Elemental Workshop sweep: from the Varrock east bank toward the workshop, 4 coal; the Barbarian
     // Village rocks gave 2 and went bare ("coal depleted held=2 wait_offline=102").

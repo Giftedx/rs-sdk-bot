@@ -145,6 +145,11 @@ test('entranaTelegrabRunes takes two casts a cycle plus one spare cycle, capped 
     expect(entranaTelegrabRunes(530, 10, 32, 500)).toBe(0);
     expect(entranaTelegrabRunes(0, 10, 99, 500)).toBe(0);
     expect(entranaTelegrabRunes(5, 10, 99, 500)).toBe(4);
+    // The laws that a later row holds stay in the bank.
+    expect(entranaTelegrabRunes(299, 10, 66, 30, 6)).toBe(24);
+    expect(entranaTelegrabRunes(299, 10, 66, 5, 6)).toBe(0);
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', WALK_RESERVE_COUNTS: 'lawrune:6' })).toMatchObject({ lawReserve: 6 });
+    expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1' })).toMatchObject({ lawReserve: 0 });
 });
 
 test('entranaProductsToDrop keeps one orb on final cycle and entranaCanApproachLocDirect gates on unobstructed rooms', () => {

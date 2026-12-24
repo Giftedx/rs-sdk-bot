@@ -10,7 +10,7 @@
 // runner skips the step when the account is already there, so no stage trains a skill past the planner's target or
 // past 99.
 import type { PracticeSave } from '../../packages/core/src/player-save';
-import { heroQuestCap } from '../../packages/workers/src/quest/hero-resume';
+import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
@@ -198,14 +198,17 @@ export const LUNDAIL_FLOAT = { law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3
 export const FORGING_LUNDAIL_RUNES = { 564: 4, 554: 22, 557: 2 } as const;
 /** The teleports before the forging row take more than the float's 9 fires and 3 earths: live FastHaggis, HaggisAgain and
  *  HaggisBTW bought 31 fires, came to smith-superheat-shop-99 with 13 to 16 of its 20, and each made a trip of about 300
- *  ticks for the rest, with the nature shelf reserved. */
-export const LUNDAIL_TELEPORT_SPARE = { 554: 12, 557: 2 } as const;
+ *  ticks for the rest, with the nature shelf reserved. The waters and airs run out sooner: live HaggisAgain and HaggisBTW
+ *  came to Holy Grail with 2 and 1 waters for its 3 Falador Teleports and walked those legs in 160 to 240 ticks more each,
+ *  and every run ended qp-mid-skilling with 0 airs. The airs take the whole shelf of 200. */
+export const LUNDAIL_TELEPORT_SPARE = { 554: 12, 555: 13, 556: 31, 557: 5 } as const;
 /** The lundail-runes buy: the teleport float with its spare, the Telekinetic Grab runes, and smith-superheat-shop-99's forging/teleport runes. Regicide's float stays LUNDAIL_FLOAT. */
 export const LUNDAIL_ROW_BUY = {
     law: LUNDAIL_FLOAT.law + TELEGRAB_GLASS.law,
     held: {
         ...LUNDAIL_FLOAT.held,
-        556: LUNDAIL_FLOAT.held[556] + TELEGRAB_GLASS.air,
+        555: LUNDAIL_FLOAT.held[555] + LUNDAIL_TELEPORT_SPARE[555],
+        556: LUNDAIL_FLOAT.held[556] + LUNDAIL_TELEPORT_SPARE[556] + TELEGRAB_GLASS.air,
         554: LUNDAIL_FLOAT.held[554] + LUNDAIL_TELEPORT_SPARE[554] + FORGING_LUNDAIL_RUNES[554],
         557: LUNDAIL_FLOAT.held[557] + LUNDAIL_TELEPORT_SPARE[557] + FORGING_LUNDAIL_RUNES[557],
         564: FORGING_LUNDAIL_RUNES[564],
@@ -417,6 +420,9 @@ export const LATE_QP_FREE_LAWS = 14;
 export const DWARF_CANNON_LAWS = 2;
 export const LATE_QP_TAIL_LAWS = 16;
 
+/** The laws of the Heroes' Quest teleports. Each saves about 140 ticks there, against about 14 for a Telekinetic Grab of
+ *  the glass row: live HaggisBTW grabbed with its last 30, came to the quest with 0 and took 2,878 ticks against 1,673. */
+export const HERO_TELEPORT_LAWS = heroTeleportBill()[LAW_RUNE]!;
 /**
  * Runes that a later row needs, bought earlier on a Lundail trip. The walker casts teleports with laws from the bank
  * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
@@ -430,6 +436,7 @@ export const LATE_QP_TAIL_LAWS = 16;
 export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string; optional?: true }
 export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: TELEGRAB_GLASS.law, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
+    { name: 'lawrune', count: HERO_TELEPORT_LAWS, from: ['lundail-runes'], until: 'heroes-quest', why: "Heroes' Quest teleports (the glass row grabs with the rest)" },
     { name: 'lawrune', count: BIOHAZARD_TELEPORT_LAWS, from: ['magic-alch-lundail'], until: 'biohazard', why: 'laws for the Biohazard Ardougne Teleports' },
     { name: 'lawrune', count: REGICIDE_BANK_LAWS, from: ['magic-alch-lundail'], until: 'regicide', why: 'Regicide bank laws (no Lundail trip of its own)' },
     { name: 'lawrune', count: TROLL_CHAIN_LAWS, from: ['magic-alch-lundail'], until: 'qp-troll-chain', why: 'Troll chain quest sweep teleports (Eadgar + Troll Romance)' },

@@ -1419,7 +1419,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: {
         position: { x: 2808, z: 3441, level: 0 },
         skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
-        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 86 }, { id: 556, count: 169 }],
+        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }, { id: 563, count: 86 }, { id: 556, count: 200 }],
       },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
