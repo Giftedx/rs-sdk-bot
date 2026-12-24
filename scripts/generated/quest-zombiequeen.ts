@@ -43,7 +43,8 @@ const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-zombiequeen';
-const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true, inputLocked: stoneInputLocked });
+const EAT_AT = 45;
+const q = await openQuest({ cap: 9000, eatAt: EAT_AT, food: FOOD, burst: true, inputLocked: stoneInputLocked });
 try {
     let questDone = false;
     let fallsFellAt = -Infinity;
@@ -202,12 +203,16 @@ try {
         if (!q.near(tx, tz, tol + 1)) await q.fail('cairn bridge');
         return true;
     };
+    // The game drops a bite that is sent during a climb, and three dropped bites in a row end the quest. After a fall the
+    // player eats on the ground first.
+    const eatBeforeClimb = () => q.waitUntil(() => q.hp() > EAT_AT || !FOOD.some(id => q.has(id)), 8);
     const toBervirius = async () => {
         for (let crossed = false, k = 0; !crossed; k++) {
             if (k >= 5) await q.fail('cairn bridge falls');
             await q.walk('to cairn rocks', [{ x: CLIMB.x + 2, z: CLIMB.z, tol: 0 }]);
             for (let i = 0; i < 8 && x() > 2791; i++) {
                 await q.guard('cairn climb');
+                await eatBeforeClimb();
                 const t0 = q.s.tick();
                 const lx = x() > 2794 ? 2794 : 2792;
                 const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx && l.z === z()) ?? q.findLoc((l: any) => l.id === CLIMB.id && l.x === lx) ?? { id: CLIMB.id, x: lx, z: CLIMB.z };
@@ -238,6 +243,7 @@ try {
         if (!await crossBridge(2791, 2979, 0)) return;   // the bank is already east of the rocks
         for (let i = 0; i < 6 && x() < 2795; i++) {
             await q.guard('cairn climb back');
+            await eatBeforeClimb();
             if (x() !== 2791 || z() !== 2979) await q.walk('cairn rocks west', [{ x: 2791, z: 2979, tol: 0 }]);
             const r = q.findLoc((l: any) => l.id === CLIMB.id && l.x === 2792 && l.z === 2979) ?? { id: CLIMB.id, x: 2792, z: 2979 };
             await q.opLoc(r, 1);
