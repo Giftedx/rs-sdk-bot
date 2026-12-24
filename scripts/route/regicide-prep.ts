@@ -30,7 +30,7 @@ import {
     type QuestPrepHandle,
     prepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, lundailCoinTake, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, lundailCoinNeed, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
 import { openQuest } from '../generated/quest-lib';
@@ -139,7 +139,7 @@ export function regicideFloatFromEnv(env: Readonly<Record<string, string | undef
 
 /**
  * The float runes that ride on Regicide's own Lundail visit (`regicideShort` laws short), after its laws: the laws to
- * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinTake) leave
+ * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinNeed) leave
  * `coinReserve` in the bank, and a bank that holds less than the reserve keeps REGICIDE_FLOAT_POCKET: Regicide pays 15,000
  * coins at its end, and a law saves 72 ticks or more against about 100 coins (extra:sweep-biohazard-laws-4). The float
  * drops laws until the coins fit. No visit, no float: the float adds no trip.
@@ -156,7 +156,7 @@ export function regicideFloatBuy(
     const bankCoins = bank[REGICIDE_PREP_ITEMS.coins] ?? 0;
     const spend = bankCoins - (bankCoins < float.coinReserve ? Math.min(REGICIDE_FLOAT_POCKET, float.coinReserve) : float.coinReserve);
     // The same lines as the buy in acquireCosmicRunes: every law short plus the travel laws they replace, and the runes.
-    const take = () => lundailCoinTake(Infinity, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
+    const take = () => lundailCoinNeed([{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
     while (laws > 0 && take() > spend) laws--;
     const coins = take();
     if (coins > spend || (laws === 0 && runes.length === 0)) return undefined;
@@ -173,7 +173,7 @@ async function buyLundailLaws(
     const lundail = lundailLawTrip(bank, want);
     if (lundail <= 0) return bank;
     const extra = regicideFloatBuy(bank, lundail, float);
-    await acquireCosmicRunes(q, bank, 0, lundail + (extra?.laws ?? 0), extra?.runes ?? []);
+    await acquireCosmicRunes(q, bank, 0, lundail + (extra?.laws ?? 0), extra?.runes ?? [], extra ? { maxCoins: extra.coins } : {});
     await openBankChecked(q, 'post lundail law bank', returnBank);
     await unequipAll(q);
     await depositAllExcept(q, new Set());

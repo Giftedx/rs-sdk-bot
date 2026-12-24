@@ -1096,6 +1096,8 @@ Findings:
   shop. Gap: the dragon dagger (30,000 coins) is not measured there.
 - The garden door (3548,3551) of Fenkenstrain's castle can shut while the bot walks to the doctor. The last step opens it again,
   and a restart at that step goes on in place (`extra:sweep-fenk-ring`).
+- A run with fewer than 12 laws and 6,000 coins or more visits Lundail before the Morytania chain (`extra:lundail-laws-morytania`).
+  Runs with laws cast 18 to 27 between that chain and Fishing Contest.
 - Regicide's Lundail visit buys the spare laws of the later rows from a bank below the pickaxe reserve too
   (`extra:regicide-prep-lundail-float-poor`: 5,279 coins, 0 laws). It keeps 500 coins, and the quest pays 15,000 at its end.
 - Biohazard needs no Law rune. From Yanille it takes 1,430 and 1,434 ticks with none and 1,291 and 1,285 with 4 owned

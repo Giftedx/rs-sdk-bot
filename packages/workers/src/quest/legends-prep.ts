@@ -27,6 +27,7 @@ import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
+    LUNDAIL_SHELF,
     NATURE_RUNE,
     SELF_FUND_FIRE_STAVES,
     lundailMaxAffordableNatures,
@@ -628,16 +629,27 @@ export function lundailLawWantTotal(carried: number, held: number, needLaw: numb
 }
 /** The take over the full-shelf price. A shelf that other players bought down costs 3% of the item cost more a unit. */
 export const LUNDAIL_COIN_MARGIN = 1.5, LUNDAIL_COIN_SPARE = 100;
+/** The most a shop asks for a unit, in item costs (shop.rs2 calc_shop_value). */
+const SHOP_PRICE_CAP = 6;
 /**
  * The coins the Lundail trip takes from the bank: the full-shelf price of the rune lines times LUNDAIL_COIN_MARGIN, plus
- * LUNDAIL_COIN_SPARE, at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
+ * LUNDAIL_COIN_SPARE (lundailCoinNeed), at most the bank's stack (withdrawBatchFast then withdraws it all). Pack coins stay in the pack and
  * add to it. The trip crosses Wilderness level 56, where a death drops the coins: the old take of 1,500 plus 100 a rune
  * withdrew HaggisIron's whole 8,950-coin bank for a teleport float of about 2,000 coins.
  */
 export function lundailCoinTake(bankCoins: number, lines: readonly { id: number; short: number }[]): number {
+    const need = lundailCoinNeed(lines);
+    if (need <= 0) return 0;
+    // Five runs share the law shelf. Live HaggisBTW asked for 86 laws, found 95 on the shelf and had coins for 53. A rich
+    // bank carries up to a third of its coins for laws at the price cap; what the buy leaves goes back to the bank.
+    const laws = lines.reduce((n, l) => n + (l.id === LEGENDS_ITEMS.law ? Math.max(0, l.short) : 0), 0);
+    const spare = laws > 0 ? Math.min(Math.floor(bankCoins / 3), need + laws * LUNDAIL_SHELF[LEGENDS_ITEMS.law]!.cost * SHOP_PRICE_CAP) : 0;
+    return Math.min(Math.max(need, spare), bankCoins);
+}
+/** The coins the buy needs from a shelf near full: the full-shelf price of the lines times the margin, and the spare. */
+export function lundailCoinNeed(lines: readonly { id: number; short: number }[]): number {
     const price = lines.reduce((n, l) => n + lundailShelfCost(l.id, Math.max(0, l.short)), 0);
-    if (price <= 0) return 0;
-    return Math.min(Math.ceil(price * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE, bankCoins);
+    return price <= 0 ? 0 : Math.ceil(price * LUNDAIL_COIN_MARGIN) + LUNDAIL_COIN_SPARE;
 }
 /** The HP that a Lundail trip tops up to before the Ardougne lever: one shark short of the maximum. */
 export const LUNDAIL_WILD_HP_GAP = 20;
@@ -761,6 +773,8 @@ export function lundailBuyOrder<T extends { id: number }>(laws: readonly T[], ex
 }
 
 export interface AcquireLundailOptions {
+    /** The most coins the trip takes from the bank: the caller keeps the rest for a later row. */
+    maxCoins?: number;
     selfFundAlch?: {
         toLevel: number;
         totalNatures: number;
@@ -803,11 +817,11 @@ export async function acquireCosmicRunes(
     // The lines of the buy below: max(needCosmic, 4) cosmics, needLaw laws plus the travel laws they replace, the extras.
     const coinTake = selfFund
         ? Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, selfFund.seedCoins)
-        : lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
+        : Math.min(opts.maxCoins ?? Infinity, lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
             ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws }] : []),
             ...extraShort,
-        ]);
+        ]));
     await withdrawIdsChecked(q, [
         { id: LEGENDS_ITEMS.coins, amount: coinTake },
         ...(slash!.worn ? [] : [{ id: slashId, amount: 1 }]),

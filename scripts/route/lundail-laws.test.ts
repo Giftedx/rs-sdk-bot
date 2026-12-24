@@ -8,6 +8,7 @@ import {
     LUNDAIL_COIN_MARGIN,
     LUNDAIL_COIN_SPARE,
     LUNDAIL_WILD_HP_GAP,
+    lundailCoinNeed,
     lundailCoinTake,
     lundailSlashSource,
     lundailTopUpFood,
@@ -372,4 +373,18 @@ test('RUNES_IF_FUNDED lines come only when the alch coins pay for the runes they
     expect(lundailFundedRunes(lines, [chaos, air], added)).toEqual([chaos, air]);
     expect(lundailFundedRunes(lines, [chaos, air], added - 1)).toEqual([]);
     expect(lundailFundedRunes(lines, [], 0)).toEqual([]);
+});
+
+test('a rich bank carries the coins for a law shelf that other runs bought down, at most a third of them', () => {
+    const lines = [{ id: 563, short: 29 }];
+    // 29 laws from a shelf at 120 of 250: the full-shelf take buys fewer than half of them.
+    const shelf = LUNDAIL_SHELF[563]!;
+    const buys = (coins: number) => { let n = 0; for (let left = coins; n < 29 && (left -= shopUnitPrice(shelf.cost, LUNDAIL_SELL, LUNDAIL_DELTA, 120 - n, shelf.base)) >= 0; n++); return n; };
+    expect(buys(lundailCoinNeed(lines))).toBeLessThan(15);
+    expect(lundailCoinTake(16_038, lines)).toBe(5_346);
+    expect(buys(lundailCoinTake(16_038, lines))).toBeGreaterThanOrEqual(24);
+    // The price cap of 240 a law bounds the take of a richer bank, and a poor bank carries what it did.
+    expect(lundailCoinTake(100_000, lines)).toBe(lundailCoinNeed(lines) + 29 * 240);
+    expect(lundailCoinTake(5_279, lines)).toBe(lundailCoinNeed(lines));
+    expect(lundailCoinTake(100_000, [{ id: 561, short: 29 }])).toBe(lundailCoinNeed([{ id: 561, short: 29 }]));
 });
