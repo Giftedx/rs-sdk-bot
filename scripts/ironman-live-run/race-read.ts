@@ -87,6 +87,23 @@ function accountLogs(liveDir: string, account: string): JoinedLogs {
     return joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
 }
 
+/** The practice ticks of each row in one account's own order (tools/ironman-calibrate.ts --practice). */
+export const PRACTICE_TICKS_FILE = join(import.meta.dir, 'practice-ticks.json');
+export type PracticeTicks = Readonly<Record<string, { run: string; ticks: Readonly<Record<string, number>> } | undefined>>;
+
+/**
+ * The ticks to expect of each row in the order of one account: its practice ticks, times the pace of this run against
+ * practice over the rows that it passed. The other runs do not tell this. They play the same row at another place:
+ * Herblore takes them 22,000 ticks or more before Slayer and 5 ticks after it, because the Slayer kills drop the herbs,
+ * and a quest that moves to another row takes its ticks along.
+ */
+export function ownOrderTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[]): Map<string, number> {
+    const both = passes.filter(p => practice[p.row] !== undefined);
+    const live = both.reduce((n, p) => n + p.ticks, 0), planned = both.reduce((n, p) => n + practice[p.row]!, 0);
+    const pace = live > 0 && planned > 0 ? live / planned : 1;
+    return new Map(Object.entries(practice).map(([row, ticks]) => [row, Math.round(ticks * pace)]));
+}
+
 /** One pass of a row by one of our runs: the logged-in ticks it took, and when it passed. */
 export interface RowPass { row: string; ticks: number; at: number }
 
@@ -145,10 +162,10 @@ export function settledBoards(order: readonly PlannedRow[], passed: ReadonlyMap<
     }));
 }
 
-/** The rows of the account's own order, each with the boards it completes and its usual ticks, else the ticks of the plan. */
-function plannedRows(account: string, usual: ReadonlyMap<string, number>): PlannedRow[] {
+/** The rows of the account's own order, each with the boards it completes and its expected ticks, else the ticks of the plan. */
+function plannedRows(account: string, expected: ReadonlyMap<string, number>): PlannedRow[] {
     return accountPlanSchedule(account).order.map(r => ({
-        id: r.id, label: r.label, ticks: usual.get(r.id) ?? r.end - r.start, quests: r.qpGained > 0,
+        id: r.id, label: r.label, ticks: expected.get(r.id) ?? r.end - r.start, quests: r.qpGained > 0,
         boards: [...r.skillsCompletedHere, ...(r.completedQpHere ? ['questpoints'] : [])],
     }));
 }
@@ -210,16 +227,24 @@ export function readRace(main: string, now: number): Race {
     const done = new Set(finished.map(f => f.account));
     const liveDir = join(main, '.practice', 'ironman-live-run');
     // A run whose files cannot be read gives no pass. If it is in play, readRun names the fault.
-    const usual = usualTicks(rows.flatMap(r => { try { return rowPasses(liveDir, r.account); } catch { return []; } }));
+    const passesOf = (account: string): RowPass[] => { try { return rowPasses(liveDir, account); } catch { return []; } };
+    const passes = new Map(rows.map(r => [r.account, passesOf(r.account)]));
+    const usual = usualTicks([...passes.values()].flat());
+    const practice = readJson(PRACTICE_TICKS_FILE) as PracticeTicks;
     const readRun = (r: IronmanRow) => {
         const me = r.account.toLowerCase();
         const times = (snapshot?.boards ?? []).flatMap(b => b.rows.filter(x => x.name === me).map(x => ({ skill: b.board.toLowerCase(), level: x.level, ticks: x.ticks })));
         const seen: Observed = { complete: new Map(times.filter(t => t.level === 99 && SKILLS.has(t.skill)).map(t => [t.skill, t.ticks])), newest: Math.max(0, ...times.map(t => t.ticks)), at: takenAt };
         const session = readSession(main, r.account);
         const running = r.stage && r.stage.status !== 'passed' ? r.stage.stage : null;
-        const order = plannedRows(r.account, usual), { passed, endedAt } = passedRows(liveDir, r.account);
-        const below = (board: string, stage: string) => takenAt > endedAt.get(stage)! && times.some(t => t.skill === board && t.level < 99);
+        const own = practice[r.account];
+        const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, passes.get(r.account)!)]) : usual;
+        const order = plannedRows(r.account, expected), { passed, endedAt } = passedRows(liveDir, r.account);
         const { clock, stageTicks, endOf } = readClock(liveDir, r.account, running, session, order, passed, seen);
+        // The hiscores take new levels only at a save of the account. So a level counts only when a time of the account is
+        // past the end of the row.
+        const below = (board: string, stage: string) => takenAt > endedAt.get(stage)! && seen.newest > (endOf(stage) ?? 0)
+            && times.some(t => t.skill === board && t.level < 99);
         return raceRun({
             account: r.account, state: stateOf(r), note: r.hold, clock, order, passed: new Set(passed.keys()), settled: settledBoards(order, passed, clock, endOf, below),
             current: running ? { row: running.replace(/^plan-\d+-/, ''), ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,

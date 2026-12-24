@@ -8,12 +8,15 @@
 // Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <GitHub Actions run>] [--write]
 // The run id defaults to the digits of a `run-<id>` folder in the log path. --write stores the calibration of every
 // chain row in packages/planner/src/ironman-boards.json; the other rows keep theirs.
+// --practice <account> does another job: it stores the mean ticks of each row for the Race view's forecast of that account,
+// from a chain that ran the account's own order (`-f plan_account=<account>`), and no calibration.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { PRACTICE_TICKS_FILE } from '../scripts/ironman-live-run/race-read';
 import { defaultHiscoresPath } from '../packages/planner/src/haggis/boards';
 import type { Mode } from '../packages/planner/src/haggis/model';
 import {
-    IRONMAN_BOARDS_FILE, loadFullHiscoreBoards, loadIronmanSeeds, simulateIronmanSchedule, validateIronmanActivities,
+    IRONMAN_BOARDS_FILE, loadFullHiscoreBoards, loadIronmanAccountOrder, loadIronmanSeeds, simulateIronmanSchedule, validateIronmanActivities,
     type IronmanActivity, type PlacedIronmanStep, type WorkCalibration,
 } from '../packages/planner/src/ironman-schedule';
 
@@ -29,6 +32,12 @@ export function parseChainRows(log: string): Map<number, ChainRow[]> {
         bySeed.set(j.seed, list);
     }
     return bySeed;
+}
+
+/** The mean ticks of each row over the seeds that ran it from its start, in the order of the log. */
+export function practiceTicks(rows: ReadonlyMap<number, readonly ChainRow[]>): Record<string, number> {
+    const byRow = Map.groupBy([...rows.values()].flat().filter(r => !r.cached), r => r.row);
+    return Object.fromEntries([...byRow].map(([row, list]) => [row, Math.round(list.reduce((sum, r) => sum + r.ticks, 0) / list.length)]));
 }
 
 type Pair = { floor: number; realistic: number };
@@ -108,10 +117,19 @@ export function chainCalibrations(
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const logArg = args.includes('--run') ? args[args.indexOf('--run') + 1] : undefined;
-    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]');
+    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write | --practice <account>]');
     const logPath = resolve(logArg);
     const run = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1]! : /run-(\d+)/.exec(logPath)?.[1];
     if (!run || !/^\d+$/.test(run)) throw new Error('No run id: give --run-id <GitHub Actions run>');
+    if (args.includes('--practice')) {
+        const account = args[args.indexOf('--practice') + 1];
+        if (!account || !loadIronmanAccountOrder(account)) throw new Error(`--practice needs an account with its own order, not ${account}`);
+        const ticks = practiceTicks(parseChainRows(readFileSync(logPath, 'utf8')));
+        const known = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as Record<string, unknown>;
+        writeFileSync(PRACTICE_TICKS_FILE, JSON.stringify({ ...known, [account]: { run, ticks } }, null, 2) + '\n');
+        console.log(`Wrote ${Object.keys(ticks).length} rows of ${account} to ${PRACTICE_TICKS_FILE}`);
+        process.exit(0);
+    }
     const raw = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE, 'utf8')) as { activities: IronmanActivity[] };
     const activities = raw.activities;
     validateIronmanActivities(activities, IRONMAN_BOARDS_FILE);
