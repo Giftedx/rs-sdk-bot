@@ -2072,6 +2072,16 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-regicide-pure-hally', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['sweep', 'regicide'], pass: questKeepsBuild('pure-hally', { ...levelsBeforeRoute('pure-hally'), Attack: kitSkills('pure-hally').Attack! }), timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2615, z: 3332, level: 0 }, equipment: kitItems('pure-hally').equipment, inventory: [{ id: 3206, count: 1 }], skills: hallyQuestSkills('regicide'),
         bank: [{ id: 995, count: 5000 }, { id: 385, count: 30 }, { id: 892, count: RANGED_PACK }, { id: 563, count: 5 }, { id: 556, count: 3 }, { id: 555, count: 5 }, { id: 453, count: 8 }, { id: 3228, count: 1 }, { id: 3211, count: 1 }, { id: 2532, count: 2 }, { id: 233, count: 1 }, { id: 954, count: 2 }] } },
+    // Ranged 1 misses the bridge rope on 95 of 256 rolls (upass_bridge.rs2 oldbridge_guiderope), and each miss uses an arrow.
+    { key: 'extra:regicide-rope-miss', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: ok, timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Ranged: 1 },
+        inventory: PRESETS.quest_regicide!.inventory!.map(i => i.id === 884 ? { ...i, count: 12 } : i) } },
+    // Agility 56, the level of the quest, falls from a broken bridge on 17 of 256 rolls (upass_obstacles.rs2
+    // upass_cross_bridge). The cleared bit 17 of %ibanmulti (varp 162) makes the first fall open Koftik's talk.
+    { key: 'extra:regicide-bridge-fall', script: 'scripts/aio-quester.ts', preset: 'quest_regicide', scriptArgs: ['regicide'], pass: ok, timeoutMs: 900_000,
+      known: 'the pit jumps of Tirannwn roll Agility as the bridges do, and quest-regicide.ts has no way out of a pit (quest_regicide.rs2 regicide_pitfall_falldown): seed 12 stops there after its bridge fall, seeds 7 to 11 pass (hosted run 51655584629)',
+      presetConfig: { ...PRESETS.quest_regicide!, skills: { ...PRESETS.quest_regicide!.skills, Agility: 56 },
+        varps: { ...PRESETS.quest_regicide!.varps, 162: PRESETS.quest_regicide!.varps![162]! & ~(1 << 17) } } },
     { key: 'extra:upass-pure-iban', script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['upass'], pass: questKeepsBuild('pure-iban', levelsBeforeRoute('pure-iban')), timeoutMs: 900_000,
       known: 'the fights of the quest give 53,400 XP and 17,690 Hitpoints XP; the build has no skill at 99 to take them and Hitpoints 10',
       presetConfig: { ...PRESETS.quest_upass!, skills: { ...PRESETS.quest_upass!.skills, ...levelsBeforeRoute('pure-iban') } } },

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tileKey } from '../../knowledge/src/jm2';
 import { loadCollision, smallRegion } from '../../knowledge/src/loc-reach';
 import { contentRoot } from '../../knowledge/src/paths';
-import { inRatPit, LEDGE_STAND } from '../src/quest/upass-ledge';
+import { BRIDGE_FALLS, crossTempleBridges, inRatPit, LEDGE_STAND } from '../src/quest/upass-ledge';
 
 const COLLISION = join(contentRoot(), '..', '..', 'sdk', 'collision-data.json');
 
@@ -35,4 +35,25 @@ describe('Underground Pass ledge', () => {
         expect(area2.indexOf("drop('spade'")).toBeGreaterThan(ledge);
         expect(area2).toContain('inRatPit(x(), z())');
     });
+});
+
+test('a fall from a temple bridge climbs out and starts again at the first bridge', async () => {
+    const seen: string[] = [];
+    let down = false;
+    const falls = await crossTempleBridges({
+        cross: async b => { seen.push(b.name); down = b.name === 'temple 2' && seen.length === 3; },
+        fell: () => down,
+        climb: async fall => { seen.push(`climb ${fall}`); down = false; },
+    });
+    expect(falls).toBe(1);
+    expect(seen).toEqual(['north', 'temple 1', 'temple 2', 'climb 1', 'north', 'temple 1', 'temple 2']);
+});
+
+test('no fall crosses each bridge once, and falls without end stop the run', async () => {
+    const seen: string[] = [];
+    expect(await crossTempleBridges({ cross: async b => { seen.push(b.name); }, fell: () => false, climb: async () => { throw Error('no climb'); } })).toBe(0);
+    expect(seen).toEqual(['north', 'temple 1', 'temple 2']);
+    let climbs = 0;
+    await expect(crossTempleBridges({ cross: async () => {}, fell: () => true, climb: async () => { climbs++; } })).rejects.toThrow(`${BRIDGE_FALLS} falls`);
+    expect(climbs).toBe(BRIDGE_FALLS - 1);
 });

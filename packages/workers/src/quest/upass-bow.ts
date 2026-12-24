@@ -1,3 +1,4 @@
+import { countById } from '../../../core/src/inventory-count';
 import type { QuestInputLock } from '../../../core/src/sustain';
 
 // quest_upass.rs2 locks input from throwing the doll through the temple collapse.
@@ -43,5 +44,21 @@ export function withOwnedBridgeBow(base: ReadonlyMap<number, number>, owned: rea
     if (bow === undefined) return out;
     out.delete(SHOP_BOW);
     out.set(bow, Math.max(1, out.get(bow) ?? 0));
+    return out;
+}
+
+// The bridge shot rolls Ranged and each broken bridge rolls Agility with stat_random(level, 160, 300) (upass_bridge.rs2
+// oldbridge_guiderope, upass_obstacles.rs2 upass_cross_bridge). From this current level no roll fails.
+export const SURE_PASS_ROLL_LEVEL = 68;
+export const ROPE_MISS_RE = /just misses the rope/i;
+// A shot uses up the lit arrow, also a miss. Below the sure level a crossing takes spare arrows from the owned ones.
+// Bench: extra:regicide-rope-miss.
+export const BRIDGE_ARROWS = 5;
+export function withSpareBridgeArrows(base: ReadonlyMap<number, number>, owned: readonly { id: number; count: number }[], ranged: number): Map<number, number> {
+    const out = new Map(base), arrow = 884;
+    const need = out.get(arrow);
+    if (need === undefined || ranged >= SURE_PASS_ROLL_LEVEL) return out;
+    const held = countById(owned, arrow);
+    out.set(arrow, Math.max(need, Math.min(BRIDGE_ARROWS, held)));
     return out;
 }

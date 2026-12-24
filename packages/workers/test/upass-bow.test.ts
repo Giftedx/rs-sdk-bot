@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bridgeBow, ibanCollapse, templeSpace, withOwnedBridgeBow } from '../src/quest/upass-bow';
+import { BRIDGE_ARROWS, bridgeBow, ibanCollapse, ROPE_MISS_RE, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
 
 test('only the confirmed Iban cutscene locks temple inputs, ending immediately on landing', () => {
     const player = { worldX: 2140, worldZ: 4647, level: 1 };
@@ -34,4 +34,23 @@ test('the bridge shot takes the best held bow the Ranged level allows', () => {
     expect(bridgeBow(id => held.has(id), 99)).toBe(861);
     expect(bridgeBow(id => held.has(id), 45)).toBe(857);
     expect(bridgeBow(() => false, 99)).toBeUndefined();
+});
+
+test('a Ranged level that can miss the rope takes spare owned arrows', () => {
+    const base = new Map([[884, 2]]);
+    expect(withSpareBridgeArrows(base, [{ id: 884, count: 40 }], SURE_PASS_ROLL_LEVEL - 1).get(884)).toBe(BRIDGE_ARROWS);
+    // Never a need above the owned arrows and the quest's own need, so nothing is bought for the spares.
+    expect(withSpareBridgeArrows(base, [{ id: 884, count: 3 }], 1).get(884)).toBe(3);
+    expect(withSpareBridgeArrows(base, [], 1).get(884)).toBe(2);
+    expect(withSpareBridgeArrows(base, [{ id: 884, count: 40 }], SURE_PASS_ROLL_LEVEL).get(884)).toBe(2);
+    // A stage past the bridges needs no arrow.
+    expect(withSpareBridgeArrows(new Map(), [{ id: 884, count: 40 }], 1).has(884)).toBe(false);
+});
+
+test('the sure level is the first one whose stat_random(level, 160, 300) cannot fail', () => {
+    // PlayerOps.ts STAT_RANDOM: the roll passes when this value is above a number from 0 to 255.
+    const value = (level: number) => Math.floor(160 * (99 - level) / 98) + Math.floor(300 * (level - 1) / 98) + 1;
+    expect(value(SURE_PASS_ROLL_LEVEL)).toBeGreaterThanOrEqual(256);
+    expect(value(SURE_PASS_ROLL_LEVEL - 1)).toBeLessThan(256);
+    expect(ROPE_MISS_RE.test('The arrow just misses the rope.')).toBe(true);
 });

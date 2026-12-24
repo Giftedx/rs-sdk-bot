@@ -246,7 +246,7 @@ import {
     walkFar,
 } from './sweep-travel';
 import type { SweepApiOptions } from './types';
-import { withOwnedBridgeBow } from './upass-bow';
+import { withOwnedBridgeBow, withSpareBridgeArrows } from './upass-bow';
 import { withOwnedCrestMoulds } from './sweep-needs';
 import { staffWieldable, withCastStaff } from './cast-staff';
 import { passingWithdraw } from './passing-stops';
@@ -2265,6 +2265,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
                 const spearPlan = withOwnedTbwtSpear(base, food, pack(), rows());
