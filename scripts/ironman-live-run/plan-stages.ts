@@ -431,7 +431,9 @@ export const HERO_TELEPORT_LAWS = heroTeleportBill()[LAW_RUNE]!;
  * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
- * is absent from the order or comes before every `from` row keeps nothing.
+ * is absent from the order or comes before every `from` row keeps nothing. An `optional` hold keeps nothing in an order
+ * that plays its `until` row after slayer-99: those teleports move the Quest Points board alone, and the held laws would
+ * make each earlier row and the Slayer grind walk while up to 4 boards are open.
  * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
  * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
@@ -460,7 +462,7 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     if (at < 0) return out;
     for (const h of holds) {
         const until = order.indexOf(h.until);
-        if (until < 0) continue;
+        if (until < 0 || (h.optional && order.includes('slayer-99') && order.indexOf('slayer-99') < until)) continue;
         const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
         if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
