@@ -1533,6 +1533,82 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
     });
 });
 
+// A copy of the server rules that matter (mining.rs2 mining_firstswing/mining_continue, cut_logs.rs2): the cut sets the
+// action delay to 2 ticks later, a roll needs the delay on this very tick, and a cut that is not dropped spends the log.
+async function gemSiteWithRival(rollsWanted: number) {
+    const ROCKS = [{ x: 2823, z: 2999, at: 0 }, { x: 2821, z: 3000, at: 5 }, { x: 2823, z: 3002, at: 10 }, { x: 2825, z: 3001, at: 15 }];
+    const PERIOD = 60, UP = 4;
+    let tick = 100, delay = 0, weakAt = -1, target: string | null = null;
+    const pos = { x: 2825, z: 2997 };
+    const opened = (r: { at: number }) => { const t = tick - 110 - r.at; return t >= 0 && t % PERIOD < UP ? t % PERIOD : -1; };
+    const inv: Array<{ id: number; slot: number; count: number }> = [
+        { id: 1265, slot: 0, count: 1 }, { id: 1755, slot: 1, count: 1 }, { id: 946, slot: 2, count: 1 }, { id: 1511, slot: 3, count: 1 },
+    ];
+    let inputs: any[] = [];
+    const rolls: { offset: number; cycle: number }[] = [];
+    let logsSpent = 0, most = 0;
+    const locs = () => ROCKS.filter(r => opened(r) >= 0).map(r => ({ id: 2111, x: r.x, z: r.z, reachable: true, distance: Math.max(Math.abs(r.x - pos.x), Math.abs(r.z - pos.z)) }));
+    const listeners = new Set<() => void>();
+    const step = () => {
+        tick++;
+        most = Math.max(most, inputs.length);
+        for (const a of inputs) {
+            if (a.type === 'clickComponent') { if (delay < tick) delay = tick + 2; weakAt = delay; target = null; }
+            if (a.type === 'closeModal') weakAt = -1;
+            if (a.type === 'walkTo') { weakAt = -1; target = null; pos.x = a.x; pos.z = a.z; }
+            if (a.type === 'interactLoc') { weakAt = -1; target = `${a.x},${a.z}`; }
+        }
+        inputs = [];
+        if (weakAt === tick) { logsSpent++; weakAt = -1; }
+        const rock = ROCKS.find(r => `${r.x},${r.z}` === target);
+        if (rock && opened(rock) >= 0) {
+            if (delay === tick) {
+                rolls.push({ offset: opened(rock), cycle: Math.floor((tick - 110 - rock.at) / PERIOD) });
+                if (rolls.length >= rollsWanted) inv.push({ id: 1625, slot: 4, count: 1 });
+            } else if (delay < tick) delay = tick + 3;
+        } else target = null;
+        for (const cb of listeners) cb();
+        if (tick > 2_000) throw Error('no gem');
+    };
+    const q: any = {
+        s: {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            direct: async (a: any) => { inputs.push(a); return { success: true }; },
+            sdk: { getSkill: () => ({ baseLevel: 99 }), getSkillXp: () => 0 },
+        },
+        st: () => ({ nearbyLocs: locs() }),
+        pos: () => ({ worldX: pos.x, worldZ: pos.z }),
+        inv: () => inv,
+        has: (id: number) => inv.some(i => i.id === id),
+        cnt: (id: number) => inv.filter(i => i.id === id).length,
+        dialogOpen: () => false,
+        guard: async () => undefined,
+        walk: async () => undefined,
+        findLoc: (pred: (l: any) => boolean) => locs().find(pred),
+        useOnItem: async (_a: number, uncut: number) => { inv.find(i => i.id === uncut)!.id = 1609; },
+        waitTicks: async (n: number) => { for (let i = 0; i < n; i++) step(); },
+        waitUntil: async (pred: () => boolean, max: number) => { for (let i = 0; i < max && !pred(); i++) step(); return pred(); },
+    };
+    await mineAndCutShiloGems(q, [1609], 1265);
+    return { rolls, logsSpent, most, listeners: listeners.size };
+}
+
+describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it opens', () => {
+    test('from the second round on, each opening gets a roll before the rival takes the rock', async () => {
+        const run = await gemSiteWithRival(16);
+        const known = run.rolls.filter(r => r.cycle >= 2);
+        // A click goes out on the tick the rock is seen up (offset 0), so offset 1 is the first tick that can roll.
+        // The rocks open 5 ticks apart and a swing takes 3, so some openings meet the roll on offset 2 or 3.
+        expect(known.length).toBe(8);
+        expect(Math.max(...known.map(r => r.offset))).toBeLessThanOrEqual(3);
+        expect(known.filter(r => r.offset === 1).length).toBeGreaterThanOrEqual(known.length / 2);
+        expect(run.logsSpent).toBe(0);
+        expect(run.most).toBeLessThanOrEqual(5);
+        expect(run.listeners).toBe(0);
+    });
+});
+
 describe('Legends Yommi seed planting and Ungadulu refill recovery', () => {
     test('recordLegendsDialogPage captures consecutive identical mesboxes after a dialog closes', () => {
         const texts: string[] = [];
