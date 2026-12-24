@@ -1057,7 +1057,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: (['Herblore', 'Prayer'] as const).map(pick => ({
             text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=Prayer,Prayer,Prayer,${pick}`, quest: 'Legends Quest', legendsPick: pick,
         })),
-        evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards), extra:legends-started-notes (a started quest skips the guild)',
+        evidence: 'extra:legends-strict (self-gathered Legends prep and solo run with Prayer/Herblore rewards), extra:legends-bowl-resume-ruby (a restart without the ruby), extra:legends-started-notes (a started quest skips the guild)',
     },
     'pray-finish': {
         prayerBank: [2615, 3332],

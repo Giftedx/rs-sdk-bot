@@ -563,18 +563,23 @@ try {
     };
     const segB = async () => {
         if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
+        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
+        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
+        if (!askWater) await (await loadPrep()).buyGemsBeforeBowl(q as any);
         q.keepForQuest(LEGENDS_RUNE_WALL);
-        await enterCave('cave 1');
-        await walk('fire wall', { x: 2787, z: 9326 }, 0);
-        await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
-        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-        await q.waitTicks(1);
-        q.milestone('ungadulu');
-        await leaveCave();
-        let m = mark();
-        await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
-        q.milestone('water asked');
-        await beltNorth('out B');
+        if (askWater) {
+            await enterCave('cave 1');
+            await walk('fire wall', { x: 2787, z: 9326 }, 0);
+            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
+            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitTicks(1);
+            q.milestone('ungadulu');
+            await leaveCave();
+            let m = mark();
+            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
+            q.milestone('water asked');
+            await beltNorth('out B');
+        }
         if (SOLO) {
             await (await loadPrep()).soloSwapB(q as any);
         } else {
