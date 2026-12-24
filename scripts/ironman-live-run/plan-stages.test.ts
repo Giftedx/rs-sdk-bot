@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, HERB_COINS_STEP, HERB_SHOP_COINS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -514,12 +514,13 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving runs only in the knight-coins stint and thieve-knights (99); other rows farm coins through coinFarmStep.
+        // Thieving runs only in the knight-coins stint, thieve-knights (99) and the shop coins of herb-druids after its rune
+        // buy (HERB_COINS_STEP); other rows farm coins through coinFarmStep.
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving).toEqual(['knight-coins', 'thieve-knights']);
+        expect(thieving.sort()).toEqual(['herb-druids', 'knight-coins', 'thieve-knights']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[1]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
@@ -1806,7 +1807,9 @@ test('the goutweed rune step covers the crate, Sanfew, return teleports and extr
         bank: [[563, laws], [554, 73], [555, 70], [556, 202], [995, 9303]].map(([id, count]) => ({ id: id!, name: String(id), count: count! })),
     }, 'Solo');
     expect(purchaseCost('herb-druids', 22_000, rerun(109))).toBe(0);
-    expect(purchaseCost('herb-druids', 22_000, rerun(60))).toBeGreaterThan(0);
+    // 11 trips and 9 spare laws (live NotHaggis made 9 trips from here).
+    expect(purchaseCost('herb-druids', 22_000, rerun(53))).toBe(0);
+    expect(purchaseCost('herb-druids', 22_000, rerun(52))).toBeGreaterThan(0);
     expect(parseStep(runes.text).script).toBe('scripts/route/lundail-laws.ts');
     expect(runes.text).toContain('lundail-laws.ts 142 RUNES_HELD=556:234,554:78,555:78');
     const at = (xp: number, laws: number, air = 234, fire = 78, water = 78) => parseStatusView({
@@ -1816,27 +1819,40 @@ test('the goutweed rune step covers the crate, Sanfew, return teleports and extr
         ],
     }, 'Iron');
     const left = XP_99 - 639_755;
-    const trips = Math.ceil(left / (24 * 500));
-    const need = trips * 4 + 22;
-    expect(trips).toBe(30);
-    expect(need).toBe(142);
+    const trips = Math.ceil(left / (24 * 900));
+    const need = trips * 4 + Math.ceil(22 * trips / 30);
+    expect(trips).toBe(17);
+    expect(need).toBe(81);
     expect(stepDecision(runes, at(639_755, 60)).run).toBe(true);
     expect(stepDecision(runes, at(639_755, need - 1)).run).toBe(true);
     expect(stepDecision(runes, at(639_755, need)).run).toBe(false);
-    expect(stepDecision(runes, at(639_755, 100)).run).toBe(true);
     expect(stepDecision(runes, at(639_755, 142, 132)).run).toBe(true);
-    expect(stepDecision(runes, at(639_755, need, 234, 78, 78)).run).toBe(false);
-    expect(stepDecision(runes, at(639_755, need, 233, 78, 78)).run).toBe(true);
-    expect(stepDecision(runes, at(639_755, need, 234, 77, 78)).run).toBe(true);
-    expect(stepDecision(runes, at(639_755, need, 234, 78, 77)).run).toBe(true);
-    // Below Herblore 92 (e.g. HaggisIron at Herblore 87): skip once bank already holds the 30-trip Lundail cap.
-    expect(stepDecision(runes, at(410_000, 142, 234, 78, 78)).run).toBe(false);
-    expect(stepDecision(runes, at(410_000, 141, 234, 78, 78)).run).toBe(true);
-    const nearNeed = Math.ceil(20_000 / (24 * 500)) * 4 + 22;
+    expect(stepDecision(runes, at(639_755, need, 133, 45, 45)).run).toBe(false);
+    expect(stepDecision(runes, at(639_755, need, 133, 44, 45)).run).toBe(true);
+    expect(stepDecision(runes, at(639_755, need, 133, 45, 44)).run).toBe(true);
+    // Below Herblore 87 the 30-trip order covers the start.
+    expect(stepDecision(runes, at(350_000, 142, 234, 78, 78)).run).toBe(false);
+    expect(stepDecision(runes, at(350_000, 141, 234, 78, 78)).run).toBe(true);
+    const nearNeed = 5;
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed, 66, 22, 22)).run).toBe(false);
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed)).run).toBe(false);
     expect(stepDecision(runes, at(XP_99 - 20_000, nearNeed - 1)).run).toBe(true);
     expect(stepDecision(runes, at(XP_99, 0)).run).toBe(false);
+});
+
+test('the Herblore row farms its shop coins after the law order has spent them', () => {
+    const steps = (PLAN_ROWS['herb-druids'] as { steps: RowStep[] }).steps;
+    expect(steps[2]).toBe(HERB_COINS_STEP);
+    // Live HaggisBTW left Lundail with 154 coins, and at Herblore 96 it had 9.
+    const at = (coins: number, xp = 445_845) => parseStatusView({
+        name: 'Iron', skills: [{ name: 'Herblore', xp }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: coins }],
+    }, 'Iron');
+    expect(stepDecision(HERB_COINS_STEP, at(154)).run).toBe(true);
+    expect(stepDecision(HERB_COINS_STEP, at(9, 832_912)).run).toBe(true);
+    expect(stepDecision(HERB_COINS_STEP, at(HERB_SHOP_COINS)).run).toBe(false);
+    expect(stepDecision(HERB_COINS_STEP, at(9, XP_99)).run).toBe(false);
+    // The farm covers both visits to Obli (700 in the bank, 175 spent) and Betty's eyes.
+    expect(HERB_SHOP_COINS).toBeGreaterThanOrEqual(474 + 175 + 700);
 });
 
 test('ranged-dragons banks Snape grass from Falador West Bank after Ranged 99 so Plague City and family-crest reuse it', async () => {
