@@ -1,8 +1,8 @@
 // The price of a Slayer camp that other players hold, in logged-in ticks: stay, wait logged out until players leave, another
 // camp of the same task, or a new task from Turael. The players of a camp share its respawns, so the time for a kill grows
 // with their number.
-// Bench cases: extra:slayer-hellhounds (one player alone), extra:slayer-hellhounds-crowd (ten others in each count) and
-// extra:slayer-hellhounds-crowd-leaves (ten others in the first count, then none).
+// Bench cases: extra:slayer-hellhounds (one player alone), extra:slayer-hellhounds-crowd (ten others, from inside the
+// camp) and extra:slayer-hellhounds-crowd-leaves (from the master, ten others in the first count, then none).
 import { cheapestSite } from '../../../core/src/site-census';
 
 /**
@@ -83,25 +83,13 @@ export function slayerCampLoss(site: Tile, left: number, others: number, waited 
     return stock ? left * (Math.max(waited, slayerKillTicks(site, others)) - 10 * stock[0] / SLAYER_XP_PER_TICK) : 0;
 }
 
-/** Whether a new task from Turael costs less than the rest of this one. Only a camp with other players can cost that much. */
+/**
+ * Whether a new task from Turael costs less than the rest of this one. Only a camp with other players can cost that much.
+ * Before the walk to the camp the same rule starts a logged-out wait, which costs no board tick (waitCrowdGone). A smaller
+ * crowd starts none: ten live counts of the hellhounds in ten minutes gave four to six players, so a wait for fewer would run out.
+ */
 export const crowdLeaves = (site: Tile, left: number, others: number, waited = 0): boolean =>
     others >= COMPANY && slayerCampLoss(site, left, others, waited) > SKIP_MARGIN * SLAYER_SKIP_LOSS;
-
-/** The wait must save this many ticks: a relog costs 6 on each board, and the logout and the login take about 25. */
-const CROWD_WAIT_GAIN = 150;
-
-/**
- * Ticks that `left` kills lose to the other players against the same camp with nobody in it. One kill with its walk takes
- * 4 ticks and one for each 2 HP: 62 ticks a hellhound, 60 a fire giant and 43 a lesser demon, live and in practice.
- */
-export function crowdDelay(site: Tile, left: number, others: number): number {
-    const stock = stockOf(site);
-    return stock ? left * Math.max(0, stock[1] * (1 + CROWD_SHARE * others) - 4 - stock[0] / 2) : 0;
-}
-
-/** Whether to wait logged out before the walk to this camp: logged-out time costs no board tick. */
-export const crowdWaits = (site: Tile, left: number, others: number): boolean =>
-    others >= COMPANY && crowdDelay(site, left, others) > CROWD_WAIT_GAIN;
 
 export const CROWD_LOOK_MS = 30_000;
 /** 30 minutes of looks. After them the crowd rule decides as before. */

@@ -34,7 +34,7 @@ import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMoryt
 import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { slayerBones } from './slayer-bones';
-import { crowdLeaves, crowdWaits, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
+import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
@@ -2620,7 +2620,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
     /** Waits logged out until the players of a camp leave room, and logs in again. Returns the last count. */
     const waitOutCrowd = async (name: string, site: Point, left: number, others: number): Promise<number> => {
-        if (!crowdWaits(site, left, others) || !await relogAllowed(s)) return others;
+        // In a camp the monsters hold the session in combat, and the server refuses the logout.
+        if (!crowdLeaves(site, left, others) || resumesAtCamp(s.sdk.getState()?.player) || !await relogAllowed(s)) return others;
         const old = s, server = accountServer(old.name), live = isLiveWorld(server), bank = old.bankView?.() ?? null;
         const practice = practiceCrowd && { ...practiceCrowd, players: practiceCrowd.then ?? practiceCrowd.players };
         let wait: CrowdWait = { end: 'timeout', looks: 0, others };
@@ -2628,7 +2629,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         try {
             s = await relogSession(old, { beforeLogin: async () => {
                 wait = await waitCrowdGone({
-                    others, holds: n => crowdWaits(site, left, n), stop: interrupted,
+                    others, holds: n => crowdLeaves(site, left, n), stop: interrupted,
                     count: async () => (await readSlayerCensus(old.name, server, practice))?.(name, slayerSiteBox(site)) ?? null,
                     sleep: ms => live ? Bun.sleep(ms) : Promise.resolve(),
                 });
