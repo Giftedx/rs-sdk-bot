@@ -34,7 +34,9 @@ import {
     LEGENDS_BOULDER_RECLICK_TICKS,
     quietBullroarerSpot,
     watchGujuoMeditation,
+    LEGENDS_BARNABY,
     legendsGateLanding,
+    legendsGuildDone,
     shouldBurnLegendsBlessPrayer,
     shouldEquipLegendsFinalAxe,
     legendsFightLog,
@@ -415,6 +417,8 @@ try {
         q.milestone(`kit ${who}`);
     };
 
+    const questFlag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
+    const questStarted = () => questFlag() === 'started';
     // ---- A: guild, map, Gujuo ----
     const segA = async () => {
         if (inCave()) await escapeCave();
@@ -424,27 +428,31 @@ try {
         // The router keeps the cave wall runes until the wall takes them (the solo prep sets the same keep at its kit).
         q.keepForQuest(LEGENDS_RUNE_WALL);
         if (PREP_ONLY) return;
-        // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
-        if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
-            () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }, 6, 6));
-        q.milestone('gate');
-        await walk('study', { x: 2725, z: 3369 }, 1);
-        await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
-        q.milestone('notes');
-        for (let k = 0; k < 8 && !q.has(ITEM.machete); k++) {
-            await q.guard('cupboard');
-            const openC = q.findLoc((l: any) => l.x === LOC.cupboard.x && l.z === LOC.cupboard.z && l.id === 2886);
-            await q.s.direct({ type: 'walkTo', x: 2725, z: k % 2 ? 3371 : 3370, running: true, reason: 'SDK' });
-            await q.waitTicks(3);
-            await q.opLoc(openC ?? live(LOC.cupboard), openC ? 2 : 1);
-            await q.waitUntil(() => q.has(ITEM.machete) || open() || (!openC && !!q.findLoc((l: any) => l.id === 2886)), 8);
-            if (open()) await shut();
+        if (!legendsGuildDone(q.has)) {
+            // legends_guard.rs2:98-107 runs ~forcemove(2729,3348) + p_delay(0) + p_teleport(2728,3350) (5 ticks after if_close).
+            // The guard only nods at a player whose quest has started, and the gate opens by hand (legends_gate.rs2).
+            if (z() < 3350 && questStarted()) await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
+            if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
+                () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }, 6, 6));
+            q.milestone('gate');
+            await walk('study', { x: 2725, z: 3369 }, 1);
+            await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
+            q.milestone('notes');
+            for (let k = 0; k < 8 && !q.has(ITEM.machete); k++) {
+                await q.guard('cupboard');
+                const openC = q.findLoc((l: any) => l.x === LOC.cupboard.x && l.z === LOC.cupboard.z && l.id === 2886);
+                await q.s.direct({ type: 'walkTo', x: 2725, z: k % 2 ? 3371 : 3370, running: true, reason: 'SDK' });
+                await q.waitTicks(3);
+                await q.opLoc(openC ?? live(LOC.cupboard), openC ? 2 : 1);
+                await q.waitUntil(() => q.has(ITEM.machete) || open() || (!openC && !!q.findLoc((l: any) => l.id === 2886)), 8);
+                if (open()) await shut();
+            }
+            if (!q.has(ITEM.machete)) await q.fail('no machete');
+            q.milestone('machete');
+            await walk('gate inside', { x: 2728, z: 3350 }, 0);
+            await opUntil('gate out', LOC.gate, 1, () => z() <= 3349, [], 40, 6);
         }
-        if (!q.has(ITEM.machete)) await q.fail('no machete');
-        q.milestone('machete');
-        await walk('gate inside', { x: 2728, z: 3350 }, 0);
-        await opUntil('gate out', LOC.gate, 1, () => z() <= 3349, [], 40, 6);
-        await walk('to barnaby', { x: 2681, z: 3275 }, 3);
+        await walk('to barnaby', { ...LEGENDS_BARNABY }, 3);
         await must('barnaby', drive('barnaby', [/^yes please/i], () => q.lvl() === 1 && q.near(2775, 3234, 8), 60, () => { const n = npcsOf([NPC.barnaby])[0]; return n ? talkTo(n) : undefined; }));
         for (let i = 0; i < 8 && q.lvl() !== 0; i++) {
             await q.guard('plank');
@@ -555,18 +563,23 @@ try {
     };
     const segB = async () => {
         if (SOLO && process.env.LEG_B2 === '1') { await segBFight(); return; }
+        // LEG_B_BOWL=1 (with LEG_FROM=B): a run stopped after Gujuo told it about the bowl (stage 8) goes to the B kit.
+        const askWater = !(SOLO && process.env.LEG_B_BOWL === '1');
+        if (!askWater) await (await loadPrep()).buyGemsBeforeBowl(q as any);
         q.keepForQuest(LEGENDS_RUNE_WALL);
-        await enterCave('cave 1');
-        await walk('fire wall', { x: 2787, z: 9326 }, 0);
-        await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
-        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-        await q.waitTicks(1);
-        q.milestone('ungadulu');
-        await leaveCave();
-        let m = mark();
-        await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
-        q.milestone('water asked');
-        await beltNorth('out B');
+        if (askWater) {
+            await enterCave('cave 1');
+            await walk('fire wall', { x: 2787, z: 9326 }, 0);
+            await opUntil('ungadulu', LOC.fireWall, 2, () => (q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Where do I get pure water from\?$/.test(o.text)) && !(q.s.sdk.getDialog()?.options ?? []).some((o: any) => /^Who are you\?$/.test(o.text)), [/^Who are you\?$/], 90, 6);
+            await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+            await q.waitTicks(1);
+            q.milestone('ungadulu');
+            await leaveCave();
+            let m = mark();
+            await gujuo('gujuo water', [/^I need some pure water to douse some magic flames\.$/, /^Ok, thanks\.\.\. Goodbye\.$/, /^Ok thanks for your help\.$/], () => seen(/Gujuo disappears/i, m) && !open(), 500);
+            q.milestone('water asked');
+            await beltNorth('out B');
+        }
         if (SOLO) {
             await (await loadPrep()).soloSwapB(q as any);
         } else {
@@ -1108,9 +1121,8 @@ try {
         // Without LEG_FROM, a started quest reads its journal: a stage where a segment begins starts that segment (and
         // its later start), and another stage runs from A as before.
         if (process.env.LEG_FROM === undefined) {
-            const flag = () => questFlags((q.s as any).client)?.find(f => /^legends'? quest$/i.test(f.name))?.state ?? 'unknown';
-            await q.waitUntil(() => flag() !== 'unknown', 20);
-            if (flag() === 'started') {
+            await q.waitUntil(() => questFlag() !== 'unknown', 20);
+            if (questStarted()) {
                 const stage = await readQuestJournalStage(q, 'legends', /Legends Quest/i, legendsJournalStage);
                 const entry = legendsJournalEntry(stage);
                 if (entry) {

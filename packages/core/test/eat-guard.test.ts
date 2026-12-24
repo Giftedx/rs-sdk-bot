@@ -79,6 +79,21 @@ test('eats when a hit takes Hitpoints to the eat level', () => {
     expect(guard.stats()).toMatchObject({ eats: 1, healed: 20, refused: 0, yielded: false });
 });
 
+test('a worker raises the eat level of its session, and clears it again', () => {
+    const { w, s, advance, hit } = world();
+    (s as { eatAtHp?: number }).eatAtHp = 60;
+    const guard = start(s);
+    advance(1);
+    hit(40);
+    advance(3);
+    expect(w.eaten).toBe(1);
+    (s as { eatAtHp?: number }).eatAtHp = undefined;
+    hit(25);
+    advance(6);
+    expect(w.eaten).toBe(1);
+    guard.stop();
+});
+
 test('an account with low Hitpoints and no damage keeps its food and its open window', () => {
     for (const hp of [30, 20, 3]) {
         const { w, s, advance } = world({ hp });

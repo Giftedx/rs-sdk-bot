@@ -649,6 +649,9 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.papyrus, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.charcoal, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
+        // A started quest owns these two already, and then the guild has nothing more to give (legendsGuildDone).
+        addIfAvail(out, bank, LEGENDS_ITEMS.map, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 20);
         addIfAvail(out, bank, LEGENDS_ITEMS.water, 5);
@@ -767,6 +770,14 @@ export function watchGujuoMeditation(texts: readonly string[]) {
         return tick < until;
     };
 }
+
+/** The guild's part of the quest is done: Radimus gave the notes, and the cupboard the machete. */
+export function legendsGuildDone(has: (id: number) => boolean): boolean {
+    return has(LEGENDS_ITEMS.map) && has(LEGENDS_ITEMS.machete);
+}
+
+/** Captain Barnaby's quay in Ardougne. */
+export const LEGENDS_BARNABY = { x: 2681, z: 3275 } as const;
 
 // A wandering guard can take the player north of the gate while still outside its eastern wall.
 export function legendsGateLanding(x: number, z: number): boolean {
@@ -964,9 +975,9 @@ export function legendsJournalStage(body: string): number | undefined {
 
 // The segment that a journal stage starts, and the switch of its later start: the stages where a segment of
 // quest-legends.ts begins (the presets quest_legends_b to _e). Another stage has no entry.
-export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
+export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B_BOWL' | 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
 const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
-    5: { from: 'B' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
+    5: { from: 'B' }, 8: { from: 'B', env: 'LEG_B_BOWL' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
     20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 32: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
 };
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
@@ -1031,6 +1042,8 @@ export const LEGENDS_ARDY_GEM_COIN_RESERVE = 800;
 /**
  * Plans an optional stop at East Ardougne Gem Merchant for cut Ruby/Emerald/Sapphire when neither the cut nor uncut
  * gem is owned in `bank`, the shelf is not marked drained, and coins remain above the reserve (including fare buffer).
+ * With coins for a part of them it buys the ruby first: another player at the Shilo rocks left live FastHaggis one gem in
+ * 100 ticks, and one gem in 26 is a ruby.
  */
 export function legendsArdougneGemShopPlan(
     bank: Readonly<Record<number, number>>,
@@ -1041,11 +1054,9 @@ export function legendsArdougneGemShopPlan(
     for (const entry of LEGENDS_ARDY_GEM_SHOP_ITEMS) {
         if ((bank[entry.cutId] ?? 0) > 0 || (bank[entry.uncutId] ?? 0) > 0) continue;
         if (isDrained(entry.cutId)) continue;
+        if ((bank[LEGENDS_ITEMS.coins] ?? 0) < totalCost + entry.cost + LEGENDS_ARDY_GEM_COIN_RESERVE) continue;
         specs.push({ id: entry.cutId, pattern: entry.pattern, wantTotal: 1 });
         totalCost += entry.cost;
-    }
-    if (specs.length === 0 || (bank[LEGENDS_ITEMS.coins] ?? 0) < totalCost + LEGENDS_ARDY_GEM_COIN_RESERVE) {
-        return { specs: [], totalCost: 0 };
     }
     return { specs, totalCost };
 }
@@ -1190,8 +1201,8 @@ export function isLegendsFinalHeroSummonLocked(o: {
     return o.nowTick - o.firstSeenTick < LEGENDS_FINAL_HERO_DELAY_CAP_TICKS;
 }
 
-/** The coins of a started quest: the prep has bought its supplies, so the ship to Brimhaven (30) and the later fares are left. */
-export const LEGENDS_STARTED_COINS = 500;
+/** The coins of a started quest: the float of its first kit (shiloSwapLoadout 'A'), for the ship (30), the cart and Obli's shop. */
+export const LEGENDS_STARTED_COINS = 700;
 
 /** The coins that the prep's shops and the quest's fares take, for the supplies that `missingLegendsSupplies` lists. */
 export function planLegendsCoinBudget(miss: {
@@ -1232,7 +1243,16 @@ export function planLegendsCoinBudget(miss: {
 /**
  * The coins that the legends-quest row needs before it starts. Live FastHaggis started it with 3,238 coins against a budget of
  * 5,570: the prep sold steel goods for 1,559 more and spent all but 19, and Captain Barnaby asks 30.
+ * The cave wall takes the Soul rune. A started quest that still owns it has the shops of the prep ahead, so it needs the
+ * budget too: with 719 coins the prep of live FastHaggis bought law runes for 717. A run without its ruby also needs the
+ * ruby's price, until the Book of Binding shows that the gems are spent.
  */
 export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean): number {
-    return started ? LEGENDS_STARTED_COINS : planLegendsCoinBudget(missingLegendsSupplies(owned));
+    const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!;
+    const needRuby = !owned[ruby.cutId] && !owned[ruby.uncutId] && !owned[LEGENDS_ITEMS.book];
+    if (started && !owned[LEGENDS_ITEMS.soul]) return needRuby ? ruby.cost + LEGENDS_ARDY_GEM_COIN_RESERVE : LEGENDS_STARTED_COINS;
+    return planLegendsCoinBudget(missingLegendsSupplies(owned)) + (needRuby ? ruby.cost : 0);
 }
+
+/** Coins that the prep keeps out of the Magic Guild shop: the ship to Brimhaven (30) and the cart to Shilo Village. */
+export const LEGENDS_FARE_COINS = 250;

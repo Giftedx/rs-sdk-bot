@@ -1684,6 +1684,28 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         varps: { 212: 2, 213: 42 },
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), { id: 2378, count: 1 }, ...Array.from({ length: 7 }, () => ({ id: 1891, count: 1 }))] } },
+    // Live FastHaggis plan-61 stopped at the Ardougne ship with the quest started (stage 1) and the notes and the machete
+    // banked by the next prep: the run sails from Ardougne and never asks the guards, who only nod by then.
+    { key: 'extra:legends-started-notes', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=A'], timeoutMs: 600_000,
+      pass: (s: string) => ok(s) && !/^MILESTONE gate /m.test(s) && /^MILESTONE shilo /m.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2945, z: 3368 }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [],
+        // The coins and laws of live FastHaggis: the Magic Guild shop must leave the fare of the ship.
+        bank: [...LEGENDS_STRICT_BANK.map(i => i.id === LEGENDS_ITEMS.coins ? { ...i, count: 719 } : i.id === LEGENDS_ITEMS.law ? { ...i, count: 2 } : i),
+          { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
+        varps: { ...PRESETS.quest_legends!.varps, 139: 1 } } },
+    // Live FastHaggis plan-61: stopped at the Shilo gem rocks at stage 8 with every gem but the ruby. The row's knight farm
+    // leaves it in Ardougne with the ruby's price, and the run buys the ruby there before the B kit.
+    { key: 'extra:legends-bowl-resume-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && s.includes('LEG_JOURNAL {"stage":8,"from":"B","env":"LEG_B_BOWL"}') && /LEGENDS_GEM_SHOP .*"buy":\[1603\]/.test(s) && /^MILESTONE book /m.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2650, z: 3311 },
+        skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99 },
+        equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
+        bank: [[995, 2300], [563, 4], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+          [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
       pass: (s: string) => {

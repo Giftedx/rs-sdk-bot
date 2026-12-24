@@ -836,6 +836,7 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
             quest = name;
         }
         if (name !== quest) return i;
+        if (name === 'legends quest' && view.coins < legendsRowCoins(Object.fromEntries(view.ownedCounts ?? []), true)) return 0;
         const sweep = sweepQuestName(step.text);
         if (sweep && sweepFloor(sweep) > view.coins) return 0;
     }
