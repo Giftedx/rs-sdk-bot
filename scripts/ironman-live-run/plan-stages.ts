@@ -1138,7 +1138,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
     'cooks-assistant': {
         steps: [
