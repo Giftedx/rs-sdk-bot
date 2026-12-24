@@ -68,6 +68,16 @@ test('the coin price is Lowe for his shelf and Gerrant feathers past it, or the 
     expect(ironArrowSupplyCoins(1578, 1522, { ...haggis, arrows: 1578 }, 0)).toBe(0);
 });
 
+test('the coins of the spare longbows lower the price, down to no farm once they pay for the need', () => {
+    // Practice HaggisNew at arrows-own: 40 arrows, 39 headless arrows with tips, 2,754 coins, 189 spare longbows at 32 coins.
+    const own = { arrows: 40, tips: 671, headless: 39, feathers: 0, shafts: 0 }, bows = 189 * 32;
+    expect(ironArrowSupplyCoins(1000, 695, own, 2_754)).toBeGreaterThan(12_000);
+    expect(ironArrowSupplyCoins(1000, 695, own, 2_754, bows)).toBe(2_754);
+    // Short of the need, the farm brings only what the longbows leave.
+    expect(ironArrowSupplyCoins(1000, 695, own, 0, bows)).toBe(ironArrowCoins(1000, own) - bows);
+    expect(ironArrowSupplyCoins(1000, 695, { ...own, arrows: 1000 }, 0, bows)).toBe(0);
+});
+
 test('the dragon camp buys at Lowe for its kills when at least 200 arrows are short and the coins buy 100', () => {
     // Live HaggisBTW: 814,000 Ranged XP is 18 dragons short of 99, and the bones ask for 48.
     expect(campArrowGoal(814_000, 0)).toBe(18 * 24 + 100);

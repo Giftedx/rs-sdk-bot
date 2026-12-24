@@ -3257,6 +3257,38 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /ARROW_BOWS \{"sold":[1-3]\d\d,/.test(s) && /ARROW_SHOP \{.*"bought":[4-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"xpGain":0/.test(s),
     },
+    // A thousand banked arrows count once in the camp's buy: it sells bows and buys the arrows short of the goal.
+    {
+      key: 'extra:arrows-own-camp-banked',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['camp'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 87, Prayer: 70, Hitpoints: 99 },
+        bank: [{ id: 884, count: 1000 }, { id: 995, count: 56 }, { id: 847, count: 324 }],
+      },
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":[1-3]\d\d,/.test(s) && /ARROW_SHOP \{.*"bought":[2-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":1[2-9]\d\d/.test(s),
+    },
+    // Practice HaggisNew at arrows-own: 209 willow longbows and 2,754 coins. The bows pay for the arrows, with no knight farm.
+    {
+      key: 'extra:arrows-own-bows',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1000', '695'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3175, z: 3479, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 90, Prayer: 70, Hitpoints: 99 },
+        bank: [{ id: 884, count: 40 }, { id: 40, count: 671 }, { id: 53, count: 39 }, { id: 995, count: 2754 }, { id: 847, count: 209 }],
+      },
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":189,/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":(?:[789]\d\d|1\d\d\d)/.test(s),
+    },
     // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
     // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank
     // and buys 1,216 at Lowe with every coin: 1,576, over the 1,522 the row needs, so no feather is gathered.

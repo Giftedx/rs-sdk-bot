@@ -353,7 +353,9 @@ Ranged it adds is not needed at that point.
   live ticks. The hobgoblin hunt before the row shoots up to 778 arrows. The step pays with
   the owned willow longbows too (`sellBowNotes`: 32 coins each at the Varrock general store, 50 a tick). Bench: `extra:arrows-own-camp`, 234 ticks from the
   Falador bank for 187 longbows sold and 487 arrows bought (hosted run 51448988490). Live from
-  Varrock: 340 ticks for 324 longbows sold (10,892 coins) and 825 arrows bought. **Gap.** One live run.
+  Varrock: 340 ticks for 324 longbows sold (10,892 coins) and 825 arrows bought. The
+  `arrows-own` row before it sells the longbows too, less 20 for Dargaud, and farms knights only for the rest (`spareBows`,
+  `extra:arrows-own-bows`): a sale brings 191 coins a tick, knights 18. **Gap.** One live run.
 - **Claim.** One bank-owned trip brings the hides home. **Conditions.** `packages/workers/src/combat/ranged-dragons.ts` without
   `STAGED`: the shared walker to the Falador west bank, then `combatTrip` kind `black` (everything worn and carried
   banked, the bow, 700 arrows, the key, one Varrock teleport's runes and 6 sharks taken), the ground walk to the

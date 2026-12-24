@@ -1224,6 +1224,11 @@ describe('the row runner rules', () => {
         expect(loweArrowCost(IRON_ARROW_NEED - 360)).toBeLessThanOrEqual(3_000);
         expect(purchaseCost('arrows-own', 15555, live)).toBe(3_000);
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, live), live)).toBeNull();
+        // The spare longbows pay at the store beside Lowe before any knight does.
+        const bows = bank([{ id: 847, name: 'Willow longbow', count: 420 }]);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bows), bows)).toBeNull();
+        const few = bank([{ id: 847, name: 'Willow longbow', count: 120 }]);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, few), few)).toMatchObject({ short: loweArrowCost(ARROWS_OWN_GOAL) - 100 - 100 * 32 });
         // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
         expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
     });

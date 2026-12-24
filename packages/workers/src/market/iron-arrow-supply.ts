@@ -86,8 +86,9 @@ export function ironArrowCoins(target: number, s: IronArrowStock): number {
  * The coins to hold for arrows-own: the price of `goal` arrows, or the coins held when they already pay for `need`.
  * The arrows past the need are a margin that the held coins buy at Lowe; a knight farm for them walks to Ardougne and
  * back (live HaggisIron plan-46: 36 coins short of 1,218 arrows, at Lumbridge). Once a farm runs, it pays for the goal.
+ * `stockCoins` is what the spare longbows bring at the Varrock store beside Lowe: 191 coins a tick, against 18 from knights.
  */
-export function ironArrowSupplyCoins(goal: number, need: number, s: IronArrowStock, coins: number): number {
-    const full = ironArrowCoins(goal, s);
-    return coins >= ironArrowCoins(need, s) ? Math.min(full, coins) : full;
+export function ironArrowSupplyCoins(goal: number, need: number, s: IronArrowStock, coins: number, stockCoins = 0): number {
+    const full = ironArrowCoins(goal, s), funds = coins + stockCoins;
+    return Math.max(0, (funds >= ironArrowCoins(need, s) ? Math.min(full, funds) : full) - stockCoins);
 }
