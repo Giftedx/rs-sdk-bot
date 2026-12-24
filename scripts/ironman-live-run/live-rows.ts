@@ -132,6 +132,8 @@ const LEDGER = /^LEDGER ticks=(\d+)\b(?:.*\bbot=(\S+))?/;
 const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
 // A new session has a health line well before this tick.
 const FIRST_LINE_TICKS = 400;
+// A health line can come this many ticks late: after the LEDGER line of its own session.
+const LATE_LINE_TICKS = 20;
 /**
  * Adds `text` to the count. An attempt header starts a span. So does a login after the account's own LEDGER line, and a
  * tick that falls (a relog with no LEDGER line). A helper bot writes in the same log: its LEDGER line names it, and its
@@ -162,7 +164,11 @@ export function countLog(count: LogCount, text: string): void {
         if (tick === undefined) continue;
         const t = Number(tick);
         if (!spans.length) open(0, false);
-        if (t < spans.at(-1)!.last) open(spans.at(-1)!.at, true);
+        const before = spans.at(-1)!;
+        if (t < before.last) {
+            if (!ledger && before.closed && before.last - t <= LATE_LINE_TICKS) continue;
+            open(before.at, true);
+        }
         const span = spans.at(-1)!;
         if (span.first === undefined) {
             span.first = t;

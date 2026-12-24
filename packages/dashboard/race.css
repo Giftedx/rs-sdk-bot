@@ -18,10 +18,18 @@
 .rc-dot.playing { background: var(--rc-ahead); }
 .rc-dot.held { background: var(--fin-gold); }
 
+.rc-goal { display: grid; gap: 6px; padding: 9px 12px 10px; background: #111; border: 1px solid var(--fin-line); border-top: 2px solid var(--fin-gold); }
+.rc-goal strong { font: 32px/1.05 RSBold, var(--fin-font); text-shadow: 2px 2px #000; }
+.rc-track { position: relative; height: 10px; margin: 3px 1px; background: #2b2b2b; }
+.rc-track i { position: absolute; inset: 0 auto 0 0; background: #6f6f6f; }
+.rc-track u, .rc-track s { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #fff; }
+.rc-track s { background: var(--fin-gold); }
+.rc-goal-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--fin-tx-3); }
+.rc-goal-foot b { font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.rc-goal-foot span:last-child b { color: var(--fin-gold); }
+
 .rc-clock { padding: 9px 12px 10px; background: #111; border: 1px solid var(--fin-line); }
-.rc-time { display: block; color: var(--fin-tx); font: 48px/1.05 RSBold, var(--fin-font); text-align: right; text-shadow: 2px 2px #000; }
-.rc-clock.ahead .rc-time { color: var(--rc-ahead); }
-.rc-clock.behind .rc-time { color: var(--rc-behind); }
+.rc-time { display: block; color: var(--fin-tx); font: 32px/1.05 RSBold, var(--fin-font); text-align: right; text-shadow: 2px 2px #000; }
 .rc-clock.offline .rc-time, .rc-clock.held .rc-time { color: #8d8d8d; }
 .rc-clock small { display: block; text-align: right; color: var(--fin-tx-3); font-size: 11px; }
 .rc-note { margin: 0; padding: 7px 9px; background: #3a2f1c; color: #ffd9a0; overflow-wrap: anywhere; }

@@ -13,12 +13,22 @@ test('the panel shows the chosen run, else the first run, with every split and b
  expect(html).toContain('Runecraft: fire Yanille');expect(html).toContain('stage 73/79');expect(html).toContain('width:25.0%');
  expect(html.match(/<li class="rc-split/g)).toHaveLength(3);
  expect(html).toContain('<em class="ahead">−40</em>');expect(html).toContain('<em class="behind">+30</em>');
- expect(html.indexOf('DeadHaggis <small>projected')).toBeLessThan(html.lastIndexOf('MoreHaggis'));
+ expect(html.indexOf('DeadHaggis <small>forecast')).toBeLessThan(html.lastIndexOf('MoreHaggis'));
  expect(race.html(s,'nothaggis')).toContain('data-race-ticks="77"');
 });
 test('a stage over its plan says by how much, and a held run gives its reason',()=>{
  const html=race.html(state(run({state:'held',note:'owner pause',stage:{...run().stage,ticks:260}})));
- expect(html).toContain('60 over plan');expect(html).toContain('owner pause');expect(html).toContain('width:100.0%');
+ expect(html).toContain('60 over the usual');expect(html).toContain('owner pause');expect(html).toContain('width:100.0%');
+});
+test('the panel says if the run takes Overall from rank 1, and the finish and the time to beat',()=>{
+ const splits=[{id:'overall',label:'Overall',state:'open',ticks:276503,delta:null,rank:null,leader:null}];
+ const s:any=state(run({toBeat:-4356,splits}));s.splits.target={name:'<b>rival',ticks:280859};
+ const html=race.html(s);
+ expect(html).toContain('<strong class="ahead">4,356 ahead</strong>');expect(html).toContain('276,503');expect(html).toContain('&lt;b&gt;rival <b>280,859</b>');
+ expect(html).toContain('<em class="ahead">4,356 ahead</em>');expect(html).toContain('left:100.00%');
+ s.splits.runs[0].toBeat=9;expect(race.html(s)).toContain('9 behind');
+ expect(race.lines(s,'DeadHaggis')).toContainEqual(['Overall','9 behind']);
+ s.splits.target=null;expect(race.html(s)).not.toContain('rc-goal');
 });
 test('the page never prints a name or a note as HTML',()=>{
  const bad='<img src=x onerror=1>',s=run().stage;

@@ -18,6 +18,8 @@ export function raceText(race: Race, only?: string): string {
     if (!runs.length) out.push('No run is in play.');
     for (const r of runs) {
         out.push(`${r.account}  ${r.state}  clock ${n(r.clock)}  boards ${r.done}/${r.splits.length}  score ${r.score === null ? 'not known' : n(r.score)}${r.delta === null ? '' : ` (${signed(r.delta)} against ${race.best!.account})`}`);
+        const o = r.splits.find(s => s.id === 'overall');
+        if (race.target && r.toBeat !== null) out.push(`  Overall ${o!.state === 'done' ? 'at' : 'forecast at'} ${n(o!.ticks!)}: ${n(Math.abs(r.toBeat))} ticks ${r.toBeat < 0 ? 'ahead of' : 'behind'} rank 1 ${race.target.name} (${n(race.target.ticks)})`);
         if (r.note) out.push(`  held: ${r.note}`);
         if (r.stage) {
             const s = r.stage;

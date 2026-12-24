@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, BOARD_COUNT, finishedRun, raceRun, rowTitle, type PlannedRow, type RunInput } from '../src/race-splits';
+import { bestRun, BOARD_COUNT, finishedRun, overallTarget, raceRun, rowTitle, type PlannedRow, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -59,6 +59,22 @@ describe('race splits', () => {
         expect(run.next).toEqual(['Row C']);
     });
 
+    test('the Overall finish is set against rank 1 only when rank 1 has finished', () => {
+        expect(raceRun(input(), snapshot({ winner: all(400) }), null).toBeat).toBe(200);
+        const s = snapshot({ winner: all(700) });
+        expect(raceRun(input(), s, null).toBeat).toBe(-100);
+        expect(overallTarget(s)).toEqual({ name: 'winner', ticks: 700 });
+        s.boards.find(b => b.board === 'Overall')!.rows[0]!.level = 1500;
+        expect(raceRun(input(), s, null).toBeat).toBeNull();
+    });
+
+    test('a board whose row passed without it gets a finish: the last quest row, or the end of the run', () => {
+        const rows: PlannedRow[] = [{ id: 'a', label: 'A', ticks: 100, boards: [first, 'questpoints'] }, { id: 'q', label: 'Q', ticks: 50, boards: [], quests: true }, { id: 'c', label: 'C', ticks: 300, boards: [second, ...rest] }];
+        const run = raceRun(input({ order: rows, current: null }), snapshot({}), null);
+        expect(split(run, 'questpoints')).toMatchObject({ state: 'next', ticks: 200 });
+        expect(split(run, first)).toMatchObject({ state: 'open', ticks: 500 });
+    });
+
     test('a stage over its plan adds no negative time, and a row played early leaves the rows before it to play', () => {
         const over = raceRun(input({ current: { row: 'b', ticks: 900, idlePct: null } }), snapshot({}), null);
         expect(split(over, second).ticks).toBe(150);
@@ -73,8 +89,8 @@ describe('race splits', () => {
         expect(split(waiting, first)).toMatchObject({ state: 'done', ticks: 120, rank: null });
         expect(waiting.score).not.toBeNull();
         expect(split(raceRun(input({ settled: { [first]: 120 } }), snapshot({ runner: { [first]: 90 } }), null), first).ticks).toBe(90);
-        // With no such time the board has no value, and the run has no score.
-        expect(raceRun(input(), snapshot({}), null).score).toBeNull();
+        // With no such time the board is open to the end of the run.
+        expect(split(raceRun(input(), snapshot({}), null), first)).toMatchObject({ state: 'open', ticks: 600 });
     });
 
     test('a run with all boards is done, and a run between two stages has no stage', () => {

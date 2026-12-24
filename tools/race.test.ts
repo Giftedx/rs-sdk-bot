@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
 import { IRONMAN_HISCORES_FILE } from '../packages/planner/src/ironman-hiscores';
 import type { Race } from '../packages/planner/src/race-splits';
-import { joinLogs, loggedAt, readRace, stageLogNames } from '../scripts/ironman-live-run/race-read';
+import { joinLogs, loggedAt, missedTicks, readRace, settledBoards, stageLogNames, usualTicks } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
@@ -25,6 +25,28 @@ test('the log count adds every attempt, a relog, and lines cut between two reads
 test('a session total counts the ticks after the last health line', () => {
     const lines = [head('01:00:00', 'plan-02'), 'START 1 1 0', health(300), 'LOGOUT logged-out', 'LEDGER ticks=412 xp=1', 'START 1 1 0', health(90), 'LEDGER ticks=60 xp=1', health(60), ''];
     expect(countedTicks(read(lines.join('\n')))).toBe(412 + 90 + 60);
+});
+
+test('a health line that comes late, after the session total, starts no session', () => {
+    const log = [head('01:00:00', 'plan-02'), 'START 1 1 0', health(100), health(12_006), 'LEDGER ticks=12018 xp=1', health(12_016), ''].join('\n');
+    expect(countedTicks(read(log))).toBe(12_018);
+});
+
+test('a board that a later row completed adds no missed ticks to the clock', () => {
+    const boards = [{ time: 78_000, end: 77_000, ticks: 7_000 }, { time: 179_000, end: 105_000, ticks: 3_000 }, { time: 120_100, end: 119_000, ticks: 5_000 }];
+    expect(missedTicks(boards)).toEqual([1_000, 1_100]);
+});
+
+test('Quest Points stay open while a quest row is left, and a skill while the hiscores show it under 99', () => {
+    const order = [{ id: 'legends', label: '', ticks: 1, boards: [], quests: true }, { id: 'last', label: '', ticks: 1, boards: ['questpoints', 'magic', 'agility'], quests: true }];
+    const settled = (...rows: string[]) => settledBoards(order, new Map(rows.map(r => [r, `plan-${r}`])), 900, () => 800, board => board === 'magic');
+    expect(settled('last')).toEqual({ agility: 800 });
+    expect(settled('last', 'legends')).toEqual({ questpoints: 800, agility: 800 });
+});
+
+test('the usual ticks of a row are the middle one of its last three passes', () => {
+    const pass = (row: string, ticks: number, at: number) => ({ row, ticks, at });
+    expect(usualTicks([pass('a', 9_000, 1), pass('a', 500, 2), pass('a', 700, 4), pass('a', 600, 3), pass('b', 0, 1)])).toEqual(new Map([['a', 600], ['b', 0]]));
 });
 
 test('a helper bot in the same log starts no session of the account', () => {
@@ -62,7 +84,7 @@ test('stages that share a session lose no ticks between their logs, in the order
 });
 
 test('the text names each run, and says so when there is none', () => {
-    const race: Race = { at: 0, snapshotAt: null, best: null, finished: [], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: null, best: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No live run has the name Nobody. Runs: none.');
 });

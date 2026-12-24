@@ -5,8 +5,8 @@ import { boardIdOf, boardMax, ironmanBoards, OVERALL_CATEGORY, QP_CATEGORY, type
 
 export type RaceState = 'playing' | 'offline' | 'held' | 'done';
 
-/** One row of the run's planned order. `boards` are the board ids that the row completes. */
-export interface PlannedRow { id: string; label: string; ticks: number; boards: string[] }
+/** One row of the run's planned order. `boards` are the board ids that the row completes; `quests` is set when it gives Quest Points. */
+export interface PlannedRow { id: string; label: string; ticks: number; boards: string[]; quests?: boolean }
 
 export interface Split {
     id: string;
@@ -46,14 +46,22 @@ export interface RaceRun {
     done: number;
     /** The boards that one more logged-in tick costs a point on. */
     open: number;
+    /** The run's Overall finish against the time to beat (`Race.target`); negative is ahead of rank 1. Null when either is not known. */
+    toBeat: number | null;
     /** The sum of the 22 board times; null while a board has no time. */
     score: number | null;
     delta: number | null;
 }
 
-/** Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time. */
-/** `faults` says in plain words which file could not be read and what is missing for that reason. */
-export interface Race { at: number; snapshotAt: number | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
+/**
+ * Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time.
+ * `target` is rank 1 of the Overall board: the time to beat. `faults` says in plain words which file could not be read
+ * and what is missing for that reason.
+ */
+export interface Race { at: number; snapshotAt: number | null; target: Target | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
+
+/** The account that finished Overall first, and its board time. */
+export interface Target { name: string; ticks: number }
 
 export interface FinishedRun { account: string; score: number; times: Record<string, number> }
 
@@ -126,6 +134,12 @@ export function finishedRun(snapshot: IronSnapshot | null, account: string): Fin
     return { account, score, times };
 }
 
+/** Rank 1 of the Iron Man Overall board, when that account has completed it. */
+export function overallTarget(snapshot: IronSnapshot | null): Target | null {
+    const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[0];
+    return top && top.level >= boardMax(OVERALL_CATEGORY) ? { name: top.name, ticks: top.ticks } : null;
+}
+
 /** The finished run with the lowest score. */
 export function bestRun(runs: readonly FinishedRun[]): FinishedRun | null {
     return runs.reduce<FinishedRun | null>((best, r) => !best || r.score < best.score ? r : best, null);
@@ -148,6 +162,13 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         t += row.ticks;
         for (const b of row.boards) finish.set(b, t);
     }
+    // The plan's row for a board can have passed without it. Quest Points then complete with the last quest row left,
+    // and a skill has no row of its own left: it counts to the end of the run.
+    let quests = 0, end = input.clock;
+    if (at >= 0) { end += Math.max(0, planned! - cur!.ticks); if (input.order[at]!.quests) quests = end; }
+    for (const row of left) { end += row.ticks; if (row.quests) quests = end; }
+    const passedBoards = input.order.filter(r => input.passed.has(r.id)).flatMap(r => r.boards);
+    for (const b of passedBoards) if (!finish.has(b)) finish.set(b, b === boardIdOf(QP_CATEGORY) && quests ? quests : end);
     // A board that a deferred row finishes early: the last board to finish still sets Overall.
     const splits: Split[] = ironmanBoards().map(({ board, category }) => {
         const id = boardIdOf(category)!, row = rows.get(id);
@@ -169,6 +190,7 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         overall.ticks = Math.max(...skillTimes as number[]);
         if (best) overall.delta = overall.ticks - best.times[overall.id]!;
     }
+    const target = overallTarget(snapshot);
     splits.sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity));
     const next = splits.find(s => s.state !== 'done' && s.ticks !== null);
     if (next) next.state = 'next';
@@ -186,5 +208,6 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         next: left.slice(0, 3).map(r => rowTitle(r.id, r.label)),
         splits, done, open: BOARD_COUNT - done, score,
         delta: score !== null && best ? score - best.score : null,
+        toBeat: target && overall.ticks !== null ? overall.ticks - target.ticks : null,
     };
 }
