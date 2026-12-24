@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import type { BankProfile } from '../../../core/src/bank-trip';
+import { tickPackets } from '../../../core/src/shop-open';
 import { settle } from '../../../core/src/bot';
 import { depositObserved } from '../../../core/src/deposit';
 import { inProcessSdkConfig, type Session } from '../../../core/src/inprocess';
@@ -1320,16 +1321,7 @@ export async function fetchMarket(get: Get = marketGet, pause = (ms: number) => 
     return (await marketPages(get, pause)).filter((i: any) => Number.isSafeInteger(i?.id) && typeof i.name === 'string' && Number.isSafeInteger(i.basePrice)).map(toQuote);
 }
 
-export const PACKETS_PER_TICK = 5;
-export function tickPackets(want: number, perTick = PACKETS_PER_TICK): number[] {
-    const out: number[] = [];
-    for (let left = Math.floor(want); left > 0 && out.length < perTick;) {
-        const n = left >= 10 ? 10 : left >= 5 ? 5 : 1;
-        out.push(n);
-        left -= n;
-    }
-    return out;
-}
+export { tickPackets };
 
 const invHeld = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const invCoins = (s: Session) => invHeld(s, 995);

@@ -4,7 +4,27 @@
 // player's walk and the server drops the click without a message. BotActions.openShop sends Trade once and waits 10 s:
 // route chain 51583938254 seed 12 stood 23 ticks at 3013,3204 beside Wydin at 3012,3206 and the row failed. This
 // wrapper serves every openShop caller, so no worker needs a retry of its own for it.
+import {
+    classifyQuantity, MAX_SHOP_ACTION_QUANTITY, nextShopStep, shortestNameMatch, SHOP_ACTION_DEADLINE_MS, validateActionQuantity,
+} from '../../../vendor/rs-sdk/sdk/action-quantity';
+import { countById } from './inventory-count';
 import type { SessionCore } from './session-types';
+
+/** The Buy clicks that the server handles in one tick: a shop button is a user event, and it reads 5 of them a tick. */
+export const SHOP_CLICKS_PER_TICK = 5;
+/** Ticks after the first item of a batch in which the rest of the batch must come. */
+export const SHOP_BATCH_TICKS = 2;
+
+/** The Buy 10, 5 and 1 clicks of one tick that buy the most of `want`. */
+export function tickPackets(want: number, perTick = SHOP_CLICKS_PER_TICK): number[] {
+    const out: number[] = [];
+    for (let left = Math.floor(want); left > 0 && out.length < perTick;) {
+        const n = nextShopStep(left);
+        out.push(n);
+        left -= n;
+    }
+    return out;
+}
 
 /** Ticks without a step, a shop or a dialog after which a Trade click counts as dropped. */
 export const TRADE_DROPPED_TICKS = 4;
@@ -64,5 +84,61 @@ export function installShopTradeResend(s: Pick<SessionCore, 'sdk' | 'bot' | 'tic
                 else delete (s.sdk as { sendInteractNpc?: unknown }).sendInteractNpc;
             }
         }
+    };
+}
+
+type BuyFromShop = SessionCore['bot']['buyFromShop'];
+
+/**
+ * BotActions.buyFromShop sends one Buy click and waits for its items before the next one, so 1,000 arrows take 100
+ * ticks. This wrapper sends the clicks of one tick together. A buy of one click, and each buy that cannot start, goes
+ * to the SDK as before. The Iron Man shop guard judges every click with the shelf count before the batch, which is
+ * never lower than the real count, so a batch passes no click that single clicks would not.
+ */
+export function installShopBuyBatch(s: Pick<SessionCore, 'sdk' | 'bot' | 'tick'>): void {
+    const single = s.bot.buyFromShop;
+    if (typeof single !== 'function' || typeof s.sdk.sendShopBuy !== 'function') return;
+    s.bot.buyFromShop = async function (this: unknown, ...args: Parameters<BuyFromShop>): ReturnType<BuyFromShop> {
+        const [target, amount = 1] = args;
+        const asked = validateActionQuantity(amount, { max: MAX_SHOP_ACTION_QUANTITY });
+        const shop = s.sdk.getState()?.shop;
+        const lines = shop?.isOpen ? shop.shopItems : [];
+        const line = typeof target === 'object' && 'id' in target ? lines.find(i => i.id === target.id) : shortestNameMatch(lines, target);
+        const held = () => line ? countById(s.sdk.getInventory(), line.id) : 0;
+        const before = held();
+        if (!asked.valid || tickPackets(asked.amount).length < 2 || !line || line.count <= 0 || (before === 0 && s.sdk.getInventory().length >= 28)) {
+            return single.apply(s.bot, args);
+        }
+        const want = asked.amount, deadline = Date.now() + SHOP_ACTION_DEADLINE_MS;
+        let why = '';
+        for (let left = want; left > 0 && Date.now() < deadline;) {
+            const start = held();
+            let sent = 0;
+            for (const n of tickPackets(left)) {
+                const r = await s.sdk.sendShopBuy(line.slot, n);
+                if (!r.success) { why = r.message; break; }
+                sent += n;
+            }
+            if (sent === 0) break;
+            let since = 0;
+            try {
+                await s.sdk.waitForCondition(() => {
+                    const got = held() - start;
+                    if (got > 0 && !since) since = s.tick();
+                    return got >= sent || since > 0 && s.tick() - since >= SHOP_BATCH_TICKS;
+                }, 5000);
+            } catch { /* nothing came, or the session ended: the count below decides */ }
+            const got = held() - start;
+            left -= got;
+            // A short batch: the shelf, the coins or the pack ended.
+            if (why || got < sent) break;
+        }
+        const amountBought = Math.max(0, held() - before), quantity = classifyQuantity(want, amountBought);
+        return {
+            success: quantity.complete, item: s.sdk.getInventory().find(i => i.id === line.id), requestedAmount: want, amountBought, partial: quantity.partial,
+            message: amountBought > 0 ? `Bought ${line.name} x${amountBought}${quantity.complete ? '' : ` of ${want} requested`}`
+                : why || `Failed to buy ${line.name} (no coins, out of stock, or full inventory?)`,
+            reason: quantity.complete ? undefined : quantity.partial ? 'partial_fill' : 'timeout',
+        };
     };
 }

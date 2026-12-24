@@ -1199,7 +1199,8 @@ export async function runShopBuy(
         }
 
         const p = pos();
-        if (!p || p.level !== (conf.npcSpot.level ?? 0) || Math.max(Math.abs(p.worldX - conf.npcSpot.x), Math.abs(p.worldZ - conf.npcSpot.z)) > 3) {
+        // An open shop needs no walk: a walk closes it, and the next round pays the trade again.
+        if (!s.sdk.getState()?.shop?.isOpen && (!p || p.level !== (conf.npcSpot.level ?? 0) || Math.max(Math.abs(p.worldX - conf.npcSpot.x), Math.abs(p.worldZ - conf.npcSpot.z)) > 3)) {
             await passDoor(true);
             const approached = await approachShop(conf, pos(), walk, payToll, over);
             if (over() || ended) break;

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
+import { MAX_SHOP_ACTION_QUANTITY } from '../../../../vendor/rs-sdk/sdk/action-quantity';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import type { BankSellerPolicy, BuyListRequest, GEPricePlan, GETripRequest, ItemRequest, SaleRequest, ShopProfile } from './types';
 
@@ -359,9 +360,9 @@ export const PROFILES: Record<string, ShopProfile> = {
         npcSpot: { x: 3232, z: 3423 },
         bankSpot: { x: 3253, z: 3420 },
         items: [
-            { re: /^bronze arrow$/i, buyPerTick: 100 },
-            { re: /^iron arrow$/i, buyPerTick: 100 },
-            { re: /^steel arrow$/i, buyPerTick: 100 },
+            { re: /^bronze arrow$/i, buyPerTick: MAX_SHOP_ACTION_QUANTITY },
+            { re: /^iron arrow$/i, buyPerTick: MAX_SHOP_ACTION_QUANTITY },
+            { re: /^steel arrow$/i, buyPerTick: MAX_SHOP_ACTION_QUANTITY },
         ],
     },
     catherby_arrows: {
@@ -369,8 +370,8 @@ export const PROFILES: Record<string, ShopProfile> = {
         npcSpot: { x: 2821, z: 3444 },
         bankSpot: { x: 2809, z: 3441 },
         items: [
-            { re: /^bronze arrow$/i, buyPerTick: 100 },
-            { re: /^iron arrow$/i, buyPerTick: 100 },
+            { re: /^bronze arrow$/i, buyPerTick: MAX_SHOP_ACTION_QUANTITY },
+            { re: /^iron arrow$/i, buyPerTick: MAX_SHOP_ACTION_QUANTITY },
         ],
     },
     dargaud: {
