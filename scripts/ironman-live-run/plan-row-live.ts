@@ -1881,9 +1881,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         throw new Error(hold);
     };
     // When already logged out in PLAN_ROW_WAIT_OFFLINE, reload onto a newly deployed release instead of looping on stale pinned code.
-    const holdIfOfflineReleaseMoved = async () => {
+    // With the rock up, a reload takes about two minutes and another player takes the ore. The pinned code goes on, as in an
+    // online step, and the next stage edge loads the new release.
+    const holdIfOfflineReleaseMoved = async (rockUp = false) => {
         const release = await cachedReleaseForAsync([], ROOT);
-        const hold = stepReleaseHold(stageRelease, release, null);
+        const pin = rockUp ? activePin() : null;
+        const hold = stepReleaseHold(stageRelease, release, pin?.release === stageRelease ? pin.drift() : null);
         if (!hold) return;
         emit(`PLAN_ROW_RELEASE_MOVED ${JSON.stringify({ stage: stage.id, from: stageRelease.slice(0, 12), to: release.slice(0, 12), online: false })}`);
         throw new Error(hold);
@@ -2023,7 +2026,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
                 });
                 if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
-                await holdIfOfflineReleaseMoved();
+                await holdIfOfflineReleaseMoved(runite && spotterWake(Date.now()));
             }
             previous = result;
             result = await execute();
