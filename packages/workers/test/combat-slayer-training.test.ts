@@ -843,6 +843,8 @@ test('Turael skip selects Yes please, Vannaka approach retries Vannaka, and miss
     expect(slayerStallBudget('lesser demons')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('wolves')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('goblins')).toEqual({ minTicks: 85, maxTicks: 125 });
+    expect(slayerStallBudget('blue dragons')).toEqual({ minTicks: 140, maxTicks: 200 });
+    expect(slayerStallBudget('blue dragons', true)).toEqual({ minTicks: 260, maxTicks: 380 }); // 105 HP, camp GROWN_DRAGON_CAMP
     const hit = { tick: 34270, type: 'damage_dealt', damage: 12, sourceType: 'player', sourceIndex: -1, targetType: 'npc', targetIndex: 2201 } as const;
     expect(slayerCreditStalled(34272, 34137, 2201, [hit])).toBe(true); // 135 >= default 125
     expect(slayerCreditStalled(34272, 34137, 2201, [hit], 200, 140)).toBe(false); // 135 < 140 minTicks on high-HP task

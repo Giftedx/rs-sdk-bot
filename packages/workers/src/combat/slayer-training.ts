@@ -533,7 +533,10 @@ export async function readSlayerDialogue(
 
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
-export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
+// `grown`: a blue dragon of GROWN_DRAGON_CAMP has 105 HP against 50 of a baby, and a kill takes 85 ticks with a rune
+// scimitar. A practice run ended its row after 141 ticks on one of them.
+export function slayerStallBudget(name: string, grown = false): { minTicks: number; maxTicks: number } {
+    if (grown) return { minTicks: 260, maxTicks: 380 };
     if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
@@ -2050,7 +2053,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const protection = task.name === 'dagannoth' ? PROTECT.missiles : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
-    const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
@@ -2261,6 +2263,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             damageAt = Math.max(damageAt, ...(state.combatEvents ?? []).map(e => e.tick));
             const inBoxNow = (state.nearbyPlayers ?? []).filter(o => o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
             others = meanOthers(others, inBoxNow);
+            const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name, site === GROWN_DRAGON_CAMP);
             const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
             if (victim === undefined && s.tick() - campFrom >= 50) {
                 const left = task.left - credited, gap = s.tick() - since;
