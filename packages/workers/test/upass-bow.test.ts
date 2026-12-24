@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BRIDGE_ARROWS, bridgeBow, ibanCollapse, ROPE_MISS_RE, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
+import { BRIDGE_ARROWS, bridgeBow, ibanCollapse, ROPE_MISS_RE, shootBridge, SURE_PASS_ROLL_LEVEL, templeSpace, withOwnedBridgeBow, withSpareBridgeArrows } from '../src/quest/upass-bow';
 
 test('only the confirmed Iban cutscene locks temple inputs, ending immediately on landing', () => {
     const player = { worldX: 2140, worldZ: 4647, level: 1 };
@@ -53,4 +53,13 @@ test('the sure level is the first one whose stat_random(level, 160, 300) cannot 
     expect(value(SURE_PASS_ROLL_LEVEL)).toBeGreaterThanOrEqual(256);
     expect(value(SURE_PASS_ROLL_LEVEL - 1)).toBeLessThan(256);
     expect(ROPE_MISS_RE.test('The arrow just misses the rope.')).toBe(true);
+});
+
+test('each miss of the bridge rope lights a new arrow', async () => {
+    const seen: string[] = [];
+    let across = false;
+    const ops = { across: () => across, light: async (n: number) => { seen.push(`light ${n}`); }, shoot: async () => { seen.push('shoot'); across = seen.length === 6; } };
+    expect(await shootBridge(ops)).toBe(3);
+    expect(seen).toEqual(['light 1', 'shoot', 'light 2', 'shoot', 'light 3', 'shoot']);
+    expect(await shootBridge(ops)).toBe(0);
 });

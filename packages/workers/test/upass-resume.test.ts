@@ -157,8 +157,8 @@ describe('the doll search and the server', () => {
         expect(src).toContain("FROM !== 'start' && q.has(ITEM.doll) ? await searchDoll() : new Set()");
         for (const part of ['shadow', 'ashes', 'blood', 'dove']) expect(src).toContain(`if (!done.has('${part}'))`);
         expect(src).toContain('if (!holds(ITEM.robeTop) || !holds(ITEM.robeBottom)) {');
-        expect(src).toContain("if (z() > 4662) await bridge('bridge temple 1'");
-        expect(src).toContain("if (z() > 4653) await bridge('bridge temple 2'");
+        expect(src).toContain("if (z() > 4662) await bridge('temple 1')");
+        expect(src).toContain("if (z() > 4653) await bridge('temple 2')");
         for (const block of ['altar', 'out', 'lathas']) expect(src).toContain(`if (from('${block}')) {`);
         // kardia.rs2:59-61 p_delay(0) after cat pickup and quest_upass.rs2:511-523 2*p_delay(1) after dove pickup.
         expect(src).toContain('await q.waitTicks(1);');

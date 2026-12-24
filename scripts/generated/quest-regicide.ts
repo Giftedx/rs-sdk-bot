@@ -23,11 +23,11 @@ import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packag
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { crossTempleBridges, FALL_TUNNEL, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
+import { crossPassBridge, inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND, passBridgeOps } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
-import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE } from '../../packages/workers/src/quest/upass-bow';
+import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -73,6 +73,11 @@ const LEG = {
     E_CAMP: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2260,3187 2246,3183 2238,3181 P:2235,3181:2238,3181>2234,3181 2237,3167 2240,3153 2240,3150 2240,3149 C:2238,3148:2240,3149>2237,3149 C:2235,3148:2237,3149>2234,3149 C:2232,3148:2234,3149>2231,3149 2221,3151 2220,3152 W:2220,3153:2220,3152>2220,3155 2217,3159 2217,3160 C:2216,3161:2217,3160>2217,3163 C:2216,3164:2217,3163>2217,3166 C:2216,3167:2217,3166>2217,3169 2204,3178 2191,3176 2188,3171',
     CAT_I: '2194,3185 2208,3179 2216,3170 2217,3169 C:2216,3167:2217,3169>2217,3166 C:2216,3164:2217,3166>2217,3163 C:2216,3161:2217,3163>2217,3160 2220,3155 W:2220,3153:2220,3155>2220,3152 2230,3148 2231,3149 C:2232,3148:2231,3149>2234,3149 C:2235,3148:2234,3149>2237,3149 C:2238,3148:2237,3149>2240,3149 2240,3163 2232,3177 2220,3186 2210,3200 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
 };
+// A failed pit jump (Agility below 68, regicide_pitfall_falldown) costs 15 Hitpoints and drops the bot into a pit by z 9656.
+// Spikes block each pit tile, so the bot climbs the hand hold of the tile where it lands (regicide_trap_hand_holds): out
+// on the far side after a jump south, and on the near side after a jump north, where it jumps again.
+const HAND_HOLDS = 3927;
+const PIT_FALLS = 8;
 const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L: [3931, 3932, 3933], J: [3925], P: [3922], W: [3921] };
 
 // The still (regicide_fractionalizing_still.rs2): every 2 ticks the pressure needle moves by the valve (-2 at the
@@ -202,11 +207,7 @@ try {
     const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
         await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
     };
-    const bridge = async (label: string, lx: number, lz: number, ax: number, az: number) => {
-        await q.walk(`${label} approach`, [{ x: ax, z: az, tol: 0 }]);
-        const t0 = q.s.tick();
-        await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0) || q.lvl() === 0, 25);
-    };
+    const bridges = passBridgeOps(q, cross, msgSince);
     const kill = async (label: string, pick: () => any, useIban = false) => {
         const regWalker = await sessionWalker(q.s as any);
         const ibanComp = componentId('magic:iban_blast');
@@ -281,6 +282,7 @@ try {
     const tw = async (label: string, leg: string) => {
         const t1 = q.T();
         const toks = leg.split(' ');
+        let pitFalls = 0;
         for (let i = 0; i < toks.length; i++) {
             const tok = toks[i]!;
             const m = tok.match(/^([CLJPW]):(\d+),(\d+):(\d+),(\d+)>(\d+),(\d+)$/);
@@ -302,7 +304,16 @@ try {
                 return q.opLoc(l, 1);
             // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
             // Agility 69 and 60 in 100 at 99, so four tries fail 1 run in 12. A failed try leaves the bot on its tile.
-            }, () => at(dx, dz), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
+            }, () => at(dx, dz) || (k === 'J' && z() > 9000), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
+            if (!at(dx, dz)) {
+                console.log(`PIT fell ${tok} fall ${++pitFalls}`);
+                if (pitFalls >= PIT_FALLS) await q.fail(`${pitFalls} falls into the pits, ${label}`);
+                await q.step(`${label} pit out`, () => q.opLoc(q.findLoc((o: any) => o.id === HAND_HOLDS && at(o.x, o.z)) ?? { id: HAND_HOLDS, x: x(), z: z() }, 1), () => z() < 9000, 10, 4);
+                if (!at(dx, dz)) {
+                    i--;
+                    continue;
+                }
+            }
             if (i + 1 < toks.length) {
                 const remaining = crossingRecoveryTicks(k, sent, q.T());
                 if (remaining) await q.waitTicks(remaining);
@@ -331,32 +342,36 @@ try {
         await wield(`bow ${n}`, ITEM.bow);
         // The shot uses up the arrow, also when it misses the rope: a miss needs a new cloth and a new arrow. The
         // held arrows bound the loop.
-        for (let shot = 1; x() > 2442; shot++) {
-            if (!q.has(ITEM.unlit)) {
-                if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
-                if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
-                // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
-                // eat one meal, or at full HP drop one.
-                if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                    const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
-                    const before = q.inv().length;
-                    if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
-                    else {
-                        const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
-                        if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+        await shootBridge({
+            across: () => x() <= 2442,
+            light: async () => {
+                if (!q.has(ITEM.unlit)) {
+                    if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
+                    if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
+                    // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
+                    // eat one meal, or at full HP drop one.
+                    if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
+                        const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
+                        const before = q.inv().length;
+                        if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
+                        else {
+                            const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
+                            if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+                        }
+                        await q.waitUntil(() => q.inv().length < before, 4);
                     }
-                    await q.waitUntil(() => q.inv().length < before, 4);
+                    await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
                 }
-                await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
-            }
-            await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
-            await wield(`lit arrow ${n}`, ITEM.lit);
-            await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
-            const t0 = q.s.tick();
-            const missed = () => !equipped(ITEM.lit) && msgSince(ROPE_MISS_RE, t0);
-            await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442 || missed(), BRIDGE_SHOT_TICKS, 3);
-            if (x() > 2442) console.log(`ROPE missed shot ${shot}`);
-        }
+                await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
+                await wield(`lit arrow ${n}`, ITEM.lit);
+                await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
+            },
+            shoot: async () => {
+                const t0 = q.s.tick();
+                const missed = () => !equipped(ITEM.lit) && msgSince(ROPE_MISS_RE, t0);
+                await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442 || missed(), BRIDGE_SHOT_TICKS, 3);
+            },
+        });
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
         // only Ranged (quest-upass.ts has the same rule).
         const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
@@ -434,17 +449,7 @@ try {
         await cross(`skull door ${n}`, 2368, 9717, 3220, /open/i, () => q.lvl() === 1, 15);
         // Main cavern (2173,4725 level 1): the bridge east at 2121,4686, two bridges south, Iban's temple door.
         await q.walk(`to bridge north ${n}`, [{ x: 2120, z: 4686, tol: 0 }]);
-        await crossTempleBridges({
-            cross: b => bridge(`bridge ${b.name}.${n}`, b.x, b.z, b.from.x, b.from.z),
-            fell: () => q.lvl() === 0,
-            climb: async fall => {
-                await q.waitTicks(2);
-                // The first arrival in the cave ever starts a talk with Koftik (koftik.rs2 koftik_isthatyou).
-                if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 40);
-                await q.walk(`to tunnel up ${n}.${fall}`, [{ x: FALL_TUNNEL.from.x, z: FALL_TUNNEL.from.z, tol: 1 }]);
-                await cross(`tunnel up ${n}.${fall}`, FALL_TUNNEL.x, FALL_TUNNEL.z, FALL_TUNNEL.id, /ascend/i, () => q.lvl() === 1, 15);
-            },
-        });
+        for (const b of ['north', 'temple 1', 'temple 2'] as const) await crossPassBridge(b, bridges, { tag: `.${n}` });
         await q.walk(`to temple door ${n}`, [{ x: 2145, z: 4647, tol: 1 }]);
         await cross(`temple door ${n}`, 2143, 4647, 3334, /open/i, () => x() < 2100, 12);
         q.milestone(`temple${n}`);
