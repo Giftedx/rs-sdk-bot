@@ -992,6 +992,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           .reduce((all, [id, count]) => { const has = all.find(i => i.id === id); if (has) has.count += count!; else all.push({ id: id!, count: count! }); return all; }, [] as { id: number; count: number }[]),
       },
     })),
+    // The shop step of row rune-pickaxe from the knight farm of live HaggisBTW: one Falador Teleport and trout in the pack,
+    // so the first bank stop is at Falador, and it takes the runes for the way back out of the mine.
+    { key: 'extra:rune-pickaxe-from-knights', script: 'scripts/aio-market.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['shop-buy', 'nurmof', '3000', 'ITEMS=^Rune.pickaxe$', 'STOCK_TARGET=1', 'STOP_AT_TARGET=1', 'MAX_ITEMS=1', 'MAX_SPEND=32000', 'FLOAT=32000', 'COIN_RESERVE=0', 'BANK_PACK=1'],
+      presetConfig: { position: { x: 2644, z: 3312, level: 0 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99, Defence: 99, Attack: 99 },
+        inventory: [{ id: 995, count: 32_000 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 2 }, { id: 333, count: 14 }],
+        bank: [{ id: 563, count: 26 }, { id: 556, count: 90 }, { id: 555, count: 44 }] },
+      pass: s => ok(s) && /boughtTotal=1 bankedTotal=1 /.test(s), output: /ticks=(\d+) boughtTotal/, timeoutMs: 600_000 },
     // The plan row rune-pickaxe through the live path (plan-row-live.ts: funding bank read, then the aio-market
     // shop-buy nurmof step) from the druid site banks that end herb-druids, with IronKilt's bank before the row: 54,146
     // coins and the runes of 24 Falador Teleports (1 law, 3 air, 1 water). The stage receipt needs 145 quest points
@@ -1001,8 +1009,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Edgeville it walks to the trapdoor (cost 231): the teleport route costs 245 before its bank stop. The pickaxe ends
     // in the Falador east bank, the best end bank for fire-talisman (to the dark wizards: 145 from there, 204 from
     // Falador west bank).
-    // The pass checks the law runes held after the row: 23 from Yanille (one Falador Teleport), 24 from Edgeville.
-    ...([['extra:rune-pickaxe-row-edgeville', { x: 3094, z: 3491 }, 24], ['extra:rune-pickaxe-row-yanille', { x: 2612, z: 3092 }, 23]] as const).map(([key, at, laws]) => ({
+    // The pass checks the law runes held after the row: 22 from Yanille (a Falador Teleport each way), 23 from Edgeville.
+    ...([['extra:rune-pickaxe-row-edgeville', { x: 3094, z: 3491 }, 23], ['extra:rune-pickaxe-row-yanille', { x: 2612, z: 3092 }, 22]] as const).map(([key, at, laws]) => ({
       key,
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/ironman-live-run/run-module.ts',

@@ -147,6 +147,8 @@ export interface ShopStartupTeleportPlan {
  * is far (>100 tiles) away (e.g. Ardougne -> Falador/Dwarven Mine Nurmof). When buying a bounded load inside
  * an underground shop (z > 6400) with BANK_PACK=1 and a teleport landing within 55 tiles of conf.bankSpot,
  * stages 2 casts so both the outbound approach and underground-exit bank return teleport via goTo.
+ * At a bank near such a shop it stages the return cast alone: live, the way back from Nurmof took about 150 ticks on foot
+ * and 30 with the cast (case extra:rune-pickaxe-from-knights).
  * Respects worn elemental staves, Magic level, members/Plague City gates, cargo blocks, pack room, and WALK_RESERVE_COUNTS.
  */
 export function planShopStartupTeleport(o: {
@@ -171,7 +173,14 @@ export function planShopStartupTeleport(o: {
     const inv = o.inv ?? {};
     if (hasNoTeleportCargo(id => inv[id] ?? 0)) return null;
     const startDist = Math.max(Math.abs(o.from.worldX - o.bankSpot.x), Math.abs(o.from.worldZ - o.bankSpot.z));
-    if (startDist <= 100) return null;
+    const returnOnly = startDist <= 100;
+    const mayReturn = o.stopAtTarget
+        && o.bankPack
+        && Number.isFinite(o.maxItems)
+        && o.maxItems > 0
+        && o.maxItems <= 20
+        && o.npcSpot.z > 6400;
+    if (returnOnly && !mayReturn) return null;
     const infinite = new Set<number>();
     if (o.wornIds?.length) {
         const staffMap = elementalStaffRunes();
@@ -186,7 +195,7 @@ export function planShopStartupTeleport(o: {
             const req = spellLevel(t.comp);
             if (req === null || o.magicLevel < req) return null;
             const landDist = Math.max(Math.abs(t.x - o.bankSpot.x), Math.abs(t.z - o.bankSpot.z));
-            if (landDist + 40 >= startDist) return null;
+            if (!returnOnly && landDist + 40 >= startDist) return null;
             const cost = spellRunes(t.comp);
             if (!cost) return null;
             return { t, landDist, cost, laws: cost[563] ?? 0 };
@@ -195,14 +204,9 @@ export function planShopStartupTeleport(o: {
         .sort((a, b) => a.landDist - b.landDist || a.laws - b.laws);
     const minBuySlots = Number.isFinite(o.maxItems) && o.maxItems > 0 ? Math.min(o.maxItems, 16) : 16;
     for (const c of candidates) {
-        const wantReturnCast = o.stopAtTarget
-            && o.bankPack
-            && Number.isFinite(o.maxItems)
-            && o.maxItems > 0
-            && o.maxItems <= 20
-            && o.npcSpot.z > 6400
-            && c.landDist <= 55;
-        for (const casts of wantReturnCast ? ([2, 1] as const) : ([1] as const)) {
+        const wantReturnCast = mayReturn && c.landDist <= 55;
+        if (returnOnly && !wantReturnCast) continue;
+        for (const casts of wantReturnCast && !returnOnly ? ([2, 1] as const) : ([1] as const)) {
             const runes: Array<{ id: number; amount: number }> = [];
             const runeIds: number[] = [];
             let newSlots = 0;
@@ -1137,10 +1141,10 @@ export async function runShopBuy(
     }
     await enterRealm();
     if ((!preFundedStackable && !preFundedRealm) || needsPackClear) {
-        await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear, stageTele: Boolean(nearStartBank) });
+        await bank(true, { targetSpot: nearStartBank, clearPack: needsPackClear, stageTele: true });
         // A nearby map bank may have no booth or banker (Shantay chest). Fall back to the
         // shop's bank before treating the coins left in the pack as the entire budget.
-        if (nearStartBank && bankTrips === 0 && !over()) await bank(true, { clearPack: needsPackClear });
+        if (nearStartBank && bankTrips === 0 && !over()) await bank(true, { clearPack: needsPackClear, stageTele: true });
     }
 
     let approachFails = 0;

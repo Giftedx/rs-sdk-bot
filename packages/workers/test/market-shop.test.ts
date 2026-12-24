@@ -1159,7 +1159,7 @@ describe('planShopStartupTeleport', () => {
         });
     });
 
-    test('refuses to spend reserved runes from WALK_RESERVE_COUNTS, short walks, realm/via profiles, cargo, or tight packs', () => {
+    test('refuses to spend reserved runes from WALK_RESERVE_COUNTS, short walks to surface shops, realm/via profiles, cargo, or tight packs', () => {
         const base = {
             from: ardyBank,
             bankSpot: nurmof.bankSpot,
@@ -1173,7 +1173,12 @@ describe('planShopStartupTeleport', () => {
             bankPack: true,
         };
         expect(planShopStartupTeleport({ ...base, reserve: { lawrune: 10 } })).toBeNull();
-        expect(planShopStartupTeleport({ ...base, from: { worldX: 2946, worldZ: 3368, level: 0 } })).toBeNull();
+        // At the Falador bank the way there is short, and the way back from the mine still pays a cast.
+        const near = { ...base, from: { worldX: 3013, worldZ: 3355, level: 0 } };
+        expect(planShopStartupTeleport(near)).toMatchObject({ comp: 'magic:falador_teleport', casts: 1, runes: [{ id: 555, amount: 1 }, { id: 556, amount: 3 }, { id: 563, amount: 1 }] });
+        expect(planShopStartupTeleport({ ...near, reserve: { lawrune: 10 } })).toBeNull();
+        expect(planShopStartupTeleport({ ...near, npcSpot: { x: 2998, z: 3344 } })).toBeNull();
+        expect(planShopStartupTeleport({ ...near, maxItems: 100 })).toBeNull();
         expect(planShopStartupTeleport({ ...base, hasRealm: true })).toBeNull();
         expect(planShopStartupTeleport({ ...base, hasVia: true })).toBeNull();
         expect(planShopStartupTeleport({ ...base, inv: { 4033: 1 } })).toBeNull();
