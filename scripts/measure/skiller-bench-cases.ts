@@ -1718,20 +1718,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
     })),
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
-    // and the 55,000 coins of its budget, levels 1 to 99.
-    {
-      key: 'extra:slayer-ironman-full', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+    // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
+    // live NotHaggis at Slayer 94 with its laws spent.
+    ...([['full', 1, 84, 55_000, 1287], ['few-laws', 1, 28, 55_000, 1287], ['late', 94, 0, 11_100, 1231]] as const).map(([name, slayer, laws, coins, weapon]): BenchCase => ({
+      key: 'extra:slayer-ironman-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=150000'], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes('"level":99'),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 3253, z: 3420, level: 0 },
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: 1 },
-        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
-        equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
-        bank: [{ id: 995, count: 55_000 }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
-          { id: 563, count: 84 }, { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
-          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 }] },
-    },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Agility: 99, Slayer: slayer },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: weapon, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
+        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: 1601, count: 2 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+          ...(laws ? [{ id: 563, count: laws }] : []), { id: 556, count: 58 }, { id: 555, count: 33 }, { id: 557, count: 41 }, { id: 554, count: 59 },
+          { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
+          ...(name === 'late' ? [{ id: 4156, count: 1 }] : [])] },
+    })),
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     {
