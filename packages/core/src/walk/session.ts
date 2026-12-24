@@ -6,6 +6,7 @@ import { offThreadRouteWanted, queryRouteOffThread } from '../route-query';
 import type { WalkDangerResult } from '../route-worker';
 import { fareCrossingAt, fareCrossings, type FareCrossing } from '../travel';
 import { topUpFareFloat } from './fare-float';
+import { walkEat } from './harm';
 import type { PathDeps, PathTile } from './path';
 import { countById } from '../inventory-count';
 
@@ -124,7 +125,7 @@ export async function sessionWalker(s: {
             }
             return planLocal(level, from, to, avoid);
         },
-        ...(typeof s.bot?.eatFood === 'function' ? { eat: () => s.bot!.eatFood!() } : {}),
+        ...(typeof s.bot?.eatFood === 'function' ? { eat: () => walkEat(s as Parameters<typeof walkEat>[0]) } : {}),
         danger: dangerLocal,
         async dangerAsync(this: PathDeps | undefined, level: number, tiles: readonly PathTile[]) {
             if (this && this.danger !== dangerLocal) {

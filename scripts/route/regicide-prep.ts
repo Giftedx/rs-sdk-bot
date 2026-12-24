@@ -230,15 +230,28 @@ async function ensureBankLaws(
     return bank;
 }
 
+const LIMESTONE_TICKS = 600;
+
 async function mineLimestone(q: QuestPrepHandle): Promise<void> {
     await q.travel('to limestone rocks', { x: 3369, z: 3499, tol: 3 });
-    for (let i = 0; i < 40 && !q.has(REGICIDE_PREP_ITEMS.limestone); i++) {
+    // The coal, the shop items and the kit can fill the pack: the rock then gives only the "too full" box.
+    if (q.inv().length >= 28) {
+        const food = q.inv().map((i: any) => ({ slot: i.slot, op: i.optionsWithIndex?.find((o: any) => /^eat$/i.test(o.text ?? ''))?.opIndex })).find(i => i.op !== undefined);
+        if (!food) await q.fail('no free slot for the limestone');
+        for (let k = 0; k < 3 && q.inv().length >= 28; k++) {
+            await q.s.direct({ type: 'useInventoryItem', slot: food!.slot, optionIndex: food!.op, reason: 'SDK' });
+            await q.waitUntil(() => q.inv().length < 28, 6);
+        }
+    }
+    // One click mines until the rock gives its stone, so the account stays on a rock while it is up.
+    const deadline = q.s.tick() + LIMESTONE_TICKS;
+    while (q.s.tick() < deadline && !q.has(REGICIDE_PREP_ITEMS.limestone)) {
         await q.guard('mine limestone');
         await drainDialogs(q);
         const rocks = (q.st()?.nearbyLocs ?? [])
             .filter((l: any) => (l.id === 4027 || l.id === 4028 || l.id === 4029) && (l.optionsWithIndex ?? []).some((o: any) => /mine/i.test(o.text ?? '')))
             .sort((a: any, b: any) => (a.distance ?? 999) - (b.distance ?? 999));
-        const rock = rocks[i % Math.max(1, rocks.length)];
+        const rock = rocks[0];
         if (rock) {
             await q.opLoc(rock, q.opIndex(rock, /mine/i));
             await q.waitUntil(() => q.has(REGICIDE_PREP_ITEMS.limestone) || q.dialogOpen(), 12);

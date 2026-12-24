@@ -2,6 +2,7 @@
 // safe route inside its bound, and take food from a bank before a walk that the pack food cannot cover.
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
+import { holdSessionEater } from '../sustain';
 import { waitTicks } from '../ticks';
 import type { BankStock, TripPlan } from '../trip';
 import type { WalkOptions, Walker } from '../walk-leg';
@@ -15,9 +16,23 @@ export type RouteHarm =
     | { action: 'detour'; plan: TripPlan }
     | { action: 'refuse'; plan: TripPlan; zone: string; damage: number; needHeal: number };
 
+// The food delay (consume.rs2): a second bite lands 3 ticks after the first.
+const EAT_TICKS = 3;
+
 // The head of a harm refusal: brain/src/no-route.ts parseNoRoute reads its start and target, and the planner turns
 // it into a route-danger fact (food staged first, or another job).
 export const routeDangerText = (from: Tile, to: Tile) => `walk danger from ${from.x},${from.z},${from.level}: route danger to ${to.x},${to.z},${to.level}`;
+
+// One piece of pack food for a walk. The eat guard is held for the bite: a bite with no hold counts as a script that
+// feeds itself, and the guard then sends no eat for the rest of the login (eat-guard.ts `yielded`).
+export async function walkEat(s: { sdk: object; tick?(): number; bot?: { eatFood?(target?: unknown): Promise<unknown> } }): Promise<{ success?: boolean } | undefined> {
+    const held = holdSessionEater(s.sdk);
+    try {
+        const since = (s.tick?.() ?? Infinity) - held.ateAt;
+        if (since < EAT_TICKS) await waitTicks(s as Walker, EAT_TICKS - since);
+        return await s.bot!.eatFood!() as { success?: boolean } | undefined;
+    } finally { held.release(); }
+}
 
 // Eats pack food until the Hitpoints are above `line`: one piece, then the eat delay (3 ticks), at most 28 pieces.
 // False when the Hitpoints do not get there (no food left, or the eats do not land).
@@ -26,9 +41,9 @@ export async function eatBeforeWalk(s: Walker, line: number, stop: () => boolean
     const hp = () => s.sdk.getState()?.player?.hp ?? 0;
     for (let i = 0; i < 28 && hp() <= line && !stop(); i++) {
         if (typeof bot.eatFood !== 'function') return false;
-        const r = await bot.eatFood() as { success?: boolean } | undefined;
+        const r = await walkEat(s as Parameters<typeof walkEat>[0]);
         if (r && r.success === false) return hp() > line;
-        await waitTicks(s, 3);
+        await waitTicks(s, EAT_TICKS);
     }
     return hp() > line;
 }

@@ -328,7 +328,8 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
         }
         if (!inPlace) {
             if (over()) throw Error('no prayer progress: stopped before bank work');
-            if (JSON.stringify(carried()) !== entryCarried) throw Error('no prayer progress: entry assets changed during travel');
+            // A held run counts its pack again at the bank: the eat guard can eat on the way there.
+            if (!o.held && JSON.stringify(carried()) !== entryCarried) throw Error('no prayer progress: entry assets changed during travel');
             await open();
             initial = totals();
             await deposit();
@@ -417,7 +418,9 @@ export async function runPrayer(s: Session, o: PrayerOptions, walk: Approach = a
     const placed = inPlace || nearBank();
     const targetMet = !failure && !ended && !died && !unsafe && !stopped() && level() >= goal && xp() >= targetXp && placed && toggledOn && toggledOff && preserved;
     const gained = level() - initialLevel;
-    const bonesOut = !!o.held && stop === 'input-insufficient' && buried > 0 && held() === (inPlace ? o.reserve : 0);
+    // No bone above the reserve in the seen bank and pack: the step had nothing to do, and the next steps of its row go on.
+    const noBones = !!initial && initialBones <= o.reserve;
+    const bonesOut = !!o.held && stop === 'input-insufficient' && (buried > 0 || noBones) && held() === (inPlace ? o.reserve : 0);
     const heldOk = bonesOut && !failure && !ended && !died && !unsafe && !stopped() && placed && preserved;
     return {
         ok: targetMet || heldOk,

@@ -759,7 +759,7 @@ describe('tbwt resume', () => {
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
-        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [3142, 3159, 3157, 3150], extra: [] });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [3142, 3159, 3157, 3157, 3150], extra: [] });
         expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 4)).toEqual({
             kind: 'resume', from: 4, spent: [233, 3032, 303, 401, 554, 556, 558], held: [], extra: [],
         });
@@ -815,7 +815,7 @@ describe('tbwt resume', () => {
         expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
-        expect(tbwtHeld(3)).toEqual([3142, 3159, 3157, 3150]);
+        expect(tbwtHeld(3)).toEqual([3142, 3159, 3157, 3157, 3150]);
     });
 
     test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {

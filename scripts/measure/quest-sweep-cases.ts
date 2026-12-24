@@ -175,6 +175,13 @@ function legendsPrepCases(): BenchCase[] {
         bank: [{ id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 }, { id: 1759, count: 4 },
           { id: 563, count: 5 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 329, count: 60 }, { id: 995, count: 1900 }] },
       pass: s => ok(s) && /^REGICIDE_MESSENGER \{"event":"received"/m.test(s) && !/relogs=[1-9]/.test(s) && Number(s.match(/^REGICIDE_FUNDING .*"coins":(\d+)/m)?.[1] ?? 0) >= 3000 },
+    // The whole prep but the summons, with a full pack at the limestone rock: hosted run 51642399480 seed 8 stopped there
+    // on "Your inventory is too full to hold any more limestone".
+    { key: 'extra:regicide-prep-limestone', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
+          { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 554, count: 20 }, { id: 557, count: 20 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
+      pass: ok },
     // The prep's 8 coal from the Mining Guild with the bronze pickaxe, a knife and one log, as the live Iron Man banks hold
     // them (FastHaggis plan-54: 606 ticks for 8 coal, 33 rocks clicked). The summons and the other items are banked.
     { key: 'extra:regicide-prep-coal', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', scriptArgs: [], timeoutMs: 600_000,
@@ -743,6 +750,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [227, 227, 385, 385, 385, 385].map(id => ({ id, count: 1 })),
         bank: [{ id: 3168, count: 1 }, { id: 3130, count: 1 }, { id: 3157, count: 1 }, { id: 1963, count: 1 }, { id: 995, count: 25_000 }] },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":40,/m.test(s) && /^TBWT_LATE \{"from":40,"lost":\[\]\}/m.test(s) },
+    // The early Lubufu part ran out of bait (hosted run 51642399480 seed 9): two empty vessels, one raw karambwan and the
+    // seaweed are banked. Tiadeche and Tinsay each take a vessel.
+    { key: 'extra:tbwt-two-empty-vessels', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2808, z: 3193, level: 0 }, coins: 1_200, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
+        bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
     // The whole row from the live start beside the Gnome Stronghold (NotHaggis plan-67: 4,155 ticks): the toad's legs,
     // Tribal Totem, the potion with Lubufu served before the arena, the quest.
     { key: 'extra:totem-tbwt-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,

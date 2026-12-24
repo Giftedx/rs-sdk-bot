@@ -1010,9 +1010,13 @@ try {
     }
 
     // 8. Lubufu: two talks (the second asks for 20 karambwanji), the hand-over, three questions, the apprenticeship.
+    // An apprentice without a vessel (it went to Tiadeche) gets a new one in the first talk.
     if (!q.has(ITEM.vessel)) {
         m = mark();
-        await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i], () => seen(/well then go away from here|now leave/i, m) && !q.dialogOpen(), T.lubufu, 40);
+        await q.talk('lubufu 1', lub, [/i wasn't going anywhere/i, /lost my karambwan vessel/i, /shark ate it/i],
+            () => (q.has(ITEM.vessel) || seen(/well then go away from here|now leave/i, m)) && !q.dialogOpen(), T.lubufu, 60);
+    }
+    if (!q.has(ITEM.vessel)) {
         m = mark();
         await q.talk('lubufu 2', lub, [/^talk about him/i, /^how old are you/i, /i could help collect the bait/i, /you sound like you could do with the help/i],
             () => seen(/return here as soon as you have caught 20 karambwanji/i, m) && !q.dialogOpen(), T.lubufu, 80);

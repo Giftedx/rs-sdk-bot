@@ -1696,6 +1696,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // The same with Legends' Quest complete and Prayer 90: the hunt buries the bones (slayer-bones.ts). Blue dragons start at
+    // the grown ones and go on at the babies. A grown one gives 1,050 Slayer XP and a baby 500, so the count of grown ones
+    // decides whether level 50 comes 1 to 5 kills before the end of the task.
+    ...([['blue-dragons', 25, 60, 50, 3145, 9914], ['trolls', 18, 37, 50, 3212, 9550]] as const).map(([name, task, left, target, x, z]): BenchCase => ({
+      key: 'extra:slayer-bones-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && Number(s.match(new RegExp('MILESTONE slayer task=' + name.replace('-', ' ') + ' credited=(\\d+) '))?.[1] ?? 0) >= left - 5 && /SLAYER_BONES \{"buried":[1-9]/.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 90, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
+        bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
+    })),
+    // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.
+    { key: 'extra:bone-yard-prayer', script: 'scripts/route/bone-yard.ts', preset: 'fresh_lumbridge', scriptArgs: ['98', 'CAP=6000'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 97, Magic: 99, Agility: 99 },
+        equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        bank: [{ id: 329, count: 60 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 554, count: 40 }] } },
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
     ...([['', 57, 57], ['-short', 5, 26]] as const).map(([name, left, target]): BenchCase => ({

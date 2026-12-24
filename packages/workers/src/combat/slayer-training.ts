@@ -33,6 +33,7 @@ import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { TAVERLEY_ROUTE } from './melee-gather';
+import { slayerBones } from './slayer-bones';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
@@ -140,7 +141,7 @@ export const VANNAKA_CAMPS = {
     'trolls': camp(2848, 3678, [1106, 1107, 1108, 1109, 1110, 1111, 1112]),
     // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
     // The six babies behind the dusty gate stand among three blue dragons (105 HP) that attack first: a fight with one ran past
-    // 125 ticks, and the task took no fewer ticks there. Case extra:slayer-site-blue-dragons.
+    // 125 ticks, and the task took no fewer ticks there. Case extra:slayer-site-blue-dragons. GROWN_DRAGON_CAMP is for the bones.
     'blue dragons': camp(2896, 9766, [52]),
     // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
     'hellhounds': camp(2860, 9840, [49]),
@@ -152,6 +153,15 @@ export const VANNAKA_CAMPS = {
     // shoot at once, so this camp uses Protect from Missiles and kills the melee ones (120 HP) first.
     'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
 };
+/**
+ * The three blue dragons (105 HP, dragon bones) behind the dusty gate. A kill takes about 73 ticks and pays twice the
+ * Slayer XP of a baby, so the camp serves an account that buries the bones (slayer-bones.ts). Protect from Melee stops
+ * their bite, and the anti-dragon shield leaves up to 5 of the fire: about 11 HP a kill. With the food gone the hunt goes
+ * on at the babies, who cannot hit through the prayer. Case extra:slayer-bones-blue-dragons.
+ */
+export const GROWN_DRAGON_CAMP: Camp = { ...camp(2901, 9800, [55, 52]), first: [55] };
+/** HP at which a hunt with no food left moves from the grown dragons to the babies: three fires and the walk out. */
+export const GROWN_DRAGON_LEAVE_HP = 45;
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
 // turns a short task that gives almost no XP into a task at the normal rate. A strong account uses these camps.
@@ -190,7 +200,7 @@ const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
+    'fire giants', 'blue dragons', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -523,7 +533,10 @@ export async function readSlayerDialogue(
 
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
-export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
+// `grown`: a blue dragon of GROWN_DRAGON_CAMP has 105 HP against 50 of a baby, and a kill takes 85 ticks with a rune
+// scimitar. A practice run ended its row after 141 ticks on one of them.
+export function slayerStallBudget(name: string, grown = false): { minTicks: number; maxTicks: number } {
+    if (grown) return { minTicks: 260, maxTicks: 380 };
     if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
@@ -1233,7 +1246,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         } else if ((p()?.worldZ ?? 9999) > 9780) {
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
-    } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
+    } else if (dest.x < 2880 && ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810)) {
         // Pre-drink Antipoison before crossing the m44_153 Poison spider corridor (poisons through PFM).
         if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
             const until = await antipoison(s);
@@ -2022,8 +2035,9 @@ async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<bool
 }
 
 async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, done: () => boolean, stop: () => boolean, walk: Walk, poison: PoisonState, remainingXp = 0, crowd: { site: Camp; leave: boolean } = { site: slayerCamp(task.name, k => s.sdk.getSkill(k)?.baseLevel ?? 1), leave: false }): Promise<number> {
-    const site: Camp = crowd.site;
+    const bones = slayerBones(s);
     const eater = s as { eatAtHp?: number };
+    let site: Camp = task.name === 'blue dragons' && bones.pay() ? GROWN_DRAGON_CAMP : crowd.site;
     const inCaveTask = FREMENNIK_CAVE_TASKS.has(task.name);
     const crawlers = task.name === 'cave crawlers';
     const burrow = task.name === 'kalphite';
@@ -2039,7 +2053,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const protection = task.name === 'dagannoth' ? PROTECT.missiles : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
-    const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
@@ -2159,7 +2172,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let lastPosX: number | undefined, lastPosZ: number | undefined;
         let lastRepositionAt = -99, lastPatrolAt = -99, emptySince: number | undefined;
         let lastLevelClick = -99;
-        const crowdBox = slayerSiteBox(site);
+        let crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false;
         const skipNpcUntil = new Map<number, number>();
         while (!stop()) {
@@ -2202,7 +2215,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                         if (laws) await s.bot.pickupItem(laws);
                     }
                 }
-                if (credited === task.left || done()) return credited;
+                if (credited === task.left || done()) {
+                    await bones.last();
+                    return credited;
+                }
                 if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
                     offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
@@ -2210,6 +2226,18 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     since = campFrom = s.tick();
                     continue;
                 }
+            }
+            if (site === GROWN_DRAGON_CAMP && ((player.hp ?? 99) <= GROWN_DRAGON_LEAVE_HP && !slayerFoodHeal(s.sdk.getInventory()) || !bones.pay())) {
+                console.log('SLAYER_GROWN_DRAGONS ' + JSON.stringify({ kills: credited, left: task.left - credited, hp: player.hp }));
+                offence.release();
+                site = crowd.site;
+                await enterSite();
+                activeSite = site;
+                crowdBox = slayerSiteBox(site);
+                skipNpcUntil.clear();
+                emptySince = victim = lostAt = undefined;
+                since = campFrom = s.tick();
+                continue;
             }
             // Not only after a kill: the points also fall on the walks and waits between two kills.
             if (slayerAltarDue(state.prayers?.prayerPoints ?? 0, victim !== undefined)) {
@@ -2235,6 +2263,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             damageAt = Math.max(damageAt, ...(state.combatEvents ?? []).map(e => e.tick));
             const inBoxNow = (state.nearbyPlayers ?? []).filter(o => o.x >= crowdBox.minX && o.x <= crowdBox.maxX && o.z >= crowdBox.minZ && o.z <= crowdBox.maxZ).length;
             others = meanOthers(others, inBoxNow);
+            const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name, site === GROWN_DRAGON_CAMP);
             const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
             if (victim === undefined && s.tick() - campFrom >= 50) {
                 const left = task.left - credited, gap = s.tick() - since;
@@ -2325,6 +2354,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (active) lastFightAt = now;
             const toggled = now - lastFightAt <= 5 && offence.tick(!!state.dialog?.isOpen);
             if (now - lastFightAt > 5) offence.release();
+            const noFight = victim === undefined && !state.nearbyNpcs.some(n => site.ids.includes(n.id) && n.hp !== 0);
+            if (await bones.take(noFight)) continue;
+            if (bones.bury(noFight)) {
+                await waitTicks(s, 1);
+                continue;
+            }
             const levelUp = isLevelUpDialog(state);
             if (levelUp && active) {
                 const sentAt = s.tick();
@@ -2422,6 +2457,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         eater.eatAtHp = undefined;
         offence?.release();
         prayer?.release();
+        if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();
             console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget));

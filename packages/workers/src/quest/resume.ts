@@ -26,7 +26,7 @@ export type QuestResume = {
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
     readonly from?: (stage: number) => number | undefined;
     // Quest items that the account got before a stage and that the script needs: the sweep withdraws them when the
-    // pack and the worn slots do not hold them.
+    // pack and the worn slots do not hold them. An id that stands twice asks for two.
     readonly held?: (stage: number, count?: (id: number) => number) => readonly number[];
     // Items that the sweep stages beyond the preset pack at a stage: the price of a lost quest item that the script
     // gets again.
@@ -1424,7 +1424,8 @@ export function tbwtLateTools(from: number, held: (id: number) => number): reado
 export function tbwtHeld(stage: number): readonly number[] {
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
-        case 3: return [3142, 3159, 3157, 3150];
+        // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
+        case 3: return [3142, 3159, 3157, 3157, 3150];
         case TBWT_LATE.tinsayIntro:
         case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
         case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];

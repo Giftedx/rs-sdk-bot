@@ -88,6 +88,9 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
+    /** The Herblore reward picks of this step in an order whose Slayer kills pay the last Prayer XP (slayerPaysPrayer): the row
+     *  runner runs only the step with the count that plan-row-live.ts legendsHerbPicks chooses. */
+    legendsHerbPicks?: number;
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
@@ -140,6 +143,8 @@ const DRAGON_BONES = 536, GOLD_RING = 1635;
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
+/** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
+export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
  *  still to come. */
 export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow PRAYER_99_BONES=1 PRAYER_PENDING_XP=quests';
@@ -860,7 +865,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             { text: 'scripts/route/tbwt-agility-potion.ts', quest: 'Tai Bwo Wannai Trio' },
             sweep('tbwt', 'Tai Bwo Wannai Trio'),
         ],
-        evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village)',
+        evidence: 'research/quest-points-board.md (Jungle Potion runs with Shilo Village); extra:tbwt-two-empty-vessels (Tai Bwo Wannai Trio with both vessels empty)',
     },
     // A row of its own (ironman-boards.json lundail-runes), so the trip has its own price and strict proof. An account
     // that completed Regicide bought the float on the regicide Lundail visit (REGICIDE_FLOAT_ARGS) and can have spent
@@ -1073,20 +1078,23 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             // BONE_RESERVE=1 keeps the dragon bone that Watch Tower gives Toban.
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=536 BURY_HELD=1 BONE_RESERVE=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 536, needsOwnedMin: 2 },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
+            // The Wilderness bone yard: 28 Prayer XP a tick with its walk (extra:bone-yard-prayer), against 13-17 for the dragons
+            // and 4-8 for the giants live. It ends ok when players or an empty yard make it slow, and the next steps go on.
+            { text: BONE_YARD_STEP, trains: { skill: 'Prayer', level: 99 } },
             { text: PRAYER_DRAGON_STEP, trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 861, prayerBones: true, prayerBonesMin: 5 },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-fighter.ts giant BANK_PACK=1 BURY_BONES=1 RECONCILE_LOADOUT=1 PRAYER_TARGET=99 MAX_KILLS=900 CAP=40000', trains: { skill: 'Prayer', level: 99 } },
             { text: 'scripts/aio-skiller.ts prayer bury BONE_ID=532 BURY_HELD=1 MAX_BURY=500 CAP=5000 TARGET_LEVEL=99', trains: { skill: 'Prayer', level: 99 }, needsOwnedId: 532 },
         ],
-        evidence: 'extra:giant-bury-big-bones-99 (hosted run 48753437453) and skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99',
+        evidence: 'extra:bone-yard-prayer (the yard, 2,221 ticks for 62,475 XP), extra:giant-bury-big-bones-99 (hosted run 48753437453) and skiller:prayer:bury with BONE_ID=536+532 BURY_HELD=1 TARGET_LEVEL=99',
     },
     regicide: {
         steps: [
             { text: `scripts/route/regicide-prep.ts EADGAR_GRAIN=10 ${REGICIDE_FLOAT_ARGS}`, quest: 'Regicide' },
             sweep('regicide', 'Regicide'),
         ],
-        evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts; extra:regicide-prep-messenger-coins (coins in the messenger wait)',
+        evidence: 'haggis-boards.json quests-long Regicide via regicide-prep.ts and quest-regicide.ts; extra:regicide-prep-messenger-coins (coins in the messenger wait); extra:regicide-prep-limestone (a full pack at the limestone rocks)',
     },
     'qp-troll-chain': {
         steps: [
@@ -1118,7 +1126,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
         spareAlch: SLAYER_SALE_RUNES,
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
@@ -1489,11 +1497,24 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 }
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** Whether `order` trains Slayer between Legends' Quest and the Prayer row. The bones of the Slayer kills
+ *  (packages/workers/src/combat/slayer-bones.ts) then pay Prayer, and the Legends' Quest rewards go to Herblore first. */
+export function slayerPaysPrayer(order: readonly string[]): boolean {
+    const [legends, slayer, prayer] = ['legends-quest', 'slayer-99', 'pray-finish'].map(row => order.indexOf(row)) as [number, number, number];
+    return legends >= 0 && legends < slayer && slayer < prayer;
+}
+/** Legends' Quest gives four picks. The last stays with Prayer, whose bones cannot replace all four. */
+export const LEGENDS_MAX_HERB_PICKS = 3;
+const legendsHerbSteps = (): RowStep[] => Array.from({ length: LEGENDS_MAX_HERB_PICKS + 1 }, (_, n) => LEGENDS_MAX_HERB_PICKS - n).map(herb => ({
+    text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=${[0, 1, 2, 3].map(i => (i < herb ? 'Herblore' : 'Prayer')).join(',')}`,
+    quest: 'Legends Quest', legendsHerbPicks: herb,
+}));
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
  *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
     const spec = PLAN_ROWS[row];
     if (!spec || !('steps' in spec)) return spec;
+    if (row === 'legends-quest' && slayerPaysPrayer(order)) return { ...spec, steps: legendsHerbSteps() };
     const moves = questMoves(order);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
