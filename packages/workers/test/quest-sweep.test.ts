@@ -4660,15 +4660,18 @@ test('nearestBanks from Karamja prices ferry exits (Ardougne South Bank from TBW
 
  // Tai Bwo Wannai (Timfraku, 2781,3087) -> Brimhaven ferry -> Ardougne Port (2683,3271) -> Ardougne South Bank (2655,3283), NOT Yanille (2613,3092).
  expect((nearestBanks({ x: 2781, z: 3087, level: 0 })[0] as { site?: string })?.site).toBe('bank:ardougne-south-bank:0');
- // With law runes both teleports land beside a bank: the first stop after the bank decides (route chain 51624599750 seed 8
- // took Falador on the way to Hazeel Cult).
+ // With law runes a teleport lands beside a bank: the first stop after the bank decides (route chain 51624599750 seed 8
+ // took Falador at Al Kharid on the way to Shantay Pass).
  const { loadTravel } = await import('../../core/src/travel');
  const held = { lawrune: 2, airrune: 9, waterrune: 9 };
  const actor = { skills: { magic: 99 }, varps: { elenaquest: 30 }, items: Object.keys(held), counts: held, coins: 0 };
- const first = (onward?: { x: number; z: number; level: number }) => (nearestBanks({ x: 2781, z: 3087, level: 0 }, actor, loadTravel(), onward)[0] as { site?: string })?.site;
- expect(first({ x: 2566, z: 3271, level: 0 })).toBe('bank:ardougne-south-bank:0');
- expect(first({ x: 2973, z: 3312, level: 0 })).toMatch(/^bank:falador-/);
- expect(first({ x: 2566, z: 9680, level: 0 })).toBe(first());
+ const first = (at: { x: number; z: number; level: number }, onward?: { x: number; z: number; level: number }) => (nearestBanks(at, actor, loadTravel(), onward)[0] as { site?: string })?.site;
+ const alKharid = { x: 3302, z: 3161, level: 0 }, wannai = { x: 2781, z: 3087, level: 0 };
+ expect(first(alKharid)).toMatch(/^bank:falador-/);
+ expect(first(alKharid, { x: 3304, z: 3123, level: 0 })).toMatch(/^bank:al-kharid-/);
+ // The bank stop packs the runes of the next cast, so a bank nearer to the next stop on foot only does not win.
+ expect(first(wannai, { x: 2566, z: 3271, level: 0 })).toBe(first(wannai));
+ expect(first(wannai, { x: 2566, z: 9680, level: 0 })).toBe(first(wannai));
  // Brimhaven (2772,3234) -> Ardougne South Bank.
  expect((nearestBanks({ x: 2772, z: 3234, level: 0 })[0] as { site?: string })?.site).toBe('bank:ardougne-south-bank:0');
  // Musa Point (2925,3143) -> Port Sarim ferry (3029,3217) -> Draynor Bank (3092,3243).

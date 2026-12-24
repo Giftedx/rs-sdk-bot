@@ -179,6 +179,9 @@ export const PATERDOMUS_TRAPDOOR_TRAVEL: readonly Travel[] = [
 export const SPIRIT_TREE_COST = 36;
 export const GLIDER_COST = 42;
 const TELEPORT_COST = 5, NPC_COST = 15, BOAT_COST = 40;
+// The tiles that a second law rune of one cast is worth (Ardougne, Watchtower and Trollheim cost two): the Magic Guild
+// shelf asks 240 coins a law, about 13 ticks of the knights' coin farm.
+const EXTRA_LAW_COST = 20;
 
 // The ground tile the gangplank's disembark puts the player on (general_use/scripts/gangplank.rs2): two tiles
 // from the plank, away from the ship, one level down. Map lines read "level x z: id shape angle".
@@ -273,7 +276,7 @@ export function teleportTravel(records: TeleRecord[], shutDoors: ReadonlySet<str
             for (const f of froms) out.push({
                 id: `${r.id}:${d.option ?? 'to'}${f ? `@${f.x},${f.z}` : ''}`, kind: r.kind, name: d.option ? `${r.name}: ${d.option}` : r.name,
                 from: f ? { x: f.x, z: f.z, level: f.level } : null, to, coins: 0, needs, runes: r.runes ?? [], run: doorRun(run, r, f),
-                cost: r.kind === 'spirit_tree' ? SPIRIT_TREE_COST : TELEPORT_COST,
+                cost: r.kind === 'spirit_tree' ? SPIRIT_TREE_COST : TELEPORT_COST + EXTRA_LAW_COST * Math.max(0, (r.runes?.find(x => x.item === 'lawrune')?.count ?? 0) - 1),
             });
         }
     }
@@ -509,7 +512,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
 
 // The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-const TRAVEL_CACHE_VERSION = 5;
+const TRAVEL_CACHE_VERSION = 6;
 type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
@@ -618,8 +621,13 @@ const compare = (have: number, op: string, want: number | readonly number[]) =>
     op === 'in' ? (Array.isArray(want) ? want.includes(have) : have === want)
     : typeof want !== 'number' ? false
     : op === '>=' ? have >= want : op === '>' ? have > want : op === '=' ? have === want : op === '<' ? have < want : op === '<=' ? have <= want : false;
+// Quest items that a spell, jewellery or lever teleport destroys (teleport.rs2 tele_checks and post_tele_checks,
+// hauntedmine_fungus.rs2:30). Ships and gliders keep them.
+export const TELEPORT_BREAKS: readonly string[] = ['plaguesample', 'karamja_rum', 'thanainabarrel', 'mm_monkey_in_backpack', 'glowing_fungus'];
+const BREAKING_KINDS: ReadonlySet<string> = new Set(['spell', 'jewellery', 'lever']);
 // Whether this account can take this travel now. An unknown quest stage counts as not met.
 export function travelAllowed(t: Travel, a: Account): boolean {
+    if (BREAKING_KINDS.has(t.kind) && TELEPORT_BREAKS.some(i => a.items.includes(i))) return false;
     if ((a.coins ?? 0) < t.coins) return false;
     const count = (item: string) => a.counts?.[item] ?? (a.items.includes(item) ? 1 : 0);
     for (const n of t.needs) {

@@ -182,6 +182,11 @@ test('a finished Plague City with no scroll in the pack opens Ardougne Teleport 
  noteSpellRefused(c,need);
  expect(accountForSdk(sdk).questStages?.elenaquest).toBe(29);
  expect(travelAllowed(spell,accountForSdk(sdk))).toBe(false);
+ // The plague sample of Biohazard breaks in a teleport, so the pack that holds it gets none; a ship keeps it.
+ const open={skills:{},varps:{elenaquest:30},items:['plaguesample']};
+ expect(travelAllowed(spell,open)).toBe(false);
+ expect(travelAllowed({...spell,kind:'boat'} as Travel,open)).toBe(true);
+ expect(travelAllowed(spell,{...open,items:[]})).toBe(true);
  expect(readScrollStages(['complete:itwatchtower'],undefined)).toEqual({});
  expect(readScrollStages(['complete:itwatchtower'],[])).toEqual({itwatchtower:14});
 });

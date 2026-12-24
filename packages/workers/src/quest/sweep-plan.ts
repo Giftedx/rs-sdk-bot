@@ -1496,9 +1496,9 @@ const KARAMJA_EXIT_MUSA = { from: { x: 2954, z: 3147, level: 0 }, to: { x: 3029,
 const BANK_NEAR_TIE = 12;
 /**
  * The banks in the order of the way to them. With `onward` (the first stop after the bank) and an account, the banks that
- * are as near as the nearest one go in the order of the whole way: from Tai Bwo Wannai both the Falador and the Ardougne
- * Teleport land beside a bank, and Hazeel Cult starts 90 tiles from the second. A farther bank never wins, because the
- * straight way after it knows no teleport of the runes in the bank.
+ * are as near as the nearest one go in the order of the whole way: south of Al Kharid the Falador Teleport lands beside a
+ * bank, and the Al Kharid bank is as near and on the way to Shantay Pass. The way after the bank can start with a cast,
+ * because the bank stop packs the runes. So a bank that is only nearer to that stop on foot does not win.
  */
 export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[], onward?: Tile): Tile[] {
     const inPocket = at.z >= 4000 && at.z < UNDERGROUND;
@@ -1530,7 +1530,10 @@ export function nearestBanks(at: Tile, actor?: Account, edges?: readonly Travel[
     const score = (bank: Tile) => Math.min(walkDist(a, bank), ...landings.map((t) => t.cost + directWalkDist(t.to, bank)));
     const banks = knownBankRecordsFor(at).filter((b) => b.level === a.level && (b.z < 4000 || cheb(at, b) <= 64)).sort((x, y) => score(x) - score(y));
     if (!onward || !actor || inPocket || onward.level !== 0 || onward.z >= 4000 || !banks.length) return banks;
-    const nearest = score(banks[0]!), over = (bank: Tile) => score(bank) + walkDist(bank, onward);
+    const cast = Math.min(...travelEdges.filter((t) => t.kind === 'spell' && t.from === null && t.to.level === 0
+        && travelAllowed(t, { ...actor, counts: { ...actor.counts, ...Object.fromEntries(t.runes.map((r) => [r.item, r.count])) } }))
+        .map((t) => t.cost + directWalkDist(t.to, onward)));
+    const nearest = score(banks[0]!), over = (bank: Tile) => score(bank) + Math.min(walkDist(bank, onward), cast);
     const tied = banks.filter((b) => score(b) <= nearest + BANK_NEAR_TIE).sort((x, y) => over(x) - over(y));
     return [...tied, ...banks.slice(tied.length)];
 }
