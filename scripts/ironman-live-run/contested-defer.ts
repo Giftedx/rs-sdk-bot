@@ -57,6 +57,18 @@ export function holdsRow(rows: readonly string[], at: number, target: number): b
     return !!hold && target > at && !hold.after.some(r => later.includes(r)) && rows.indexOf(hold.until, at + 1) > target;
 }
 
+/** `order` as the runner plays it when no other player holds a site: each HOLD_ROWS row stands right before its `until`. */
+export function heldOrder<T extends { readonly row: string }>(order: readonly T[]): T[] {
+    const out = [...order];
+    for (const hold of HOLD_ROWS) {
+        const at = out.findIndex(r => r.row === hold.row), until = out.findIndex(r => r.row === hold.until);
+        if (at < 0 || until <= at) continue;
+        const [row] = out.splice(at, 1);
+        out.splice(until - 1, 0, row!);
+    }
+    return out;
+}
+
 /**
  * The stage that the run started last, when it has not passed: a new release, a stop or a fault ended it part-way. A restart
  * plays it before a contested row, because the account stands at its place with its kit, and the contested row is a trip

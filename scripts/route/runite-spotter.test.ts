@@ -28,11 +28,12 @@ test('a spotter run refuses the Iron Man runs, the main account and an unknown s
     expect(spotterArgs(['IrnBru', 'SITE=lumbridge'])).toEqual({ error: 'unknown SITE=lumbridge' });
 });
 
-test('AHEAD needs the served account and takes no SITE', async () => {
+test('AHEAD needs the served account, and SITE limits it to one site', async () => {
     const { spotterArgs } = await import('./runite-spotter');
     expect(spotterArgs(['IrnBru', 'AHEAD=3', 'FOR=HaggisIron'])).toEqual({ account: 'IrnBru', ahead: 3, served: 'HaggisIron', hours: 12 });
     expect(spotterArgs(['IrnBru', 'AHEAD=3'])).toEqual({ error: 'AHEAD needs FOR=<account>: the order is that account\'s' });
-    expect(spotterArgs(['IrnBru', 'AHEAD=3', 'FOR=HaggisIron', 'SITE=shilo-gems'])).toEqual({ error: 'give SITE= or AHEAD=, not both' });
+    expect(spotterArgs(['IrnBru', 'AHEAD=3', 'FOR=HaggisIron', 'SITE=shilo-gems'])).toEqual({ account: 'IrnBru', ahead: 3, served: 'HaggisIron', site: 'shilo-gems', hours: 12 });
+    expect(spotterArgs(['IrnBru', 'AHEAD=3', 'FOR=HaggisIron', 'SITE=moon'])).toEqual({ error: 'unknown SITE=moon' });
     expect(spotterArgs(['IrnBru', 'AHEAD=x', 'FOR=HaggisIron'])).toEqual({ error: 'AHEAD=x is not a row count' });
 });
 
@@ -49,6 +50,7 @@ test('AHEAD reads the served account own planned order', async () => {
     const { plannedOrder } = await import('./runite-spotter');
     const { PLAN_ACCOUNT_ENV, planStages, usePlanAccount } = await import('../ironman-live-run/plan-stages');
     const { stageRow } = await import('../ironman-live-run/stage-receipt');
+    const { heldOrder } = await import('../ironman-live-run/contested-defer');
     const before = process.env[PLAN_ACCOUNT_ENV];
     const rows = (o: { row: string }[]) => o.map(r => r.row);
     try {
@@ -57,9 +59,31 @@ test('AHEAD reads the served account own planned order', async () => {
         const haggis = rows(await plannedOrder('HaggisIron'));
         const kilt = rows(await plannedOrder('IronKilt'));
         expect(haggis).not.toEqual(kilt);
-        // The same order as the live runner of the account (live-runner.ts usePlanAccount, then planStages).
+        // The same order as the live runner of the account (live-runner.ts usePlanAccount, then planStages), with its held rows.
         usePlanAccount('HaggisIron');
-        expect(haggis).toEqual(planStages().map(st => stageRow(st.id)));
+        expect(haggis).toEqual(rows(heldOrder(planStages().map(st => ({ row: stageRow(st.id) })))));
+    } finally {
+        if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV]; else process.env[PLAN_ACCOUNT_ENV] = before;
+    }
+});
+
+test('AHEAD sees the rune axe row at the place where the runner plays it, right before Family Crest', async () => {
+    const { plannedOrder } = await import('./runite-spotter');
+    const { nextSpotStop, siteStop } = await import('../../packages/workers/src/gather/runite-spot');
+    const { PLAN_ACCOUNT_ENV } = await import('../ironman-live-run/plan-stages');
+    const before = process.env[PLAN_ACCOUNT_ENV];
+    try {
+        // Live HaggisNew plays qp-frem-ikov-misc with its rune axe still open: the written order has that row behind it.
+        const order = await plannedOrder('HaggisNew'), rows = order.map(r => r.row), axe = rows.indexOf('rune-axe');
+        expect(rows[axe + 1]).toBe('family-crest');
+        expect(axe).toBeGreaterThan(rows.indexOf('qp-frem-ikov-misc'));
+        expect(siteStop(order, 'qp-frem-ikov-misc', 2, 'heroes-runite')).toBeNull();
+        expect(siteStop(order, rows[axe - 2]!, 2, 'heroes-runite')).toEqual({ site: 'heroes-runite', row: 'rune-axe', rowsAway: 2 });
+        // The row can wait again while other players hold the rocks, so a passed row still has its spotter.
+        expect(siteStop(order, 'family-crest', 2, 'heroes-runite')).toEqual({ site: 'heroes-runite', row: 'rune-axe', rowsAway: -1 });
+        expect(siteStop(order, null, 2, 'heroes-runite')).toBeNull();
+        // One site only: the gem rocks of Family Crest are no stop.
+        expect(nextSpotStop(order, 'family-crest', 0, 'heroes-runite')).toBeNull();
     } finally {
         if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV]; else process.env[PLAN_ACCOUNT_ENV] = before;
     }
