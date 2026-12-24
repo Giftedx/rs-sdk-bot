@@ -10,13 +10,13 @@ export const BIG_BONE_XP = (150 * XP_RATE) / 10;
 
 /**
  * Prayer XP that each quest of the strict plan still pays, by its journal name: quest_priest.rs2:98, quest_grail.rs2:116,
- * priestperil.rs2:9, the three ghasts of Nature Spirit (ghast.rs2:132), and three of the four Legends' Quest rewards.
+ * priestperil.rs2:9, and three of the four Legends' Quest rewards. The 2,250 XP of the three ghasts of Nature Spirit
+ * (ghast.rs2:132) do not count: an order that trains every skill first plays that quest after Prayer 99.
  */
 export const QUEST_PRAYER_XP: Readonly<Record<string, number>> = {
     'The Restless Ghost': (11_250 * XP_RATE) / 10,
     'Holy Grail': (110_000 * XP_RATE) / 10,
     'Priest in Peril': (14_060 * XP_RATE) / 10,
-    'Nature Spirit': (3 * 300 * XP_RATE) / 10,
     'Legends Quest': 3 * 191_250,
 };
 

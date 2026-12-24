@@ -183,12 +183,23 @@ test('Mortton takes a near Loar Shadow before the shades that another player wok
 test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
     const { razmirePlanks } = await import('../src/quest/sweep-plan');
     const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };
-    expect(razmirePlanks('routequest', [coins], [])).toBe(6);
-    expect(razmirePlanks('routequest', [plank, coins], [plank])).toBe(4);
-    expect(razmirePlanks('routequest', [coins], null)).toBe(0);
-    expect(razmirePlanks('hauntedmine', [coins], [])).toBe(0);
-    expect(razmirePlanks('routequest', [], [])).toBe(0);
-    expect(razmirePlanks('routequest', [coins, ...Array(22).fill({id: 299, count:1})], [])).toBe(0);
+    expect(razmirePlanks(false, [coins], [])).toBe(6);
+    expect(razmirePlanks(false, [plank, coins], [plank])).toBe(4);
+    expect(razmirePlanks(false, [coins], null)).toBe(0);
+    expect(razmirePlanks(true, [coins], [])).toBe(0);
+    expect(razmirePlanks(false, [], [])).toBe(0);
+    expect(razmirePlanks(false, [coins, ...Array(22).fill({id: 299, count:1})], [])).toBe(0);
+});
+
+test('three blossoms get three free slots: a spare item goes first, then food', async () => {
+    const { bloomDropSlot } = await import('../src/quest/prep-utils');
+    // Hosted run 51636323746: 26 slots held left two for the blossoms, and the pouch takes only three at once.
+    const pack = (n: number, ...last: { id: number; name?: string }[]) => [...Array(n - last.length).fill({ id: 1 }), ...last].map((i, slot) => ({ ...i, slot }));
+    expect(bloomDropSlot(pack(26, { id: 385, name: 'Shark' }), 0)).toBe(25);
+    expect(bloomDropSlot(pack(26, { id: 385, name: 'Shark' }), 1)).toBeUndefined();
+    expect(bloomDropSlot(pack(25, { id: 385, name: 'Shark' }), 0)).toBeUndefined();
+    expect(bloomDropSlot(pack(27, { id: 385, name: 'Shark' }, { id: 2959 }), 0, [2959])).toBe(26);
+    expect(bloomDropSlot(pack(27), 0)).toBeUndefined();
 });
 
 test('the rum handoff uses freed banana slots only for the next Murder Mystery flour shortfall', async () => {

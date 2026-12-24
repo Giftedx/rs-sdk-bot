@@ -1,7 +1,8 @@
 // Prepare Morytania chain quest inputs: Silver sickle (2961, Nature Spirit), 30x Steel nails (1539, Myreque),
 // Death/Air runes + Haunted Mine / Mort'ton / Myreque shop supplies stocked along the Varrock -> Al Kharid -> Falador
 // loop, and fallback Catherby sharks only when banked meals are low.
-// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar]
+// Usage: bun scripts/route/morytania-prep.ts <account> [exit|fenk|fenk-bar|mortton]
+// mortton makes nothing for Nature Spirit, In Search of the Myreque and Haunted Mine, which a later row plays.
 // fenk combines the conductor bar with sickle production. fenk-bar tops up only that bar on resume.
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
@@ -342,8 +343,7 @@ async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number
 // The chain enters Morytania through Priest in Peril. Before first access the
 // one-use herb table beside the diary is intact. Keep bank recovery on resumes.
 export function morttonTableAvailable(done?: ReadonlySet<string>): boolean {
-    return !!done && !done.has('priest in peril') && !done.has('nature spirit')
-        && !done.has('shades of mortton');
+    return !!done && !done.has('priest in peril') && !done.has('shades of mortton');
 }
 
 export function tarrominTrip(s: Session, remaining: number, initialBanked: number) {
@@ -1392,7 +1392,12 @@ export function prepCheckBank(p: { worldX: number; worldZ: number; level: number
  * their own runes. Otherwise it returns null, out of Morytania by Paterdomus, the way the account came: the walker has
  * no link west of the Salve (the trapdoors are scripted steps), so a walk to Varrock from Morytania finds no route.
  */
-type SilverMode = 'fenk' | 'fenk-bar' | undefined;
+type SilverMode = 'fenk' | 'fenk-bar' | 'mortton' | undefined;
+
+/** The quests that a prep makes nothing for: the done ones, and in mode `mortton` the three that a later row plays. */
+export function prepDone(done: ReadonlySet<string>, mode: SilverMode): ReadonlySet<string> {
+    return mode === 'mortton' ? new Set([...done, 'nature spirit', 'in search of the myreque', 'haunted mine']) : done;
+}
 
 type PrepCheckOutcome =
     | { craftedSickle: boolean; nails: number; stayed: true; ticks: number }
@@ -1417,7 +1422,7 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         bankAndWorn(countOf, s.sdk.getEquipment()),
         s.sdk.getSkill('Magic')?.baseLevel ?? 1,
         s.sdk.getSkill('Smithing')?.baseLevel ?? 1,
-        journal.names,
+        prepDone(journal.names, mode),
         (s.sdk.getSkill('Fishing')?.baseLevel ?? 1) >= 76 && (s.sdk.getSkill('Cooking')?.baseLevel ?? 1) >= 80,
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
@@ -1425,7 +1430,7 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
     let work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
     if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
         && treusMealsCarry(countOf, s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) work = [];
-    if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
+    if (mode && mode !== 'mortton' && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
     if (work.length === 0) {
@@ -1468,8 +1473,8 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     // A journal that has not loaded reads as no complete quests; a plan from it rebuilds the kit of finished quests.
     const journal = await waitForCompleteQuests(s, s.name);
     if (!journal) throw Error('morytania-prep: quest journal unknown (no live flags and no status row)');
-    const done = journal.names;
-    const conductor = !!mode && !done.has('creature of fenkenstrain');
+    const done = prepDone(journal.names, mode);
+    const conductor = !!mode && mode !== 'mortton' && !done.has('creature of fenkenstrain');
     if (mode === 'fenk-bar') {
         const silver = silverTrip(id => bankCount(s, id), false, conductor);
         if (silver.rows.length && !(await withdrawBatchFast(s as any, silver.rows, undefined, { requireObservation: true })).ok) {
@@ -1664,12 +1669,12 @@ export async function morytaniaExit(s: Session) {
 if (import.meta.main) {
     const [name, mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar]');
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        const receipt = mode === 'exit' ? await morytaniaExit(s) : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' ? mode : undefined);
+        const receipt = mode === 'exit' ? await morytaniaExit(s) : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${label} ${JSON.stringify(receipt)}`);

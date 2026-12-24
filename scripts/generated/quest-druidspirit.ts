@@ -11,7 +11,7 @@ import { openQuest } from './quest-lib';
 import { guardProtectsMelee } from '../../packages/core/src/danger';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { druidBridgeJumpSettled } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, druidBridgeJumpSettled } from '../../packages/workers/src/quest/prep-utils';
 
 // NS_FROM=<stage> (or the quest sweep's journal stage, packages/workers/src/quest/resume.ts druidspiritJournalStage)
 // skips each block that the stage shows done. A started run begins in the mausoleum beside Drezel. Benches:
@@ -261,11 +261,10 @@ try {
         if (inCamp()) await jump('out 2', false);
         await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
         const ensureHarvestSpace = async () => {
-            for (let k = 0; k < 6 && 28 - q.inv().length < Math.max(1, 3 - harvest()); k++) {
-                const drop = q.inv().find((it: any) => it.id === 2959 || it.id === ITEM.journal || it.id === ITEM.usedSpell)
-                    ?? q.inv().find((it: any) => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? ''));
-                if (!drop) break;
-                await q.s.direct({ type: 'dropItem', slot: drop.slot, reason: 'SDK' });
+            for (let k = 0; k < 6; k++) {
+                const slot = bloomDropSlot(q.inv(), harvest(), [2959, ITEM.journal, ITEM.usedSpell]);
+                if (slot === undefined) break;
+                await q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
                 await q.waitTicks(1);
             }
         };

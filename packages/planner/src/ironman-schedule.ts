@@ -1588,6 +1588,50 @@ export function trySimulate(
     };
 }
 
+/**
+ * One quest that another row plays in an order that trains every skill before the last quests (skillsFirst). Legends'
+ * Quest needs 107 Quest Points, so the rows before it hold the quests with the most points a tick, and a quest that
+ * trains no open skill waits: Romeo & Juliet gives 5 points in about 360 ticks, Throne of Miscellania 1 in about 1,200
+ * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
+ * 3,600 ticks with their kit and meals. Ernest the Chicken and Black Knight's Fortress give 7 in about 1,000. `first`: the quest opens its new row.
+ */
+export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true }
+export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
+    // Family Crest ends in Varrock and Priest in Peril starts there.
+    { quest: 'Romeo & Juliet', qp: 5, ticks: 360, from: 'qp-free-late', to: 'family-crest' },
+    // Rune Mysteries ends at the Wizards' Tower, beside Draynor Manor.
+    { quest: 'Ernest the Chicken', qp: 4, ticks: 570, from: 'qp-free-late', to: 'rune-mysteries' },
+    { quest: "Black Knight's Fortress", qp: 3, ticks: 430, from: 'qp-early-late', to: 'rune-mysteries' },
+    { quest: 'Nature Spirit', qp: 2, ticks: 1_100, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
+    { quest: 'In Search of the Myreque', qp: 2, ticks: 1_000, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
+    { quest: 'Haunted Mine', qp: 2, ticks: 1_500, from: 'qp-morytania-chain', to: 'qp-fenkenstrain', first: true },
+    { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
+];
+
+/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, else none. */
+export function questMoves(order: readonly string[]): readonly QuestMove[] {
+    const late = order.indexOf('qp-free-late');
+    return ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+}
+
+const movedLists = new WeakSet<readonly IronmanActivity[]>();
+/** `activities` with the points and ticks of each moved quest in the row that plays it in `order`. A second call changes nothing. */
+export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[]): readonly IronmanActivity[] {
+    const moves = questMoves(order);
+    if (!moves.length || movedLists.has(activities)) return activities;
+    const out = activities.map(a => {
+        const share = (key: 'qp' | 'ticks') => moves.reduce((n, m) => n + (m.to === a.id ? m[key] : m.from === a.id ? -m[key] : 0), 0);
+        if (!moves.some(m => m.to === a.id || m.from === a.id)) return a;
+        const ticks = share('ticks');
+        return {
+            ...a, qp: (a.qp ?? 0) + share('qp'),
+            ...(a.ticks ? { ticks: { ...a.ticks, floor: a.ticks.floor + ticks, realistic: a.ticks.realistic + ticks } } : {}),
+        };
+    });
+    movedLists.add(out);
+    return out;
+}
+
 /** Validate prerequisites/levels/QP and simulate an explicit activity execution order. */
 export function simulateIronmanSchedule(
     orderedIds: readonly string[],
@@ -1597,7 +1641,7 @@ export function simulateIronmanSchedule(
     live?: LiveStart,
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
-    const byId = new Map(activities.map(a => [a.id, a]));
+    const byId = new Map(withQuestMoves(orderedIds, activities).map(a => [a.id, a]));
     const sim = trySimulate(orderedIds, byId, snapshot, mode, true, undefined, undefined, live);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;

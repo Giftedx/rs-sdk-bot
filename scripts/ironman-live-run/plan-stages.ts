@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -431,7 +431,9 @@ export const HERO_TELEPORT_LAWS = heroTeleportBill()[LAW_RUNE]!;
  * (core/src/walk/goto.ts withoutSpells) and the sweeps stage teleport laws from it (sweep.ts spendableLaws), so the
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
- * is absent from the order or comes before every `from` row keeps nothing.
+ * is absent from the order or comes before every `from` row keeps nothing. An `optional` hold keeps nothing in an order
+ * that plays its `until` row after slayer-99: those teleports move the Quest Points board alone, and the held laws would
+ * make each earlier row and the Slayer grind walk while up to 4 boards are open.
  * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
  * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
@@ -460,7 +462,7 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     if (at < 0) return out;
     for (const h of holds) {
         const until = order.indexOf(h.until);
-        if (until < 0) continue;
+        if (until < 0 || (h.optional && order.includes('slayer-99') && order.indexOf('slayer-99') < until)) continue;
         const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
         if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
@@ -1136,7 +1138,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
     'cooks-assistant': {
         steps: [
@@ -1486,6 +1488,28 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
+ *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
+export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
+    const spec = PLAN_ROWS[row];
+    if (!spec || !('steps' in spec)) return spec;
+    const moves = questMoves(order);
+    const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
+    if (!moves.some(m => m.from === row || m.to === row)) return spec;
+    const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
+        const from = PLAN_ROWS[m.from]!;
+        return 'steps' in from ? from.steps.filter(s => s.quest === m.quest) : [];
+    });
+    const opening = added(true);
+    const prep = opening.some(s => s.quest === 'Nature Spirit') ? [{ text: 'scripts/route/morytania-prep.ts fenk', afterInPlace: true as const }] : [];
+    const kept = spec.steps.filter(s => !s.quest || !gone.has(s.quest)).map(s => gone.has('Nature Spirit') && s.text === MORYTANIA_PREP
+        ? { ...s, text: `${MORYTANIA_PREP} mortton` } : s);
+    // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
+    const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
+    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };
+}
+
 export interface PlanRowInfo {
     index: number;
     row: string;
@@ -1515,7 +1539,7 @@ export function planStages(): readonly StageDef[] {
     const stages: StageDef[] = [];
     const info = new Map<string, PlanRowInfo>();
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
-        let spec = PLAN_ROWS[row];
+        let spec = planRowSpec(row, order);
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
         if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
@@ -1544,7 +1568,7 @@ export function planStages(): readonly StageDef[] {
         if (!step) throw Error(`No placement for ${id}`);
         const act = byId.get(step.id);
         qp += step.qpGained;
-        const spec = PLAN_ROWS[step.id];
+        const spec = planRowSpec(step.id, order);
         const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel }
             : id === 'slayer-99' ? { skill: 'Slayer', level: 99 } : undefined;
         for (const s of step.skillsCompletedHere) {
