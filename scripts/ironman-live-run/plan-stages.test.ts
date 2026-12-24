@@ -142,6 +142,8 @@ describe('the optimized-order stage plan', () => {
         expect(texts('qp-morytania-chain')).toContain('scripts/route/morytania-prep.ts mortton');
         expect(texts('qp-fenkenstrain')[0]).toBe('scripts/route/morytania-prep.ts fenk');
         expect(quests('qp-fenkenstrain', order).slice(1, 4)).toEqual(['Nature Spirit', 'In Search of the Myreque', 'Haunted Mine']);
+        // The mine has no way on foot to the thread shop of the next step.
+        expect(texts('qp-fenkenstrain')[4]).toBe('scripts/route/morytania-prep.ts exit');
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
         expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
