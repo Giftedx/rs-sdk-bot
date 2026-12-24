@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {packQuests,expandQuests} from './quest-pack';
 import {tailLines,cachedTail} from './jsonl-tail';
-import {bindRetry} from './bind-retry';
+import {bindRetry,claimPort} from './bind-retry';
 import {withoutClocks,pushDue,HEARTBEAT_MS} from './publish-relay';
 
 const journal=(done:number[],started:number[]=[])=>[1,2,3,4].map(id=>({id,name:'Q'+id,state:done.includes(id)?'complete':started.includes(id)?'started':'not started'}));
@@ -59,6 +59,16 @@ test('a busy port is asked again, another error is not',async()=>{
  expect(await bindRetry(busy,{waitMs:7,sleep:async ms=>{waits.push(ms);}})).toBe('bound');expect(calls).toBe(3);expect(waits).toEqual([7,7]);
  await expect(bindRetry(()=>{throw Object.assign(Error('denied'),{code:'EACCES'});},{sleep:async()=>{}})).rejects.toThrow('denied');
  let n=0;await expect(bindRetry(()=>{n++;throw Object.assign(Error('in use'),{code:'EADDRINUSE'});},{tries:3,sleep:async()=>{}})).rejects.toThrow('in use');expect(n).toBe(3);
+});
+
+test.if(process.platform==='win32')('one process owns the dashboard port, and its end frees it',async()=>{
+ const port=50_000+process.pid%10_000,code=`const {claimPort}=await import(${JSON.stringify(join(import.meta.dir,'bind-retry.ts'))});await claimPort(${port});console.log('owner');await Bun.sleep(20_000);`;
+ const owner=Bun.spawn([process.execPath,'-e',code],{stdout:'pipe',windowsHide:true});
+ try{
+  const first=await owner.stdout.getReader().read();expect(new TextDecoder().decode(first.value)).toContain('owner');
+  await expect(claimPort(port)).rejects.toMatchObject({code:'EADDRINUSE'});
+ }finally{owner.kill();await owner.exited;}
+ await bindRetry(()=>claimPort(port),{waitMs:50});
 });
 
 test('a push waits while only clocks change, and goes after the heartbeat',()=>{

@@ -9,7 +9,7 @@
 // Files it keeps: .practice/events.jsonl (phase changes), .practice/results.jsonl (RESULT lines),
 // .practice/rank-history.jsonl (rank changes). It reads .practice/vault-log.jsonl (the banker's transfers).
 import { join } from 'node:path';
-import { bindRetry } from './bind-retry';
+import { bindRetry, claimPort } from './bind-retry';
 import { reloadDue, respawnDaemon } from '../core/src/live-reload';
 import { HOST, PORT, sourceRoot, startMapBuild, startedAt } from './server/config';
 import { startMarketRefresh } from './server/market';
@@ -19,6 +19,7 @@ import { startHiscoresRefresh, startWorldFeed } from './server/world';
 
 // Bind first: a second start that loses the port exits before it opens a world-feed socket or reads the hiscores and
 // the market. The state builds on demand, so a request before the collectors' first pass still gets an answer.
+await bindRetry(() => claimPort(PORT), { log: console.log });
 const dashboardServer = await bindRetry(() => Bun.serve({
     hostname: HOST,
     port: PORT,
