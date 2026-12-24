@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { BOW_FLOOR_COINS, bowsForCoins, nextSale, runStockStaffCli, salePlan, stockStaffWanted } from '../src/market/stock-staff';
+import { BOW_FLOOR_COINS, CAMP_BOWS_KEPT, bowsForCoins, nextSale, runStockStaffCli, salePlan, spareBows, stockStaffWanted } from '../src/market/stock-staff';
 import { shopUnitPrice } from '../src/market/shop-price';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -49,4 +49,6 @@ test('the longbows for a coin shortage are priced at the store floor and stop at
     expect(bowsForCoins(1_000, 324)).toBe(32);
     expect(bowsForCoins(50_000, 324)).toBe(324);
     expect(bowsForCoins(-5, 324)).toBe(0);
+    expect(spareBows(209)).toBe(209 - CAMP_BOWS_KEPT);
+    expect(spareBows(5)).toBe(0);
 });

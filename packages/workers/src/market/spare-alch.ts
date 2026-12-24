@@ -11,6 +11,7 @@ import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { certId, objPack } from '../../../core/src/obj-pack';
 import { stopFilePaths } from '../../../core/src/practice-paths';
 import { readShopSeenFor, shelfNow, type ShopSeen } from '../../../core/src/shop-seen';
+import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
@@ -43,7 +44,7 @@ export const SPARE_ALCH_MIN_GAIN = 5_000;
 export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number; skills: readonly string[]; quests: readonly string[] }[] = [
     { id: 1409, name: 'Staff of iban', cost: 42_500, skills: ['Magic'], quests: ['underground pass', 'regicide'] },
     { id: 1275, name: 'Rune pickaxe', cost: 32_000, skills: ['Mining', 'Runecraft', 'Smithing'], quests: [] },
-    { id: 1359, name: 'Rune axe', cost: 12_800, skills: ['Woodcutting', 'Firemaking', 'Fletching'], quests: [] },
+    { id: 1359, name: 'Rune axe', cost: 12_800, skills: ['Woodcutting', 'Firemaking', 'Fletching'], quests: ['legends quest'] },
     { id: 2568, name: 'Ring of forging', cost: 2_025, skills: ['Smithing'], quests: [] },
     { id: 861, name: 'Magic shortbow', cost: 1_600, skills: ['Ranged', 'Fletching'], quests: [] },
     { id: 413, name: 'Oyster pearls', cost: 1_400, skills: ['Fletching', 'Ranged'], quests: [] },
@@ -58,13 +59,18 @@ export interface SpareAlchView {
 }
 export interface SpareAlchPlan { items: number[]; gain: number; natures: number; atStore: boolean }
 
+/** The owned gear of SPARE_ALCH_ITEMS that no later row needs, dearest first. */
+export function spareGear(view: SpareAlchView) {
+    const xp99 = xpForLevel(99);
+    return (view.skills.Magic ?? 0) < xp99 ? [] : SPARE_ALCH_ITEMS.filter(i => (view.ownedCounts?.get(i.id) ?? 0) > 0
+        && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
+}
+
 /** The fewest spare items, dearest first, that cover `short` coins, or null when the trip does not pay or cannot start. */
 export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan | null {
     const own = (id: number) => view.ownedCounts?.get(id) ?? 0;
-    const xp99 = xpForLevel(99);
-    if (short <= 0 || (view.skills.Magic ?? 0) < xp99) return null;
-    const spare = SPARE_ALCH_ITEMS.filter(i => own(i.id) > 0
-        && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
+    if (short <= 0) return null;
+    const spare = spareGear(view);
     const items: number[] = [];
     let gain = 0, natureCost = 0;
     const held = own(NATURE_RUNE);
@@ -211,10 +217,10 @@ export function guildRunesOrder(env: Readonly<Record<string, string | undefined>
     return { alch: env.ALCH === '1', laws, held };
 }
 
-/** The casts that pay more than the knight farm, dearest item first, with the owned nature runes and then the shelf. */
-export function guildAlchPlan(own: (id: number) => number): { id: number; name: string; count: number }[] {
+/** The casts that pay more than the knight farm, `gear` first and then the dearest stock, with the owned nature runes and then the shelf. */
+export function guildAlchPlan(own: (id: number) => number, gear: ReturnType<typeof spareGear> = []): { id: number; name: string; count: number }[] {
     let free = own(NATURE_RUNE), bought = 0;
-    return SELF_FUND_ALCH_ITEMS.map(i => {
+    return [...gear.map(i => ({ id: i.id, name: i.name, alchGp: alchCoins(i.cost) })), ...SELF_FUND_ALCH_ITEMS].map(i => {
         let count = 0;
         while (count < own(i.id)) {
             if (free > 0) free--;
@@ -264,7 +270,15 @@ export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], n
 /** guildLawsTooFew on the store visits that the account's fleet recorded. */
 export const guildShelfTooFew = (account: string, o: GuildRunesOrder): number | null => guildLawsTooFew(o, readShopSeenFor(account, GUILD_STORE_TITLE));
 
-/** One visit to the Magic Guild store: casts on noted platebodies and bows (with an owned staff of fire), then the runes short. */
+/** The session's view for spareGear. A quest journal that cannot be read counts as open, so its gear stays. */
+const gearView = (s: Session, ownedCounts: ReadonlyMap<number, number>): SpareAlchView => ({
+    coins: 0, ownedCounts,
+    skills: Object.fromEntries((s.sdk.getState()?.skills ?? []).map(k => [k.name, xpForLevel(k.baseLevel)])),
+    completeQuests: new Set((questFlags(s.client) ?? []).filter(q => q.state === 'complete').map(q => q.name.toLowerCase())),
+});
+
+/** One visit to the Magic Guild store: casts on spare gear, noted platebodies and bows (with an owned staff of fire), then the runes
+ *  short. The gear pays here and not at slayer-99, so rune-pickaxe farms no knights while Runecraft is open. */
 export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => boolean = () => false) {
     const start = s.tick(), store = PROFILES.magic_guild!;
     const shelf = guildShelfTooFew(s.name, o);
@@ -280,7 +294,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
     const own = (id: number) => countById(rows, id) + held(id);
     const staffId = SELF_FUND_FIRE_STAVES.find(id => worn(id) || own(id) > 0);
-    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own) : [];
+    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, new Map(SPARE_ALCH_ITEMS.map(i => [i.id, own(i.id)]))))) : [];
     const lines = guildRunesShort(own, o);
     const take = [{ id: COINS, amount: countById(rows, COINS) },
         ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),

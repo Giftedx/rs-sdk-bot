@@ -23,6 +23,8 @@ import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
+import { CAMP_BOWS_KEPT } from '../../packages/workers/src/market/stock-staff';
+import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
@@ -1198,6 +1200,13 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(93, view({ coins: 2 }))).toEqual({ error: 'row needs 91 more coins and Thieving is below 99' });
         const farm = coinFarmStep(6850, view({ coins: 850, skills: { Thieving: XP_99 } }));
         expect(farm).toEqual({ short: 6000, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=6000 TICKS=${1000 + Math.ceil(12000 / KNIGHT_COINS_PER_TICK)}` });
+        // Before Heroes' Quest five diamonds are owned and three have a use: the gem stall buys two.
+        const gems = (count: number, skills = {}, quests: string[] = [], coins = 0) => coinFarmStep(8_000, view({ coins, skills: { Thieving: XP_99, ...skills }, completeQuests: new Set(quests), ownedCounts: new Map([[1601, count]]) }));
+        expect(diamondSaleCoins(2)).toBe(3_140);
+        expect(gems(5)).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=2') });
+        expect(gems(3)).toMatchObject({ text: expect.not.stringContaining('SELL_DIAMONDS') });
+        expect(gems(4, { Smithing: XP_99 }, ['temple of ikov'])).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=3') });
+        expect(gems(5, {}, [], 6_500)).toMatchObject({ short: 1_500, text: expect.stringContaining(' SELL_DIAMONDS=1') });
         // A knight trip for a few coins also pays the next small shortfall.
         expect(coinFarmStep(104, view({ coins: 80, skills: { Thieving: XP_99 } }))).toEqual({ short: 24, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=500 TICKS=${1000 + Math.ceil(1000 / KNIGHT_COINS_PER_TICK)}` });
     });
@@ -1224,6 +1233,11 @@ describe('the row runner rules', () => {
         expect(loweArrowCost(IRON_ARROW_NEED - 360)).toBeLessThanOrEqual(3_000);
         expect(purchaseCost('arrows-own', 15555, live)).toBe(3_000);
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, live), live)).toBeNull();
+        // The spare longbows pay at the store beside Lowe before any knight does.
+        const bows = bank([{ id: 847, name: 'Willow longbow', count: 420 }]);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, bows), bows)).toBeNull();
+        const few = bank([{ id: 847, name: 'Willow longbow', count: 120 }]);
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, few), few)).toMatchObject({ short: loweArrowCost(ARROWS_OWN_GOAL) - 100 - (120 - CAMP_BOWS_KEPT) * 32 });
         // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
         expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
     });

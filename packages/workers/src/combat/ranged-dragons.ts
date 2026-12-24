@@ -26,7 +26,7 @@ import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { HERB_CLEAN_SPECS } from '../bank-artisan/herblore-recipes';
 import { BLUE_DRAGON_RANGED_XP } from '../market/iron-arrow-supply';
-import { KNIGHT_PATROL_WAYPOINTS, KNIGHT_SPOT, pickpocketProfiles, runPickpockets } from '../gather/thieving';
+import { KNIGHT_PATROL_WAYPOINTS, KNIGHT_SPOT, pickpocketProfiles, runPickpockets, waitPickpocketCombatClear } from '../gather/thieving';
 
 export const MAGIC_SHORTBOW_ID = 861;
 export const UNSTRUNG_MAGIC_SHORTBOW_ID = 72;
@@ -141,6 +141,7 @@ export const RANGING_GUILD_ARMOUR_SALESMAN = { x: 2667, z: 3436, level: 0 } as c
 const CAMELOT_SQUARE = { x: 2757, z: 3478, level: 0 } as const;
 const WILLOW_LONGBOW_RESERVE = 50;
 export const WILLOW_LONGBOW_RESERVE_HIGH_MAGIC = 10;
+const willowLongbowReserve = (magicLevel: number): number => magicLevel >= 90 ? WILLOW_LONGBOW_RESERVE_HIGH_MAGIC : WILLOW_LONGBOW_RESERVE;
 // Dargaud's Bow and Arrows (ranging.inv + ranging.npc: sell=1000, buy=500, delta=10).
 export const DARGAUD_ARROW_TIERS = [
     { id: 888, name: 'mithril_arrow' as const, baseCost: 32, baseStock: 500, deltaMaxHit: 2 },
@@ -497,7 +498,7 @@ export function planRangingGuildArmourTrip(o: {
     if (shortCoins > 0) {
         // Dargaud's Bow and Arrows (ranging.npc: shop_buy_multiplier=500, shop_delta=10, willow_longbow cost=320, base=20).
         let proceeds = 0;
-        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - WILLOW_LONGBOW_RESERVE));
+        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - willowLongbowReserve(o.magicLevel)));
         while (bowsToSell < maxBows && proceeds < shortCoins) {
             const mult = Math.max(100, 500 - 10 * bowsToSell);
             proceeds += Math.floor((320 * mult) / 1000);
@@ -578,7 +579,7 @@ export function planDargaudArrowUpgrade(o: {
     if (o.preferredArrow === 'mithril_arrow' || o.preferredArrow === 'adamant_arrow' || o.preferredArrow === 'rune_arrow') return null;
     const alreadyUpgraded = (o.stock[888] ?? 0) + (o.stock[890] ?? 0) + (o.stock[892] ?? 0) + (o.stock[886] ?? 0);
     if (alreadyUpgraded >= 150) return null;
-    const reserve = o.magicLevel >= 90 ? WILLOW_LONGBOW_RESERVE_HIGH_MAGIC : WILLOW_LONGBOW_RESERVE;
+    const reserve = willowLongbowReserve(o.magicLevel);
     const maxTotalBows = Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserve);
     if (maxTotalBows <= o.armourBowsToSell) return null;
 
@@ -663,6 +664,12 @@ export const bonesCanWait = (o: { targetReached: boolean; prayerBones: boolean; 
     o.targetReached && o.prayerBones && o.dragonBones >= o.dragonBonesMin;
 
 /**
+ * A refill that the coins and the longbows pay to this share buys no more: the way over the Ardougne knights adds about 250
+ * ticks (live HaggisAgain: 406 ticks with knights, 106 to 119 without).
+ */
+export const FUNDED_REFILL_SHARE = 0.6;
+
+/**
  * Emergency post-death arrow restock at Dargaud's Bow & Arrows (Camelot/walk -> optional Ardougne Knight coins -> Dargaud -> home bank).
  * Runs ONLY when usable banked arrows fall below `minArrows`, adding zero ticks to normal runs.
  * Uses `WILLOW_LONGBOW_RESERVE = 0` at Magic >= 90, then Oak longbows, then Ardougne Knight pickpocketing (Thieving >= 55)
@@ -703,14 +710,14 @@ export function planEmergencyDargaudArrowRestock(o: {
     const desiredTarget = Math.min(400, Math.max(minBuy, kills * 28 + o.minArrows - ownedIron));
 
     let qty = Math.ceil(desiredTarget / 10) * 10;
-    let cost = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock, qty);
-    if (!canThieveKnights) {
-        while (qty >= minBuy) {
-            cost = dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock, qty);
-            if (cost <= bowBudget) break;
-            qty -= 10;
-        }
-        if (qty < minBuy || cost > bowBudget) return null;
+    const shelfCost = (n: number) => dargaudBuyChunkCost(DARGAUD_IRON_ARROW.baseCost, DARGAUD_IRON_ARROW.baseStock, DARGAUD_IRON_ARROW.baseStock, n);
+    let cost = shelfCost(qty);
+    let funded = qty;
+    while (funded >= minBuy && shelfCost(funded) > bowBudget) funded -= 10;
+    if (!canThieveKnights && funded < minBuy) return null;
+    if (!canThieveKnights || funded >= Math.max(minBuy, FUNDED_REFILL_SHARE * qty)) {
+        qty = funded;
+        cost = shelfCost(qty);
     }
 
     const coinsToWithdraw = Math.min(availCoins, cost);
@@ -739,7 +746,9 @@ export function planEmergencyDargaudArrowRestock(o: {
     let thieveCoinsNeeded = 0;
     if (remainingShort > 0) {
         if (!canThieveKnights) return null;
-        thieveCoinsNeeded = Math.min(5000, Math.ceil((remainingShort * 1.5 + 300) / 50) * 50);
+        // `cost` is the price from a full shelf, and the live shelf is full on a first visit. A lower shelf sells fewer arrows
+        // for the coins, which costs less than 1.5 times the coins: a refill from no coins stole 5,000 in 585 to 794 ticks.
+        thieveCoinsNeeded = Math.min(5000, Math.ceil((remainingShort * 1.1 + 100) / 50) * 50);
     }
 
     return {
@@ -2118,6 +2127,9 @@ export async function runRangedDragons(
                                     : { ...KNIGHT_PATROL_WAYPOINTS[round % KNIGHT_PATROL_WAYPOINTS.length]!, level: 0 };
                                 await goTo(s, world, wp, acct, { legTimeoutTicks: 40 }).catch(() => undefined);
                             }
+                            // A failed pick leaves the account in combat, and a pick then throws at once: without this wait
+                            // the 40 rounds end in one tick (live HaggisBTW: 596 ticks for 0 arrows).
+                            await waitPickpocketCombatClear(s, stop);
                             const needPicks = Math.min(200, Math.max(1, Math.ceil((coinGoal - heldCount(s, COINS_ID)) / 50)));
                             await runPickpockets(s as any, knight, {
                                 successes: needPicks,
@@ -2265,7 +2277,10 @@ export async function runRangedDragons(
             : campMinArrows(opts.minArrows, targetXp - currentXp());
         let arrowChain = selectBlueArrowChain(stock, opts.arrow, tripMinArrows);
         let arrow = arrowChain[0];
-        if (!arrow && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
+        // pray-finish gets the bones still short. A stop here failed a row whose Ranged was 99 (live HaggisAgain plan-49), and
+        // a refill for 4 bones took live HaggisBTW 596 ticks. pray-finish itself runs with no quest Prayer XP to come: it refills.
+        const bonesWait = !arrow && bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
+        if (!arrow && !(bonesWait && prayerPending() > 0) && emergencyArrowRestocks < MAX_EMERGENCY_ARROW_RESTOCKS && !resume) {
             emergencyArrowRestocks++;
             const restockPlan = planEmergencyDargaudArrowRestock({
                 stock,
@@ -2282,8 +2297,7 @@ export async function runRangedDragons(
             }
         }
         if (!arrow) {
-            // pray-finish gets the bones still short. A stop here failed a row whose Ranged was 99 (live HaggisAgain plan-49).
-            bonesLater = bonesCanWait({ targetReached: currentXp() >= targetXp, prayerBones: !!opts.prayerBones, dragonBones: stock[DRAGON_BONES_ID] ?? 0, dragonBonesMin: opts.dragonBonesMin ?? 0 });
+            bonesLater = bonesWait;
             if (bonesLater) console.log('RANGED_DRAGONS_BONES_LATER ' + JSON.stringify({ short: bonesNeeded() }));
             else failure = `out of usable arrows (<${tripMinArrows})`;
             break;

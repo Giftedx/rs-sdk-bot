@@ -16,6 +16,8 @@ import {
     type BankProfile,
     type BankRouteJob,
 } from '../../../core/src/bank-trip';
+import { withdrawManyFast } from '../../../core/src/bank-fast';
+import { certId } from '../../../core/src/obj-pack';
 import { equipmentObserved } from '../../../core/src/container-observation';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -1744,6 +1746,10 @@ export const KNIGHT = /^knight of ardougne$/i;
 export const COINS_RE = /^coins$/i;
 export const RANGE = 16;
 export const KEEP_FREE = 2;
+/** A cut diamond: the Ardougne Gem Merchant pays 80 % of 2,000 coins, 3 % of the cost less a unit held (ardougne_east.npc). */
+export const DIAMOND_ID = 1601;
+export const ARDOUGNE_GEM_STALL = { x: 2669, z: 3303, level: 0 } as const;
+export const diamondSaleCoins = (sold: number): number => Array.from({ length: sold }, (_, i) => 2000 * Math.max(0.1, 0.8 - 0.03 * i)).reduce((a, b) => a + Math.floor(b), 0);
 // The knight farm keeps coins and food in the pack. Quest items that earlier rows leave there take the food slots: with
 // 26 items held, the baker's shop sells one loaf a trip, and the farm then waits offline for a "bakery depleted" while
 // the shop has 9 loaves (route chain 50239380440 seed 8, six waits, row failed). The bank trip therefore banks what
@@ -2761,6 +2767,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     // counted the start coins as picks (route chain 50044053458 seed 9: 5,050 coins for TARGET_COINS=5067).
     const TARGET_COINS = Number(resolveSetting(cfg, 'TARGET_COINS') ?? 0);
     if (!Number.isSafeInteger(TARGET_COINS) || TARGET_COINS < 0) throw Error('TARGET_COINS must be a whole number of coins');
+    // SELL_DIAMONDS sells that many spare cut diamonds at the gem stall before the first pick. The coins count for the target.
+    let diamondsToSell = Number(resolveSetting(cfg, 'SELL_DIAMONDS') ?? 0);
+    if (!Number.isSafeInteger(diamondsToSell) || diamondsToSell < 0) throw Error('SELL_DIAMONDS must be a whole number of diamonds');
     const packCoins = () => countById(s.sdk.getInventory(), THIEVING_COINS_ID);
     const BANK_AT = Number(explicitBankAt ?? (TARGET_COINS > 0 ? Math.max(25000, TARGET_COINS + packCoins() + 1000) : 25000));
     let pickedCoins = 0;
@@ -3158,6 +3167,7 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                     if (!w.success) lastFail = `withdraw:${w.message}`;
                 }
             }
+            if (diamondsToSell > 0) await withdrawManyFast(s, [{ id: DIAMOND_ID, amount: diamondsToSell }], { asNote: true });
             const left = BANK_FOOD_PATTERNS.reduce((n, re) => n + (s.sdk.findBankItem(re)?.count ?? 0), 0);
             bankEmpty = left === 0;
             const bankCoins = s.sdk.findBankItem(COINS_RE);
@@ -3185,6 +3195,26 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         } finally {
             bankTicks += clock() - b0;
         }
+    };
+
+    /** Sells the diamond notes of the first bank trip at the gem stall, on the way to the knights. */
+    const sellDiamonds = async () => {
+        const note = certId(DIAMOND_ID), before = countById(inv(), note), c0 = coins(), t0 = clock();
+        diamondsToSell = 0;
+        if (before < 1) return;
+        await walk(ARDOUGNE_GEM_STALL, 1);
+        if ((await s.bot.openShop(/^gem merchant$/i).catch(() => ({ success: false }))).success) {
+            try {
+                for (let i = 0; i < 4 && !died && !stop() && countById(inv(), note) > 0; i++) {
+                    const row = inv().find(x => x.id === note)!;
+                    await s.direct({ type: 'shopSell', slot: row.slot, amount: row.count > 1 ? 5 : 1, reason: 'SDK' });
+                    await waitUntil(s, () => countById(inv(), note) < row.count, { timeoutTicks: 3 });
+                }
+            } finally {
+                await s.bot.closeShop();
+            }
+        }
+        console.log(`KNIGHT_DIAMONDS_SOLD ${JSON.stringify({ sold: before - countById(inv(), note), coins: coins() - c0, ticks: clock() - t0 })}`);
     };
 
     const foodByTrade = async (timeout = 180_000): Promise<boolean> => {
@@ -3569,8 +3599,9 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
         console.log(
             `GOLDFARM ticks=${TICKS} pickTicks=${PICK_TICKS} eatAt=${eatAt()} maxHp=${maxHp()} bigFood=${bigFood()} notes=${notes().length} coins=${coins0} foodFrom=${FOOD_FROM || '-'}`,
         );
-        if (!targetReached() && (bigFood() < 2 || notes().length > 0)) {
+        if (!targetReached() && (bigFood() < 2 || notes().length > 0 || diamondsToSell > 0)) {
             await refill();
+            if (diamondsToSell > 0) await sellDiamonds();
             if (bigFood() === 0 && bankEmpty && FOOD_FROM) await foodByTrade();
         }
         let nextMark = 1000;

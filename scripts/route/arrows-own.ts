@@ -27,8 +27,8 @@ import { canSendCountNow, clearCountFlag, sendCountNow } from '../../packages/wo
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
 import { HAMMER, runSmithBatch } from '../../packages/workers/src/bank-artisan/smithing';
 import { runFeathers } from '../../packages/workers/src/gather/foraging';
-import { IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
-import { bowsForCoins, sellBowNotes } from '../../packages/workers/src/market/stock-staff';
+import { CAMP_START_ARROWS, COINS_AFTER_ARROWS, IRON_ARROW_TOP_PRICE, LOWE_SPOT, arrowsToBuy, campArrowGoal, coinsKeptFromLowe, loweArrowCost, ownedArrowYield, type IronArrowStock } from '../../packages/workers/src/market/iron-arrow-supply';
+import { bowsForCoins, sellBowNotes, spareBows } from '../../packages/workers/src/market/stock-staff';
 import { runShopBuy } from '../../packages/workers/src/market/shop-buy';
 import { KNIFE, NORMAL_LOGS, USER_EVENT_CAP, hasKnifeAndLogs, runWcKnifeCycle } from '../../packages/workers/src/gather/knife-reset';
 import { ensureKnife } from './ensure-knife';
@@ -366,7 +366,10 @@ export async function makeArrowsOwn(
     const toBuy = opts.shopOnly ? Math.max(0, goalArrows - total(IRON_ARROW)) : arrowsToBuy(goalArrows, stockNow());
     let activeBank: { x: number; z: number; level: number } = inspectBank;
     let shoppedAtLowe = false;
-    const bows = opts.shopOnly ? bowsForCoins(toBuy * IRON_ARROW_TOP_PRICE - total(COINS), bankCount(WILLOW_LONGBOW)) : 0;
+    // The store beside Lowe buys the spare longbows, so the row farms fewer coins (plan-row-live.ts purchaseCost).
+    const bows = bowsForCoins((opts.shopOnly ? toBuy * IRON_ARROW_TOP_PRICE : loweArrowCost(toBuy)) + COINS_AFTER_ARROWS - total(COINS), spareBows(bankCount(WILLOW_LONGBOW)));
+    const needToBuy = opts.shopOnly ? CAMP_START_ARROWS : arrowsToBuy(needArrows, stockNow());
+    let bought = 0;
     if (toBuy > 0 && total(COINS) + bows > 0 && process.env.ARROW_SHOP !== '0' && !over()) {
         // Lowe's buyer goes straight to the shop when the pack holds only coins (runShopBuy preFundedStackable).
         await depositPack(s, i => i.id === COINS);
@@ -376,25 +379,26 @@ export async function makeArrowsOwn(
         await s.bot.closeBank().catch(() => undefined);
         if (bows > 0) console.log(`ARROW_BOWS ${JSON.stringify(await sellBowNotes(s, over))}`);
         const coins = held(COINS);
-        const banked = bankCount(IRON_ARROW);
         if (coins > 0 && !over()) {
             await walkTo(LOWE_SPOT, 'Lowe');
             shoppedAtLowe = true;
-            // Arrows stack: no bank trip each 100 (bankAt 0). A bank visit counts the banked arrows in the stock target.
+            // Arrows stack: no bank trip each 100 (bankAt 0). The buyer counts the banked arrows in the stock target. The bank
+            // reads empty after the bow sale, so the count is the one of the open bank.
             const res = await runShopBuy(s, {
                 mode: 'shop-buy',
                 profile: 'lowe',
                 items: '^Iron arrow$',
                 bankAt: 0,
-                stockTarget: toBuy + banked,
+                stockTarget: toBuy + initialArrows,
                 maxItems: toBuy,
                 stopAtTarget: true,
                 coinReserve: 0,
-                maxSpend: coins,
+                maxSpend: coins - coinsKeptFromLowe(coins, needToBuy),
                 float: coins,
                 noBuyTicks: 2,
                 cap: left(),
             }, over);
+            bought = res.boughtTotal;
             console.log(`ARROW_SHOP ${JSON.stringify({ want: toBuy, bought: res.boughtTotal, spent: res.spentTotal, stop: res.stop, ticks: res.ticks })}`);
         }
         // The camp's own bank visit in Falador takes the arrows: no walk to a bank of Varrock on the way.
@@ -408,7 +412,7 @@ export async function makeArrowsOwn(
     targetArrows = Math.max(needArrows, Math.min(goalArrows, ownedArrowYield(stockNow())));
     plan = planNow();
     if (opts.shopOnly || held(IRON_ARROW) + bankCount(IRON_ARROW) >= targetArrows) {
-        const finalArrows = held(IRON_ARROW) + bankCount(IRON_ARROW);
+        const finalArrows = opts.shopOnly ? initialArrows + bought : held(IRON_ARROW) + bankCount(IRON_ARROW);
         // Bank the bought arrows where the bank was read: no walk to the maker's bank.
         if (!opts.shopOnly) await depositPack(s, i => i.id === COINS);
         await s.bot.closeBank().catch(() => undefined);

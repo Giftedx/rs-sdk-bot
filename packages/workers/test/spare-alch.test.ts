@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -12,7 +12,7 @@ const SKILLS = ['Magic', 'Mining', 'Runecraft', 'Smithing', 'Woodcutting', 'Fire
 // The stock of live DeadHaggis at the end of rc-fire-yanille.
 const view = (o: { coins?: number; own?: [number, number][]; skills?: Record<string, number>; quests?: string[] } = {}): SpareAlchView => ({
     skills: { ...Object.fromEntries(SKILLS.map(k => [k, xp99])), ...o.skills },
-    completeQuests: new Set(o.quests ?? ['underground pass', 'regicide']),
+    completeQuests: new Set(o.quests ?? ['underground pass', 'regicide', 'legends quest']),
     coins: o.coins ?? 346,
     ownedCounts: new Map<number, number>([[554, 14_762], ...SPARE_ALCH_ITEMS.map(i => [i.id, 1] as [number, number]), ...(o.own ?? [])]),
 });
@@ -97,6 +97,13 @@ test('the Guild casts stop where a cast pays less than the knight farm', () => {
     // Owned natures cost nothing, so they add casts.
     expect(guildAlchPlan(owned({ 847: 1000, 561: 50 }))[0]!.count).toBe(guildAlchPlan(owned({ 847: 1000 }))[0]!.count + 50);
     expect(guildAlchPlan(owned({}))).toEqual([]);
+    // Spare gear goes first: one nature rune turns the staff of Iban into 25,500 coins.
+    const gear = spareGear(view());
+    expect(gear.map(i => i.id)).toEqual(SPARE_ALCH_ITEMS.map(i => i.id));
+    expect(guildAlchPlan(owned({ 1409: 1, 1275: 1, 1359: 1, 847: 5 }), gear.slice(0, 3)).map(i => [i.id, i.count])).toEqual([[1409, 1], [1275, 1], [1359, 1], [847, 5]]);
+    expect(spareGear(view({ skills: { Magic: xp99 - 1 } }))).toEqual([]);
+    // Legends' Quest cuts its totem trees with the axe.
+    expect(spareGear(view({ quests: ['underground pass', 'regicide'] })).map(i => i.id)).not.toContain(1359);
 });
 
 test('the Guild visit is skipped while the last look and the refill give too few laws', () => {

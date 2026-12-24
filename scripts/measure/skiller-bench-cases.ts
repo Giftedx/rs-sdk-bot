@@ -1203,6 +1203,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // ticks= is the board time of the row, stall trips included.
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=1500', 'TICKS=2000'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-nofood',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55, Hitpoints: 48 } } },
+    // The knight farm before Heroes' Quest, from the Ardougne south bank with five diamonds: the gem stall buys two of them.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=7648', 'TICKS=2280', 'SELL_DIAMONDS=2'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-diamonds',
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
+        bank: [{ id: 995, count: 687 }, { id: 1601, count: 5 }, { id: 329, count: 109 }, { id: 333, count: 155 }] },
+      pass: (s: string) => ok(s) && /KNIGHT_DIAMONDS_SOLD \{"sold":2,"coins":3140,/.test(s) },
     // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
     // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
     // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.
@@ -1868,6 +1873,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 97, Hitpoints: 99, Defence: 99, Prayer: 52, Magic: 60 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 888, count: 1 }, { id: 886, count: 1 }, { id: 884, count: 250 }, { id: 1590, count: 1 },
           { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }, { id: 995, count: 6000 }] },
+    },
+    // The refill with no coins and no longbows: the Ardougne knights pay for it, past the failed picks (live HaggisBTW stole
+    // nothing after its first failed pick and came back with 0 arrows).
+    {
+      key: 'extra:ranged-dragons-refill-knights', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'PRAYER_99_BONES=1', 'PRAYER_PENDING_XP=quests'],
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s) && /EMERGENCY_RESTOCK \{"ticks":\d+,"bought":[2-4]\d\d,.*"thieveCoinsNeeded":[1-9]/.test(s),
+      timeoutMs: 900_000, output: /EMERGENCY_RESTOCK \{"ticks":(\d+)/,
+      presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 52, Magic: 60, Thieving: 99 },
+        bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 20 }, { id: 1590, count: 1 },
+          { id: 373, count: 4 }, { id: 329, count: 60 }, { id: 563, count: 20 }, { id: 556, count: 90 }, { id: 555, count: 20 }] },
     },
     // The same step in pray-finish (plan-stages.ts), which starts at the Ardougne bank with Ranged 99, 92 iron arrows and
     // 10 dragon bones short: live FastHaggis before plan-62.
@@ -2600,6 +2616,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /GUILD_RUNES .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2725, z: 3491, level: 0 }, skills: { Hitpoints: 99, Magic: 66 },
         bank: [{ id: 995, count: 2500 }, { id: 563, count: 34 }, { id: 556, count: 106 }] } },
+    // The store visit of herb-druids with the spare gear of live HaggisAgain: and a rune axe: five items pay 36,195 coins, so
+    // rune-pickaxe needs few or no knights. Only the bows would pay without it.
+    { key: 'extra:guild-runes-gear', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/guild-runes.ts ALCH=1 LAWS=142 RUNES_HELD=554:78,555:78,556:234'], timeoutMs: 600_000,
+      pass: s => ok(s) && /GUILD_RUNES .*"casts":25,"natures":25,/m.test(s) && Number(/GUILD_RUNES .*"coins":(\d+)/.exec(s)?.[1]) > 25_000,
+      output: /GUILD_RUNES .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2612, z: 3093, level: 0 }, skills: { Hitpoints: 99, Magic: 99, Ranged: 99, Fletching: 99, Smithing: 99 },
+        varps: { ...questPointVarps(147), 161: 10, 328: 15, 139: 75 },
+        bank: [{ id: 995, count: 10_000 }, { id: 563, count: 11 }, { id: 556, count: 99 }, { id: 847, count: 21 }, { id: 1387, count: 1 },
+          { id: 1409, count: 1 }, { id: 1359, count: 1 }, { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 413, count: 1 }] } },
     // fight-arena (a 5-coin buy) from a fresh session with no status row, so the row has no account view. With 100 coins
     // in the pack the row needs no bank read. With none, the row reads the bank and the knight farm pays the cost (route
     // chain 50040810155 seed 9: heroes-quest failed this shape with no farm). The row's strict sources need the 3
@@ -3265,6 +3291,38 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 884, count: 15 }, { id: 40, count: 669 }, { id: 52, count: 9 }, { id: 2351, count: 118 }, { id: 995, count: 3351 }, { id: 847, count: 324 }],
       },
       pass: s => ok(s) && /ARROW_BOWS \{"sold":[1-3]\d\d,/.test(s) && /ARROW_SHOP \{.*"bought":[4-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"xpGain":0/.test(s),
+    },
+    // A thousand banked arrows count once in the camp's buy: it sells bows and buys the arrows short of the goal.
+    {
+      key: 'extra:arrows-own-camp-banked',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['camp'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3185, z: 3436, level: 0 },
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 87, Prayer: 70, Hitpoints: 99 },
+        bank: [{ id: 884, count: 1000 }, { id: 995, count: 56 }, { id: 847, count: 324 }],
+      },
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":[1-3]\d\d,/.test(s) && /ARROW_SHOP \{.*"bought":[2-9]\d\d/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":1[2-9]\d\d/.test(s),
+    },
+    // Practice HaggisNew at arrows-own: 209 willow longbows and 2,754 coins. The bows pay for the arrows, with no knight farm.
+    {
+      key: 'extra:arrows-own-bows',
+      engineEnv: { NODE_MEMBERS: 'true' },
+      script: 'scripts/route/arrows-own.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: ['1000', '695'],
+      timeoutMs: 600_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3175, z: 3479, level: 0 }, varps: { 26: 80 }, // in Lucien's house: his door opens from Temple of Ikov on
+        skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 90, Prayer: 70, Hitpoints: 99 },
+        bank: [{ id: 884, count: 40 }, { id: 40, count: 671 }, { id: 53, count: 39 }, { id: 995, count: 2754 }, { id: 847, count: 209 }],
+      },
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":149,/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":(?:[789]\d\d|1\d\d\d)/.test(s),
     },
     // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
     // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank

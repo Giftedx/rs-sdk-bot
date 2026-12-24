@@ -65,7 +65,8 @@ import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
-import { BOW_FLOOR_COINS, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
+import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
+import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
 import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
@@ -459,7 +460,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (step.campArrows && view.bankObserved && view.ownedCounts) {
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
         const goal = campArrowGoal(view.skills.Ranged ?? 0, prayerBonesShort(view));
-        const coins = view.coins + BOW_FLOOR_COINS * (view.ownedCounts.get(847) ?? 0);
+        const coins = view.coins + BOW_FLOOR_COINS * spareBows(view.ownedCounts.get(847) ?? 0);
         if (!campArrowsPay(goal, owned, coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${coins} coins with the longbows` };
     }
     if (step.skipIfStringsCover && step.trains && view.bankObserved && view.ownedCounts) {
@@ -525,6 +526,20 @@ export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFund
     return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
 }
 
+const AMULET_OF_POWER = 1731;
+/**
+ * The spare cut diamonds that a knight farm sells first, no more than `short` needs. The rows after it use one each for
+ * the Ring of Forging trip (forgingRingsPlan), the amulet of power before Temple of Ikov, and Legends' Quest or the emerald
+ * of strict-fire.ts. Every finished run ended with 2 to 4 unused.
+ */
+export function diamondsForCoins(short: number, view: AccountView): number {
+    const keep = 1 + Number((view.skills.Smithing ?? 0) < XP_99)
+        + Number(!view.completeQuests.has('temple of ikov') && !view.ownedIds?.has(AMULET_OF_POWER));
+    const spare = Math.max(0, (view.ownedCounts?.get(DIAMOND_ID) ?? 0) - keep);
+    for (let n = 0; n < spare; n++) if (diamondSaleCoins(n) >= short) return n;
+    return spare;
+}
+
 /**
  * Only farm a known shortfall with Thieving 99. Travel, banking and stuns count against the tick cap,
  * so leave room for them and stop on actual coins earned.
@@ -544,13 +559,15 @@ export function coinFarmStep(cost: number, view: AccountView | null): { text: st
     }
     const target = Math.max(short, KNIGHT_TRIP_MIN_COINS);
     const cap = 1000 + Math.ceil(2 * target / KNIGHT_COINS_PER_TICK);
-    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}`, short };
+    const gems = diamondsForCoins(short, view);
+    return { text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${target} TICKS=${cap}${gems ? ` SELL_DIAMONDS=${gems}` : ''}`, short };
 }
 
 /** The coins arrows-own spends on Lowe's arrows for those the owned parts do not make (ironArrowSupplyCoins). */
-function arrowSupplyCoins(view: AccountView, goal: number): number {
+function arrowSupplyCoins(view: AccountView, goal: number, sellsBows = false): number {
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-    return ironArrowSupplyCoins(goal, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins);
+    return ironArrowSupplyCoins(goal, IRON_ARROW_NEED, { arrows: have(884), tips: have(40), headless: have(53), feathers: have(314), shafts: have(52) }, view.coins,
+        sellsBows ? BOW_FLOOR_COINS * spareBows(have(847)) : 0);
 }
 
 // The last of the two staves of fire in the Magic Guild store (magic_guild.inv stock12=staff_of_fire,2; staves.obj cost
@@ -590,7 +607,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return Math.max(cost, arrows ? arrows + 2000 : 0);
     }
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
-    if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL);
+    if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
     // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
     // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
     if (row === 'slayer-99' && (view?.skills.Slayer ?? 0) > 0 && DRAGON_DAGGERS.some(id => (view!.ownedCounts?.get(id) ?? 0) > 0)) {

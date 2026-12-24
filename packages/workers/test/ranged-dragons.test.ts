@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
 import { startEatGuard } from '../../core/src/eat-guard';
 import { registerSessionEater } from '../../core/src/sustain';
+import { CAMP_BOWS_KEPT } from '../src/market/stock-staff';
 import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/loot';
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
@@ -69,6 +70,7 @@ import {
     dargaudOakSellProceeds,
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
+    FUNDED_REFILL_SHARE,
     planEmergencyDargaudArrowRestock,
     reclaimAntiDragonShieldFromDuke,
     campBlueDragonKills,
@@ -2687,12 +2689,40 @@ describe('dragon off-safespot loot melee protection', () => {
                 - dargaudWillowSellProceeds(plan!.bowsToSell)
                 - dargaudOakSellProceeds(plan!.oakBowsToSell),
         );
-        expect(plan!.thieveCoinsNeeded).toBeGreaterThanOrEqual(Math.min(5000, Math.ceil(remainingShort * 1.5)));
+        expect(plan!.thieveCoinsNeeded).toBeGreaterThanOrEqual(Math.min(5000, Math.ceil(remainingShort * 1.1)));
         const totalFunding = plan!.coinsToWithdraw
             + dargaudWillowSellProceeds(plan!.bowsToSell)
             + dargaudOakSellProceeds(plan!.oakBowsToSell)
             + plan!.thieveCoinsNeeded;
         expect(totalFunding).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
+    });
+
+    test('the longbows that arrows-own keeps pay for the ranging armour, better arrows and a refill', () => {
+        const stock = { 563: 95, 556: 200, 555: 100, 995: 0, 847: CAMP_BOWS_KEPT, 884: 750 };
+        const armour = planRangingGuildArmourTrip({
+            stock, rangedLevel: 87, defenceLevel: 60, magicLevel: 92, reserve: { lawrune: 83 }, targetXpShort: 520_000, home: 'falador',
+        })!;
+        expect(armour.items).toHaveLength(4);
+        const better = planDargaudArrowUpgrade({
+            stock, magicLevel: 92, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 520_000, preferredArrow: 'iron_arrow',
+        })!;
+        expect(better.buys.reduce((n, b) => n + b.qty, 0)).toBeGreaterThanOrEqual(100);
+        expect(CAMP_BOWS_KEPT - better.totalBowsToSell).toBeGreaterThanOrEqual(10);
+    });
+
+    test('planEmergencyDargaudArrowRestock buys the arrows that 20 longbows pay and passes the knights by', () => {
+        const at = (willow: number) => planEmergencyDargaudArrowRestock({
+            stock: { 563: 90, 556: 110, 555: 80, 995: 0, 847: willow, 884: 60 },
+            magicLevel: 97, thievingLevel: 99, home: 'falador', reserve: { lawrune: 80 }, minArrows: 100, targetXpShort: 105_000,
+        })!;
+        const paid = at(20);
+        expect(paid.thieveCoinsNeeded).toBe(0);
+        expect(paid.buy.qty).toBeGreaterThanOrEqual(FUNDED_REFILL_SHARE * 320);
+        expect(dargaudWillowSellProceeds(paid.bowsToSell)).toBeGreaterThanOrEqual(paid.plannedArrowCost);
+        // Three longbows pay for too few arrows, so the knights pay for the whole refill.
+        expect(at(3).thieveCoinsNeeded).toBeGreaterThan(0);
+        expect(at(3).buy.qty).toBe(320);
     });
 
     test('planEmergencyDargaudArrowRestock falls back to Oak longbows only when Thieving is below 55', () => {
