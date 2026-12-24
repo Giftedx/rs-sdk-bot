@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { PLAIN_FOOD, noGuardScript, startEatGuard, type EatGuardOptions, type EatGuardSession } from '../src/eat-guard';
+import { walkEat } from '../src/walk/harm';
 import { canRestoreSessionEater, holdSessionEater, questFoodDefinitions, restoreSessionEater, startQuestSustain } from '../src/sustain';
 
 const SHARK = 385, LOBSTER = 379;
@@ -287,6 +288,38 @@ test('a script that eats on its own turns the guard off', () => {
     hit(70);
     advance(20);
     expect(w.eaten).toBe(1);
+});
+
+test('a bite of a walk leaves the guard on, and a bite in the food delay of the guard lands', async () => {
+    const { w, s, client, run, hit } = world({ hp: 60 });
+    const guard = start(s);
+    const bot = { eatFood: async () => client.executeBotAction({ type: 'useInventoryItem', slot: w.inventory[0].slot, optionIndex: 1 }) };
+    await run(2);
+    hit(50);
+    await run(2);
+    expect(w.eaten).toBe(1);
+    const bite = walkEat({ ...s, bot });
+    await run(6);
+    await bite;
+    expect(w).toMatchObject({ eaten: 2, tooSoon: 0 });
+    expect(guard.stats()).toMatchObject({ eats: 1, yielded: false });
+    hit(40);
+    await run(4);
+    expect(w.eaten).toBe(3);
+});
+
+test('a restore at the next stage turns the guard on again after a script ate on its own', () => {
+    const { w, s, client, advance, hit } = world({ hp: 99 });
+    const guard = start(s);
+    hit(10);
+    advance(2);
+    client.executeBotAction({ type: 'useInventoryItem', slot: 0, optionIndex: 1 });
+    advance(6);
+    guard.restore();
+    hit(70);
+    advance(6);
+    expect(w.eaten).toBe(2);
+    expect(guard.stats()).toMatchObject({ eats: 1, yielded: false });
 });
 
 test('a script eat in the food delay of a guard eat is sent when the delay ends', () => {

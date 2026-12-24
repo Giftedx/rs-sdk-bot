@@ -283,8 +283,9 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
     };
     // Ends every hold at once, as a fresh login would: a quest worker holds the guard with no release (quest/sweep.ts),
     // and a session that goes on into a stage with no quest needs its guard back. A release of an older hold after
-    // this changes nothing.
-    const restore = () => { holders = 0; holdGeneration++; };
+    // this changes nothing. The guard also yields no more: the script that ate on its own ended with its stage. Without
+    // this a route run left its Slayer stage to the HP floor, and the player fled from two blue dragons at 26 of 99 HP.
+    const restore = () => { holders = 0; holdGeneration++; stats.yielded = false; };
     registerSessionEater(s.sdk, hold, restore);
     void s.ended?.then(stop);
     return { stop, hold, restore, stats: () => ({ ...stats }), note };
