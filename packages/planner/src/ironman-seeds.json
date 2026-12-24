@@ -788,11 +788,9 @@
       "underground-pass",
       "regicide",
       "qp-troll-chain",
-      "vampire-slayer",
       "rune-mysteries",
       "family-crest",
       "qp-morytania-chain",
-      "qp-fenkenstrain",
       "legends-quest",
       "pray-finish",
       "herb-druids",
@@ -811,7 +809,9 @@
       "qp-early-late",
       "witchs-potion",
       "fishing-contest",
-      "sheep-shearer"
+      "sheep-shearer",
+      "vampire-slayer",
+      "qp-fenkenstrain"
     ]
   },
   "next": [

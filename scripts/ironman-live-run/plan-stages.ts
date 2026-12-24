@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -1488,6 +1488,20 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+/** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
+ *  close `to`. */
+export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
+    const spec = PLAN_ROWS[row];
+    if (!spec || !('steps' in spec)) return spec;
+    const moves = questMoves(order);
+    const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
+    const added = moves.filter(m => m.to === row).flatMap(m => {
+        const from = PLAN_ROWS[m.from]!;
+        return 'steps' in from ? from.steps.filter(s => s.quest === m.quest) : [];
+    });
+    return gone.size || added.length ? { ...spec, steps: [...spec.steps.filter(s => !s.quest || !gone.has(s.quest)), ...added] } : spec;
+}
+
 export interface PlanRowInfo {
     index: number;
     row: string;
@@ -1517,7 +1531,7 @@ export function planStages(): readonly StageDef[] {
     const stages: StageDef[] = [];
     const info = new Map<string, PlanRowInfo>();
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
-        let spec = PLAN_ROWS[row];
+        let spec = planRowSpec(row, order);
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
         if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
@@ -1546,7 +1560,7 @@ export function planStages(): readonly StageDef[] {
         if (!step) throw Error(`No placement for ${id}`);
         const act = byId.get(step.id);
         qp += step.qpGained;
-        const spec = PLAN_ROWS[step.id];
+        const spec = planRowSpec(step.id, order);
         const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel }
             : id === 'slayer-99' ? { skill: 'Slayer', level: 99 } : undefined;
         for (const s of step.skillsCompletedHere) {

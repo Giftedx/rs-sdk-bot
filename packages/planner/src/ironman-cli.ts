@@ -22,7 +22,7 @@ import { RELOG_PENALTY_TICKS } from './haggis/model';
 import {
     auditBoardRules, guideStaticOrder, loadFullHiscoreBoards, loadIronmanActivities, loadIronmanActivitiesWithCandidates,
     withPublicIronmanActivities, ironmanTarget, type IronmanBoardId as BoardId,
-    liveStartFromStatus, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail,
+    liveStartFromStatus, loadIronmanAccountOrder, loadIronmanNextOrder, loadIronmanSeeds, optimizeIronmanSchedule, optimizeIronmanTail, withQuestMoves,
     rankOptimizationLevers, writeIronmanAccountOrder, writeIronmanSeed, simulateIronmanSchedule, type IronmanScheduleResult, type ProjectedRank,
 } from './ironman-model';
 
@@ -127,7 +127,7 @@ if (import.meta.main) {
         console.error(`Live start: ${statusFile} after ${keep} rows: ${live.coins.toLocaleString('en-US')} coins, ${live.laws} laws`);
     }
     const optimized = account !== undefined
-        ? optimizeIronmanTail(activities, snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds, live)
+        ? optimizeIronmanTail(withQuestMoves(loadIronmanAccountOrder(account) ?? [], activities), snapshot, mode, loadIronmanAccountOrder(account) ?? seeds[0] ?? [], keep, seeds, live)
         : optimizeIronmanSchedule(activities, snapshot, mode, args.includes('--next') ? [...seeds, ...(loadIronmanNextOrder() ? [loadIronmanNextOrder()!] : [])] : seeds);
     if (args.includes('--write-seed')) writeIronmanSeed(mode, optimized.order.map(s => s.id));
     if (args.includes('--write-account')) {
