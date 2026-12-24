@@ -109,10 +109,12 @@ describe('the optimized-order stage plan', () => {
             expect([...own].sort()).toEqual(rows);
             expect(own.slice(0, played)).toEqual(shared.slice(0, played));
         }
-        for (const account of ['FastHaggis', 'HaggisAgain']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
+        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
-        for (const account of ['HaggisBTW', 'HaggisNew']) expect(loadIronmanAccountOrder(account)).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        // HaggisNew starts on the first 13 rows of HaggisAgain, so their stage ids stay.
+        expect(loadIronmanAccountOrder('HaggisNew')!.slice(0, 13)).toEqual(loadIronmanAccountOrder('HaggisAgain')!.slice(0, 13));
     });
 
     test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {

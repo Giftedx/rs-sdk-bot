@@ -792,7 +792,7 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 
 /** New runs that play the stored order of an older run. The seeds file is a data file of the release pin: a new entry there
  *  stops each live run at its next step edge, for one relog on every open board. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain' };
 
 /** The realistic order one live account plays (the seeds file's `accounts`): the shared order with the rows it has
  *  played kept in place and the rest ordered from its own state. Undefined when the account has none. */
