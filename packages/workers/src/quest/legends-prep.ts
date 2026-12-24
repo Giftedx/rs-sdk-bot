@@ -18,7 +18,8 @@ import { accountServer } from '../../../core/src/quest-complete';
 import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { isShopItemDrained } from '../../../core/src/shop-memory';
-import { siteToken, type ResourceSite } from '../../../core/src/site-census';
+import { RESOURCE_SITES, siteToken, type ResourceSite } from '../../../core/src/site-census';
+import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
@@ -1230,6 +1231,18 @@ const SHILO_GEM_STANDS: Readonly<Record<string, { x: number; z: number }>> = {
 const SHILO_GEM_MIDDLE = { x: 2823, z: 3000 };
 /** Ticks before a known opening that are too few to cut a gem or drop extras first. */
 const GEM_OPENING_LEAD = 4;
+/** The ticks without a gem beside another player after which the mining goes on logged out. */
+export const SHILO_GEM_RIVAL_TICKS = 40;
+/** The logged-out wait: the full respawn delay of a gem rock, so the rerun finds all 7 rocks up. */
+const SHILO_GEM_OFFLINE_TICKS = SPOT_SITES['shilo-gems'].respawnTicks;
+
+/**
+ * The failure that ends the mining when another player takes the rocks. The runner waits logged out while a player stands
+ * at the site (site=), then the quest goes on. Live HaggisAgain mined 4 gems in 846 ticks beside two players, and one gem
+ * in 26 is a ruby. With no other player, 7 rocks give a gem in about 21 ticks.
+ */
+export const shiloGemRivalError = (players: readonly string[]): string =>
+    `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
 export async function mineAndCutShiloGems(
     q: QuestPrepHandle,
@@ -1252,6 +1265,12 @@ export async function mineAndCutShiloGems(
     await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     let nextCutTick = q.s.tick(), idleCutAt = -SWING_TICKS;
+    let gemXp = q.s.sdk.getSkillXp?.('mining') ?? 0, gemTick = q.s.tick();
+    const box = RESOURCE_SITES['shilo-gems'];
+    const rivals = (): string[] => (q.st()?.nearbyPlayers ?? [])
+        .map((p: any) => ({ name: String(p.name), x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
+        .filter((p: { x: number; z: number }) => p.x >= box.minX && p.x <= box.maxX && p.z >= box.minZ && p.z <= box.maxZ)
+        .map((p: { name: string }) => p.name);
     const cycle = rockCycle();
     const look = () => cycle.observe((q.st()?.nearbyLocs ?? []).filter((l: any) => l.id === 2111), q.s.tick());
     const stopLook = q.s.onTick?.(look);
@@ -1293,6 +1312,12 @@ export async function mineAndCutShiloGems(
         const calm = !rocksUp() && (!opening || opening.due - q.s.tick() > GEM_OPENING_LEAD);
         if (calm || gemsHeld()) await cutPresent();
         if (missingCutIds.every((id) => q.has(id))) break;
+        const xpNow = q.s.sdk.getSkillXp?.('mining') ?? 0;
+        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); }
+        if (!rocksUp() && q.s.tick() - gemTick >= SHILO_GEM_RIVAL_TICKS) {
+            const others = rivals();
+            if (others.length) await q.fail(shiloGemRivalError(others));
+        }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
         const px = pos?.worldX ?? 0;
