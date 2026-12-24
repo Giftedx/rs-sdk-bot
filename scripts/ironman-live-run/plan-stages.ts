@@ -869,7 +869,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'shilo-village': {
         steps: [
             { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
-            sweep('junglepotion', 'Jungle Potion'),
+            sweep('junglepotion', 'Jungle Potion', ['QUEST_LATER_VIALS=1']),
             sweep('zombiequeen', 'Shilo Village'),
         ],
         evidence: 'haggis-boards.json quests-long Shilo Village',
