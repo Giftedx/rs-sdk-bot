@@ -1414,6 +1414,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:ironman-mm-demon-${weapon}`, script: 'scripts/aio-quester.ts', preset: 'quest_mm_s130', scriptArgs: ['mm', 'MM_FROM=130'], timeoutMs: 900_000,
       presetConfig: mmDemonPreset(id), pass: mmDemonPass,
     }) as BenchCase),
+    // Shilo Village from the Cairn Isle rocks at Agility 32 and 99 HP, with every bite at the rocks: a fall leaves the player on
+    // the ground for one tick, and a bite sent during the next climb is dropped (route chain 51649962285 seed 7).
+    { key: 'extra:zombiequeen-cairn-bites', script: 'scripts/aio-quester.ts', preset: 'quest_zombiequeen_cairn', scriptArgs: ['zombiequeen', 'ZQ_FROM=cairn'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_zombiequeen_cairn!, skills: { ...PRESETS.quest_zombiequeen_cairn!.skills, Agility: 32, Hitpoints: 46 } }, pass: (s: string) => /RESULT ok qp=2/.test(s) },
     // Shilo Village's row from route chain 50291468678 seed 7: Varrock West with the two kits banked, 2 bread and no other
     // meal, Agility 70. The jungle potion sweep, chained to zombiequeen, buys bread on its route for the Shilo falls
     // (sweep-plan.ts withJungleChainBread); the zombiequeen sweep eats it. Seed 7 stopped at 30 of 99 with no food.
