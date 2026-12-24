@@ -37,6 +37,15 @@ export const HERB_CLEAN_SPECS: readonly HerbCleanSpec[] = [
     { key: 'torstol', level: 75, dirty: 219, clean: 269, xp25: 375 },
 ];
 
+/**
+ * The unidentified herbs that a fight for another drop also takes, while Herblore is below 99 and more than `reservedSlots`
+ * pack slots are free. The bot stands beside its kill, so a herb costs one pickup, and herb-druids pays 45 ticks for each
+ * herb it farms (live FastHaggis: 575 herbs in 25,781 ticks).
+ */
+export function spareHerbLoot(o: { herblore: number; freeSlots: number; reservedSlots: number }): number[] {
+    return o.herblore < 99 && o.freeSlots > o.reservedSlots ? HERB_CLEAN_SPECS.map(h => h.dirty) : [];
+}
+
 // Potion mixing XP on the 25x server (brew_potion.struct brew_potion_exp * 2.5).
 export const BREW_XP_25X: Readonly<Record<string, number>> = {
     attack: 625,

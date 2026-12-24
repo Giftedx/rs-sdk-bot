@@ -26,6 +26,7 @@ import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline'
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
+import { spareHerbLoot } from '../bank-artisan/herblore-recipes';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
     LUNDAIL_SHELF,
@@ -1543,11 +1544,11 @@ async function farmCampDrops(
                 combat: ls?.player?.combat }));
             return end(reason);
         }
-        const before = heldDrops();
         const curTick = q.s.tick();
+        const spare = spareHerbLoot({ herblore: q.s.sdk.getSkill?.('Herblore')?.baseLevel ?? 99, freeSlots: 28 - q.inv().length, reservedSlots: wantCount - heldDrops() + 1 });
         const drop = (q.st()?.groundItems ?? [])
             .filter((g: any) =>
-                dropSet.has(g.id)
+                (dropSet.has(g.id) || spare.includes(g.id))
                 && inCampBox(camp.lootBox, g)
                 && canSessionLootGroundItem(q.s, g)
                 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
@@ -1565,8 +1566,9 @@ async function farmCampDrops(
                     }
                 }
             }
+            const had = q.cnt(drop.id);
             const r: any = await q.s.bot.pickupItem(drop);
-            if (!r?.success || !(await q.waitUntil(() => heldDrops() > before, 8))) {
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(drop.id) > had, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
             } else {
                 lastProgressTick = q.s.tick();

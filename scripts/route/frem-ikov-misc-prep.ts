@@ -16,6 +16,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, sessionWalker, walkPath, withoutSpells } from '../../packages/core/src/walk';
 import { dismissDialogs } from '../../packages/workers/src/bank-artisan/burst';
 import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fletching';
+import { HERB_CLEAN_SPECS, spareHerbLoot } from '../../packages/workers/src/bank-artisan/herblore-recipes';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
 import { ikovInPlace } from '../../packages/workers/src/quest/resume';
@@ -1535,6 +1536,9 @@ async function gatherIkovHobgoblins(
             wantLootId: id =>
                 (id === LIMPWURT && totalLimps() < 20)
                 || (id === LAW_RUNE && totalLaws() < 2)
+                || spareHerbLoot({
+                    herblore: s.sdk.getSkill('Herblore')?.baseLevel ?? 99, freeSlots: 28 - inv(s).length, reservedSlots: Math.max(1, 20 - totalLimps()),
+                }).includes(id)
                 || (
                     HOBGOBLIN_TBWT_SPEARS.includes(id)
                     && shouldPrelootTbwtSpear({
@@ -1571,9 +1575,10 @@ async function gatherIkovHobgoblins(
     const limps = banked(s, LIMPWURT);
     const laws = banked(s, LAW_RUNE);
     const spears = countById(s.sdk.getState()?.bank?.items ?? [], TBWT_SPEARS);
+    const herbs = HERB_CLEAN_SPECS.reduce((n, h) => n + banked(s, h.dirty), 0);
     const bowReady = IKOV_BOWS.some(id => held(s, id) + banked(s, id) > 0 || equipped(s, id));
     await s.bot.closeBank();
-    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears}`);
+    console.log(`NOTE ikov-hobgoblins-done limps=${limps} laws=${laws} spears=${spears} herbs=${herbs}`);
     return { limps, laws, bowReady };
 }
 
