@@ -230,10 +230,15 @@ export function shouldSkipSlayerTask(
         hasLeafBladedSpear?: boolean;
         attackLevel?: number;
         totalCoins?: number;
+        /** The bot stands at a camp: the trip is paid. */
+        atCamp?: boolean;
     },
 ): boolean {
     if (Object.hasOwn(SLAYER_CAMPS, name)) return false; // Turael cannot skip his own table (~has_turael_task).
     if (!Object.hasOwn(VANNAKA_CAMPS, name)) return true;
+    // Three live basilisk tasks gave 12.6 Slayer XP a tick, the 116 live tasks 15.9 and a Turael task after a skip 10.2 with
+    // half the ticks: a skip saves about 384 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
+    if (name === 'basilisks' && !opts.atCamp) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
@@ -2319,7 +2324,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
                 const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
-                // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-basilisks-bank-coins seed 12).
+                // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
                 if (victim !== undefined && lostUnhitVictim({ canPull: !!canPull, active: !!active, target: !!target, hit: victimHit })) {
                     skipNpcUntil.set(victim, now + LOST_VICTIM_SKIP_TICKS);
                     victim = undefined;
@@ -2642,6 +2647,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
+            atCamp,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
             skips++;

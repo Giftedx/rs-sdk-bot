@@ -1217,7 +1217,9 @@ describe('the row runner rules', () => {
         expect(diamondSaleCoins(2)).toBe(3_140);
         expect(gems(5)).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=2') });
         expect(gems(3)).toMatchObject({ text: expect.not.stringContaining('SELL_DIAMONDS') });
-        expect(gems(4, { Smithing: XP_99 }, ['temple of ikov'])).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=3') });
+        // After Temple of Ikov one stays for the amulet of power until Slayer is 99.
+        expect(gems(4, { Smithing: XP_99 }, ['temple of ikov'])).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=2') });
+        expect(gems(4, { Smithing: XP_99, Slayer: XP_99 }, ['temple of ikov'])).toMatchObject({ text: expect.stringContaining(' SELL_DIAMONDS=3') });
         expect(gems(5, {}, [], 6_500)).toMatchObject({ short: 1_500, text: expect.stringContaining(' SELL_DIAMONDS=1') });
         // A knight trip for a few coins also pays the next small shortfall.
         expect(coinFarmStep(104, view({ coins: 80, skills: { Thieving: XP_99 } }))).toEqual({ short: 24, text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=500 TICKS=${1000 + Math.ceil(1000 / KNIGHT_COINS_PER_TICK)}` });
