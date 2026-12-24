@@ -579,7 +579,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30, Mining: 99 },
         inventory: [{ id: 995, count: 154 }],
-        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1982, 1], [1269, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1982, 1], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '')
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) },
