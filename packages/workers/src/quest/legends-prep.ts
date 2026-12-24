@@ -26,6 +26,7 @@ import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline'
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
+import { spareHerbLoot } from '../bank-artisan/herblore-recipes';
 import { smithRecipe } from '../bank-artisan/recipes';
 import {
     LUNDAIL_SHELF,
@@ -1436,6 +1437,9 @@ export function interruptedCampTarget(st: ReturnType<QuestPrepHandle['st']>, cam
         camp.npc.test(n.name ?? '') && inCampBox(camp.npcBox, n) && isNpcTargetingMe(st, n, self));
 }
 
+/** The free pack slots that a camp keeps from spare herbs: the wanted drops, the worn gear that unequipAll takes off before the bank, and two for the trip on. */
+export const campReservedSlots = (wantedDrops: number, wornItems: number) => Math.max(0, wantedDrops) + wornItems + 2;
+
 export type CampEnd = 'done' | 'deadline' | CampLeave;
 
 /**
@@ -1477,7 +1481,8 @@ async function farmCampDrops(
     let clickTick = -1;
     let clickXp = progressXp;
     let killedClick = -1;
-    const stats = () => ({ kills, refusals, held: heldDrops(), spent });
+    let spareHerbs = 0;
+    const stats = () => ({ kills, refusals, held: heldDrops(), spareHerbs, spent });
     const end = (e: CampEnd): CampEnd => {
         spent[phase] += q.s.tick() - phaseTick;
         phaseTick = q.s.tick();
@@ -1543,11 +1548,11 @@ async function farmCampDrops(
                 combat: ls?.player?.combat }));
             return end(reason);
         }
-        const before = heldDrops();
         const curTick = q.s.tick();
+        const spare = spareHerbLoot({ herblore: q.s.sdk.getSkill?.('Herblore')?.baseLevel ?? 99, freeSlots: 28 - q.inv().length, reservedSlots: campReservedSlots(wantCount - heldDrops(), q.s.sdk.getEquipment?.().length ?? 0) });
         const drop = (q.st()?.groundItems ?? [])
             .filter((g: any) =>
-                dropSet.has(g.id)
+                (dropSet.has(g.id) || spare.includes(g.id))
                 && inCampBox(camp.lootBox, g)
                 && canSessionLootGroundItem(q.s, g)
                 && (failedLootUntil.get(`${g.id}:${g.x}:${g.z}`) ?? 0) <= curTick,
@@ -1565,11 +1570,13 @@ async function farmCampDrops(
                     }
                 }
             }
+            const had = q.cnt(drop.id);
             const r: any = await q.s.bot.pickupItem(drop);
-            if (!r?.success || !(await q.waitUntil(() => heldDrops() > before, 8))) {
+            if (!r?.success || !(await q.waitUntil(() => q.cnt(drop.id) > had, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
             } else {
                 lastProgressTick = q.s.tick();
+                if (!dropSet.has(drop.id)) spareHerbs++;
                 console.log('LEGENDS_CAMP_DROP ' + JSON.stringify({ camp: camp.label, tick: q.s.tick(), id: drop.id, ...stats() }));
             }
             continue;

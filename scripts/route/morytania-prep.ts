@@ -17,6 +17,7 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
 import { catchSharks, sharkSpot } from '../../packages/workers/src/gather/fishing';
+import { spareHerbLoot } from '../../packages/workers/src/bank-artisan/herblore-recipes';
 import { runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import {
@@ -350,7 +351,10 @@ export function tarrominTrip(s: Session, remaining: number, initialBanked: numbe
     if (remaining < 350) return;
     return {
         cap: remaining,
-        onlyLootId: GRIMY_TARROMIN,
+        // The druids drop a herb in about a third of the kills. Two slots stay free for the tarromin.
+        onlyLoot: (id: number) => id === GRIMY_TARROMIN || spareHerbLoot({
+            herblore: s.sdk.getSkill('Herblore')?.baseLevel ?? 99, freeSlots: 28 - s.sdk.getInventory().length, reservedSlots: 2,
+        }).includes(id),
         includeGlobalLoot: false,
         returnAfterLoot: () => {
             const bank = s.bankObservation?.()?.items;

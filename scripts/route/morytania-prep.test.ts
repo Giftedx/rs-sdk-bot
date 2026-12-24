@@ -52,11 +52,15 @@ import { selectCombatLootCandidate } from '../../packages/workers/src/combat/mel
 
 test('tarromin hunts match herb IDs, see internal deposits and reserve the bank return', () => {
     const items: {id:number;count:number}[] = [];
-    const s:any = { sdk:{getInventory:()=>[{id:203,count:1}]}, bankObservation:()=>({items}) };
+    let herblore = 99;
+    const s:any = { sdk:{getInventory:()=>[{id:203,count:1}],getSkill:()=>({baseLevel:herblore})}, bankObservation:()=>({items}) };
     expect(tarrominTrip(s, 250, 1)).toBeUndefined();
     const trip = tarrominTrip(s, 1800, 0)!;
     const drops = [199,203].map((id,i)=>({id,name:'Unidentified herb',x:3100,z:9934,distance:i+1}));
     expect(selectCombatLootCandidate(drops, /herb/i, new Map(), 1, false, trip)?.id).toBe(203);
+    herblore = 60;
+    expect(selectCombatLootCandidate(drops, /herb/i, new Map(), 1, false, trip)?.id).toBe(199);
+    expect(trip.onlyLoot(1623)).toBe(false);
     expect(trip.returnAfterLoot()).toBe(false);
     items.push({id:203,count:1});
     expect(trip.returnAfterLoot()).toBe(true);
