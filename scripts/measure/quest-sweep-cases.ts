@@ -201,6 +201,22 @@ function legendsPrepCases(): BenchCase[] {
         return r.laws >= floatLaws + 5 && r.float?.laws === floatLaws && banked(556) >= 107 && banked(564) >= 4
           && r.coinsAfter >= 32_000;
       } },
+    // Live HaggisBTW before Regicide: no law rune and 5,279 coins, below the pickaxe reserve. It still buys the whole float.
+    { key: 'extra:regicide-prep-lundail-float-poor', script: 'scripts/route/regicide-prep.ts', preset: 'quest_regicide', timeoutMs: 900_000,
+      scriptArgs: REGICIDE_FLOAT_ARGS.split(' '),
+      presetConfig: { ...PRESETS.quest_regicide!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [],
+        bank: [{ id: 3206, count: 1 }, { id: 2532, count: 2 }, { id: 3211, count: 1 }, { id: 453, count: 8 }, { id: 954, count: 2 }, { id: 841, count: 1 },
+          { id: 1759, count: 4 }, { id: 1329, count: 1 }, { id: 1163, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 385, count: 10 },
+          { id: 556, count: 100 }, { id: 554, count: 79 }, { id: 555, count: 77 }, { id: 557, count: 71 }, { id: 995, count: 5_279 }] },
+      pass: s => {
+        const line = s.match(/^REGICIDE_PREP_LUNDAIL (.+)$/m)?.[1];
+        if (!ok(s) || !line) return false;
+        const r = JSON.parse(line);
+        const banked = (id: number) => r.float?.runes.find((x: { id: number; banked: number }) => x.id === id)?.banked ?? 0;
+        const floatLaws = LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS;
+        return r.laws >= floatLaws + 5 && r.float?.laws === floatLaws && banked(556) >= 107 && banked(564) >= 4
+          && r.coinsAfter >= 500;
+      } },
   ];
 }
 

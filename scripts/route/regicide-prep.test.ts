@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinTake, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
-import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
+import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, REGICIDE_FLOAT_POCKET, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires Thieving 99 and an unfunded pickaxe', () => {
     expect(summonsPickAllowed(99, 0, 12500)).toBe(true);
@@ -176,9 +176,21 @@ test('the Regicide Lundail visit also buys the teleport float, and keeps the run
     // The coins carried are lundailCoinTake of the buy's lines: 30 laws, 7 air, 4 cosmics.
     expect(buy.coins).toBe(lundailCoinTake(49_317, [{ id: law, short: 30 }, { id: 556, short: 7 }, { id: 564, short: 4 }]));
     expect(bank[coins]! - buy.coins).toBeGreaterThanOrEqual(32_000);
+    // A bank below the reserve cannot pay the pickaxe: it buys the whole float and keeps the pocket (live HaggisBTW, 0 laws).
+    const poor = { ...bank, [law]: 0, [coins]: 5_279 };
+    const poorBuy = regicideFloatBuy(poor, lundailLawTrip(poor, REGICIDE_LAWS), float)!;
+    expect(poorBuy.laws).toBe(26);
+    expect(5_279 - poorBuy.coins).toBeGreaterThanOrEqual(REGICIDE_FLOAT_POCKET);
+    // With fewer coins it drops laws until the coins fit.
+    const part = regicideFloatBuy({ ...poor, [coins]: 2_500 }, 5, float)!;
+    expect(part.laws).toBeGreaterThan(5);
+    expect(part.laws).toBeLessThan(26);
+    expect(2_500 - part.coins).toBeGreaterThanOrEqual(REGICIDE_FLOAT_POCKET);
+    expect(regicideFloatBuy({ ...poor, [coins]: 900 }, 5, float)).toBeUndefined();
     // The float adds no trip, and never spends the reserve.
     expect(regicideFloatBuy(bank, 0, float)).toBeUndefined();
-    expect(regicideFloatBuy({ ...bank, [coins]: 33_000 }, 4, float)).toBeUndefined();
+    expect(regicideFloatBuy({ ...bank, [coins]: 32_100 }, 4, float)).toBeUndefined();
+    expect(33_000 - regicideFloatBuy({ ...bank, [coins]: 33_000 }, 4, float)!.coins).toBeGreaterThanOrEqual(32_000);
     expect(regicideFloatBuy(bank, 4, undefined)).toBeUndefined();
     expect(regicideFloatFromEnv({ EADGAR_GRAIN: '10' })).toBeUndefined();
     expect(() => regicideFloatFromEnv({ FLOAT_LAWS: 'x' })).toThrow();

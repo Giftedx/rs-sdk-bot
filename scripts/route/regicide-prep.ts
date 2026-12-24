@@ -139,22 +139,27 @@ export function regicideFloatFromEnv(env: Readonly<Record<string, string | undef
 
 /**
  * The float runes that ride on Regicide's own Lundail visit (`regicideShort` laws short), after its laws: the laws to
- * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinTake) must leave
- * `coinReserve` in the bank, or the visit buys only Regicide's laws. No visit, no float: the float adds no trip.
+ * hold beyond REGICIDE_LAWS and the other runes short of `held`. The coins the trip carries (lundailCoinTake) leave
+ * `coinReserve` in the bank, and a bank that holds less than the reserve keeps REGICIDE_FLOAT_POCKET: Regicide pays 15,000
+ * coins at its end, and a law saves 72 ticks or more against about 100 coins (extra:sweep-biohazard-laws-4). The float
+ * drops laws until the coins fit. No visit, no float: the float adds no trip.
  */
+export const REGICIDE_FLOAT_POCKET = 500;
 export function regicideFloatBuy(
     bank: Readonly<Record<number, number>>,
     regicideShort: number,
     float: RegicideFloat | undefined,
 ): { laws: number; runes: { id: number; pattern: RegExp; short: number }[]; coins: number } | undefined {
     if (!float || regicideShort <= 0) return undefined;
-    const laws = Math.max(0, REGICIDE_LAWS + float.laws - (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - regicideShort);
+    let laws = Math.max(0, REGICIDE_LAWS + float.laws - (bank[REGICIDE_PREP_ITEMS.law] ?? 0) - regicideShort);
     const runes = lundailHeldShort(bank, float.held);
-    if (laws === 0 && runes.length === 0) return undefined;
     const bankCoins = bank[REGICIDE_PREP_ITEMS.coins] ?? 0;
+    const spend = bankCoins - (bankCoins < float.coinReserve ? Math.min(REGICIDE_FLOAT_POCKET, float.coinReserve) : float.coinReserve);
     // The same lines as the buy in acquireCosmicRunes: every law short plus the travel laws they replace, and the runes.
-    const coins = lundailCoinTake(bankCoins, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
-    if (bankCoins - coins < float.coinReserve) return undefined;
+    const take = () => lundailCoinTake(Infinity, [{ id: REGICIDE_PREP_ITEMS.law, short: regicideShort + laws + lundailTravelLaws(bank) }, ...runes]);
+    while (laws > 0 && take() > spend) laws--;
+    const coins = take();
+    if (coins > spend || (laws === 0 && runes.length === 0)) return undefined;
     return { laws, runes, coins };
 }
 
