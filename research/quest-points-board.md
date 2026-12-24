@@ -672,6 +672,10 @@ Findings:
 
 ### Haunted Mine
 
+A mine cart is an NPC and blocks its tile. A cart parked on 2794,4456 closes the short way over the z 4456 track to the
+north-east cast tile 2796,4457. `treusTrackCross` (`packages/workers/src/quest/treus.ts`) then runs the diagonal from
+2791,4455 to 2793,4457. Bench: `extra:sweep-hauntedmine-resume-8-boss` starts outside the boss door at stage 8.
+
 `RESULT ok qp=2 shard=false xp=hitpoints=3350,magic=18862 ... ticks=1017 hpMin=47 eats=1 walkTicks=377 retries=5
 died=false` (6 runs in a row with the final script, two 3-run proofs: 1,423, 1,304, 1,574, 1,017, 1,163, 1,011 ticks;
 the earlier fight logic measured 1,092, 1,225, 1,018 in its one 3/3 proof),

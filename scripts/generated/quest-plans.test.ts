@@ -598,3 +598,15 @@ test('Monkey Madness holds Protect from Missiles on the whole walk from the jung
     expect(hold).toBeLessThan(knockout.indexOf('to ravine`'));
     expect(knockout.indexOf('ravinePfm?.release()')).toBeGreaterThan(knockout.indexOf('to ravine`'));
 });
+
+test('the Treus fight goes round a cart parked on the crossing of the z 4456 track (live HaggisBTW)', async () => {
+    const { treusTrackCross } = await import('../../packages/workers/src/quest/treus');
+    const cart = [{ x: 2794, z: 4456 }], away = [{ x: 2792, z: 4456 }, { x: 2793, z: 4453 }];
+    expect(treusTrackCross(away, true)).toEqual([[2791, 4455], [2794, 4455], [2794, 4457]]);
+    expect(treusTrackCross(cart, true)).toEqual([[2791, 4455], [2793, 4457], [2794, 4457]]);
+    expect(treusTrackCross(cart, false)).toEqual([[2794, 4457], [2793, 4457], [2791, 4455]]);
+    // A walk that did not arrive takes the other way next.
+    expect(treusTrackCross(cart, true, true)).toEqual(treusTrackCross(away, true));
+    expect(treusTrackCross(away, true, true)).toEqual(treusTrackCross(cart, true));
+    for (const npcs of [cart, away]) expect(treusTrackCross(npcs, true).some(([, z]) => z === 4456)).toBe(false);
+});
