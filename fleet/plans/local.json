@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798143100687,
+ "at": 1798151323319,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -38,7 +38,7 @@
     "SITE=heroes-runite",
     "HOURS=11"
    ],
-   "enabled": true,
+   "enabled": false,
    "standing": true,
    "repeat": true,
    "goal": "Watch the Heroes' Guild runite rocks for the Iron Man runs until NotHaggis, FastHaggis, HaggisAgain and HaggisBTW have their rune axe (watch-only, owner approved)",
@@ -321,6 +321,7 @@
   "fingerblastr",
   "fingersmith",
   "hocuspokeus",
+  "irnbru",
   "knightrider",
   "mineyourbiz",
   "mmtha0205",
