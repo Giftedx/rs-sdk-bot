@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798126066218,
+ "at": 1798128130668,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -290,7 +290,9 @@
     "--retry-repeat",
     "plan-59-qp-morytania-chain:1",
     "--retry-repeat",
-    "plan-70-herb-druids:1"
+    "plan-70-herb-druids:1",
+    "--retry-repeat",
+    "plan-74-slayer-99:1"
    ],
    "enabled": true,
    "repeat": false,
