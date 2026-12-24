@@ -96,10 +96,10 @@ test('the quest-loc exits of the Watchtower, Trollheim, Crandor and the enclave,
     // A climb down moves before its roll, so a fall lands below.
     expect(of('troll_climbingrocks_top').every(e => e.slips?.length === 1 && e.slips[0]!.x === e.to.x)).toBe(true);
     const slide = of('troll_climbingrocks');
-    expect(slide.length).toBeGreaterThan(0);
+    expect(slide.filter(e => e.from!.z === 3611).length).toBe(2);
     for (const e of slide) {
-        expect(e.from!.z).not.toBe(3611);
         expect(e.needs).toContainEqual({ varp: 'troll_quest', op: '>=', value: 10 });
+        expect(e.needs.some(n => 'worn' in n && n.worn === 'death_climbingboots')).toBe(e.from!.z === 3611);
         expect(e.slipDamage).toEqual({ percent: 0, plus: 3 });
     }
     // entrana_dungeon.rs2:6-8: the magic door (loc 2407, kind 'unknown' in doors.json) to 3250,3772 in the Wilderness.
@@ -189,6 +189,11 @@ test('the walker plans out of the essence mine, the chaos altar and the Wizards\
     expect(world.route(mountain, burthorpe, able).ok).toBe(false);
     expect(world.route(mountain, burthorpe, { ...able, varps: { troll_quest: 19 } }).ok).toBe(false);
     expect(exits(world.route(mountain, burthorpe, { ...able, varps: {}, unlocks: ['complete:troll_quest'] }))).toContain(passage);
+    // With climbing boots on, the way to the arena climbs the rocks above Tenzing. Without them it goes round by Rellekka.
+    const [turael, arena, up] = [{ x: 2931, z: 3536, level: 0 }, { x: 2895, z: 3618, level: 0 }, 'loc:troll_climbingrocks'];
+    const barefoot = world.route(turael, arena, afterDad), booted = world.route(turael, arena, { ...afterDad, worn: ['death_climbingboots'] });
+    expect(exits(booted)).toEqual(['loc:death_fullstyle', up, 'loc:troll_climbingrocks_top', 'loc:troll_climbingrocks_bottom']);
+    expect(barefoot.ok && booted.ok && booted.cost < barefoot.cost / 2).toBe(true);
     // Without Agility 15 no route leaves Trollheim: every way down is a climb (quest_troll.rs2:18, :140, :164).
     expect(world.route(mountain, burthorpe, { ...afterDad, skills: { ...afterDad.skills, agility: 14 } }).ok).toBe(false);
     // Temple of Ikov Armadyl Guardian room (2645,9893,0): secretdoor2 (1586) at 2643,9892,0 opens to ladder_from_cellar

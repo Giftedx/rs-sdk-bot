@@ -367,8 +367,8 @@ export const UNGATED_QUEST_PASSAGES: ReadonlySet<string> = new Set(['gertrudefen
 // (troll_climbingrocks_top :29-30, troll_mountain_rockstop :147-148) moves before the roll, so a fall still lands below;
 // a climb up or across falls back to its start (:61, :184) and the walk tries again. troll_climbingrocks_top is the
 // way down from the upper Death Plateau. troll_climbingrocks (:1-15) needs Troll Stronghold started (troll_quest >= 10,
-// a shortcuts.json varp need), and climbing boots from z 3611 (:11), which the walker does not check, so starts on that
-// row stay out; it is rockslide_obstacle (upass_obstacles.rs2:22-27): a slip stays put for 3 damage.
+// a shortcuts.json varp need), and worn climbing boots from z 3611 (:11); it is rockslide_obstacle (upass_obstacles.rs2:22-27): a slip stays put for 3 damage.
+const CLIMBING_BOOTS = 'death_climbingboots';
 export const ROLLED_QUEST_PASSAGES: Record<string, { percent: number; plus: number; bootsAtZ?: number }> = {
     troll_climbingrocks: { percent: 0, plus: 3, bootsAtZ: 3611 },
     troll_climbingrocks_top: { percent: 5, plus: 1 },
@@ -448,7 +448,7 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
             ...itemNeeds,
         ];
         const needsKey = JSON.stringify(needs);
-        for (const from of e.starts ?? [passageStart(e)]) if (from.z !== rolled?.bootsAtZ) {
+        for (const from of e.starts ?? [passageStart(e)]) {
             const edgeId = e.starts ? `${id}<${from.x},${from.z}` : id;
             const dedupeKey = `${edgeId}|${needsKey}`;
             if (seen.has(dedupeKey)) continue;
@@ -456,7 +456,7 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
             out.push({
                 id: edgeId, kind: e.kind, name: `${e.locName} ${e.option}`,
                 from, to: e.to, ...(slips ? { slips } : {}), ...(lands ? { lands } : {}), ...(slipDamage ? { slipDamage } : {}), coins: e.requires?.coins ?? 0,
-                needs,
+                needs: from.z === rolled?.bootsAtZ ? [...needs, { worn: CLIMBING_BOOTS }] : needs,
                 runes: [], run: { how: 'loc', loc: e.locName, op, option: null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
                 cost: shortcutCost(e.locName, from, e.to),
             });
@@ -509,7 +509,7 @@ export const fareCrossingAt = (level: number, at: { x: number; z: number }, list
 
 // The stamps cover the data files only: bump TRAVEL_CACHE_VERSION when a builder above changes its output.
 const TRAVEL_CACHE_FILE = join(repoRoot, '.practice', 'cache', 'travel-v8.json');
-const TRAVEL_CACHE_VERSION = 4;
+const TRAVEL_CACHE_VERSION = 5;
 type TravelCache = { v: number; stamps: [string, string][]; staffs: { rune: string; staffs: string[] }[]; travel: Travel[] };
 const fileStamp = (file: string): string => {
     try { const st = statSync(file); return `${st.size}:${st.mtimeMs}`; } catch { return 'missing'; }
