@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { IronmanActivity, PlacedIronmanStep } from '../packages/planner/src/ironman-schedule';
-import { calibrateRow, chainCalibrations, parseChainRows } from './ironman-calibrate';
+import { calibrateRow, chainCalibrations, parseChainRows, practiceTicks } from './ironman-calibrate';
 
 const line = (seed: number, row: string, ticks: number, cached = false) =>
     `route-chain s${seed}\tRun\t2026-01-01T00:00:00Z ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: '00-start', cached, row, ticks, carried: true, logins: 1 })}\r`;
@@ -9,6 +9,11 @@ test('parseChainRows reads the ROUTE_CHAIN_ROW lines of each seed in log order',
     const rows = parseChainRows([line(7, 'start', 2), line(7, 'a', 100), 'noise', line(8, 'a', 110)].join('\n'));
     expect([...rows.keys()]).toEqual([7, 8]);
     expect(rows.get(7)!.map(r => [r.row, r.ticks, r.logins])).toEqual([['start', 2, 1], ['a', 100, 1]]);
+});
+
+test('practiceTicks takes the mean of the seeds that ran a row', () => {
+    const rows = parseChainRows([line(7, 'a', 100), line(8, 'a', 111), line(9, 'a', 9_000, true), line(7, 'b', 5)].join('\n'));
+    expect(practiceTicks(rows)).toEqual({ a: 106, b: 5 });
 });
 
 test('calibrateRow: realistic is the mean seed work over the plan work, floor the least, after the plan travel', () => {

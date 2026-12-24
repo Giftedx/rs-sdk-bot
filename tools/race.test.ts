@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
 import type { Race } from '../packages/planner/src/race-splits';
-import { joinLogs, loggedAt, missedTicks, readRace, settledBoards, stageLogNames, usualTicks } from '../scripts/ironman-live-run/race-read';
+import { joinLogs, loggedAt, missedTicks, ownOrderTicks, readRace, settledBoards, stageLogNames, usualTicks } from '../scripts/ironman-live-run/race-read';
+import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 import { raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
@@ -47,6 +48,13 @@ test('Quest Points stay open while a quest row is left, and a skill while the hi
 test('the usual ticks of a row are the middle one of its last three passes', () => {
     const pass = (row: string, ticks: number, at: number) => ({ row, ticks, at });
     expect(usualTicks([pass('a', 9_000, 1), pass('a', 500, 2), pass('a', 700, 4), pass('a', 600, 3), pass('b', 0, 1)])).toEqual(new Map([['a', 600], ['b', 0]]));
+});
+
+test('a run with its own practice expects the practice ticks at its own pace', () => {
+    const practice = { quests: 1_000, slayer: 60_000, herbs: 5 };
+    // This run took 10% more ticks than practice. Its row `other` has no practice ticks, so it sets no pace.
+    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'other', ticks: 9_000 }])).toEqual(new Map([['quests', 1_100], ['slayer', 66_000], ['herbs', 6]]));
+    expect(ownOrderTicks(practice, [])).toEqual(new Map(Object.entries(practice)));
 });
 
 test('a helper bot in the same log starts no session of the account', () => {
@@ -135,6 +143,29 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
         const next = new Date(now + 1000).toISOString();
         writeFileSync(join(logs, 'plan-15-druidic-ritual.log'), `=== [${next}] START plan-15-druidic-ritual account=RaceTest ===\nSTART 1 1 0\n`);
         expect(readRace(root, now + 2000).runs[0]!.clock).toBe(300 + 120 + 12);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a level under 99 opens the board of a passed row only when the hiscores saved it after the row', () => {
+    const root = mkdtempSync(join(tmpdir(), 'race-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run'), logs = join(live, 'logs', 'RaceTest'), hiscores = join(root, '.practice', 'live', 'specialist-launch');
+        mkdirSync(logs, { recursive: true });
+        mkdirSync(hiscores, { recursive: true });
+        const now = 1_800_000_000_000, at = (ago: number) => new Date(now - ago).toISOString();
+        const skillRow = accountPlanSchedule('RaceTest').order.find(r => r.skillsCompletedHere.length > 0)!, board = skillRow.skillsCompletedHere[0]!;
+        const stage = `plan-01-${skillRow.id}`;
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account: 'RaceTest', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'RaceTest'] }] }));
+        writeFileSync(join(live, 'state-RaceTest-Mightyrod.json'), JSON.stringify({ stages: { [stage]: { status: 'passed', finishedAt: at(900_000) } } }));
+        writeFileSync(join(logs, `${stage}.log`), `${head(at(1_100_000).slice(11, 19), stage)}\nSTART 1 1 0\n${health(300)}\n`);
+        writeFileSync(join(logs, 'plan-02-later.log'), `${head(at(800_000).slice(11, 19), 'plan-02-later')}\n${health(300)}\n${health(700)}\n`);
+        const open = (saved: number) => {
+            const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: b.board.toLowerCase() === board ? [{ name: 'racetest', rank: 1, level: 97, ticks: saved }] : [] }));
+            writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: at(10_000), boards }));
+            return readRace(root, now).runs[0]!.splits.find(s => s.id === board)!.state !== 'done';
+        };
+        expect(open(250)).toBe(false);
+        expect(open(600)).toBe(true);
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
