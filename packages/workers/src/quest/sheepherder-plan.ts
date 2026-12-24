@@ -34,8 +34,9 @@ export const PUSH_TICKS = 2, TURN_TICKS = 1;
 /** The fastest push path from the sheep's tile to the gate zone, as the list of tiles the sheep stands on: least
  * PUSH_TICKS per push plus TURN_TICKS per change of direction. A push in direction d needs the sheep's step, the bot's
  * tile behind it (open, outside the pen) and the bot's step onto the sheep's tile. `occ` holds tiles of other NPCs
- * that block the sheep's next tile or the bot's tile. `lastDir` is the direction of the prod before this one. */
-export function pushPath(sx: number, sz: number, can: CanStep, open: IsOpen, occ: ReadonlySet<number> = new Set(), lastDir: Dir | null = null): Tile[] | null {
+ * that block the sheep's next tile or the bot's tile. `lastDir` is the direction of the prod before this one. `players`
+ * holds tiles of other players: they block the sheep (Npc.ts PLAYER_OCC), and the bot can share their tile. */
+export function pushPath(sx: number, sz: number, can: CanStep, open: IsOpen, occ: ReadonlySet<number> = new Set(), lastDir: Dir | null = null, players: ReadonlySet<number> = new Set()): Tile[] | null {
     // State: tile and the direction of the push that reached it (4 = none). Costs are small integers: a bucket queue.
     const sk = (k: number, d: number) => k * 5 + d;
     const dirOf = (d: Dir | null) => (d ? DIRS.findIndex(e => e[0] === d[0] && e[1] === d[1]) : 4);
@@ -58,7 +59,7 @@ export function pushPath(sx: number, sz: number, can: CanStep, open: IsOpen, occ
                 const nx = x + dx, nz = z + dz, bx = x - dx, bz = z - dz;
                 if (inPen(nx, nz) || inPen(bx, bz)) continue;
                 if (!open(bx, bz) || !can(x, z, dx, dz) || !can(bx, bz, dx, dz)) continue;
-                if (occ.has(tileKey(nx, nz)) || occ.has(tileKey(bx, bz))) continue;
+                if (occ.has(tileKey(nx, nz)) || occ.has(tileKey(bx, bz)) || players.has(tileKey(nx, nz))) continue;
                 const ns = sk(tileKey(nx, nz), di), nc = cost + PUSH_TICKS + (dIn !== 4 && dIn !== di ? TURN_TICKS : 0);
                 if ((best.get(ns) ?? Infinity) <= nc) continue;
                 best.set(ns, nc);
@@ -68,6 +69,29 @@ export function pushPath(sx: number, sz: number, can: CanStep, open: IsOpen, occ
         }
     }
     return null;
+}
+
+/** Other players on the sheep's field, one `see` a tick. Live HaggisAgain pushed two copies of sheep 4 against a player who
+ * stood at 2594,3363 for 460 ticks, until the stall guard ended the row. */
+export class PlayerWalls {
+    /** Ticks on one tile that make a player a wall at any distance. A player who walks counts only beside the sheep. */
+    static readonly STILL_TICKS = 5;
+    private seen = new Map<number, Tile & { since: number }>();
+    private tick = 0;
+    see(tick: number, players: readonly { index: number; x: number; z: number }[], self: number | undefined): void {
+        const next = new Map<number, Tile & { since: number }>();
+        for (const p of players) {
+            if (p.index === self) continue;
+            const old = this.seen.get(p.index);
+            next.set(p.index, old && same(old, p) ? old : { x: p.x, z: p.z, since: tick });
+        }
+        this.seen = next;
+        this.tick = tick;
+    }
+    /** The tiles to push round, for a sheep at `t`. */
+    tiles(t: Tile): Set<number> {
+        return new Set([...this.seen.values()].filter(p => this.tick - p.since >= PlayerWalls.STILL_TICKS || Math.max(Math.abs(p.x - t.x), Math.abs(p.z - t.z)) <= 2).map(p => tileKey(p.x, p.z)));
+    }
 }
 
 /** The first push direction of a path, or null for a path of one tile (the sheep is in the gate zone). */

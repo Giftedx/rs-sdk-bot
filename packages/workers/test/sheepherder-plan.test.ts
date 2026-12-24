@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REPO_ROOT } from '../src/quest/types';
-import { herdStep, inGateZone, inPen, ownMove, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
+import { herdStep, inGateZone, inPen, ownMove, PlayerWalls, pushCollision, pushPath, tileKey, type CanStep, type HerdAction, type Pending, type Tile } from '../src/quest/sheepherder-plan';
 
 // An open field: only the pen fence blocks (a step into or out of the pen).
 const field: CanStep = (x, z, dx, dz) => inPen(x, z) === inPen(x + dx, z + dz);
@@ -79,6 +79,31 @@ describe('sheep herder push planner', () => {
     test('other NPC tiles block the sheep step and the bot tile', () => {
         const path = pushPath(2600, 3370, field, open, new Set([tileKey(2599, 3370)]))!;
         expect(path[1]).not.toEqual({ x: 2599, z: 3370 });
+    });
+
+    test('the push goes round a player who stands in the gate zone (live HaggisAgain, 2594,3363)', () => {
+        const player = new Set([tileKey(2594, 3363)]);
+        const legal = (path: Tile[] | null) => {
+            expect(path).not.toBeNull();
+            expect(path!.some(t => t.x === 2594 && t.z === 3363)).toBe(false);
+            expect(inGateZone(path!.at(-1)!.x, path!.at(-1)!.z)).toBe(true);
+        };
+        legal(pushPath(2594, 3370, field, open, new Set(), null, player));
+        // The sheep already beside him: the bot shares his tile to push it back north.
+        const back = pushPath(2594, 3364, field, open, new Set(), null, player);
+        legal(back);
+        expect(back![1]).toEqual({ x: 2594, z: 3365 });
+        expect(pushPath(2594, 3364, field, open, new Set(), null)).toHaveLength(2);
+    });
+
+    test('PlayerWalls: a player who stands still blocks from afar, one who walks blocks beside the sheep, the bot never', () => {
+        const w = new PlayerWalls(), far = { x: 2594, z: 3380 }, near = { x: 2594, z: 3365 };
+        for (let t = 1; t <= 6; t++) w.see(t, [{ index: 7, x: 2594, z: 3363 }, { index: 8, x: 2590 + t, z: 3370 }, { index: 9, x: 2594, z: 3366 }], 9);
+        expect([...w.tiles(far)]).toEqual([tileKey(2594, 3363)]);
+        w.see(7, [{ index: 7, x: 2594, z: 3362 }], 9);
+        expect([...w.tiles(far)]).toEqual([]);
+        expect([...w.tiles({ x: 2594, z: 3364 })]).toEqual([tileKey(2594, 3362)]);
+        expect([...w.tiles(near)]).toEqual([]);
     });
 
     test('a straight run costs 2 ticks a push', () => {
