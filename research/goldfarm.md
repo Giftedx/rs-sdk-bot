@@ -124,6 +124,11 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
   owned before Heroes' Quest and three have a use. **Evidence.** `extra:knight-coins-diamonds`, 7,648 coins: 268 ticks, sale
   trip 28 ticks included. The same farm without a sale: 408 ticks (hosted route run 51598613287, seed 7). **Gap.** A live
   shelf that holds diamonds of other players pays less.
+- **Claim.** The Magic Guild visit of herb-druids alchs the spare gear (`spareGear` in `packages/workers/src/market/spare-alch.ts`:
+  staff of Iban 25,500 coins, rune axe 7,680 and three smaller items) before the bows. **Conditions.** Magic 99, and each
+  item's skills at 99 and quests complete. rune-pickaxe then buys without a farm while Runecraft is open, and slayer-99 farms
+  the difference with one board open. **Evidence.** `extra:guild-runes-gear`: 25 casts, 31,776 coins left after 10,221 coins
+  of runes, 251 ticks. Live rune-pickaxe farms without it: 22,757 to 30,929 coins. **Gap.** No live visit measured.
 
 ## Measure again
 
