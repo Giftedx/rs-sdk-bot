@@ -141,7 +141,7 @@ export const VANNAKA_CAMPS = {
     // Taverley Dungeon south baby-dragon room (3 isolated pure-melee Baby blue dragon spawns on m45_152, 50 HP, zero dragonfire; Dusty key + Anti-dragon shield for crossing).
     // The six babies behind the dusty gate stand among three blue dragons (105 HP) that attack first: a fight with one ran past
     // 125 ticks, and the task took no fewer ticks there. Case extra:slayer-site-blue-dragons.
-    'blue dragons': camp(2896, 9766, [52]),
+    'blue dragons': { ...camp(2901, 9800, [55, 52]), first: [55] },
     // Taverley Dungeon NW chamber (13 pure-melee Hellhound spawns on m44_153, 116 HP; Dusty key + Anti-dragon shield for crossing).
     'hellhounds': camp(2860, 9840, [49]),
     // Fremennik Slayer Cave (22 Turoth spawns on m42_156, 76-81 HP, pure melee; Leaf-bladed spear required).
@@ -184,7 +184,7 @@ const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
+    'fire giants', 'blue dragons', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -1222,7 +1222,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         } else if ((p()?.worldZ ?? 9999) > 9780) {
             await walkLocal(s, { x: 2895, z: 9792, level: 0 }, 4, stop, 120);
         }
-    } else if ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810) {
+    } else if (dest.x < 2880 && ((p()?.worldX ?? 9999) >= 2880 || (p()?.worldZ ?? 0) < 9810)) {
         // Pre-drink Antipoison before crossing the m44_153 Poison spider corridor (poisons through PFM).
         if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
             const until = await antipoison(s);
