@@ -732,11 +732,21 @@ async function walkLocal(s: Session, dest: Point, radius: number, stop: () => bo
     } finally { off(); }
 }
 
+/** A travel that starts in the lighthouse cavern and ends out of it. A hunt in the cavern holds its own prayer. */
+export const lighthouseGuardDue = (p: Parameters<typeof inLighthouseCavern>[0], dest: Point): boolean =>
+    inLighthouseCavern(p) && !inLighthouseCavern({ worldX: dest.x, worldZ: dest.z, level: dest.level });
+
 async function travel(s: Session, dest: Point, radius: number, stop: () => boolean) {
     if (stop()) throw Error('Slayer travel stopped');
     if (near(s, dest, radius)) return;
     const ac = new AbortController();
-    const off = s.onTick(() => { if (stop()) ac.abort(); });
+    // The end of a hunt drops its prayer, and the small dagannoths shoot: a teleport out took 15 unprotected hits, from 38 to
+    // 19 HP, and the run stopped (extra:slayer-row-spare-alch seed 7). The prayer holds until the account is out.
+    let guard = lighthouseGuardDue(s.sdk.getState()?.player, dest) ? protectSessionPrayer(s.sdk, PROTECT.missiles) : null;
+    const off = s.onTick(() => {
+        if (stop()) ac.abort();
+        if (guard && !inLighthouseCavern(s.sdk.getState()?.player)) { guard.release(); guard = null; }
+    });
     try {
         const world = await getWorld();
         const p = s.sdk.getState()?.player;
@@ -819,7 +829,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
         const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
-    } finally { off(); }
+    } finally { off(); guard?.release(); }
 }
 
 async function passage(s: Session, walk: Walk, here: Point, there: Point, id: number) {

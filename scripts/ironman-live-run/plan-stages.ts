@@ -123,8 +123,9 @@ export type RowSpec =
         stockBank?: readonly [number, number];
         /** Observe bone stock before choosing Legends rewards or training Prayer without a status file. */
         prayerBank?: readonly [number, number];
-        /** Alch banked gear that no later row needs before the knight farm (workers/src/market/spare-alch.ts). */
-        spareAlch?: true;
+        /** Alch banked gear that no later row needs before the knight farm (workers/src/market/spare-alch.ts), then buy the
+         *  runes of these settings with the coins: the cast is at the store that sells them. */
+        spareAlch?: string;
         items?: string[];
         checkSaves?: (before: PracticeSave, after: PracticeSave, stdout: string) => void;
     }
@@ -280,6 +281,10 @@ export const HERB_COINS_STEP: RowStep = {
 const guildRunes = (args: string, laws: number, held: Readonly<Record<number, number>>): string =>
     `scripts/route/guild-runes.ts ${args}LAWS=${laws} RUNES_HELD=${Object.entries(held).filter(([id]) => id !== '564').map(([id, n]) => `${id}:${n}`).join(',')}`;
 const GUILD_DOOR = { skill: 'Magic', level: 66 };
+/** The laws of the Slayer row: live NotHaggis spent 38 on 18 tasks and then 312 ticks on a visit for 18 more. */
+export const SLAYER_ROW_LAWS = 56;
+/** Its air runes: a Camelot Teleport takes 5, and the loot brings the rest. */
+export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:140`;
 export const GOUTWEED_GUILD_STEP: RowStep = {
     ...GOUTWEED_RUNES_STEP, needsLevel: GUILD_DOOR, extra: true,
     text: guildRunes('ALCH=1 ', tripStock(goutweedLaws), Object.fromEntries(goutweedElements.map(r => [r.id, tripStock(r)]))),
@@ -1092,8 +1097,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'slayer-99': {
-        // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank.
-        spareAlch: true,
+        // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank, and
+        // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
+        spareAlch: SLAYER_SALE_RUNES,
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
         evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },

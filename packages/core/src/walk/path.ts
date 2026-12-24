@@ -518,8 +518,16 @@ function walkPathFrom(deps: PathDeps, points: PathPoint[], opts: PathOptions): P
         };
         let holdAt = '';
         const holdKey = (p: PathTile) => [p.x, p.z, idx, ...squares.flatMap(h => [h.x, h.z, h.r])].join(',');
+        // The rest of the walk costs Hitpoints that the account holds, and a walking player does not retaliate, so a hold
+        // only loses ticks: the trolls behind the wall at 2843,3607 never leave its edge (extra:walk-tenzing-to-slayer-cave).
+        // Damage 0 beside a live square means that the hunter has no damage facts: hold.
+        const walksThrough = () => {
+            const harm = deps.danger?.(level, tiles.slice(Math.max(0, idx)));
+            return harm?.verdict === 'clear' && harm.summary.damage > 0;
+        };
         const clickAhead = (span: number) => {
-            const i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
+            let i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, held, look, holdsGoal);
+            if (i < 0 && !sentThisTick && walksThrough()) i = selectClickIndex(deps, level, tiles, idx, span, squares, inside, HOLD, look, holdsGoal);
             if (sentThisTick) return;
             const from = deps.pos();
             if (!from) return;

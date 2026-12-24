@@ -574,6 +574,22 @@ test('walkPath holds at the edge of a hunter\'s square rather than take a long w
     expect(r.still).toBeGreaterThan(0);
 });
 
+test('walkPath does not hold for a hunter on the only road when the account can pay for the walk', async () => {
+    const open = (x: number, z: number) => x >= 2990 && x <= 3060 && z >= 3199 && z <= 3201;
+    const walk = async (verdict: 'clear' | 'eat', damage: number) => {
+        const f = field({ hunter: { x: 3030, z: 3200, r: 4 }, open });
+        f.deps.danger = () => ({ verdict, start: false, summary: { zone: 'troll', damage, need: 30, needHeal: 0 } });
+        const r = await walkField(f, { x: 3055, z: 3200 });
+        expect(r.ok).toBe(true);
+        return r.ticks;
+    };
+    const through = await walk('clear', 4);
+    expect(through).toBeLessThan(35);
+    // The Hitpoints do not hold the walk, or the hunter has no damage facts: the bot waits for it to wander off.
+    expect(await walk('eat', 4)).toBeGreaterThanOrEqual(through + 25);
+    expect(await walk('clear', 0)).toBeGreaterThanOrEqual(through + 25);
+});
+
 test('walkPath keeps clicks short beside a live hunter, so a client that leaves the straight line stays clear', async () => {
     // The bot walks north past a monster a little east of the road; a long click round it takes the client north first.
     const hunter = { x: 3004, z: 3215, r: 3 };
