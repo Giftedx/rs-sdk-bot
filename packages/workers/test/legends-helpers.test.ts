@@ -1020,7 +1020,10 @@ describe('ensurePrayerPots', () => {
         const bare = legendsRowCoins({}, false);
         expect(bare).toBeGreaterThan(4_000);
         expect(legendsRowCoins({ 995: 3_238, 566: 1 }, false)).toBeLessThan(bare);
-        expect(legendsRowCoins({ 995: 19 }, true)).toBe(LEGENDS_STARTED_COINS);
+        // A started quest without its ruby pays for one, unless the gems are spent (Book of Binding owned).
+        const noRuby = legendsRowCoins({ 995: 19 }, true);
+        expect(legendsArdougneGemShopPlan({ 995: noRuby, 1605: 1, 1607: 1 }).specs.map((s) => s.id)).toEqual([1603]);
+        for (const id of [1603, 1619, 730]) expect(legendsRowCoins({ 995: 19, [id]: 1 }, true)).toBe(LEGENDS_STARTED_COINS);
         // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
         const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
         expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);
@@ -1472,8 +1475,13 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         const allThree = legendsArdougneGemShopPlan({ 995: 3500 });
         expect(allThree.specs.map((s) => s.id)).toEqual([1603, 1605, 1607]);
         expect(allThree.totalCost).toBe(2625);
-        // Below coin reserve (2625 + 800 = 3425) -> skips shop visit.
-        expect(legendsArdougneGemShopPlan({ 995: 3400 }).specs).toEqual([]);
+        // Below the price of all three plus the reserve (2625 + 800 = 3425) -> the ruby first, then what the coins allow.
+        const part = legendsArdougneGemShopPlan({ 995: 3400 });
+        expect(part.specs.map((s) => s.id)).toEqual([1603, 1605]);
+        expect(part.totalCost).toBe(2250);
+        // Live FastHaggis: 3,002 coins bought no gem, and the ruby then took thousands of ticks at the contested rocks.
+        expect(legendsArdougneGemShopPlan({ 995: 3002 }).specs.map((s) => s.id)).toEqual([1603]);
+        expect(legendsArdougneGemShopPlan({ 995: 1100 })).toEqual({ specs: [], totalCost: 0 });
         // Drained shelf for ruby -> skips ruby, still buys emerald & sapphire.
         const drained = legendsArdougneGemShopPlan({ 995: 5000 }, (id) => id === 1603);
         expect(drained.specs.map((s) => s.id)).toEqual([1605, 1607]);
