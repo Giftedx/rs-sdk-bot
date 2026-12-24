@@ -457,6 +457,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
       timeoutMs: 600_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
       pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
+    // The last step on the garden side of the shut passage (live HaggisAgain plan-60): %fenk 6, the doctor behind the door.
+    { key: 'extra:sweep-fenk-ring', script: 'scripts/aio-quester.ts', preset: 'quest_fenk',
+      timeoutMs: 300_000, scriptArgs: ['sweep', 'fenk', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_fenk!, position: { x: 3549, z: 3552, level: 0 }, inventory: [{ id: 995, count: 60 }], bank: [{ id: 995, count: 5_000 }],
+        varps: { ...PRESETS.quest_fenk!.varps, 399: 6, 400: 0xbf | (1 << 8) | (1 << 20) | (1 << 21) | (1 << 22) } },
+      pass: (s: string) => ok(s) && /^MILESTONE 8 \d+/m.test(s) && /^RESULT ok Creature of Fenkenstrain /m.test(s) },
     // Witch's Potion from the castle where Creature of Fenkenstrain ends: the job leaves through Paterdomus first.
     { key: 'extra:hetty-from-fenk-castle', script: 'scripts/aio-quester.ts', preset: 'quest_fenk', timeoutMs: 300_000,
       scriptArgs: ['cook-job', 'hetty', 'CAP=6000'],
