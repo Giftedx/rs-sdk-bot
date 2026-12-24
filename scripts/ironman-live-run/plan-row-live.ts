@@ -534,15 +534,16 @@ export function shouldSkipPostSelfFundAlch(step: Pick<RowStep, 'text'>, selfFund
     return /\balch-train\b/.test(step.text) && /\bALCH_ALLOW_EMPTY=1\b/.test(step.text) && (view.ownedCounts?.get(NATURE_RUNE) ?? 0) === 0;
 }
 
-const AMULET_OF_POWER = 1731;
+/** Power, strength and the glories: with one of these the run makes no amulet of power. */
+const POWER_AMULETS: readonly number[] = [1731, 1725, 1704, 1706, 1708, 1710, 1712];
 /**
  * The spare cut diamonds that a knight farm sells first, no more than `short` needs. The rows after it use one each for
- * the Ring of Forging trip (forgingRingsPlan), the amulet of power before Temple of Ikov, and Legends' Quest or the emerald
+ * the Ring of Forging trip (forgingRingsPlan), the amulet of power before Temple of Ikov or the Slayer grind, and Legends' Quest or the emerald
  * of strict-fire.ts. Every finished run ended with 2 to 4 unused.
  */
 export function diamondsForCoins(short: number, view: AccountView): number {
     const keep = 1 + Number((view.skills.Smithing ?? 0) < XP_99)
-        + Number(!view.completeQuests.has('temple of ikov') && !view.ownedIds?.has(AMULET_OF_POWER));
+        + Number((!view.completeQuests.has('temple of ikov') || (view.skills.Slayer ?? 0) < XP_99) && !POWER_AMULETS.some(id => view.ownedIds?.has(id)));
     const spare = Math.max(0, (view.ownedCounts?.get(DIAMOND_ID) ?? 0) - keep);
     for (let n = 0; n < spare; n++) if (diamondSaleCoins(n) >= short) return n;
     return spare;

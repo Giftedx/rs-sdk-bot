@@ -623,10 +623,14 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     // Keep verified Vannaka camps when prerequisites hold; skip Wilderness/dragons/throwers/unaffordables.
     expect(shouldSkipSlayerTask('fire giants', rich)).toBe(false);
     expect(shouldSkipSlayerTask('fire giants', { ...rich, hasWaterfallAccess: false })).toBe(true);
-    expect(shouldSkipSlayerTask('basilisks', rich)).toBe(false);
-    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
-    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 5_100 })).toBe(false);
-    expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', rich)).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 5_100 })).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
+    // Basilisks give less Slayer XP a tick than a Turael task in their place, unless the bot stands at the camp.
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true })).toBe(true);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true, atCamp: true })).toBe(false);
+    expect(shouldSkipSlayerTask('basilisks', { ...rich, coins: 4_000, atCamp: true })).toBe(true);
     for (const kept of ['ice giants', 'ice warriors', 'lesser demons', 'moss giant', 'hill giants', 'ogres', 'pyrefiends', 'jellies']) {
         expect(shouldSkipSlayerTask(kept, { hasWaterfallAccess: false, hasMirrorShield: false, coins: 0 })).toBe(false);
     }
@@ -1371,8 +1375,8 @@ test('the bank stop before the dagger also takes the pack coins of the next task
 
 test('a mirror task is kept when the bank holds the shield coins', () => {
     const live = { hasWaterfallAccess: true, hasMirrorShield: false, coins: 500 };
-    expect(shouldSkipSlayerTask('basilisks', { ...live, totalCoins: 25_000 })).toBe(false);
-    expect(shouldSkipSlayerTask('basilisks', { ...live, totalCoins: 5_000 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...live, totalCoins: 25_000 })).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...live, totalCoins: 5_000 })).toBe(true);
     expect(shouldSkipSlayerTask('cockatrice', live)).toBe(true);
 });
 

@@ -864,6 +864,8 @@ export const QUEST_EXIT_RUNES: Record<string, { magic: number; items: readonly I
     // Eadgar's Ruse kit (troll-rocks.ts exitsToArdougne).
     troll: { magic: 45, items: [{ id: 563, count: 2 }, { id: 556, count: 5 }, { id: 555, count: 2 }], optional: true },
     eadgar: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }], optional: true },
+    // Ardougne Teleport from Tai Bwo Wannai to the bank of Hazeel Cult, the next quest of the route: 123 ticks on foot.
+    tbwt: { magic: 51, items: [{ id: 563, count: 2 }, { id: 555, count: 2 }], optional: true },
     trolllove: { magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
 };
 // Troll Romance starts inside the Troll Stronghold. Eadgar's Ruse, which it requires, teaches Trollheim Teleport (Magic 61,
