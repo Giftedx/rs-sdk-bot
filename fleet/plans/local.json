@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798110038123,
+ "at": 1798111338157,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -36,7 +36,7 @@
    "args": [
     "IrnBru",
     "SITE=heroes-runite",
-    "HOURS=12"
+    "HOURS=11"
    ],
    "enabled": true,
    "repeat": true,
