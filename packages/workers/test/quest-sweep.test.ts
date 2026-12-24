@@ -3267,6 +3267,7 @@ test('a surface walk whose straight line enters the Wilderness goes to the route
 });
 
 import {withExitRunes,needs as sweepNeeds,presetFor as sweepPreset} from '../src/quest/sweep';
+import { startBehindDoor } from '../src/quest/sweep-travel';
 test('Biohazard requires the runes of one Ardougne Teleport from the bank for an account that can cast it', () => {
  const food=sweepNeeds(sweepPreset('biohazard'),true,'biohazard');
  expect(food.get(563)).toBe(4);
@@ -4836,4 +4837,15 @@ test('Dragon Slayer buys the ship before the Duke only from the maze door, or wi
     expect(dragonShipFirst(null, true, true)).toBe(false);
     expect(dragonShipFirst({ x: 3191, z: 3362 }, true, false)).toBe(true);
     expect(dragonShipFirst(outside, false, true)).toBe(false);
+});
+
+test('a start tile behind a shut door asks for a walk in; an open way, a far tile and an unknown scene do not', () => {
+    const start = { x: 2715, z: 3481, level: 0 }, outside = { x: 2714, z: 3483, level: 0 };
+    expect(startBehindDoor(() => false, outside, start)).toBe(true);
+    expect(startBehindDoor(() => true, outside, start)).toBe(false);
+    expect(startBehindDoor(() => null, outside, start)).toBe(false);
+    expect(startBehindDoor(null, outside, start)).toBe(false);
+    expect(startBehindDoor(() => false, start, start)).toBe(false);
+    expect(startBehindDoor(() => false, { ...outside, z: 3490 }, start)).toBe(false);
+    expect(startBehindDoor(() => false, { ...outside, level: 1 }, start)).toBe(false);
 });

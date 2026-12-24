@@ -109,10 +109,18 @@ describe('the optimized-order stage plan', () => {
             expect([...own].sort()).toEqual(rows);
             expect(own.slice(0, played)).toEqual(shared.slice(0, played));
         }
-        for (const account of ['FastHaggis', 'HaggisAgain']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
+        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
-        for (const account of ['HaggisBTW', 'HaggisNew']) expect(loadIronmanAccountOrder(account)).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        // HaggisNew starts on the first 12 rows of HaggisAgain, so their stage ids stay.
+        expect(loadIronmanAccountOrder('HaggisNew')!.slice(0, 12)).toEqual(loadIronmanAccountOrder('HaggisAgain')!.slice(0, 12));
+        // Witch's House gives about 160,000 Hitpoints XP. Without it Monkey Madness starts at Hitpoints 53, and the monkeys of
+        // Ape Atoll ate through the food (route chain 51578887401, seed 8). The planner prices no such risk.
+        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew']) {
+            const order = loadIronmanAccountOrder(account)!;
+            expect(order.indexOf('witchs-house')).toBeLessThan(order.indexOf('monkey-madness'));
+        }
     });
 
     test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {

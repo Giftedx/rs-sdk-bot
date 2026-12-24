@@ -2903,13 +2903,14 @@
       "tools": [
         {
           "rows": [
-            "dragon-slayer"
+            "dragon-slayer",
+            "knights-sword"
           ],
           "factor": {
             "floor": 0.813,
             "realistic": 0.8173
           },
-          "source": "The mithril axe that dragon-slayer smiths (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
+          "source": "The mithril axe that the nail trip smiths, at the end of the knights-sword row or in dragon-slayer (plan-stages.ts steel-nails.ts MITHRIL_AXE=1). Route chain 50221659778 ran the row after dragon-slayer with it (RESULT axe=mithril chopTicks=3979 walkTicks=21 shopTicks=0; 6,007/6,269/6,099 ticks at seeds 7/8/9, factor 0.8029/0.8056 on the plan work); route chain 50227560520 ran it at row 13 with no axe better than bronze, so the row bought a steel axe at Bob's (WC_TOOLS_FROM_BANK axe bronze; RESULT axe=steel chopTicks=5140 walkTicks=295 shopTicks=61; 7,506/7,389/7,588 ticks, factor 0.9876/0.9857), for 994,937 XP against 989,500. The tool factor is the ratio: 0.8029 / 0.9876 and 0.8056 / 0.9857."
         },
         {
           "rows": [

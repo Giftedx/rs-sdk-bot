@@ -2,6 +2,8 @@
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
+import { sessionWalker, walkPath } from '../../../core/src/walk';
+import { clientReach } from '../../../core/src/reach';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -233,6 +235,7 @@ import {
     raiseFare,
     reachCanifisBank,
     reachStart,
+    startBehindDoor,
     recoverLowHpInRellekka,
     reserveInputSlots,
     trainFishing,
@@ -3133,6 +3136,10 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             else reachReserve.delete(g.id);
         }
         await reachStart(s, world, start, quest, undefined, undefined, undefined, reachReserve);
+        if (startBehindDoor(clientReach(s.client, here), here(), start)) {
+            const r = await walkPath(await sessionWalker(s), [{ x: start.x, z: start.z, tol: 0 }], { maxTicks: 30 });
+            console.log(`QUEST_SWEEP_START_DOOR ${JSON.stringify({ quest, to: start, ok: r.ok, at: here(), detail: r.detail })}`);
+        }
         if (quest === 'scorpion') {
             console.log(`QUEST_SWEEP_TRAVEL_COST ${JSON.stringify({ phase: 'start', coinsBefore: travelCoins, coins: countItems(pack(), COINS), from: travelFrom, at: here(), observed: true })}`);
         }
