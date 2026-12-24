@@ -502,7 +502,7 @@ test('a link with wall=1 opens the wall when the viewer is ready and an account 
  const none=fleetWall([],{});none.window.atlasLiveRoster=()=>true;none.link();none.sync();none.sync();
  expect(none.on()).toBe(false);expect(none.said).toHaveLength(1);
  const link=shell.slice(shell.indexOf('  function writeLink(){'),shell.indexOf('  let questAccount=null;'));
- expect(link).toContain('if(wall||wallLinked)wallLinkWrite(q);');expect(link).toContain("['a','watch','cam','wall','wl','wm']");
+ expect(link).toContain('if(wall||wallLinked)wallLinkWrite(q);');expect(link).toContain("['a','watch','cam','wall','wl','wm','track']");
  expect(shell).toContain("wallLinked=q.get('wall')==='1';wallLinkRead(q);");
 });
 

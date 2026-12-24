@@ -65,3 +65,50 @@ test('old numbers show their age, and a file that cannot be read is named',()=>{
  expect(html).toContain('NotHaggis is not shown: &lt;b&gt;');expect(html.indexOf('rc-note')).toBeLessThan(html.indexOf('rc-runs'));
  expect(race.has({splits:{runs:[],finished:[],faults:['x']}})).toBe(true);
 });
+
+// ---- the race track ----
+const split=(id:string,ticks:number|null,state='open',over={})=>({id,label:id,state,ticks,delta:null,rank:null,leader:null,...over});
+const trackState=(over:any={}):any=>({world:{tickMs:400},splits:{at:10_000,snapshotAt:null,target:{name:'rival',ticks:290},best:{account:'Best',score:0,times:{}},faults:[],
+ runs:[run({account:'Live',state:'playing',clock:100,splits:[split('attack',40,'done',{leader:{name:'lead',ticks:20,done:true},rank:2}),split('overall',280),split('slayer',90)],...over.run})],
+ finished:over.finished??[{account:'Best',score:600,times:{attack:50,overall:300,slayer:250}},{account:'Other',score:700,times:{attack:30,overall:320,slayer:350}}]}});
+/** A stand-in for the dialog: trackFrame reads and writes only these. */
+const fakeView=(m:any)=>{const parts:any={},lanes=m.ids.map((id:string)=>({dataset:{lane:id}}));
+ return {parts,lanes,style:{setProperty(k:string,v:string){parts[k]=v;}},querySelectorAll:()=>lanes,querySelector(q:string){const key=q.replace(/^\[data-rt="|"\]$/g,'');return parts[key]??={textContent:'',className:'',style:{}};}};};
+const frame=(m:any,clock:number,live=false)=>{const view=fakeView(m);race.trackFrame(view,m,clock,live);return view;};
+
+test('the lanes run in the order of their finish, and an open board never ends before the clock',()=>{
+ const m=race.trackModel(trackState(),'live');
+ expect(m.ids).toEqual(['attack','slayer','overall']);expect(m.run.times.slayer).toBe(100);
+ expect(m.rival.name).toBe('Best');expect(m.end).toBeGreaterThanOrEqual(300);
+ expect(race.trackModel(trackState(),'Live','Other').rival.name).toBe('Other');
+ // The reader's run is never its own rival, and an unknown name falls back.
+ expect(race.trackModel(trackState(),'Best','Best').rival.name).toBe('Other');
+ expect(race.trackModel(trackState(),'nobody','nobody').run.name).toBe('Live');
+});
+test('the score is the sum of the lanes, and each open board adds one for each tick',()=>{
+ const m=race.trackModel(trackState(),'Live'),now=frame(m,100,true);
+ expect(now.parts.score.textContent).toBe('240');expect(now.parts.open.textContent).toBe('2 open: each tick adds 2');
+ expect(now.parts.when.textContent).toBe('Clock, in the world');expect(now.lanes.map((l:any)=>l.dataset.state)).toEqual(['done','open','open']);
+ // Best at clock 100: attack 50 and two open boards, 250 in all.
+ expect(now.parts.gap.textContent).toBe('10 ahead');expect(now.parts.gap.className).toBe('ahead');
+ const then=frame(m,30);expect(then.parts.when.textContent).toBe('Clock, back then');expect(then.parts.score.textContent).toBe('90');expect(then.parts.open.textContent).toContain('3 open');
+ const end=frame(m,300);expect(end.parts.when.textContent).toBe('Clock, forecast');expect(end.parts.open.textContent).toBe('all boards done');
+ expect(end.lanes.map((l:any)=>l.dataset.state)).toEqual(['done','will','will']);expect(end.parts.score.textContent).toBe('420');
+});
+test('the gap line meets the score gap at each corner',()=>{
+ const m=race.trackModel(trackState(),'Live');
+ for(const [clock,gap] of m.curve){const v=frame(m,clock);expect(v.parts.gap.textContent).toBe(gap===0?'level':Math.abs(gap)+(gap<0?' ahead':' behind'));}
+ expect(m.curve.at(-1)[1]).toBe(420-600);
+});
+test('the best of all runs takes the best finish of each board and no forecast',()=>{
+ const m=race.trackModel(trackState(),'Live','Best of all runs');
+ expect(m.rival.times).toEqual({attack:30,overall:300,slayer:250});expect(m.others.map((r:any)=>r.name)).toEqual(['Best','Other']);
+});
+test('the race track prints names as text, and stands with one run and with none',()=>{
+ const bad='<img src=x onerror=1>',s=trackState({run:{account:bad}});s.splits.finished[0].account=bad+'2';s.splits.target.name=bad;s.splits.runs[0].splits[0].leader.name=bad;
+ const m=race.trackModel(s,bad),html=race.trackHtml(m)+race.html(s,bad);
+ expect(html).not.toContain('<img src=x');expect(html).toContain('data-op="race-track"');
+ const alone=race.trackModel(trackState({finished:[]}),'Live');
+ expect(alone.rival).toBe(null);expect(race.trackHtml(alone)).toContain('Overall against rank 1');expect(frame(alone,100,true).parts.score.textContent).toBe('240');
+ expect(race.trackModel({splits:{runs:[],finished:[]}},'x')).toBe(null);expect(race.trackModel(null,'x')).toBe(null);
+});
