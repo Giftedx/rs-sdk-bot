@@ -8,6 +8,7 @@ import { handOver } from '../../packages/workers/src/quest/sweep-travel';
 import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
+import { crossingRecoveryTicks, gridMemory } from '../../packages/workers/src/quest/tirannwn';
 import { selectQuestFood } from '../../packages/core/src/sustain';
 import {
     REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
@@ -15,7 +16,6 @@ import {
     REGICIDE_FOOD,
     REGICIDE_RESERVED_FOOD,
     ambushBusy,
-    crossingRecoveryTicks,
     regicideBankWithdrawals,
     keepForRegicide,
     returnMeals,
@@ -281,10 +281,12 @@ describe('Regicide spike grid replay helper', () => {
     test('guards top-level execution and persists savedGridPath across pass(1) and pass(2)', () => {
         const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
         expect(src).toContain('if (import.meta.main || !!(globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION)');
-        expect(src).toContain('let savedGridPath = grid?.read() ?? null;');
-        expect(src).toContain('grid?.save(path);');
-        expect(src).toContain('crossSpikeGrid(q, climbOut, savedGridPath)');
-        expect(src).toContain('savedGridPath = [...path];');
+        // One memory for both passes, also on a session with no grid file.
+        expect(src.match(/gridMemory\(/g)).toHaveLength(1);
+        const grid = gridMemory({ name: 'One' });
+        expect(grid.read()).toBeNull();
+        grid.save([2, 3, 3]);
+        expect(grid.read()).toEqual([2, 3, 3]);
     });
 
     test('catapult step waits through wind-up inv_del and post-teleport p_delay(3) without refused retries', () => {
@@ -297,7 +299,7 @@ describe('Regicide spike grid replay helper', () => {
     });
 
     test('goTo waits out player.delayed before sending walkTo after Isafdar crossings', () => {
-        const src = readFileSync(join(import.meta.dir, 'quest-regicide.ts'), 'utf8');
+        const src = readFileSync(join(import.meta.dir, '../../packages/workers/src/quest/tirannwn.ts'), 'utf8');
         const idx = src.indexOf('const goTo = async');
         expect(idx).toBeGreaterThan(-1);
         const slice = src.slice(idx, idx + 900);

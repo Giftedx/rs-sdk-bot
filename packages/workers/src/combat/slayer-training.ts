@@ -32,6 +32,8 @@ import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, 
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
+import { crossUndergroundPass, gridMemory, inTirannwn, LEG, PASS_KIT, sessionPassRunner, tirannwnWalker } from '../quest/tirannwn';
+import { bridgeBow, BRIDGE_BOWS } from '../quest/upass-bow';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
@@ -151,6 +153,11 @@ export const VANNAKA_CAMPS = {
     // Lighthouse cavern (22 spawns on m39_156, multi-combat; needs Horror from the Deep). Three or more ranged ones (70 HP)
     // shoot at once, so this camp uses Protect from Missiles and kills the melee ones (120 HP) first.
     'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
+    // Lord Iorwerth's camp in Tirannwn (6 melee elf warriors, 105 HP, not aggressive, no damage through Protect from Melee; needs
+    // Regicide). From Vannaka to the camp 884 ticks, the Underground Pass 612 of them, and 65 ticks a kill with the dragon dagger.
+    // A skip gives about 4,900 XP in 1,000 ticks live. To the same XP 35 elves take 2,794 ticks against 3,083 with the skip, and
+    // 70 elves 5,163 against 5,562 (extra:slayer-elves, -skip, -long and -long-skip).
+    'elves': camp(2198, 3252, [1184]),
 };
 export const ALL_SLAYER_CAMPS = { ...SLAYER_CAMPS, ...VANNAKA_CAMPS };
 // A task fixes the number of kills, and a kill gives 10 XP per hitpoint. So a stronger monster of the same slayer_category
@@ -177,14 +184,14 @@ const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
     'greater demons', 'black demons', 'vampires',
     'infernal mages', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
-    'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
+    'nechryael', 'earth warriors', 'otherworldly beings', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds']);
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
-    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
+    'fire giants', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth', 'elves',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -224,6 +231,7 @@ export function shouldSkipSlayerTask(
         hasNosePeg?: boolean;
         hasLegendsAccess?: boolean;
         hasLighthouseAccess?: boolean;
+        hasElfAccess?: boolean;
         hasTrollAccess?: boolean;
         hasDustyKey?: boolean;
         hasAntiDragonShield?: boolean;
@@ -243,6 +251,7 @@ export function shouldSkipSlayerTask(
     if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
+    if (name === 'elves') return !opts.hasElfAccess && !opts.atCamp;
     if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
@@ -255,6 +264,24 @@ export function shouldSkipSlayerTask(
             || (!opts.hasLeafBladedSpear && cash < LEAF_BLADED_SPEAR_MIN_COINS);
     }
     return false;
+}
+
+/** The way in costs 880 ticks from Vannaka and a kill 65, so a short rest of a task does not pay. */
+const ELF_MIN_KILLS = 20;
+/** Two teleports of two laws on the way to Ardougne take the most, and the way out takes one more. */
+const ELF_MIN_LAWS = 4;
+/** Ten salmon for the traps of the Underground Pass. */
+const ELF_MIN_HEAL = 90;
+/** A fall from a broken bridge of the Underground Pass ends in the lower caves. From this level no roll fails
+ *  (upass_obstacles.rs2 upass_cross_bridge, stat_random(agility, 160, 300)). Regicide itself gives far more Agility XP. */
+const ELF_MIN_AGILITY = 68;
+/** An elf task needs the way in (Regicide, the kit, food) and a teleport out. */
+export function elfAccess(regicide: boolean, level: (skill: string) => number, owned: Stock, left: number): boolean {
+    return regicide && level('Agility') >= ELF_MIN_AGILITY && left >= ELF_MIN_KILLS
+        && Object.entries(STRONG_CAMP_LEVELS).every(([k, l]) => level(k) >= l)
+        && canTeleportOutOfMorytania(owned, level('Magic')) && countById(owned, 563) >= ELF_MIN_LAWS
+        && slayerFoodHeal(owned) >= ELF_MIN_HEAL
+        && elfKitMissing(owned, level('Ranged')).every(id => AEMAD_KIT.includes(id) && countById(owned, 995) >= 600);
 }
 
 export function shouldBuyTeleportRunes(
@@ -518,7 +545,7 @@ export async function readSlayerDialogue(
 // A late respawn can put the last hit and the server's XP queue across the no-credit deadline.
 // Only positive player damage to this victim buys time. Repeated clicks and other combat do not.
 export function slayerStallBudget(name: string): { minTicks: number; maxTicks: number } {
-    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
+    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth' || name === 'elves') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
 }
@@ -692,6 +719,7 @@ const EDGE_POINTS: readonly Point[] = [SLAYER_CAMPS.zombies, SLAYER_CAMPS.skelet
 const ICE_SURFACE = { x: 3008, z: 3150, level: 0 }, ICE_CAVE = { x: 3008, z: 9550, level: 0 };
 const VOLCANO_SURFACE = { x: 2856, z: 3168, level: 0 }, VOLCANO_CAVE = { x: 2856, z: 9569, level: 0 };
 const LUMBRIDGE_CHURCH = { x: 3243, z: 3207, level: 0 };
+const ARDOUGNE_BANK = { x: 2655, z: 3283, level: 0 }, AEMAD = { x: 2613, z: 3294, level: 0 };
 const SEERS_BANK = { x: 2724, z: 3493, level: 0 };
 const WF_RAFT_STAND = { x: 2511, z: 3494, level: 0 }, WF_RAFT = { id: 1987, x: 2509, z: 3493 };
 const WF_ROCK = { id: 1996, x: 2512, z: 3468 }, WF_TREE = { id: 2020, x: 2512, z: 3465 };
@@ -751,6 +779,7 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: n
     return out;
 }
 /** Kit that one kind of task uses. */
+const IRON_ARROW = 884, AEMAD_KIT: readonly number[] = [ROPE, 590];
 const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
 /** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
 export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || DAGANNOTH_BANKED.includes(id) || antidotes.some(d => d.id === id);
@@ -832,6 +861,10 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             return;
         }
         const destPos = { worldX: dest.x, worldZ: dest.z, level: dest.level };
+        if (inTirannwn(p) && inTirannwn(destPos)) {
+            await walkLocal(s, dest, radius, stop, 60);
+            return;
+        }
         if (inLighthouseCavern(p) && inLighthouseCavern(destPos)) {
             await walkLocal(s, dest, radius, stop, 120);
             return;
@@ -1151,6 +1184,42 @@ async function enterLighthouseCavern(s: Session, walk: Walk, stop: () => boolean
     await clickLocUntil(s, LIGHTHOUSE_LADDER_DOWN, () => inLighthouseCavern(p()), stop, 'lighthouse cavern ladder');
 }
 
+/** Food slots that the kit of the Underground Pass leaves, with two free slots for the shield and the damp cloth. */
+export const elfFood = (pack: Stock, bank: Stock): { id: number; amount: number }[] => {
+    let slots = 26 - pack.length;
+    const out: { id: number; amount: number }[] = [];
+    for (const [id] of SLAYER_FOOD_HEAL) {
+        const amount = Math.min(slots, countById(bank, id));
+        if (amount <= 0) continue;
+        out.push({ id, amount });
+        slots -= amount;
+    }
+    return out;
+};
+const elfBow = (items: Stock, ranged: number) => bridgeBow(id => countById(items, id) > 0, ranged);
+/** The kit of the Underground Pass that `items` lacks. Any bow of BRIDGE_BOWS shoots the rope of the bridge. */
+export const elfKitMissing = (items: Stock, ranged: number): number[] =>
+    [...(elfBow(items, ranged) === undefined ? [BRIDGE_BOWS.at(-2)![0]] : []), ...PASS_KIT.filter(id => !countById(items, id))];
+
+async function enterTirannwn(s: Session, walk: Walk, stop: () => boolean) {
+    const p = () => s.sdk.getState()?.player;
+    if (inTirannwn(p())) return;
+    const from = s.tick(), hp = p()?.hp;
+    const worn = s.sdk.getEquipment().filter(i => i.slot === 3 || i.slot === 5).map(i => i.id);
+    const eater = s as { eatAtHp?: number };
+    await walk({ x: 2559, z: 3300, level: 0 }, 1);
+    const q = await sessionPassRunner(s, stop, SLAYER_FOOD_HEAL.map(([id]) => id));
+    try {
+        eater.eatAtHp = 50;
+        await crossUndergroundPass(q, 1, {
+            grid: gridMemory(s), bow: elfBow([...s.sdk.getInventory(), ...s.sdk.getEquipment()], s.sdk.getSkill('Ranged')?.level ?? 1),
+            arm: async () => { if (!(await equipBatchFastOrBot(s, worn, { stop })).ok) throw Error('Slayer weapon not worn again after the bridge shot'); },
+        });
+        await tirannwnWalker(q).leg('temple exit to elf camp', LEG.E_ELVES);
+    } finally { eater.eatAtHp = undefined; }
+    console.log('SLAYER_ELF_ENTRY ' + JSON.stringify({ ticks: s.tick() - from, hp: [hp, p()?.hp], food: slayerFoodHeal(s.sdk.getInventory()) }));
+}
+
 async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
     if (inLighthouseCavern(p())) {
@@ -1325,7 +1394,11 @@ async function enterZanaris(s: Session, walk: Walk, stop: () => boolean): Promis
 
 async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => false, keepEdgeDungeon = false, allowTeleExit = false) {
     const p = s.sdk.getState()?.player;
-    const canTele = allowTeleExit && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+    const teleport = () => canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+    const canTele = allowTeleExit && teleport();
+    if (inTirannwn(p) && !teleport()) throw Error('Slayer elf camp needs teleport runes for the way out');
+    // No walk leaves the elf forest, and the next stage of a run may not route a teleport.
+    if (inTirannwn(p) && !canTele) await walk(SEERS_BANK, 4);
     if (!canTele && !keepEdgeDungeon && inEdgeDungeon(p)) await walk(EDGE_EXIT, 2);
     if (!canTele && p && inZanarisRealm(p)) await leaveZanaris(s, stop);
     if (!canTele && inFremCave(s.sdk.getState()?.player)) await passage(s, walk, CAVE_EXIT, CAVE, 4500);
@@ -1472,7 +1545,7 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
 
 
 const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
-    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+    banshees: [EARMUFFS], elves: [ROPE], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
     kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
 };
 /** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
@@ -1641,6 +1714,28 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             if (s.sdk.getInventory().some(i => dagannothSpare(i.id))) await depositPack(s, i => !dagannothSpare(i.id));
             await withdrawFastOrBot(s, dagannothFood(s.sdk.getInventory(), s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], left, 99 - (s.sdk.getState()?.player?.hp ?? 99)));
         } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+    }
+    if (name === 'elves' && !inTirannwn(s.sdk.getState()?.player)) {
+        const ranged = s.sdk.getSkill('Ranged')?.level ?? 1;
+        const missing = () => elfKitMissing([...s.sdk.getInventory(), ...s.sdk.getEquipment()], ranged);
+        await leaveCamp(s, walk, stop, false, true);
+        await walk(ARDOUGNE_BANK, 4);
+        if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer elf bank unavailable');
+        try {
+            const kept = [995, GEM, 554, 555, 556, 557, 563, ...PASS_KIT, ...BRIDGE_BOWS.map(([id]) => id), ...SLAYER_FOOD_HEAL.map(([id]) => id)];
+            await depositPack(s, i => kept.includes(i.id) || BOOST_POTION_IDS.has(i.id));
+            const bank = () => s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+            const bow = elfBow(s.sdk.getInventory(), ranged) === undefined ? elfBow(bank(), ranged) : undefined;
+            const kit = [...(bow === undefined ? [] : [{ id: bow, amount: 1 }]),
+                ...PASS_KIT.filter(id => !held(id)).map(id => ({ id, amount: Math.min(id === IRON_ARROW ? 4 : 1, countById(bank(), id)) })).filter(r => r.amount > 0)];
+            if (kit.length) await withdrawFastOrBot(s, kit);
+            const short = missing().length;
+            const food = elfFood([...s.sdk.getInventory(), ...Array.from({ length: short }, () => ({ id: 0, count: 1 }))], bank());
+            if (food.length) await withdrawFastOrBot(s, food);
+        } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        for (const id of missing()) if (AEMAD_KIT.includes(id)) await buy(/^Aemad$/i, AEMAD, id, 1);
+        if (missing().length) throw Error('Slayer Underground Pass kit unavailable: ' + missing().join(','));
+        if (!canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) throw Error('Slayer elf camp needs teleport runes for the way out');
     }
     if (TAVERLEY_TASKS.has(name)) {
         const needKey = !held(DUSTY_KEY);
@@ -2029,7 +2124,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
-    const deferProtect = bloodveld || trolls || waterfall;
+    const elves = task.name === 'elves';
+    const deferProtect = bloodveld || trolls || waterfall || elves;
     const protection = task.name === 'dagannoth' ? PROTECT.missiles : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
@@ -2100,6 +2196,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             }
         } else if (task.name === 'dagannoth') {
             await enterLighthouseCavern(s, walk, stop);
+        } else if (elves) {
+            if (!inTirannwn(s.sdk.getState()?.player)) {
+                // The rope and the arrow are gone after one crossing, so a Prayer trip needs the kit again.
+                if (elfKitMissing([...s.sdk.getInventory(), ...s.sdk.getEquipment()], s.sdk.getSkill('Ranged')?.level ?? 1).length) await slayerSupplies(s, task.name, walk, stop, task.left);
+                await enterTirannwn(s, walk, stop);
+            }
         } else if (taverleyTask) {
             await enterTaverleyCamp(s, site, walk, stop, poison);
         } else if (task.name === 'ghosts') {
@@ -2648,6 +2750,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLegendsAccess: questDone(/^legends/i),
             hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left + DAGANNOTH_EXIT_HEAL
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
+            hasElfAccess: elfAccess(questDone(/^regicide/i), k => s.sdk.getSkill(k)?.baseLevel ?? 1, [...eq, ...inv, ...bank], task.left),
             // On foot the camp is past Turael: the stile, the rocks (Troll Stronghold) and the cave under Death Plateau.
             hasTrollAccess: questDone(/^troll stronghold/i),
             hasDustyKey: owned(DUSTY_KEY),

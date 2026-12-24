@@ -1726,6 +1726,24 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           ...(name === '-ladders' ? [] : [{ id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }])],
         bank: [{ id: food, count: 137 }, { id: 995, count: 20_000 }] },
     })),
+    // Elf warriors in Tirannwn after Regicide, with the kit that an Iron Man run holds late (poisoned dragon dagger, salmon, the
+    // shortbow, the arrows and the spade of Regicide, no tinderbox and no rope). The plain case and -skip start at Vannaka with
+    // the same 35 elves and end at the same XP. -skip has no spade, so it takes other tasks: the two give the worth of the
+    // elf camp. -long has a roll of Chaeldar. -camp logs in inside the camp and leaves it for a next task. -low has the lowest levels.
+    ...([['', 35, 73, 3145, 9914], ['-skip', 35, 73, 3145, 9914], ['-short', 20, 72, 3145, 9914], ['-short-skip', 20, 72, 3145, 9914], ['-long', 70, 76, 3145, 9914], ['-long-skip', 70, 76, 3145, 9914], ['-low', 35, 73, 3145, 9914], ['-camp', 4, 71, 2205, 3251]] as const)
+      .map(([name, left, target, x, z]): BenchCase => ({
+      key: 'extra:slayer-elves' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=9000'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && !/HP_FLOOR escape/.test(s) && (name.endsWith('-skip') ? /MILESTONE slayer skip=elves/.test(s) && !/slayer task=elves/.test(s)
+        : (name === '-camp' || !/MILESTONE slayer skip=elves/.test(s)) && /MILESTONE slayer task=elves credited=[1-9]\d* xp=[1-9]\d*/.test(s) && (name !== '-camp' || /MILESTONE slayer task=(?!elves).+ credited=[1-9]/.test(s))),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: name === '-low' ? { Attack: 80, Strength: 80, Defence: 75, Hitpoints: 80, Prayer: 52, Magic: 60, Agility: 68, Ranged: 40, Thieving: 55, Slayer: 70 }
+        : { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Ranged: 70, Thieving: 99, Slayer: 70 },
+        varps: { 43: 1, 68: 16, 147: 6, 161: 10, 162: 1022 + 2048 + 114688 + 131072 + 262144 + (333 << 22), 165: 30, 328: 15, 394: left, 395: 56 },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1201, count: 1, slot: 5 }, { id: 1127, count: 1, slot: 4 }, { id: 1079, count: 1, slot: 7 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, ...(name === '-camp' ? [{ id: 329, count: 6 }] : []), { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }, { id: 554, count: 20 }],
+        bank: [{ id: 329, count: 137 }, { id: 995, count: 20_000 }, { id: 841, count: 1 }, { id: 884, count: 60 }, ...(name.endsWith('-skip') ? [] : [{ id: 952, count: 1 }])] },
+    })),
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
     ...(['extra:slayer-crawlers-full', 'extra:slayer-crawlers-low-prayer'] as const).map((key): BenchCase => ({
       key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',

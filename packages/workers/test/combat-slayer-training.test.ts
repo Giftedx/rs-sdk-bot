@@ -8,7 +8,8 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { inTirannwn } from '../src/quest/tirannwn';
+import { elfAccess, elfFood, elfKitMissing, FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -205,6 +206,32 @@ test('an antipoison trip buys what the coins, the shelf and the pack allow', () 
     expect(affordableBottles(1, 10, 432, 500, 5)).toBe(1);
     expect(affordableBottles(1, 10, 432, 470, 5)).toBe(0);
     expect(affordableBottles(4, 0, 432, 5_000, 5)).toBe(0);
+});
+
+test('an elf task needs Regicide, 20 kills, the kit of the Underground Pass, food and laws for the way out', () => {
+    const levels: Record<string, number> = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 70, Magic: 80, Agility: 99, Ranged: 60 };
+    const level = (k: string) => levels[k] ?? 1;
+    const kit = [{ id: 841, count: 1 }, { id: 884, count: 60 }, { id: 952, count: 1 }, { id: 329, count: 40 }, { id: 995, count: 5_000 },
+        { id: 563, count: 6 }, { id: 556, count: 60 }, { id: 555, count: 10 }];
+    const without = (id: number) => kit.filter(i => i.id !== id);
+    expect(elfAccess(true, level, kit, 35)).toBe(true);
+    expect(elfAccess(false, level, kit, 35)).toBe(false);
+    expect(elfAccess(true, level, kit, 19)).toBe(false);
+    // A fall from a bridge of the pass has no way back in the worker.
+    expect(elfAccess(true, k => (k === 'Agility' ? 67 : level(k)), kit, 35)).toBe(false);
+    // The bow, the arrow and the spade come from the bank. Aemad sells the tinderbox and the rope.
+    for (const id of [841, 884, 952, 329, 563, 995]) expect(elfAccess(true, level, without(id), 35)).toBe(false);
+    expect(elfAccess(true, level, [...without(995), { id: 590, count: 1 }, { id: 954, count: 1 }], 35)).toBe(true);
+    expect(elfKitMissing(kit, 60)).toEqual([590, 954]);
+    // A magic shortbow shoots the rope of the bridge only from Ranged 50.
+    expect(elfKitMissing([...without(841), { id: 861, count: 1 }], 60)).toEqual([590, 954]);
+    expect(elfKitMissing([...without(841), { id: 861, count: 1 }], 40)).toEqual([841, 590, 954]);
+});
+
+test('the food of an elf task leaves two free slots, strongest first', () => {
+    const pack = Array.from({ length: 12 }, (_, i) => ({ id: 5000 + i, count: 1 }));
+    expect(elfFood(pack, [{ id: 329, count: 5 }, { id: 333, count: 200 }])).toEqual([{ id: 329, amount: 5 }, { id: 333, amount: 9 }]);
+    expect(elfFood(Array.from({ length: 27 }, () => ({ id: 1, count: 1 })), [{ id: 329, count: 5 }])).toEqual([]);
 });
 
 test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, strongest first, and kills the melee kind first', () => {
@@ -581,7 +608,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(19);
+    expect(entries.length).toBe(20);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -674,6 +701,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(ALL_SLAYER_CAMPS.dagannoth.ids).toEqual([1338, 1339, 1340, 1341, 1342, 1343]);
     expect(inLighthouseCavern({ worldX: ALL_SLAYER_CAMPS.dagannoth.x, worldZ: ALL_SLAYER_CAMPS.dagannoth.z, level: 0 })).toBe(true);
     expect(inLighthouseCavern({ worldX: 2509, worldZ: 3640, level: 0 })).toBe(false);
+    // Elves need the way into Tirannwn, but a login inside the camp has paid for it.
+    expect(shouldSkipSlayerTask('elves', rich)).toBe(true);
+    expect(shouldSkipSlayerTask('elves', { ...rich, hasElfAccess: true })).toBe(false);
+    expect(shouldSkipSlayerTask('elves', { ...rich, atCamp: true })).toBe(false);
+    expect(inTirannwn({ worldX: ALL_SLAYER_CAMPS.elves.x, worldZ: ALL_SLAYER_CAMPS.elves.z, level: 0 })).toBe(true);
+    expect(inTirannwn({ worldX: 2433, worldZ: 3313, level: 0 })).toBe(false);
     expect(shouldSkipSlayerTask('trolls', rich)).toBe(true);
     expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollAccess: true })).toBe(false);
 
@@ -1152,7 +1185,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     }
 
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const deferProtect = bloodveld || trolls || waterfall;');
+    expect(slayerSrc).toContain('const deferProtect = bloodveld || trolls || waterfall || elves;');
     expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
     expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
 });

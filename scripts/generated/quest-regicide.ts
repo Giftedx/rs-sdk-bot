@@ -23,12 +23,9 @@ import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packag
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
-import { inRatPit, LEDGE_ATTEMPTS, LEDGE_STAND } from '../../packages/workers/src/quest/upass-ledge';
 import { componentId } from '../../packages/core/src/logout';
 import { sessionWalker, walkPath } from '../../packages/core/src/walk';
-import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
-import { BRIDGE_SHOT_TICKS } from '../../packages/workers/src/quest/upass-bow';
-import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
+import { crossUndergroundPass, gridMemory, LEG, tirannwnWalker } from '../../packages/workers/src/quest/tirannwn';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -38,15 +35,6 @@ const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limes
 const RANGED_ARROWS = 50, FIGHT_ARROWS = [892, 884], FIGHT_BOW = 861;
 const LATHAS = { x: 2578, z: 3293 };                        // level 1
 const CASTLE_STAIRS = { id: 1722, x: 2571, z: 3295 };
-const ENTRANCE = { id: 3213, x: 2433, z: 3313 };            // upass_caveentrance2
-const ROPE = { id: 3340, x: 2443, z: 9718 };
-const KOFTIK = { x: 2450, z: 9722 };                        // caveguide2 by the bridge, 3 tiles from the shot tile
-const DAMP_CLOTH = 1485;
-const SWING = { id: 2276, x: 2460, z: 9699 };
-const LEVER = { id: 3337, x: 2466, z: 9672 };
-const HOLDS = { id: 3365, x: 2395, z: 9559 };
-const VOYAGE_WELL = { id: 4004, x: 2008, z: 4711 };         // level 1 -> 2343,9622 level 0 (quest_regicide.rs2:10-17)
-const TEMPLE_EXIT = { id: 4007, x: 2312, z: 9623 };         // -> 2312,3216 (quest_regicide.rs2:28-29)
 const IORWERTH = { x: 2205, z: 3252 };
 const TRACKER = { x: 2257, z: 3149 };
 const FOOTPRINTS = { id: 3941, x: 2240, z: 3150 };
@@ -55,25 +43,6 @@ const LOOM = { id: 787, x: 2198, z: 3249 };
 const FURNACE = { id: 2781, x: 2975, z: 3368 };             // Falador
 const STILL = { id: 4026, x: 2927, z: 3212 };
 const CATAPULT = { id: 3976, x: 2185, z: 3183 };
-
-// Tirannwn legs (scratchpad up/tir.ts): "x,z" walk (every shortest path off trap tiles), "K:loc:from>to" a loc op:
-// C cross_over (Agility 56, %regicide_quest >= 8, quest_regicide.rs2:388-477), L log balance (:341-386), J pit jump
-// (:237-281), P woodspring pass (:31-77), W step over the tripwire (:136-226).
-const LEG = {
-    E_IDRIS: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2266,3198',
-    IDRIS_I: '2257,3186 2243,3182 2238,3181 P:2235,3181:2238,3181>2234,3181 2221,3184 2211,3198 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
-    I_T: '2196,3246 2196,3237 L:2197,3237:2196,3237>2202,3237 2203,3223 2208,3209 2209,3205 J:2209,3204:2209,3205>2209,3201 2219,3187 2231,3178 2239,3164 2253,3152 2257,3150',
-    T_I: '2243,3160 2233,3174 2221,3183 2212,3197 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
-    T_FP: '2243,3150 2241,3151',
-    FP_T: '2255,3151 2257,3150',
-    T_TAR: '2257,3136 2263,3128',
-    TAR_G: '2254,3142 2241,3148 2240,3149 C:2238,3148:2240,3149>2237,3149 C:2235,3148:2237,3149>2234,3149 C:2232,3148:2234,3149>2231,3149',
-    G_CAMP: '2221,3151 2220,3152 W:2220,3153:2220,3152>2220,3155 2217,3159 2217,3160 C:2216,3161:2217,3160>2217,3163 C:2216,3164:2217,3163>2217,3166 C:2216,3167:2217,3166>2217,3169 2204,3178 2191,3176 2188,3171',
-    CAMP_I: '2199,3178 2212,3174 2216,3170 2217,3169 C:2216,3167:2217,3169>2217,3166 C:2216,3164:2217,3166>2217,3163 C:2216,3161:2217,3163>2217,3160 2220,3155 W:2220,3153:2220,3155>2220,3152 2230,3148 2231,3149 C:2232,3148:2231,3149>2234,3149 C:2235,3148:2234,3149>2237,3149 C:2238,3148:2237,3149>2240,3149 2240,3163 2232,3177 2220,3186 2210,3200 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
-    E_CAMP: '2298,3209 2284,3212 2270,3209 2267,3205 J:2267,3204:2267,3205>2267,3201 2260,3187 2246,3183 2238,3181 P:2235,3181:2238,3181>2234,3181 2237,3167 2240,3153 2240,3150 2240,3149 C:2238,3148:2240,3149>2237,3149 C:2235,3148:2237,3149>2234,3149 C:2232,3148:2234,3149>2231,3149 2221,3151 2220,3152 W:2220,3153:2220,3152>2220,3155 2217,3159 2217,3160 C:2216,3161:2217,3160>2217,3163 C:2216,3164:2217,3163>2217,3166 C:2216,3167:2217,3166>2217,3169 2204,3178 2191,3176 2188,3171',
-    CAT_I: '2194,3185 2208,3179 2216,3170 2217,3169 C:2216,3167:2217,3169>2217,3166 C:2216,3164:2217,3166>2217,3163 C:2216,3161:2217,3163>2217,3160 2220,3155 W:2220,3153:2220,3155>2220,3152 2230,3148 2231,3149 C:2232,3148:2231,3149>2234,3149 C:2235,3148:2234,3149>2237,3149 C:2238,3148:2237,3149>2240,3149 2240,3163 2232,3177 2220,3186 2210,3200 2209,3201 J:2209,3202:2209,3201>2209,3205 2206,3219 2205,3233 2202,3237 L:2201,3237:2202,3237>2196,3237 2197,3251 2205,3251',
-};
-const LOC_IDS: Record<string, number[]> = { C: [3937, 3938, 3939, 3998, 3999], L: [3931, 3932, 3933], J: [3925], P: [3922], W: [3921] };
 
 // The still (regicide_fractionalizing_still.rs2): every 2 ticks the pressure needle moves by the valve (-2 at the
 // middle setting) plus the tar regulator (+2 fully open), so one valve click and two regulator clicks hold it; the heat
@@ -136,15 +105,6 @@ export function ambushBusy(npcs: readonly { id: number }[], finalPage: boolean):
 
 const EAT_AT = 45;
 
-// quest_regicide.rs2 uses p_delay(3) for cross-over and agility_exactmove
-// with delay 1 for pit jumps. Input precedes script resumption by one tick.
-// The six-tile log also has a mid-crossing pause.
-export function crossingRecoveryTicks(kind: string, sent: number | undefined, now: number): number {
-    if (sent === undefined) return 0;
-    const duration = kind === 'C' ? 5 : kind === 'J' ? 3 : kind === 'L' ? 8 : kind === 'P' ? 6 : kind === 'W' ? 9 : 0;
-    const remaining = Math.max(0, sent + duration - now);
-    return kind === 'L' || kind === 'P' ? Math.min(1, remaining) : remaining;
-}
 
 export async function runQuestRegicide(): Promise<void> {
 // RG_FROM names a debug stage. The quest sweep's start for a started journal (packages/workers/src/quest/resume.ts
@@ -193,19 +153,6 @@ try {
             await q.waitTicks(1);
         }
         if (q.cnt(id) < c0 + want) console.log(`WARN pickup ${label}: ${q.cnt(id) - c0}/${want}`);
-    };
-    const slide = async (label: string, lx: number, lz: number) => {
-        const t0 = q.s.tick();
-        await q.step(label, () => q.opLoc(q.locAt(lx, lz) ?? { id: 3309, x: lx, z: lz }, 1), () => msgSince(/step down the other side/i, t0), 20, 4);
-        await q.waitTicks(3);
-    };
-    const cross = async (label: string, lx: number, lz: number, id: number, op: RegExp, done: () => boolean, ticks = 15) => {
-        await q.step(label, () => { const l = q.locAt(lx, lz) ?? q.findLoc((k: any) => k.id === id && Math.abs(k.x - lx) <= 1 && Math.abs(k.z - lz) <= 1) ?? { id, x: lx, z: lz }; return q.opLoc(l, q.opIndex(l, op)); }, done, ticks, 4);
-    };
-    const bridge = async (label: string, lx: number, lz: number, ax: number, az: number) => {
-        await q.walk(`${label} approach`, [{ x: ax, z: az, tol: 0 }]);
-        const t0 = q.s.tick();
-        await cross(label, lx, lz, 3255, /cross/i, () => msgSince(/manage to cross safely/i, t0), 25);
     };
     const kill = async (label: string, pick: () => any, useIban = false) => {
         const regWalker = await sessionWalker(q.s as any);
@@ -257,99 +204,12 @@ try {
         }
         if (idrisWait()) await q.fail('Idris ambush did not release movement');
     };
-    const goTo = async (label: string, tx: number, tz: number, running = true, tol = 0) => {
-        const nearTarget = () => tol === 0 ? at(tx, tz) : Math.max(Math.abs(x() - tx), Math.abs(z() - tz)) <= tol;
-        const rejected = () => (q.st() as any)?.opFeedback?.opRejectedCount ?? 0;
-        for (let k = 0; k < 5 && !nearTarget(); k++) {
-            await q.guard(label);
-            await dialogs();
-            // Isafdar crossings (e.g. pit jump J:2267,3204>2267,3201) can still be in server p_delay
-            // when goTo starts; wait for !player.delayed so MoveClick is never refused.
-            if ((q.st() as any)?.player?.delayed) await q.waitUntil(() => !(q.st() as any)?.player?.delayed, 5);
-            if (k > 0) q.stats.retries++;
-            const r0 = rejected();
-            await q.s.direct({ type: 'walkTo', x: tx, z: tz, running, reason: 'SDK' });
-            let still = 0, p0 = '';
-            for (let w = 0; w < 30 && !nearTarget() && still < 2; w++) {
-                await q.waitTicks(1);
-                if (q.dialogOpen() || idrisWait() || rejected() > r0) break;
-                const p = `${x()},${z()}`; still = p === p0 ? still + 1 : 0; p0 = p;
-            }
-        }
-        if (!nearTarget()) await q.fail(`walk ${label} to ${tx},${tz}`);
-    };
-    const tw = async (label: string, leg: string) => {
-        const t1 = q.T();
-        const toks = leg.split(' ');
-        for (let i = 0; i < toks.length; i++) {
-            const tok = toks[i]!;
-            const m = tok.match(/^([CLJPW]):(\d+),(\d+):(\d+),(\d+)>(\d+),(\d+)$/);
-            if (!m) {
-                const [tx, tz] = tok.split(',').map(Number);
-                const nextIsWalk = i + 1 < toks.length && !/^[CLJPW]:/.test(toks[i + 1]!);
-                await goTo(label, tx!, tz!, true, nextIsWalk ? 1 : 0);
-                continue;
-            }
-            const [k, lx, lz, fx, fz, dx, dz] = [m[1]!, ...m.slice(2).map(Number)] as [string, number, number, number, number, number, number];
-            await goTo(label, fx, fz);
-            // Step over W at any HP. Walking into it guarantees both hits and poison.
-            let sent: number | undefined;
-            await q.step(`${label} ${tok}`, async () => {
-                await dialogs();
-                if (at(dx, dz)) return;
-                const l = q.findLoc((o: any) => o.x === lx && o.z === lz && (LOC_IDS[k] ?? []).includes(o.id)) ?? { id: LOC_IDS[k]![0]!, x: lx, z: lz };
-                sent = q.T();
-                return q.opLoc(l, 1);
-            // The woodspring trap rolls stat_random(agility, 30, 155) on 256 (quest_regicide.rs2:32): 46 in 100 at
-            // Agility 69 and 60 in 100 at 99, so four tries fail 1 run in 12. A failed try leaves the bot on its tile.
-            }, () => at(dx, dz), k === 'P' ? 5 : 14, k === 'P' ? 12 : 4);
-            if (i + 1 < toks.length) {
-                const remaining = crossingRecoveryTicks(k, sent, q.T());
-                if (remaining) await q.waitTicks(remaining);
-            }
-        }
-        q.stats.walkTicks += q.T() - t1;
-    };
+    const { goTo, leg: tw } = tirannwnWalker(q, {
+        beforeWalk: dialogs, interrupted: () => q.dialogOpen() || idrisWait(),
+        retried: () => { q.stats.retries++; }, walked: ticks => { q.stats.walkTicks += ticks; },
+    });
 
-    // The Underground Pass from West Ardougne to Tirannwn (quest-upass.ts route; the obstacles stay as they are after
-    // the quest: a lit arrow for the bridge rope, a rope for the swing, the spike grid by trial, the orbs' well, the
-    // cells, the unicorn's door at 2375,9611 straight to the paladins (quest_upass.rs2:318-327), the skull door with
-    // the badges in the well (:340-405), then Iban's temple door).
-    const grid = passGrid(q.s);
-    let savedGridPath = grid?.read() ?? null;
-    const pass = async (n: number) => {
-        await q.walk(`to city doors ${n}`, [{ x: 2559, z: 3300, tol: 1 }]);
-        await q.step(`city doors ${n}`, () => { const d = q.findLoc((l: any) => /door/i.test(l.name) && l.x >= 2557 && l.x <= 2558 && l.z >= 3299 && l.z <= 3300); return d ? q.opLoc(d, q.opIndex(d, /open/i)) : q.waitTicks(1); }, () => x() <= 2556, 12, 4);
-        await q.walk(`to entrance ${n}`, [{ x: 2435, z: 3313, tol: 2 }]);
-        await q.step(`cave ${n}`, () => q.opLoc(q.locAt(ENTRANCE.x, ENTRANCE.z) ?? ENTRANCE, 1), () => z() > 9000, 15, 4);
-        await slide(`slide 1.${n}`, 2478, 9721);
-        await slide(`slide 2.${n}`, 2467, 9723);
-        await slide(`slide 3.${n}`, 2460, 9720);
-        // With no carried unlit arrow: Koftik by the bridge gives a damp cloth after Underground Pass (koftik.rs2
-        // caveguide2, the default case) and the cloth on an iron arrow makes it (upass_bridge.rs2 make_clotharrow).
-        // Free the slot for Koftik's cloth before spending a meal to make room.
-        await wield(`bow ${n}`, ITEM.bow);
-        if (!q.has(ITEM.unlit)) {
-            if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
-            if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
-            // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
-            // eat one meal, or at full HP drop one.
-            if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
-                const before = q.inv().length;
-                if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
-                else {
-                    const it = q.inv().find((e: any) => q.food.includes(e.id) && e.id !== ITEM.rabbit);
-                    if (it) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
-                }
-                await q.waitUntil(() => q.inv().length < before, 4);
-            }
-            await q.step(`cloth arrow ${n}`, () => q.useOnItem(ITEM.arrow, DAMP_CLOTH), () => q.has(ITEM.unlit), 4, 3);
-        }
-        await q.step(`light arrow ${n}`, () => q.useOnItem(ITEM.tinderbox, ITEM.unlit), () => q.has(ITEM.lit), 4, 3);
-        await wield(`lit arrow ${n}`, ITEM.lit);
-        await q.walk(`to shot ${n}`, [{ x: 2447, z: 9722, tol: 0 }]);
-        await q.step(`shoot rope ${n}`, () => q.opLoc(q.locAt(ROPE.x, ROPE.z) ?? ROPE, 1), () => x() <= 2442, BRIDGE_SHOT_TICKS, 3);
+    const arm = async (n: number) => {
         // An account that brings RANGED_ARROWS arrows keeps a bow for the fights of the quest, in the style that trains
         // only Ranged (quest-upass.ts has the same rule).
         const arrows = FIGHT_ARROWS.find(id => q.cnt(id) >= RANGED_ARROWS);
@@ -372,71 +232,9 @@ try {
                 }
             }
         }
-        q.milestone(`bridge${n}`);
-        await q.walk(`to swing ${n}`, [{ x: 2462, z: 9699, tol: 1 }]);
-        await q.step(`swing ${n}`, () => q.useOnLoc(ITEM.rope, q.locAt(SWING.x, SWING.z) ?? SWING), () => x() >= 2465, 15, 3);
-        await slide(`slide 4.${n}`, 2491, 9691);
-        await slide(`slide 5.${n}`, 2482, 9679);
-        // The spike grid (upass_grid.rs2:62-106): the path is kept in %ibanmulti bits 22-31 from the Underground Pass
-        // run. Replay the observed crossing, or search by trial when there is no usable record.
-        const climbOut = async () => {
-            await q.waitTicks(2);
-            await q.step('hand holds', () => q.opLoc(q.findLoc((l: any) => l.id === HOLDS.id) ?? HOLDS, 1), () => z() > 9600, 10, 4);
-            await q.waitTicks(1);
-        };
-        const path = await crossSpikeGrid(q, climbOut, savedGridPath);
-        savedGridPath = [...path];
-        grid?.save(path);
-        await q.step(`lever ${n}`, () => q.opLoc(q.locAt(LEVER.x, LEVER.z) ?? LEVER, 1), () => at(2464, 9677), 15, 3);
-        q.milestone(`grid${n}`);
-        await q.waitTicks(1);
-        // The well takes the bot down while all 4 orb bits are set (quest_upass.rs2:119-131).
-        await crossPassTraps(q.walk, 'west');
-        await q.step(`well ${n}`, () => q.opLoc(q.findLoc((l: any) => l.id === 3264) ?? { id: 3264, x: 2416, z: 9674 }, 1), () => z() < 9665, 12, 3);
-        // A failed Agility roll on the ledge drops the bot into the rat pit (upass_obstacles.rs2:272-280), which joins the
-        // corridor outside the cell: the bot picks the lock and digs the mud again (packages/workers/src/quest/upass-ledge.ts).
-        for (let attempt = 1; ; attempt++) {
-            await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
-            await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
-            await q.step(`mud ${n}`, () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
-            await q.walk(`to ledge ${n}`, [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
-            await cross(`ledge ${n}`, 2374, 9644, 3238, /.*/, () => z() <= 9639 || inRatPit(x(), z()), 20);
-            if (!inRatPit(x(), z())) break;
-            console.log(`LEDGE fell attempt ${attempt}`);
-            if (attempt >= LEDGE_ATTEMPTS) await q.fail(`ledge rat pit ${n}`);
-        }
-        await q.walk(`to cage door 1.${n}`, [{ x: 2379, z: 9619, tol: 0 }]);
-        const firstLock = q.xp('Thieving');
-        await cross(`cage door 1.${n}`, 2380, 9619, 3268, /pick|open/i, () => x() >= 2381);
-        await q.waitUntil(() => q.xp('Thieving') > firstLock, 2);
-        await q.walk(`to cage door 2.${n}`, [{ x: 2403, z: 9620, tol: 0 }]);
-        const secondLock = q.xp('Thieving');
-        await cross(`cage door 2.${n}`, 2404, 9620, 3268, /pick|open/i, () => x() >= 2404);
-        await q.waitUntil(() => q.xp('Thieving') > secondLock, 2);
-        await q.walk(`to pipe ${n}`, [{ x: 2419, z: 9605, tol: 0 }]);
-        const pipeXp = q.xp('Agility');
-        await cross(`pipe ${n}`, 2417, 9605, 3237, /.*/, () => x() <= 2413, 25);
-        // upass_pipe6 awards Agility after the last squeeze and its trailing delay.
-        await q.waitUntil(() => q.xp('Agility') > pipeXp, 6);
-        // The pipe ends at 2390,9605 by the unicorn's cage; its door (upass_unicorn_doorl 2375,9611, angle south) puts
-        // the bot at 2371,9666 once the unicorn is dead (quest_upass.rs2:318-327).
-        await q.walk(`to unicorn door ${n}`, [{ x: 2375, z: 9610, tol: 1 }]);
-        await cross(`unicorn door ${n}`, 2375, 9611, 3219, /.*/, () => z() > 9660, 12);
-        q.milestone(`area2.${n}`);
-        await q.walk(`to skull door ${n}`, [{ x: 2370, z: 9718, tol: 1 }]);
-        await cross(`skull door ${n}`, 2368, 9717, 3220, /open/i, () => q.lvl() === 1, 15);
-        // Main cavern (2173,4725 level 1): the bridge east at 2121,4686, two bridges south, Iban's temple door.
-        await q.walk(`to bridge north ${n}`, [{ x: 2120, z: 4686, tol: 0 }]);
-        await bridge(`bridge north ${n}`, 2121, 4686, 2120, 4686);
-        await bridge(`bridge temple 1.${n}`, 2162, 4663, 2162, 4666);
-        await bridge(`bridge temple 2.${n}`, 2161, 4654, 2161, 4657);
-        await q.walk(`to temple door ${n}`, [{ x: 2145, z: 4647, tol: 1 }]);
-        await cross(`temple door ${n}`, 2143, 4647, 3334, /open/i, () => x() < 2100, 12);
-        q.milestone(`temple${n}`);
-        await q.step(`voyage well ${n}`, () => q.opLoc(q.findLoc((l: any) => l.id === VOYAGE_WELL.id) ?? VOYAGE_WELL, 1), () => z() > 9000, 15, 4);
-        await q.step(`temple exit ${n}`, () => q.opLoc(q.findLoc((l: any) => l.id === TEMPLE_EXIT.id) ?? TEMPLE_EXIT, 1), () => z() < 4000, 20, 4);
-        q.milestone(`tirannwn${n}`);
     };
+    const grid = gridMemory(q.s);
+    const pass = (n: number) => crossUndergroundPass(q, n, { grid, arm, reserved: REGICIDE_RESERVED_FOOD });
 
     if (from('start')) {
         // 1. King Lathas (2, king_lathas.rs2:30-37).
