@@ -113,8 +113,10 @@ import {
     itemIdOf,
     NO_FIGHT_QUESTS,
     emptyShopIds,
+    emptySteps,
     gatherSeller,
     shopStockChance,
+    shopFailedSpawns,
     shopKnownEmpty,
     START_SHOP_REACH,
     noTollBank,
@@ -212,6 +214,7 @@ import {
     finishBlackKnight,
     handOver,
     drainedSellersWait,
+    emptyInPack,
     inMorytania,
     isMorytaniaTile,
     talkOpener,
@@ -2304,6 +2307,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             wornKit = wornKitPlan(quest, castStaff(rows(), true), pack(), rows(), s.sdk.getEquipment(), fireKit(rows()), baseLevel('Attack'));
             need = withJungleChainBread(wornKit.need, quest, process.env.QUEST_CHAIN_NEXT, baseLevel('Hitpoints'), pack(), rows());
+            const questNeed = need;
+            const emptied = emptySteps(need, pack(), rows());
+            if (emptied.steps.length) need = emptied.need;
             const p = plan(need, pack(), rows());
             const meal = mealPlan(food, pack(), rows(), p.withdraw, need);
             p.withdraw.push(...meal);
@@ -2962,6 +2968,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             // Each step after the bank pass walks or talks first (the server closes the bank for both at once); the kit
             // equip below waits for the close when no step ran.
             await leaveBank(s);
+            if (emptied.steps.length) {
+                await bankShut(s);
+                const error = await emptyInPack(s, emptied.steps);
+                if (error) return fail(error);
+                need = questNeed;
+            }
             if (earlyWeapon !== undefined) {
                 await bankShut(s);
                 const error = await wearQuestKit(s, [{ id: earlyWeapon, required: true }]);
@@ -3073,7 +3085,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 // again. A shop buy in the replan is paid from the pack's coins only.
                 if (why) {
                     const short = missingAfterGather(need, pack(), worn(), wornKit.wear, killWeapon);
-                    const plan = short.length ? gatherWith(1, short) : undefined;
+                    const plan = short.length ? shopFailedSpawns(gatherWith(1, short), why, (id) => titles(id).length > 0) : undefined;
                     const again = plan && { ...plan, ...creditFilledInputs(plan, need, pack()) };
                     if (again) again.gathers = creditSpawnInputs(again.gathers, need, pack()).remaining;
                     const reshop = again ? shops(groundShopNeeds(quest, again.still)) : undefined;

@@ -97,6 +97,8 @@ import {
     wayDown,
     WEST_ARDOUGNE,
     type Buy,
+    EMPTY_OPTION,
+    type EmptyStep,
     type LightStep,
     type Pt,
     type Walked,
@@ -371,6 +373,25 @@ export async function reserveInputSlots(s: Session, inputs: readonly Item[], kee
     const free = 28 - pack().length;
     console.log(`QUEST_SWEEP_CAPACITY ${JSON.stringify({ required, free })}`);
     return free >= required ? null : `input capacity short: free ${free}, required ${required}`;
+}
+
+// Empties each planned filled container in the pack with its Empty click. The bank hides the pack, so it runs with the bank
+// shut.
+export async function emptyInPack(s: Session, steps: readonly EmptyStep[]): Promise<string | null> {
+    const pack = () => s.sdk.getState()?.inventory ?? [];
+    for (const step of steps) {
+        const target = countItems(pack(), step.id) + step.count;
+        for (let tries = 0; countItems(pack(), step.id) < target && tries < step.count + 2; tries++) {
+            const row = pack().find((i) => i.id === step.from);
+            if (!row) return `empty: no ${step.from} in the pack for ${step.id}`;
+            const before = countItems(pack(), step.id);
+            await s.sdk.sendUseItem(row.slot, EMPTY_OPTION);
+            await waitUntil(s, () => countItems(pack(), step.id) > before, { timeoutTicks: 4 });
+        }
+        if (countItems(pack(), step.id) < target) return `empty: ${step.from} made no ${step.id}`;
+    }
+    console.log(`QUEST_SWEEP_EMPTIED ${JSON.stringify(steps)}`);
+    return null;
 }
 
 // Lights each planned light source at the open bank: withdraws the unlit ones and a tinderbox, closes the bank (the
