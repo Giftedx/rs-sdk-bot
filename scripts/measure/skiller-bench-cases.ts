@@ -1765,6 +1765,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         equipment: [{ id: 1287, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 1097, count: 1, slot: 7 }, { id: 3105, count: 1, slot: 10 }],
         inventory: [{ id: 995, count: 500 }, { id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 563, count: 20 }, { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 333, count: 6 }],
         bank: [{ id: 995, count: 54_500 }, { id: 1601, count: 1 }, { id: 333, count: 60 }] } },
+    // The neck item before the grind. extra:slayer-amulet-power is live HaggisBTW with an amulet of accuracy, with 4 diamonds, no mould and both gold
+    // bars kept for Legends' Quest. extra:slayer-amulet-strength is a run with Legends' Quest done and the spare ruby of the Myreque hellhound.
+    ...([['power', 1478, 1601, 4, 0], ['strength', 1731, 1619, 1, 75]] as const).map(([name, worn, gem, gems, legendsStage]): BenchCase => ({
+      key: `extra:slayer-amulet-${name}`, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge', scriptArgs: ['44', 'CAP=4000', 'AMULET_XP=900000'], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && new RegExp(`^SLAYER_AMULET .*"kind":"amulet_of_${name}".*"made":true`, 'm').test(s),
+      output: /SLAYER_AMULET .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3313, z: 3235, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 86, Magic: 99, Ranged: 99, Agility: 99, Crafting: 99, Mining: 99, Smithing: 99, Runecraft: 99, Slayer: 43 },
+        varps: { 43: 1, 65: 10, 116: 15, 139: legendsStage, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: worn, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1101, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [],
+        bank: [{ id: 995, count: 54_500 }, { id: 772, count: 1 }, { id: 333, count: 60 }, { id: 563, count: 60 }, { id: 556, count: 300 }, { id: 555, count: 60 }, { id: 557, count: 74 }, { id: 554, count: 40 },
+          { id: 564, count: 14 }, { id: gem, count: gems }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 2357, count: 2 }, { id: 1275, count: 1 }, { id: 4156, count: 1 },
+          ...(name === 'strength' ? [{ id: 1595, count: 1 }] : [])] } })),
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.

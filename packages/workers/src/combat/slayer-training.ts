@@ -28,6 +28,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
+import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
@@ -380,6 +381,35 @@ export function chooseSlayerWeaponUpgrade(opts: {
         return 'rune_sword';
     }
     return shouldBuyAdamantSword(opts.weaponId, opts.remainingXp, opts.totalCoins, opts.ownedIds) ? 'adamant_sword' : null;
+}
+
+/** Melee damage of a neck item over a bare neck: a dragon dagger at 99 with both boost prayers, over the recorded task mix. */
+const AMULET_DAMAGE: ReadonlyMap<number, number> = new Map([
+    [1725, 1.094], [1712, 1.073], [1710, 1.073], [1708, 1.073], [1706, 1.073], [1704, 1.073], [1731, 1.0635], [1478, 1.0105],
+]);
+/** Live runs give 21 Slayer XP a tick and fight in 7 of 10 ticks. */
+const SLAYER_XP_PER_FIGHT_TICK = 30;
+/** From the Duel Arena extra:slayer-amulet-strength took 152 to 157 ticks with the wool and extra:slayer-amulet-power 254 with
+ *  wool, gold and mould. The furnace share allows for a farther start. */
+const AMULET_TRIP_TICKS = { furnace: 110, wool: 95, gold: 60, mould: 60 };
+
+export interface SlayerAmuletPlan { kind: MeleeAmulet; saved: number; cost: number; goldBar: boolean; wool: boolean; mould: boolean }
+type AmuletStock = Omit<Parameters<typeof planAmulet>[1], 'needGoldRing' | 'ownedAsGood' | 'gems' | 'runes'>;
+
+/** The amulet whose trip saves the most fight ticks over the rest of the grind, or null when no trip pays twice its cost. */
+export function chooseSlayerAmulet(o: { remainingXp: number; count: (id: number) => number; stock: AmuletStock }): SlayerAmuletPlan | null {
+    const damage = Math.max(1, ...[...AMULET_DAMAGE].filter(([id]) => o.count(id) > 0).map(([, d]) => d));
+    const plans = (['amulet_of_strength', 'amulet_of_power'] as const).flatMap(kind => {
+        const spec = amuletSpec(kind), next = AMULET_DAMAGE.get(spec.product)!;
+        const plan = planAmulet(kind, { ...o.stock, needGoldRing: false, ownedAsGood: damage >= next ? 1 : 0,
+            gems: o.count(spec.gem) + (o.count(CHISEL) > 0 ? o.count(spec.uncut) : 0), runes: o.count(spec.rune) });
+        if (!plan.craft) return [];
+        const saved = Math.round(o.remainingXp / SLAYER_XP_PER_FIGHT_TICK * (1 - damage / next));
+        const cost = AMULET_TRIP_TICKS.furnace + (plan.needShearWool ? AMULET_TRIP_TICKS.wool : 0)
+            + (plan.goldOresToMine ? AMULET_TRIP_TICKS.gold : 0) + (plan.needAmuletMould ? AMULET_TRIP_TICKS.mould : 0);
+        return saved >= 2 * cost ? [{ kind, saved, cost, goldBar: plan.goldBarsToWithdraw > 0, wool: !plan.needShearWool, mould: !plan.needAmuletMould }] : [];
+    });
+    return plans.sort((a, b) => (b.saved - b.cost) - (a.saved - a.cost))[0] ?? null;
 }
 
 export function slayerSpecBar(weaponId: number | undefined): string | undefined {
@@ -1851,6 +1881,48 @@ async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, s
     }
 }
 
+const PICKAXE_IDS = [1275, 1271, 1273, 1269, 1267, 1265] as const;
+
+/** Makes and wears a better neck item when the rest of the grind pays for the trip. A failed trip costs its ticks and no more. */
+async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const pack = () => s.sdk.getInventory();
+    const count = (id: number) => countById(pack(), id) + countById(s.bankView?.() ?? [], id) + (s.sdk.getEquipment().some(e => e.id === id) ? 1 : 0);
+    const level = (k: string) => s.sdk.getSkill(k)?.baseLevel ?? 1;
+    const flags = questFlags(s.client) ?? [];
+    const done = (name: string) => flags.some(f => f.name === name && f.state === 'complete');
+    const pickaxe = PICKAXE_IDS.find(id => count(id) > 0);
+    const plan = chooseSlayerAmulet({ remainingXp, count, stock: {
+        craftingLevel: level('Crafting'), magicLevel: level('Magic'), runecraftLevel: level('Runecraft'), cosmics: count(COSMIC_RUNE),
+        goldBars: count(GOLD_BAR), amuletMoulds: count(AMULET_MOULD), ballsOfWool: count(BALL_OF_WOOL), shears: count(SHEARS),
+        // A mined ore has to become a bar: gold takes Smithing 40.
+        hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
+        legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
+    } });
+    if (!plan || stop()) return false;
+    const spec = amuletSpec(plan.kind), from = s.tick();
+    // The law, air and earth runes of the walks come from the same stacks, so the pack takes 5 element runes over the spell.
+    const kit: [number, number][] = [[count(spec.gem) > 0 ? spec.gem : spec.uncut, 1], ...(count(spec.gem) > 0 ? [] : [[CHISEL, 1] as [number, number]]),
+        [COSMIC_RUNE, 1], [spec.rune, spec.runes + 5], [plan.wool ? BALL_OF_WOOL : SHEARS, 1],
+        ...(plan.mould ? [[AMULET_MOULD, 1] as [number, number]] : []), plan.goldBar ? [GOLD_BAR, 1] : [pickaxe!, 1]];
+    const reqs = kit.map(([id, n]) => ({ id, amount: Math.min(n, count(id)) - countById(pack(), id) })).filter(r => r.amount > 0);
+    // Wool, ore, bar and the finished amulet each replace an item of the kit.
+    if (pack().length + reqs.length > 27) {
+        console.log('SLAYER_AMULET ' + JSON.stringify({ ...plan, made: false, why: 'pack ' + pack().length + ' + ' + reqs.length }));
+        return false;
+    }
+    let made = false, why: string | undefined;
+    try {
+        if (!(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer amulet'))) throw Error('withdrawal failed');
+        made = await runAmuletTrip(s, plan.kind, to => walk(to, 1), s.tick() + 900);
+        if (made) await equipBatchFastOrBot(s, [spec.product], { stop });
+    } catch (e) {
+        why = e instanceof Error ? e.message : String(e);
+        if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+    }
+    console.log('SLAYER_AMULET ' + JSON.stringify({ ...plan, made, ticks: s.tick() - from, ...(why ? { why } : {}) }));
+    return true;
+}
+
 // Air/Water rune top-up at Aubury so banked and looted Law runes fund cross-map teleports across the full 1-99 grind.
 async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
     const inv = s.sdk.getInventory();
@@ -2468,7 +2540,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (poison && !stop()) await maybeCurePoison(s, poison);
 }
 
-export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd) {
+export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd, amuletXp?: number) {
     const start = s.tick(), born = s.sdk.getState()?.player;
     const poison: PoisonState = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
     // Ignore stale poison messages predating this session.
@@ -2521,7 +2593,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         } else if (!weaponChecked) {
             weaponChecked = true;
             await maybeUpgradeWeapon(s, remainingXp, walk, stop);
-            if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
+            const crafted = await maybeMakeAmulet(s, amuletXp ?? remainingXp, walk, stop);
+            if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
         } else if (countById(s.sdk.getInventory(), 556) < 20 && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {
@@ -2620,17 +2693,19 @@ export function parseSlayerTrainingArgs(argv: readonly string[], envCap = proces
     const [account, ...args] = argv;
     const caps = args.filter(a => a.startsWith('CAP='));
     const crowds = args.filter(a => a.startsWith('CROWD='));
-    const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD='));
+    const grinds = args.filter(a => a.startsWith('AMULET_XP='));
+    const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD=') && !a.startsWith('AMULET_XP='));
+    const amuletXp = grinds[0] === undefined ? undefined : Number(grinds[0].slice(10));
     const cap = Number(caps[0]?.slice(4) ?? envCap ?? 1_500_000), target = Number(levels[0] ?? 99);
     const crowd = crowds[0] === undefined ? undefined : /^CROWD=([a-z ]+):(\d+)$/.exec(crowds[0]);
-    if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
-        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>]');
+    if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || grinds.length > 1 || (amuletXp !== undefined && !(amuletXp > 0)) || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
+        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>] [AMULET_XP=<Slayer XP that prices the amulet, benches only>]');
     }
-    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}) };
+    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}), ...(amuletXp === undefined ? {} : { amuletXp }) };
 }
 
 export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
-    const { account, cap, target, crowd } = parseSlayerTrainingArgs(argv);
+    const { account, cap, target, crowd, amuletXp } = parseSlayerTrainingArgs(argv);
     const holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
@@ -2641,7 +2716,7 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     process.once('SIGTERM', interrupt);
     let detail: string, ok = false;
     try {
-        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd);
+        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd, amuletXp);
         detail = JSON.stringify(result);
         ok = true;
     } catch (e) {

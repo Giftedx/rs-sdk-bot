@@ -5,7 +5,8 @@ import { leaveBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { noTargetReason } from '../../packages/workers/src/combat/tick-combat';
-import { firedArrowsKill, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, DOMMIK_SHOP, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, diamondAmuletMenu, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, planMiscAmuletOfPower, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { firedArrowsKill, HOBGOBLIN_HITPOINTS, ikovPrepDone, hunterBuysSword, HOBGOBLIN_TBWT_SPEARS, canPrepMiscLumbridgeTele, castTeleportTo, goldRingMenu, HOBGOBLIN_SITES, hobgoblinCrowd, hobgoblinInBounds, ICE_HOBGOBLIN_SPAWNS, pickHobgoblinSite, PENINSULA_HOBGOBLIN_SPAWNS, idleRecenterTile, ikovBigBonesTarget, ikovBowStringReserve, ikovResumeBank, ikovSouthWall, magicShortbowMakeable, peninsulaHobgoblinInBounds, shouldFireMsbSpec, shouldPrelootTbwtSpear, shouldWaitForKillDrop } from './frem-ikov-misc-prep';
+import { amuletMenu, DOMMIK_SHOP, planAmulet } from '../../packages/workers/src/bank-artisan/amulet-trip';
 
 const PENINSULA_SPOT = { x: 2911, z: 3281 };
 
@@ -182,23 +183,24 @@ test('ikovBigBonesTarget skips Edgeville Hill Giants when downstream Prayer XP c
     expect(src).toContain("comp: 'magic:falador_teleport'");
 });
 
-test('diamondAmuletMenu targets Make 1 on slot 4 of crafting_jewelry:amulets_inv', () => {
-    expect(diamondAmuletMenu()).toEqual({ component: 'crafting_jewelry:amulets_inv', slot: 4, option: 1 });
-    expect(componentId(diamondAmuletMenu().component)).toBeGreaterThan(0);
+test('the amulet menus target Make 1 on the gem slots of crafting_jewelry:amulets_inv', () => {
+    expect(amuletMenu('amulet_of_power')).toEqual({ component: 'crafting_jewelry:amulets_inv', slot: 4, option: 1 });
+    expect(amuletMenu('amulet_of_strength')).toEqual({ component: 'crafting_jewelry:amulets_inv', slot: 3, option: 1 });
+    expect(componentId('magic:enchant_lvl3')).toBeGreaterThan(0);
     expect(componentId('magic:enchant_lvl4')).toBeGreaterThan(0);
 });
 
-test('planMiscAmuletOfPower preserves Legends, Watch Tower, Family Crest, and Runecraft reserves', () => {
+test('planAmulet preserves Legends, Watch Tower, Family Crest, and Runecraft reserves', () => {
     // Exact MoreHaggis plan-47 state (post-horror 99 earths, post-plan-46 5 cosmics, 4 diamonds, 4 gold bars).
     const base = {
         needGoldRing: true,
-        ownedPowerOrGlory: 0,
+        ownedAsGood: 0,
         craftingLevel: 99,
         magicLevel: 94,
         runecraftLevel: 50,
-        diamonds: 4,
+        gems: 4,
         cosmics: 5,
-        earths: 99,
+        runes: 99,
         goldBars: 4,
         amuletMoulds: 0,
         ballsOfWool: 0,
@@ -208,7 +210,7 @@ test('planMiscAmuletOfPower preserves Legends, Watch Tower, Family Crest, and Ru
         watchtowerDone: false,
         familyCrestDone: false,
     };
-    expect(planMiscAmuletOfPower(base)).toEqual({
+    expect(planAmulet('amulet_of_power', base)).toEqual({
         craft: true,
         goldBarsToWithdraw: 1,
         goldOresToMine: 1,
@@ -217,7 +219,7 @@ test('planMiscAmuletOfPower preserves Legends, Watch Tower, Family Crest, and Ru
         reason: 'ok',
     });
     // With >= 5 gold bars banked, withdraws 2 bars and skips mining gold ore.
-    expect(planMiscAmuletOfPower({ ...base, goldBars: 5, ballsOfWool: 1 })).toEqual({
+    expect(planAmulet('amulet_of_power', { ...base, goldBars: 5, ballsOfWool: 1 })).toEqual({
         craft: true,
         goldBarsToWithdraw: 2,
         goldOresToMine: 0,
@@ -226,17 +228,20 @@ test('planMiscAmuletOfPower preserves Legends, Watch Tower, Family Crest, and Ru
         reason: 'ok',
     });
     // Strict reserve gates: must not steal Legends/RC cosmics, Legends diamond, or Family Crest earths.
-    expect(planMiscAmuletOfPower({ ...base, cosmics: 4 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, cosmics: 4, runecraftLevel: 99 }).craft).toBe(true);
-    expect(planMiscAmuletOfPower({ ...base, diamonds: 1 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, diamonds: 1, legendsDone: true }).craft).toBe(true);
-    expect(planMiscAmuletOfPower({ ...base, earths: 24 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, earths: 25 }).craft).toBe(true);
-    expect(planMiscAmuletOfPower({ ...base, ownedPowerOrGlory: 1 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, craftingLevel: 69 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, magicLevel: 56 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, shears: 0, ballsOfWool: 0 }).craft).toBe(false);
-    expect(planMiscAmuletOfPower({ ...base, hasPickaxe: false }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, cosmics: 4 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, cosmics: 4, runecraftLevel: 99 }).craft).toBe(true);
+    expect(planAmulet('amulet_of_power', { ...base, gems: 1 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, gems: 1, legendsDone: true }).craft).toBe(true);
+    expect(planAmulet('amulet_of_power', { ...base, runes: 24 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, runes: 25 }).craft).toBe(true);
+    expect(planAmulet('amulet_of_power', { ...base, ownedAsGood: 1 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, craftingLevel: 69 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, magicLevel: 56 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, shears: 0, ballsOfWool: 0 }).craft).toBe(false);
+    expect(planAmulet('amulet_of_power', { ...base, hasPickaxe: false }).craft).toBe(false);
+    // Strength takes a ruby and 5 fire runes. The earth runes of Family Crest do not count.
+    expect(planAmulet('amulet_of_strength', { ...base, runes: 5 }).craft).toBe(true);
+    expect(planAmulet('amulet_of_strength', { ...base, runes: 4 }).craft).toBe(false);
 });
 
 test('canPrepMiscLumbridgeTele teleports from Seers when runes and law reserves are met', () => {

@@ -16,6 +16,7 @@ import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-gu
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
 import { isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
+const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
 const BLOOM = { x: 3430, z: 3330 };                        // the Nature Spirit bloom spot (log 3429,3331, bush 3431,3329)
 const CYREG = { x: 3522, z: 3284 };
@@ -255,6 +256,17 @@ try {
         }
         if (q.npc(/^skeleton hellhound$/i)) await q.fail('hellhound');
         if (FROM < 85) q.milestone(85);
+        // It drops two uncut rubies two tiles east (routequest_myreque.rs2:604-605): one for Legends' Quest and one for the
+        // Slayer amulet of strength. The quest goes on without them.
+        const rubies = () => (q.st()?.groundItems ?? []).filter((g: any) => g.id === UNCUT_RUBY && g.distance <= 8);
+        const rubiesFrom = q.cnt(UNCUT_RUBY);
+        await q.waitUntil(() => rubies().length > 0, 6);
+        for (let i = 0; i < 3 && rubies().length > 0 && q.s.sdk.getInventory().length < 28; i++) {
+            const before = q.cnt(UNCUT_RUBY);
+            await q.s.bot.pickupItem(rubies()[0]).catch(() => undefined);
+            await q.waitUntil(() => q.cnt(UNCUT_RUBY) > before, 3);
+        }
+        console.log(`MYREQUE_RUBIES ${q.cnt(UNCUT_RUBY) - rubiesFrom}`);
         // 10. Veliaf: "How do I get out of here?" (90), "Ok, thanks." (routequest_myreque.rs2:502-527).
         const exitPick = (opts: string[]): number | undefined => {
             const d: any = q.s.sdk.getDialog();
