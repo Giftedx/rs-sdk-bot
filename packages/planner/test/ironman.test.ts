@@ -386,8 +386,8 @@ test('rankOptimizationLevers weights early activities with high downstream board
     for (let i = 1; i < levers.length; i++) {
         expect(levers[i - 1]!.boardTicksSaved10Pct).toBeGreaterThanOrEqual(levers[i]!.boardTicksSaved10Pct);
     }
-    // The Runecraft tail (46,000 work ticks, 2 boards) can lead; an early step that gates many boards stays near the top.
-    expect(levers.slice(0, 3).some(l => l.downstreamBoards > 10)).toBe(true);
+    // The Slayer and Runecraft tails and the long Fremennik row can lead; an early step that gates many boards stays near the top.
+    expect(levers.slice(0, 4).some(l => l.downstreamBoards > 10)).toBe(true);
     expect(xpForLevel(99)).toBe(XP99);
 }, OPTIMIZER_TIMEOUT_MS);
 
