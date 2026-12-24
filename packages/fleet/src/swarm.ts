@@ -30,6 +30,7 @@ import {
     FLEET_LEASE_RETRY_MS,
     FLEET_LEASE_TTL_MS,
     fleetCheckoutId,
+    fleetGitRetryable,
     fleetGitWindow,
     fleetGitWindowAsync,
     fleetLeaseAllowsWorker,
@@ -606,6 +607,23 @@ export type AsyncFleetLease = {
     renewAsync(): Promise<void>;
     readonly consecutiveFailures: number;
 };
+
+/**
+ * The lease claim of a controller start. A network fault says nothing about the lease, so the claim is tried again for
+ * two minutes: a controller that ends here stays down until the next five-minute turn of the watchdog task. Any other
+ * failure (another holder, a rejected push) ends the start at once.
+ */
+export async function claimLeaseAtStart<T>(claim: () => Promise<T>, pause: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms), budgetMs = 120_000): Promise<T> {
+    for (let waited = 0; ; waited += START_CLAIM_PAUSE_MS) {
+        try { return await claim(); }
+        catch (error) {
+            if (waited >= budgetMs || !fleetGitRetryable(error)) throw error;
+            console.log(`SWARM start claim again in ${START_CLAIM_PAUSE_MS / 1000} s: ${String(error)}`);
+            await pause(START_CLAIM_PAUSE_MS);
+        }
+    }
+}
+const START_CLAIM_PAUSE_MS = 10_000;
 
 // Async lease wrapper using fleet-lease.ts's non-blocking Git primitives so 3-minute renewals never block swarm.ts's
 // 2 s heartbeat loop and transient git/network timeouts retry with bounded jitter instead of losing the lease early.
@@ -2056,7 +2074,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     ensureLiveProcessPriority();
 
     let lease: AsyncFleetLease;
-    try { lease = await acquireAsyncFleetLease(root, side); infraBreaker.recordSuccess('remote_git_claim'); }
+    try { lease = await claimLeaseAtStart(() => acquireAsyncFleetLease(root, side)); infraBreaker.recordSuccess('remote_git_claim'); }
     catch (error) { releaseSwarmLock(); observeSwarmInfraFault(infraBreaker, error); console.log('SWARM ' + String(error)); process.exit(2); }
     process.env.SWARM_LEASE_HOLDER = lease.holder;
     let renewAt = performance.now() + FLEET_LEASE_RENEW_MS;
