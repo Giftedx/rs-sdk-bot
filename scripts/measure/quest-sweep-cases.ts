@@ -1680,7 +1680,8 @@ export function buildQuestSweepCases(): BenchCase[] {
           { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
         varps: { ...PRESETS.quest_legends!.varps, 139: 1 } } },
     // Live FastHaggis plan-61: stopped at the Shilo gem rocks at stage 8 with every gem but the ruby. The row's knight farm
-    // leaves it in Ardougne with the ruby's price, and the run buys the ruby there before the B kit.
+    // leaves it in Ardougne with the ruby's price and the two laws of the rune wall, and the run buys the ruby there before
+    // the B kit.
     { key: 'extra:legends-bowl-resume-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && s.includes('LEG_JOURNAL {"stage":8,"from":"B","env":"LEG_B_BOWL"}') && /LEGENDS_GEM_SHOP .*"buy":\[1603\]/.test(s) && /^MILESTONE book /m.test(s),
@@ -1688,7 +1689,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99 },
         equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
-        bank: [[995, 2300], [563, 4], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+        bank: [[995, 2300], [563, 2], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
           [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
         varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
