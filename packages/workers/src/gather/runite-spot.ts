@@ -271,19 +271,32 @@ export function siteOfStep(step: string): SpotSiteKey | null {
 /**
  * The next site that the served account needs: the first row at or after its current row in the planned order that runs
  * a site's worker, `rowsAway` rows ahead, when that is within `ahead` rows. Null when no such row is near, or when the
- * current row is not in the order: the spotter then waits logged out and does not guess.
+ * current row is not in the order: the spotter then waits logged out and does not guess. `only` limits it to one site.
  */
-export function nextSpotStop(order: readonly OrderRow[], currentRow: string | null, ahead: number): { site: SpotSiteKey; row: string; rowsAway: number } | null {
+export function nextSpotStop(order: readonly OrderRow[], currentRow: string | null, ahead: number, only?: SpotSiteKey): { site: SpotSiteKey; row: string; rowsAway: number } | null {
     if (!currentRow) return null;
     const at = order.findIndex(r => r.row === currentRow);
     if (at < 0) return null;
     for (let i = at; i < order.length && i - at <= ahead; i++) {
         for (const step of order[i]!.steps) {
             const site = siteOfStep(step);
-            if (site) return { site, row: order[i]!.row, rowsAway: i - at };
+            if (site && (!only || site === only)) return { site, row: order[i]!.row, rowsAway: i - at };
         }
     }
     return null;
+}
+
+/**
+ * The stop of a spotter for one site, whose served account still needs it: the site's row within `ahead` rows, or one
+ * that the account is past. The runner plays other rows first while other players hold the rocks (contested-defer.ts),
+ * so a passed row is not a done one.
+ */
+export function siteStop(order: readonly OrderRow[], currentRow: string | null, ahead: number, site: SpotSiteKey): { site: SpotSiteKey; row: string; rowsAway: number } | null {
+    const next = nextSpotStop(order, currentRow, ahead, site);
+    if (next) return next;
+    const at = order.findIndex(r => r.steps.some(step => siteOfStep(step) === site));
+    const row = order[at]?.row;
+    return row !== undefined && rowPassed(order, currentRow, row) ? { site, row, rowsAway: at - order.findIndex(r => r.row === currentRow) } : null;
 }
 
 /** True when the served account's current row is after `stopRow` in the order: the site's row is behind it. */

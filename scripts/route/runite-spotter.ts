@@ -6,13 +6,14 @@
 // AHEAD=<rows> with FOR=<account> goes ahead of that account along the planned order (plan-stages.ts planStages): it
 // waits logged out until a row that needs a site is at most <rows> rows ahead of the account's current row (the
 // runner state file, stage-receipt.ts currentRowOf), then logs in, walks to that site and watches it until the
-// account's current row is past that row. Then it goes on to the next site in reach, or logs out.
+// account's current row is past that row. Then it goes on to the next site in reach, or logs out. With SITE= too it
+// watches only that site, and it ends when the account's status row shows the site done.
 // Use a finished account: its boards are complete, so its logged-in ticks cost nothing (spotterAccountRefusal refuses
 // the main account, reserved specialists and the Iron Man runs). The watch-only gate (core/src/watch-only-gate.ts) is
 // on the client before the first step: the spotter cannot buy, sell, drop, take, attack or trade.
 // FOR=<account> names the account it serves: with SITE=, the spotter ends when that account's status row shows the site
 // done (a rune axe, Family Crest complete). It also ends at HOURS or at the site's done file written after it started.
-// Usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems | AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]
+// Usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems] [AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
@@ -21,6 +22,7 @@ import { hasStopFile, readStatusRow, repoRoot } from '../../packages/core/src/pr
 import { SPOT_HEARTBEAT_MS as SITE_HEARTBEAT_MS, isSpotSite, spotDonePath, spotSitePath, spotterAccountRefusal, type SpotSiteKey } from '../../packages/core/src/spot-hold';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
+import { heldOrder } from '../ironman-live-run/contested-defer';
 import { currentRowOf, stageRow } from '../ironman-live-run/stage-receipt';
 import { installWatchOnlyGate, stateLocOp } from '../../packages/core/src/watch-only-gate';
 import {
@@ -30,6 +32,7 @@ import {
     readSpotSeed,
     rockSpotter,
     rowPassed,
+    siteStop,
     spotDoneMtime,
     spotterEnd,
     writeRuniteSpot,
@@ -63,7 +66,7 @@ export type SpotterArgs = { account: string; site?: SpotSiteKey; ahead?: number;
 /** The spotter's arguments, or the reason to refuse the run. */
 export function spotterArgs(argv: readonly string[]): SpotterArgs | { error: string } {
     const [account, ...rest] = argv;
-    if (!account) return { error: 'usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems | AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]' };
+    if (!account) return { error: 'usage: bun scripts/route/runite-spotter.ts <account> [SITE=heroes-runite|shilo-gems] [AHEAD=<rows>] [FOR=<account>] [HOURS=12] [RESPAWN=<ticks>]' };
     const arg = (k: string) => rest.find(a => a.startsWith(`${k}=`))?.slice(k.length + 1);
     const served = arg('FOR') || undefined;
     const refused = spotterAccountRefusal(account, served);
@@ -78,8 +81,9 @@ export function spotterArgs(argv: readonly string[]): SpotterArgs | { error: str
         const ahead = Number(aheadArg);
         if (!Number.isInteger(ahead) || ahead < 0) return { error: `AHEAD=${aheadArg} is not a row count` };
         if (!served) return { error: 'AHEAD needs FOR=<account>: the order is that account\'s' };
-        if (arg('SITE') !== undefined) return { error: 'give SITE= or AHEAD=, not both' };
-        return { ...common, ahead };
+        const only = arg('SITE');
+        if (only !== undefined && !isSpotSite(only)) return { error: `unknown SITE=${only}` };
+        return { ...common, ahead, ...(only ? { site: only } : {}) };
     }
     const site = arg('SITE') ?? 'heroes-runite';
     if (!isSpotSite(site)) return { error: `unknown SITE=${site}` };
@@ -143,15 +147,16 @@ async function watchSite(s: Session, account: string, site: SpotSiteKey, respawn
  * The planned order of the served account: each plan stage's row and the text of its steps. Each run has its own order
  * (ironman-seeds.json, usePlanAccount in live-runner.ts). Live: with the default order, family-crest came 16 rows
  * before qp-morytania-chain, so the spotter for HaggisIron (crest 1 row after the Morytania chain) never went ahead.
+ * A row that the runner holds for a later place stands at that place (contested-defer.ts heldOrder).
  */
 export async function plannedOrder(served: string | undefined): Promise<OrderRow[]> {
     const { planStages, PLAN_ROWS, usePlanAccount } = await import('../ironman-live-run/plan-stages');
     if (served) usePlanAccount(served);
-    return planStages().map(st => {
+    return heldOrder(planStages().map(st => {
         const row = stageRow(st.id);
         const spec = PLAN_ROWS[row];
         return { row, steps: spec && 'steps' in spec ? spec.steps.map(step => step.text) : [] };
-    });
+    }));
 }
 
 if (import.meta.main) {
@@ -179,24 +184,28 @@ if (import.meta.main) {
     let changes = 0;
     let end = 'stop';
     try {
-        if (args.site) {
-            const site = args.site;
+        if (args.ahead === undefined) {
+            const site = args.site!;
             const session = await open();
             const r = await watchSite(session, account, site, args.respawn, () => stopped ? 'stop'
                 : spotterEnd({ startedAtMs, nowMs: Date.now(), endAtMs, doneMtimeMs: spotDoneMtime(spotDonePath(site)), servedRow: served ? readStatusRow(served) : undefined, site }));
             changes = r.changes;
             end = r.end;
         } else {
-            const ahead = args.ahead!;
+            const ahead = args.ahead, only = args.site;
             const order = await plannedOrder(served);
             const current = () => (served ? currentRowOf(RUNNER_LIVE_DIR, served) : null);
-            console.log(`SITE_SPOTTER_AHEAD ${JSON.stringify({ for: served, ahead, rows: order.length, at: current() })}`);
+            console.log(`SITE_SPOTTER_AHEAD ${JSON.stringify({ for: served, ahead, ...(only ? { site: only } : {}), rows: order.length, at: current() })}`);
+            const onlyEnd = () => only
+                ? spotterEnd({ startedAtMs, nowMs: Date.now(), endAtMs, doneMtimeMs: spotDoneMtime(spotDonePath(only)), servedRow: served ? readStatusRow(served) : undefined, site: only })
+                : Date.now() >= endAtMs ? 'hours' : null;
             let lastLine = { at: current(), ms: Date.now() };
             for (;;) {
                 // The session's stop monitor only exists while the spotter is logged in.
                 if (stopped || (!held.s && hasStopFile(account))) break;
-                if (Date.now() >= endAtMs) { end = 'hours'; break; }
-                const stop = nextSpotStop(order, current(), ahead);
+                const over = onlyEnd();
+                if (over) { end = over; break; }
+                const stop = only ? siteStop(order, current(), ahead, only) : nextSpotStop(order, current(), ahead);
                 if (!stop) {
                     // Nothing near: log out (a spotter's ticks cost no board, but its slot and memory do) and look again.
                     if (held.s) { await settle([held.s], true, 'runite-spotter ahead: no site near'); held.s = null; }
@@ -211,14 +220,13 @@ if (import.meta.main) {
                 console.log(`SITE_SPOTTER_STOP ${JSON.stringify({ ...stop, for: served })}`);
                 const session = await open();
                 const r = await watchSite(session, account, stop.site, args.respawn, () => stopped ? 'stop'
-                    : Date.now() >= endAtMs ? 'hours'
-                    : rowPassed(order, current(), stop.row) ? 'passed' : null);
+                    : onlyEnd() ?? (!only && rowPassed(order, current(), stop.row) ? 'passed' : null));
                 changes += r.changes;
                 if (r.end !== 'passed') { end = r.end; break; }
             }
         }
         const ok = held.s ? await settle([held.s], true, `runite-spotter changes=${changes} end=${end}`) : true;
-        console.log(`RESULT ${ok ? 'ok' : 'fail'} runite-spotter ${args.site ? `site=${args.site}` : `ahead=${args.ahead}`} changes=${changes} end=${end}${stopped ? ` stopped=${stopped}` : ''}`);
+        console.log(`RESULT ${ok ? 'ok' : 'fail'} runite-spotter ${[args.site && `site=${args.site}`, args.ahead !== undefined && `ahead=${args.ahead}`].filter(Boolean).join(' ')} changes=${changes} end=${end}${stopped ? ` stopped=${stopped}` : ''}`);
         if (!ok) process.exitCode = 1;
     } catch (err) {
         if (held.s) await settle([held.s], false, String(err));
