@@ -458,6 +458,7 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
     { name: 'lawrune', count: DWARF_CANNON_LAWS, from: ['magic-alch-lundail'], until: 'dwarf-cannon', why: 'Dwarf Cannon Falador + Camelot teleports (Nulodion round-trip)', optional: true },
     { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)', optional: true },
+    { name: 'lawrune', count: 1, from: ['slayer-99'], until: 'qp-fenkenstrain', why: 'Varrock Teleport out of the Haunted Mine (the walk out took 406 ticks)' },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
@@ -1146,7 +1147,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:ironman-mortton-exit (one store trip and the teleport out), extra:ironman-hauntedmine-exit-last-law (the last law pays the way out), extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
     'cooks-assistant': {
         steps: [
@@ -1525,7 +1526,9 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     const opening = added(true);
     const prep = opening.some(s => s.quest === 'Nature Spirit') ? [{ text: 'scripts/route/morytania-prep.ts fenk', afterInPlace: true as const }] : [];
     const kept = spec.steps.filter(s => !s.quest || !gone.has(s.quest)).map(s => gone.has('Nature Spirit') && s.text === MORYTANIA_PREP
-        ? { ...s, text: `${MORYTANIA_PREP} mortton` } : s);
+        ? { ...s, text: `${MORYTANIA_PREP} mortton` }
+        // The row leaves Morytania after Mort'ton: the sweep takes the Varrock Teleport runes of the exit step.
+        : gone.has('Haunted Mine') && s.quest === 'Shades of Mortton' ? { ...s, text: `${s.text} MORYTANIA_EXIT=1` } : s);
     // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
     const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
     return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };

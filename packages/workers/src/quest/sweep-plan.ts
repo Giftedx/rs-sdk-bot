@@ -15,6 +15,7 @@ import { knownBankRecords, knownBankRecordsFor } from '../../../core/src/trip';
 import { rsPathLength, type Account, type Leg, type PathLength, type Tile, type Transport, type World } from '../../../core/src/world';
 import type { Gear } from '../../../knowledge/src/gear';
 import { canWear, loadGear } from '../../../knowledge/src/gear-query';
+import { XP_RATE } from '../../../knowledge/src/method-model';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
 import { fireMelee, fireRunesFor, withoutFireRunes } from './fire-spells';
 import { presetConfig } from './presets';
@@ -1137,7 +1138,10 @@ export function bareWornDeposits(quest: string, removedWornIds: Iterable<number>
     return out;
 }
 
+/** Quest items of a later quest that `quest` banks: the Wolfbane of Nature Spirit takes the slot of a temple set. */
+const QUEST_BANKS: Record<string, readonly number[]> = { mortton: [2952] };
 export function keepsItem(quest: string, id: number, tradeable: (id: number) => boolean | undefined, spend = 0): boolean {
+    if (QUEST_BANKS[quest]?.includes(id)) return false;
     return (id === COINS && spend > 0) || (QUEST_KEEP[quest] ?? []).includes(id) || tradeable(id) === false;
 }
 
@@ -2984,6 +2988,33 @@ export const MORTTON_SHADE_COUNTED = /^that's (?:one shade|(?:two|three|four|all
 export const morttonAltar = (locId: number | undefined): 'lit' | 'ready' | 'broken' => locId === 4090 ? 'lit' : locId === 4091 ? 'ready' : 'broken';
 /** Sanctity % that ends the repair: the fire and the oil need 10 (flamtaer_temple.rs2), and 1 drains each 100 ticks. */
 export const MORTTON_ALTAR_SANCTITY = 12;
+
+/**
+ * The build total that a wall must pass to leave `level` (flamtaer_temple.rs2, one server counter for all walls), and the
+ * least total that `xpGained` Crafting XP of repairs added: 5 for each resource spent, 1 XP for each 2 resources.
+ */
+export const morttonWallStep = (level: number): number => 300 + 400 * level;
+export const morttonBuildOf = (xpGained: number): number => Math.floor(Math.max(0, xpGained) / XP_RATE) * 10;
+/**
+ * The wall to repair next, or -1 with every wall up. A build raises a wall by one level only when the total is past that
+ * level's step, so one wall alone takes about 35 builds in place of 10. The bot stays on a wall while a build raises it, then
+ * takes the nearest wall that a build raises: the build timer runs on during a short walk. `build` is the known total.
+ * A wall at a level also proves the step below it.
+ */
+export function morttonNextWall(levels: readonly number[], build: number, distance: (wall: number) => number, current = -1): number {
+    const open = levels.flatMap((level, wall) => (level >= 0 && level < 10 ? [wall] : []));
+    const top = Math.max(-1, ...levels);
+    const rises = (wall: number) => build > morttonWallStep(levels[wall]!) || levels[wall]! < top;
+    if (open.includes(current) && rises(current)) return current;
+    const nearest = (walls: readonly number[]) => walls.reduce((a, b) =>
+        (distance(b) - distance(a) || levels[a]! - levels[b]!) < 0 ? b : a, walls[0] ?? -1);
+    const ready = open.filter(rises);
+    if (ready.length) return nearest(ready);
+    return open.includes(current) ? current : nearest(open);
+}
+/** Goods of the way to Mort'ton and of the brewing that no later step uses: a pie dish, rotten food, an empty vial, a
+ *  meat pie and a tarromin. Dropped before the first store visit, they make room for the sets of one trip. */
+export const MORTTON_JUNK: readonly number[] = [2313, 2959, 229, 2327, 2323, 203, 253];
 
 export const morttonShadesToKill = (stage: number, counted: number): number =>
     Math.max(0, Math.min(5, (40 - Math.max(15, stage)) / 5) - counted);

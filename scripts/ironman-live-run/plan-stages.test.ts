@@ -144,6 +144,10 @@ describe('the optimized-order stage plan', () => {
         expect(quests('qp-fenkenstrain', order).slice(1, 4)).toEqual(['Nature Spirit', 'In Search of the Myreque', 'Haunted Mine']);
         // The mine has no way on foot to the thread shop of the next step.
         expect(texts('qp-fenkenstrain')[4]).toBe('scripts/route/morytania-prep.ts exit');
+        // Both ways out of Morytania are a Varrock Teleport: Mort'ton takes its runes along, and one law stays for the mine.
+        expect(texts('qp-morytania-chain')).toContain('scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1');
+        expect(runeHolds('fishing-contest', order).lawrune).toBeGreaterThanOrEqual(1);
+        expect(runeHolds('qp-fenkenstrain', order)).toEqual({});
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
         expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);

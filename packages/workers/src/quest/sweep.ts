@@ -1058,6 +1058,28 @@ export function hauntedMineExitTelePlan(opts: {
     return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
 }
 
+/**
+ * The Varrock Teleport runes that Shades of Mort'ton takes along when its row leaves Morytania after it (MORYTANIA_EXIT=1,
+ * plan-stages.ts planRowSpec): morytania-prep.ts exit casts it. The walk out took 350 ticks, the teleport 36. A worn staff
+ * of fire pays the fire rune. Empty when a rune is short.
+ */
+export function morytaniaExitRunes(opts: {
+    magicLevel: number; spendableLaws: number; pack: readonly Item[]; bank: readonly Item[]; worn: readonly Item[]; withdraw: readonly Item[];
+}): Item[] {
+    const { magicLevel, spendableLaws, pack, bank, worn, withdraw } = opts;
+    if (magicLevel < 25 || spendableLaws < 1) return [];
+    const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, ...(worn.some((i) => i.id === 1387) ? [] : [{ id: 554, count: 1 }])];
+    const out: Item[] = [];
+    for (const { id, count } of runes) {
+        const planned = countItems(withdraw, id);
+        const short = count - countItems(pack, id) - planned;
+        if (short <= 0) continue;
+        if (countItems(bank, id) < planned + short) return [];
+        out.push({ id, count: short });
+    }
+    return out;
+}
+
 // The coins a chaos rune buy of `count` needs: three times the value (15) and 100 more, the budget shopPlan takes for
 // stock that has run down. The Magic Guild sold 40 chaos for 758 coins live (plan-45 `"coinsBefore":5368,"coins":4610`).
 export const horrorChaosCoins = (count: number): number => 3 * 15 * count + 100;
@@ -2684,7 +2706,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             if (tele.length) console.log(`QUEST_SWEEP_TELE_RUNES ${JSON.stringify({ to: preset.position, runes: tele, ...(shopTeleAdds.length ? { shopAdds: shopTeleAdds } : {}) })}`);
             let hauntedExitDepositCoins = false;
             if (quest === 'hauntedmine' && !viewRows) {
-                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), HAUNTED_EXIT_KEEP_LAWS);
+                // The kept laws are for Legends' Quest: a run that has done it spends the last one here.
+                const legendsDone = questFlags(s.client)?.find((f) => f.name === 'Legends Quest')?.state === 'complete';
+                const exitLawFloor = Math.max(reservedUpcomingExitLaws(upcomingQuests, baseLevel('Magic')), legendsDone ? 0 : HAUNTED_EXIT_KEEP_LAWS);
                 const exitSpendableLaws = Math.max(0, countItems(pack(), 563) + countItems(rows(), 563) - exitLawFloor);
                 const exitTele = hauntedMineExitTelePlan({
                     magicLevel: baseLevel('Magic'),
@@ -2709,6 +2733,19 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     hauntedExitDepositCoins = exitTele.depositCoins;
                     console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
                 }
+            }
+            if (quest === 'mortton' && process.env.MORYTANIA_EXIT === '1' && !viewRows) {
+                const exit = morytaniaExitRunes({
+                    magicLevel: baseLevel('Magic'), pack: pack(), bank: rows(), worn: worn(), withdraw: p.withdraw,
+                    spendableLaws: countItems(pack(), 563) + countItems(rows(), 563) - reserveLaws,
+                });
+                for (const { id, count } of exit) {
+                    const at = p.withdraw.find((w) => w.id === id);
+                    if (at) at.count += count;
+                    else p.withdraw.push({ id, count });
+                    need.set(id, (need.get(id) ?? 0) + count);
+                }
+                console.log(`QUEST_SWEEP_MORYTANIA_EXIT ${JSON.stringify({ runes: exit })}`);
             }
             const tradeable = (id: number) => (catalogItem(id) as { tradeable?: boolean } | undefined)?.tradeable;
             const hubIds = new Set<number>();

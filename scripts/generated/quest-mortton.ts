@@ -15,7 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
@@ -336,6 +336,17 @@ try {
             q.milestone(40);
         }
 
+        // Room for the sets of one store trip.
+        const junk = () => {
+            const spare = q.inv().filter((it: any) => MORTTON_JUNK.includes(it.id));
+            const logs = q.inv().filter((it: any) => it.id === ITEM.logs).slice(1);
+            return [...spare, ...logs];
+        };
+        for (let i = 0; i < 6 && junk().length; i++) {
+            await shut();
+            for (const it of junk().slice(0, 5)) await q.s.direct({ type: 'dropItem', slot: it.slot, reason: 'SDK' });
+            await q.waitTicks(1);
+        }
         const clearShade = async () => {
             for (let k = 0; k < 3; k++) {
                 const on = shadeOn() ?? (q.st()?.nearbyNpcs ?? []).find((n: any) => /^loar shade$/i.test(n.name) && (n.hp ?? 1) > 0 && n.distance <= 2);
@@ -397,7 +408,7 @@ try {
     }
 
     // 7. The temple: Repair on each wall until all 15 are templewall_10 (temple_repaired_p 100, flamtaer_temple.rs2:
-    // 236-252); one build every 3 ticks while the bot stands (:21-46,155-156); the stages need %current_temple_build
+    // 236-252); one build every 4 ticks (:21-46,155-156); the stages need %current_temple_build
     // (:138-153). A trip ends when the pack has no set left and the pool is under 100 (:27-33,64-66).
     // A build with all 15 walls up turns the broken altar (4092) into one that lights (4091) for 99 ticks (:91-93), and
     // walls of an old temple fall back alone. So the repair ends when the altar is ready, not when the walls are, and
@@ -410,6 +421,13 @@ try {
         const levels = () => WALLS.map(([x, z]) => wallLevel(wallAt(x, z)?.id ?? -1));
         await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
         console.log(`TEMPLE start levels=${levels().join(',')} repaired=${repairedP()} resources=${resourcesP()} sanctity=${sanctityP()} at ${q.T()}`);
+        // The build total is one server counter. The least that it can be: this visit's own builds, and 150 for each %
+        // repaired up to 25 (:236-240).
+        const crafting = () => q.s.sdk.getSkill('Crafting')?.experience ?? 0;
+        const crafting0 = crafting();
+        let wall = -1;
+        const nextWall = (lv: readonly number[]) => morttonNextWall(lv, Math.max(morttonBuildOf(crafting() - crafting0), 150 * Math.min(25, repairedP())),
+            j => q.cheb(WALLS[j]![0], WALLS[j]![1]), wall);
         const hasSet = () => q.has(ITEM.plank) && q.has(ITEM.brick) && q.cnt(ITEM.paste) >= 5;
         // A build moved the stage to 60 (the message, :80-84), and the sanctity holds the 10% that the altar and the oil
         // need (:176,290) after the drain of 30 a 100 ticks (:160-164).
@@ -425,11 +443,8 @@ try {
                 continue;
             }
             const lv = levels();
-            // One Repair click repeats by itself every 3 ticks (p_oploc(3), flamtaer_temple.rs2:18-60), and a wall goes up
-            // one level for each attempt that succeeds once the build total is past its step. So the bot stays on the
-            // highest unfinished wall until it is at level 10: no walk between walls and no new 3-tick start.
-            let k = -1;
-            for (let j = 0; j < WALLS.length; j++) if (lv[j]! >= 0 && lv[j]! < 10 && (k < 0 || lv[j]! > lv[k]!)) k = j;
+            // One Repair click repeats by itself every 4 ticks (p_oploc(3), flamtaer_temple.rs2:18-60).
+            let k = nextWall(lv);
             if (k < 0) {
                 // All 15 at level 10: Repair still builds (stage and sanctity) without a wall change.
                 k = 0;
@@ -438,6 +453,7 @@ try {
             const w = wallAt(wx, wz);
             if (!w) { await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]); continue; }
             const l0 = wallLevel(w.id);
+            wall = k;
             if (q.dialogOpen()) {
                 const d: any = q.s.sdk.getDialog();
                 if (ops < 4) console.log(`WARN temple page: ${[d?.text ?? '', ...(d?.allComponents ?? []).map((c: any) => c.text ?? '')].filter(Boolean).join(' | ').slice(0, 300)}`);
@@ -452,7 +468,7 @@ try {
                 const p = q.pos();
                 const moved = !!p && (p.worldX !== prevX || p.worldZ !== prevZ);
                 if (p) { prevX = p.worldX; prevZ = p.worldZ; }
-                return (l0 !== 10 && wallLevel(wallAt(wx, wz)?.id ?? -1) === 10)
+                return (l0 !== 10 && nextWall(levels()) !== k)
                     || q.dialogOpen() || ready()
                     || (!hasSet() && resourcesP() < 1)
                     || interrupted(q.T(), moved || !q.near(wx, wz, 1) || p?.animId === 832);
