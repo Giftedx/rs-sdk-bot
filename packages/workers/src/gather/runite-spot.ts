@@ -19,11 +19,11 @@ import {
 } from '../../../core/src/gather';
 import {
     SPOT_FRESH_MS as SITE_SPOT_FRESH_MS,
-    SPOT_LATE_TICKS,
     SPOT_LOGIN_LEAD_TICKS,
     SPOT_SITES,
     readSpotRecord,
     spotDonePath,
+    spotLateTicks,
     spotSitePath,
     type SpotSiteKey,
 } from '../../../core/src/spot-hold';
@@ -46,8 +46,6 @@ export const SPOT_FRESH_MS = SITE_SPOT_FRESH_MS;
 export const SNIPE_LEAD_TICKS = SPOT_LOGIN_LEAD_TICKS;
 /** The longest online wait for a respawn the spotter timed. */
 export const SNIPE_ONLINE_MAX_TICKS = 40;
-/** Ticks after a timed respawn that the miner still waits for the rock to show. */
-export const SNIPE_LATE_TICKS = SPOT_LATE_TICKS;
 
 /** One rock in a spot record (gather/respawn-race.ts SpotRock). */
 export type { SpotRock };
@@ -135,7 +133,7 @@ export function readSpotSeed(nowMs: number, path = RUNITE_SPOT_PATH): RuniteSpot
  * known depletion time. Null when no rock is up and no depletion time is known.
  */
 export function nextSnipe(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number } | null {
-    return nextDue(spot.tickMs > 0 ? spot : { ...spot, tickMs: LIVE_TICK_MS }, nowMs, respawnTicks, SNIPE_LATE_TICKS);
+    return nextDue(spot.tickMs > 0 ? spot : { ...spot, tickMs: LIVE_TICK_MS }, nowMs, respawnTicks, spotLateTicks(respawnTicks));
 }
 
 /**
@@ -152,7 +150,7 @@ export function respawnBound(spot: RuniteSpot, nowMs: number, respawnTicks = SPO
  * false for a bound. Null when the record has neither.
  */
 export function snipeTarget(spot: RuniteSpot, nowMs: number, respawnTicks = SPOT_RESPAWN_TICKS): { x: number; z: number; dueTicks: number; known: boolean } | null {
-    return dueTarget(spot, nowMs, respawnTicks, SNIPE_LATE_TICKS, LIVE_TICK_MS);
+    return dueTarget(spot, nowMs, respawnTicks, spotLateTicks(respawnTicks), LIVE_TICK_MS);
 }
 
 /** What the miner does with no minable rock and a fresh spotter record. */

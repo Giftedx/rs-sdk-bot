@@ -84,9 +84,11 @@ export function respawnSpotter<F>(o: SpotterOptions<F>) {
                     } else if (prev.up === true && steady) next.depletedAtMs = nowMs;
                     else if (o.trackUnknown) next.downSinceMs = nowMs;
                 } else if (!up && o.trackUnknown) {
-                    // A down tile whose recorded time is a respawn old came back and went down again unseen.
+                    // A down tile whose recorded time is a respawn old came back and went down again unseen. Under a
+                    // steady watch nothing is unseen: the respawn is longer than the last measured one (the player
+                    // count moves it), so the time stays and the next measurement corrects the delay.
                     const since = prev.depletedAtMs ?? prev.downSinceMs;
-                    if (since === undefined || nowMs - since > fullMs) next = { x: r.x, z: r.z, up: false, downSinceMs: nowMs };
+                    if (since === undefined || nowMs - since > (steady ? maxRespawn * tickMs : fullMs)) next = { x: r.x, z: r.z, up: false, downSinceMs: nowMs };
                 }
                 if (!next) continue;
                 rocks.set(k, next);
