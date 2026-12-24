@@ -14,6 +14,7 @@ import {
     quietBullroarerSpot,
     watchGujuoMeditation,
     legendsGateLanding,
+    legendsGuardToAsk,
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
@@ -1803,4 +1804,11 @@ describe('Legends prep route & altar optimizations', () => {
         expect(src).toContain('ensureObliSuppliesAtShilo(q as any)');
         expect(src.indexOf("await walk('palm'")).toBeLessThan(src.indexOf("await walk('vine'"));
     });
+});
+
+test('a guard behind the fence is passed over for one that the player can reach', () => {
+    const inside = { id: 398, distance: 1, reachable: false }, outside = { id: 399, distance: 6, reachable: true };
+    expect(legendsGuardToAsk([inside, outside])).toBe(outside);
+    expect(legendsGuardToAsk([inside])).toBeUndefined();
+    expect(legendsGuardToAsk([outside, { id: 398, distance: 2 }])?.id).toBe(398);
 });
