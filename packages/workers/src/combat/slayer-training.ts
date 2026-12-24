@@ -27,6 +27,7 @@ import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
+import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
@@ -273,6 +274,23 @@ export function shouldBuyTeleportRunes(
         return air > 0 || water > 0 ? { air, water } : null;
     }
     return null;
+}
+
+/** Slayer XP a law rune serves: live NotHaggis spent 38 laws and its loot on 18 tasks of about 26,000 XP. */
+const SLAYER_XP_PER_LAW = 13_000;
+/** A task takes about 350 ticks more with no laws (live NotHaggis: blue dragons 393 ticks outside the fights with laws and
+ *  891 without, fire giants 629 and 922), and the store visit takes about 400: with less XP left it does not pay. */
+const SLAYER_LAW_MIN_XP = 75_000;
+/** Coins that stay for Chaeldar's antipoison and the fares, and for a mirror shield that is not owned. */
+const SLAYER_LAW_KEEP_COINS = 6_000, SLAYER_LAW_MIN_SPEND = 1_500;
+/** The Magic Guild store order when the laws run out, else null. Cases extra:slayer-ironman-few-laws and extra:slayer-ironman-late. */
+export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number, ownsMirror: boolean): GuildRunesOrder | null {
+    const keepCoins = SLAYER_LAW_KEEP_COINS + (ownsMirror ? 0 : 5_200);
+    if (magic < 66 || laws >= 4 || remainingXp < SLAYER_LAW_MIN_XP || coins < keepCoins + SLAYER_LAW_MIN_SPEND) return null;
+    const want = Math.ceil(remainingXp / SLAYER_XP_PER_LAW);
+    // slayerWithdrawals packs one law per 5 airs (Camelot). Falador takes a water, Lumbridge an earth, Trollheim 2 fires.
+    const elements = Math.ceil(want / 2);
+    return { alch: false, laws: want, held: { 556: want * 5, 555: elements, 557: elements, 554: Math.min(10, elements) }, keepCoins };
 }
 
 export function pickSlayerBoostPotion(
@@ -1826,6 +1844,25 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
     return bought;
 }
 
+/** One Magic Guild visit for the laws of the tasks left. A failed visit costs the teleports, not the run. */
+async function maybeBuyLaws(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const inv = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
+    // With no bank read the laws there are unknown.
+    if (!bank.length) return false;
+    const owned = (id: number) => countById(inv, id) + countById(bank, id);
+    const ownsMirror = owned(MIRROR_SHIELD) > 0 || s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
+    const order = slayerLawOrder(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, owned(563), owned(995), ownsMirror);
+    if (!order || guildShelfTooFew(s.name, order) !== null) return false;
+    try {
+        await leaveCamp(s, walk, stop);
+        await runGuildRunes(s, order, stop);
+    } catch (e) {
+        if (stop()) throw e;
+        console.log('SLAYER_LAWS_FAILED ' + String(e));
+    }
+    return true;
+}
+
 async function maybeDrinkSlayerBoost(s: Session, taskName: string): Promise<boolean> {
     const inv = s.sdk.getInventory();
     const pick = pickSlayerBoostPotion(taskName, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), inv);
@@ -2400,6 +2437,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     };
     const stop = () => halted() || points() < 4;
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
+    let lawVisits = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start, crowded = false;
     while (!done()) {
         if (halted()) throw Error('Slayer stopped by health, budget or owner hold');
@@ -2441,6 +2479,11 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop)) {
                 await provision(s, walk, stop, true, maxCasts);
             }
+        }
+        // Two visits are enough: a store that sold too few laws refills one in 300 ticks.
+        if (!atCamp && lawVisits < 2 && await maybeBuyLaws(s, remainingXp, walk, stop)) {
+            lawVisits++;
+            await provision(s, walk, stop, true, maxCasts, poison);
         }
         const carriesStaff = countById(s.sdk.getInventory(), DRAMEN_STAFF) > 0;
         const lostCity = (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
