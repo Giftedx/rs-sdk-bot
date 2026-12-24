@@ -53,8 +53,12 @@ test('Dragon Slayer keeps its quest endpoint when no return is requested and the
  expect(finishDragon('')).toEqual({code:0,calls:[['end',true,'qp=2 questMsg=true']]});
 });
 
-test('with no return, Dragon Slayer leaves the lair by the secret wall and the volcano rope',()=>{
- expect(finishDragon('',true,LAIR)).toEqual({code:0,calls:[
+test('with Camelot Teleport runes, Dragon Slayer casts from the lair',()=>{
+ expect(finishDragon('',true,LAIR)).toEqual({code:0,calls:[['teleport','dragon exit camelot','magic:camelot_teleport',2757,3478],['end',true,'qp=2 questMsg=true']]});
+});
+
+test('with no runes, Dragon Slayer leaves the lair by the secret wall and the volcano rope',()=>{
+ expect(finishDragon('',false,LAIR)).toEqual({code:0,calls:[
   ['walk','lair to secret wall',[{x:2836,z:9600,tol:0}]],
   ['climb','secret wall'],
   ['walk','secret wall to volcano rope',[{x:2855,z:9569,tol:1}]],
