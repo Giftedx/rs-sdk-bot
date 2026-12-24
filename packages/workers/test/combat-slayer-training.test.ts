@@ -1392,7 +1392,7 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
         shears: 3, hasPickaxe: true, legendsDone: false, watchtowerDone: true, familyCrestDone: true };
     const choose = (remainingXp: number, more: Record<number, number> = {}, s: Partial<typeof stock> = {}) =>
         chooseSlayerAmulet({ remainingXp, count: id => ({ ...have, ...more })[id] ?? 0, stock: { ...stock, ...s } });
-    expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 1464, cost: 340, goldBar: false, wool: false, mould: false });
+    expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 1464, cost: 325, goldBar: false, wool: false, mould: false });
     expect(choose(200_000)).toBeNull();
     expect(choose(881_000, { 1601: 1 })).toBeNull();
     // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.

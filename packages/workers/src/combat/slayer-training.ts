@@ -389,7 +389,8 @@ const AMULET_DAMAGE: ReadonlyMap<number, number> = new Map([
 ]);
 /** Live runs give 21 Slayer XP a tick and fight in 7 of 10 ticks. */
 const SLAYER_XP_PER_FIGHT_TICK = 30;
-const AMULET_TRIP_TICKS = { furnace: 160, wool: 110, gold: 30, mould: 40 };
+/** extra:slayer-amulet-strength took 152 to 157 ticks from the Duel Arena with the wool. The furnace share allows for a farther start. */
+const AMULET_TRIP_TICKS = { furnace: 110, wool: 95, gold: 60, mould: 60 };
 
 export interface SlayerAmuletPlan { kind: MeleeAmulet; saved: number; cost: number; goldBar: boolean; wool: boolean; mould: boolean }
 type AmuletStock = Omit<Parameters<typeof planAmulet>[1], 'needGoldRing' | 'ownedAsGood' | 'gems' | 'runes'>;
@@ -1891,7 +1892,9 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     const pickaxe = PICKAXE_IDS.find(id => count(id) > 0);
     const plan = chooseSlayerAmulet({ remainingXp, count, stock: {
         craftingLevel: level('Crafting'), magicLevel: level('Magic'), runecraftLevel: level('Runecraft'), cosmics: count(COSMIC_RUNE),
-        goldBars: count(GOLD_BAR), amuletMoulds: count(AMULET_MOULD), ballsOfWool: count(BALL_OF_WOOL), shears: count(SHEARS), hasPickaxe: pickaxe !== undefined,
+        goldBars: count(GOLD_BAR), amuletMoulds: count(AMULET_MOULD), ballsOfWool: count(BALL_OF_WOOL), shears: count(SHEARS),
+        // A mined ore has to become a bar: gold takes Smithing 40.
+        hasPickaxe: pickaxe !== undefined && level('Smithing') >= 40,
         legendsDone: done('Legends Quest'), watchtowerDone: done('Watch Tower'), familyCrestDone: done('Family Crest'),
     } });
     if (!plan || stop()) return false;
