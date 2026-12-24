@@ -478,6 +478,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const need = xpForLevel(step.needsLevel.level);
         if (xp < need) return { run: false, why: `${step.needsLevel.skill} ${xp} XP < level ${step.needsLevel.level} (${need})` };
     }
+    if (step.needsCoins !== undefined && view.coins < step.needsCoins) return { run: false, why: `${view.coins} coins < ${step.needsCoins}` };
     // A bury step after its bones were spent (a rerun of a row that stopped part way) has nothing to do: BURY_HELD fails
     // on an empty stock, which would stop the row before its giant steps.
     if (step.needsOwnedId !== undefined && view.ownedCounts) {

@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -140,7 +140,7 @@ describe('the optimized-order stage plan', () => {
             expect(planStages().at(-1)?.outputs.skillsAt99).toContain('Slayer');
             expect(planRowInfo(planStageForRow('slayer-99')!.id)?.train).toEqual({ skill: 'Slayer', level: 99 });
             const spec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
-            expect('steps' in spec && spec.steps[0]!.text).toBe('scripts/route/morytania-prep.ts fenk');
+            expect('steps' in spec && spec.steps[1]!.text).toBe('scripts/route/morytania-prep.ts fenk');
             const cost = { source: 'fixture', coins: 50, relogs: { floor: 0, realistic: 0 } };
             const measurements = {
                 slayer: { ...cost, endPlace: 'falador', xpPerTick: { floor: 25, realistic: 20 }, side: { hitpoints: 1 } },
@@ -485,7 +485,7 @@ describe('the optimized-order stage plan', () => {
             // MoreHaggis runs shilo-village and qp-morytania-chain before qp-fenkenstrain, so Fenkenstrain wire/bar batching applies without IRONMAN_PUBLIC_PLAN.
             usePlanAccount('MoreHaggis');
             const morySpec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
-            expect('steps' in morySpec && morySpec.steps[0]!.text).toBe('scripts/route/morytania-prep.ts fenk');
+            expect('steps' in morySpec && morySpec.steps[1]!.text).toBe('scripts/route/morytania-prep.ts fenk');
             const shiloSpec = planRowInfo(planStageForRow('shilo-village')!.id)!.spec;
             expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4')).toBe(true);
             // Practice-only live-runner guard stays intact.
@@ -1861,4 +1861,18 @@ test('the iron arrows come before the 20 limpwurt roots, so the hobgoblins train
         expect(order.indexOf('arrows-own')).toBeLessThan(order.indexOf('qp-frem-ikov-misc'));
         expect(order.indexOf('smith-iron-furnace')).toBeLessThan(order.indexOf('arrows-own'));
     }
+});
+
+test('a run short of laws visits Lundail before the Morytania chain, once, on coins to spare', () => {
+    const view = (laws: number, coins: number, done: string[] = []) => ({
+        ...parseStatusView({ name: 'Iron', bank: [{ id: 563, name: 'Law rune', count: laws }, { id: 995, name: 'Coins', count: coins }], skills: [{ name: 'Magic', xp: 732_012 }] }, 'Iron')!,
+        completeQuests: new Set(done),
+    });
+    expect((PLAN_ROWS['qp-morytania-chain'] as { steps: RowStep[] }).steps[0]).toBe(MORYTANIA_LAW_STEP);
+    // Live HaggisBTW: 5 laws and 16,038 coins. Live HaggisAgain: 35 laws.
+    expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 16_038)).run).toBe(true);
+    expect(stepDecision(MORYTANIA_LAW_STEP, view(35, 16_003)).run).toBe(false);
+    expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 5_999)).run).toBe(false);
+    // A restart inside the chain does not go back to Ardougne.
+    expect(stepDecision(MORYTANIA_LAW_STEP, view(5, 16_038, ['priest in peril'])).run).toBe(false);
 });

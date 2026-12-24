@@ -58,7 +58,8 @@ test('a started Morytania quest goes on in place before the supply step of the r
     expect(inPlaceBehindPrep(steps, { ...view, startedQuests: new Set() })).toBeUndefined();
     expect(inPlaceBehindPrep(rowSteps('qp-troll-chain'), view)).toBeUndefined();
     const order = inPlaceStepOrder(steps, mortton);
-    expect(order.slice(0, mortton + 1)).toEqual([...steps.keys()].slice(1, mortton + 1).concat(0));
+    // The law visit (0) and the supply step (1) come after the quest in hand.
+    expect(order.slice(0, mortton + 1)).toEqual([...steps.keys()].slice(2, mortton + 1).concat(0, 1));
     expect([...order].sort((a, b) => a - b)).toEqual([...steps.keys()]);
     expect(inPlaceStepOrder(steps, -1)).toEqual([...steps.keys()]);
 });

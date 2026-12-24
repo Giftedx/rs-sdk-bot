@@ -118,6 +118,8 @@ function unmodelledNeeds(rowId: string): string[] {
     for (const s of spec.steps) {
         // A buy step skipped once an earlier step of the row has bought its items is that step's fallback.
         if (s.skipIfOwnedIds?.length && s.skipIfOwnedIds.every(id => bought.has(id))) continue;
+        // A step with needsCoins runs only on coins that the account owns, so the row needs none for it.
+        if (s.needsCoins !== undefined) continue;
         const spend = stepSpend(s, shelfIds);
         if (!spend) continue;
         for (const id of spend.ids ?? []) bought.add(id);

@@ -90,6 +90,8 @@ export interface RowStep {
     extra?: true;
     /** The step supplies only rows that train this skill to this level: it is skipped when the account is there. */
     skipAtLevel?: { skill: string; level: number };
+    /** The step spends coins the row can do without: it is skipped when the account owns fewer. */
+    needsCoins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -225,6 +227,17 @@ export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BAN
 export const LUNDAIL_FLOAT_STEP: RowStep = {
     text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
+};
+/**
+ * A Lundail visit for the teleport laws of the quest rows from the Morytania chain to fishing-contest, for a run that
+ * comes to them with few laws. Live runs with laws spend 18 to 27 there. Live HaggisBTW had 5 laws and 16,038 coins:
+ * without them its Family Crest prep took 1,279 ticks against 679 and 690. A visit takes 350 to 450 ticks. A run that has
+ * begun the chain is past the place where the visit fits, and a run with few coins keeps them for the quests.
+ */
+export const MORYTANIA_LAW_STEP: RowStep = {
+    text: `scripts/route/lundail-laws.ts ${LUNDAIL_FLOAT.law + LEGENDS_BANK_LAWS} RUNES_HELD=${Object.entries(LUNDAIL_FLOAT.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    skipIfQuest: 'Priest in Peril', skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12, needsCoins: 6_000,
+    needsLevel: { skill: 'Magic', level: 45 }, extra: true, afterInPlace: true,
 };
 // The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
 // Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)
@@ -1082,6 +1095,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'qp-morytania-chain': {
         steps: [
+            MORYTANIA_LAW_STEP,
             { text: 'scripts/route/morytania-prep.ts', afterInPlace: true },
             { text: PRIEST_ESSENCE_STEP, quest: 'Priest in Peril' },
             sweep('priestperil', 'Priest in Peril'), sweep('druidspirit', 'Nature Spirit'), sweep('mortton', 'Shades of Mortton'),
