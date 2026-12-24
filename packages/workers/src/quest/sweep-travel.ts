@@ -24,6 +24,7 @@ import { relogBeatsWait } from '../../../core/src/relog-cost';
 import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
+import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
 import { basaltJumpWaitTicks, HORROR_BASALT_NORTH } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
@@ -1538,6 +1539,14 @@ export async function walkCorridor(deps: PathDeps, points: readonly Pt[], walk: 
         left = left.slice(Math.min(r.next, left.length - 1));
     }
     return { ok: near(), at: at() };
+}
+
+/** True when a start walk ended within its tolerance of the start tile but a wall or a shut door lies between. The quest's
+ *  first click then answers "I can't reach that!": route chain 51576017563 stood at 2714,3483, outside the shut house of
+ *  Elemental Workshop's bookcase, at both seeds. `reach` is clientReach, null when the scene has no collision map. */
+export function startBehindDoor(reach: ReturnType<typeof clientReach>, at: Tile, start: Tile): boolean {
+    const far = cheb(at, start);
+    return at.level === start.level && far >= 1 && far <= 3 && reach?.(start, { adjacentOk: true, maxSteps: 12 }) === false;
 }
 
 export async function prayBefore(
