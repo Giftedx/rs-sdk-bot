@@ -24,6 +24,7 @@ import type { NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { withdrawItemsBatchFast } from '../bank-artisan/burst';
+import { HERB_CLEAN_SPECS } from '../bank-artisan/herblore-recipes';
 import { BLUE_DRAGON_RANGED_XP } from '../market/iron-arrow-supply';
 import { KNIGHT_PATROL_WAYPOINTS, KNIGHT_SPOT, pickpocketProfiles, runPickpockets } from '../gather/thieving';
 
@@ -102,6 +103,17 @@ export function shouldPrelootDragonEadgarRanarr(o: {
     const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
     return !o.eadgarComplete && o.ownedRanarrs === 0 && o.freeSlots >= reservedForMandatory + 1;
 }
+/**
+ * Every unidentified herb of a dragon's death tile while Herblore is below 99 (blue_dragon.rs2:39 ~randomherb, 15 of 128
+ * a kill). The bot stands on that tile for the bones, so a herb costs one pickup, and herb-druids pays 45 ticks for each
+ * herb it farms (live FastHaggis: 575 herbs in 25,781 ticks). One slot more than the bones and the hide stays free for
+ * the arrows.
+ */
+export function dragonHerbLoot(o: { herblore: number; freeSlots: number; hidesRemaining: number }): number[] {
+    const reservedForMandatory = o.hidesRemaining > 0 ? 2 : 1;
+    return o.herblore < 99 && o.freeSlots >= reservedForMandatory + 2 ? HERB_CLEAN_SPECS.map(h => h.dirty) : [];
+}
+
 export const STUDDED_BODY_ID = 1133;
 export const STUDDED_CHAPS_ID = 1097;
 export const DRAGONHIDE_CHAPS_ID = 1099;
@@ -1522,6 +1534,7 @@ export async function campBlueDragonKills(
                 ...(wantBonusSpear ? [MITHRIL_SPEAR_ID] : []),
                 ...(wantBonusGuam ? [UNIDENTIFIED_GUAM_ID] : []),
                 ...(wantBonusRanarr ? [UNIDENTIFIED_RANARR_ID] : []),
+                ...dragonHerbLoot({ herblore: s.sdk.getSkill('Herblore')?.baseLevel ?? 99, freeSlots, hidesRemaining }),
             ];
             const campOpts = {
                 cap: o.perKillCap,
@@ -2362,6 +2375,8 @@ export async function runRangedDragons(
         const tripBonesBuried = campRes?.bonesBuried ?? 0;
         const tripBones = Math.max(0, campRes?.drops[DRAGON_BONES_ID] ?? 0);
         const tripHides = campRes?.drops[BLUE_DRAGONHIDE_ID] ?? 0;
+        const herbs = HERB_CLEAN_SPECS.reduce((n, h) => n + (campRes?.drops[h.dirty] ?? 0), 0);
+        if (herbs > 0) console.log('RANGED_DRAGONS_HERBS ' + JSON.stringify({ trip: tripNum, herbs, kills: campRes?.kills ?? 0 }));
         const tripAmmoUsed = campRes?.ammoUsed ?? 0;
         kills += tripKills;
         bonesBanked += tripBones;

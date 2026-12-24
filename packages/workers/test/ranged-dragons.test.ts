@@ -57,6 +57,7 @@ import {
     collectCampArrows,
     recoverDroppedDragonLoot,
     shouldPrelootDragonTbwtSpear,
+    dragonHerbLoot,
     shouldPrelootDragonEadgarRanarr,
     shouldPrelootDragonWatchtowerGuam,
     campResumeArrow,
@@ -2007,6 +2008,15 @@ describe('dragon off-safespot loot melee protection', () => {
         expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: false, ownedRanarrs: 0, freeSlots: 2, hidesRemaining: 1 })).toBe(false);
         expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: false, ownedRanarrs: 1, freeSlots: 10, hidesRemaining: 0 })).toBe(false);
         expect(shouldPrelootDragonEadgarRanarr({ eadgarComplete: true, ownedRanarrs: 0, freeSlots: 10, hidesRemaining: 0 })).toBe(false);
+    });
+
+    test('dragonHerbLoot takes every herb below Herblore 99 and keeps the slots of the bones, the hide and the arrows', () => {
+        const all = dragonHerbLoot({ herblore: 60, freeSlots: 4, hidesRemaining: 1 });
+        for (const id of [199, 201, 203, 205, 207, 209, 211, 213, 215, 217, 2485]) expect(all).toContain(id);
+        expect(all).not.toContain(536);
+        expect(dragonHerbLoot({ herblore: 60, freeSlots: 3, hidesRemaining: 1 })).toEqual([]);
+        expect(dragonHerbLoot({ herblore: 60, freeSlots: 3, hidesRemaining: 0 })).toEqual(all);
+        expect(dragonHerbLoot({ herblore: 99, freeSlots: 20, hidesRemaining: 0 })).toEqual([]);
     });
 
     test('shouldPrelootDragonWatchtowerGuam reserves slots for mandatory bones + hide and caps at 1 guam', () => {
