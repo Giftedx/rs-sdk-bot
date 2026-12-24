@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { FIRE_GIANT_ROOMS, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 
@@ -1308,7 +1308,12 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
     // 5) Hellhounds chamber patrol rotates cleanly between West (2860,9840) and East (2869,9835).
     expect(nextSlayerPatrolPoint('hellhounds', HELLHOUND_CHAMBERS[0]!)).toEqual(HELLHOUND_CHAMBERS[1]);
     expect(nextSlayerPatrolPoint('hellhounds', HELLHOUND_CHAMBERS[1]!)).toEqual(HELLHOUND_CHAMBERS[0]);
-    expect(nextSlayerPatrolPoint('fire giants', VANNAKA_CAMPS['fire giants'])).toBeNull();
+    expect(nextSlayerPatrolPoint('kalphite', SLAYER_CAMPS.kalphite)).toBeNull();
+    // The fire giants: seven in the east room, then the three behind the wall. Both rooms count for the crowd.
+    expect(VANNAKA_CAMPS['fire giants']).toMatchObject(FIRE_GIANT_ROOMS[0]!);
+    expect(nextSlayerPatrolPoint('fire giants', VANNAKA_CAMPS['fire giants'])).toEqual(FIRE_GIANT_ROOMS[1]!);
+    expect(nextSlayerPatrolPoint('fire giants', FIRE_GIANT_ROOMS[1]!)).toEqual(FIRE_GIANT_ROOMS[0]!);
+    expect(slayerSiteBox(VANNAKA_CAMPS['fire giants'])).toMatchObject({ minX: 2550, maxX: 2592 });
 
     // 6) Zero-gp own-kill Law rune looting triggers only when Laws < 90, remainingXp >= 30k, and pack has space/stack.
     expect(shouldLootSlayerLawRunes(0, 500_000, true)).toBe(true);
@@ -1319,7 +1324,7 @@ test('Taverley Hellhounds wall-aware targeting, stall blacklist, chamber patrol,
 
     // 7) hunt() wires wall-aware plan, stall drop, patrol, and Ironman-guarded Law rune looting.
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const plan = burrow || hellhounds || task.name === \'rats\' ? (await sessionWalker(s)).plan : undefined;');
+    expect(slayerSrc).toContain('const plan = burrow || rooms || task.name === \'rats\' ? (await sessionWalker(s)).plan : undefined;');
     expect(slayerSrc).toContain('shouldDropStalledSlayerTarget(');
     expect(slayerSrc).toContain('nextSlayerPatrolPoint(task.name, activeSite)');
     expect(slayerSrc).toContain('shouldLootSlayerLawRunes(ownedLaws, remainingXp, hasLawRoom)');

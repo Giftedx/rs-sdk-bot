@@ -28,7 +28,7 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '3292,3297': [17, 7.1], // scorpions
     '3124,9861': [30, 17.5], // zombies
     '2784,9998': [22, 3.8], // cave crawlers
-    '2565,9886': [111, 6.7], // fire giants
+    '2577,9893': [111, 6.0], // fire giants
     '3059,9568': [70, 20.0], // ice giants
     '3051,9574': [59, 6.0], // ice warriors
     '2838,9559': [79, 10.0], // lesser demons

@@ -1579,3 +1579,12 @@ master and on the change; the loop had no target on 3 ticks of 2,000 and no spaw
 **Gap:** no bench puts a rival account beside a spawn against the change; `extra:druid-contest-taverley` runs two
 accounts with the same code. The win against a live rival who stands on the same tile depends on the server's player
 order, which the bot does not control.
+
+## Fire giants: two rooms
+
+**Claim.** The Slayer task on fire giants starts in the east room of the Waterfall dungeon (7 spawns) and goes to the west
+room (3 spawns) when no giant is free. **Conditions.** A giant respawns in 60 ticks and a kill takes 47 to 54, so three
+spawns feed one player and not two. The rooms are 32 tiles apart (`CAMP_ROOMS` in `packages/workers/src/combat/slayer-training.ts`).
+**Evidence.** Live FastHaggis and HaggisAgain together in the west room: 13 and 14 % of 300 ticks stood still, and HaggisAgain
+took 80 ticks a kill (8 kills in 636 ticks). `extra:slayer-fire-giants-east`: 10 kills in 546 ticks with the walk in, 1 % waste.
+**Gap.** No live task with two players in the east room measured.

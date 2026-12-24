@@ -1670,6 +1670,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },
     })),
+    // Ten fire giants from inside the Waterfall dungeon: the seven-giant east room feeds the task without a wait.
+    { key: 'extra:slayer-fire-giants-east', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['35', 'CAP=2400'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && /SLAYER_TASK_START \{"task":"fire giants","left":10,"site":\[2577,9893\]/.test(s) && /MILESTONE slayer task=fire giants credited=10 /.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"fire giants","ticks":(\d+)/,
+      presetConfig: { position: { x: 2575, z: 9863, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 65: 10, 394: 10, 395: 16 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 295, count: 1 }, { id: 954, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
+        bank: [{ id: 329, count: 40 }] } },
     // One task from the master who gives it, with the first SLAYER_TASK_TICKS line as the result: the walk to the camp and all
     // kills. The target level is above the XP of the task, so a next task follows.
     ...([['rats', 3, 22, 16, 2931, 3536], ['ghosts', 12, 30, 33, 2931, 3536], ['blue-dragons', 25, 30, 50, 3145, 9914]] as const).map(([name, task, left, target, x, z]): BenchCase => ({

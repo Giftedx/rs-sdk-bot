@@ -8,7 +8,7 @@ import { parseWaitOffline, shouldWaitOffline, waitOfflineText } from '../../core
 import { LIVE_SERVER } from '../../core/src/websocket-proxy';
 import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, SLAYER_SITE_STOCK } from '../src/combat/slayer-crowd';
 import {
-    ALL_SLAYER_CAMPS, HELLHOUND_CHAMBERS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
+    ALL_SLAYER_CAMPS, CAMP_ROOMS, parseSlayerTrainingArgs, readSlayerCensus, resumesAtCamp, runSlayerTraining, shouldDropStalledSlayerTarget, slayerCamps, SLAYER_CAMPS,
     slayerSiteBox, STRONG_SLAYER_CAMPS, turaelReplaces,
 } from '../src/combat/slayer-training';
 
@@ -30,7 +30,7 @@ test('every camp has its hitpoints and its respawn interval from the server data
     expect(Object.keys(SLAYER_SITE_STOCK).length).toBe(camps.length);
     for (const camp of camps) {
         const ids = camp.ids;
-        const centres = camp === hounds ? HELLHOUND_CHAMBERS : [camp];
+        const centres = Object.values(CAMP_ROOMS).find(rooms => rooms[0]!.x === camp.x && rooms[0]!.z === camp.z) ?? [camp];
         const spawns: number[] = [];
         for (let mx = (camp.x - 32) >> 6; mx <= (camp.x + 32) >> 6; mx++) for (let mz = (camp.z - 32) >> 6; mz <= (camp.z + 32) >> 6; mz++) {
             const map = join(content, `maps/m${mx}_${mz}.jm2`);
