@@ -3783,6 +3783,7 @@ test('lawShopCanSupply and trimUnder66TeleRunes avoid empty live Law-rune shelve
     expect(lawShopCanSupply(69, noneEmpty, undefined, 0)).toBe(true);
     expect(lawShopCanSupply(69, noneEmpty, 'rs-sdk-demo.fly.dev', 0)).toBe(false);
     expect(lawShopCanSupply(69, noneEmpty, 'rs-sdk-demo.fly.dev', 0.25)).toBe(true);
+    expect(lawShopCanSupply(93, noneEmpty, 'rs-sdk-demo.fly.dev', 0.25, true)).toBe(false);
 
     const scorpLiveZero = new Map([[563, 3], [554, 1], [555, 1], [556, 11], [995, 268]]);
     trimUnder66TeleRunes('scorpion', 69, 0, scorpLiveZero, false);
@@ -3795,6 +3796,32 @@ test('lawShopCanSupply and trimUnder66TeleRunes avoid empty live Law-rune shelve
     const zanarisOne = new Map([[563, 1], [556, 3], [557, 1]]);
     trimUnder66TeleRunes('zanaris', 69, 1, zanarisOne, false);
     expect(Object.fromEntries(zanarisOne)).toEqual({ 563: 1, 556: 3, 557: 1 });
+});
+
+// Live HaggisBTW plan-52: the Magic Guild read 786 laws, then 0 on each open for 4 hours, and the sweep waited for its 2 laws twice.
+test('shelfTaken sees a shelf that another player empties on each restock', async () => {
+    const { shelfTaken } = await import('../src/quest/sweep-plan');
+    const { appendShopSeen } = await import('../../core/src/shop-seen');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const base = mkdtempSync(join(tmpdir(), 'shelf-taken-')), min = 60_000;
+    const open = (at: number, laws: number) => appendShopSeen('live', { at, tick: 1, bot: 'x', shop: 'magic-guild-store', items: laws ? [{ id: 563, name: 'Law rune', count: laws }] : [] }, base);
+    const taken = (now: number) => shelfTaken('NoSuchPracticeBot', 'Magic Guild Store', 563, 300, now, base);
+    try {
+        open(0, 786);
+        open(100 * min, 0);
+        expect(taken(100 * min)).toBe(false);
+        open(102 * min, 0);
+        expect(taken(102 * min)).toBe(false);
+        open(105 * min, 0);
+        expect(taken(105 * min)).toBe(true);
+        expect(taken(600 * min)).toBe(false);
+        open(106 * min, 3);
+        expect(taken(106 * min)).toBe(false);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
 });
 
 test('mergeShopAndToolMissing avoids double-counting p.missing items already totaled in toolPlan', async () => {
