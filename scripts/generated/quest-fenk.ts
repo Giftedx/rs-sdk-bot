@@ -5,7 +5,7 @@ import { getWorld } from '../../packages/core/src/bot';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { acquireExperiment, castleStairs, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
@@ -277,10 +277,15 @@ try {
     }
     if (stage() === 5) { await tower(); q.milestone(6); }
     if (stage() === 6) {
-        await q.step('pickpocket Ring of Charos', () => {
-            const n = q.npc(doc);
-            if (n) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 3, reason: 'SDK' });
-        }, () => stage() === 8 && q.has(4202) && journal() === 'complete');
+        await clickPastDoor({
+            done: () => stage() === 8 && q.has(4202) && journal() === 'complete',
+            cutOff: () => !!shutDoor(3548, 3551) && q.npc(doc)?.reachable === false,
+            open: () => q.openDoor('garden passage', 3548, 3551),
+            click: ok => q.step('pickpocket Ring of Charos', () => {
+                const n = q.npc(doc);
+                if (n) return q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: 3, reason: 'SDK' });
+            }, ok),
+        });
         q.milestone(8);
     }
     await q.end(stage() === 8 && journal() === 'complete', 'Creature of Fenkenstrain');

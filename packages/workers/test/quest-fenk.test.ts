@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { assessQuestReadiness, resolveQuestScript } from '../src/quest/modes';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { questDefinitions } from '../../core/src/quest-status';
-import { acquireExperiment, castleStairs, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
+import { acquireExperiment, castleStairs, clickPastDoor, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, EXPERIMENT_SPOTS, GARDEN_ENTRY_DOORS, inExperimentCavern, inFenkMausoleum, leaveExperimentCavernIO, type FrontDoorsIO } from '../src/quest/fenk';
 import { fenkRuneHolds, stageOnCastleSide, wornKitPlan } from '../src/quest/sweep';
 import { stageQuestTeleRunes } from '../src/quest/sweep-plan';
 import { freeExperiment, mausoleumKeyAfter } from '../src/quest/fenk';
@@ -399,4 +399,28 @@ test('leaveExperimentCavernIO exits from north cavern, mausoleum room, and near-
     });
     expect(r3).toEqual({ ok: true });
     expect(nearSteps).toEqual(['walk:3577,9927', 'op:1757@3578,9927']);
+});
+
+test('a door that shuts before the target is opened again, and the click ends there early', async () => {
+    let shut = false, won = false;
+    const log: string[] = [];
+    await clickPastDoor({
+        done: () => won,
+        cutOff: () => shut,
+        open: async () => { log.push('open'); shut = false; },
+        click: async ok => {
+            log.push('click');
+            if (log.length === 1) shut = true; // the server shuts the door during the first walk
+            else won = true;
+            expect(ok()).toBe(true);
+        },
+    });
+    expect(log).toEqual(['click', 'open', 'click']);
+});
+
+test('the last try of a click past a door ends only with the target', async () => {
+    let last: (() => boolean) | undefined, clicks = 0;
+    await clickPastDoor({ done: () => false, cutOff: () => true, open: async () => {}, click: async ok => { clicks++; last = ok; } }, 3);
+    expect(clicks).toBe(3);
+    expect(last!()).toBe(false);
 });
