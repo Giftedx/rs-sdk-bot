@@ -1365,15 +1365,20 @@ export function ikovBowStringReserve(magicShortbowOwned: number): number {
     return magicShortbowOwned === 0 ? 1 : 0;
 }
 
+/** The teleport tile and the walk from it to either hobgoblin site lie within this many tiles of Falador West bank. */
+const FALADOR_RESUME_RADIUS = 60;
 /**
  * The bank of a resumed Ikov step: the bank the player stands at, or Falador West for a player at a hobgoblin
- * site (a session that ended during the kills). Undefined for a fresh arrival, which goes to Seers.
+ * site (a session that ended during the kills), or in Falador with roots in the pack (a hunt that a stop file ends
+ * teleports there first: live HaggisNew then walked from (2965,3380) to Seers). Undefined for a fresh arrival, which
+ * goes to Seers.
  */
-export function ikovResumeBank(p: { worldX: number; worldZ: number; level: number } | null | undefined): { x: number; z: number; level: number } | undefined {
+export function ikovResumeBank(p: { worldX: number; worldZ: number; level: number } | null | undefined, heldLimps = 0): { x: number; z: number; level: number } | undefined {
     if (!p || p.level !== 0) return undefined;
     const at = [FALADOR_WEST_BANK, EDGEVILLE_BANK, VARROCK_WEST_BANK].find(
         b => Math.max(Math.abs(b.x - p.worldX), Math.abs(b.z - p.worldZ)) <= 6);
     if (at) return at;
+    if (heldLimps > 0 && Math.max(Math.abs(FALADOR_WEST_BANK.x - p.worldX), Math.abs(FALADOR_WEST_BANK.z - p.worldZ)) <= FALADOR_RESUME_RADIUS) return FALADOR_WEST_BANK;
     return (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).some(k => hobgoblinInBounds(k, { x: p.worldX, z: p.worldZ })) ? FALADOR_WEST_BANK : undefined;
 }
 
@@ -1391,7 +1396,7 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
         console.log(`NOTE ikov-hunt-in-place site=${site} limps=${held(s, LIMPWURT)}`);
         await gatherIkovHobgoblins(s, deadlineTick, Promise.resolve(null), site, true);
     }
-    const resumed = ikovResumeBank(s.sdk.getState()?.player);
+    const resumed = ikovResumeBank(s.sdk.getState()?.player, held(s, LIMPWURT));
     // A session that ended inside the temple holds the whole kit: the quest goes on where it stands (resume.ts ikovInPlace).
     if (ikovPrepDone(s.sdk.getState()?.player, id => held(s, id) + (equipped(s, id) ? 1 : 0))) {
         console.log('NOTE ikov-prep-done inside the temple with the kit');

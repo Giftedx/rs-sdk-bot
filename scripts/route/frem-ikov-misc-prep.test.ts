@@ -125,6 +125,10 @@ test('a session that ended on the hobgoblin peninsula resumes at Falador West, n
     expect(ikovResumeBank({ worldX: 2643, worldZ: 3676, level: 0 })).toBeUndefined();
     expect(ikovResumeBank({ worldX: 2909, worldZ: 3287, level: 1 })).toBeUndefined();
     expect(ikovResumeBank(undefined)).toBeUndefined();
+    // Live HaggisNew: a stop file ended the hunt on the Falador Teleport tile with 8 roots in the pack.
+    expect(ikovResumeBank({ worldX: 2965, worldZ: 3380, level: 0 }, 8)).toEqual({ x: 2946, z: 3368, level: 0 });
+    expect(ikovResumeBank({ worldX: 2965, worldZ: 3380, level: 0 })).toBeUndefined();
+    expect(ikovResumeBank({ worldX: 2643, worldZ: 3676, level: 0 }, 8)).toBeUndefined();
 });
 
 test('the ring mould walk ends beside Dommik in Al Kharid (his spawn 3322,3194, maps/m51_49.jm2)', () => {
