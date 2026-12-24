@@ -202,7 +202,8 @@ const LAW_RUNE = 563;
 const GUILD_STORE_TITLE = 'Magic Guild Store';
 /** A cast takes 5 ticks and the shop rounds add a tenth. The knight farm of a row pays 20.5 coins a tick (live MoreHaggis
  *  slayer-99: 39,900 coins in 1,957 ticks), so a cast pays while its coins less its nature rune are above this. */
-export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * 20.5);
+const KNIGHT_COINS = 20.5;
+export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
 /** `keepCoins` stay unspent for the row that sends the visit. */
 export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number }
@@ -242,12 +243,19 @@ export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesO
 const guildStock = (id: number) => [LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000;
 const guildPrice = (id: number, stock: number) => shopUnitPrice(LUNDAIL_SHELF[id]!.cost, 1000, 10, stock, guildStock(id));
 
-/** The coins that `lines` cost from a full store shelf. */
-export function guildRunesCost(lines: readonly { id: number; short: number }[]): number {
+/** The coins that `lines` cost from a store shelf with `laws` law runes and a full count of the others. */
+export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE)): number {
     return lines.reduce((sum, l) => {
-        for (let k = 0; k < l.short; k++) sum += guildPrice(l.id, guildStock(l.id) - k);
+        const stock = l.id === LAW_RUNE ? laws : guildStock(l.id);
+        for (let k = 0; k < Math.min(l.short, stock); k++) sum += guildPrice(l.id, stock - k);
         return sum;
     }, 0);
+}
+
+/** The ticks that `short` laws from a shelf of `laws` save: `perLaw` ticks a law, less the knight farm for its price. */
+export function guildLawTicks(short: number, laws: number, perLaw: number): number {
+    const n = Math.min(short, laws);
+    return n * perLaw - guildRunesCost([{ id: LAW_RUNE, short: n }], laws) / KNIGHT_COINS;
 }
 
 /** The units of rune `id` that `coins` buy from a shelf of `stock`, each dearer than the one before. */
@@ -267,6 +275,9 @@ export function guildLawsTooFew(o: GuildRunesOrder, seen: readonly ShopSeen[], n
     const laws = o.laws > 0 ? shelfNow(seen, LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS, now }) : null;
     return laws !== null && laws < o.laws / 4 ? laws : null;
 }
+/** The laws on the store's shelf now, by the store visits that the account's fleet recorded. Undefined with no visit. */
+export const guildLawShelf = (account: string): number | undefined =>
+    shelfNow(readShopSeenFor(account, GUILD_STORE_TITLE), LAW_RUNE, { stock: guildStock(LAW_RUNE), refillTicks: LAW_REFILL_TICKS }) ?? undefined;
 /** guildLawsTooFew on the store visits that the account's fleet recorded. */
 export const guildShelfTooFew = (account: string, o: GuildRunesOrder): number | null => guildLawsTooFew(o, readShopSeenFor(account, GUILD_STORE_TITLE));
 

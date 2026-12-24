@@ -161,3 +161,14 @@ Watchtower ogre potion (`laterVialBuys` in `packages/workers/src/quest/sweep-pla
 **Evidence.** `watchtower-prep` with no vial took 759, 1,156 and 1,129 ticks live (FastHaggis, HaggisAgain, HaggisBTW) and
 243 and 247 in the practice route with a full shelf (run 51602406761). `extra:jungle-shilo-vials` buys the two in one stop.
 **Gap.** No live run has reached Watchtower with the vials yet.
+
+## The Magic Guild law price follows the live shelf
+
+**Claim.** A law costs 40 coins on the full shelf of 1,000 and 240 from 500 laws down, so the glass row and the goutweed row
+price their laws from the last recorded visit (`guildLawShelf`, `guildLawTicks` in `packages/workers/src/market/spare-alch.ts`).
+The glass row makes the visit only while the laws save more ticks than the visit and the farm for its coins take.
+**Conditions.** The shelf gains one law in 300 ticks and the runs share it. Practice always has a full shelf.
+**Evidence.** Live HaggisAgain paid 3,413 coins for 27 of 58 laws at 803 on the shelf, HaggisBTW 3,274 for 24 of 56 at 783,
+and 9,159 for 37 laws at 134. Their glass steps took 7,762 and 7,437 ticks with 19 and 30 Telekinetic Grabs, against 6,937
+with 51 in the practice route (run 51602406761).
+**Gap.** No live run has reached craft-flax with this rule yet.
