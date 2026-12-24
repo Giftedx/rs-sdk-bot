@@ -375,6 +375,20 @@ test('Draynor fills the slots no gnome meal or cake takes with the best cooked f
  expect(dragonSailingMeals([{id:1891,count:15},{id:329,count:193}],4)).toEqual([{id:1891,amount:15},{id:329,amount:7}]);
 });
 
+test('Draynor gives the Camelot Teleport runes of the lair exit when the other meals keep the sailing floor', async () => {
+ const {dragonExitRunes}=await import('../src/quest/sweep-plan');
+ const healOf=(items:readonly {id:number;count:number}[])=>items.reduce((n,i)=>n+(i.id===329?9:0)*i.count,0);
+ const runes=[{id:563,count:20},{id:556,count:100}],pack=Array.from({length:6},(_,i)=>({id:9000+i,count:1}));
+ const o={magic:64,bank:[...runes,{id:329,count:193}],pack,hp:99,floor:260,healOf};
+ expect(dragonExitRunes(o)).toEqual([{id:563,amount:1},{id:556,amount:5}]);
+ expect(dragonExitRunes({...o,pack:[...pack,{id:556,count:3}]})).toEqual([{id:563,amount:1},{id:556,amount:2}]);
+ expect(dragonExitRunes({...o,pack:[{id:563,count:1},{id:556,count:9}]})).toEqual([]);
+ expect(dragonExitRunes({...o,magic:44})).toEqual([]);
+ expect(dragonExitRunes({...o,bank:[{id:556,count:100},{id:329,count:193}]})).toEqual([]);
+ // 26 - 6 - 2 = 18 salmon leave 99 + 162 = 261, and one more occupied slot leaves 252.
+ expect(dragonExitRunes({...o,pack:[...pack,{id:9100,count:1}]})).toEqual([]);
+});
+
 test('Dragon Slayer reserves the extra cakes for Draynor and leaves the early quest slots open', async () => {
  const {dragonCakeDeposit,DRAGON_CAKES,DRAGON_CAKE_RESERVE}=await import('../src/quest/sweep-plan');
  const pack=Array.from({length:DRAGON_CAKES},()=>({id:1891,count:1}));

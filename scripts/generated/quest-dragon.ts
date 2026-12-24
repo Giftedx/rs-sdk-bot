@@ -10,6 +10,7 @@
 // silk). All quest items are untradeable (quest_dragon.obj); the shield is tradeable but only the Duke gives it.
 // Combat: Elvarg breath max 70, 10 with the anti-dragon shield worn (elvarg.rs2 elvarg_max_hit); her melee is 0 under
 // Protect from Melee. DS_STOP=<milestone> ends early.
+// A pack with Camelot Teleport runes (the Draynor bank gives them, sweep-plan.ts dragonExitRunes) casts it from the lair.
 // DS_RETURN=varrock requires one additional Varrock teleport's runes and returns there after completion.
 // FROM (q.stageFrom): DS_FROM=<milestone> (the debug presets), else the milestone that the quest sweep maps from the
 // journal of a started quest (packages/workers/src/quest/resume.ts QUEST_RESUME.dragon), else 0. The sweep hands over at
@@ -23,7 +24,7 @@ import { ELVARG_GATE } from '../../packages/core/src/hp-floor';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { depositBatchFast, ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { createMeleeBossFlick } from '../../packages/workers/src/quest/mm-helpers';
-import { dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
+import { dragonExitRunes, dragonSailingMeals, dragonShipFirst, DRAGON_GNOME_MEALS, elvargApproach } from '../../packages/workers/src/quest/sweep-plan';
 import { crandorPlankStop, dyeMakingStop, dyeRows, DYE_CHAIN_ITEMS, onionStop } from '../../packages/workers/src/quest/passing-stops';
 import { totalAvailableHeal } from '../../packages/core/src/sustain';
 
@@ -52,6 +53,8 @@ const DRAGON_OZIACH_PLAN = [
     2462, 'R', 'R', 2461, 'R', 'R', 'R', 'R',
     2482, 'R', 'R', 'R', 'R', 2483, 'R', 'R', 2484, 'R', 'R', 2485, 'R', 'R',
 ] as const;
+// The effective Hitpoints (current plus the pack's food) that the ship to Crandor needs.
+const SAIL_FLOOR = 260;
 const DRAGON_CRASH_PLAN = ['R', 'R', 'R'] as const;
 const PFM = 14;                                            // protect_from_melee (sdk PRAYER_INDICES)
 
@@ -506,12 +509,14 @@ try {
                 await openDraynor();
             }
             await deposit(DYE_CHAIN_ITEMS);
-            const meals = dragonSailingMeals(q.s.sdk.getState()?.bank?.items ?? [], q.inv().length);
-            if (!(await withdrawBatchFast(q.s, meals, undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
+            const stock = q.s.sdk.getState()?.bank?.items ?? [];
+            const runes = dragonExitRunes({ magic: q.s.sdk.getSkill('Magic')?.level ?? 1, bank: stock, pack: q.inv(), hp: q.hp(), floor: SAIL_FLOOR, healOf: items => totalAvailableHeal(items, food) });
+            const meals = dragonSailingMeals(stock, q.inv().length + runes.filter(r => !q.has(r.id)).length);
+            if (!(await withdrawBatchFast(q.s, [...runes, ...meals], undefined, { requireObservation: true })).ok) await q.fail('Draynor meals unobserved');
             await q.s.bot.closeBank();
             const effective = q.hp() + totalAvailableHeal(q.inv(), food);
-            console.log('DRAGON_SAIL ' + JSON.stringify({ meals, effective }));
-            if (effective < 260) await q.fail('short on healing before sailing');
+            console.log('DRAGON_SAIL ' + JSON.stringify({ meals, runes, effective }));
+            if (effective < SAIL_FLOOR) await q.fail('short on healing before sailing');
         }
         await board('board ship 2');
         await q.climb('ship ladder down 2', () => q.findLoc(l => /ladder/i.test(l.name) && l.distance <= 6 && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
@@ -603,7 +608,8 @@ try {
         if (!q.canCast('magic:varrock_teleport')) throw Error('DS_RETURN varrock needs its teleport runes and Magic level');
         await tele('dragon return varrock', 'magic:varrock_teleport', 3212, 3424);
     } else if (questDone && inCrandorDungeon()) {
-        await leaveLair();
+        if (q.canCast('magic:camelot_teleport')) await tele('dragon exit camelot', 'magic:camelot_teleport', 2757, 3478);
+        else await leaveLair();
     }
     offDone();
     await q.end(questDone, `qp=2 questMsg=${questDone}`);
