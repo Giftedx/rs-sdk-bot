@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798103682277,
+ "at": 1798110038123,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -32,20 +32,15 @@
   },
   {
    "account": "IrnBru",
-   "script": "scripts/ironman-live-run/live-runner.ts",
+   "script": "scripts/route/runite-spotter.ts",
    "args": [
-    "--account",
     "IrnBru",
-    "--plan",
-    "optimized",
-    "--stage",
-    "plan-79-slayer-99",
-    "--retry-repeat",
-    "plan-79-slayer-99"
+    "SITE=heroes-runite",
+    "HOURS=12"
    ],
    "enabled": true,
-   "repeat": false,
-   "goal": "Finish Slayer 99 (plan-79-slayer-99) via scripts/ironman-live-run/live-runner.ts (Creature of Fenkenstrain complete)",
+   "repeat": true,
+   "goal": "Watch the Heroes' Guild runite rocks for the Iron Man runs until NotHaggis, FastHaggis, HaggisAgain and HaggisBTW have their rune axe (watch-only, owner approved)",
    "role": "rehearsal"
   },
   {
