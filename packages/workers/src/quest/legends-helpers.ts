@@ -779,6 +779,14 @@ export function legendsGuildDone(has: (id: number) => boolean): boolean {
 /** Captain Barnaby's quay in Ardougne. */
 export const LEGENDS_BARNABY = { x: 2681, z: 3275 } as const;
 
+/**
+ * The guard to ask for the way in: the nearest one that the player can reach. A guard walks through the open gate and can
+ * stand inside the fence for minutes, one tile from the player (live: at 2726,3350 for 120 ticks, with the other outside).
+ */
+export function legendsGuardToAsk<T extends { distance: number; reachable?: boolean }>(guards: readonly T[]): T | undefined {
+    return guards.filter(n => n.reachable !== false).sort((a, b) => a.distance - b.distance)[0];
+}
+
 // A wandering guard can take the player north of the gate while still outside its eastern wall.
 export function legendsGateLanding(x: number, z: number): boolean {
     return (x === 2728 || x === 2729) && z === 3350;

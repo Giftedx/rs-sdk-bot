@@ -183,6 +183,12 @@ export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => 
     return strong && Object.entries(STRONG_CAMP_LEVELS).every(([skill, level]) => baseLevel(skill) >= level) ? [strong, ALL_SLAYER_CAMPS[name]] : [ALL_SLAYER_CAMPS[name]];
 }
 // Non-Turael tasks from task_name.enum that are intentionally Turael-skipped (Wilderness, dragonfire, salt/quest/ranged-multi).
+// Elves (NPC 1183 and 1184 in Tirannwn, 105 HP) can be served after Regicide, but a skip is faster. In the Iron Man row from
+// Slayer 1 to 99 (practice, 12 hosted seeds an arm) an elf task of 70 kills gives 73,111 XP in 5,219 ticks, 14.0 XP a tick:
+// 884 ticks from Vannaka to the camp, 612 of them in the Underground Pass, and 62 ticks a kill with the dragon dagger. A skip
+// gives 10,776 XP in 1,090 ticks, and the row makes the other 62,335 XP at its mean of 16.4 XP a tick: 4,900 ticks in all.
+// The whole row takes 61,808 ticks with elves and 61,121 without (standard error 1,251 and 1,062). Elves pay when the mean of
+// the row is below 15.1 XP a tick, or when a kill takes less than 58 ticks.
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
     'greater demons', 'black demons', 'vampires',

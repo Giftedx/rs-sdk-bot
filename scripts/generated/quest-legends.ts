@@ -36,6 +36,7 @@ import {
     watchGujuoMeditation,
     LEGENDS_BARNABY,
     legendsGateLanding,
+    legendsGuardToAsk,
     legendsGuildDone,
     shouldBurnLegendsBlessPrayer,
     shouldEquipLegendsFinalAxe,
@@ -433,7 +434,7 @@ try {
             // The guard only nods at a player whose quest has started, and the gate opens by hand (legends_gate.rs2).
             if (z() < 3350 && questStarted()) await opUntil('guild gate', LOC.gate, 1, () => legendsGateLanding(x(), z()) && !open(), [], 40, 6);
             if (z() < 3350) await must('guard', drive('guard', [/^What is this place\?$/, /^Can I go on the quest\?$/, /^Yes, I'd like to talk to Grand Vizier Erkle\.$/],
-                () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = npcsOf(NPC.guards)[0]; return n ? talkTo(n) : undefined; }, 6, 6));
+                () => legendsGateLanding(x(), z()) && !open(), 120, () => { const n = legendsGuardToAsk(npcsOf(NPC.guards)); return n ? talkTo(n) : undefined; }, 6, 6));
             q.milestone('gate');
             await walk('study', { x: 2725, z: 3369 }, 1);
             await must('radimus', drive('radimus', [/^Yes actually, what's involved\?$/, /^Yes, it sounds great!$/], () => q.has(ITEM.map) && !open(), 120, () => { const n = npcsOf([NPC.radimus])[0]; return n ? talkTo(n) : undefined; }));
