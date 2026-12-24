@@ -1572,7 +1572,7 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
 
 // A copy of the server rules that matter (mining.rs2 mining_firstswing/mining_continue, cut_logs.rs2): the cut sets the
 // action delay to 2 ticks later, a roll needs the delay on this very tick, and a cut that is not dropped spends the log.
-async function gemSiteWithRival(rollsWanted: number) {
+async function gemSiteWithRival(rollsWanted: number, players: { name: string; x: number; z: number }[] = []) {
     const ROCKS = [{ x: 2823, z: 2999, at: 0 }, { x: 2821, z: 3000, at: 5 }, { x: 2823, z: 3002, at: 10 }, { x: 2825, z: 3001, at: 15 }];
     const PERIOD = 60, UP = 4;
     let tick = 100, delay = 0, weakAt = -1, target: string | null = null;
@@ -1614,7 +1614,8 @@ async function gemSiteWithRival(rollsWanted: number) {
             direct: async (a: any) => { inputs.push(a); return { success: true }; },
             sdk: { getSkill: () => ({ baseLevel: 99 }), getSkillXp: () => 0 },
         },
-        st: () => ({ nearbyLocs: locs() }),
+        st: () => ({ nearbyLocs: locs(), nearbyPlayers: players }),
+        fail: async (why: string) => { throw Error(`${why} at=${tick}`); },
         pos: () => ({ worldX: pos.x, worldZ: pos.z }),
         inv: () => inv,
         has: (id: number) => inv.some(i => i.id === id),
@@ -1632,6 +1633,19 @@ async function gemSiteWithRival(rollsWanted: number) {
 }
 
 describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it opens', () => {
+    test('40 ticks without a gem beside another player end in a logged-out wait at the site', async () => {
+        const why = await gemSiteWithRival(99, [{ name: 'Rival', x: 2820, z: 2999 }]).then(() => '', (e: Error) => e.message);
+        expect(why).toMatch(/shilo gem rocks taken by Rival wait_offline=200 contested site=shilo-gems/);
+        expect(isContestedWait(why)).toBe(true);
+        expect(parseSiteToken(why)).toBe('shilo-gems');
+        expect(Number(why.match(/at=(\d+)/)![1])).toBeLessThan(100 + 60);
+    });
+
+    test('a player outside the site does not end the mining', async () => {
+        const run = await gemSiteWithRival(16, [{ name: 'Passer', x: 2840, z: 2999 }]);
+        expect(run.rolls.length).toBe(16);
+    });
+
     test('from the second round on, each opening gets a roll before the rival takes the rock', async () => {
         const run = await gemSiteWithRival(16);
         const known = run.rolls.filter(r => r.cycle >= 2);
