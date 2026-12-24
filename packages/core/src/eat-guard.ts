@@ -230,7 +230,8 @@ export function startEatGuard(s: EatGuardSession, o: EatGuardOptions = {}) {
         }
         if (stats.yielded || holders > 0 || sent || now - ateAt < EAT_TICKS) return;
 
-        const eatLevel = level(o.eatAt ?? defaultEatAt, max);
+        // A worker raises the level of its session for a camp with several attackers (eatAtHp).
+        const eatLevel = Math.max(level(o.eatAt ?? defaultEatAt, max), (s as { eatAtHp?: number }).eatAtHp ?? 0);
         if (hp > eatLevel) return;
         const urgentLevel = o.urgentAt === undefined ? Math.floor(eatLevel / 2) : level(o.urgentAt, max);
         const urgent = hp <= urgentLevel;
