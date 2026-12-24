@@ -72,6 +72,7 @@ import {
     planLegendsCoinBudget,
     legendsGuildDone,
     LEGENDS_BARNABY,
+    LEGENDS_FARE_COINS,
 } from './legends-helpers';
 import {
     bankCounts,
@@ -2081,7 +2082,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
             }
         }
         await withdrawIdsChecked(q, [
-            { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, bank[LEGENDS_ITEMS.coins] ?? 0) },
+            { id: LEGENDS_ITEMS.coins, amount: Math.min(5000, Math.max(0, (bank[LEGENDS_ITEMS.coins] ?? 0) - (miss.needSoul > 0 ? 0 : LEGENDS_FARE_COINS))) },
             ...(slashId !== undefined ? [{ id: slashId, amount: 1 }] : []),
             ...(takeLaw > 0 ? [{ id: LEGENDS_ITEMS.law, amount: takeLaw }] : []),
             ...(takeWater > 0 ? [{ id: LEGENDS_ITEMS.water, amount: takeWater }] : []),

@@ -41,7 +41,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1021,6 +1021,10 @@ describe('ensurePrayerPots', () => {
         expect(bare).toBeGreaterThan(4_000);
         expect(legendsRowCoins({ 995: 3_238, 566: 1 }, false)).toBeLessThan(bare);
         expect(legendsRowCoins({ 995: 19 }, true)).toBe(LEGENDS_STARTED_COINS);
+        // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
+        const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
+        expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);
+        expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(legendsRowCoins({ ...shops, 563: 5 }, true));
         expect(LEGENDS_STARTED_COINS).toBeGreaterThan(30);
     });
 

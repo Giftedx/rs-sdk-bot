@@ -1675,7 +1675,9 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=A'], timeoutMs: 600_000,
       pass: (s: string) => ok(s) && !/^MILESTONE gate /m.test(s) && /^MILESTONE shilo /m.test(s),
       presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2945, z: 3368 }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [],
-        bank: [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
+        // The coins and laws of live FastHaggis: the Magic Guild shop must leave the fare of the ship.
+        bank: [...LEGENDS_STRICT_BANK.map(i => i.id === LEGENDS_ITEMS.coins ? { ...i, count: 719 } : i.id === LEGENDS_ITEMS.law ? { ...i, count: 2 } : i),
+          { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
         varps: { ...PRESETS.quest_legends!.varps, 139: 1 } } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
