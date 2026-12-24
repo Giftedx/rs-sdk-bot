@@ -69,6 +69,7 @@ import {
     dargaudOakSellProceeds,
     dargaudWillowSellProceeds,
     planDargaudArrowUpgrade,
+    FUNDED_REFILL_SHARE,
     planEmergencyDargaudArrowRestock,
     reclaimAntiDragonShieldFromDuke,
     campBlueDragonKills,
@@ -2693,6 +2694,20 @@ describe('dragon off-safespot loot melee protection', () => {
             + dargaudOakSellProceeds(plan!.oakBowsToSell)
             + plan!.thieveCoinsNeeded;
         expect(totalFunding).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
+    });
+
+    test('planEmergencyDargaudArrowRestock buys the arrows that 20 longbows pay and passes the knights by', () => {
+        const at = (willow: number) => planEmergencyDargaudArrowRestock({
+            stock: { 563: 90, 556: 110, 555: 80, 995: 0, 847: willow, 884: 60 },
+            magicLevel: 97, thievingLevel: 99, home: 'falador', reserve: { lawrune: 80 }, minArrows: 100, targetXpShort: 105_000,
+        })!;
+        const paid = at(20);
+        expect(paid.thieveCoinsNeeded).toBe(0);
+        expect(paid.buy.qty).toBeGreaterThanOrEqual(FUNDED_REFILL_SHARE * 320);
+        expect(dargaudWillowSellProceeds(paid.bowsToSell)).toBeGreaterThanOrEqual(paid.plannedArrowCost);
+        // Three longbows pay for too few arrows, so the knights pay for the whole refill.
+        expect(at(3).thieveCoinsNeeded).toBeGreaterThan(0);
+        expect(at(3).buy.qty).toBe(320);
     });
 
     test('planEmergencyDargaudArrowRestock falls back to Oak longbows only when Thieving is below 55', () => {
