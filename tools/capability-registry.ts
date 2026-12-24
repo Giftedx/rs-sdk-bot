@@ -274,8 +274,8 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         id: 'PC-13', title: 'Live shop stock stores', owner: 'code audit', source: 'PR #2490',
         words: ['shop stock', 'shop shelf', 'shop memory', 'shop seen'],
         scope: 'One store of the shop shelves that accounts saw.',
-        modules: ['packages/core/src/shop-shelf.ts', 'packages/core/src/shop-seen.ts', 'packages/core/src/shop-memory.ts'],
-        places: [], check: 'bun test packages/core/test/shop-shelf.test.ts packages/core/test/shop-seen.test.ts packages/core/test/shop-memory.test.ts', next: 'One shelf store that the three readers query',
+        modules: ['packages/core/src/shop-shelf.ts', 'packages/core/src/shop-seen.ts', 'packages/core/src/shop-memory.ts', 'packages/core/src/shop-open.ts'],
+        places: [], check: 'bun test packages/core/test/shop-shelf.test.ts packages/core/test/shop-seen.test.ts packages/core/test/shop-memory.test.ts packages/core/test/shop-open.test.ts', next: 'One shelf store that the three readers query',
         copies: { job: 'records the shop shelves that accounts saw', members: [{ path: 'packages/core/src/shop-shelf.ts' }, { path: 'packages/core/src/shop-seen.ts' }, { path: 'packages/core/src/shop-memory.ts' }] },
     },
     {
