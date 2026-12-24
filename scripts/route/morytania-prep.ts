@@ -1198,6 +1198,16 @@ export function treusSharkShortfall(countOf: (id: number) => number, hitpoints: 
     return slots;
 }
 
+/**
+ * Whether the owned cooked meals cover the start reserve of the Treus fight. A run at Canifis with only the Haunted Mine
+ * open then fights with them: the shark trip to Catherby and back takes about 1,200 ticks. With salmon alone the fight won
+ * at 4 of 4 seeds with 2 to 7 meals (extra:sweep-hauntedmine-resume-8-boss).
+ */
+export function treusMealsCarry(countOf: (id: number) => number, hitpoints: number): boolean {
+    const food = withFightMeals(needs(presetFor('hauntedmine'), true, 'hauntedmine'), 'hauntedmine', hitpoints);
+    return !treusReserve(hitpoints, mealPlan(food, [], MEALS.map(id => ({ id, count: countOf(id) }))), true).leave;
+}
+
 /** Serum 207 by its doses. A cure lasts 200 ticks: one dose for Razmire and one for Ulsquire. */
 const SERUM_DOSES: readonly (readonly [number, number])[] = [[3408, 4], [3410, 3], [3412, 2], [3414, 1]];
 const MIN_SERUM_DOSES = 2;
@@ -1408,7 +1418,9 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
         s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10,
         morttonStarted(s),
     );
-    const work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    let work = mode === 'fenk-bar' ? [] : morytaniaPrepTrip(plan);
+    if (bank === CANIFIS_BANK && work.length === 1 && work[0] === 'meals' && MORYTANIA_PREP_QUESTS.slice(0, 3).every(q => journal.names.has(q))
+        && treusMealsCarry(countOf, s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10)) work = [];
     if (mode && !journal.names.has('creature of fenkenstrain') && !countOf(SILVER_BAR)) work.push('conductor bar');
     const nails = countOf(STEEL_NAILS);
     console.log(`MORYTANIA_PREP_CHECK ${JSON.stringify({ bank, work, skippedRunes: { death: plan.deathBuyQty, air: plan.needAir } })}`);
