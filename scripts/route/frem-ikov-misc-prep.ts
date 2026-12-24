@@ -241,23 +241,15 @@ async function walk(s: Session, to: { x: number; z: number; level: number }, lab
 const RESERVED_IKOV_LAWS = 2;
 
 async function withdrawExactRunes(s: Session, reqs: readonly [number, number][], reserveLaws = RESERVED_IKOV_LAWS): Promise<boolean> {
-    const bankItems = s.sdk.getState()?.bank?.items ?? [];
     const totalHeldAndBanked = (id: number) => held(s, id) + banked(s, id);
     const needLaw = reqs.find(([id]) => id === LAW_RUNE)?.[1] ?? 0;
     if (totalHeldAndBanked(LAW_RUNE) < reserveLaws + needLaw) return false;
     for (const [id, need] of reqs) {
         if (totalHeldAndBanked(id) < need) return false;
     }
-    for (const [id, need] of reqs) {
-        const deficit = need - held(s, id);
-        if (deficit <= 0) continue;
-        const row = bankItems.find((i: any) => i.id === id && i.count >= deficit);
-        if (!row) return false;
-        if (!(await s.bot.withdrawItem(row, deficit)).success) return false;
-        const target = held(s, id) + deficit;
-        await waitUntil(s, () => held(s, id) >= target, { timeoutTicks: 4 });
-    }
-    return true;
+    const missing = reqs.map(([id, need]) => ({ id, amount: need - held(s, id) })).filter(r => r.amount > 0);
+    if (missing.length > 0) await withdrawBatchFast(s as any, missing);
+    return reqs.every(([id, need]) => held(s, id) >= need);
 }
 
 export async function castTeleportTo(s: Session, comp: string, dest: { x: number; z: number }) {
