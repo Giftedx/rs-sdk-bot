@@ -26,7 +26,7 @@ import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supp
 import { CAMP_BOWS_KEPT } from '../../packages/workers/src/market/stock-staff';
 import { diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import {
-    BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
+    BALL_OF_WOOL, planRowSpec, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
     type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, HERB_COINS_STEP, HERB_SHOP_COINS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
@@ -124,6 +124,39 @@ describe('the optimized-order stage plan', () => {
             const order = loadIronmanAccountOrder(account)!;
             expect(order.indexOf('witchs-house')).toBeLessThan(order.indexOf('monkey-madness'));
         }
+    });
+
+    test('an order that trains every skill first plays the quests with no open skill XP last', () => {
+        const order = loadIronmanAccountOrder('HaggisNew')!;
+        const at = (row: string) => order.indexOf(row);
+        for (const row of ['qp-free-late', 'dwarf-cannon', 'qp-mid-late', 'qp-early-late', 'witchs-potion', 'fishing-contest', 'sheep-shearer', 'vampire-slayer', 'qp-fenkenstrain']) {
+            expect(at(row)).toBeGreaterThan(at('magic-curse-99'));
+        }
+        const quests = (row: string, of: readonly string[]) => (planRowSpec(row, of) as { steps: RowStep[] }).steps.map(s => s.quest);
+        expect(quests('family-crest', order).at(-1)).toBe('Romeo & Juliet');
+        expect(quests('qp-free-late', order)).not.toContain('Romeo & Juliet');
+        expect(quests('rune-mysteries', order).slice(-2)).toEqual(['Ernest the Chicken', "Black Knight's Fortress"]);
+        // Nature Spirit, the Myreque and the Haunted Mine open the last row, after a prep that makes their kit; the Mort'ton prep leaves it out.
+        const texts = (row: string) => (planRowSpec(row, order) as { steps: RowStep[] }).steps.map(s => s.text);
+        expect(quests('qp-morytania-chain', order).filter(Boolean)).toEqual(['Priest in Peril', 'Priest in Peril', 'Shades of Mortton']);
+        expect(texts('qp-morytania-chain')).toContain('scripts/route/morytania-prep.ts mortton');
+        expect(texts('qp-fenkenstrain')[0]).toBe('scripts/route/morytania-prep.ts fenk');
+        expect(quests('qp-fenkenstrain', order).slice(1, 4)).toEqual(['Nature Spirit', 'In Search of the Myreque', 'Haunted Mine']);
+        // The mine has no way on foot to the thread shop of the next step.
+        expect(texts('qp-fenkenstrain')[4]).toBe('scripts/route/morytania-prep.ts exit');
+        expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
+        // The gold ring step comes with the quest.
+        expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
+        // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
+        const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
+        const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
+        expect(before.reduce((n, s) => n + s.qpGained, 0)).toBeGreaterThanOrEqual(107);
+        const finish = (id: string) => plan.boards.find(b => b.id === id)!.finish!;
+        expect(finish('questpoints') - finish('overall')).toBeGreaterThan(9_000);
+        // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
+        const again = loadIronmanAccountOrder('HaggisAgain')!;
+        for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
+        expect(runeHolds('slayer-99', order)).toEqual({});
     });
 
     test('public practice connects both rows, prices only measured schedules and isolates the live seed', () => {

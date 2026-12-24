@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { bankAndWorn, prepDone, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -44,7 +44,7 @@ test('banked iron lets the 18-bar steel job mine coal only: 2 mine visits instea
 test('the first Morytania visit can use the herb table and a resume keeps the druid fallback', () => {
     expect(morttonTableAvailable(new Set())).toBe(true);
     expect(morttonTableAvailable(undefined)).toBe(false);
-    for (const quest of ['priest in peril', 'nature spirit', 'shades of mortton']) {
+    for (const quest of ['priest in peril', 'shades of mortton']) {
         expect(morttonTableAvailable(new Set([quest]))).toBe(false);
     }
 });
@@ -446,4 +446,13 @@ test('a run at Canifis with only the Haunted Mine open fights with its salmon (l
     expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBeGreaterThan(0);
     expect(treusMealsCarry(owned({ 329: 91, 333: 129 }), 99)).toBe(true);
     expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
+});
+
+test('mode mortton makes no kit for the three quests that a later row plays, and keeps the free herb table', () => {
+    const done = prepDone(new Set<string>(), 'mortton');
+    const work = (quests: ReadonlySet<string>) => morytaniaPrepTrip(planMorytaniaPrep(() => 0, 99, 99, quests, true));
+    expect(work(new Set())).toEqual(expect.arrayContaining(['sickle', 'nails', 'steel weapons']));
+    for (const item of ['sickle', 'nails', 'steel weapons', 'tarromin', 'fire staff', 'chisel']) expect(work(done)).not.toContain(item);
+    expect(work(done)).toContain('logs');
+    expect(prepDone(new Set(['priest in peril']), 'fenk')).toEqual(new Set(['priest in peril']));
 });

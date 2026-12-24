@@ -567,6 +567,16 @@ export const TRAIBORN_KEY_POST_ADD_DELAY_TICKS = 3;
 
 // route_cutscene.rs2:39,208-213 teleports the player to roomnum 1..4 on level 1 or 2 and plays ~chatnc_cutscene +
 // p_delay(3..4) captions with zero pause buttons until bailout_route_cutscene returns to level 0.
+/**
+ * The pack slot to drop so that a sickle's three blossoms fit (quest_druidspirit.rs2: a fungus needs a free slot, and the
+ * pouch takes three at once), or undefined when they fit or nothing spare is held. `spare` items go before food.
+ */
+export function bloomDropSlot(inv: readonly { id: number; slot: number; name?: string }[], harvested: number, spare: readonly number[] = []): number | undefined {
+    if (28 - inv.length >= Math.max(1, 3 - harvested)) return undefined;
+    return (inv.find(it => spare.includes(it.id))
+        ?? inv.find(it => /rotten food|trout|salmon|lobster|cake|bread|swordfish|shark|tuna|bass/i.test(it.name ?? '')))?.slot;
+}
+
 export function isMyrequeCutsceneLevel(level: number): boolean {
     return level === 1 || level === 2;
 }

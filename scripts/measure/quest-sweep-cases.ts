@@ -1679,6 +1679,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [...LEGENDS_STRICT_BANK.map(i => i.id === LEGENDS_ITEMS.coins ? { ...i, count: 719 } : i.id === LEGENDS_ITEMS.law ? { ...i, count: 2 } : i),
           { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
         varps: { ...PRESETS.quest_legends!.varps, 139: 1 } } },
+    // Live FastHaggis plan-61: stopped at the Shilo gem rocks at stage 8 with every gem but the ruby. The row's knight farm
+    // leaves it in Ardougne with the ruby's price, and the run buys the ruby there before the B kit.
+    { key: 'extra:legends-bowl-resume-ruby', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=B'], timeoutMs: 900_000,
+      pass: (s: string) => ok(s) && s.includes('LEG_JOURNAL {"stage":8,"from":"B","env":"LEG_B_BOWL"}') && /LEGENDS_GEM_SHOP .*"buy":\[1603\]/.test(s) && /^MILESTONE book /m.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2650, z: 3311 },
+        skills: { ...LEGENDS_PLANNER_LEVELS, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Smithing: 99, Thieving: 99 },
+        equipment: [{ id: 1731, count: 1, slot: 2 }, { id: 1231, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [1265, LEGENDS_ITEMS.axe, 715, 975, 1755, 1601, 1607, 1611, 716, 1609, 1613, 1605].map(id => ({ id, count: 1 })),
+        bank: [[995, 2300], [563, 4], [556, 15], [555, 37], [557, 56], [558, 6], [554, 500], [566, 1], [2357, 2], [776, 1], [2347, 1], [1523, 1],
+          [1329, 1], [567, 1], [564, 4], [139, 44], [954, 1], [227, 1], [333, 17], [329, 100], [257, 4], [231, 10]].map(([id, count]) => ({ id: id!, count: count! })),
+        varps: { ...PRESETS.quest_legends!.varps, 139: 8, 140: 0b111 | 0b110000 } } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
       pass: (s: string) => {
@@ -2108,6 +2120,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3506, z: 3313, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 339: 60 },
         inventory: [[2347, 1], [590, 1], [1511, 1], [995, 4000], [3412, 1], [385, 1], [3396, 1], [3396, 1]].map(([id, count]) => ({ id: id!, count: count! })), bank: [] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"inPlace":true/m.test(s) && !/^QUEST_SWEEP_WITHDRAW /m.test(s) } as BenchCase,
+    // Shades of Mort'ton and the Haunted Mine from beside Drezel with Nature Spirit not started: the sweep starts it, so the
+    // guard opens the Mort Myre gate.
+    ...(['mortton', 'hauntedmine'] as const).map(quest => ({ key: `extra:sweep-${quest}-nature-later`, script: 'scripts/aio-quester.ts',
+      preset: `quest_${quest}`, timeoutMs: 900_000, scriptArgs: ['sweep', quest, ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS[`quest_${quest}`]!, position: { x: 3438, z: 9897, level: 0 }, varps: { ...PRESETS[`quest_${quest}`]!.varps, 302: 61, 307: 0 },
+        inventory: [], bank: [...(PRESETS[`quest_${quest}`]!.inventory ?? []), ...(PRESETS[`quest_${quest}`]!.bank ?? [])] },
+      pass: (s: string) => ok(s) && /^MORYTANIA_NATURE_START \{"state":"started"/m.test(s) } as BenchCase)),
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },
