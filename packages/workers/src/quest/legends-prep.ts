@@ -70,6 +70,8 @@ import {
     shiloSwapLoadout,
     YANILLE_MAGIC_GUILD,
     planLegendsCoinBudget,
+    legendsGuildDone,
+    LEGENDS_BARNABY,
 } from './legends-helpers';
 import {
     bankCounts,
@@ -2207,7 +2209,8 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     await withdrawIdsChecked(q, shiloSwapLoadout('A', bank, deferObliToShilo));
     // From this kit to the cave wall, a router teleport spends only the runes above the wall's.
     q.keepForQuest?.(LEGENDS_RUNE_WALL);
-    await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
+    if (legendsGuildDone(q.has)) await fromBank(q, () => q.travel('to barnaby', { ...LEGENDS_BARNABY, tol: 3 }));
+    else await fromBank(q, () => q.travel('to legends guild gate', { x: 2728, z: 3346, tol: 2 }));
 }
 
 /**

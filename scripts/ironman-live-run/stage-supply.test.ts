@@ -365,6 +365,16 @@ test('the floor counts the fees of lacking gather items and the boat fares from 
     expect(gobdip({ x: 3185, z: 3436, level: 0 })).toBe(gobdip());
 });
 
+test('a started Legends Quest without its fares farms before the quest', () => {
+    // Live FastHaggis held 19 coins: the farm was put off to the row end, and the captain's fare is 30.
+    const info = planRowInfo(planStageForRow('legends-quest')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('legends-quest has no row');
+    const steps = info.spec.steps;
+    const at = (coins: number) => resumeBeforeFarm(steps, { ...view(coins, 998_458), startedQuests: new Set(['legends quest']) }, () => 0);
+    expect(at(19)).toBe(0);
+    expect(at(5_000)).toBe(steps.length);
+});
+
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
     // Live HaggisIron stopped on Thorvald's balcony after Koschei (Fremennik Trials started, Horror complete). The restart
     // priced a 5,482-coin farm and walked to Ardougne first: the status bank missed the coins Peer banked.

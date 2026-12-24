@@ -1669,6 +1669,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         varps: { 212: 2, 213: 42 },
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), { id: 2378, count: 1 }, ...Array.from({ length: 7 }, () => ({ id: 1891, count: 1 }))] } },
+    // Live FastHaggis plan-61 stopped at the Ardougne ship with the quest started (stage 1) and the notes and the machete
+    // banked by the next prep: the run sails from Ardougne and never asks the guards, who only nod by then.
+    { key: 'extra:legends-started-notes', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
+      scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TO=A'], timeoutMs: 600_000,
+      pass: (s: string) => ok(s) && !/^MILESTONE gate /m.test(s) && /^MILESTONE shilo /m.test(s),
+      presetConfig: { ...PRESETS.quest_legends!, position: { level: 0, x: 2945, z: 3368 }, skills: { ...LEGENDS_PLANNER_LEVELS }, inventory: [],
+        bank: [...LEGENDS_STRICT_BANK, { id: PRAYER_POTION_4, count: 3 }, { id: LEGENDS_ITEMS.map, count: 1 }, { id: LEGENDS_ITEMS.machete, count: 1 }],
+        varps: { ...PRESETS.quest_legends!.varps, 139: 1 } } },
     { key: 'extra:legends-strict', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
       scriptArgs: ['legends', 'solo', 'LEG_SOLO=1', 'LEG_TRAIN=Prayer,Prayer,Prayer,Herblore'], timeoutMs: 900_000,
       pass: (s: string) => {
