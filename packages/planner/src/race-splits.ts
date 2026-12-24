@@ -134,6 +134,14 @@ export function finishedRun(snapshot: IronSnapshot | null, account: string): Fin
     return { account, score, times };
 }
 
+/** The boards of a finished run in the order that it completed them, each against the best finished run. */
+export function finishedSplits(run: FinishedRun, best: FinishedRun | null): Pick<Split, 'id' | 'label' | 'ticks' | 'delta'>[] {
+    return ironmanBoards().map(({ board, category }) => {
+        const id = boardIdOf(category)!, ticks = run.times[id]!;
+        return { id, label: board, ticks, delta: best ? ticks - best.times[id]! : null };
+    }).sort((a, b) => a.ticks - b.ticks);
+}
+
 /** Rank 1 of the Iron Man Overall board, when that account has completed it. */
 export function overallTarget(snapshot: IronSnapshot | null): Target | null {
     const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[0];

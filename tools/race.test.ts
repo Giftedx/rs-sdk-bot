@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
-import { IRONMAN_HISCORES_FILE } from '../packages/planner/src/ironman-hiscores';
+import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
 import type { Race } from '../packages/planner/src/race-splits';
 import { joinLogs, loggedAt, missedTicks, readRace, settledBoards, stageLogNames, usualTicks } from '../scripts/ironman-live-run/race-read';
 import { raceText } from './race';
@@ -86,7 +86,18 @@ test('stages that share a session lose no ticks between their logs, in the order
 test('the text names each run, and says so when there is none', () => {
     const race: Race = { at: 0, snapshotAt: null, target: null, best: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
-    expect(raceText(race, 'Nobody')).toBe('No live run has the name Nobody. Runs: none.');
+    expect(raceText(race, 'Nobody')).toBe('No run has the name Nobody. Live: none. Finished: none.');
+});
+
+test('a finished run shows its board times in the order it completed them, against our best run and rank 1', () => {
+    const run = (account: string, overall: number) => ({ account, score: overall + 21 * 100, times: Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? overall : 100])) });
+    const best = run('Best', 900), slow = run('Slow', 1_200);
+    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best, finished: [best, slow], runs: [], faults: [] };
+    const lines = raceText(race, 'slow').split('\n');
+    expect(lines.slice(0, 2)).toEqual(['Slow  finished  score 3,300 (+300 against Best)', '  Overall at 1,200: 200 ticks behind rank 1 rival (1,000)']);
+    expect(lines).toHaveLength(2 + 22);
+    expect(lines.at(-1)).toMatch(/x Overall +1,200 +\+300$/);
+    expect(raceText(race, 'Best')).toContain('(our best)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
 });
 
 test('the stage logs come in plan order and without the logs of a helper', () => {
