@@ -52,6 +52,10 @@ const MASTERS: Record<MasterKey, { id: number; name: string; pos: Point }> = {
 };
 const GEM = 4155, EARMUFFS = 4166, NOSE_PEG = 4168, MIRROR_SHIELD = 4156, LEAF_BLADED_SPEAR = 4158, ROPE = 954, PASS = 1854, ANTIDOTE = 175;
 const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
+const MIRROR_SHIELD_MIN_COINS = 5_100;
+/** Coins that the pack carries between tasks: fares, the mirror shield, the nose peg and the Aubury runes. */
+const SLAYER_PACK_COINS = 15_000;
+const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601;
@@ -236,7 +240,7 @@ export function shouldSkipSlayerTask(
     if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
-    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && opts.coins < 5_100;
+    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS;
     if (LEAF_BLADE_TASKS.has(name)) {
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;
@@ -1509,6 +1513,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
             } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
         }
         if (!held(MIRROR_SHIELD) && !worn(MIRROR_SHIELD)) {
+            const short = MIRROR_SHIELD_MIN_COINS - held(995);
+            if (short > 0 && !await withdrawFromNearestBank(s, walk, stop, [{ id: 995, amount: Math.min(SLAYER_PACK_COINS - held(995), countById(s.bankView?.() ?? [], 995)) }], 'Slayer mirror shield coins')) {
+                throw Error('Slayer mirror shield coins unavailable');
+            }
             await buyFromMaster(MIRROR_SHIELD);
         }
     }
@@ -1689,6 +1697,10 @@ async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<bool
     return dagger === DRAGON_DAGGER_P;
 }
 
+/** Coins that the bank stop before the dagger takes: its price and the pack coins of the tasks after it. With the price alone
+ *  the pack kept 500 of 25,000 coins, and FastHaggis skipped 62 basilisks for a shield of 5,000. */
+export const daggerCoins = (held: number, banked: number): number => Math.max(0, Math.min(banked, DRAGON_DAGGER_COINS + SLAYER_PACK_COINS - held));
+
 async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
     const profile = PROFILES.jukat_dagger!;
     const realm = profile.realm!;
@@ -1699,8 +1711,9 @@ async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Pro
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
     if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
     if (!held(WEAPON_POISON) && countById(s.bankView?.() ?? [], WEAPON_POISON) > 0) reqs.push({ id: WEAPON_POISON, amount: 1 });
-    const needCoins = Math.max(0, 30_500 - held(995));
-    if (needCoins > 0) reqs.push({ id: 995, amount: needCoins });
+    // Enough coins for the dagger in the pack need no bank stop.
+    const coins = held(995) >= DRAGON_DAGGER_COINS && !reqs.length ? 0 : daggerCoins(held(995), countById(s.bankView?.() ?? [], 995));
+    if (coins > 0) reqs.push({ id: 995, amount: coins });
     if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
     if ((!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) || !held(DIAMOND) || held(995) < 30_060) return false;
     const p = () => s.sdk.getState()?.player;
@@ -2340,7 +2353,7 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
         }
         return Math.max(n, 0);
     };
-    take(995, 15_000 - have(995));
+    take(995, SLAYER_PACK_COINS - have(995));
     for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
