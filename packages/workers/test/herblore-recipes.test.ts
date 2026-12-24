@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { brewShortfall, selectRecipe } from '../src/bank-artisan/herblore-recipes';
+import { brewShortfall, selectRecipe, spareHerbLoot } from '../src/bank-artisan/herblore-recipes';
 import { artisanPreflight } from '../src/bank-artisan/preflight';
 import { nearestBank } from '../src/bank-artisan/runtime';
 import type { WorkerAccountView, WorkerWorldView } from '../src/contracts';
@@ -67,6 +67,14 @@ describe('artisanPreflight herblore potions', () => {
     test('tarromin with limpwurt root passes', () => {
         expect(blockers({ 203: 20, 225: 20 })).toEqual([]);
     });
+});
+
+test('a hunt takes every spare herb below Herblore 99 while its reserved slots stay free', () => {
+    const all = spareHerbLoot({ herblore: 60, freeSlots: 5, reservedSlots: 4 });
+    for (const id of [199, 201, 203, 205, 207, 3049, 209, 211, 213, 215, 2485, 217, 219]) expect(all).toContain(id);
+    expect(all).toHaveLength(13);
+    expect(spareHerbLoot({ herblore: 60, freeSlots: 4, reservedSlots: 4 })).toEqual([]);
+    expect(spareHerbLoot({ herblore: 99, freeSlots: 28, reservedSlots: 0 })).toEqual([]);
 });
 
 describe('nearestBank from below the surface', () => {

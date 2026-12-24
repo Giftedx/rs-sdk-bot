@@ -39,7 +39,7 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, planLegendsCoinBudget, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
@@ -852,6 +852,11 @@ describe('ensurePrayerPots', () => {
         expect(h.dungeonTravels).toEqual([]);
         expect(h.moves.map(m => m.label)).not.toContain('to monkeybars back');
         expect(h.sceneMoves[0]).toEqual({ x: 2602, z: 9478 });
+    });
+
+    test('a camp keeps a slot for each wanted drop and each worn item, and two for the trip on', () => {
+        expect(campReservedSlots(1, 8)).toBe(11);
+        expect(campReservedSlots(-1, 0)).toBe(2);
     });
 
     test('the camp logs each kill and drop with its site ticks split by loop branch', async () => {
