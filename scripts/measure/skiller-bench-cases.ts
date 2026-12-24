@@ -1752,7 +1752,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2576, z: 4848, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
-        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }],
         bank: [{ id: 995, count: 346 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
@@ -2226,6 +2226,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
       presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
     })),
+    // From Burthorpe to the Rellekka Slayer cave over the rocks behind Tenzing's house, with climbing boots on. The back door
+    // opens for varp 315 (Death Plateau, the map got).
+    { key: 'extra:walk-tenzing-to-slayer-cave', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2796', '3615', '0'], pass: ok,
+      presetConfig: { position: { x: 2925, z: 3483, level: 0 }, skills: { Hitpoints: 99, Agility: 99 }, varps: { 302: 61, 314: 80, 315: 8, 317: 50, 335: 110 }, equipment: [{ id: 3105, count: 1, slot: 10 }] } },
     { key: 'extra:walk-fire-altar-to-yanille-bank', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2613', '3092', '0'], pass: ok,
       known: 'the walker stops with "no route (search over 45000 ms) to 2613,3092,0" at every seed (hosted run 47486777492); the cause is not traced',
       presetConfig: { position: { x: 3310, z: 3252, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } } },
