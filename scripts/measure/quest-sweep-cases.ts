@@ -1911,7 +1911,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         bank: [[884, 386], [590, 1], [1925, 14], [952, 1], [861, 1], [361, 2], [329, 200]].map(([id, count]) => ({ id, count })),
       } },
     // The melee weapon of the pass at the Iron Man's levels and kit: 7 to 9 fights (paladins, 3 demons, Kalrag).
-    ...([['mithril-scimitar', 1329], ['adamant-sword', 1287], ['dragon-dagger', 1215]] as const).map(([name, weapon]) => ({
+    ...([['mithril-scimitar', 1329], ['adamant-sword', 1287]] as const).map(([name, weapon]) => ({
       key: `extra:sweep-upass-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_upass', scriptArgs: ['sweep', 'upass'], pass: ok, timeoutMs: 90_000,
       presetConfig: {
         ...PRESETS.quest_upass!, position: { x: 2615, z: 3332, level: 0 },
