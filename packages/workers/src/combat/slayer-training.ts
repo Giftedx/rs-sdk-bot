@@ -115,8 +115,8 @@ export const SLAYER_CAMPS = {
 // Non-Turael Vannaka camps (all melee-protected, non-Wilderness, verified against server maps & combat scripts).
 // Pyrefiends and Jellies use damagetype=^magic_style for accuracy roll but playerhit_n_melee for prayer (Protect from Melee).
 export const VANNAKA_CAMPS = {
-    // Waterfall Dungeon west room (10 spawns, 111 HP, before giantDoor; shadow spiders cb 52 are passive at cb >= 105).
-    'fire giants': camp(2565, 9886, [110]),
+    // Waterfall Dungeon east room (7 of the 10 spawns, 111 HP; shadow spiders cb 52 are passive at cb >= 105). CAMP_ROOMS has the west one.
+    'fire giants': camp(2577, 9893, [110]),
     'ice giants': camp(3059, 9568, [111]),
     'ice warriors': camp(3051, 9574, [125]),
     'lesser demons': camp(2838, 9559, [82]),
@@ -509,9 +509,19 @@ export const HELLHOUND_CHAMBERS: readonly Point[] = [
     { x: 2860, z: 9840, level: 0 }, // West chamber (7 spawns: 2851..2864, 9837..9852)
     { x: 2869, z: 9835, level: 0 }, // East corridor (5 spawns: 2867..2871, 9822..9840, safely north of Poison spiders)
 ];
-/** The area whose players share the spawns of a camp: 15 tiles around it, or both hellhound chambers. */
+/**
+ * Three spawns that respawn in 60 ticks feed one player (47 ticks a kill), not two: live FastHaggis and HaggisAgain stood
+ * still for 13 and 14 % of 300 ticks together in the west room beside a full east room, 32 tiles away.
+ */
+export const FIRE_GIANT_ROOMS: readonly Point[] = [
+    { x: 2577, z: 9893, level: 0 }, // East room (7 spawns: 2573..2581, 9890..9897)
+    { x: 2565, z: 9886, level: 0 }, // West room (3 spawns: 2562..2568, 9886..9889)
+];
+/** The rooms of a camp that a wall parts, the first one first. The bot goes to the next room when its own has no target. */
+export const CAMP_ROOMS: Partial<Record<SlayerTaskName, readonly Point[]>> = { hellhounds: HELLHOUND_CHAMBERS, 'fire giants': FIRE_GIANT_ROOMS };
+/** The area whose players share the spawns of a camp: 15 tiles around it, or around each of its rooms. */
 export function slayerSiteBox(site: Point): SiteBox {
-    const tiles = HELLHOUND_CHAMBERS.some(c => c.x === site.x && c.z === site.z) ? HELLHOUND_CHAMBERS : [site];
+    const tiles = Object.values(CAMP_ROOMS).find(rooms => rooms.some(c => c.x === site.x && c.z === site.z)) ?? [site];
     const xs = tiles.map(p => p.x), zs = tiles.map(p => p.z);
     return { minX: Math.min(...xs) - 15, maxX: Math.max(...xs) + 15, minZ: Math.min(...zs) - 15, maxZ: Math.max(...zs) + 15, level: site.level };
 }
@@ -540,7 +550,7 @@ export async function readSlayerCensus(account: string, server: string | undefin
     }
 }
 
-const HELLHOUND_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
+const ROOM_MAX_PATH_STEPS = 22; // Under RS2 findPathToEntity 25-step limit minus Hellhound wanderrange=3.
 const TARGET_REFUSAL_RE = /can't reach|cannot reach|already under attack|someone else is fighting/i;
 
 export function sawTargetRefusalMessage(
@@ -574,9 +584,10 @@ export function shouldDropStalledSlayerTarget(opts: {
 }
 
 export function nextSlayerPatrolPoint(taskName: SlayerTaskName, currentSite: Point): Point | null {
-    if (taskName !== 'hellhounds') return null;
-    const idx = HELLHOUND_CHAMBERS.findIndex(c => c.x === currentSite.x && c.z === currentSite.z && c.level === currentSite.level);
-    return HELLHOUND_CHAMBERS[(idx + 1) % HELLHOUND_CHAMBERS.length]!;
+    const rooms = CAMP_ROOMS[taskName];
+    if (!rooms) return null;
+    const idx = rooms.findIndex(c => c.x === currentSite.x && c.z === currentSite.z && c.level === currentSite.level);
+    return rooms[(idx + 1) % rooms.length]!;
 }
 
 export function shouldLootSlayerLawRunes(ownedLaws: number, remainingXp: number, hasSpaceOrStack: boolean): boolean {
@@ -2049,8 +2060,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             attackSpeed: inferWeaponSpeedTicks(weaponNow()?.id, weaponNow()?.name),
         });
         let lastFightAt = -99;
-        const plan = burrow || hellhounds || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
-        const maxSteps = hellhounds ? HELLHOUND_MAX_PATH_STEPS : undefined;
+        const rooms = CAMP_ROOMS[task.name] !== undefined;
+        const plan = burrow || rooms || task.name === 'rats' ? (await sessionWalker(s)).plan : undefined;
+        const maxSteps = rooms ? ROOM_MAX_PATH_STEPS : undefined;
         const xp = () => s.sdk.getSkill('Slayer')?.experience ?? -1;
         let activeSite: Camp = site;
         let credited = 0, last = xp(), since = s.tick(), victim: number | undefined, lostAt: number | undefined;
@@ -2256,17 +2268,17 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     if (s.tick() !== sentAt) continue;
                 }
                 // A pursuit can end outside sight of the spawn cluster or inside a fenced enclosure.
-                // Recenter when empty (cooldown-gated) and rotate across split Hellhound chambers when one clears.
+                // Recenter when empty (cooldown-gated) and rotate across the rooms of a camp when one clears.
                 if (!levelUp && canPull && !target) {
                     emptySince ??= now;
                     if (!near(s, activeSite, 2) && now - lastRepositionAt >= 15) {
                         lastRepositionAt = now;
                         emptySince = now;
-                        if (hellhounds) await walkLocal(s, activeSite, 2, stop, 100);
+                        if (rooms) await walkLocal(s, activeSite, 2, stop, 100);
                         else await walk(activeSite, 2);
                         continue;
                     }
-                    const patrol = hellhounds && now - emptySince >= 6 && now - lastPatrolAt >= 20
+                    const patrol = rooms && now - emptySince >= 6 && now - lastPatrolAt >= 20
                         ? nextSlayerPatrolPoint(task.name, activeSite)
                         : null;
                     if (patrol) {
