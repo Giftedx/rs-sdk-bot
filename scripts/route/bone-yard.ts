@@ -1,0 +1,135 @@
+// Train Prayer on the bones that respawn in the Wilderness bone yard (packages/workers/src/gather/bone-yard.ts).
+// The account banks its pack and its worn items first, so a death there costs only the walk back.
+// Usage: bun scripts/route/bone-yard.ts <account> [prayer level] [CAP=<ticks>]
+import { finish, openBot } from '../../packages/core/src/bot';
+import { accountServer } from '../../packages/core/src/ironman-status';
+import { objSpawns } from '../../packages/core/src/spawn-index';
+import { isInputDelayed } from '../../packages/core/src/sustain';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
+import { boneYardSpawns, nextYardBone, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
+import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
+import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
+import { openQuest } from '../generated/quest-lib';
+
+const FOOD = [379, 373, 385, 361, 365, 329, 333] as const;
+const FOOD_PACK = 10;
+const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
+const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
+const MAX_TRIPS = 5;
+/** Below this many Prayer XP a tick over a whole window another player takes the bones, and the dragons or giants pay more. */
+const SLOW_XP_A_TICK = 12;
+const SLOW_WINDOW = 500;
+/** The longest wait in a row for other players to leave the yard. */
+const VISITOR_WAIT = 300;
+
+interface YardResult { buried: number; trips: number; deaths: number; stop: string }
+
+async function yardTrip(q: QuestPrepHandle, targetXp: number, deadline: number, result: YardResult, yardClear: () => boolean): Promise<void> {
+    const s = q.s;
+    const bank = await openBankChecked(q, 'bone yard bank');
+    await unequipAll(q);
+    await depositAllExcept(q, new Set());
+    const owned = bankCounts(s);
+    const food = FOOD.find(id => (owned[id] ?? 0) > 0);
+    const teleport = VARROCK_RUNES.every(r => (owned[r.id] ?? 0) >= r.amount);
+    await withdrawIdsChecked(q, [
+        ...(teleport ? VARROCK_RUNES : []),
+        ...(food === undefined ? [] : [{ id: food, amount: Math.min(FOOD_PACK, owned[food]!) }]),
+    ]);
+    console.log(`BONE_YARD_KIT ${JSON.stringify({ food: food ?? null, teleport, bank: Object.keys(bank).length })}`);
+    await fromBank(q, () => q.travel('to the bone yard', YARD_ENTRY));
+
+    const watch = new YardWatch(boneYardSpawns(objSpawns()));
+    const spawns = watch.spawns;
+    const xp = () => q.xp('Prayer');
+    const at = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ });
+    const bone = () => q.inv().find(i => spawns.some(spawn => spawn.id === i.id));
+    // Two piles on the tile: one can be another player's (YardVisitors), so the bone counts as gone.
+    const up = (i: number) => (q.st()?.groundItems ?? []).filter((g: any) => g.id === spawns[i]!.id && g.x === spawns[i]!.x && g.z === spawns[i]!.z).length === 1;
+    const look = () => watch.observe(at(), s.tick(), spawn => up(spawns.indexOf(spawn)));
+    let windowAt = s.tick(), windowXp = xp(), blockedTicks = 0;
+    while (xp() < targetXp) {
+        await q.guard('bone yard');
+        if (s.tick() > deadline) { result.stop = 'cap'; return; }
+        if (s.tick() - windowAt >= SLOW_WINDOW) {
+            const rate = (xp() - windowXp) / (s.tick() - windowAt);
+            console.log(`BONE_YARD_RATE ${JSON.stringify({ xpPerTick: Number(rate.toFixed(1)), buried: result.buried, scale: Number(watch.scale.toFixed(2)), prayer: xp() })}`);
+            if (rate < SLOW_XP_A_TICK) { result.stop = 'slow'; return; }
+            windowAt = s.tick(); windowXp = xp();
+        }
+        look();
+        const held = bone();
+        if (held) {
+            const op = held.optionsWithIndex?.find(o => /^bury$/i.test(o.text))?.opIndex ?? 1;
+            const before = xp();
+            await waitUntil(s, () => !isInputDelayed(s, s.tick()), { timeoutTicks: 4 });
+            await s.direct({ type: 'useInventoryItem', slot: held.slot, optionIndex: op, reason: 'SDK' });
+            if (await q.waitUntil(() => xp() > before, 4)) result.buried++;
+            continue;
+        }
+        if (!yardClear()) {
+            if (++blockedTicks > VISITOR_WAIT) { result.stop = 'visitors'; return; }
+            await waitTicks(s, 1);
+            continue;
+        }
+        blockedTicks = 0;
+        const i = nextYardBone(spawns, watch.due, at(), s.tick(), (q.st()?.player?.runEnergy ?? 0) > 5 ? 2 : 1);
+        const spawn = spawns[i];
+        if (!spawn) await q.fail('no bone spawns in the server maps');
+        if (up(i)) {
+            await s.direct({ type: 'pickupItem', x: spawn!.x, z: spawn!.z, itemId: spawn!.id, reason: 'SDK' });
+            const sent = s.tick();
+            await q.waitUntil(() => { look(); return bone() !== undefined || (s.tick() > sent && !up(i)); }, q.cheb(spawn!.x, spawn!.z) + 4);
+            if (bone()) watch.taken(i, s.tick()); else watch.missed(i, s.tick());
+        } else {
+            if (q.cheb(spawn!.x, spawn!.z) > 0) await s.direct({ type: 'walkTo', x: spawn!.x, z: spawn!.z, running: true, reason: 'SDK' });
+            await waitTicks(s, 1);
+        }
+    }
+    result.stop = 'target';
+}
+
+export async function runBoneYard(account: string, level = 99, cap = 12_000): Promise<void> {
+    const s = await openBot(account);
+    const start = s.tick(), targetXp = xpForLevel(level), startXp = s.sdk.getSkillXp('Prayer') ?? 0;
+    const result: YardResult = { buried: 0, trips: 0, deaths: 0, stop: startXp >= targetXp ? 'target' : '' };
+    const server = accountServer(account) ?? '', live = isLiveWorld(server);
+    const radar = new Radar(), visitors = new YardVisitors(Date.now(), account);
+    const closeRadar = live ? connectRadar(server, radar) : () => {};
+    // The practice world has no other players and no feed.
+    const yardClear = () => { visitors.accept(radar.tracks.values(), Date.now()); return !live || visitors.clear(Date.now(), radar.fresh()); };
+    const offRadar = s.onTick(() => { yardClear(); });
+    while (!result.stop && result.trips < MAX_TRIPS) {
+        result.trips++;
+        const q = await openQuest({ session: s, ownsSession: false, name: account, cap: cap + 1000, eatAt: 40, food: [...FOOD] });
+        try {
+            await yardTrip(prepHandle(q), targetXp, start + cap, result, yardClear);
+        } catch (e) {
+            // A death keeps the banked goods: the next trip takes new food and walks back.
+            if (!/died/i.test(String(e))) { result.stop = String(e).slice(0, 300); break; }
+            result.deaths++;
+            await waitUntil(s, () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) > 0, { timeoutTicks: 20 });
+        } finally {
+            await q.dispose();
+        }
+    }
+    offRadar();
+    closeRadar();
+    const gained = (s.sdk.getSkillXp('Prayer') ?? 0) - startXp, ticks = s.tick() - start;
+    // A slow or visited yard is no failure: the next steps of the row train the rest.
+    const ok = ['target', 'slow', 'cap', 'visitors'].includes(result.stop);
+    await finish([s], ok, `bone-yard ${JSON.stringify({ ...result, gained, ticks, xpPerTick: Number((gained / Math.max(1, ticks)).toFixed(1)) })}`);
+}
+
+if (import.meta.main) {
+    const [account, ...rest] = process.argv.slice(2);
+    const cap = rest.map(a => /^CAP=(\d+)$/.exec(a)?.[1]).find(Boolean);
+    const level = rest.find(a => /^\d+$/.test(a));
+    if (!account) {
+        console.error('RESULT fail usage: bun scripts/route/bone-yard.ts <account> [prayer level] [CAP=<ticks>]');
+        process.exit(2);
+    }
+    await runBoneYard(account, level ? Number(level) : 99, cap ? Number(cap) : 12_000);
+}

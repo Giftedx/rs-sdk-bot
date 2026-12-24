@@ -124,9 +124,9 @@ test('BURY_HELD buries the held bones above a given reserve and is ok when they 
     // At Prayer 97 the 54 bones are 6,075 XP, far short of a level: still ok, every bury's XP was checked.
     const h=fixture({bones:60,rawXp:xpForLevel(97)*10});
     try{expect(await runPrayer(h.s,{target:99,cap:5000,maximum:1000000,reserve:6,held:true})).toMatchObject({ok:true,gained:0,buried:54,boneBank:6,xpGain:6075,stop:'input-insufficient',failure:'-'});}finally{h.dispose();}
-    // With nothing above the reserve there is nothing to prove.
-    const e=fixture({bones:6,rawXp:196875});
-    try{expect(await runPrayer(e.s,{target:99,cap:5000,maximum:1000000,reserve:6,held:true})).toMatchObject({ok:false,buried:0});}finally{e.dispose();}
+    // With nothing above the reserve the step has nothing to do, so the next step of its row can go on.
+    for(const bones of[6,0]){const e=fixture({bones,rawXp:196875});
+        try{expect(await runPrayer(e.s,{target:99,cap:5000,maximum:1000000,reserve:bones,held:true})).toMatchObject({ok:true,buried:0,xpGain:0,failure:'-'});}finally{e.dispose();}}
 });
 test('the market knights, the cow field and the Gnome battlefield walk to the Ardougne north bank; the south bank stays its own entry',()=>{
     expect(prayerBank({worldX:2654,worldZ:3304,level:0})).toEqual({x:2619,z:3332});
