@@ -68,6 +68,21 @@ test('a timed respawn far in the past is stale and gives no target', () => {
     expect(nextSnipe(sp.snapshot(late), late)).toBeNull();
 });
 
+test('a respawn longer than the last measured one keeps its time, is measured, and the miner waits for it', () => {
+    // Live IrnBru: the delay stayed at 1611 for a day while the rocks took 1645 to 1703, so HaggisBTW left 60 ticks early.
+    const sp = runiteSpotter(TICK, 1_640);
+    sp.observe([up(A), gone(B)], 0);
+    for (let t = 0; t <= 1_671; t++) sp.observe([t < 1_671 ? gone(A) : up(A), gone(B)], t * TICK);
+    expect(sp.snapshot(1_671 * TICK).respawnTicks).toBe(1_671);
+    const late = runiteSpotter(TICK, 1_640);
+    late.observe([up(A), up(B)], 0);
+    for (let t = 0; t <= 1_670; t++) late.observe([gone(A), up(B)], t * TICK);
+    const nowMs = 1_670 * TICK;
+    const only = { ...late.snapshot(nowMs), rocks: late.snapshot(nowMs).rocks.filter(r => r.x === A.x) };
+    expect(nextSnipe(only, nowMs)).toEqual({ x: A.x, z: A.z, dueTicks: -30 });
+    expect(snipeStep(nextSnipe(only, nowMs))?.action).toBe('wait');
+});
+
 test('the miner ignores a missing or old spotter record', () => {
     const dir = mkdtempSync(join(tmpdir(), 'runite-spot-'));
     const path = join(dir, 'spot.json');

@@ -45,8 +45,12 @@ export const SPOT_HEARTBEAT_MS = 5_000;
  * worker would.
  */
 export const SPOT_LOGIN_LEAD_TICKS = 25;
-/** Ticks after a timed respawn that a unit the spotter has not seen up still counts as due. */
-export const SPOT_LATE_TICKS = 5;
+/**
+ * Ticks after a timed respawn that a unit the spotter has not seen up still counts as due. The timed respawn uses the
+ * last measured delay, and the player count moves the next one: 116 live runite respawns gave 1610 to 1703 ticks, and
+ * up to 37 more than the one before. So the allowance is a 60th of the site's respawn (40 ticks for runite), at least 5.
+ */
+export const spotLateTicks = (respawnTicks: number): number => Math.max(5, Math.ceil(respawnTicks / 60));
 /** The longest spotter hold. After it the rerun logs in as before. */
 export const SPOT_HOLD_MAX_MS = 30 * 60_000;
 /** The time between two reads of the spot record while the hold runs. */
@@ -82,7 +86,7 @@ export function spotVerdict(spot: SpotRecord | null, o: { nowMs: number; account
     if (!by) return { kind: 'none', why: 'record has no spotter' };
     if (by === o.account.trim().toLowerCase()) return { kind: 'none', why: 'record is the account\'s own view' };
     const lead = o.leadTicks ?? SPOT_LOGIN_LEAD_TICKS;
-    const target = dueTarget(spot, o.nowMs, o.respawnTicks, SPOT_LATE_TICKS, LIVE_TICK_MS);
+    const target = dueTarget(spot, o.nowMs, o.respawnTicks, spotLateTicks(o.respawnTicks), LIVE_TICK_MS);
     if (!target) return { kind: 'none', why: 'no unit up or timed' };
     if (target.dueTicks <= lead) return { kind: 'ready', dueTicks: Math.max(0, target.dueTicks), x: target.x, z: target.z };
     return { kind: 'hold', dueTicks: target.dueTicks, x: target.x, z: target.z, known: target.known };
