@@ -1095,7 +1095,15 @@ async function runIkovGatherCombat(s: Session, job: IkovCombatJob, deadlineTick:
 
             const p = st?.player;
             if (p && Math.max(Math.abs(p.worldX - job.spotTile.x), Math.abs(p.worldZ - job.spotTile.z)) > 20) {
-                await walk(s, job.spotTile, `${job.label} recenter`);
+                // The drop of the last kill shows when this walk has begun: it ends the walk, and the loop takes the drop.
+                const wantedInView = () => {
+                    const cur = s.sdk.getState();
+                    return (cur?.groundItems ?? []).some(g => wantedDrop(g, cur, s.tick()));
+                };
+                const back = await walkPath(await sessionWalker(s), [{ x: job.spotTile.x, z: job.spotTile.z, tol: 2 }], {
+                    stop: () => s.tick() >= deadlineTick || died() || wantedInView(),
+                });
+                if (!back.ok && !wantedInView() && !died() && s.tick() < deadlineTick) await walk(s, job.spotTile, `${job.label} recenter`);
                 continue;
             }
 
