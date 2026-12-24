@@ -3,8 +3,8 @@ import { inDimintheisEstate, VARROCK_EAST_GATE } from '../src/quest/sweep-travel
 import { readFileSync } from 'node:fs';
 import type { Session } from '../../core/src/inprocess';
 import { spawnsByDistance } from '../../core/src/spawn-index';
-import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, inputsLeaveFirst, carryGathers, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
-import { buyFromShops, drainedMarkMs, drainedSellersWait, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
+import { CARRY_REACH, LIGHT_SOURCES, QUEST_PICKUP_SLOTS, MIN_PICKUP_SLOTS, bankPassWork, emptySteps, inputsLeaveFirst, carryGathers, shopFailedSpawns, netBankPass, questPickupSlots, gatherSlotRows, lightPlan, questGatherPlan, shopPlan, sweepBankView, sweepCarry } from '../src/quest/sweep-plan';
+import { buyFromShops, drainedMarkMs, drainedSellersWait, emptyInPack, lightAtBank, RESTOCK_MARK_SLACK_TICKS } from '../src/quest/sweep-travel';
 import { sellerShelf } from '../../core/src/shop-index';
 import { markShopItemDrained, resetDrainedShopsForTest } from '../../core/src/shop-memory';
 
@@ -97,6 +97,51 @@ test('a tinderbox that the quest needs stays in the pack, and a full pack skips 
     const full = fakeBank(Array.from({ length: 27 }, (_, slot) => ({ id: 225, count: 1, slot })), [{ id: CANDLE, count: 1 }, { id: TINDERBOX, count: 1 }]);
     expect(await lightAtBank(full.s, [{ lit: LIT_CANDLE, unlit: CANDLE, count: 1 }], false)).toBeNull();
     expect(full.calls).toEqual([]);
+});
+
+const VIAL = 229, VIAL_OF_WATER = 227;
+test('an owned vial of water fills the need for an empty vial, but not one that the quest needs itself', () => {
+    const need = new Map([[VIAL, 1], [233, 1]]);
+    const one = emptySteps(need, [], [{ id: VIAL_OF_WATER, count: 2 }]);
+    expect(one.steps).toEqual([{ id: VIAL, from: VIAL_OF_WATER, count: 1 }]);
+    expect([...one.need]).toEqual([[233, 1], [VIAL_OF_WATER, 1]]);
+    expect(need.get(VIAL)).toBe(1);
+    // An empty vial at hand, no vial of water, or one that the quest needs itself: nothing to empty.
+    expect(emptySteps(need, [{ id: VIAL, count: 1 }], [{ id: VIAL_OF_WATER, count: 2 }]).steps).toEqual([]);
+    expect(emptySteps(need, [], []).steps).toEqual([]);
+    expect(emptySteps(new Map([[VIAL, 1], [VIAL_OF_WATER, 1]]), [{ id: VIAL_OF_WATER, count: 1 }], []).steps).toEqual([]);
+    // Two empty vials and one spare vial of water: one is emptied, and one stays to be bought.
+    const part = emptySteps(new Map([[VIAL, 2], [VIAL_OF_WATER, 1]]), [], [{ id: VIAL_OF_WATER, count: 2 }]);
+    expect(part.steps).toEqual([{ id: VIAL, from: VIAL_OF_WATER, count: 1 }]);
+    expect([part.need.get(VIAL), part.need.get(VIAL_OF_WATER)]).toEqual([1, 2]);
+});
+
+test('the pack step clicks Empty on the vial of water, and again after a refused click', async () => {
+    const inventory = [{ id: 954, count: 1, slot: 0 }, { id: VIAL_OF_WATER, count: 1, slot: 1 }];
+    const clicks: string[] = [];
+    let refuse = 1, tick = 0;
+    const s = {
+        onTick: (cb: () => void) => { const t = setInterval(() => { tick++; cb(); }, 2); return () => clearInterval(t); },
+        sdk: {
+            getState: () => ({ inventory, tick }),
+            sendUseItem: async (slot: number, option: number) => {
+                clicks.push(`${slot}:${option}`);
+                if (refuse-- <= 0) inventory[slot]!.id = VIAL;
+                return { success: true };
+            },
+        },
+    } as unknown as Session;
+    expect(await emptyInPack(s, [{ id: VIAL, from: VIAL_OF_WATER, count: 1 }])).toBeNull();
+    expect(clicks).toEqual(['1:4', '1:4']);
+    expect(await emptyInPack(s, [{ id: VIAL, from: VIAL_OF_WATER, count: 1 }])).toBe('empty: no 227 in the pack for 229');
+});
+
+test('a floor item that the gather could not reach goes to the shops when one sells it', () => {
+    const why = 'gathered 0 of 1 item 229 (spawn)';
+    const plan = { gathers: [{ id: VIAL, count: 1, how: 'spawn' as const }, { id: 1978, count: 1, how: 'spawn' as const }], still: [] as { id: number; count: number }[], tools: [], coins: 0 };
+    expect(shopFailedSpawns(plan, why, () => true)).toEqual({ ...plan, gathers: [plan.gathers[1]!], still: [{ id: VIAL, count: 1 }] });
+    expect(shopFailedSpawns(plan, why, () => false)).toBe(plan);
+    expect(shopFailedSpawns(plan, 'gathered 0 of 1 item 229 (kill)', () => true)).toBe(plan);
 });
 
 test('shopPlan consolidates single-item purchases onto a shared shop already in the order', () => {
