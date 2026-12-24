@@ -59,7 +59,7 @@ import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, 
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
-import { legendsRowCoins } from '../../packages/workers/src/quest/legends-helpers';
+import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { QUEST_RESUME, resumeStart } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
@@ -96,6 +96,8 @@ export interface AccountView {
     packIds?: ReadonlySet<number>;
     /** Law runes on the Magic Guild shelf by the last recorded visit; set for the glass and goutweed rows. */
     guildLaws?: number;
+    /** True when the Ardougne Gem Merchant holds no ruby by the last recorded look; set for the legends-quest row. */
+    rubySoldOut?: boolean;
     /** The account's tile, for the boat fares of a coin quote. */
     pos?: { x: number; z: number; level: number };
     /** The last observed bank alone, for observedAccountView: a session view with no bank read adds its own pack. */
@@ -700,7 +702,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'legends-quest' && view?.bankObserved) {
         const owned: Record<number, number> = {};
         for (const [id, count] of view.ownedCounts ?? []) owned[id] = count;
-        return legendsRowCoins(owned, !!view.startedQuests?.has('legends quest'));
+        return legendsRowCoins(owned, !!view.startedQuests?.has('legends quest'), view.rubySoldOut);
     }
     // When Dragon bones (536) are already owned, Watch Tower skips the Catherby iron arrows / blue dragon steps,
     // leaving only watchtower-prep (Aemad/Jatix/Baker) and itwatchtower's 20 gp chasm toll.
@@ -836,7 +838,7 @@ export function resumeBeforeFarm(steps: readonly RowStep[], view: AccountView | 
             quest = name;
         }
         if (name !== quest) return i;
-        if (name === 'legends quest' && view.coins < legendsRowCoins(Object.fromEntries(view.ownedCounts ?? []), true)) return 0;
+        if (name === 'legends quest' && view.coins < legendsRowCoins(Object.fromEntries(view.ownedCounts ?? []), true, view.rubySoldOut)) return 0;
         const sweep = sweepQuestName(step.text);
         if (sweep && sweepFloor(sweep) > view.coins) return 0;
     }
@@ -1823,7 +1825,8 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
     const guildLaws = row === 'craft-flax' || row === 'herb-druids' ? guildLawShelf(ctx.account) : undefined;
-    const withShelf = (v: AccountView | null) => (v && guildLaws !== undefined ? { ...v, guildLaws } : v);
+    const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
+    const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || rubySoldOut) ? { ...v, guildLaws, rubySoldOut } : v);
     const view = (): AccountView | null => {
         if (!existsSync(statusPath)) return null;
         try { return withShelf(parseStatusView(JSON.parse(readFileSync(statusPath, 'utf8')), ctx.account)); } catch { return null; }

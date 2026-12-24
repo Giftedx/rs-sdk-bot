@@ -23,7 +23,7 @@ import { SPOT_SITES } from '../../../core/src/spot-hold';
 import { POTION_INPUT_DELAY, foodTotalHeal, recordOpHeldInputDelay } from '../../../core/src/sustain';
 import { eatBeforeWalk, sessionWalker, walkPath } from '../../../core/src/walk';
 
-import { CONTESTED_WORD, waitOfflineText } from '../../../core/src/wait-offline';
+import { CONTESTED_WORD, OFFLINE_WAIT_MAX_TICKS, waitOfflineText } from '../../../core/src/wait-offline';
 import { ARDY_PICK_LOCK_TICKS, classifyDruidRefusal, druidRefusalStep, messageCursor, pickLockOutcome, type PickLockOutcome } from '../bank-artisan/druid-loop-steps';
 import { liveDruidSiteCensus } from '../bank-artisan/druid-site-census';
 import { DRUID_SITE_BOUNDS } from '../bank-artisan/druid-site-contest';
@@ -58,6 +58,7 @@ import {
     LEGENDS_ITEMS,
     LEGENDS_PRAYER_POTS,
     LEGENDS_RUNE_WALL,
+    legendsRubySoldOut,
     legendsSummonPrayer,
     needsLegendsCavesAltarRecharge,
     obliShiloBuySpecs,
@@ -1231,18 +1232,34 @@ const SHILO_GEM_STANDS: Readonly<Record<string, { x: number; z: number }>> = {
 const SHILO_GEM_MIDDLE = { x: 2823, z: 3000 };
 /** Ticks before a known opening that are too few to cut a gem or drop extras first. */
 const GEM_OPENING_LEAD = 4;
-/** The ticks without a gem beside another player after which the mining goes on logged out. */
+/** The ticks without a gem beside another player after which the mining goes on logged out, without the knife kit. */
 export const SHILO_GEM_RIVAL_TICKS = 40;
-/** The logged-out wait: the full respawn delay of a gem rock, so the rerun finds all 7 rocks up. */
-const SHILO_GEM_OFFLINE_TICKS = SPOT_SITES['shilo-gems'].respawnTicks;
+/** The first look at the gem rate with the knife kit: one respawn round of the 7 rocks. */
+export const SHILO_GEM_ROUND_TICKS = 150;
+/** The most ticks for each gem at which the race with the knife kit goes on. */
+export const SHILO_GEM_RACE_TICKS = 75;
+
+/**
+ * Whether the mining beside other players goes on logged out. A gem rock gives a gem on 27.7% of the rolls at Mining 99,
+ * and a pickaxe alone rolls first 4 ticks after the rock opens. With the knife kit the first roll comes 1 tick after, so
+ * the race against two players gives a gem in about 42 ticks. Two players stood at the live rocks in each look of an hour.
+ */
+export const shiloGemsLeave = (o: { knifeKit: boolean; dry: number; elapsed: number; gems: number }): boolean => o.knifeKit
+    ? o.elapsed >= SHILO_GEM_ROUND_TICKS && o.elapsed > SHILO_GEM_RACE_TICKS * o.gems
+    : o.dry >= SHILO_GEM_RIVAL_TICKS;
+/**
+ * The logged-out wait. With the knife kit it is the full respawn delay of a gem rock, so the rerun finds all 7 rocks up.
+ * Without the kit a rerun beside players gives almost no gem and costs its login and a bank trip, so the wait is long.
+ */
+const SHILO_GEM_OFFLINE_TICKS = { kit: SPOT_SITES['shilo-gems'].respawnTicks, noKit: OFFLINE_WAIT_MAX_TICKS } as const;
 
 /**
  * The failure that ends the mining when another player takes the rocks. The runner waits logged out while a player stands
  * at the site (site=), then the quest goes on. Live HaggisAgain mined 4 gems in 846 ticks beside two players, and one gem
  * in 26 is a ruby. With no other player, 7 rocks give a gem in about 21 ticks.
  */
-export const shiloGemRivalError = (players: readonly string[]): string =>
-    `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS)} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
+export const shiloGemRivalError = (players: readonly string[], knifeKit: boolean): string =>
+    `legends-prep shilo gem rocks taken by ${players.join(',')} ${waitOfflineText(SHILO_GEM_OFFLINE_TICKS[knifeKit ? 'kit' : 'noKit'])} ${CONTESTED_WORD} ${siteToken('shilo-gems')}`;
 
 export async function mineAndCutShiloGems(
     q: QuestPrepHandle,
@@ -1265,7 +1282,8 @@ export async function mineAndCutShiloGems(
     await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     let nextCutTick = q.s.tick(), idleCutAt = -SWING_TICKS;
-    let gemXp = q.s.sdk.getSkillXp?.('mining') ?? 0, gemTick = q.s.tick();
+    const siteTick = q.s.tick();
+    let gemXp = q.s.sdk.getSkillXp?.('mining') ?? 0, gemTick = siteTick, gems = 0;
     const box = RESOURCE_SITES['shilo-gems'];
     const rivals = (): string[] => (q.st()?.nearbyPlayers ?? [])
         .map((p: any) => ({ name: String(p.name), x: p.worldX ?? p.x, z: p.worldZ ?? p.z }))
@@ -1313,10 +1331,14 @@ export async function mineAndCutShiloGems(
         if (calm || gemsHeld()) await cutPresent();
         if (missingCutIds.every((id) => q.has(id))) break;
         const xpNow = q.s.sdk.getSkillXp?.('mining') ?? 0;
-        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); }
-        if (!rocksUp() && q.s.tick() - gemTick >= SHILO_GEM_RIVAL_TICKS) {
+        if (xpNow > gemXp) { gemXp = xpNow; gemTick = q.s.tick(); gems++; }
+        const race = { knifeKit: Boolean(findKnifeResetLog(q.inv(), fletchLevel)), dry: q.s.tick() - gemTick, elapsed: q.s.tick() - siteTick, gems };
+        if (!rocksUp() && shiloGemsLeave(race)) {
             const others = rivals();
-            if (others.length) await q.fail(shiloGemRivalError(others));
+            if (others.length) {
+                console.log(`LEGENDS_GEM_RACE ${JSON.stringify({ ...race, others })}`);
+                await q.fail(shiloGemRivalError(others, race.knifeKit));
+            }
         }
         if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
@@ -2176,7 +2198,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     const obliNeed = planObliShiloNeed(bank);
     const needObliNow = hasObliShiloNeed(obliNeed);
     const deferObliToShilo = process.env.LEG_PREP_ONLY !== '1' && needObliNow;
-    const gemShop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    const gemShop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
     const anyGemMissing = LEGENDS_GEM_PAIRS.some(([cutId]) => (bank[cutId] ?? 0) === 0);
     const needResetLog = anyGemMissing
@@ -2284,6 +2306,12 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
     await buyFromNpcShop(q, /^obli$/i, specs);
 }
 
+/** The gems that the Gem Merchant's shelf lacks, by the shop record and by this account's own visit. */
+const gemSoldOut = (q: QuestPrepHandle) => {
+    const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, soldOut = Boolean(q.s.name && legendsRubySoldOut(q.s.name));
+    return (cutId: number) => (cutId === ruby && soldOut) || isShopItemDrained(/^gem merchant$/i, cutId);
+};
+
 /** A run that starts again before the golden bowl (quest-legends.ts LEG_B_BOWL) and owns no ruby buys the missing gems in
  *  East Ardougne when its coins pay for the ruby, then goes back to the Shilo cart. Other players empty the Shilo rocks:
  *  live FastHaggis mined 29 gems in 3,100 ticks there, and none was a ruby. */
@@ -2296,7 +2324,7 @@ export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
     await openBankChecked(q, 'gem shop bank');
     await depositAllExcept(q, new Set());
     const bank = bankCounts(q.s);
-    const shop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    const shop = legendsArdougneGemShopPlan(bank, gemSoldOut(q));
     console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
     const buy = shop.specs.some((s) => s.id === ruby);
     if (!buy && onKaramja()) return;

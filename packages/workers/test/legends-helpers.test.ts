@@ -40,9 +40,9 @@ import {
     planYommiSeedStep,
     recordLegendsDialogPage,
 } from '../src/quest/legends-helpers';
-import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon } from '../src/quest/legends-prep';
+import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1025,6 +1025,14 @@ describe('ensurePrayerPots', () => {
         const noRuby = legendsRowCoins({ 995: 19 }, true);
         expect(legendsArdougneGemShopPlan({ 995: noRuby, 1605: 1, 1607: 1 }).specs.map((s) => s.id)).toEqual([1603]);
         for (const id of [1603, 1619, 730]) expect(legendsRowCoins({ 995: 19, [id]: 1 }, true)).toBe(LEGENDS_STARTED_COINS);
+        // A sold-out shelf asks no ruby price: the ruby comes from the Shilo rocks.
+        expect(legendsRowCoins({ 995: 19 }, true, true)).toBe(LEGENDS_STARTED_COINS);
+        const look = (at: number, count: number) => ({ at, tick: 1, bot: 'A', shop: 'ardougne-gem-stall', items: [{ id: 1603, name: 'Ruby', count }] });
+        const refill = 60_000 * 400;
+        expect(legendsRubySoldOut('A', 1_000, [])).toBe(false);
+        expect(legendsRubySoldOut('A', 1_000, [look(0, 0), look(500, 1)])).toBe(false);
+        expect(legendsRubySoldOut('A', refill - 1, [look(0, 0)])).toBe(true);
+        expect(legendsRubySoldOut('A', refill, [look(0, 0)])).toBe(false);
         // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
         const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
         expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);
@@ -1633,12 +1641,20 @@ async function gemSiteWithRival(rollsWanted: number, players: { name: string; x:
 }
 
 describe('Shilo gem rocks beside a rival that takes each rock 4 ticks after it opens', () => {
-    test('40 ticks without a gem beside another player end in a logged-out wait at the site', async () => {
+    test('a round without a gem beside another player ends in a logged-out wait at the site', async () => {
         const why = await gemSiteWithRival(99, [{ name: 'Rival', x: 2820, z: 2999 }]).then(() => '', (e: Error) => e.message);
         expect(why).toMatch(/shilo gem rocks taken by Rival wait_offline=200 contested site=shilo-gems/);
         expect(isContestedWait(why)).toBe(true);
         expect(parseSiteToken(why)).toBe('shilo-gems');
-        expect(Number(why.match(/at=(\d+)/)![1])).toBeLessThan(100 + 60);
+        expect(Number(why.match(/at=(\d+)/)![1])).toBeLessThan(100 + 180);
+    });
+
+    test('without the knife kit 40 dry ticks end the race, with it a rate worse than 75 ticks for each gem', () => {
+        expect(shiloGemsLeave({ knifeKit: false, dry: 39, elapsed: 39, gems: 0 })).toBe(false);
+        expect(shiloGemsLeave({ knifeKit: false, dry: 40, elapsed: 400, gems: 9 })).toBe(true);
+        expect(shiloGemsLeave({ knifeKit: true, dry: 120, elapsed: 149, gems: 0 })).toBe(false);
+        expect(shiloGemsLeave({ knifeKit: true, dry: 90, elapsed: 150, gems: 1 })).toBe(true);
+        expect(shiloGemsLeave({ knifeKit: true, dry: 90, elapsed: 420, gems: 10 })).toBe(false);
     });
 
     test('a player outside the site does not end the mining', async () => {

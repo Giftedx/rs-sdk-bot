@@ -2,6 +2,7 @@
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { KNIFE } from '../gather/knife-reset';
 import { fireMeleeWeapon } from './sweep-plan';
+import { readShopSeenFor, shelfNow } from '../../../core/src/shop-seen';
 import { journalText } from '../../../core/src/quest-journal';
 import { findAttackerNpc } from '../../../core/src/prayer-guard';
 import { censusTicksPerHerb, CONTESTED_REFUSALS_PER_100, isSiteContested, UNCONTESTED_TICKS_PER_HERB, type ContestSite } from '../bank-artisan/druid-site-contest';
@@ -1248,16 +1249,27 @@ export function planLegendsCoinBudget(miss: {
     return Math.max(1500, guild + cosmic + obli + 1200);
 }
 
+/** The refill of the merchant's ruby: 1 each 60,000 ticks (ardougne_east.inv ardougnegemstall). */
+const LEGENDS_RUBY_STOCK = { stock: 1, refillTicks: 60_000 } as const;
+/**
+ * Whether the Ardougne Gem Merchant holds no ruby, by the newest look of any own account (core/src/shop-seen.ts). False
+ * with no look on record. Live HaggisAgain farmed 1,350 coins and walked from Shilo to Ardougne for it, 45 minutes after
+ * another own account saw the shelf empty.
+ */
+export function legendsRubySoldOut(account: string, now = Date.now(), seen = readShopSeenFor(account, 'Ardougne Gem Stall.')): boolean {
+    return shelfNow(seen, LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId, { ...LEGENDS_RUBY_STOCK, now }) === 0;
+}
+
 /**
  * The coins that the legends-quest row needs before it starts. Live FastHaggis started it with 3,238 coins against a budget of
  * 5,570: the prep sold steel goods for 1,559 more and spent all but 19, and Captain Barnaby asks 30.
  * The cave wall takes the Soul rune. A started quest that still owns it has the shops of the prep ahead, so it needs the
  * budget too: with 719 coins the prep of live FastHaggis bought law runes for 717. A run without its ruby also needs the
- * ruby's price, until the Book of Binding shows that the gems are spent.
+ * ruby's price, until the Book of Binding shows that the gems are spent. With `rubySoldOut` it mines the ruby at Shilo.
  */
-export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean): number {
+export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean, rubySoldOut = false): number {
     const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!;
-    const needRuby = !owned[ruby.cutId] && !owned[ruby.uncutId] && !owned[LEGENDS_ITEMS.book];
+    const needRuby = !rubySoldOut && !owned[ruby.cutId] && !owned[ruby.uncutId] && !owned[LEGENDS_ITEMS.book];
     if (started && !owned[LEGENDS_ITEMS.soul]) return needRuby ? ruby.cost + LEGENDS_ARDY_GEM_COIN_RESERVE : LEGENDS_STARTED_COINS;
     return planLegendsCoinBudget(missingLegendsSupplies(owned)) + (needRuby ? ruby.cost : 0);
 }
