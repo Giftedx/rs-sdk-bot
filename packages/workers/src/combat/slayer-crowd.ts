@@ -1,6 +1,8 @@
-// The price of a Slayer camp that other players hold, in logged-in ticks: stay, another camp of the same task, or a new task
-// from Turael. The players of a camp share its respawns, so the time for a kill grows with their number.
-// Bench cases: extra:slayer-hellhounds (one player alone) and extra:slayer-hellhounds-crowd (ten others in the count).
+// The price of a Slayer camp that other players hold, in logged-in ticks: stay, wait logged out until players leave, another
+// camp of the same task, or a new task from Turael. The players of a camp share its respawns, so the time for a kill grows
+// with their number.
+// Bench cases: extra:slayer-hellhounds (one player alone), extra:slayer-hellhounds-crowd (ten others in each count) and
+// extra:slayer-hellhounds-crowd-leaves (ten others in the first count, then none).
 import { cheapestSite } from '../../../core/src/site-census';
 
 /**
@@ -84,6 +86,51 @@ export function slayerCampLoss(site: Tile, left: number, others: number, waited 
 /** Whether a new task from Turael costs less than the rest of this one. Only a camp with other players can cost that much. */
 export const crowdLeaves = (site: Tile, left: number, others: number, waited = 0): boolean =>
     others >= COMPANY && slayerCampLoss(site, left, others, waited) > SKIP_MARGIN * SLAYER_SKIP_LOSS;
+
+/** The wait must save this many ticks: a relog costs 6 on each board, and the logout and the login take about 25. */
+const CROWD_WAIT_GAIN = 150;
+
+/**
+ * Ticks that `left` kills lose to the other players against the same camp with nobody in it. One kill with its walk takes
+ * 4 ticks and one for each 2 HP: 62 ticks a hellhound, 60 a fire giant and 43 a lesser demon, live and in practice.
+ */
+export function crowdDelay(site: Tile, left: number, others: number): number {
+    const stock = stockOf(site);
+    return stock ? left * Math.max(0, stock[1] * (1 + CROWD_SHARE * others) - 4 - stock[0] / 2) : 0;
+}
+
+/** Whether to wait logged out before the walk to this camp: logged-out time costs no board tick. */
+export const crowdWaits = (site: Tile, left: number, others: number): boolean =>
+    others >= COMPANY && crowdDelay(site, left, others) > CROWD_WAIT_GAIN;
+
+export const CROWD_LOOK_MS = 30_000;
+/** 30 minutes of looks. After them the crowd rule decides as before. */
+export const CROWD_MAX_LOOKS = 60;
+/** Good counts in a row that end the wait: a player that banks is away for one or two. */
+export const CROWD_CLEAR_LOOKS = 3;
+
+export type CrowdWait = { end: 'clear' | 'timeout' | 'feed-error' | 'stopped'; looks: number; others: number };
+
+/** Counts the players of a camp until `holds` is false for CROWD_CLEAR_LOOKS counts. The caller is logged out. */
+export async function waitCrowdGone(o: {
+    others: number;
+    count: () => Promise<number | null>;
+    holds: (others: number) => boolean;
+    sleep: (ms: number) => Promise<unknown>;
+    stop: () => boolean;
+}): Promise<CrowdWait> {
+    let others = o.others, clear = 0;
+    for (let looks = 1; ; looks++) {
+        await o.sleep(CROWD_LOOK_MS);
+        if (o.stop()) return { end: 'stopped', looks, others };
+        const now = await o.count();
+        if (now === null) return { end: 'feed-error', looks, others };
+        others = now;
+        clear = o.holds(others) ? 0 : clear + 1;
+        if (clear >= CROWD_CLEAR_LOOKS) return { end: 'clear', looks, others };
+        if (looks >= CROWD_MAX_LOOKS) return { end: 'timeout', looks, others };
+    }
+}
 
 /** The camp of a task with the lowest price: its kills, plus the ticks to earn the XP that weaker monsters do not give. */
 export function pickSlayerSite<T extends Tile>(sites: readonly T[], others: readonly number[], left: number): number {

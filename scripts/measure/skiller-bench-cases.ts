@@ -1662,15 +1662,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     })),
     // Hellhounds from inside the Taverley camp. The plain case is one player alone and needs all 31 kills. It resumes
     // in the camp with no antipoison, so it must not leave for one. -crowd puts ten
-    // players in the count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker takes a new task.
-    ...([['', 31, 51], ['-crowd', 34, 10]] as const).map(([name, left, target]): BenchCase => ({
+    // players in each count (slayer-crowd.ts crowdLeaves) with the 34 kills of the live stop, so the worker waits logged out
+    // and then takes a new task. -crowd-leaves starts at Vannaka and has nobody after the first count: the
+    // worker logs in again and keeps the task.
+    ...([['', 31, 51, ''], ['-crowd', 34, 10, '10'], ['-crowd-leaves', 31, 51, '10,0']] as const).map(([name, left, target, crowd]): BenchCase => ({
       key: 'extra:slayer-hellhounds' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: [String(target), 'CAP=4800', ...(name ? ['CROWD=hellhounds:10'] : [])], timeoutMs: 120_000,
-      pass: (s: string) => ok(s) && (name
+      scriptArgs: [String(target), 'CAP=4800', ...(crowd ? ['CROWD=hellhounds:' + crowd] : [])], timeoutMs: 120_000,
+      pass: (s: string) => ok(s) && (name !== '-crowd-leaves' || /SLAYER_CROWD_WAIT .*"end":"clear","looks":3,"others":0/.test(s)) && (name === '-crowd'
         ? /MILESTONE slayer skip=hellhounds left=34 others=10/.test(s) && !/slayer task=hellhounds/.test(s)
         : s.split(/\r?\n/).includes('MILESTONE slayer task=hellhounds credited=31 xp=35960')),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+      presetConfig: { position: name === '-crowd-leaves' ? { x: 3145, z: 9914, level: 0 } : { x: 2868, z: 9833, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
         varps: { 43: 1, 394: left, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 175, count: 4 }, { id: 329, count: 40 }] },

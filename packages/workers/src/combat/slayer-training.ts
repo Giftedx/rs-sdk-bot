@@ -1,6 +1,6 @@
 // Turael and Vannaka task tables, slayer_category and corresponding server map NPC spawns.
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
-import { accountOf, finish, getWorld, openBot, sessionDied } from '../../../core/src/bot';
+import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
 import { depositPack } from '../../../core/src/deposit';
@@ -25,7 +25,7 @@ import { isLiveWorld } from '../../../core/src/websocket-proxy';
 import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
-import { isStopFilePresent } from '../stop';
+import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
 import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
@@ -34,7 +34,7 @@ import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMoryt
 import { createMeleeBossFlick } from '../quest/mm-helpers';
 import { TAVERLEY_ROUTE } from './melee-gather';
 import { slayerBones } from './slayer-bones';
-import { crowdLeaves, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks } from './slayer-crowd';
+import { crowdLeaves, crowdWaits, isCrowdStall, meanOthers, pickSlayerSite, slayerKillTicks, waitCrowdGone, type CrowdWait } from './slayer-crowd';
 import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
@@ -591,9 +591,12 @@ const CROWD_WAIT_TICKS = 1_500;
 /** slayer_master.rs2 slayer_master_assign: Turael replaces a task that is not in his own table (~has_turael_task). */
 export const turaelReplaces = (name: string): boolean => !Object.hasOwn(SLAYER_CAMPS, name);
 
-/** Counts the other players in a box: the live world feed, or the CROWD=<task>:<n> argument of a practice run. */
+/**
+ * Counts the other players in a box: the live world feed, or the CROWD=<task>:<n>[,<m>] argument of a practice run. `then`
+ * is the count of each look after the first one.
+ */
 type Census = (task: string, box: SiteBox) => number;
-export type PracticeCrowd = { task: string; players: number };
+export type PracticeCrowd = { task: string; players: number; then?: number };
 export async function readSlayerCensus(account: string, server: string | undefined, practice?: PracticeCrowd, read = () => readWorldRoster()): Promise<Census | null> {
     if (!isLiveWorld(server)) return practice ? task => task === practice.task ? practice.players : 0 : null;
     try {
@@ -2596,7 +2599,9 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
 }
 
 export async function runSlayerTraining(s: Session, target: number, cap: number, interrupted: () => boolean, practiceCrowd?: PracticeCrowd, amuletXp?: number) {
-    const start = s.tick(), born = s.sdk.getState()?.player;
+    // A relog (waitOutCrowd) replaces `s`, whose ticks count from 0 again: `now` counts on.
+    let relogTicks = 0, born = s.sdk.getState()?.player;
+    const now = () => relogTicks + s.tick(), start = now();
     const poison: PoisonState = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
     // Ignore stale poison messages predating this session.
     for (const m of s.sdk.getState()?.gameMessages ?? []) {
@@ -2610,9 +2615,40 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const stop = () => {
         const state = s.sdk.getState(), p = state?.player;
         return !p || !born || sessionDied(born, p) || p.isDead || slayerHpSpent(p.hp, s.sdk.getInventory()) || inWilderness(p.worldX, p.worldZ) ||
-            s.tick() - start >= cap || interrupted();
+            now() - start >= cap || interrupted();
     };
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
+    /** Waits logged out until the players of a camp leave room, and logs in again. Returns the last count. */
+    const waitOutCrowd = async (name: string, site: Point, left: number, others: number): Promise<number> => {
+        if (!crowdWaits(site, left, others) || !await relogAllowed(s)) return others;
+        const old = s, server = accountServer(old.name), live = isLiveWorld(server), bank = old.bankView?.() ?? null;
+        const practice = practiceCrowd && { ...practiceCrowd, players: practiceCrowd.then ?? practiceCrowd.players };
+        let wait: CrowdWait = { end: 'timeout', looks: 0, others };
+        console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, others }));
+        try {
+            s = await relogSession(old, { beforeLogin: async () => {
+                wait = await waitCrowdGone({
+                    others, holds: n => crowdWaits(site, left, n), stop: interrupted,
+                    count: async () => (await readSlayerCensus(old.name, server, practice))?.(name, slayerSiteBox(site)) ?? null,
+                    sleep: ms => live ? Bun.sleep(ms) : Promise.resolve(),
+                });
+                if (wait.end === 'stopped') throw Error('Slayer stopped in the crowd wait');
+            } });
+        } catch (error) {
+            if (isRelogEnded(old)) throw error;
+            console.log('SLAYER_CROWD_WAIT refused ' + String(error).slice(0, 160)); // Still logged in: the crowd rule decides.
+            return others;
+        }
+        // The bank stays as it is while the account is logged out: without this view the next task starts with a bank trip.
+        const view = s.bankView;
+        s.bankView = () => view?.() ?? bank;
+        relogTicks += old.tick();
+        poison.immuneUntil -= old.tick();
+        poison.seenTick = -1;
+        born = s.sdk.getState()?.player;
+        console.log('SLAYER_CROWD_WAIT ' + JSON.stringify({ task: name, left, ...wait }));
+        return wait.others;
+    };
     let lawVisits = 0;
     let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start, crowded = false;
     while (!done()) {
@@ -2711,6 +2747,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             return { site: camps[i]!, others: others[i]! };
         };
         let at = siteFor(task.name, task.left);
+        if (turaelReplaces(task.name)) at.others = await waitOutCrowd(task.name, at.site, task.left, at.others);
         if (turaelReplaces(task.name) && crowdLeaves(at.site, task.left, at.others)) {
             skips++;
             console.log('MILESTONE slayer skip=' + task.name + ' left=' + task.left + ' others=' + at.others);
@@ -2734,15 +2771,15 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         tasks++;
         kitBanked = taskKitBanked(s.bankView?.() ?? [], [...s.sdk.getInventory(), ...s.sdk.getEquipment()]);
         console.log('MILESTONE slayer task=' + activeName + ' credited=' + credited + ' xp=' + (skill()!.experience - before));
-        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: s.tick() - taskFrom, at: s.tick() - start }));
-        taskFrom = s.tick();
+        console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
+        taskFrom = now();
     }
     await leaveCamp(s, walk, stop);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];
     }));
-    return { tasks, kills, skips, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: s.tick() - start, meleeXp };
+    return { tasks, kills, skips, xp: skill()!.experience - initial!, level: skill()!.baseLevel, ticks: now() - start, meleeXp };
 }
 
 export function parseSlayerTrainingArgs(argv: readonly string[], envCap = process.env.CAP) {
@@ -2753,11 +2790,11 @@ export function parseSlayerTrainingArgs(argv: readonly string[], envCap = proces
     const levels = args.filter(a => !a.startsWith('CAP=') && !a.startsWith('CROWD=') && !a.startsWith('AMULET_XP='));
     const amuletXp = grinds[0] === undefined ? undefined : Number(grinds[0].slice(10));
     const cap = Number(caps[0]?.slice(4) ?? envCap ?? 1_500_000), target = Number(levels[0] ?? 99);
-    const crowd = crowds[0] === undefined ? undefined : /^CROWD=([a-z ]+):(\d+)$/.exec(crowds[0]);
+    const crowd = crowds[0] === undefined ? undefined : /^CROWD=([a-z ]+):(\d+)(?:,(\d+))?$/.exec(crowds[0]);
     if (!account || levels.length > 1 || crowds.length > 1 || crowd === null || grinds.length > 1 || (amuletXp !== undefined && !(amuletXp > 0)) || caps.length > 1 || !Number.isSafeInteger(cap) || cap < 1 || !Number.isSafeInteger(target) || target < 2 || target > 99) {
-        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players, practice only>] [AMULET_XP=<Slayer XP that prices the amulet, benches only>]');
+        throw Error('Usage: bun scripts/route/slayer-training.ts <account> [targetLevel=99] [CAP=ticks] [CROWD=<task>:<players>[,<players at the next looks>], practice only] [AMULET_XP=<Slayer XP that prices the amulet, benches only>]');
     }
-    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]) } } : {}), ...(amuletXp === undefined ? {} : { amuletXp }) };
+    return { account, cap, target, ...(crowd ? { crowd: { task: crowd[1]!, players: Number(crowd[2]), ...(crowd[3] ? { then: Number(crowd[3]) } : {}) } } : {}), ...(amuletXp === undefined ? {} : { amuletXp }) };
 }
 
 export async function runSlayerTrainingCli(argv: readonly string[] = process.argv.slice(2)) {
@@ -2766,13 +2803,14 @@ export async function runSlayerTrainingCli(argv: readonly string[] = process.arg
     if (isStopFilePresent(account, holds)) throw Error('Slayer owner stop before login');
     const s = await openBot(account);
     let stopped = false;
-    s.ended?.then(() => { stopped = true; });
+    // The watch follows the new session of a crowd wait.
+    const watch = watchWorkerStop(s, () => stopped, holds);
     const interrupt = () => { stopped = true; };
     process.once('SIGINT', interrupt);
     process.once('SIGTERM', interrupt);
     let detail: string, ok = false;
     try {
-        const result = await runSlayerTraining(s, target, cap, () => stopped || isStopFilePresent(account, holds), crowd, amuletXp);
+        const result = await runSlayerTraining(s, target, cap, watch.isStopped, crowd, amuletXp);
         detail = JSON.stringify(result);
         ok = true;
     } catch (e) {
