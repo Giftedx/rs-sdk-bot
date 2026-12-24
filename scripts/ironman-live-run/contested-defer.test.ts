@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
-import { afterLostRace, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, withoutWaiting, writeSiteMemory } from './contested-defer';
+import { afterLostRace, clearSiteWait, readSiteWait, writeSiteWait, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -243,4 +243,26 @@ test('the stage failure names the contested row', () => {
     const e = rowContestedError('plan-40-rune-axe', 'heroes-runite');
     expect(isRowContested(`[run-module] Stage failed: ${e.message}`)).toBe(true);
     expect(isRowContested('RESULT fail Error: runite: depleted after 0t wait_offline=2402 contested site=heroes-runite')).toBe(false);
+});
+
+test('a new process reads the site wait of its own stage until the wait ends', () => {
+    const root = mkdtempSync(join(tmpdir(), 'site-wait-'));
+    try {
+        const stage = 'plan-59-legends-quest';
+        const wait = { stage, result: 'RESULT fail legends-prep shilo gem rocks taken by A wait_offline=3000 contested site=shilo-gems', untilMs: 1_200_000 };
+        expect(readSiteWait('HaggisNew', stage, root)).toBeNull();
+        writeSiteWait('HaggisNew', wait, root);
+        expect(readSiteWait('haggisnew', stage, root)).toEqual(wait);
+        // Another account and another stage have no wait.
+        expect(readSiteWait('HaggisBTW', stage, root)).toBeNull();
+        expect(readSiteWait('HaggisNew', 'plan-60-rune-pickaxe', root)).toBeNull();
+        // A wait for a shop shelf names no site.
+        writeSiteWait('HaggisBTW', { ...wait, result: 'RESULT fail wait_offline=3000 contested' }, root);
+        expect(readSiteWait('HaggisBTW', stage, root)).toBeNull();
+        clearSiteWait('HaggisNew', root);
+        clearSiteWait('HaggisNew', root);
+        expect(readSiteWait('HaggisNew', stage, root)).toBeNull();
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
 });

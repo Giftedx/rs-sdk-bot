@@ -2,8 +2,8 @@
 // row that does not need it, and looks at the site again at the next stage edge. The world feed census costs no
 // logged-in tick (packages/core/src/site-census.ts), and a login that finds the rocks taken costs 348 ticks on each open
 // board (live NotHaggis plan-40-rune-axe, both runite rocks held by two players for more than an hour).
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { writeAtomicFile } from '../../packages/core/src/atomic-file';
 import { liveRoot } from '../../packages/core/src/practice-paths';
 import { censusExclude, parseSiteToken, playersIn, readWorldRoster, RESOURCE_SITES, siteToken, type ResourceSite, type RosterRow } from '../../packages/core/src/site-census';
@@ -247,4 +247,25 @@ export async function siteDefers(o: Parameters<typeof lookAtSite>[0] & {
         log(`[live-runner] SITE_LOOK ${JSON.stringify({ stage: o.stage, site: o.site, read, ...look, defer, why, memory })}`);
         if (defer || !('error' in look) || read === 2 || o.readAgain === false) return defer;
     }
+}
+
+/** A logged-out wait at a contested site: the stage, the RESULT line that asked for it and the time that its rest ends. */
+export interface SiteWait { stage: string; result: string; untilMs: number }
+const siteWaitPath = (account: string, root: string) => join(root, 'site-wait', `${account.toLowerCase()}.json`);
+/**
+ * Records the wait, so a new runner process goes on with it. A release that lands in the wait ends the process, and the
+ * row starts again from its first step: without the record its login skips the rest of the wait and the site census.
+ */
+export function writeSiteWait(account: string, wait: SiteWait, root = liveRoot()): void {
+    const path = siteWaitPath(account, root);
+    mkdirSync(dirname(path), { recursive: true });
+    writeAtomicFile(path, JSON.stringify(wait));
+}
+export const clearSiteWait = (account: string, root = liveRoot()): void => rmSync(siteWaitPath(account, root), { force: true });
+/** The wait that an ended process left for this stage; null for another stage, a result with no site, or no record. */
+export function readSiteWait(account: string, stage: string, root = liveRoot()): SiteWait | null {
+    try {
+        const w = JSON.parse(readFileSync(siteWaitPath(account, root), 'utf8')) as SiteWait;
+        return w.stage === stage && parseSiteToken(w.result) && Number.isFinite(w.untilMs) ? w : null;
+    } catch { return null; }
 }

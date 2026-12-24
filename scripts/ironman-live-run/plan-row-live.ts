@@ -54,7 +54,7 @@ import { BIG_BONES, BIG_BONE_XP, DRAGON_BONES, DRAGON_BONE_XP, prayerBonesTarget
 import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
-import { DEFER_SITE_ENV, rowContestedError } from './contested-defer';
+import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
 import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_MAX_HERB_PICKS, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
@@ -1995,6 +1995,22 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         if (xp == null || !Number.isFinite(xp) || xp < 0) return undefined;
         return Math.min(xp, xpForLevel(trains.level), XP_99);
     });
+    /** Rests logged out for `ms`, then holds the login while another player stands at the site that `result` names. */
+    const restOffline = async (result: string, ms: number) => {
+        // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
+        const runite = isContestedWait(result) && /\brunite\b/.test(result);
+        const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
+        await sleepOffline(ms, stop);
+        if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
+        // A site that another player still stands at keeps the rerun logged out (core/src/site-census.ts).
+        const gate = await gateRerunLogin({
+            result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
+        });
+        if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
+        await holdIfOfflineReleaseMoved(runite && spotterWake(Date.now()));
+        abortIfFlagged();
+        clearSiteWait(ctx.account);
+    };
     const runStep = async (text: string, step: RowStep | null = null) => {
         markRecords(row, text.slice(0, 120));
         const execute = () => recoverTrip(() => runOnce(text), step?.trains);
@@ -2017,19 +2033,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 const { start, tick } = await practiceOfflineWait(port, wait);
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
+                if (lostSite) writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) });
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
-                const runite = isContestedWait(result) && /\brunite\b/.test(result);
-                const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
-                await sleepOffline(offlineWaitMs(wait), stop);
-                if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
-                // A site that another player still stands at keeps the rerun logged out (core/src/site-census.ts).
-                const gate = await gateRerunLogin({
-                    result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
-                });
-                if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
-                await holdIfOfflineReleaseMoved(runite && spotterWake(Date.now()));
+                await restOffline(result, offlineWaitMs(wait));
             }
             previous = result;
             result = await execute();
@@ -2097,6 +2104,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const firstDecisions = info.spec.steps.map((_, i) => decideStep(i));
     const idle = rowIdle(info.spec.steps, curView, (_, i) => firstDecisions[i]!);
     if (idle) emit(`PLAN_ROW_IDLE ${JSON.stringify({ stage: stage.id, why: 'every step skips: no bank pass and no coin farm', steps: firstDecisions.map(d => d.why) })}`);
+    // A process that ended in a logged-out wait at a contested site left the wait on record: go on with it before a login.
+    const siteWait = idle || (activeSession && !activeEnded) ? null : readSiteWait(ctx.account, stage.id);
+    if (siteWait) {
+        const ms = Math.max(0, siteWait.untilMs - Date.now());
+        emit(`PLAN_ROW_SITE_WAIT_RESUMED ${JSON.stringify({ stage: stage.id, site: parseSiteToken(siteWait.result), ms })}`);
+        await restOffline(siteWait.result, ms);
+    }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
     const prepareFood = !idle && row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
     if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool)) {
