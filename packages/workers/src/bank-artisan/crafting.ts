@@ -13,6 +13,7 @@ import { componentId } from '../../../core/src/logout';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
+import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isServiceWindowOpen } from '../../../core/src/windows';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -2905,6 +2906,8 @@ export type EntranaGlassOptions = {
     returnPort: boolean;
     /** Telekinetic Grab the water spawns with banked law and air runes (TELEGRAB=1). Off by default: it spends laws a teleport float holds. */
     telegrab: boolean;
+    /** Laws that a later row needs (WALK_RESERVE_COUNTS lawrune): the Grabs leave them in the bank. */
+    lawReserve: number;
     /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
     waitRespawn: boolean;
     /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
@@ -2941,10 +2944,10 @@ export function entranaSeaweedTake(
     return canTelegrab ? 'telegrab' : 'skip';
 }
 
-/** Law (and air) runes to take from the bank: two casts a cycle for the glass left, plus one spare cycle. */
-export function entranaTelegrabRunes(remaining: number, bucketCount: number, magicLevel: number, banked: number): number {
+/** Law (and air) runes to take from the bank: two casts a cycle for the glass left, plus one spare cycle, less the laws a later row holds. */
+export function entranaTelegrabRunes(remaining: number, bucketCount: number, magicLevel: number, banked: number, reserve = 0): number {
     if (magicLevel < TELEGRAB_MAGIC || remaining <= 0 || bucketCount < 1) return 0;
-    return Math.min(banked, 2 * (Math.ceil(remaining / bucketCount) + 1));
+    return Math.min(Math.max(0, banked - reserve), 2 * (Math.ceil(remaining / bucketCount) + 1));
 }
 
 export function entranaGlassOptions(env: Record<string, string | undefined>): EntranaGlassOptions {
@@ -2972,6 +2975,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         members: env.MEMBERS === '1',
         returnPort: env.RETURN_MAINLAND !== '0',
         telegrab: env.TELEGRAB === '1',
+        lawReserve: envReserveCounts(env)?.lawrune ?? 0,
         waitRespawn: env.SEAWEED_WAIT === '1',
         keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
         keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? env.KEEP_MOLTEN_GLASS === '1' : (targetLevel !== undefined && targetLevel >= 46),
@@ -3507,7 +3511,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     const lawRow = bankItems.find(i => i.id === LAW_RUNE && i.count > 0);
                     const airRow = bankItems.find(i => i.id === AIR_RUNE && i.count > 0);
                     const casts = Math.min(
-                        entranaTelegrabRunes(remainingTargetCount(), o.bucketCount, magic, held(LAW_RUNE) + (lawRow?.count ?? 0)),
+                        entranaTelegrabRunes(remainingTargetCount(), o.bucketCount, magic, held(LAW_RUNE) + (lawRow?.count ?? 0), o.lawReserve),
                         held(AIR_RUNE) + (airRow?.count ?? 0),
                     );
                     // Far banks (e.g. Catherby) may spend one Falador/Lumbridge teleport (1 Law + 3 Air) en route to Port Sarim.

@@ -21,12 +21,13 @@ import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/sm
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
 import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
-import { LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
-    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, HERB_COINS_STEP, HERB_SHOP_COINS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+    type RowStep, SLAYER_ROW_LAWS, MORYTANIA_LAW_STEP, KNIFE, KNIFE_STEP, HERO_TELEPORT_LAWS, GOUTWEED_RUNES_STEP, GOUTWEED_GUILD_STEP, HERB_COINS_STEP, HERB_SHOP_COINS, GLASS_RUNES_STEP, ALCH_GUILD_STEP, CURSE_KIT_THREAD, FIRE_STAVES, ARROWS_OWN_GOAL, IRON_ARROW_GOAL, IRON_ARROW_NEED, LUNDAIL_FLOAT, shortBankHolds, LUNDAIL_FLOAT_STEP, LUNDAIL_ROW_BUY, FORGING_TELEPORT_AIRS, TELEGRAB_AIR_MIN, TELEGRAB_GLASS, runeHolds, ALCH_TRIP_LAWS, BIOHAZARD_TELEPORT_LAWS, CREST_BIOHAZARD_LAWS, DWARF_CANNON_LAWS, LATE_QP_FREE_LAWS, LATE_QP_TAIL_LAWS, LEGENDS_BANK_LAWS, MORYTANIA_TELEPORT_LAWS, REGICIDE_BANK_LAWS, REGICIDE_FLOAT_COSMICS, RUNE_MYSTERIES_LAWS, TROLL_CHAIN_LAWS } from './plan-stages';
+import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
@@ -765,7 +766,10 @@ describe('the row runner rules', () => {
         expect(haggis.indexOf('lundail-runes')).toBeLessThan(haggis.indexOf('regicide'));
         expect((PLAN_ROWS['shilo-village'] as { steps: RowStep[] }).steps[0]!.text).toContain('bronze-wire.ts');
         // The teleport float (24 laws, 107 airs), craft-flax's 62 Telekinetic Grab casts, and smith-superheat-shop-99's forging/teleport runes.
-        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:7,556:169,557:7,564:4');
+        expect(LUNDAIL_FLOAT_STEP.text).toBe('scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4');
+        // Lundail stocks 200 of each. The waters cover the Falador Teleports up to Heroes' Quest: 7 before Holy Grail, 3 in it.
+        for (const id of [554, 555, 556, 557] as const) expect(LUNDAIL_ROW_BUY.held[id]).toBeLessThanOrEqual(LUNDAIL_SHELF[id]!.base);
+        expect(LUNDAIL_ROW_BUY.held[555]).toBeGreaterThanOrEqual(7 + 3 + heroTeleportBill()[555]!);
         // Live runs cast 18 fires between this row and the forging row, which needs 20.
         expect(LUNDAIL_ROW_BUY.held[554] - 18).toBeGreaterThanOrEqual(20);
         expect(LUNDAIL_FLOAT).toEqual({ law: 24, held: { 556: 107, 554: 9, 555: 7, 557: 3 } });
@@ -839,6 +843,15 @@ describe('the row runner rules', () => {
         expect(runeHolds('qp-free-early', order)).toEqual(grab);
         // The trip itself, the glass row that casts them, and the rows outside the span keep nothing back.
         for (const row of ['cook-catherby', 'lundail-runes', 'craft-flax', 'smith-iron-furnace', 'not-in-order']) expect(runeHolds(row, order)).toEqual({});
+        // The Heroes' Quest teleports stay banked through the glass row, on a full bank and on a short one.
+        const hero = ['lundail-runes', 'qp-free-early', 'craft-flax', 'fletch-40-unlock', 'heroes-quest', 'rune-axe'];
+        expect(HERO_TELEPORT_LAWS).toBe(6);
+        expect(runeHolds('qp-free-early', hero)).toEqual({ lawrune: TELEGRAB_GLASS.law + HERO_TELEPORT_LAWS });
+        for (const row of ['craft-flax', 'fletch-40-unlock']) expect(runeHolds(row, hero)).toEqual({ lawrune: HERO_TELEPORT_LAWS });
+        for (const row of ['heroes-quest', 'rune-axe']) expect(runeHolds(row, hero)).toEqual({});
+        expect(shortBankHolds(runeHolds('qp-free-early', hero), 'qp-free-early', hero, 47)).toEqual({ lawrune: 23 });
+        expect(shortBankHolds(runeHolds('craft-flax', hero), 'craft-flax', hero, 30)).toEqual({ lawrune: HERO_TELEPORT_LAWS });
+        expect(entranaTelegrabRunes(299, 10, 66, 30, HERO_TELEPORT_LAWS)).toBe(24);
         // An order with craft-flax before the trip keeps nothing back.
         expect(runeHolds('herb-34-unlock', ['craft-flax', 'lundail-runes', 'herb-34-unlock'])).toEqual({});
         // HaggisIron's later Lundail laws: bought on the alch row, each held until its quest row.
@@ -928,7 +941,7 @@ describe('the row runner rules', () => {
         const { lundailShelfCost } = await import('../../packages/workers/src/market/lundail-shelf');
         // HaggisIron before row 31: no laws, no airs.
         const v = parseStatusView({ name: 'Solo', skills: [{ name: 'Magic', xp: 99_500 }, { name: 'Thieving', xp: XP_99 }], bank: [{ id: 995, name: 'Coins', count: 9038 }] }, 'Solo')!;
-        const runes = lundailShelfCost(556, 169) + lundailShelfCost(554, 43) + lundailShelfCost(555, 7) + lundailShelfCost(557, 7) + lundailShelfCost(564, 4);
+        const runes = lundailShelfCost(556, 200) + lundailShelfCost(554, 43) + lundailShelfCost(555, 20) + lundailShelfCost(557, 10) + lundailShelfCost(564, 4);
         const price = lundailShelfCost(563, 86) + runes;
         expect(purchaseCost('lundail-runes', 0, v)).toBe(price);
         expect(price).toBeGreaterThan(10_000);
@@ -936,7 +949,7 @@ describe('the row runner rules', () => {
         // Held laws and waters: the trip's Ardougne Teleport spends 2 laws, and the buy replaces them.
         v.ownedCounts!.set(563, 24);
         v.ownedCounts!.set(555, 7);
-        expect(purchaseCost('lundail-runes', 0, v)).toBe(lundailShelfCost(563, 62 + 2) + runes - lundailShelfCost(555, 7));
+        expect(purchaseCost('lundail-runes', 0, v)).toBe(lundailShelfCost(563, 62 + 2) + runes - lundailShelfCost(555, 20) + lundailShelfCost(555, 13));
         // The planner's cost stays the floor, and no bank read keeps it.
         expect(purchaseCost('lundail-runes', 99_999, v)).toBe(99_999);
         expect(purchaseCost('lundail-runes', 500, parseStatusView({ name: 'Solo', inventory: [] }, 'Solo'))).toBe(500);

@@ -117,6 +117,8 @@ export function guildApproach(x: number, z: number, level: number, mining: numbe
         ? { x: 3019, z: 3341, level: 0 } : undefined;
 }
 const MINE_ROUNDS = 4;
+/** The iron pass between two looks at bare mithril rocks: its XP counts toward Mining 99. */
+const BARE_ROCK_IRON_TICKS = 60;
 const NAILS = smithRecipe(STEEL_NAILS);
 // Steel bars for a nail count: the anvil makes NAILS.amount (2) a bar.
 export const steelBarsFor = (nails: number, held = 0) => Math.max(0, Math.ceil((nails - held) / NAILS.amount));
@@ -511,11 +513,13 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                         await makeSteelSpace(s, missing, spareLog, target);
                     }
                     try {
-                        await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }]);
+                        await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }], axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
                     } catch (err) {
                         last = String(err);
                         console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
-                        if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28) {
+                        if (axe && id === AXE_TIERS[axe].ore && round + 1 < MINE_ROUNDS) {
+                            await trainMiningOnIron(s, 99, need, mine, BARE_ROCK_IRON_TICKS);
+                        } else if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28) {
                             clearMiningGuildDoorBlock(s.sdk, miningLvl);
                             await walk(s, target, 'dwarven mine');
                         }

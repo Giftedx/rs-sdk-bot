@@ -72,6 +72,9 @@ const OWN_ORE_TICKS = 1;
 // `nextSite` the coal site on the way that it walks to before it asks for the wait.
 type CoalOffline = { mined: boolean; nextSite: Tile | null };
 const COAL_RESPAWN_TICKS = 100;
+// Mithril and adamantite rocks (mine.dbrow 400 and 800 ticks; 270 and 540 on the live server) outlast the wait at a bare
+// rock: live HaggisNew stood 190 ticks at two adamantite rocks that a rival had mined.
+const LONG_ROCK_ORES: ReadonlySet<number> = new Set([447, 449]);
 type GatherCtx = {
     s: Session;
     st: () => any;
@@ -575,6 +578,7 @@ async function stepMine(ctx: GatherCtx, g: Gather, at: Tile, before: number, off
             }
         }
         if (passing) return 'break';
+        if (LONG_ROCK_ORES.has(g.id)) return 'depleted';
         if (offline?.mined && g.id === 453) {
             const ask = offlineRespawnAsk({ waitTicks: COAL_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS, rerunCostTicks: 25 });
             if (ask) return { error: `coal depleted held=${before} ${ask}` };
