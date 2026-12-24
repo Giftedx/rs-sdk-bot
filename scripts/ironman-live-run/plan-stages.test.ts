@@ -135,6 +135,13 @@ describe('the optimized-order stage plan', () => {
         const quests = (row: string, of: readonly string[]) => (planRowSpec(row, of) as { steps: RowStep[] }).steps.map(s => s.quest);
         expect(quests('family-crest', order).at(-1)).toBe('Romeo & Juliet');
         expect(quests('qp-free-late', order)).not.toContain('Romeo & Juliet');
+        expect(quests('rune-mysteries', order).at(-1)).toBe('Ernest the Chicken');
+        // Nature Spirit and the Myreque open the last row, after a prep that makes their kit; the Mort'ton prep leaves it out.
+        const texts = (row: string) => (planRowSpec(row, order) as { steps: RowStep[] }).steps.map(s => s.text);
+        expect(quests('qp-morytania-chain', order).filter(Boolean)).toEqual(['Priest in Peril', 'Priest in Peril', 'Shades of Mortton', 'Haunted Mine']);
+        expect(texts('qp-morytania-chain')).toContain('scripts/route/morytania-prep.ts mortton');
+        expect(texts('qp-fenkenstrain')[0]).toBe('scripts/route/morytania-prep.ts fenk');
+        expect(quests('qp-fenkenstrain', order).slice(1, 3)).toEqual(['Nature Spirit', 'In Search of the Myreque']);
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
         expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
@@ -146,7 +153,7 @@ describe('the optimized-order stage plan', () => {
         expect(finish('questpoints') - finish('overall')).toBeGreaterThan(9_000);
         // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
         const again = loadIronmanAccountOrder('HaggisAgain')!;
-        for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
+        for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
         expect(runeHolds('slayer-99', order)).toEqual({});
     });
 

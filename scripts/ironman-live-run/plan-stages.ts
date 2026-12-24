@@ -1488,18 +1488,24 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
- *  close `to`. */
+ *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
     const spec = PLAN_ROWS[row];
     if (!spec || !('steps' in spec)) return spec;
     const moves = questMoves(order);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
-    const added = moves.filter(m => m.to === row).flatMap(m => {
+    if (!moves.some(m => m.from === row || m.to === row)) return spec;
+    const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
         const from = PLAN_ROWS[m.from]!;
         return 'steps' in from ? from.steps.filter(s => s.quest === m.quest) : [];
     });
-    return gone.size || added.length ? { ...spec, steps: [...spec.steps.filter(s => !s.quest || !gone.has(s.quest)), ...added] } : spec;
+    const opening = added(true);
+    const prep = opening.some(s => s.quest === 'Nature Spirit') ? [{ text: 'scripts/route/morytania-prep.ts fenk', afterInPlace: true as const }] : [];
+    const kept = spec.steps.filter(s => !s.quest || !gone.has(s.quest)).map(s => gone.has('Nature Spirit') && s.text === MORYTANIA_PREP
+        ? { ...s, text: `${MORYTANIA_PREP} mortton` } : s);
+    return { ...spec, steps: [...prep, ...opening, ...kept, ...added(false)] };
 }
 
 export interface PlanRowInfo {

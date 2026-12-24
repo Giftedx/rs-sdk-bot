@@ -2497,6 +2497,34 @@ async function morytaniaLocStep(
     return done() ? { ok: true } : { ok: false, detail: `Morytania step failed: ${label}` };
 }
 
+/** The choices that make Drezel give Nature Spirit (drezel.rs2:248-332). Until then the guard keeps the Mort Myre gate
+ *  shut (quest_druidspirit.rs2:4-16), and Mort'ton and the Haunted Mine are behind it. */
+export const NATURE_SPIRIT_START = [/anything else interesting/i, /what is it, i may be able to help/i, /yes, i'll go and look for him/i, /yes, i'm sure/i];
+
+/** Beside Drezel with Nature Spirit not started: start it, about 20 ticks, so a sweep of a quest south of the gate can
+ *  come before it. */
+async function startNatureSpirit(s: Session): Promise<void> {
+    const state = (name: string) => questFlags(s.client)?.find((f) => f.name === name)?.state;
+    const open = () => state('Priest in Peril') === 'complete' && state('Nature Spirit') === 'not started';
+    if (!open()) return;
+    const start = s.tick();
+    const near = await morytaniaWalk(s, [{ x: 3440, z: 9895, tol: 2 }]);
+    if (!near.ok) return;
+    for (let talk = 0; talk < 3 && open(); talk++) {
+        await s.bot.talkTo(/^drezel$/i).catch(() => undefined);
+        await waitUntil(s, () => s.sdk.getState()?.dialog?.isOpen === true, { timeoutTicks: 6 });
+        for (let t = 0; t < 90 && s.sdk.getState()?.dialog?.isOpen; t++) {
+            const d = s.sdk.getState()!.dialog;
+            if (!d.isWaiting) {
+                const pick = (d.options ?? []).find((o) => NATURE_SPIRIT_START.some((re) => re.test(o.text ?? '')));
+                await s.sdk.sendClickDialog(pick?.index ?? 0).catch(() => undefined);
+            }
+            await waitTicks(s, 1);
+        }
+    }
+    console.log(`MORYTANIA_NATURE_START ${JSON.stringify({ state: state('Nature Spirit') ?? null, ticks: s.tick() - start })}`);
+}
+
 async function passPaterdomusCellarEast(
     s: Session,
     stopInCellarAt?: Tile,
@@ -2521,6 +2549,7 @@ async function passPaterdomusCellarEast(
     if (stopInCellarAt) {
         return morytaniaWalk(s, [{ x: stopInCellarAt.x, z: stopInCellarAt.z, tol: 2 }]);
     }
+    await startNatureSpirit(s);
     const wb = await morytaniaWalk(s, [{ x: 3440, z: 9887, tol: 1 }]);
     if (!wb.ok) return wb;
     let bar = await morytaniaLocStep(s, 'holy barrier out', [3443], 3440, 9886, /pass/i, () => (pos()?.worldZ ?? 9999) < 9000, 4);

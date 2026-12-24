@@ -16,10 +16,10 @@ describe('prayerBonesTarget', () => {
 
     test('the quests still open pay their Prayer XP, and an unread journal counts every quest as open', () => {
         const done = (...names: string[]) => names.map(name => ({ name, state: 'complete' }));
-        // NotHaggis after ranged-dragons: Prayer 340,925 with Priest in Peril, Nature Spirit and Legends Quest open.
+        // NotHaggis after ranged-dragons: Prayer 340,925 with Priest in Peril, Nature Spirit and Legends Quest open. Nature Spirit does not count.
         const open = pendingQuestPrayerXp([...done('The Restless Ghost', 'Holy Grail'), { name: 'Legends Quest', state: 'started' }]);
-        expect(open).toBe(35_150 + 2_250 + 573_750);
-        expect(prayerBonesTarget({ prayerXp: 340_925, pendingXp: open, bigBones: 0 })).toBe(26);
+        expect(open).toBe(35_150 + 573_750);
+        expect(prayerBonesTarget({ prayerXp: 340_925, pendingXp: open, bigBones: 0 })).toBe(28);
         expect(pendingQuestPrayerXp(done('The Restless Ghost', 'Holy Grail', 'Priest in Peril', 'Nature Spirit', 'Legends Quest'))).toBe(0);
         expect(pendingQuestPrayerXp(null)).toBe(open + 28_125 + 275_000);
     });
