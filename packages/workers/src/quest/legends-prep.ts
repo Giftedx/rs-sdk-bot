@@ -11,6 +11,7 @@ import {
     knifeCut,
     pickKnifeResetLog,
 } from '../gather/knife-reset';
+import { idleCutDue, rockCycle, SWING_TICKS } from '../gather/rock-cycle';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
 import { accountServer } from '../../../core/src/quest-complete';
@@ -1213,6 +1214,17 @@ export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Rec
     if (!q.has(LEGENDS_ITEMS.orb)) await q.fail('failed crafting Unpowered orb');
 }
 
+// The tile beside each Shilo gem rock from which the next openings are 1 or 2 steps away, and the middle of the site for
+// the time before the first rock came back.
+const SHILO_GEM_STANDS: Readonly<Record<string, { x: number; z: number }>> = {
+    '2820,2998': { x: 2820, z: 2999 }, '2821,2998': { x: 2821, z: 2999 }, '2821,3000': { x: 2821, z: 2999 },
+    '2823,2999': { x: 2822, z: 2999 }, '2823,3002': { x: 2823, z: 3001 },
+    '2825,3001': { x: 2824, z: 3001 }, '2825,3003': { x: 2825, z: 3002 },
+};
+const SHILO_GEM_MIDDLE = { x: 2823, z: 3000 };
+/** Ticks before a known opening that are too few to cut a gem or drop extras first. */
+const GEM_OPENING_LEAD = 4;
+
 export async function mineAndCutShiloGems(
     q: QuestPrepHandle,
     missingCutIds: readonly number[],
@@ -1233,7 +1245,12 @@ export async function mineAndCutShiloGems(
     if (missingCutIds.every((id) => q.has(id))) return;
     await q.walk('to shilo gem rocks', [{ x: 2825, z: 2997, tol: 3 }]);
     const fletchLevel = q.s.sdk.getSkill?.('Fletching')?.baseLevel ?? 1;
-    let nextCutTick = q.s.tick();
+    let nextCutTick = q.s.tick(), idleCutAt = -SWING_TICKS;
+    const cycle = rockCycle();
+    const look = () => cycle.observe((q.st()?.nearbyLocs ?? []).filter((l: any) => l.id === 2111), q.s.tick());
+    const stopLook = q.s.onTick?.(look);
+    const gemsHeld = () => LEGENDS_GEM_PAIRS.every(([cutId, uncutId]) => !missing.has(cutId) || q.has(cutId) || q.has(uncutId));
+    const rocksUp = () => (q.st()?.nearbyLocs ?? []).some((l: any) => l.id === 2111);
     const dropExtras = async () => {
         const resetLog = findKnifeResetLog(q.inv(), fletchLevel);
         const keepLogSlot = resetLog ? q.inv().find((it) => it.id === resetLog.id)?.slot : undefined;
@@ -1261,12 +1278,16 @@ export async function mineAndCutShiloGems(
             }
         }
     };
-    while (missingCutIds.some((id) => !q.has(id))) {
+    try { while (missingCutIds.some((id) => !q.has(id))) {
         await q.guard('shilo gem rocks');
         await shutDialog(q);
-        await cutPresent();
+        look();
+        // A gem is cut, and extras are dropped, between two openings: a rock is up for about 4 ticks.
+        const opening = cycle.next(q.s.tick());
+        const calm = !rocksUp() && (!opening || opening.due - q.s.tick() > GEM_OPENING_LEAD);
+        if (calm || gemsHeld()) await cutPresent();
         if (missingCutIds.every((id) => q.has(id))) break;
-        if (q.inv().length >= 25) await dropExtras();
+        if (q.inv().length >= 25 || (calm && q.inv().length >= 20)) await dropExtras();
         const pos = q.pos();
         const px = pos?.worldX ?? 0;
         const pz = pos?.worldZ ?? 0;
@@ -1298,12 +1319,12 @@ export async function mineAndCutShiloGems(
                         const cut = knifeCut(q.inv(), componentId(resetLog.menu), resetLog.id);
                         if (cut) {
                             for (const a of cut) batch.push({ ...a, reason: 'SDK' });
-                            nextCutTick = sentTick + 3;
+                            nextCutTick = sentTick + SWING_TICKS;
                         }
                     }
                     batch.push({ type: 'interactLoc', x: r.x, z: r.z, locId: r.id, optionIndex: 1, reason: 'SDK' });
                     await Promise.all(batch.map((a) => q.s.direct(a)));
-                    await q.waitUntil(() => gained() || !rockUp() || (q.s.tick() > sentTick && q.dialogOpen()), 3);
+                    await q.waitUntil(() => gained() || !rockUp() || (q.s.tick() > sentTick && q.dialogOpen()), Math.max(1, nextCutTick - sentTick));
                     if (q.s.tick() > sentTick && q.dialogOpen()) break;
                 }
             } else {
@@ -1311,10 +1332,24 @@ export async function mineAndCutShiloGems(
                 await q.waitUntil(() => gained() || q.dialogOpen() || !rockUp(), 24);
             }
         } else {
-            await dropExtras();
-            await q.waitTicks(2);
+            // Beside the next rock, with the cut counting, the first roll lands on the tick the rock opens.
+            const now = q.s.tick(), next = cycle.next(now);
+            const stand = (next && SHILO_GEM_STANDS[`${next.x},${next.z}`]) ?? SHILO_GEM_MIDDLE;
+            const resetLog = findKnifeResetLog(q.inv(), fletchLevel);
+            const batch: any[] = [];
+            if (resetLog && idleCutDue(now, nextCutTick - SWING_TICKS, next?.due)) {
+                batch.push(...(knifeCut(q.inv(), componentId(resetLog.menu), resetLog.id) ?? []));
+                nextCutTick = now + SWING_TICKS;
+                idleCutAt = now;
+            } else if (now === idleCutAt + 1) {
+                // The cut must not finish: it would spend the log. Closing drops it and keeps its action delay.
+                batch.push({ type: 'closeModal' });
+            }
+            if (px !== stand.x || pz !== stand.z) batch.push({ type: 'walkTo', x: stand.x, z: stand.z, running: true });
+            await Promise.all(batch.map((a) => q.s.direct({ ...a, reason: 'SDK' })));
+            await q.waitTicks(1);
         }
-    }
+    } } finally { stopLook?.(); }
 }
 
 const SNAPE_SPAWNS = [

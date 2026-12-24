@@ -101,6 +101,8 @@ keeps last-run estimates. It is not a receipt ledger for concurrent writes to di
 
 ## The Shilo gem rocks wait on respawns
 
+**Claim:** live, a rival mines the 7 rocks in a fixed round, and each rock comes back 135 or 136 ticks after it was mined. Conditions: Legends' Quest gem step of NotHaggis, one rival who takes each rock about 4 ticks after it opens. Evidence: tick record `quest-legends/nothaggis-1798112349863`, 621 ticks for 7 gems from 29 openings. `packages/workers/src/gather/rock-cycle.ts` learns the round, so the bot stands beside the next rock with its knife cut already counting. **Gap:** the ticks of a live run with it.
+
 **Claim:** at the Shilo gem rocks, a rune pickaxe mines a gem every 27.1-29.5 ticks (55-62 Mining XP a tick), whatever the Mining level. The rate is bound by the respawns: the 7 rocks are the only gem rocks in the content, and each one comes back 199 ticks after its gem (`rock_respawnrate,200` in `mine.dbrow` `gem_rock`, scaled by `respawnTicks` for one player). The bot is idle for 73-76% of each run. The zoo iron above is 4.6 times faster for Mining.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, `MINING_SITE=shilo-gem`, rotation and drop, 21 gems (3 rounds of the site), Mining 99 and Mining 70.
 **Evidence:** `extra:mining-shilo-gem-99` 558, 557, 549 ticks and `extra:mining-shilo-gem-70` 558, 596, 585 ticks (`MINING_RATE` lines in `.practice/hosted-bench/47409105971/`).
