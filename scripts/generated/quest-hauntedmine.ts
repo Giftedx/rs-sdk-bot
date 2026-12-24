@@ -201,8 +201,10 @@ try {
     await go('secondary entrance', LOC.secondary!, () => z() > 9000, { x: 3441, z: 3232 });
     if (STAGE < 3) q.milestone(3);
     // From 8 the dark stairs lead to the boss level with no fungus (hauntedmine_darkstairs.rs2:36), and a fungus
-    // held from before the relog lights them below 8: either way the cart puzzle is not needed.
-    if (STAGE >= 8 || q.has(ITEM.fungus)) {
+    // held from before the relog lights them below 8: either way the cart puzzle is not needed. The journal prints one
+    // text for 7 and 8 (hauntedmine_journal.rs2:81), and only the few ticks from the stairs to the boss key are 7, so a
+    // 7 from the journal counts as 8. An account that is at 7 with no fungus fails at the dark stairs.
+    if (STAGE >= 7 || q.has(ITEM.fungus)) {
         await go('ladder area 1', LOC.top1!, () => sq() === '43_71', { x: 3414, z: 9633 });
         await go('ladder 43_71 north', LOC.swN!, () => sq() === '42_70', { x: 2797, z: 4598 });
     } else {

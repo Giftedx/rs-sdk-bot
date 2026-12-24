@@ -26,7 +26,7 @@ import {
     smithBatchClickOption,
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
-import { inMorytania, leaveMorytania, onMorytaniaSurface, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
@@ -1362,7 +1362,8 @@ export function varrockShopOrder(startSide: VarrockBankSide): readonly VarrockSh
 /**
  * The bank where a prep reads its stock before it plans: Canifis on the Morytania surface (the bank list of the
  * walker has no Morytania bank), else the nearest bank. The cellar, the grotto and the Haunted Mine have none: the prep
- * leaves Morytania first.
+ * walks from the mine to Canifis (a way out by Paterdomus and back costs the whole Mort Myre twice) and leaves Morytania
+ * from the other two.
  */
 export function prepCheckBank(p: { worldX: number; worldZ: number; level: number }): { x: number; z: number; level: number } | null {
     if (onMorytaniaSurface(p)) return CANIFIS_BANK;
@@ -1387,8 +1388,8 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
     const here = () => s.sdk.getState()?.player;
     let p = here();
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
-        const left = await leaveMorytania(s);
-        if (!left.ok) throw Error(left.detail ?? 'leaveMorytania failed');
+        const left = inHauntedMineGrid(p) ? await reachCanifisBank(s) : await leaveMorytania(s);
+        if (!left.ok) throw Error(left.detail ?? 'the way out of Morytania failed');
         p = here();
     }
     const bank = p ? prepCheckBank(p) : null;
