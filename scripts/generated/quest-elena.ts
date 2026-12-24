@@ -103,7 +103,9 @@ try {
         if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         const n = q.cnt(ITEM.water);
         await q.useOnLoc(ITEM.water, q.findLoc(l => (l.id === 2531 || l.id === 2532) && l.distance <= 10) ?? MUD);
-        await q.waitUntil(() => q.cnt(ITEM.water) < n, 4);
+        // Edmond can end the talk inside the house while its door is shut: the click has no route to the garden then. The
+        // walk opens the door.
+        if (!(await q.waitUntil(() => q.cnt(ITEM.water) < n, 4)) && !soft()) await q.walk('to garden', [{ x: MUD.x + 1, z: MUD.z, tol: 1 }]);
     }
     if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
     q.milestone(7);
