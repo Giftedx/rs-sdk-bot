@@ -59,6 +59,7 @@ import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, 
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
+import { legendsRowCoins } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
 import { QUEST_RESUME, resumeStart } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
@@ -685,6 +686,11 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         return heroResumeFares(id => view.ownedCounts?.get(id) ?? 0);
     }
     if (row === 'heroes-quest' && view?.bankObserved) return heroRowCoins(id => view.ownedCounts?.get(id) ?? 0);
+    if (row === 'legends-quest' && view?.bankObserved) {
+        const owned: Record<number, number> = {};
+        for (const [id, count] of view.ownedCounts ?? []) owned[id] = count;
+        return legendsRowCoins(owned, !!view.startedQuests?.has('legends quest'));
+    }
     // When Dragon bones (536) are already owned, Watch Tower skips the Catherby iron arrows / blue dragon steps,
     // leaving only watchtower-prep (Aemad/Jatix/Baker) and itwatchtower's 20 gp chasm toll.
     if (row === 'watchtower' && view?.bankObserved && (view.ownedCounts?.get(DRAGON_BONES) ?? 0) > 0) {
