@@ -6,17 +6,19 @@ Each Iron Man run races Overall, 20 skills and Quest Points at the same time, al
 
 The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
 
-![The dashboard on a live run: the game world on the left, the Race panel with the board clock and the splits on the right](docs/images/race-panel.webp)
+![The dashboard on a live run: the game world on the left, the Race panel on the right, with the time to beat, the board clock and the splits](docs/images/race-panel.webp)
 
 ## See the race
 
 ```
-bun tools/race.ts                 # every live run: clock, stage, next boards
+bun tools/race.ts                 # every live run: ahead of rank 1 or behind, clock, stage, next boards
 bun tools/race.ts DeadHaggis      # all 22 splits of one run
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
 
-A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a projected time: the clock now, plus the plan ticks before that board completes. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
+The first line of a run says how many ticks its Overall finish is ahead of rank 1, or behind it. That is the [time to beat](GLOSSARY.md#language).
+
+A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the ticks that our last runs took for the stages still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
 
 ## Find your way
 

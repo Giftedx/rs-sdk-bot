@@ -251,7 +251,7 @@ function raceSplits(now: number): Race | null {
         void readSplits().catch(e => {
             console.error(`race splits not read: ${String(e)}`);
             // The page keeps the last numbers with their own time, and says why no newer ones come.
-            splits = { ...(splits ?? { at: now, snapshotAt: null, best: null, finished: [], runs: [] }), faults: [`The race files cannot be read. ${e instanceof Error ? e.message : String(e)}`] };
+            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`The race files cannot be read. ${e instanceof Error ? e.message : String(e)}`] };
         }).finally(() => { splitsReading = false; });
     }
     return splits;

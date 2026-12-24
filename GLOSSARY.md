@@ -418,9 +418,14 @@ _Avoid_: playtime (it has no relog cost), wall time
 _Source_: `scripts/ironman-live-run/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
 
 **Split**:
-One board of a run on the board clock: the hiscore time when it is done, else the projected time from the clock and the plan ticks still to play. Its difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
+One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the usual ticks of each row still to play. The usual ticks of a row are the middle one of its last three passes by our runs. Its difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
 _Avoid_: lap, milestone
 _Source_: `packages/planner/src/race-splits.ts`
+
+**Time to beat**:
+The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
+_Avoid_: target, record (our own best run)
+_Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
 
 **Board-ticks**:
 The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.

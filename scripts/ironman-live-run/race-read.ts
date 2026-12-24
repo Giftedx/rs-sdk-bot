@@ -5,13 +5,17 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { IRONMAN_HISCORES_FILE, ironmanBoards, type IronSnapshot } from '../../packages/planner/src/ironman-hiscores';
-import { bestRun, finishedRun, raceRun, type PlannedRow, type Race } from '../../packages/planner/src/race-splits';
+import { bestRun, finishedRun, overallTarget, raceRun, type PlannedRow, type Race } from '../../packages/planner/src/race-splits';
 import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
 import { accountPlanSchedule } from './plan-stages';
 import { stageLogDir } from './stage-logs';
 
 const RELOG_TICKS = 6;
 const DEFAULT_TICK_MS = 400;
+/** The passes of a row, newest first, that set its usual ticks. */
+const USUAL_PASSES = 3;
+/** A row that ran in more than one attempt starts earlier than its end less its ticks, by about this much. */
+const ROW_START_SLACK = 1_000;
 const SKILLS = new Set(ironmanBoards().map(b => b.board.toLowerCase()).filter(b => b !== 'overall' && b !== 'quest points'));
 
 /** The last session of a status file: its start, its tick, the time of that tick, and the measured length of a tick. */
@@ -57,6 +61,18 @@ export function loggedAt(starts: JoinedLogs['starts'], at: number, tickMs: numbe
     return i < 0 ? 0 : Math.min(starts[i + 1]?.clock ?? now, starts[i]!.clock + (at - starts[i]!.at) / tickMs);
 }
 
+/**
+ * The ticks that the logs miss, one number for each complete board: its hiscore time less the end of the row that the
+ * plan gives it. A board can also complete in a later row than the plan says, and then its number is too large. A later
+ * board shows that: the missed ticks are never more than its hiscore time less the start of its own row.
+ */
+export function missedTicks(boards: readonly { time: number; end: number; ticks: number }[]): number[] {
+    return boards.filter(b => !boards.some(later => {
+        const most = later.time - (later.end - later.ticks);
+        return later.end > b.end && most >= 0 && b.time - b.end > most + ROW_START_SLACK;
+    })).map(b => b.time - b.end);
+}
+
 /** What the hiscores say of one account: the times of its complete skill boards, its newest time, and when they were read. */
 interface Observed { complete: ReadonlyMap<string, number>; newest: number; at: number }
 
@@ -64,11 +80,32 @@ interface Observed { complete: ReadonlyMap<string, number>; newest: number; at: 
 export const stageLogNames = (names: readonly string[]): string[] =>
     names.filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')).sort();
 
-function readClock(liveDir: string, account: string, stage: string | null, status: Session | null, order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, seen: Observed): { clock: number; stageTicks: number; endOf: (stage: string) => number | undefined } {
+function accountLogs(liveDir: string, account: string): JoinedLogs {
     const dir = stageLogDir(liveDir, account);
     let files: string[] = [];
     try { files = stageLogNames(readdirSync(dir)); } catch { /* no log yet */ }
-    const log = joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
+    return joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
+}
+
+/** One pass of a row by one of our runs: the logged-in ticks it took, and when it passed. */
+export interface RowPass { row: string; ticks: number; at: number }
+
+/** The usual ticks of each row: the middle one of its last three passes. A row that passed at once took none. */
+export function usualTicks(passes: readonly RowPass[]): Map<string, number> {
+    const byRow = Map.groupBy(passes, p => p.row);
+    return new Map([...byRow].map(([row, list]) => {
+        const last = list.toSorted((a, b) => b.at - a.at).slice(0, USUAL_PASSES).map(p => p.ticks).sort((a, b) => a - b);
+        return [row, last[Math.floor(last.length / 2)]!];
+    }));
+}
+
+function rowPasses(liveDir: string, account: string): RowPass[] {
+    const { passed, endedAt } = passedRows(liveDir, account), log = accountLogs(liveDir, account);
+    return [...passed].map(([row, stage]) => ({ row, ticks: log.stages.get(stage)?.ticks ?? 0, at: endedAt.get(stage)! }));
+}
+
+function readClock(liveDir: string, account: string, stage: string | null, status: Session | null, order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, seen: Observed): { clock: number; stageTicks: number; endOf: (stage: string) => number | undefined } {
+    const log = accountLogs(liveDir, account);
     // After a new login the status file still holds the session before it for a moment.
     const session = status && status.started >= log.loginAt ? status : null;
     // The status file is newer than the last tick line.
@@ -77,7 +114,10 @@ function readClock(liveDir: string, account: string, stage: string | null, statu
     // A session that breaks off has no total, so the logs can miss ticks but never add one. A hiscore time shows them:
     // a complete board has a time no later than the end of the row that completed it, and the newest time is no later
     // than the snapshot.
-    const missed = order.flatMap(row => row.boards.map(board => (seen.complete.get(board) ?? 0) - (log.stages.get(passed.get(row.id) ?? '')?.end ?? Infinity)));
+    const missed = missedTicks(order.flatMap(row => row.boards.flatMap(board => {
+        const time = seen.complete.get(board), stage = log.stages.get(passed.get(row.id) ?? '');
+        return time === undefined || !stage ? [] : [{ time, end: stage.end, ticks: stage.ticks }];
+    })));
     if (seen.newest > 0 && seen.at > 0) {
         const tickMs = status?.tickMs ?? DEFAULT_TICK_MS;
         const since = session ? Math.max(0, Math.min(session.tick, (session.at - seen.at) / tickMs)) : 0;
@@ -91,18 +131,24 @@ function readClock(liveDir: string, account: string, stage: string | null, statu
     };
 }
 
-/** The clock at which each passed row completed its boards: the end of its stage log, else the clock now. */
-function settledBoards(order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, clock: number, endOf: (stage: string) => number | undefined): Record<string, number> {
+/**
+ * The clock at which each passed row completed its boards: the end of its stage log, else the clock now. The plan can
+ * name the wrong row. So Quest Points stay open while a quest row is left, and a skill stays open when `below` has it:
+ * the hiscores showed it under 99 after the row ended.
+ */
+export function settledBoards(order: readonly PlannedRow[], passed: ReadonlyMap<string, string>, clock: number, endOf: (stage: string) => number | undefined, below: (board: string, stage: string) => boolean): Record<string, number> {
+    const questsLeft = order.some(row => row.quests && !passed.has(row.id));
     return Object.fromEntries(order.flatMap(row => {
         const stage = passed.get(row.id);
-        return stage === undefined ? [] : row.boards.map(board => [board, endOf(stage) ?? clock]);
+        if (stage === undefined) return [];
+        return row.boards.filter(board => board === 'questpoints' ? !questsLeft : !below(board, stage)).map(board => [board, endOf(stage) ?? clock]);
     }));
 }
 
-/** The planned rows of the account's own order, each with the boards it completes. */
-function plannedRows(account: string): PlannedRow[] {
+/** The rows of the account's own order, each with the boards it completes and its usual ticks, else the ticks of the plan. */
+function plannedRows(account: string, usual: ReadonlyMap<string, number>): PlannedRow[] {
     return accountPlanSchedule(account).order.map(r => ({
-        id: r.id, label: r.label, ticks: r.end - r.start,
+        id: r.id, label: r.label, ticks: usual.get(r.id) ?? r.end - r.start, quests: r.qpGained > 0,
         boards: [...r.skillsCompletedHere, ...(r.completedQpHere ? ['questpoints'] : [])],
     }));
 }
@@ -129,15 +175,18 @@ function readSnapshot(main: string, faults: string[]): IronSnapshot | null {
     }
 }
 
-/** The passed plan rows, each with its stage id. */
-function passedRows(liveDir: string, account: string): Map<string, string> {
-    const out = new Map<string, string>();
+/** The passed plan rows, each with its stage id, and the time at which each stage passed. */
+function passedRows(liveDir: string, account: string): { passed: Map<string, string>; endedAt: Map<string, number> } {
+    const out = new Map<string, string>(), endedAt = new Map<string, number>();
     for (const f of readdirSync(liveDir)) {
         if (!f.startsWith(`state-${account}-`) || !f.endsWith('.json')) continue;
-        const stages = (readJson(join(liveDir, f)) as { stages?: Record<string, { status?: string } | null> }).stages ?? {};
-        for (const [id, s] of Object.entries(stages)) if (s?.status === 'passed') out.set(id.replace(/^plan-\d+-/, ''), id);
+        const stages = (readJson(join(liveDir, f)) as { stages?: Record<string, { status?: string; finishedAt?: string } | null> }).stages ?? {};
+        for (const [id, s] of Object.entries(stages)) if (s?.status === 'passed') {
+            out.set(id.replace(/^plan-\d+-/, ''), id);
+            endedAt.set(id, Date.parse(s.finishedAt ?? '') || Infinity);
+        }
     }
-    return out;
+    return { passed: out, endedAt };
 }
 
 function readSession(main: string, account: string): Session | null {
@@ -160,16 +209,19 @@ export function readRace(main: string, now: number): Race {
     const takenAt = snapshot ? Date.parse(snapshot.takenAt) : NaN;
     const done = new Set(finished.map(f => f.account));
     const liveDir = join(main, '.practice', 'ironman-live-run');
+    // A run whose files cannot be read gives no pass. If it is in play, readRun names the fault.
+    const usual = usualTicks(rows.flatMap(r => { try { return rowPasses(liveDir, r.account); } catch { return []; } }));
     const readRun = (r: IronmanRow) => {
         const me = r.account.toLowerCase();
         const times = (snapshot?.boards ?? []).flatMap(b => b.rows.filter(x => x.name === me).map(x => ({ skill: b.board.toLowerCase(), level: x.level, ticks: x.ticks })));
         const seen: Observed = { complete: new Map(times.filter(t => t.level === 99 && SKILLS.has(t.skill)).map(t => [t.skill, t.ticks])), newest: Math.max(0, ...times.map(t => t.ticks)), at: takenAt };
         const session = readSession(main, r.account);
         const running = r.stage && r.stage.status !== 'passed' ? r.stage.stage : null;
-        const order = plannedRows(r.account), passed = passedRows(liveDir, r.account);
+        const order = plannedRows(r.account, usual), { passed, endedAt } = passedRows(liveDir, r.account);
+        const below = (board: string, stage: string) => takenAt > endedAt.get(stage)! && times.some(t => t.skill === board && t.level < 99);
         const { clock, stageTicks, endOf } = readClock(liveDir, r.account, running, session, order, passed, seen);
         return raceRun({
-            account: r.account, state: stateOf(r), note: r.hold, clock, order, passed: new Set(passed.keys()), settled: settledBoards(order, passed, clock, endOf),
+            account: r.account, state: stateOf(r), note: r.hold, clock, order, passed: new Set(passed.keys()), settled: settledBoards(order, passed, clock, endOf, below),
             current: running ? { row: running.replace(/^plan-\d+-/, ''), ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
         }, snapshot, best);
     };
@@ -178,5 +230,5 @@ export function readRace(main: string, now: number): Race {
         try { return [readRun(r)]; } catch (e) { faults.push(`${r.account} is not shown: ${(e as Error).message}.`); return []; }
     });
     runs.sort((a, b) => Number(b.state === 'playing') - Number(a.state === 'playing') || b.clock - a.clock);
-    return { at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, best, finished, runs, faults };
+    return { at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), best, finished, runs, faults };
 }
