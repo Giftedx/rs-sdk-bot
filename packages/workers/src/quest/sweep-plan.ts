@@ -6,7 +6,7 @@ import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/da
 import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
-import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
+import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
 import { offlineWaitMs } from '../../../core/src/wait-offline';
 import { crossesSea, landmass, locsByDistance, onKaramja, SEA, spawnsByDistance } from '../../../core/src/spawn-index';
 import { foodTotalHeal, questFoodDefinitions } from '../../../core/src/sustain';
@@ -2463,6 +2463,21 @@ export function shelfShortSinceSeen(
     }
     if (!last || last.count >= want) return false;
     return now - last.at < offlineWaitMs(restockTicks * (want - last.count));
+}
+/**
+ * Whether another player takes each unit that the shelf restocks: the newest open and one at least two restocks before it
+ * both showed none, with no unit seen between them. The stock chance of the last hours stays high after a full shelf
+ * empties. Live HaggisBTW plan-52 read 0 laws at the Magic Guild on each of 7 opens in 4 hours, and its chance was above 0.
+ */
+export function shelfTaken(account: string, title: string | undefined, id: number, restockTicks: number, now = Date.now(), base?: string): boolean {
+    if (!title) return false;
+    const seen = readShopSeenFor(account, title, base).filter((r) => r.at <= now && now - r.at < SHOP_SEEN_WINDOW_MS).sort((a, b) => b.at - a.at);
+    const last = seen[0];
+    for (const r of seen) {
+        if ((r.items.find((i) => i.id === id)?.count ?? 0) > 0) return false;
+        if (last!.at - r.at >= offlineWaitMs(2 * restockTicks)) return true;
+    }
+    return false;
 }
 export const emptyShopIds = (env: Record<string, string | undefined> = process.env): Set<number> =>
     new Set((env.QUEST_SWEEP_EMPTY_SHOPS ?? '').split(',').map((v) => v.trim()).filter((v) => /^\d+$/.test(v)).map(Number));

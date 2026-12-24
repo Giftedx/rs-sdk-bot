@@ -92,6 +92,7 @@ import {
     sellerStockChance,
     shelfCamped,
     shelfShortSinceSeen,
+    shelfTaken,
     coalesceItems,
     countItems,
     depositPlan,
@@ -839,14 +840,19 @@ const TELE_LAW_TRIM: Readonly<Record<string, { minLaws: number; deleteOnZero: re
     dig: { minLaws: 0, deleteOnZero: [563] },
 };
 
+/** World ticks for one Law rune on the Magic Guild shelf (magic_guild.inv stock16=lawrune,1000,300). */
+const GUILD_LAW_RESTOCK_TICKS = 300;
+
 /** Returns true when Magic Guild Store can supply Law runes (563) without starving live depleted shelves. */
 export function lawShopCanSupply(
     magicLevel: number,
     empty: ReadonlySet<number>,
     server: string | undefined,
     lawStockChance: number,
+    taken = false,
 ): boolean {
     if (magicLevel < 66 || empty.has(563)) return false;
+    if (taken) return false;
     if (!server || isLocalServer(server)) return true;
     return lawStockChance > 0;
 }
@@ -2235,6 +2241,8 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 empty,
                 s.lifecycle?.server,
                 shopStockChance(account, 'Magic Guild Store', 563),
+                shelfTaken(account, 'Magic Guild Store', 563, GUILD_LAW_RESTOCK_TICKS)
+                    || shelfShortSinceSeen(account, 'Magic Guild Store', 563, TELE_LAW_TRIM[quest]?.minLaws || 1, GUILD_LAW_RESTOCK_TICKS),
             );
             trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base, lawBuyable);
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {

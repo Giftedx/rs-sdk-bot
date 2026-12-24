@@ -1539,6 +1539,14 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))], ...(name === 'elena' ? { bank: [{ id: 385, count: 3 }] } : {}) },
       pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
         && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
+    // Biohazard from Yanille at Magic 93 with 0 and 4 Law runes owned: live HaggisBTW plan-52, where other players empty
+    // the Magic Guild shelf. Without laws the quest walks.
+    ...[0, 4].map(laws => ({ key: `extra:sweep-biohazard-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'biohazard', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2590, z: 3088, level: 0 }, skills: { ...PRESETS.quest_biohazard!.skills, Magic: 93, Ranged: 99, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99 },
+        inventory: [{ id: 1387, count: 1 }, { id: 555, count: 4 }, { id: 995, count: 660 }],
+        bank: [{ id: 555, count: 54 }, { id: 556, count: 200 }, { id: 558, count: 80 }, { id: 995, count: 4714 }, { id: 385, count: 10 }, { id: 426, count: 1 }, { id: 428, count: 1 }, ...(laws ? [{ id: 563, count: laws }] : [])] },
+      pass: (s: string) => ok(s) && !/wait_offline=/.test(s) && !/^QUEST_SWEEP_BUY \{"item":563/m.test(s) } as BenchCase)),
     { key: 'extra:biohazard-step7-kilron', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard'],
       pass: s => ok(s) && /^QUEST_EXIT \{"label":"kilron ladder","at":\{"x":25(59|6\d)/m.test(s) && !/^QUEST_TELEPORT \{[^\n]*ardougne teleport 1/m.test(s),
       timeoutMs: 600_000,
