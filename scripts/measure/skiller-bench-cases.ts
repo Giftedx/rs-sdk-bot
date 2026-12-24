@@ -1203,6 +1203,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // ticks= is the board time of the row, stall trips included.
     { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=1500', 'TICKS=2000'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-nofood',
       presetConfig: { position: { x: 2654, z: 3304, level: 0 }, skills: { Thieving: 55, Hitpoints: 48 } } },
+    // The knight farm before Heroes' Quest, from the Ardougne south bank with five diamonds: the gem stall buys two of them.
+    { ...skiller('thieving', 'knights', 'goldfarm_nofood', ['TARGET_COINS=7648', 'TICKS=2280', 'SELL_DIAMONDS=2'], { output: /ticks=(\d+)/ }), key: 'extra:knight-coins-diamonds',
+      presetConfig: { position: { x: 2655, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 99 },
+        bank: [{ id: 995, count: 687 }, { id: 1601, count: 5 }, { id: 329, count: 109 }, { id: 333, count: 155 }] },
+      pass: (s: string) => ok(s) && /KNIGHT_DIAMONDS_SOLD \{"sold":2,"coins":3140,/.test(s) },
     // The thieve-knights plan row as live MoreHaggis stopped in it: Thieving 68, 21 of 50 Hitpoints, no food, 950 coins,
     // at 2657,3309, and a bakery shop that sells nothing (SHOP=0 with DEMO_OK=1 turns the shop off, as the empty shelf
     // of the live world did). The farm steals cakes at the stall to Thieving 99 and never waits offline for the bakery.

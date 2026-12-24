@@ -12,6 +12,7 @@ import { hasIronmanLossGate } from '../../../core/src/ironman-loss-gate';
 import { attachIronmanShopGuard } from '../market/ironman-shop-guard';
 import { canUseFastUnequipDirect, depositRunePack, openObservedRuneBank, unequipBatchFastOrBot } from '../combat/tick-combat';
 import { ESSENCE_SITES, type EssenceSite, parseEssenceSite, runEssenceGatherer } from '../gather/mining';
+import { ARDOUGNE_GEM_STALL } from '../gather/thieving';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isStopFilePresent } from '../stop';
 import { AIR, ALL_ALTARS_BY_NAME, ESSENCE, RING_OF_DUELING_IDS, insideRuneAltar, nearestBankForAltar, runeAltarStaging } from './altars';
@@ -121,7 +122,6 @@ const RING_OF_DUELING_8_ID = 2552;
 const AL_KHARID_GOLD_MINE: Tile = { x: 3294, z: 3286, level: 0 };
 const RIMMINGTON_GOLD_MINE: Tile = { x: 2976, z: 3234, level: 0 };
 const BRIMHAVEN_GOLD_MINE: Tile = { x: 2733, z: 3225, level: 0 }; // 10-rock horseshoe cluster (2731..2735, 3223..3227); lvl-20 cowardly poison scorpions
-const ARDOUGNE_GEM_STALL: Tile = { x: 2669, z: 3303, level: 0 }; // ardougne_east.inv: stock 1 cut emerald (750gp), buys diamond at 80% (1600gp)
 const AL_KHARID_GEM_TRADER: Tile = { x: 3288, z: 3212, level: 0 }; // alkharid.inv: stock 1 uncut (50gp) + 1 cut emerald (500gp), buys diamond at 70% (1400gp)
 const AL_KHARID_FURNACE: Tile = { x: 3275, z: 3186, level: 0 };
 const FALADOR_TELE_AT: Tile = { x: 2965, z: 3379, level: 0 };

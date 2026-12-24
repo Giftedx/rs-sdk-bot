@@ -118,6 +118,13 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
 - The planner gives each market spot four thieves and the west spot four (`KNIGHT_SHARE`). The refuge rule
   moves a thief inside its run. The spot list of the planner does not rank the west spot first.
 
+- **Claim.** An Ironman row that farms knights sells its spare cut diamonds first. The Ardougne Gem Merchant (2669,3303) pays
+  1,600, 1,540, 1,480 and 1,420 coins for the first four. **Conditions.** `SELL_DIAMONDS=n` (`runGoldfarmKnights`), set by
+  `diamondsForCoins` in `scripts/ironman-live-run/plan-row-live.ts`, which keeps one for each later use. Five diamonds are
+  owned before Heroes' Quest and three have a use. **Evidence.** `extra:knight-coins-diamonds`, 7,648 coins: 268 ticks, sale
+  trip 28 ticks included. The same farm without a sale: 408 ticks (hosted route run 51598613287, seed 7). **Gap.** A live
+  shelf that holds diamonds of other players pays less.
+
 ## Measure again
 
 ```
