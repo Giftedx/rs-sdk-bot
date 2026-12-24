@@ -1090,6 +1090,9 @@ Findings:
   in 496 ticks when three other coal sites were bare, and live DeadHaggis in 211.
 - Witch's Potion can start in Morytania when Legends' Quest waits for the rune axe: the job leaves through Paterdomus first
   (`leaveMorytaniaFirst` in `cook-job.ts`; bench `extra:hetty-from-fenk-castle`).
+- Biohazard needs no Law rune. From Yanille it takes 1,430 and 1,434 ticks with none and 1,291 and 1,285 with 4 owned
+  (`extra:sweep-biohazard-laws-0`, `extra:sweep-biohazard-laws-4`, hosted run 51468952373). The sweep drops the teleport laws when
+  another player takes each law that the Magic Guild restocks (`shelfTaken`: two opens with none, two restocks apart).
 - Haunted Mine exit: the bag of the sweep fills all 28 slots, so one meal gives its slot to a Law rune and
   `morytania-prep.ts exit` casts Varrock Teleport in the mine (`hauntedMineExitTelePlan`; `extra:ironman-hauntedmine-exit-tele`
   against `extra:ironman-hauntedmine-exit-walk`). The walk through Paterdomus took 397 to 405 ticks in 4 live runs.
