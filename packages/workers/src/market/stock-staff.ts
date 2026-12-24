@@ -52,8 +52,12 @@ export function salePlan(own: (id: number) => number, coins: number): Record<num
 /** The floor price of a willow longbow at the store: a tenth of 320 coins, from the eleventh unit on. */
 export const BOW_FLOOR_COINS = 32;
 const WILLOW_LONGBOW = 847;
-/** The willow longbows kept for a refill at the dragon camp: Dargaud pays 160 coins for the first (ranged-dragons.ts sells him 20). */
-export const CAMP_BOWS_KEPT = 20;
+/**
+ * The willow longbows kept for the dragon camp: Dargaud pays 160 coins for the first and more than the store's floor for 40.
+ * They buy the ranging armour, 100 better arrows and a refill. Without that armour a Ranged 87 camp shot 35 arrows a kill
+ * against 12 to 16 and ran out (practice route, seed 9).
+ */
+export const CAMP_BOWS_KEPT = 60;
 /** The owned willow longbows that Lowe's arrows may cost. */
 export const spareBows = (owned: number): number => Math.max(0, owned - CAMP_BOWS_KEPT);
 /** The willow longbows to sell for `short` coins, priced at the floor. The store takes any number of notes. */

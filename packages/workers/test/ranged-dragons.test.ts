@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { XP_RATE } from '../../core/src/content-facts';
 import { startEatGuard } from '../../core/src/eat-guard';
 import { registerSessionEater } from '../../core/src/sustain';
+import { CAMP_BOWS_KEPT } from '../src/market/stock-staff';
 import { attachOwnKillLootGuard, createOwnKillLootGuard } from '../../core/src/loot';
 import { PROTECT, startPrayerGuard } from '../../core/src/prayer-guard';
 import { BLUE_DRAGON, campDamageBaseline, campForeignDamage, campNpcBlocksLos, RANGED_CAMP_STAGING_ERROR, runRangedCamp, selectCampTarget } from '../src/combat/ranged';
@@ -2688,12 +2689,26 @@ describe('dragon off-safespot loot melee protection', () => {
                 - dargaudWillowSellProceeds(plan!.bowsToSell)
                 - dargaudOakSellProceeds(plan!.oakBowsToSell),
         );
-        expect(plan!.thieveCoinsNeeded).toBeGreaterThanOrEqual(Math.min(5000, Math.ceil(remainingShort * 1.5)));
+        expect(plan!.thieveCoinsNeeded).toBeGreaterThanOrEqual(Math.min(5000, Math.ceil(remainingShort * 1.1)));
         const totalFunding = plan!.coinsToWithdraw
             + dargaudWillowSellProceeds(plan!.bowsToSell)
             + dargaudOakSellProceeds(plan!.oakBowsToSell)
             + plan!.thieveCoinsNeeded;
         expect(totalFunding).toBeGreaterThanOrEqual(plan!.plannedArrowCost);
+    });
+
+    test('the longbows that arrows-own keeps pay for the ranging armour, better arrows and a refill', () => {
+        const stock = { 563: 95, 556: 200, 555: 100, 995: 0, 847: CAMP_BOWS_KEPT, 884: 750 };
+        const armour = planRangingGuildArmourTrip({
+            stock, rangedLevel: 87, defenceLevel: 60, magicLevel: 92, reserve: { lawrune: 83 }, targetXpShort: 520_000, home: 'falador',
+        })!;
+        expect(armour.items).toHaveLength(4);
+        const better = planDargaudArrowUpgrade({
+            stock, magicLevel: 92, armourTotalCost: armour.totalCost, armourCoinsToWithdraw: armour.coinsToWithdraw,
+            armourBowsToSell: armour.bowsToSell, targetXpShort: 520_000, preferredArrow: 'iron_arrow',
+        })!;
+        expect(better.buys.reduce((n, b) => n + b.qty, 0)).toBeGreaterThanOrEqual(100);
+        expect(CAMP_BOWS_KEPT - better.totalBowsToSell).toBeGreaterThanOrEqual(10);
     });
 
     test('planEmergencyDargaudArrowRestock buys the arrows that 20 longbows pay and passes the knights by', () => {

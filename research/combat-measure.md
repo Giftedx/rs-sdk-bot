@@ -344,6 +344,10 @@ Ranged it adds is not needed at that point.
   13,000 coins at the Ardougne bank, 11 dragon bones short. The camp step stops at Dargaud and buys 320 arrows in 113 ticks.
   **Evidence.** `extra:ranged-dragons-pray-finish-few-arrows`, seeds 7 to 9: 1,652, 1,706 and 1,651 ticks (hosted run 51459137700).
   **Gap.** The practice shelf is full. Dargaud can have fewer arrows on the live server.
+- **Claim.** A failed pick leaves the account in combat, and a pick then throws at once, so the refill waits until that fight
+  ends. **Conditions.** No coins and no longbows at the refill. Without the wait, live refills stopped stealing at their first
+  failed pick, and HaggisBTW spent 596 ticks for 0 arrows. **Evidence.** `extra:ranged-dragons-refill-knights`, seeds 7 to 9:
+  3, 9 and 6 failed picks, 400 arrows each. **Gap.** Practice only.
 - **Claim.** The walk from the Taverley ladder to the dusty key gate is the shortest one. **Conditions.** The waypoints of
   `blueDungeonEntry` in `packages/workers/src/combat/trip-kit.ts`. **Evidence.** They sum to 234 tiles, and the route search
   gives 233. The dungeon map has one door and one gate on the way, and no other passage.
@@ -354,7 +358,7 @@ Ranged it adds is not needed at that point.
   the owned willow longbows too (`sellBowNotes`: 32 coins each at the Varrock general store, 50 a tick). Bench: `extra:arrows-own-camp`, 234 ticks from the
   Falador bank for 187 longbows sold and 487 arrows bought (hosted run 51448988490). Live from
   Varrock: 340 ticks for 324 longbows sold (10,892 coins) and 825 arrows bought. The
-  `arrows-own` row before it sells the longbows too, less 20 for Dargaud, and farms knights only for the rest (`spareBows`,
+  `arrows-own` row before it sells the longbows too, less 60 for Dargaud (the ranging armour, better arrows and a refill), and farms knights only for the rest (`spareBows`,
   `extra:arrows-own-bows`): a sale brings 191 coins a tick, knights 18. **Gap.** One live run.
 - **Claim.** One bank-owned trip brings the hides home. **Conditions.** `packages/workers/src/combat/ranged-dragons.ts` without
   `STAGED`: the shared walker to the Falador west bank, then `combatTrip` kind `black` (everything worn and carried

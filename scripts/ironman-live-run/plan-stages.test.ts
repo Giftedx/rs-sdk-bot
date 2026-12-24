@@ -23,6 +23,7 @@ import { shopBuyAmount } from '../../packages/workers/src/quest/prep-utils';
 import { lundailTopUpRoom } from '../route/lundail-laws';
 import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, lundailAlchCasts, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { loweArrowCost } from '../../packages/workers/src/market/iron-arrow-supply';
+import { CAMP_BOWS_KEPT } from '../../packages/workers/src/market/stock-staff';
 import {
     BALL_OF_WOOL, CHEESE, CURSE_SHOP_BODY, GARLIC, GARLIC_STEP, itemConsumerQuests, SHEEP_WOOL_SLOTS, FIREBOLT_CAST_STEP, FIREBOLT_COW_XP, FIREBOLT_SHOP_CASTS, GIANT_PRAYER_XP_PER_TICK, PRAYER_DRAGON_STEP, magicGuildSpend, LEATHER_GLOVES, LEGENDS_PICK_XP, MM_WOOL_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, PLAN_ROW_SCRIPT, START_ROW, SUPERHEAT_SHOP_FROM_XP, SUPERHEAT_SHOP_NATURES, STRICT_SWEEP_EMPTY_IDS, STRICT_SWEEP_ENV, WITCH_CHEESE_STEP, allStageTables, legendsPrayerPickMinShortXp,
     PLAN_ACCOUNT_ENV, accountPlanSchedule, parseStagePlan, planGaps, planOrder, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, stageTable, usePlanAccount,
@@ -1228,7 +1229,7 @@ describe('the row runner rules', () => {
         const bows = bank([{ id: 847, name: 'Willow longbow', count: 420 }]);
         expect(coinFarmStep(purchaseCost('arrows-own', 15555, bows), bows)).toBeNull();
         const few = bank([{ id: 847, name: 'Willow longbow', count: 120 }]);
-        expect(coinFarmStep(purchaseCost('arrows-own', 15555, few), few)).toMatchObject({ short: loweArrowCost(ARROWS_OWN_GOAL) - 100 - 100 * 32 });
+        expect(coinFarmStep(purchaseCost('arrows-own', 15555, few), few)).toMatchObject({ short: loweArrowCost(ARROWS_OWN_GOAL) - 100 - (120 - CAMP_BOWS_KEPT) * 32 });
         // Before the bank is seen, the row's fixed cost stands, and the runner checks the bank first.
         expect(purchaseCost('arrows-own', 15555, parseStatusView(raw, 'Solo'))).toBe(15555);
     });

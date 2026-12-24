@@ -141,6 +141,7 @@ export const RANGING_GUILD_ARMOUR_SALESMAN = { x: 2667, z: 3436, level: 0 } as c
 const CAMELOT_SQUARE = { x: 2757, z: 3478, level: 0 } as const;
 const WILLOW_LONGBOW_RESERVE = 50;
 export const WILLOW_LONGBOW_RESERVE_HIGH_MAGIC = 10;
+const willowLongbowReserve = (magicLevel: number): number => magicLevel >= 90 ? WILLOW_LONGBOW_RESERVE_HIGH_MAGIC : WILLOW_LONGBOW_RESERVE;
 // Dargaud's Bow and Arrows (ranging.inv + ranging.npc: sell=1000, buy=500, delta=10).
 export const DARGAUD_ARROW_TIERS = [
     { id: 888, name: 'mithril_arrow' as const, baseCost: 32, baseStock: 500, deltaMaxHit: 2 },
@@ -497,7 +498,7 @@ export function planRangingGuildArmourTrip(o: {
     if (shortCoins > 0) {
         // Dargaud's Bow and Arrows (ranging.npc: shop_buy_multiplier=500, shop_delta=10, willow_longbow cost=320, base=20).
         let proceeds = 0;
-        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - WILLOW_LONGBOW_RESERVE));
+        const maxBows = Math.min(20, Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - willowLongbowReserve(o.magicLevel)));
         while (bowsToSell < maxBows && proceeds < shortCoins) {
             const mult = Math.max(100, 500 - 10 * bowsToSell);
             proceeds += Math.floor((320 * mult) / 1000);
@@ -578,7 +579,7 @@ export function planDargaudArrowUpgrade(o: {
     if (o.preferredArrow === 'mithril_arrow' || o.preferredArrow === 'adamant_arrow' || o.preferredArrow === 'rune_arrow') return null;
     const alreadyUpgraded = (o.stock[888] ?? 0) + (o.stock[890] ?? 0) + (o.stock[892] ?? 0) + (o.stock[886] ?? 0);
     if (alreadyUpgraded >= 150) return null;
-    const reserve = o.magicLevel >= 90 ? WILLOW_LONGBOW_RESERVE_HIGH_MAGIC : WILLOW_LONGBOW_RESERVE;
+    const reserve = willowLongbowReserve(o.magicLevel);
     const maxTotalBows = Math.max(0, (o.stock[WILLOW_LONGBOW_ID] ?? 0) - reserve);
     if (maxTotalBows <= o.armourBowsToSell) return null;
 
@@ -745,7 +746,9 @@ export function planEmergencyDargaudArrowRestock(o: {
     let thieveCoinsNeeded = 0;
     if (remainingShort > 0) {
         if (!canThieveKnights) return null;
-        thieveCoinsNeeded = Math.min(5000, Math.ceil((remainingShort * 1.5 + 300) / 50) * 50);
+        // `cost` is the price from a full shelf, and the live shelf is full on a first visit. A lower shelf sells fewer arrows
+        // for the coins, which costs less than 1.5 times the coins: a refill from no coins stole 5,000 in 585 to 794 ticks.
+        thieveCoinsNeeded = Math.min(5000, Math.ceil((remainingShort * 1.1 + 100) / 50) * 50);
     }
 
     return {

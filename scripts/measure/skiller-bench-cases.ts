@@ -1865,7 +1865,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     {
       key: 'extra:ranged-dragons-refill-knights', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['99', 'CAP=80000', 'TRIP_CAP=10000', 'HOME_BANK=falador', 'RETURN_BY=teleport', 'ARROW=iron_arrow', 'PRAYER_99_BONES=1', 'PRAYER_PENDING_XP=quests'],
-      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s) && /EMERGENCY_RESTOCK \{"ticks":\d+,"bought":[12]\d\d,.*"thieveCoinsNeeded":[1-9]/.test(s),
+      pass: (s: string) => ok(s) && /RESULT ok ranged-dragons ranged=98->99 /.test(s) && /EMERGENCY_RESTOCK \{"ticks":\d+,"bought":[2-4]\d\d,.*"thieveCoinsNeeded":[1-9]/.test(s),
       timeoutMs: 900_000, output: /EMERGENCY_RESTOCK \{"ticks":(\d+)/,
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Ranged: 98, Hitpoints: 99, Defence: 99, Prayer: 52, Magic: 60, Thieving: 99 },
         bank: [{ id: 861, count: 1 }, { id: 1540, count: 1 }, { id: 884, count: 20 }, { id: 1590, count: 1 },
@@ -3298,7 +3298,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Fletching: 99, Woodcutting: 99, Smithing: 99, Ranged: 90, Prayer: 70, Hitpoints: 99 },
         bank: [{ id: 884, count: 40 }, { id: 40, count: 671 }, { id: 53, count: 39 }, { id: 995, count: 2754 }, { id: 847, count: 209 }],
       },
-      pass: s => ok(s) && /ARROW_BOWS \{"sold":189,/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":(?:[789]\d\d|1\d\d\d)/.test(s),
+      pass: s => ok(s) && /ARROW_BOWS \{"sold":149,/.test(s) && /RESULT ok arrows-own \{.*"ironArrows":(?:[789]\d\d|1\d\d\d)/.test(s),
     },
     // Live HaggisIron at the end of plan-46 (logged out at the Lumbridge chicken pen): 90 arrows, 1,500 tips, 495 shafts,
     // 270 feathers and 16,883 coins held, 1,000 coins banked. It assembles 270 arrows on the walk to the Varrock west bank
