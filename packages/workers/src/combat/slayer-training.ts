@@ -307,8 +307,9 @@ const SLAYER_XP_PER_LAW = 13_000;
 /** A task takes about 350 ticks more with no laws (live NotHaggis: blue dragons 393 ticks outside the fights with laws and
  *  891 without, fire giants 629 and 922), and the store visit takes about 400: with less XP left it does not pay. */
 const SLAYER_LAW_MIN_XP = 75_000;
-/** Coins that stay for Chaeldar's antipoison and the fares, and for a mirror shield that is not owned. */
-const SLAYER_LAW_KEEP_COINS = 6_000, SLAYER_LAW_MIN_SPEND = 1_500;
+/** Coins that stay: Chaeldar's antipoison and 500 for the fares (slayerMinCoinReserve), and a mirror shield that is not owned.
+ *  A law costs 240 on the empty live shelf, so the least spend buys 6 laws: three tasks with teleports. */
+const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500;
 /** The Magic Guild store order when the laws run out, else null. Cases extra:slayer-ironman-few-laws and extra:slayer-ironman-late. */
 export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number, ownsMirror: boolean): GuildRunesOrder | null {
     const keepCoins = SLAYER_LAW_KEEP_COINS + (ownsMirror ? 0 : 5_200);
