@@ -1020,7 +1020,10 @@ describe('ensurePrayerPots', () => {
         const bare = legendsRowCoins({}, false);
         expect(bare).toBeGreaterThan(4_000);
         expect(legendsRowCoins({ 995: 3_238, 566: 1 }, false)).toBeLessThan(bare);
-        expect(legendsRowCoins({ 995: 19 }, true)).toBe(LEGENDS_STARTED_COINS);
+        // A started quest without its ruby pays for one, unless the gems are spent (Book of Binding owned).
+        const noRuby = legendsRowCoins({ 995: 19 }, true);
+        expect(legendsArdougneGemShopPlan({ 995: noRuby, 1605: 1, 1607: 1 }).specs.map((s) => s.id)).toEqual([1603]);
+        for (const id of [1603, 1619, 730]) expect(legendsRowCoins({ 995: 19, [id]: 1 }, true)).toBe(LEGENDS_STARTED_COINS);
         // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
         const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
         expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);
@@ -1234,13 +1237,14 @@ describe('Legends journal', () => {
     });
     test('a stage where a segment begins starts it; another stage has no entry', () => {
         expect(legendsJournalEntry(5)).toEqual({ from: 'B' });
+        expect(legendsJournalEntry(8)).toEqual({ from: 'B', env: 'LEG_B_BOWL' });
         expect(legendsJournalEntry(11)).toEqual({ from: 'B', env: 'LEG_B2' });
         expect(legendsJournalEntry(14)).toEqual({ from: 'C', env: 'LEG_C2' });
         expect(legendsJournalEntry(21)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
         expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(32)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
-        for (const stage of [0, 3, 8, 13, 19, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+        for (const stage of [0, 3, 7, 13, 19, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
     });
     test('summon patterns match server fire and water Nezikchened messages', () => {
         expect(LEGENDS_FIRE_SUMMON_RE.test('Nezikchened: Your faith will help you little here.')).toBe(true);
@@ -1472,8 +1476,13 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
         const allThree = legendsArdougneGemShopPlan({ 995: 3500 });
         expect(allThree.specs.map((s) => s.id)).toEqual([1603, 1605, 1607]);
         expect(allThree.totalCost).toBe(2625);
-        // Below coin reserve (2625 + 800 = 3425) -> skips shop visit.
-        expect(legendsArdougneGemShopPlan({ 995: 3400 }).specs).toEqual([]);
+        // Below the price of all three plus the reserve (2625 + 800 = 3425) -> the ruby first, then what the coins allow.
+        const part = legendsArdougneGemShopPlan({ 995: 3400 });
+        expect(part.specs.map((s) => s.id)).toEqual([1603, 1605]);
+        expect(part.totalCost).toBe(2250);
+        // Live FastHaggis: 3,002 coins bought no gem under the all-or-nothing rule, and the ruby then took thousands of ticks at the contested rocks.
+        expect(legendsArdougneGemShopPlan({ 995: 3002 }).specs.map((s) => s.id)).toEqual([1603, 1607]);
+        expect(legendsArdougneGemShopPlan({ 995: 1100 })).toEqual({ specs: [], totalCost: 0 });
         // Drained shelf for ruby -> skips ruby, still buys emerald & sapphire.
         const drained = legendsArdougneGemShopPlan({ 995: 5000 }, (id) => id === 1603);
         expect(drained.specs.map((s) => s.id)).toEqual([1605, 1607]);

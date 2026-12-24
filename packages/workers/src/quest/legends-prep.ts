@@ -65,6 +65,7 @@ import {
     type LegendsSummon,
     guildLawTarget,
     legendsArdougneGemShopPlan,
+    LEGENDS_ARDY_GEM_SHOP_ITEMS,
     missingLegendsSupplies,
     shiloGemExtraDropSlots,
     shiloSwapLoadout,
@@ -2256,6 +2257,29 @@ export async function ensureObliSuppliesAtShilo(q: QuestPrepHandle): Promise<voi
         await q.walk('to obli shilo store', [{ ...OBLI_SHILO_STORE, tol: 1 }]);
     }
     await buyFromNpcShop(q, /^obli$/i, specs);
+}
+
+/** A run that starts again before the golden bowl (quest-legends.ts LEG_B_BOWL) and owns no ruby buys the missing gems in
+ *  East Ardougne when its coins pay for the ruby, then goes back to the Shilo cart. Other players empty the Shilo rocks:
+ *  live FastHaggis mined 29 gems in 3,100 ticks there, and none was a ruby. */
+export async function buyGemsBeforeBowl(q: QuestPrepHandle): Promise<void> {
+    const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!.cutId;
+    const onKaramja = () => x(q) >= 2740 && z(q) < 3240;
+    if (q.has(ruby) && onKaramja()) return;
+    await openBankChecked(q, 'gem shop bank');
+    await depositAllExcept(q, new Set());
+    const bank = bankCounts(q.s);
+    const shop = legendsArdougneGemShopPlan(bank, (cutId) => isShopItemDrained(/^gem merchant$/i, cutId));
+    console.log(`LEGENDS_GEM_SHOP ${JSON.stringify({ coins: bank[LEGENDS_ITEMS.coins] ?? 0, cost: shop.totalCost, buy: shop.specs.map((s) => s.id) })}`);
+    const buy = shop.specs.some((s) => s.id === ruby);
+    if (!buy && onKaramja()) return;
+    // The fares to Shilo leave with the coins of the shop, as in soloSwapB.
+    await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, (buy ? shop.totalCost : 0) + 400) }]);
+    if (buy) {
+        await fromBank(q, () => q.travel('to ardougne gem merchant', { ...ARDOUGNE_GEM_MERCHANT, tol: 2 }));
+        await buyFromNpcShop(q, /^gem merchant$/i, shop.specs);
+    }
+    await fromBank(q, () => q.travel('gems to shilo cart', { x: 2879, z: 2951, tol: 1 }));
 }
 
 // `wallLaws`: a run that resumes at the rune wall (quest-legends.ts segBWallResume) needs that many laws in the bank. With

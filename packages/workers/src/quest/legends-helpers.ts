@@ -975,9 +975,9 @@ export function legendsJournalStage(body: string): number | undefined {
 
 // The segment that a journal stage starts, and the switch of its later start: the stages where a segment of
 // quest-legends.ts begins (the presets quest_legends_b to _e). Another stage has no entry.
-export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
+export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B_BOWL' | 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
 const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
-    5: { from: 'B' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
+    5: { from: 'B' }, 8: { from: 'B', env: 'LEG_B_BOWL' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
     20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 32: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
 };
 export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
@@ -1042,6 +1042,8 @@ export const LEGENDS_ARDY_GEM_COIN_RESERVE = 800;
 /**
  * Plans an optional stop at East Ardougne Gem Merchant for cut Ruby/Emerald/Sapphire when neither the cut nor uncut
  * gem is owned in `bank`, the shelf is not marked drained, and coins remain above the reserve (including fare buffer).
+ * With coins for a part of them it buys the ruby first: another player at the Shilo rocks left live FastHaggis one gem in
+ * 100 ticks, and one gem in 26 is a ruby.
  */
 export function legendsArdougneGemShopPlan(
     bank: Readonly<Record<number, number>>,
@@ -1052,11 +1054,9 @@ export function legendsArdougneGemShopPlan(
     for (const entry of LEGENDS_ARDY_GEM_SHOP_ITEMS) {
         if ((bank[entry.cutId] ?? 0) > 0 || (bank[entry.uncutId] ?? 0) > 0) continue;
         if (isDrained(entry.cutId)) continue;
+        if ((bank[LEGENDS_ITEMS.coins] ?? 0) < totalCost + entry.cost + LEGENDS_ARDY_GEM_COIN_RESERVE) continue;
         specs.push({ id: entry.cutId, pattern: entry.pattern, wantTotal: 1 });
         totalCost += entry.cost;
-    }
-    if (specs.length === 0 || (bank[LEGENDS_ITEMS.coins] ?? 0) < totalCost + LEGENDS_ARDY_GEM_COIN_RESERVE) {
-        return { specs: [], totalCost: 0 };
     }
     return { specs, totalCost };
 }
@@ -1244,10 +1244,14 @@ export function planLegendsCoinBudget(miss: {
  * The coins that the legends-quest row needs before it starts. Live FastHaggis started it with 3,238 coins against a budget of
  * 5,570: the prep sold steel goods for 1,559 more and spent all but 19, and Captain Barnaby asks 30.
  * The cave wall takes the Soul rune. A started quest that still owns it has the shops of the prep ahead, so it needs the
- * budget too: with 719 coins the prep of live FastHaggis bought law runes for 717.
+ * budget too: with 719 coins the prep of live FastHaggis bought law runes for 717. A run without its ruby also needs the
+ * ruby's price, until the Book of Binding shows that the gems are spent.
  */
 export function legendsRowCoins(owned: Readonly<Record<number, number>>, started: boolean): number {
-    return started && !owned[LEGENDS_ITEMS.soul] ? LEGENDS_STARTED_COINS : planLegendsCoinBudget(missingLegendsSupplies(owned));
+    const ruby = LEGENDS_ARDY_GEM_SHOP_ITEMS[0]!;
+    const needRuby = !owned[ruby.cutId] && !owned[ruby.uncutId] && !owned[LEGENDS_ITEMS.book];
+    if (started && !owned[LEGENDS_ITEMS.soul]) return needRuby ? ruby.cost + LEGENDS_ARDY_GEM_COIN_RESERVE : LEGENDS_STARTED_COINS;
+    return planLegendsCoinBudget(missingLegendsSupplies(owned)) + (needRuby ? ruby.cost : 0);
 }
 
 /** Coins that the prep keeps out of the Magic Guild shop: the ship to Brimhaven (30) and the cart to Shilo Village. */
