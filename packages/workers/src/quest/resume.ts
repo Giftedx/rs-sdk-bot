@@ -1136,14 +1136,18 @@ export function druidspiritSpent(stage: number): readonly number[] {
 }
 // The quest items that a stopped run can hold at each stage: the journal from the grotto tree (25), the bloom spell
 // (35-55; the cast turns it into the used spell, quest_druidspirit.rs2:196-233), the fungus (50-55), the blessed sickle
-// and the empty pouch (75-85), the swamp's harvest (85) and the filled pouch (90-105).
-export function druidspiritHeld(stage: number): readonly number[] {
+// and the empty pouch (75-85), the swamp's harvest (85) and the filled pouch (90-105). Each ghast that turns visible takes
+// a charge, and the last charge leaves the empty pouch (ghast.rs2:204-210), so an account that holds neither asks for both.
+export function druidspiritHeld(stage: number, count: (id: number) => number = () => 0): readonly number[] {
     if (stage === 25) return [NS.journal];
     if (stage >= 35 && stage <= 45) return [NS.spell, NS.usedSpell];
     if (stage >= 50 && stage <= 55) return [NS.mushroom, NS.usedSpell, NS.spell];
     if (stage >= 75 && stage <= 80) return [NS.blessed, NS.pouchEmpty];
     if (stage === 85) return [NS.blessed, NS.pouchEmpty, NS.mushroom, NS.stem, NS.pear];
-    if (stage >= 90 && stage <= 105) return [NS.blessed, NS.pouch];
+    if (stage >= 90 && stage <= 105) {
+        const inPack = [NS.pouch, NS.pouchEmpty].filter((id) => count(id) > 0);
+        return [NS.blessed, ...(inPack.length ? inPack : [NS.pouch, NS.pouchEmpty])];
+    }
     return [];
 }
 

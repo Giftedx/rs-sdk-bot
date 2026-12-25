@@ -153,14 +153,17 @@ describe('nature spirit resume', () => {
         expect(QUEST_RESUME.druidspirit?.from).toBe(druidspiritFrom);
         // The grotto turns the silver sickle into the blessed sickle at 75.
         expect([70, 75].map(druidspiritSpent)).toEqual([[], [2961]]);
-        expect([20, 25, 40, 55, 70, 80, 85, 95].map(druidspiritHeld)).toEqual([
-            [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958],
+        expect([20, 25, 40, 55, 70, 80, 85, 95].map(stage => druidspiritHeld(stage))).toEqual([
+            [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958, 2957],
         ]);
+        // The last charge leaves the empty pouch, which the script fills again. A pouch in the pack needs no bank trip.
+        expect([2958, 2957].map(pouch => druidspiritHeld(90, id => (id === pouch ? 1 : 0)))).toEqual([[2963, 2958], [2963, 2957]]);
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
         // The pouch comes after the stage and one time only, so a planned stop waits from the Search to the pouch.
         const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'no druid pouch'].map(part => script.indexOf(part));
         expect(order).toEqual(order.toSorted((a, b) => a - b));
         expect(order[0]).toBeGreaterThan(0);
+        expect(script).toMatch(/if \(!q\.has\(ITEM\.pouch\)\) \{\n\s+await fillPouch\(\);/);
         expect(script).toContain("const S = q.stageFrom('NS_FROM');");
     });
 });
