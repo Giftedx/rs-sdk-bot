@@ -11,6 +11,7 @@ import { nearestBanks } from '../src/quest/sweep-plan';
 import { FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
+import { guildAffordable } from '../src/market/spare-alch';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
     const east = Object.entries(SLAYER_CAMPS).filter(([, site]) =>
@@ -678,8 +679,8 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('trolls', { ...rich, hasTrollAccess: true })).toBe(false);
 
     // Air/Water rune top-up covers all starting Laws + looted Laws across 1-99 Slayer, plus mid-grind top-up if dry.
-    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 240, water: 35 });
-    expect(shouldBuyTeleportRunes(998_458, 99, 64, 90, 34, 10_000)).toEqual({ air: 345, water: 26 });
+    expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 10_000)).toEqual({ air: 165, water: 35 });
+    expect(shouldBuyTeleportRunes(998_458, 99, 64, 90, 34, 10_000)).toEqual({ air: 219, water: 26 });
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 250, 45, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(998_458, 99, 64, 420, 60, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
@@ -1379,6 +1380,43 @@ test('the bank stop before the dagger also takes the pack coins of the next task
     // A small bank gives all it has.
     expect(daggerCoins(15_000, 20_000)).toBe(20_000);
     expect(daggerCoins(50_000, 5_000)).toBe(0);
+});
+
+test('the runes before the dagger leave its coins, the shield coins and the price climb', async () => {
+    const { affordableRunes, atGuildStore, runeCoinFloor } = await import('../src/combat/slayer-training');
+    // The sale of the row ends at the Magic Guild store with 52,000 coins in the pack.
+    expect(runeCoinFloor(false, 30_500, 0)).toBe(35_700);
+    expect(runeCoinFloor(false, 30_500, 9_500)).toBe(30_500);
+    expect(runeCoinFloor(false, 0, 9_500)).toBe(5_200);
+    expect(runeCoinFloor(true, 0, 0)).toBe(1_000);
+    expect([affordableRunes(218, 3_000, 4, 52_000), affordableRunes(218, 100, 4, 52_000), affordableRunes(218, 3_000, 4, 0)]).toEqual([218, 100, 0]);
+    for (const coins of [200, 1_500, 5_000]) {
+        const real = guildAffordable(556, 450, 3_000, coins), n = affordableRunes(450, 3_000, 4, coins);
+        expect(n).toBeLessThanOrEqual(real);
+        expect(n).toBeGreaterThan(0.9 * real);
+    }
+    expect(atGuildStore({ worldX: 2595, worldZ: 3088, level: 1 })).toBe(true);
+    expect(atGuildStore({ worldX: 2613, worldZ: 3093, level: 0 })).toBe(false);
+});
+
+test('the way from the Zanaris market to Chaeldar is the toll door, free from the market side', async () => {
+    const { enterZanaris } = await import('../src/combat/slayer-training');
+    let x = 3238;
+    const sent: unknown[] = [];
+    const s = {
+        tick: () => 0, ended: new Promise(() => {}),
+        onTick: (f: () => void) => { const t = setInterval(f, 0); return () => clearInterval(t); },
+        sdk: { getState: () => ({ player: { worldX: x, worldZ: 9558, level: 0 } }), getDialog: () => null },
+        direct: async (action: unknown) => { sent.push(action); x = 3237; },
+    } as unknown as Session;
+    const walk = async () => { throw Error('no walk out of Zanaris'); };
+    expect(await enterZanaris(s, walk, () => false)).toBe(true);
+    expect(sent).toEqual([{ type: 'interactLoc', x: 3238, z: 9558, locId: 2411, optionIndex: 1, reason: 'SDK' }]);
+    // The west side needs no door.
+    expect(await enterZanaris(s, walk, () => false)).toBe(true);
+    expect(sent).toHaveLength(1);
+    const door = readFileSync(join(import.meta.dir, '../../../vendor/rs-sdk/server/content/scripts/areas/area_lostcity/scripts/doorman.rs2'), 'utf8');
+    expect(door).toMatch(/eastern door\s+if\(coordx\(coord\) = coordx\(loc_coord\)\) \{\s+~open_and_close_door/);
 });
 
 test('a mirror task is kept when the bank holds the shield coins', () => {
