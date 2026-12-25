@@ -1172,10 +1172,13 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
 
     let locSentAt = -1;
+    // The loc of the last click, when the client found no route to it: a shut door stands between. `step` opens it.
+    let noRouteTo: { x: number; z: number } | undefined;
     const opLoc = async (l: Loc, op = 1) => {
         const at = s.tick();
-        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' });
-        if ((result as { success?: boolean } | null)?.success === true) locSentAt = at;
+        const result = await s.direct({ type: 'interactLoc', x: l.x, z: l.z, locId: l.id, optionIndex: op, reason: 'SDK' }) as { success?: boolean; reason?: string } | null;
+        if (result?.success === true) locSentAt = at;
+        noRouteTo = result?.reason === 'cant_reach' ? { x: l.x, z: l.z } : undefined;
         return result;
     };
     const locs = (): any[] => st()?.nearbyLocs ?? [];
@@ -1256,7 +1259,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         for (let i = 0; i < tries; i++) {
             await guard(label);
             if (ok()) return;
-            if (i > 0) noteRetry('step', label, i);
+            if (i === 0) noRouteTo = undefined;
+            else {
+                noteRetry('step', label, i);
+                if (noRouteTo) await openDoorNear(noRouteTo, label);
+            }
             // The engine refuses an action sent while it holds the player (the tick after a gate, a placement, a
             // knockback) and sends no message. opFeedback counts the refusal. Without this the step waited its whole
             // bound: the trace showed 10 to 15 lost ticks each time. The step waits 2 ticks for an effect, because an
@@ -1579,9 +1586,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
 
     // Talk until ok(); then wait until the dialog closes (3 shut ticks). The NPC list covers about 15 tiles, so the
     // bot walks toward `home` first when the NPC is not in it.
-    // The shut door or gate closest to an unreachable target, within 10 tiles of it.
+    // The shut door or gate closest to an unreachable target, within 10 tiles of it, and with a route from the player.
     const openDoorNear = async (target: { x: number; z: number }, label: string): Promise<void> => {
-        const d = locs().filter((l: any) => /door|gate/i.test(l.name ?? '') && Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z)) <= 10
+        const d = locs().filter((l: any) => /door|gate/i.test(l.name ?? '') && l.reachable !== false && Math.max(Math.abs(l.x - target.x), Math.abs(l.z - target.z)) <= 10
             && (l.optionsWithIndex ?? []).some((o: any) => /^open$/i.test(o.text)))
             .sort((a: any, b: any) => Math.max(Math.abs(a.x - target.x), Math.abs(a.z - target.z)) - Math.max(Math.abs(b.x - target.x), Math.abs(b.z - target.z)))[0];
         if (!d) return;

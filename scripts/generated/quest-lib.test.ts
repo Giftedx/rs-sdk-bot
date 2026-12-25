@@ -1502,6 +1502,58 @@ test('a step sends again at once after "I can\'t reach that!", not at the end of
  }
 });
 
+test('a step opens the shut door before a loc that has no route, on its second try', async () => {
+ const { openQuest } = await import('./quest-lib');
+ // Hazeel Cult at stage 7 (bench run 51802175532): the stairs stood behind the shut door of the sitting room, and each of
+ // the four tries clicked them without a route. The door of the next room is nearer to the stairs, but it has no route.
+ let tick = 0, open = false, up = false;
+ const clicks: number[] = [];
+ const callbacks = new Set<() => void>();
+ const door = (id: number, x: number, z: number, reachable: boolean) => ({ id, name: 'Door', x, z, distance: 2, reachable, optionsWithIndex: [{ text: 'Open', opIndex: 1 }] });
+ const stairs = { id: 1722, name: 'Staircase', x: 2568, z: 3268, distance: 1, optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] };
+ const session: any = {
+  name: 'HallBot',
+  tick: () => tick,
+  ended: new Promise(() => {}),
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { worldX: 2567, worldZ: 3269, level: up ? 1 : 0, hp: 50, maxHp: 50, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 50, baseLevel: 50, xp: 101333 }],
+    inventory: [], equipment: [], nearbyNpcs: [], groundItems: [], varps: {}, gameMessages: [],
+    nearbyLocs: [stairs, door(31, 2570, 3270, false), ...(open ? [] : [door(32, 2567, 3271, true)])],
+    dialog: { isOpen: false, text: '', options: [] },
+   }),
+   getInventory: () => [],
+   getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+   getSkill: () => ({ level: 50, baseLevel: 50 }),
+   getSkillXp: () => 0,
+   sendClickDialog: async () => ({ success: true }),
+  },
+  direct: async (a: any) => {
+   if (a.type !== 'interactLoc') return { success: true };
+   clicks.push(a.locId);
+   if (a.locId === 32) { open = true; return { success: true }; }
+   if (!open) return { success: false, reason: 'cant_reach', message: 'Failed to interact with location: cant_reach' };
+   up = true;
+   return { success: true };
+  },
+ };
+ const timer = setInterval(() => { tick++; for (const cb of callbacks) cb(); }, 1);
+ try {
+  const q = await openQuest({ session, burst: false });
+  await q.climb('house stairs', () => stairs, /climb-up/i, () => q.lvl() === 1);
+  expect(clicks.filter(id => id === 32)).toEqual([32]);
+  expect(clicks).not.toContain(31);
+  expect(clicks[0]).toBe(1722);
+  expect(clicks.at(-1)).toBe(1722);
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('the Waterfall step and the Gnome Stronghold gate end their wait on "I can\'t reach that!"', () => {
  const { readFileSync } = require('node:fs') as typeof import('node:fs');
  const { join } = require('node:path') as typeof import('node:path');
