@@ -123,7 +123,13 @@ describe('the optimized-order stage plan', () => {
         expect(runeHolds('qp-fenkenstrain', order)).toEqual({});
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
-        expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
+        expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
+        // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
+        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=24 ');
+        expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
+        // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.
+        expect(texts('qp-mid-late').at(-1)).toBe('scripts/route/morytania-prep.ts warhammer');
+        expect(texts('witchs-potion').at(-1)).toBe('scripts/route/morytania-prep.ts mould');
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));

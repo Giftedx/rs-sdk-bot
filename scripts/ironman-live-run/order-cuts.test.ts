@@ -7,7 +7,7 @@ import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/ma
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, QUESTS_FIRST_GEAR, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests,
     legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -44,10 +44,10 @@ describe('the cuts of an account order', () => {
         'magic-66-curse': 'f2b6bbc39fe9',
         'magic-curse-99': 'c93bcbbedd92',
         'qp-free-late': '18f266830be7',
-        'dwarf-cannon': '3f53d69f68c4',
-        'qp-mid-late': 'fb3a805cd66f',
+        'dwarf-cannon': '3ad387a183be',
+        'qp-mid-late': '182ab10b455e',
         'qp-early-late': '8abe202fe6a0',
-        'witchs-potion': '34817c11394a',
+        'witchs-potion': '24f4f3077a3e',
         'fishing-contest': 'aa803a02759a',
         'sheep-shearer': '3a5e1239abac',
         'vampire-slayer': 'ea16b3197b30',
@@ -67,7 +67,8 @@ describe('the cuts of an account order', () => {
             const order = loadIronmanAccountOrder(account)!;
             expect(withQuestMoves(order, activities, [])).toEqual(withQuestMoves(order, activities));
             for (const row of order) {
-                const moved = questMoves(order).some(m => m.from === row || m.to === row);
+                // Slayer leaves few laws for the late quests, so the dwarf cannon row then opens at the Magic Guild.
+                const moved = questMoves(order).some(m => m.from === row || m.to === row) || (row === 'dwarf-cannon' && questsLate(order));
                 if (!moved) expect(planRowSpec(row, order)).toBe(PLAN_ROWS[row]!);
             }
         }
@@ -131,7 +132,7 @@ describe('the cuts of an account order', () => {
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
         // Tai Bwo Wannai Trio leaves a bow in the hand, so the Trials open the row. The flowers of the Throne take the coins that
         // the other quests leave.
-        expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, ...[3, 2, 1].map(n => mid.length - n)]);
+        expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc', 'prep.ts warhammer'].map(at)).toEqual([0, 1, ...[4, 3, 2, 1].map(n => mid.length - n)]);
         expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
         expect(lateQuests(NEXT, [])).toEqual([]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!);
@@ -157,7 +158,7 @@ describe('the cuts of an account order', () => {
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
         // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the ring comes before the walk north. The nail trip
         // has no food for the poison that Scorpion Catcher can leave.
-        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
+        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 2]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
         // The waters and airs of the teleports, without the chaos and earth runes of Horror's casts.
@@ -358,13 +359,16 @@ describe('the cuts of an account order', () => {
             const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
             const { script, args, env } = parseStep(sale!.text);
             expect({ script, args }).toEqual({ script: 'scripts/route/spare-alch.ts', args: gear });
-            expect(guildRunesOrder(env)).toMatchObject({ alch: false, laws: LATE_QUEST_LAWS, held: LATE_QUEST_RUNES });
-            expect(LATE_QUEST_GEAR.map(String)).toEqual(gear);
+            expect(guildRunesOrder(env)).toMatchObject({ alch: false, laws: QUESTS_FIRST_LAWS, held: QUESTS_FIRST_RUNES });
+            expect(QUESTS_FIRST_GEAR.map(String)).toEqual(gear);
             // The runes of Horror from the Deep (sweep.ts resolveHorrorCastRunes) stay after the teleports before it.
-            for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(LATE_QUEST_RUNES[id]).toBeGreaterThanOrEqual(n);
+            for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(QUESTS_FIRST_RUNES[id]).toBeGreaterThanOrEqual(n);
             const runs = (owned: [number, number][]) => stepDecision(sale!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) }).run;
             expect(runs([[1409, 1], [563, 25]])).toBe(true);
-            expect(runs([[563, LATE_QUEST_LAWS]])).toBe(false);
+            expect(runs([[563, QUESTS_FIRST_LAWS]])).toBe(false);
+            // The visit for the laws that Slayer spent (LATE_QUEST_LAWS) comes only in an order that plays Slayer first.
+            const visits = (order: string[]) => (planRowSpec('dwarf-cannon', order, []) as { steps: RowStep[] }).steps.filter(s => s.text.includes('guild-runes.ts')).length;
+            expect([visits(NEXT), visits(BASE)]).toEqual([0, 1]);
         });
 
         test('the bone yard keeps the 25 bones of Demon Slayer when the quests come next', () => {

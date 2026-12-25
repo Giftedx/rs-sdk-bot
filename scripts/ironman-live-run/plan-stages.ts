@@ -136,6 +136,11 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
+const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
+const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
+/** Rommik's sickle mould beside Hetty: the Morytania prep then needs no trip to Al Kharid. */
+const SICKLE_MOULD_STEP: RowStep = { text: `${MORYTANIA_PREP} mould`, skipIfQuest: 'Nature Spirit', skipIfOwnedIds: [2961, 2976] };
 /** Toban's dragon bone, or the relic part that he gives for it. */
 const TOBAN_BONE = [DRAGON_BONES, 2375];
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
@@ -310,13 +315,13 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
  * and played qp-fenkenstrain in 5,719 ticks with 14 left. Seed 7 had 1 left and took 7,171. The other runes are the kit of
  * Horror from the Deep (HORROR_TRIP_RUNES) and the teleports before it. The runes that stay lower the bill of Runecraft.
  */
-export const LATE_QUEST_LAWS = 80;
-export const LATE_QUEST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
+export const QUESTS_FIRST_LAWS = 80;
+export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
 /** The gear that pays for it, one High Alchemy cast each (spare-alch.ts SPARE_ALCH_ITEMS): the staff of iban, the rune axe,
  *  the ring of forging, the magic shortbow and the pearls. No row after Legends' Quest needs them. */
-export const LATE_QUEST_GEAR = [1409, 1359, 2568, 861, 413] as const;
-const LATE_QUEST_RUNE_STEP: RowStep = {
-    text: `scripts/route/spare-alch.ts ${LATE_QUEST_GEAR.join(' ')} ${runeOrder(LATE_QUEST_LAWS, LATE_QUEST_RUNES)}`, needsOwnedId: LATE_QUEST_GEAR[0],
+export const QUESTS_FIRST_GEAR = [1409, 1359, 2568, 861, 413] as const;
+const QUESTS_FIRST_RUNE_STEP: RowStep = {
+    text: `scripts/route/spare-alch.ts ${QUESTS_FIRST_GEAR.join(' ')} ${runeOrder(QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES)}`, needsOwnedId: QUESTS_FIRST_GEAR[0],
 };
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
@@ -1063,7 +1068,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-dragons-97, extra:ranged-dragons-prayer-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
-        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
+        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }, SICKLE_MOULD_STEP],
         evidence: 'route ironman-strict 02-hetty',
     },
     'family-crest': {
@@ -1464,6 +1469,18 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
     return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * perTick;
 }
 
+/**
+ * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the Clock Tower to the last
+ * quest the sweeps cast 18 to 21 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56 laws and
+ * 51782529436 with 19). The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * dragon dagger of the Slayer row.
+ */
+export const LATE_QUEST_LAWS = 24;
+const LATE_QUEST_RUNES_STEP: RowStep = {
+    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 16,
+};
+
 export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
 export const STAGED_HELPER: Readonly<Record<string, string>> = {
@@ -1652,13 +1669,12 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
 /** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
-const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
     if (!spec || !('steps' in spec)) return spec;
     if (questsBeforeRunecraft(order)) {
-        if (row === 'qp-free-late') spec = { ...spec, steps: [LATE_QUEST_RUNE_STEP, ...spec.steps] };
+        if (row === 'qp-free-late') spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps] };
         // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
         if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
     }
@@ -1677,6 +1693,8 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
     if (!spec || !('steps' in spec)) return spec;
     const moves = questMoves(order, cuts);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
+    const at = order.indexOf(row), slayer = order.indexOf('slayer-99');
+    if (row === 'dwarf-cannon' && questsLate(order) && slayer >= 0 && slayer < at) return { ...spec, steps: [LATE_QUEST_RUNES_STEP, ...spec.steps] };
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
         const from = PLAN_ROWS[m.from]!;
@@ -1690,7 +1708,9 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
         : gone.has('Haunted Mine') && s.quest === 'Shades of Mortton' ? { ...s, text: `${s.text} MORYTANIA_EXIT=1` } : s);
     // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
     const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
-    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };
+    const closing = added(false);
+    const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
+    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
 
 export interface PlanRowInfo {

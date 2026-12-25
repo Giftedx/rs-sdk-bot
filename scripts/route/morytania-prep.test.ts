@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, catchMealSharks, prepDone, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { bankAndWorn, catchMealSharks, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -75,28 +75,29 @@ test('a worn staff of fire counts as owned, so the prep buys no second staff at 
     expect(planMorytaniaPrep(owned, 99, 99, new Set(), true).needFireStaff).toBe(false);
 });
 
-test('owned salmon covers most of the Treus pack, so the shark trip fishes only the shortfall of the worst fight', () => {
-    const stock = (sharks: number, salmon = 167) => (id: number) => id === 329 ? salmon : id === 385 ? sharks : id === 333 ? 306 : 0;
-    // 21 salmon heal 189: 99 + 189 - 278 leaves 10, under the 95 exit reserve. 8 sharks and 13 salmon leave 98.
-    expect(treusSharkShortfall(stock(0), 99)).toBe(8);
-    expect(treusSharkShortfall(stock(8), 99)).toBe(0);
-    expect(treusSharkShortfall(stock(7), 99)).toBe(1);
+test('owned salmon covers the worst Treus fight, so the shark trip fishes only what a smaller stock lacks', () => {
+    const stock = (sharks: number, salmon = 167, trout = 306) => (id: number) => id === 329 ? salmon : id === 385 ? sharks : id === 333 ? trout : 0;
+    // 14 salmon heal 126: 99 + 126 - 126 leaves 99, over the 95 exit reserve. 13 leave 90.
+    expect(treusSharkShortfall(stock(0), 99)).toBe(0);
+    expect(treusSharkShortfall(stock(0, 14, 0), 99)).toBe(0);
+    expect(treusSharkShortfall(stock(0, 13, 0), 99)).toBe(1);
+    expect(treusSharkShortfall(stock(0, 0, 0), 99)).toBe(7);
     // The Treus script eats a cake after its MINE_FOOD (openQuest resolveQuestFood), so cakes count at 12 a cake.
-    expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(3);
-    const plan = planMorytaniaPrep(stock(0), 99, 99, new Set(), true);
-    expect(plan.needFallbackSharks).toBe(true);
-    // 8 for Treus and 1 for the Priest in Peril fight, not the 22 of the method's own target.
-    expect(plan.fallbackMealTarget).toBe(9);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true).fallbackMealTarget).toBe(8);
-    expect(planMorytaniaPrep(stock(8), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
-    expect(TREUS_WORST_DAMAGE).toBe(278);
+    expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(0);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
+    // At 30 hitpoints the trip fishes the sharks of Treus and those of the Priest in Peril fight, not the 22 of the method's own target.
+    const short = treusSharkShortfall(stock(0), 30);
+    expect(short).toBeGreaterThan(0);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short);
+    expect(TREUS_WORST_DAMAGE).toBe(126);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
     const stock = (sharks: number) => (id: number) => id === 329 ? 163 : id === 385 ? sharks : 0;
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(true);
-    expect(planMorytaniaPrep(stock(16), 99, 99, new Set(), true).needFallbackSharks).toBe(false);
-    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['haunted mine']), true).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).needFallbackSharks).toBe(true);
+    expect(planMorytaniaPrep(stock(16), 99, 99, new Set(), true, 30).needFallbackSharks).toBe(false);
+    expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['haunted mine']), true, 30).needFallbackSharks).toBe(false);
 });
 
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
@@ -464,7 +465,7 @@ test('varrockBankSide and varrockShopOrder reuse Varrock West Bank and sweep sho
 test('a run at Canifis with only the Haunted Mine open fights with its salmon (live HaggisBTW: 91 salmon, 0 sharks)', async () => {
     const { treusMealsCarry, treusSharkShortfall } = await import('./morytania-prep');
     const owned = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
-    expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBeGreaterThan(0);
+    expect(treusSharkShortfall(owned({ 329: 91, 333: 129 }), 99)).toBe(0);
     expect(treusMealsCarry(owned({ 329: 91, 333: 129 }), 99)).toBe(true);
     expect(treusMealsCarry(owned({ 329: 2 }), 99)).toBe(false);
 });
@@ -476,4 +477,20 @@ test('mode mortton makes no kit for the three quests that a later row plays, and
     for (const item of ['sickle', 'nails', 'steel weapons', 'tarromin', 'fire staff', 'chisel']) expect(work(done)).not.toContain(item);
     expect(work(done)).toContain('logs');
     expect(prepDone(new Set(['priest in peril']), 'fenk')).toEqual(new Set(['priest in peril']));
+});
+
+test('the silver comes from beside Varrock only with an owned mould and work in Falador', () => {
+    expect(silverByFalador(false, true)).toBe(true);
+    expect(silverByFalador(true, true)).toBe(false);
+    expect(silverByFalador(false, false)).toBe(false);
+});
+
+test('a passing visit starts only beside its shop, with the coins in the pack', () => {
+    const dock = { x: 2629, z: 3692, level: 0 };
+    expect(passingBuySkip('warhammer', dock, 3_706, 0)).toBeNull();
+    expect(passingBuySkip('warhammer', dock, 999, 0)).toBe('coins');
+    expect(passingBuySkip('warhammer', dock, 3_706, 1)).toBe('owned');
+    expect(passingBuySkip('warhammer', { x: 2725, z: 3485, level: 0 }, 3_706, 0)).toBe('far');
+    expect(passingBuySkip('warhammer', null, 3_706, 0)).toBe('far');
+    expect(passingBuySkip('mould', { x: 2968, z: 3205, level: 0 }, 8_989, 0)).toBeNull();
 });
