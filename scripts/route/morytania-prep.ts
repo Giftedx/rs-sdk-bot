@@ -103,6 +103,8 @@ const LAW_RUNE = 563;
 const DEATH_RUNE = 560;
 // Keep 12 Law runes untouched in the bank so qp-morytania-chain's PLAN_ROW_RESERVE (8 laws) plus margin stays intact.
 export const MORYTANIA_KEEP_LAWS = 12;
+/** The fenk prep opens the last row: one law leaves the Haunted Mine and two fetch the conductor. No other row follows. */
+export const LAST_ROW_KEEP_LAWS = 3;
 
 export type MorytaniaTeleLeg = 'falador' | 'camelot' | 'varrock';
 
@@ -124,8 +126,9 @@ export function morytaniaTeleRunes(
     bank: (id: number) => number,
     magicLevel: number,
     legs: readonly MorytaniaTeleLeg[],
+    keep = MORYTANIA_KEEP_LAWS,
 ): { id: number; amount: number }[] {
-    let lawsLeft = Math.max(0, bank(LAW_RUNE) - MORYTANIA_KEEP_LAWS);
+    let lawsLeft = Math.max(0, bank(LAW_RUNE) - keep);
     let airLeft = bank(AIR_RUNE);
     let waterLeft = bank(WATER_RUNE);
     let fireLeft = bank(FIRE_RUNE);
@@ -1609,7 +1612,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     }
     const needFaladorTele = (!haveSickle || silver.smelts > 0) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
     const silverFalador = silverByFalador(needSickleMould, needFaladorTele);
-    const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador']) : [];
+    const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador'], mode === 'fenk' ? LAST_ROW_KEEP_LAWS : undefined) : [];
     if (fallyTeleRows.length) {
         await withdrawBatchFast(s as any, fallyTeleRows, undefined, { requireObservation: true }).catch(() => undefined);
     }
@@ -1672,10 +1675,10 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
 }
 
 /** Prep goods whose shop stands beside the end of a quest of an earlier row: Skulgrimen beside the Rellekka dock (Throne of
- *  Miscellania), Rommik beside Hetty (Witch's Potion). The prep makes or buys what is still missing. */
+ *  Miscellania), Dommik beside the end of Prince Ali Rescue. The prep makes or buys what is still missing. */
 export const PASSING_BUYS = {
     warhammer: { npc: /^skulgrimen$/i, at: { x: 2663, z: 3694, level: 0 }, item: /^steel warhammer$/i, id: STEEL_WARHAMMER, coins: 1_000 },
-    mould: { npc: /^rommik$/i, at: { x: 2946, z: 3205, level: 0 }, item: /^sickle mould$/i, id: SICKLE_MOULD, coins: 20 },
+    mould: { npc: /^dommik$/i, at: { x: 3322, z: 3194, level: 0 }, item: /^sickle mould$/i, id: SICKLE_MOULD, coins: 20 },
 } as const;
 export type PassingBuy = keyof typeof PASSING_BUYS;
 /** The farthest start of a passing visit. From farther away the prep's own way is as short. */
@@ -1699,6 +1702,8 @@ export async function buyInPassing(s: Session, what: PassingBuy) {
         await buyExact(s, buy.item, buy.id, 1);
         await s.bot.closeShop();
     }
+    // The dock is far from each bank: the exit runes of Throne of Miscellania (quest-misc.ts) take the account away.
+    if (what === 'warhammer') await castMorytaniaTeleport(s, 'camelot');
     return { what, bought: held(s, buy.id), ticks: s.tick() - start };
 }
 
