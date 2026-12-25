@@ -7,52 +7,111 @@
 //   bun tools/gear.ts slots                             how many items each slot has
 //   bun tools/gear.ts best <slot> [--weights rangeAttack:1,magicDefence:0.5] [--levels attack=99,defence=40]
 //                            [--quests "Dragon Slayer,Lost City"] [--top 10] [--all]
-//        the slot's items ranked by the weighted sum of their bonuses; --levels and --quests drop what the account
-//        cannot wear (default: all 99, every quest), and staff-only items are left out; --all keeps them
+//        the slot's items ranked by the weighted sum of their bonuses, with the weights in the first line. Without
+//        --weights a weapon ranks by its strength and its highest attack bonus, an arrow by its ranged strength, and each
+//        other item by its five defence bonuses. --levels and --quests drop what the account cannot wear (default: all
+//        99, every quest), and staff-only items are left out; --all keeps them
 //   bun tools/gear.ts compare <a> <b ...>               the bonuses side by side
 //   bun tools/gear.ts kit <kit ...>                     the summed bonuses of a packages/planner/src/pk-kits.ts kit's worn items
-import type { Bonus, Gear } from '../packages/knowledge/src/gear';
+// A name of several words needs no quotes. A name that nobody knows ends with exit code 2 and the nearest names.
+import { oneName, Refusal, runTool, toolArgs, unknownName } from '../packages/core/src/known-name';
+import { typedPattern } from '../packages/core/src/word-search';
+import type { Bonus, Gear, Skill } from '../packages/knowledge/src/gear';
 import { BONUSES } from '../packages/knowledge/src/gear';
 import { best, canWear, loadGear, MAXED, score, sumBonuses } from '../packages/knowledge/src/gear-query';
+import { QUEST_NAMES } from '../packages/workers/src/quest/chain';
 
 export { best, canWear, loadGear, score, sumBonuses };
 
-const short = (b: Partial<Record<Bonus, number>>) => Object.entries(b).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(', ');
+type Weights = Partial<Record<Bonus, number>>;
+const ATTACKS = BONUSES.filter(b => b.endsWith('Attack')), DEFENCES = BONUSES.filter(b => b.endsWith('Defence'));
+const short = (b: Weights) => Object.entries(b).filter(([, v]) => v).map(([k, v]) => `${k} ${v}`).join(', ');
 const reqText = (g: Gear) => [Object.entries(g.requires.skills).map(([s, n]) => `${s} ${n}`).join(' '), g.requires.quest ?? ''].filter(Boolean).join(', ') || '-';
 
-if (import.meta.main) {
-    const [cmd, ...rest] = process.argv.slice(2);
-    if (cmd === '--help' || cmd === '-h' || rest.includes('--help') || rest.includes('-h')) {
-        console.log('Usage: bun tools/gear.ts show|find|slots|best|compare|kit ...');
-        process.exit(0);
-    }
-    const flag = (k: string) => { const i = rest.indexOf(k); return i >= 0 ? rest[i + 1] : undefined; };
-    const words = rest.filter((a, i) => !a.startsWith('--') && !(i > 0 && rest[i - 1]!.startsWith('--') && rest[i - 1] !== '--all'));
-    const gear = loadGear();
-    const find = (q: string) => gear.find(g => g.debugname === q || g.name.toLowerCase() === q.toLowerCase());
-    if (cmd === 'show') for (const q of words) console.log(JSON.stringify(find(q) ?? { missing: q }, null, 1));
-    else if (cmd === 'find') { const re = new RegExp(words[0] ?? '.', 'i'); for (const g of gear.filter(g => re.test(g.name) || re.test(g.debugname))) console.log(`${g.id}\t${g.slot}\t${g.debugname}\t${g.name}`); }
-    else if (cmd === 'slots') { const n = new Map<string, number>(); for (const g of gear) n.set(g.slot, (n.get(g.slot) ?? 0) + 1); console.log([...n].sort((a, b) => b[1] - a[1]).map(([s, c]) => `${s} ${c}`).join('\n')); }
-    else if (cmd === 'best') {
-        const slot = words[0];
-        if (!slot) { console.log('usage: bun tools/gear.ts best <slot> [--weights b:w,...]'); process.exit(2); }
-        const weights = Object.fromEntries((flag('--weights') ?? 'stabDefence:1,slashDefence:1,crushDefence:1,magicDefence:1,rangeDefence:1').split(',').map(p => { const [k, w] = p.split(':'); return [k, Number(w ?? 1)]; })) as Partial<Record<Bonus, number>>;
-        for (const k of Object.keys(weights)) if (!(BONUSES as string[]).includes(k)) { console.log(`unknown bonus ${k}; bonuses: ${BONUSES.join(' ')}`); process.exit(2); }
-        const levels = flag('--levels') ? { attack: 1, strength: 1, defence: 1, ranged: 1, magic: 1, ...Object.fromEntries(flag('--levels')!.split(',').map(p => { const [k, v] = p.split('='); return [k, Number(v)]; })) } : MAXED;
-        const quests = flag('--quests') ? new Set(flag('--quests')!.split(',').map(q => q.trim())) : null;
-        const ranked = best(gear, slot, weights, levels, quests, rest.includes('--all')).slice(0, Number(flag('--top') ?? 10));
-        if (!ranked.length) console.log(`no item for slot ${slot}; slots: ${[...new Set(gear.map(g => g.slot))].join(' ')}`);
-        for (const g of ranked) console.log(`${score(g, weights).toFixed(1).padStart(7)}  ${g.debugname.padEnd(28)} ${reqText(g).padEnd(30)} ${short(g.bonuses)}${g.attackRate ? ` | rate ${g.attackRate}` : ''}${g.special ? ` | special ${g.special.energy}${g.special.pvp ? ' pvp' : ''}` : ''}`);
-    } else if (cmd === 'compare') {
-        const items = words.map(q => find(q) ?? (console.log(`missing ${q}`), process.exit(2)));
-        console.log(['bonus'.padEnd(14), ...items.map(g => g.debugname.slice(0, 22).padStart(23))].join(''));
-        for (const b of BONUSES) console.log([b.padEnd(14), ...items.map(g => String(g.bonuses[b]).padStart(23))].join(''));
-        console.log(['requires'.padEnd(14), ...items.map(g => reqText(g).slice(0, 22).padStart(23))].join(''));
-    } else if (cmd === 'kit') {
-        const { kitItems } = await import('../packages/planner/src/pk-kits');
-        for (const k of words) {
-            const worn = kitItems(k).equipment.map(e => gear.find(g => g.id === e.id)).filter((g): g is Gear => !!g);
-            console.log(`${k}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}`);
-        }
-    } else { console.log('usage: bun tools/gear.ts show|find|slots|best|compare|kit ...'); process.exit(2); }
+/** How `best` ranks a slot: the score of an item, and the words for it. */
+export function slotScore(slot: string, given?: Weights): { by: string; of(g: Gear): number } {
+    if (!given && slot === 'righthand') return {
+        by: 'strength + rangeStrength + the highest attack bonus (the attack rate does not count)',
+        of: g => g.bonuses.strength + g.bonuses.rangeStrength + Math.max(...ATTACKS.map(b => g.bonuses[b])),
+    };
+    const weights: Weights = given ?? (slot === 'quiver' ? { rangeStrength: 1 } : Object.fromEntries(DEFENCES.map(b => [b, 1])));
+    return { by: Object.entries(weights).map(([b, w]) => `${b}:${w}`).join(','), of: g => score(g, weights) };
 }
+
+/** The items that the words name. The longest run of words that is a name counts as one name, and a name can be that of several items. */
+export function itemsNamed(gear: readonly Gear[], words: readonly string[]): Gear[] {
+    if (!words.length) throw new Refusal('Give the name of an item');
+    const items: Gear[] = [];
+    for (let from = 0; from < words.length;) {
+        let to = words.length, found: Gear[] = [];
+        for (; to > from; to--) {
+            const name = words.slice(from, to).join(' ').toLowerCase(), byId = gear.filter(g => g.debugname.toLowerCase() === name);
+            found = byId.length ? byId : gear.filter(g => g.name.toLowerCase() === name);
+            if (found.length) break;
+        }
+        if (!found.length) throw new Refusal(unknownName('item', words.slice(from).join(' '), gear.map(g => g.debugname)));
+        items.push(...found);
+        from = to;
+    }
+    return items;
+}
+
+// `name<sign>number,...`, each name one of `known`.
+function numbers<K extends string>(kind: string, text: string, known: readonly K[], sign: string, missing = NaN): Partial<Record<K, number>> {
+    return Object.fromEntries(text.split(',').map(part => {
+        const [name, n] = part.split(sign), key = oneName(kind, [name!.trim()], known), value = n?.trim() ? Number(n) : missing;
+        if (!Number.isFinite(value)) throw new Refusal(`${part.trim()} has no number: write ${key}${sign}1`);
+        return [key, value];
+    })) as Partial<Record<K, number>>;
+}
+
+const COMMANDS = ['show', 'find', 'slots', 'best', 'compare', 'kit'];
+
+/** What the command line prints. */
+export async function gearLines(argv: readonly string[]): Promise<string[]> {
+    const args = toolArgs({ values: ['--weights', '--levels', '--quests', '--top'], switches: ['--all', '--help'] }, argv), gear = loadGear();
+    const usage = `Usage: bun tools/gear.ts ${COMMANDS.join('|')} ...`, [typed, ...words] = args.names;
+    if (args.has('--help')) return [usage];
+    if (!typed) throw new Refusal(usage);
+    const cmd = oneName('command', [typed], COMMANDS), slots = [...new Set(gear.map(g => g.slot))];
+    if (cmd === 'show') return itemsNamed(gear, words).map(g => JSON.stringify(g, null, 1));
+    if (cmd === 'find') {
+        const name = words.join(' '), re = typedPattern(name || '.', 'i');
+        const found = gear.filter(g => re.test(g.name) || re.test(g.debugname) || re.test(g.debugname.replaceAll('_', ' ')));
+        if (!found.length) throw new Refusal(unknownName('item', name, gear.map(g => g.debugname)));
+        return found.map(g => `${g.id}\t${g.slot}\t${g.debugname}\t${g.name}`);
+    }
+    if (cmd === 'slots') return slots.map(s => ({ s, n: gear.filter(g => g.slot === s).length })).sort((a, b) => b.n - a.n).map(({ s, n }) => `${s} ${n}`);
+    if (cmd === 'best') {
+        const slot = oneName('slot', words, slots), top = Number(args.value('--top') ?? 10);
+        if (!slot) throw new Refusal(`Give a slot: ${slots.join(', ')}`);
+        if (!Number.isSafeInteger(top) || top < 1) throw new Refusal(`--top needs a whole number above 0, not ${args.value('--top')}`);
+        const weights = args.value('--weights'), levels = args.value('--levels'), quests = args.value('--quests');
+        const allQuests = [...new Set([...Object.values(QUEST_NAMES), ...gear.flatMap(g => g.requires.quest ?? [])])];
+        const { by, of } = slotScore(slot, weights === undefined ? undefined : numbers('bonus', weights, BONUSES, ':', 1));
+        const wearable = best(gear, slot, {}, levels === undefined ? MAXED : numbers('skill', levels, Object.keys(MAXED) as Skill[], '='),
+            quests === undefined ? null : new Set(quests.split(',').map(q => oneName('quest', [q.trim()], allQuests)!)), args.has('--all'));
+        if (!wearable.length) throw new Refusal(`The account can wear no item of the slot ${slot}`);
+        const ranked = wearable.sort((a, b) => of(b) - of(a) || a.id - b.id);
+        return [
+            wearable.every(g => of(g) === 0) ? `${slot}: each of the ${ranked.length} items has the score 0 for ${by}, so this order says nothing` : `${slot}: ${ranked.length} items ranked by ${by}`,
+            ...ranked.slice(0, top).map(g => `${of(g).toFixed(1).padStart(7)}  ${g.debugname.padEnd(28)} ${reqText(g).padEnd(30)} ${short(g.bonuses)}${g.attackRate ? ` | rate ${g.attackRate}` : ''}${g.special ? ` | special ${g.special.energy}${g.special.pvp ? ' pvp' : ''}` : ''}`.trimEnd()),
+        ];
+    }
+    if (cmd === 'compare') {
+        const items = itemsNamed(gear, words), column = (text: string) => text.slice(0, 22).padStart(23);
+        return [
+            ['bonus'.padEnd(14), ...items.map(g => column(g.debugname))].join(''),
+            ...BONUSES.map(b => [b.padEnd(14), ...items.map(g => column(String(g.bonuses[b])))].join('')),
+            ['requires'.padEnd(14), ...items.map(g => column(reqText(g)))].join(''),
+        ];
+    }
+    const { kitItems, KITS } = await import('../packages/planner/src/pk-kits'), kits = Object.keys(KITS);
+    if (!words.length) throw new Refusal(`Give a kit: ${kits.join(', ')}`);
+    return words.map(word => {
+        const kit = oneName('kit', [word], kits)!, worn = kitItems(kit).equipment.flatMap(e => gear.find(g => g.id === e.id) ?? []);
+        return `${kit}: ${worn.map(g => g.debugname).join(' ')}\n  ${short(sumBonuses(worn))}`;
+    });
+}
+
+if (import.meta.main) await runTool(async () => console.log((await gearLines(process.argv.slice(2))).join('\n')));
