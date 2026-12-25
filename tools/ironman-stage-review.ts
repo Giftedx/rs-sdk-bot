@@ -2,7 +2,7 @@
 // lines have the cost of each run: ticks, open boards, board ticks and what the ticks went to. Then the practice ticks.
 // It reads the main checkout's run data (a worktree has its own empty .practice folder):
 //   - stage logs .practice/ironman-live-run/logs/<account>/<stage>.log and the shared logs/<stage>.log of earlier runs,
-//                joined into the clock of the race (tools/race-read.ts playedStages): ticks, logins and ledger split of
+//                joined into the clock of the race (scripts/ironman-live-run/stage-clock.ts): ticks, logins and ledger split of
 //                each attempt
 //   - receipts   .practice/ironman-live-run/receipts/<account>/<stage>-<time>.json (live-runner.ts writeReceipt): the
 //                start, finish and pass of each attempt
@@ -53,9 +53,11 @@ import { freeGB, mainCheckout } from '../packages/core/src/heavy-admission';
 import { oneName, Refusal, runTool, toolArgs, unknownName, type ToolArgs } from '../packages/core/src/known-name';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
 import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-ground-gate';
+import { RELOG_PENALTY_TICKS } from '../packages/core/src/relog-cost';
+import { playedStages, sumParts, type JoinedLogs, type StagePart, type TickSplit } from '../scripts/ironman-live-run/stage-clock';
 import { listStageLogFiles, stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
-import { ironmanAccounts, type TickSplit } from './live-rows';
-import { openBoardsAt, playedStages, PRACTICE_TICKS_FILE, RELOG_TICKS, sumParts, TICK_MS, type JoinedLogs, type PracticeTicks, type StagePart } from './race-read';
+import { ironmanAccounts } from './live-rows';
+import { openBoardsAt, PRACTICE_TICKS_FILE, TICK_MS, type PracticeTicks } from './race-read';
 import { measureReport, measureSpan, opcodeName, rowSpans, sharedReport, stateFolder, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
@@ -405,7 +407,7 @@ export function splitText(split: TickSplit | null, ticks: number): string {
 /** The cost of a row in one run: its ticks on the clock of the race, the boards that were open, and the ticks that it put on them all. */
 export function costText(parts: readonly StagePart[], open: number, sure: boolean): string {
     const { ticks, relogs, split } = sumParts(parts);
-    return `${sure ? '' : 'about '}${num(ticks)} ticks${relogs ? ` + ${RELOG_TICKS} x ${count(relogs, 'relog')}` : ''}, ${open} boards open = ${num((ticks + RELOG_TICKS * relogs) * open)} board ticks; ${splitText(split, ticks)}`;
+    return `${sure ? '' : 'about '}${num(ticks)} ticks${relogs ? ` + ${RELOG_PENALTY_TICKS} x ${count(relogs, 'relog')}` : ''}, ${open} boards open = ${num((ticks + RELOG_PENALTY_TICKS * relogs) * open)} board ticks; ${splitText(split, ticks)}`;
 }
 
 /** The account names and the one row that the words of the command line give. A row can have its stage number: `plan-34-qp-early-xp`. */

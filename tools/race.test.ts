@@ -2,13 +2,14 @@ import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countFile, countLog, emptyCount, RUNNER_SCRIPT, stageLedger, withKeptCounts } from './live-rows';
+import { countedTicks, countFile, countLog, countText, emptyCount, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
+import { RUNNER_SCRIPT } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, countText, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, sumParts, usualTicks, withPracticeRows,
+    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';

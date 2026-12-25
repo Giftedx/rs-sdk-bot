@@ -13,7 +13,7 @@ import { countById } from '../packages/core/src/inventory-count';
 import { runsInPlay } from '../packages/core/src/needs';
 import type { Race, RaceRun } from '../packages/planner/src/race-splits';
 import { oneName, Refusal, runTool, toolArgs, type ToolArgs } from '../packages/core/src/known-name';
-import type { TickSplit } from './live-rows';
+import type { TickSplit } from '../scripts/ironman-live-run/stage-clock';
 import publicHiscores from '../packages/planner/src/public-hiscores.json';
 
 export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
@@ -613,7 +613,8 @@ async function main(args: ToolArgs) {
     const root = resolve(args.value('--root') ?? mainCheckout(here));
     const knowledge = (f: string) => JSON.parse(readFileSync(join(here, 'knowledge', f), 'utf8'));
 
-    const { playedStages, readRace, sumParts } = await import('./race-read');
+    const { playedStages, sumParts } = await import('../scripts/ironman-live-run/stage-clock');
+    const { readRace } = await import('./race-read');
     const known = (await import('./live-rows')).ironmanAccounts(root);
     const account = oneName('account', [...args.list('--account'), ...args.names], known) ?? defaultRun(readRace(root, Date.now()));
     if (!account) throw new Refusal(`No run plays and none has finished. Give an account: ${known.join(', ') || 'none has a stage log'}`);

@@ -1,7 +1,7 @@
 // The per-stage tick table of a strict Ironman live run: logged-in ticks, relogs, XP and board-ticks for each stage, from
 // the logs in .practice/ironman-live-run/logs.
 //   - The logs of the account's own folder (<account>/plan-*.log) join into one clock, the clock of the race
-//     (tools/race-read.ts joinLogs): the STAGE_LEDGER and LEDGER lines give each tick to the stage that took it.
+//     (stage-clock.ts joinLogs): the STAGE_LEDGER and LEDGER lines give each tick to the stage that took it.
 //   - The shared plan-*.log of earlier runs and the outputs of manual and resume runs (manual-*.out, resume-*.out,
 //     finish-*.out) have no such lines. There a LEDGER line closes each logged-in session, and stageTable divides its
 //     ticks among the stages of the session by their RESULT ticks. A session with no LEDGER line counts its RESULT ticks,
@@ -14,9 +14,10 @@
 // Usage: bun scripts/ironman-live-run/stage-table.ts <account> [--logs <dir>]
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { countText, joinLogs, RELOG_TICKS, stageLogNames, sumParts } from '../../tools/race-read';
+import { countText, joinLogs, stageLogNames, sumParts } from './stage-clock';
 import { oneName, Refusal, runTool, toolArgs } from '../../packages/core/src/known-name';
 import { mainCheckout } from '../../packages/core/src/heavy-admission';
+import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
 import { listStageLogFiles } from './stage-logs';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { MAX_QP, SKILLS } from '../../packages/planner/src/haggis/model';
@@ -182,7 +183,7 @@ function joinedRows(files: readonly { file: string; text: string }[], receipts: 
         const xp = (r: StageReceiptPoint) => Object.values(r.skills).reduce((n, x) => n + x, 0);
         return {
             stage, at, ticks, relogs, openBefore, resultTicks: 0, sessions: logins + parts.filter(p => !p.logins && p.ticks > 0).length,
-            xpGain: own && before ? xp(own) - xp(before) : null, idle: split?.idle ?? null, boardTicks: (ticks + RELOG_TICKS * relogs) * openBefore,
+            xpGain: own && before ? xp(own) - xp(before) : null, idle: split?.idle ?? null, boardTicks: (ticks + RELOG_PENALTY_TICKS * relogs) * openBefore,
             files: files.filter(f => fileStage(f.file) === stage).map(f => f.file),
             ...split && split.ticks < ticks - LEDGER_SLACK ? { idleOf: split.ticks } : {},
             ...log.stages.get(stage)!.sure ? {} : { estimate: 'a session has no end line' },
@@ -329,7 +330,7 @@ export function readStageFiles(dir: string, accounts?: readonly string[]): { fil
 export function formatStageTable(rows: readonly StageRow[]): string {
     const sum = (of: 'ticks' | 'relogs' | 'boardTicks') => rows.reduce((n, r) => n + (r[of] ?? 0), 0), ticks = sum('ticks'), relogs = sum('relogs'), guess = rows.filter(r => r.estimate).length;
     return [
-        `${rows.length} stage${rows.length === 1 ? '' : 's'}, ${ticks} ticks + ${RELOG_TICKS} x ${relogs} relog${relogs === 1 ? '' : 's'} = ${ticks + RELOG_TICKS * relogs} on the board clock${guess ? `. ${guess} ${guess === 1 ? 'row is an estimate' : 'rows are estimates'}, so the clock is one too` : ''}`,
+        `${rows.length} stage${rows.length === 1 ? '' : 's'}, ${ticks} ticks + ${RELOG_PENALTY_TICKS} x ${relogs} relog${relogs === 1 ? '' : 's'} = ${ticks + RELOG_PENALTY_TICKS * relogs} on the board clock${guess ? `. ${guess} ${guess === 1 ? 'row is an estimate' : 'rows are estimates'}, so the clock is one too` : ''}`,
         '',
         '| stage | ticks | relogs | open boards before | board-ticks | xpGain | idle | estimate |', '|---|---:|---:|---:|---:|---:|---:|---|',
         ...rows.map(r => `| ${r.stage} | ${r.ticks} | ${r.relogs ?? '-'} | ${r.openBefore} | ${r.boardTicks} | ${r.xpGain ?? '-'} | ${r.idle === null ? '-' : r.idleOf ? `${r.idle} of ${r.idleOf}` : r.idle} | ${r.estimate ? `${r.estimate}: ${r.files.join(' ')}` : ''} |`),

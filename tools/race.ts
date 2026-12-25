@@ -6,7 +6,7 @@ import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { oneName, Refusal, runTool, toolArgs } from '../packages/core/src/known-name';
 import { repoRoot } from '../packages/core/src/practice-paths';
 import { costWithoutLuck, type FinishedRun, finishedSplits, LOST_ROWS, type Race } from '../packages/planner/src/race-splits';
-import { withKeptCounts } from './live-rows';
+import { withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
 import { readRace } from './race-read';
 
 const n = (v: number) => v.toLocaleString('en-US');

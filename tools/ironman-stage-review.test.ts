@@ -7,7 +7,7 @@ import {
     costText, forEachRecordLine, hostedPracticeRows, localBenchRows, logAttempts, logCauses, logLineCauses, longestIdles, measureMemoryRefusal, packetCommand, packetReport, packetSum, recordRowSpans,
     reviewNames, rowRecordViews, segmentRowPieces, recordsIn, recordView, recordSpansByRow, splitText,
 } from './ironman-stage-review';
-import type { TickSplit } from './live-rows';
+import type { TickSplit } from '../scripts/ironman-live-run/stage-clock';
 import { measureSpan, rowSpans } from './ironman-row-measure';
 
 const head = (stage: string, account: string, at: string) => `=== [${at}] START ${stage} account=${account} release=aaaaaaaaaaaa freeGB=9 ===`;

@@ -8,7 +8,7 @@ import {
     type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type Owned, type Sources, type StageLive,
     type QuestReward, type ReceiptLike, type XpAccount, type XpModel, type XpRow,
 } from './ironman-stage-audit';
-import type { TickSplit } from './live-rows';
+import type { TickSplit } from '../scripts/ironman-live-run/stage-clock';
 
 test('without a name the audit reads the run that plays, else a run with open boards, else our best finished run', () => {
     const run = (account: string, state: 'playing' | 'offline' | 'held' | 'done', note: string | null = null) => ({ account, state, note });
