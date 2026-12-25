@@ -371,8 +371,11 @@ describe('the cuts of an account order', () => {
 
         test('one Guild visit buys their runes with spare gear, and a second start does not repeat it', () => {
             const steps = (order: string[]) => (planRowSpec('qp-free-late', order, []) as { steps: RowStep[] }).steps;
-            const [sale, ...rest] = steps(NEXT);
-            expect(rest).toEqual(steps(BASE));
+            const [sale, ...rest] = steps(NEXT), base = steps(BASE);
+            // Hosted run 51792531891 seeds 7, 8 and 9: the fire kit of the wool visit is a tinderbox and two logs, and 24 free slots do not hold it with 23 wool and the shears.
+            const bank = rest.findIndex((s, i) => s.needsFreeSlots !== base[i]!.needsFreeSlots);
+            expect([rest[bank]!.needsFreeSlots, base[bank]!.needsFreeSlots, rest[bank + 1]!.text]).toEqual([23 + 1 + 3, 23 + 1, 'scripts/route/strict-wool.ts 23 ASHES=1']);
+            expect(rest.map((s, i) => i === bank ? base[bank] : s)).toEqual(base);
             const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
             const { script, args, env } = parseStep(sale!.text);
             expect({ script, args }).toEqual({ script: 'scripts/route/spare-alch.ts', args: gear });
