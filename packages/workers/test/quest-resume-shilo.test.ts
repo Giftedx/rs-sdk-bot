@@ -197,6 +197,8 @@ describe('Shilo Village resume', () => {
         expect(shiloHeld(S.started)).toEqual([]);
         expect(shiloHeld(S.cave + 3)).toEqual([607, 608, REMAINS, SHARD, KEY, POMMEL, IVORY, BEADS]);
         expect(shiloHeld(S.tombOpen)).toEqual([KEY, BEADS]);
+        // Remains in the bank read as not found: the bank pass brings them, or the dolmen finds nothing new.
+        expect(shiloHeld(S.tombDoor)).toEqual([KEY, BEADS, CORPSE]);
         expect(shiloHeld(S.remains)).toEqual([KEY, CORPSE]);
         expect(resumeStart(resume, 'Shilo Village', S.dolmen, { here: CAMELOT, held: pack(BEADS, SHARD) })).toMatchObject({ kind: 'resume', from: S.dolmen, extra: [] });
         expect(resumeStart(resume, 'Shilo Village', S.complete)).toMatchObject({ kind: 'refuse' });

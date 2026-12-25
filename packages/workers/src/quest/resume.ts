@@ -1620,6 +1620,9 @@ export function shiloHeld(stage: number): readonly number[] {
     const S = SHILO_STAGE, I = SHILO_ITEM;
     if (stage < S.cave) return [];
     if (stage >= S.remains) return [I.key, I.corpse];
+    // The journal names the remains only while the pack holds them (zombiequeen_journal.rs2:216-223), and the dolmen gives
+    // nothing while the bank holds them (quest_zombiequeen.rs2:1516-1522).
+    if (stage >= S.tombDoor) return [I.key, I.beads, I.corpse];
     if (stage >= S.tombOpen) return [I.key, I.beads];
     return [I.tattered, I.crumpled, I.zadimus, I.shard, I.key, I.pommel, I.ivoryBeads, I.beads];
 }
