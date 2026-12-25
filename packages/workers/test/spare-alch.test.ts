@@ -54,6 +54,9 @@ test('no plan without a gain that pays, coins for the runes, fire runes or the s
     expect(spareAlchPlan(view(), 0)).toBeNull();
     expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1231, 0], [1359, 0]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ coins: 200 }), 55_000)).toBeNull();
+    // With the runes of the Watchtower Teleport no gate or ferry takes coins: the first nature rune costs 120 at most.
+    expect(spareAlchPlan(view({ coins: 120, own: [[563, 2], [557, 2]] }), 55_000)).not.toBeNull();
+    expect(spareAlchPlan(view({ coins: 119, own: [[563, 2], [557, 2]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ own: [[554, 4]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ skills: { Magic: xp99 - 1 } }), 55_000)).toBeNull();
 });
@@ -138,6 +141,8 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
     expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
     expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
+    // Water and earth runes at the low shelf that a live visit found, not at the full one.
+    expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
 });

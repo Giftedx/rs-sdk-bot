@@ -44,8 +44,22 @@ export function barcrawlCost(signed: ReadonlySet<BarcrawlBar>): number {
     return coins;
 }
 
+/** The coins that the bars left cost from where the account stands: on Karamja the ship there is paid, the ship off is not. */
+export function barcrawlCostFrom(signed: ReadonlySet<BarcrawlBar>, onKaramja: boolean): number {
+    if (!onKaramja) return barcrawlCost(signed);
+    return barcrawlCost(signed) + (KARAMJA_BARS.some((bar) => !signed.has(bar)) ? -BARCRAWL_SHIP_FARE : BARCRAWL_SHIP_FARE);
+}
+
 // The whole Barcrawl: 208 coins of drinks and 60 for the two ships.
 export const BARCRAWL_FULL_COST = barcrawlCost(new Set());
+
+// The bar order of a run that casts the Falador, Varrock and Camelot teleports (scripts/generated/quest-barcrawl.ts).
+export const BARCRAWL_TELEPORT_BARS: readonly BarcrawlBar[] = [
+    'blurberry', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse', 'dragoninn', 'bluemoon', 'jollyboar', 'foresters',
+];
+/** A card signed bar after bar in the teleport order belongs to a run that stopped in it: the bars left are the rest of that order. */
+export const stoppedInTeleportOrder = (signed: ReadonlySet<BarcrawlBar>): boolean =>
+    BARCRAWL_TELEPORT_BARS.slice(0, signed.size).every((bar) => signed.has(bar));
 
 // The one tour that signs the ten bars and makes the Scorpion Catcher visits that lie beside them: the monastery
 // (scorpion C, upstairs) from Falador, and a Seer beside the Foresters Arms. It starts with the card at the Barbarian
@@ -94,6 +108,10 @@ export function castRunes(casts: readonly string[]): Map<number, number> {
 export const scorpionTourReady = (count: (id: number) => number, canCast: (comp: string) => boolean, gliders: boolean): boolean =>
     gliders && [...castRunes(SCORPION_CASTS.tour)].every(([id, n]) => count(id) >= n)
     && SCORPION_TOUR.every((s) => s.teleport === undefined || canCast(s.teleport));
+
+// The Scorpion Catcher cages that hold scorpion A (pack/obj.pack: 457 a, 458 ab, 459 ac, 463 full): the Taverley dungeon
+// has nothing left for them.
+export const SCORPION_CAGES_WITH_A: readonly number[] = [457, 458, 459, 463];
 
 // The Scorpion Catcher cages that hold scorpion C (pack/obj.pack: 459 ac, 461 bc, 462 c, 463 full).
 export const SCORPION_CAGES_WITH_C: readonly number[] = [459, 461, 462, 463];

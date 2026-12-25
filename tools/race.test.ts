@@ -2,13 +2,14 @@ import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countFile, countLog, emptyCount, RUNNER_SCRIPT, withKeptCounts } from './live-rows';
+import { countedTicks, countFile, countLog, countText, emptyCount, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
+import { RUNNER_SCRIPT } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, confirmedRows, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, usualTicks, withPracticeRows,
+    closedBoards, confirmedRows, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, usualTicks, withPracticeRows,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
@@ -187,6 +188,57 @@ test('the total of a stage tells the tick at which it hands its session on', () 
     expect(clock).toBe(817);
     // The total of a helper is not of this run.
     expect(joinedStages(['plan-01', ['START 1 1 0', health(150), total('plan-01', 270, 'Helper')]]).clock).toBe(150);
+});
+
+/** A STAGE_LEDGER line as packages/core/src/ledger.ts stageLedgerLine writes it. */
+const stageTotal = (stage: string, ticks: number, idle: number, move: number, idleBy: Record<string, number>, standStill?: number) =>
+    `STAGE_LEDGER ${JSON.stringify({ stage, bot: 'Runner', ticks, idle, idlePct: 1, ...standStill === undefined ? {} : { standStill }, counts: { xp: 1, move, idle }, idleBy })}`;
+const byStage = (logs: Parameters<typeof joinLogs>[0]) => [...Map.groupBy(joinLogs(logs).parts, p => p.stage)].map(([stage, parts]) => { const { ticks, logins, relogs, split } = sumParts(parts); return { stage, ticks, logins, relogs, split }; });
+
+test('the lines of the logs tell what the ticks of each stage went to, also in a session of more stages', () => {
+    const logs = [
+        // The session goes on into the next stage, and the last part of it has the rest of its LEDGER line.
+        { stage: 'plan-01', count: read([head('01:00:00', 'plan-01'), 'START 1 1 0', health(90), stageTotal('plan-01', 100, 30, 50, { combat: 20, 'after:walkTo': 10 }, 5), ''].join('\n')) },
+        { stage: 'plan-02', count: read([head('02:00:00', 'plan-02'), health(150), 'LEDGER ticks=300 idle=90 move=110 xpGain=5 idleBy=combat:20,after:walkTo:70 standStill=45 standStillPct=1 bot=Runner', health(299), stageTotal('plan-02', 199, 60, 60, { 'after:walkTo': 60 }), ''].join('\n')) },
+        // A login, a relog, and the total of the last session only.
+        { stage: 'plan-03', count: read([head('03:00:00', 'plan-03'), 'START 1 1 0', health(40), 'LEDGER ticks=60 idle=6 move=20 idleBy=bank:6 standStill=6 bot=Runner', 'START 1 1 0', health(30), stageTotal('plan-03', 40, 4, 10, { bank: 4 }, 4), ''].join('\n')) },
+        // The session ends in the first step of the next stage. The wrapped sessions of its second step have a sum of ticks and no split.
+        { stage: 'plan-04', count: read([head('04:00:00', 'plan-04'), 'LEDGER ticks=50 idle=9 move=11 idleBy=bank:9 standStill=9 bot=Runner', 'PLAN_ROW_STEP {"step":"a"}', health(3), 'RETRY_SAFE_STOP attempt=1 RESULT ok ticks=500 relogs=2', ''].join('\n')) },
+    ];
+    expect(byStage(logs)).toEqual([
+        { stage: 'plan-01', ticks: 100, logins: 1, relogs: 0, split: { ticks: 100, idle: 30, move: 50, standStill: 5, idleBy: { combat: 20, 'after:walkTo': 10 } } },
+        // The line after the end of the session tells of the session that the stage took over. It has no standStill.
+        { stage: 'plan-02', ticks: 200, logins: 0, relogs: 0, split: { ticks: 199, idle: 60, move: 60, idleBy: { 'after:walkTo': 60 } } },
+        { stage: 'plan-03', ticks: 100, logins: 2, relogs: 2, split: { ticks: 100, idle: 10, move: 30, standStill: 10, idleBy: { bank: 10 } } },
+        { stage: 'plan-04', ticks: 510, logins: 3, relogs: 3, split: { ticks: 10, idle: 5, move: 1, standStill: 5, idleBy: { bank: 5 } } },
+    ]);
+    const clock = joinLogs(logs);
+    expect(clock.parts.reduce((n, p) => n + p.ticks + 6 * p.relogs, 0)).toBe(clock.clock);
+    expect([stageLedger('STAGE_LEDGER {"stage":"plan-01","bot":"Runner","ticks":7,"id'), stageLedger('LEDGER ticks=7')]).toEqual([null, null]);
+    expect(stageLedger('STAGE_LEDGER {"stage":"plan-01","bot":"Runner","ticks":7}')).toEqual({ stage: 'plan-01', bot: 'Runner', ticks: 7, split: null });
+});
+
+test('the ticks of a stage come from the clock of the session, not from the first and the last health line of its log', () => {
+    const before = (tick: number) => ({ stage: 'plan-01', count: read([head('01:00:00', 'plan-01'), 'START 1 1 0', health(50), health(tick), total('plan-01', tick), ''].join('\n')) });
+    const ticks = (lines: string[], from: number) => byStage([before(from), { stage: 'plan-02', count: read([head('02:00:00', 'plan-02'), ...lines, ''].join('\n')) }])[1];
+    // The total goes past the last health line.
+    expect(ticks([health(409), health(5_653), total('plan-02', 5_455)], 350)).toMatchObject({ ticks: 5_455, logins: 0 });
+    // A health line after the LEDGER line does not hide the end of the session.
+    expect(ticks([health(5_521), 'LEDGER ticks=7751 bot=Runner', health(7_751), total('plan-02', 2_422)], 5_329)).toMatchObject({ ticks: 2_422 });
+    // The START line of a worker inside the session is no login, and a snapshot that comes late is no new session.
+    expect(ticks(['START 1 1 0', health(3_351), 'START 1 1 0', health(3_505), health(4_705)], 5_000)).toMatchObject({ ticks: 4_705, logins: 1, relogs: 1 });
+    expect(ticks(['START 1 1 0', health(120), health(22_590), health(22_623), 'LEDGER ticks=22973 bot=Runner', health(22_969)], 5_000)).toMatchObject({ ticks: 22_973, logins: 1 });
+});
+
+test('a shared log gives the sections of one account', () => {
+    const log = [
+        '=== [2026-12-16T05:00:00Z] START plan-07 account=OtherIron release=x ===', 'START 1 2 0', 'LEDGER ticks=9999 idle=1 move=1 standStill=1 bot=OtherIron',
+        head('05:00:00', 'plan-07'), 'START 3 4 0', health(150), 'LEDGER ticks=400 idle=40 move=100 standStill=20 idleBy=bank:40 bot=Runner', 'LEDGER ticks=777 idle=7 move=7 standStill=7 bot=SomeAlt',
+        '=== [2026-12-17T06:00:00Z] START plan-07 account=OtherIron release=x ===', health(900),
+        head('07:00:00', 'plan-07'), 'START 5 6 0', health(80),
+    ].join('\n');
+    expect(byStage([{ stage: 'plan-07', count: countText(log, 'runner') }])).toEqual([{ stage: 'plan-07', ticks: 480, logins: 2, relogs: 1, split: { ticks: 400, idle: 40, move: 100, standStill: 20, idleBy: { bank: 40 } } }]);
+    expect(countText(log, 'Nobody').spans).toEqual([]);
 });
 
 test('the ticks of a stage are not sure when a session broke off, or when only a health line shows its end', () => {
@@ -427,9 +479,9 @@ test('the race has the best clean pass of each row, and the rows that cost a run
         ];
         expect(race.runs.map(r => [r.account, r.lost])).toEqual(expect.arrayContaining([['RaceTest', cost], ['Best', []]]));
         expect(lostText(race, 'racetest').split('\n')).toEqual([
-            'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass x open boards)',
-            '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open',
-            "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open",
+            'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass, without drop luck, x open boards)',
+            '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open: waterfall',
+            "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open: cooks-assistant",
             'The best clean pass of each row, all together: 1,012 ticks',
         ]);
         expect(lostText(race)).toContain('Best  no row took more ticks than our best clean pass\n');

@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { connectInProcess, Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
 import { countWhere } from '../inventory-count';
+import { LEASE_LOST, STOP_FILE } from '../stop-hold';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
 // FAR_WALK tiles (ledger.ts stalled) before a session counts as stalled and stops (STALL_TICKS=0: never).
@@ -79,9 +80,18 @@ export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen
 // the lease and the stop file run every 25 ticks and the stall check every 50. A controller that loses its lease also
 // writes a stop file for each account, so the lease goes first: its end is no owner stop.
 export function stopReasonOf(o: { died: boolean; stopTicks: number; stopFile: () => boolean; leaseLost: () => boolean; stalled: () => boolean; stallTicks: number }): string | null {
-    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.leaseLost() ? 'fleet controller lease unavailable'
-        : o.stopTicks % 25 === 0 && o.stopFile() ? 'stop file'
+    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.leaseLost() ? LEASE_LOST
+        : o.stopTicks % 25 === 0 && o.stopFile() ? STOP_FILE
         : o.stopTicks % 50 === 0 && o.stalled() ? `no progress: ${o.stallTicks} ticks without xp, items, a new dialog or a journey` : null;
+}
+
+/**
+ * The stop check of one tick. While the script holds the stop (stop-hold.ts), the tick count stays on this check, so the
+ * next tick reads the reason again. A death is no stop that a script can hold.
+ */
+export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: (reason: string) => boolean }): { reason: string | null; stopTicks: number } {
+    const reason = stopReasonOf(o);
+    return reason && !o.died && o.held(reason) ? { reason: null, stopTicks: o.stopTicks - 1 } : { reason, stopTicks: o.stopTicks };
 }
 
 export function watchUnexpectedEnd(

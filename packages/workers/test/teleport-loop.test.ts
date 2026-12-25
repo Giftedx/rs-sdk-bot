@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { lawBatchEssence, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
+import { lawBatchEssence, lawTopUp, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -23,6 +23,15 @@ describe('Runecraft teleport loop', () => {
             expect(xpForLevel(from) + n * xp).toBeGreaterThanOrEqual(xpForLevel(to));
             expect(xpForLevel(from) + (n - 1) * xp).toBeLessThan(xpForLevel(to));
         }
+    });
+    test('a loop with laws for its own trips makes the kept laws only when a batch pays its way', () => {
+        const xp = 193_500, own = loopLaws(xp, goal);
+        expect(lawTopUp(xp, own, 100)).toBe(true);
+        expect(lawTopUp(xp, own + 100, 100)).toBe(false);
+        expect(lawTopUp(xp, own + 60, 100)).toBe(false);
+        expect(lawTopUp(xp, own, 0)).toBe(false);
+        expect(lawTopUp(goal, 0, 100)).toBe(false);
+        expect(lawTopUp(xpForLevel(54) - 1, 0, 100)).toBe(false);
     });
     test('a law batch pays every later trip, and none runs below 54 or with enough laws', () => {
         expect(lawBatchEssence(xpForLevel(54) - 1, 0)).toBe(0);

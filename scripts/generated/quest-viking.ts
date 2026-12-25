@@ -140,8 +140,6 @@ export function vikingTrials(body: string): VikingTrials | undefined {
     return { swensen: trial(/Navigator/), reveller: trial(/Reveller/), sigli: trial(/Hunter/), thorvald: trial(/Warrior/), olaf: trial(/Bard/), sigmund };
 }
 
-// The merchant chain out (each talk sets the next sigmund step) and back (each swap takes the item before it).
-export const VIKING_CHAIN_OUT = ['sailor', 'olaf', 'yrsa', 'brundt', 'sigli', 'skul', 'fisherman', 'swensen', 'peer', 'thorvald', 'manni', 'thora', 'askel'] as const;
 export const VIKING_CHAIN_BACK: readonly number[] = [3709, 3707, 3706, 3710, 3705, 3704, 3703, 3702, 3701, 3708, 3700, 3699, 3698];
 /** The first swap back that is not done: the newest chain item held is the one the next swap takes. */
 export function vikingChainBackFrom(has: (id: number) => boolean): number {

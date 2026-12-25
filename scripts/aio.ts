@@ -9,7 +9,8 @@
 //   7. logistics ("RC Runners/Mules"  — couriers, essence runners, bank loadouts, global auto-walker)
 //
 // Usage:
-//   bun scripts/aio.ts --list
+//   bun scripts/aio.ts --list                 the whole catalog as JSON, for programs
+//   bun scripts/aio.ts --list <word ...>      one line for each route and quest that holds the words
 //   bun scripts/aio.ts <category> <account> <method|target|mode|quest|role> [args...] [KEY=value...]
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -17,6 +18,8 @@ import {join,resolve} from 'node:path';
 import {isStopFilePresent} from '../packages/workers/src/stop';
 import {runChild,runDirectChild} from '../packages/core/src/run-child';
 import {formatStep,tokenizeStep,runChainSteps,type Step} from '../packages/core/src/chain-step';
+import {runTool} from '../packages/core/src/known-name';
+import {entryLines} from '../packages/core/src/word-search';
 
 const require = createRequire(import.meta.url);
 type SkillerMod = typeof import('./aio-skiller');
@@ -122,6 +125,38 @@ export function aioCatalog() {
    logisticsRoles: lo.LOGISTICS_ROLES.length,
   },
  };
+}
+
+/** A route of the catalog. The words of its name start it: `fishing:shark` is `bun scripts/aio.ts skiller <account> fishing shark`. */
+export interface AioRoute {
+ category: AioCategory;
+ name: string;
+ script: string;
+ description: string;
+}
+
+export function aioRoutes(): AioRoute[] {
+ const c = aioCatalog().categories;
+ return [
+  ...c.skiller.routes.map(r => ({category: 'skiller' as const, name: `${r.skill}:${r.method}`, script: r.script, description: r.description})),
+  ...c.fighter.profiles.map(r => ({category: 'fighter' as const, name: r.target, script: r.script, description: r.description})),
+  ...c.boss.encounters.map(r => ({category: 'boss' as const, name: r.boss, script: r.script, description: r.description})),
+  ...c.pvp.modes.map(r => ({category: 'pvp' as const, name: r.mode, script: r.script, description: r.description})),
+  ...c.quester.modes.map(r => ({category: 'quester' as const, name: r.mode, script: r.script, description: r.description})),
+  ...c.market.modes.map(r => ({category: 'market' as const, name: r.mode, script: r.script, description: r.description})),
+  ...c.logistics.roles.map(r => ({category: 'logistics' as const, name: r.role, script: r.script, description: r.description})),
+ ];
+}
+
+/** The lines of `--list <word ...>`: the routes, and the quests that no route names, with their titles. */
+export function routeLines(words: readonly string[]): string[] {
+ const catalog = aioRoutes(), routed = new Set(catalog.map(r => r.script));
+ const routes = catalog.map(r => ({name: `${r.category} ${r.name.replace(':', ' ')}`, more: `${r.script}  ${r.description}`}));
+ const quests = aioCatalog().categories.quester.questScripts.filter(script => !routed.has(script)).map(script => {
+  const quest = script.replace(/^scripts\/generated\/(?:quest-)?|\.ts$/g, '');
+  return {name: `quester ${quest}`, more: `${script}  ${getQuester().QUEST_NAMES[quest] ?? ''}`.trimEnd()};
+ });
+ return entryLines('route', [...routes, ...quests], words, 'bun scripts/aio.ts <category> <account> <name>');
 }
 
 export function resolveAioStep(categoryInput: string, args: readonly string[]): Step {
@@ -429,6 +464,10 @@ export function parseAioCliArgs(argv: readonly string[]): { category: string; ac
 
 if (import.meta.main) {
  const args = process.argv.slice(2);
+ if (args[0] === '--list' && args.length > 1) {
+  await runTool(() => console.log(routeLines(args.slice(1)).join('\n')));
+  process.exit(0);
+ }
  if (!args.length || args[0] === '--list') {
   console.log(JSON.stringify(aioCatalog(), null, 2));
   process.exit(args[0] === '--list' ? 0 : 2);

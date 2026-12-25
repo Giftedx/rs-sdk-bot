@@ -161,7 +161,7 @@ export function refCommit(ref: string, revParse: (rev: string) => string | undef
   return revParse(`origin/${ref}`) ?? revParse(ref);
 }
 
-const gitCommit = (rev: string) => {
+export const gitCommit = (rev: string) => {
   const r = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${rev}^{commit}`], { encoding: 'utf8', windowsHide: true });
   return r.status === 0 ? r.stdout.trim() : undefined;
 };

@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -761,9 +761,11 @@ describe('the row runner rules', () => {
     test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {
         const cost = (runecraft: number, owned: [number, number][]) =>
             purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
-        expect(cost(1, [])).toBe(1_500 + 175 + 10_590 + 36 * 240);
-        expect(cost(1, [[1383, 1], [555, 40], [556, 660], [563, 20]])).toBe(16 * 240);
-        expect(cost(54, [[1383, 1], [555, 40], [556, 660]])).toBe(0);
+        expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240);
+        expect(cost(1, [[1383, 1], [555, 40], [556, 620], [563, 20]])).toBe(16 * 240);
+        expect(cost(54, [[1383, 1], [555, 17], [556, 300]])).toBe(0);
+        // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
+        expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
@@ -986,6 +988,12 @@ describe('the row runner rules', () => {
         expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800 + 21 * 240);
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_773))).toMatchObject({ short: 4_567 });
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 42_340))).toBeNull();
+        // A sale that lacks only the first nature rune gets a short knight visit, not the farm of the whole bill.
+        const sale = (coins: number, pick: number) => parseStatusView({ name: 'Solo', skills: ['Thieving', 'Magic', 'Mining', 'Runecraft', 'Smithing'].map(name => ({ name, xp: XP_99 })),
+            inventory: [], bank: [{ id: 995, name: 'Coins', count: coins }, { id: 1275, name: 'Rune pickaxe', count: pick }, { id: 554, name: 'Fire rune', count: 75 }] }, 'Solo')!;
+        expect(spareAlchFirstFarm(sale(40, 1), { text: '', short: 39_000 })).toMatchObject({ short: 180, text: expect.stringContaining('TARGET_COINS=500') });
+        expect(spareAlchFirstFarm(sale(40, 0), { text: '', short: 39_000 })).toBeNull();
+        expect(spareAlchFirstFarm(sale(220, 1), { text: '', short: 39_000 })).toBeNull();
         expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:300` });
     });
 

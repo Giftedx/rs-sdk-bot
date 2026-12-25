@@ -265,8 +265,9 @@ export const SLAYER_ROW_LAWS = 56;
 export const SLAYER_ROW_AIRS = 300;
 export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:${SLAYER_ROW_AIRS}`;
 /** The bill of the Runecraft loop: three laws a trip to level 54, three air runes a trip to 99, a staff of water for the trips,
- *  and for each Falador Teleport of the law batch one water rune (extra:rc-body-loop-99: 41,456 ticks with none, 876 more). */
-export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 660, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
+ *  and for each Falador Teleport of the law batch one water rune (extra:rc-body-loop-99: 41,456 ticks with none, 876 more).
+ *  The row spends 645 air runes and makes 49 on its first trips. */
+export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 620, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
 /** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
 export const RUNECRAFT_KEEP_LAWS = 100;
 export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;
@@ -1100,7 +1101,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'slayer-99': {
         // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank, and
-        // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
+        // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis. extra:slayer-row-sale-low-coins has the 203 coins
+        // of live HaggisNew, and extra:slayer-row-sale-no-coins has too few for the first nature rune.
         spareAlch: SLAYER_SALE_RUNES,
         steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
         evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
@@ -1254,8 +1256,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rc-fire-yanille': {
         // The laws of the trips below Runecraft 54, the air runes of all trips and the staff of water. Later laws come from the Law altar.
         steps: [{ text: RUNECRAFT_GUILD_STEP, trains: { skill: 'Runecraft', level: 54 } },
-            { text: `scripts/route/rc-body-loop.ts 99 CAP=80000 KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, trains: { skill: 'Runecraft', level: 99 } }],
-        evidence: 'extra:rc-body-loop-99 (Runecraft 1 to 99 with 36 laws), extra:rc-body-loop-99-no-laws, extra:rc-body-loop-99-law-batch',
+            { text: `scripts/route/rc-body-loop.ts 99 -- CAP=80000 KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, trains: { skill: 'Runecraft', level: 99 } }],
+        evidence: 'extra:rc-body-loop-99 (Runecraft 1 to 99 with 36 laws), extra:rc-body-loop-99-no-laws, extra:rc-body-loop-99-law-batch, extra:rc-body-loop-99-top-up',
     },
 };
 

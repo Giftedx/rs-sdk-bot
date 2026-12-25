@@ -51,7 +51,6 @@ import {
     opClickDropped,
     opPageClosedByHit,
     JAIL_FALLBACK_ITER,
-    planTempleEscape,
     ropeExitMove,
     childTalkTicks,
     backpackMonkeyPage,
@@ -75,7 +74,6 @@ import {
     type MMJournal,
     type MMPlace,
     restockTripFits,
-    templeEscapePath,
     type PatrolGuardState,
     templeGuardToClear,
     tutabTravelBudget,
@@ -130,7 +128,6 @@ const HANGAR = { x: 2393, z: 9892 };                   // 0_37_154_25_36 (mm_dae
 const PANEL = { x: 2394, z: 9883 };                    // bunker_controlpanal
 const HANGAR_ON = { x: 2649, z: 4507 };                // 0_41_70_25_27, powered hangar (mm_puzzle.rs2:190)
 const CRASH_ISLAND = { x: 2893, z: 2725 };             // 0_45_42_13_37 (mm_waydar.rs2:116)
-const ATOLL = { x: 2801, z: 2707 };                    // 0_43_42_49_19 (quest_mm.rs2:12)
 const PUZZLE_COM = componentId('reinitialisation_puzzle:com_3');
 const GLIDER_GANDIUS = 'glidermap:com_21';
 const GLIDER_TREE = 'glidermap:com_22';

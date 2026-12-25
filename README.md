@@ -78,7 +78,8 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
 | `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
 | `bun tools/typecheck-narrow.ts` | Checks the types of the changed files, their importers and all that these import, in about 8 s with 1.4 GB of memory (CI checks all files) |
-| `bun test <changed-files>` | Runs the unit tests of the changed files (CI runs all tests on each pull request) |
+| `bun tools/test-shards.ts --changed origin/master --list` | Names the test files that your change can reach |
+| `bun test ./<test file>` | Runs one test file. The `./` makes it a path: without it, `bun` searches all folders (CI runs all tests on each pull request) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
 | `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |

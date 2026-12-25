@@ -5,7 +5,7 @@
 //
 // Usage: bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> [--cut-tasks <k>] [--cut-gap <ticks>] <run-module arguments>
 //   --cut-tick   the first entry raises the abort flag at this logged-in tick (live-flags.ts abortFlagPath): the flag
-//                of the live anomaly watch, which settles and logs out as a stop file does
+//                of the live anomaly watch, with the words of a planned stop. It settles and logs out as a stop file does
 //   --cut-tasks  the second entry ends after k Slayer tasks: slayer-99 has no task cap of its own
 //   --cut-gap    world ticks with nobody logged in between the entries (default CUT_GAP_TICKS)
 // The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
@@ -15,6 +15,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
+import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { abortFlagPath } from '../ironman-live-run/live-flags';
 
 const root = resolve(import.meta.dir, '..', '..');
@@ -106,7 +107,7 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
                 if (++ticks < cut.tick || raised) return;
                 raised = true;
                 mkdirSync(dirname(flag), { recursive: true });
-                writeFileSync(flag, `practice cut at tick ${ticks}\n`);
+                writeFileSync(flag, `${PLANNED_STOP} practice cut at tick ${ticks}\n`);
             });
         },
     });
@@ -159,7 +160,7 @@ async function main(): Promise<number> {
     let tasks = 0;
     const code = await run([RUN_MODULE, cut.account, ...cut.module], { BENCH_START_SAVE: save }, line => {
         console.log(line);
-        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) writeFileSync(flag, `practice cut: ${tasks} Slayer tasks are done\n`);
+        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) writeFileSync(flag, `${PLANNED_STOP} practice cut, ${tasks} Slayer tasks are done\n`);
     });
     rmSync(flag, { force: true });
     if (!cut.tasks || tasks < cut.tasks) return code;

@@ -8,10 +8,13 @@
 // A behind the wall (2877,9796), B in the Barbarian Outpost (2552,3570), C upstairs in the Monastery (3058,3488,1),
 // whose ladder needs the order (Prayer 31, areas/monastery/scripts/prayer_guild.rs2:5-40). Peksa and the Seer's
 // later hints are not needed. Thormac with the full cage queues the completion.
+// A resumed run (packages/workers/src/quest/resume.ts scorpionInPlace) goes on where the account stands: the cage tells the
+// catches left, the tile the part of the dungeon that is done, and a teleport is cast only when its landing is nearer.
 import { openQuest, fightForDrop } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
-import { BARCRAWL_CARD, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlDoneByCage, castRunes, scorpionTourReady } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, SCORPION_CAGES_WITH_A, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlDoneByCage, castRunes, scorpionTourReady } from '../../packages/workers/src/quest/barcrawl';
+import { scorpionCaveLegs, scorpionPlace } from '../../packages/workers/src/quest/resume';
 import { questFlags } from '../../packages/core/src/quest-status';
 // At Hitpoints 90 or more the cure is optional: the sweep takes an owned dose and buys none (scorpionAntipoisonNeeds).
 import { antipoisonRequired } from '../../packages/workers/src/quest/scorpion-poison';
@@ -23,7 +26,6 @@ const SCORP_B = { x: 2552, z: 3570 };
 const TAV_LADDER = { x: 2884, z: 3397 };                    // ladder_cellar_inside_down (1759), maps/m45_53.jm2
 const WALL = { id: 2117, x: 2875, z: 9799 };                 // scorpionwall, south wall of the tile
 const SCORP_A = { x: 2877, z: 9796 };
-const ABBOT = { x: 3058, z: 3484 };
 const MON_LADDER = { x: 3057, z: 3483 };                     // monasteryladder (2641)
 const SCORP_C = { x: 3058, z: 3488 };
 // Sorcerer's Tower ladders (maps/m42_53.jm2): 0 -> 1 at 2701,3408; 1 -> 2 at 2704,3403; 2 -> 3 at 2699,3405.
@@ -36,6 +38,8 @@ const JAILER = { x: 2933, z: 9693 };                         // spawn, maps/m45_
 const JAIL_DOOR = { id: 2631, x: 2931, z: 9690 };            // Velrak's cell door, south wall of the tile
 const VELRAK = { x: 2931, z: 9685 };
 const GATE = { id: 2623, x: 2924, z: 9803 };                 // deepdungeondoor, west wall of the tile, maps/m45_153.jm2
+const GATE_HALL = { x: 2909, z: 9803 };                      // on the way from the gate to the south cave
+const FALADOR = { x: 2965, z: 3378 }, CAMELOT = { x: 2757, z: 3478 };   // the landings of the teleports
 
 // anti_poison.rs2 grants protection even without poison and replaces the bottle in its original inventory slot.
 const ANTIPOISON_NEXT: Readonly<Record<number, number>> = {2448:181,181:183,183:185,185:229,2446:175,175:177,177:179,179:229};
@@ -160,6 +164,7 @@ try {
     // and scorpion C last. SC_ORDER=plain turns the tour off (an account whose Barcrawl is complete has no tour to run).
     const caughtB = barcrawlDoneByCage(id => q.cnt(id));
     const holdsC = (): boolean => SCORPION_CAGES_WITH_C.some(id => q.has(id));
+    const holdsA = (): boolean => SCORPION_CAGES_WITH_A.some(id => q.has(id));
     const gliders = questFlags((q.s as any).client)?.find(f => f.name === 'The Grand Tree')?.state === 'complete';
     const tour = FROM < 3 && !caughtB && !q.has(BARCRAWL_CARD) && process.env.SC_ORDER !== 'plain' && scorpionTourReady(q.cnt, q.canCast, gliders);
     console.log(`SCORPION_ORDER ${JSON.stringify({ order: tour ? 'tour' : 'plain', gliders, laws: q.cnt(563), air: q.cnt(556), water: q.cnt(555), earth: q.cnt(557), fire: q.cnt(554), caughtB, caughtC: holdsC() })}`);
@@ -198,7 +203,7 @@ try {
     // C: the Monastery; the ladder asks to join the order, then climbs.
     const catchC = async (): Promise<void> => {
         if (holdsC()) return;
-        await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
+        if (q.lvl() !== 1) await q.walk('to monastery', [{ x: MON_LADDER.x, z: MON_LADDER.z + 1, tol: 1 }]);
         for (let i = 0; i < 3 && q.lvl() !== 1; i++) {
             await q.guard('monastery ladder');
             const l = ladderAt(MON_LADDER, /climb-up/i)();
@@ -266,9 +271,13 @@ try {
         await q.step(`protect from melee ${on ? 'on' : 'off'}`, () => q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' }), () => pfmOn() === on, 3, 3);
     };
     // A: Falador Teleport, the Taverley dungeon ladder, the dusty key, the secret wall.
-    if (FROM < 3) {
-        if (q.canCast('magic:falador_teleport')) {
-            await q.teleport('falador teleport 1', 'magic:falador_teleport', 2965, 3378);
+    const place = () => { const p = q.pos(); return p ? scorpionPlace({ x: p.worldX, z: p.worldZ }) : undefined; };
+    const needA = !holdsA();
+    const descend = needA && place() === undefined;
+    if (needA || place()) console.log(`SCORPION_A ${JSON.stringify({ needA, place: place() ?? 'above', dusty: q.has(ITEM.dusty), jailKey: q.has(ITEM.jailKey) })}`);
+    if (descend) {
+        if (!q.nearer(FALADOR, TAV_LADDER) || q.canCast('magic:falador_teleport')) {
+            if (q.nearer(FALADOR, TAV_LADDER)) await q.teleport('falador teleport 1', 'magic:falador_teleport', FALADOR.x, FALADOR.z);
             await q.walk('to taverley ladder', [{ x: TAV_LADDER.x, z: TAV_LADDER.z + 1, tol: 1 }]);
         } else {
             await q.walk('to taverley ladder direct', [
@@ -278,9 +287,9 @@ try {
             ]);
         }
     }
-    // Protect before the descent or, for SC_FROM=3, before leaving the dungeon landing.
-    await poison.protect();
-    if (FROM < 3) {
+    // Protect before the descent or, for a run that starts in the dungeon, before it walks on.
+    if (needA) await poison.protect();
+    if (descend) {
         await q.climb('taverley ladder', ladderAt(TAV_LADDER, /climb-down/i), /climb-down/i, () => (q.pos()?.worldZ ?? 0) > 9000);
     }
     // Poison scorpions roam the dungeon between the ladder and the jail and their sting poisons for hundreds of ticks; the
@@ -306,7 +315,8 @@ try {
     q.blockDoor(0, GATE.x, GATE.z);
     const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => a.distance - b.distance)[0];
     const pickup = (g: any) => q.s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: g.id, reason: 'SDK' });
-    if (!q.has(ITEM.dusty)) {
+    const inCell = () => place() === 'cell';
+    if (needA && !q.has(ITEM.dusty) && !inCell()) {
         await q.walk('to jailer', [{ x: JAILER.x - 3, z: JAILER.z - 1, tol: 3 }]);
         // The Jailer (level 47, 47 hitpoints) dies to the kit the account fights with: a low-Attack ranger's bow or a
         // mage's strikes (the sweep brings the bow and QUEST_ARROWS, or the staff and QUEST_CASTS), or a melee account's
@@ -330,33 +340,44 @@ try {
         console.log(`SCORP_JAILER ${JSON.stringify(jailer)}`);
         if (!jailer.ok || !q.has(ITEM.jailKey)) await q.fail(`jail key: ${jailer.detail ?? 'not held'}`);
         q.milestone('jail key');
-        const inCell = () => (q.pos()?.worldZ ?? 9999) < JAIL_DOOR.z;
         await q.step('cell door', () => q.useOnLoc(ITEM.jailKey, JAIL_DOOR), inCell, 15, 4);
+    }
+    if (needA && !q.has(ITEM.dusty)) {
         await q.talk('velrak', /^velrak/i, [/know anywhere good to explore/i, /yes please/i], () => q.has(ITEM.dusty), VELRAK, 40);
         q.milestone('dusty key');
-        await q.step('leave cell', () => q.opLoc(JAIL_DOOR, 1), () => !inCell(), 15, 4);
     }
-    const pastGate = () => (q.pos()?.worldX ?? 0) < GATE.x && Math.abs((q.pos()?.worldZ ?? 0) - GATE.z) < 30;
-    await q.walk('to dusty gate', [{ x: GATE.x + 1, z: GATE.z, tol: 1 }]);
-    await q.step('dusty gate', () => q.useOnLoc(ITEM.dusty, GATE), pastGate, 15, 4);
-    q.milestone('gate');
+    if (needA && inCell()) await q.step('leave cell', () => q.opLoc(JAIL_DOOR, 1), () => !inCell(), 15, 4);
+    const pastGate = () => place() === 'gate' || place() === 'room';
+    if (needA && !pastGate()) {
+        await q.walk('to dusty gate', [{ x: GATE.x + 1, z: GATE.z, tol: 1 }]);
+        await q.step('dusty gate', () => q.useOnLoc(ITEM.dusty, GATE), pastGate, 15, 4);
+        q.milestone('gate');
+    }
     // Black Demon spawns near 2860,9776 close the only corridor (x 2877-2879, z 9769-9788) to the danger guard
     // (packages/core/src/danger.ts), so planned walks pace in the dragon room. Client-routed clicks do not use that guard.
-    await q.dash('to south cave', 2894, 9776, 2, 30);
-    await q.dash('to wall corridor', 2877, 9788, 2, 34);
-    await q.dash('to wall', WALL.x, WALL.z, 1, 24);
-    await q.step('secret wall', () => q.opLoc(WALL, 1), () => (q.pos()?.worldZ ?? 9999) < WALL.z, 10, 4);
-    await catchScorp('a', SCORP_A);
+    if (needA && place() !== 'room') {
+        // The client moves a click outside its loaded scene to the edge of the scene, which here is rock: no step follows. A
+        // walk from the ladder comes to the gate with a scene that starts at x 2896. The hall is inside each scene, and from
+        // there the next one loads.
+        const sceneX = (): number => (q.s as { client?: { mapBuildBaseX?: number } }).client?.mapBuildBaseX ?? 0;
+        const at = q.pos()!, legs = scorpionCaveLegs({ x: at.worldX, z: at.worldZ });
+        if (sceneX() >= legs[0]!.x) await q.dash('to gate hall', GATE_HALL.x, GATE_HALL.z, 2, 20);
+        for (const leg of legs) await q.dash(leg.label, leg.x, leg.z, leg.tol, leg.ticks);
+        await q.step('secret wall', () => q.opLoc(WALL, 1), () => place() === 'room', 10, 4);
+    }
+    if (needA) await catchScorp('a', SCORP_A);
     // With the runes and the level, the next teleport (Falador for scorpion C, Camelot for Thormac) is cast in the cave
     // right after scorpion A: the walk back to the ladder took about 150 ticks. An account that cannot cast it walks out.
-    if (!q.canCast(holdsC() ? 'magic:camelot_teleport' : 'magic:falador_teleport')) {
+    if (place() && !q.canCast(holdsC() ? 'magic:camelot_teleport' : 'magic:falador_teleport')) {
         // Back out the way in: the router holds the dusty gate shut (q.blockDoor), so a Magic 1 account's walk to Falador
         // starts above ground. The gate's west side is the leaving side and opens without the key (door_procs.rs2:77-88).
-        await q.step('secret wall back', () => q.opLoc(WALL, 1), () => (q.pos()?.worldZ ?? 0) >= WALL.z, 10, 4);
-        await q.dash('to wall corridor back', 2877, 9788, 4, 24);
-        await q.dash('to south cave back', 2894, 9776, 4, 34);
-        await q.walk('to dusty gate inside', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
-        await q.step('dusty gate out', () => q.opLoc(GATE, 1), () => !pastGate(), 15, 4);
+        if (place() === 'room') await q.step('secret wall back', () => q.opLoc(WALL, 1), () => place() !== 'room', 10, 4);
+        if (pastGate()) {
+            await q.dash('to wall corridor back', 2877, 9788, 4, 24);
+            await q.dash('to south cave back', 2894, 9776, 4, 34);
+            await q.walk('to dusty gate inside', [{ x: GATE.x - 1, z: GATE.z, tol: 1 }]);
+            await q.step('dusty gate out', () => q.opLoc(GATE, 1), () => !pastGate(), 15, 4);
+        }
         // The way back to the ladder is the way in from it, leg by leg: the room west of the east corridor (x 2922-2934,
         // z 9756-9763), the corridor's north-east bend (2951,9793), the north passage (2937,9825), then the landing. Each
         // leg is short enough that the planner's shortest route is the way in; from the bend a one-leg route to the landing
@@ -375,17 +396,21 @@ try {
     await setPfm(false);
 
     if (!holdsC()) {
-        if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
-        else await q.walk('to monastery direct', [{ x: 2980, z: 3440, tol: 5 }]);
+        if (q.nearer(FALADOR, MON_LADDER)) {
+            if (q.canCast('magic:falador_teleport')) await q.teleport('falador teleport 2', 'magic:falador_teleport', FALADOR.x, FALADOR.z);
+            else await q.walk('to monastery direct', [{ x: 2980, z: 3440, tol: 5 }]);
+        }
         await catchC();
     }
     if (!q.has(CAGE.full)) await q.fail('cage not full');
 
     // Camelot Teleport, up the tower, Thormac.
-    if (q.canCast('magic:camelot_teleport')) {
-        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+    // A resumed run can stand on an upper floor of the tower.
+    const inTower = q.lvl() > 0 && q.cheb(THORMAC.x, THORMAC.z) <= 8;
+    if (!inTower && (!q.nearer(CAMELOT, TOWER[0]!) || q.canCast('magic:camelot_teleport'))) {
+        if (q.nearer(CAMELOT, TOWER[0]!)) await q.teleport('camelot teleport', 'magic:camelot_teleport', CAMELOT.x, CAMELOT.z);
         await q.walk('to tower', [{ x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 }]);
-    } else {
+    } else if (!inTower) {
         // Upstairs in the monastery after scorpion C, or at the Taverley ladder when the tour caught C.
         const fromMonastery = q.lvl() === 1;
         if (fromMonastery) {
@@ -399,7 +424,7 @@ try {
             { x: TOWER[0]!.x, z: TOWER[0]!.z - 1, tol: 1 },
         ]);
     }
-    for (let lv = 0; lv <= 2; lv++) {
+    for (let lv = q.lvl(); lv <= 2; lv++) {
         const at = TOWER[lv]!;
         if (lv > 0) await q.walk(`tower ${lv}`, [{ x: at.x, z: at.z, tol: 1 }]);
         await q.climb(`tower up ${lv}`, ladderAt(at, /climb-up/i), /climb-up/i, () => q.lvl() === lv + 1);

@@ -17,11 +17,14 @@
 // The doors: fightarena_door1 (2617,3171 and 2585,3141) opens from the inside tile; from outside the guard lets a
 // player in Khazard armour through (quest_arena.rs2:33-52).
 // ARENA_FROM=<stage> starts later (debug presets with varp 17 set). On a started journal the quest sweep reads the
-// stage from the journal (packages/workers/src/quest/resume.ts arenaJournalStage, arenaFrom) and the script starts at
-// it from the start tile beside Lady Servil: 1-5, or 12 for 12-13. The stage 6 handoff starts on the arena floor
-// under melee protection with the disguise and cell keys. A resumed account without the Khazard armour
+// stage from the journal (packages/workers/src/quest/resume.ts arenaJournalStage) and the script goes on where the
+// account stands (arenaInPlace), else from the start tile beside Lady Servil (arenaFrom). The stage 6 handoff starts on
+// the arena floor under melee protection with the disguise and cell keys. A resumed account without the Khazard armour
 // searches the chest again (it gives back what the player lacks, quest_arena.rs2:5-28); at 5 the drunk guard gives
 // spare keys (khazard_guard.rs2:78-83), so no brew.
+// A stop of the session waits for the end of a fight (q.holdStop): the floor has no way out before Bouncer is dead, and
+// the server takes no logout for 16 ticks after each attack. The safe places are the cells (9), the floor after a kill
+// (10, 11: the next fighter comes after Khazard's or Jeremy's talk) and the corridor behind the arena door (12).
 import { openQuest, type PlanToken } from './quest-lib';
 import {
     canUseMeleeProtectFlick,
@@ -34,6 +37,7 @@ import {
     protectSessionPrayer,
 } from '../../packages/core/src/prayer-guard';
 import { arenaContactTick, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
+import { arenaPlace } from '../../packages/workers/src/quest/resume';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import type { Session } from '../../packages/core/src/inprocess';
 
@@ -65,6 +69,8 @@ const BARMAN = { x: 2566, z: 3140 };
 const CELL = { id: 80, x: 2617, z: 3167 };                  // arena_jeremydoor
 const HENGRAD = { x: 2598, z: 3142 };
 const ARENA_DOOR = { x: 2606, z: 3152 };                    // fightarena_door2
+const JEREMY = { x: 2602, z: 3154 };                        // jeremy_servil_arena (266) on the floor
+const LAST_PAGE = /at least have the pleasure of killing you/i; // general_khazard_attack: stage 12, and he attacks
 const ITEM = { helmet: 74, armour: 75, keys: 76, brew: 77, prayerPot: [2434, 139, 141, 143], food: 379, coins: 995 };
 const NPC = { guard2: 254 };
 const PFM = 14;                                             // protect_from_melee (sdk PRAYER_INDICES)
@@ -82,6 +88,8 @@ let clearMeleeOffence: (() => void) | undefined;
 try {
     const FROM = q.stageFrom('ARENA_FROM');
     console.log(`ARENA_FROM ${FROM}`);
+    const entry = q.pos();
+    const onFloor = arenaPlace(entry && { x: entry.worldX, z: entry.worldZ, level: entry.level }) === 'floor';
     let questDone = false;
     offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+fight arena/i) > 0) questDone = true; });
     const prayers = (): any => q.st()?.prayers;
@@ -188,7 +196,8 @@ try {
     const meleeXp = (): number => (q.st()?.skills ?? [])
         .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
         .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
-    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger = false): Promise<void> => {
+    // `retrigger`: Jeremy's talk brings the fighter out when none is out after ARENA_RETRIGGER_TICKS; 'now': at once.
+    const fight = async (label: string, re: RegExp, done: () => boolean, maxTicks = 600, retrigger: boolean | 'now' = false): Promise<void> => {
         const t0 = q.T();
         const runes0 = lastMsg(/do not have enough/i);
         // Magic XP for a cast, Attack, Strength or Defence XP for a melee hit; Hitpoints XP comes with either.
@@ -199,7 +208,7 @@ try {
         let lastTarget = -1;
         let levelUpAt = -1;
         let release: { index: number; tick: number } | undefined;
-        let waiting = 0;
+        let waiting = retrigger === 'now' ? ARENA_RETRIGGER_TICKS - 1 : 0;
         let meleeHold: { release(): void } | undefined;
         let lastFlick = q.T();
         let lastHitTick: number | undefined;
@@ -333,7 +342,18 @@ try {
         console.log(`NOTE ${label} ${q.T() - t0} ticks casts=${casts} melee=${blows} prayer=${points()} potions=${potions} hp=${q.hp()}`);
         if (!done() && (target(re) || !seen)) await q.fail(`${label}: not dead`);
     };
-    const inArena = (): boolean => { const p = q.pos(); return !!p && p.worldX >= 2581 && p.worldX <= 2606 && p.worldZ >= 3151 && p.worldZ <= 3171; };
+    const place = () => { const p = q.pos(); return arenaPlace(p && { x: p.worldX, z: p.worldZ, level: p.level }); };
+    const inArena = (): boolean => place() === 'floor';
+    let stop: Awaited<ReturnType<typeof q.holdStop>> | undefined;
+    const northDoor = async (through: () => boolean): Promise<void> => {
+        await q.walk('to north door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 1 }]);
+        if (FROM >= 6) stop = await q.holdStop();
+        await doorThrough('north door', DOOR_N, through, ['R', 'R']);
+    };
+    const westDoorIn = async (): Promise<void> => {
+        await q.walk('back to west door', [{ x: DOOR_W.x - 1, z: DOOR_W.z, tol: 1 }]);
+        await doorThrough('west door in', DOOR_W, () => (q.pos()?.worldX ?? 0) >= DOOR_W.x, ['R', 'R']);
+    };
 
     // 1. Lady Servil: "Can I help you?".
     if (FROM < 1) {
@@ -344,7 +364,7 @@ try {
     // 2. The chest in the guards' house: Open swaps to open chest, Search adds helmet + armour before its mesbox
     // (quest_arena.rs2:1-31). Batch-equipping both pieces closes the mesbox via OpHeldHandler in one tick.
     const owns = (id: number): boolean => q.has(id) || worn(id);
-    if (FROM < 2 || (FROM < 6 && !(owns(ITEM.helmet) && owns(ITEM.armour)))) {
+    if (FROM < 2 || (FROM < 9 && !place() && !(owns(ITEM.helmet) && owns(ITEM.armour)))) {
         await q.walk('to chest', [{ x: CHEST.x, z: CHEST.z + 1, tol: 1 }]);
         const chest = () => q.findLoc(l => l.x === CHEST.x && l.z === CHEST.z && /chest/i.test(l.name));
         const isOpenChest = (): boolean => (chest()?.optionsWithIndex ?? []).some((o: any) => /search/i.test(o.text));
@@ -366,9 +386,11 @@ try {
 
     // 3. In by the north door (the guard lets a Khazard guard through), the guard by the south cells.
     if (FROM < 6) {
-        if ((q.pos()?.worldZ ?? 0) > DOOR_N.z) {
-            await q.walk('to north door', [{ x: DOOR_N.x, z: DOOR_N.z + 1, tol: 1 }]);
-            await doorThrough('north door', DOOR_N, () => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z, ['R', 'R']);
+        // A run resumed outside at 3 with no brew goes to the barman first; one with the brew takes the nearer door.
+        const wantsBrew = (): boolean => FROM < 5 && !q.has(ITEM.brew) && !q.has(ITEM.keys);
+        if (!place() && !(FROM >= 3 && wantsBrew())) {
+            if (FROM >= 3 && q.cheb(DOOR_W.x - 1, DOOR_W.z) < q.cheb(DOOR_N.x, DOOR_N.z + 1)) await westDoorIn();
+            else await northDoor(() => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z);
         }
         // The east corridor (x 2617, z 3151-3171) is walked with client-routed clicks: walkPath takes the cell doors
         // beside it (arena_prisondoor 2617,3159 and 2617,3163, Jeremy's 2617,3167; west walls, maps/m40_49.jm2) for
@@ -386,14 +408,15 @@ try {
         }
         // 4. The barman, out by the west door (free from the inside tile), back in past the guard there. At 5 the guard
         // has drunk the brew and gives spare keys instead.
-        if (FROM < 5 && !q.has(ITEM.brew) && !q.has(ITEM.keys)) {
-            await q.walk('to west door', [{ x: DOOR_W.x, z: DOOR_W.z, tol: 1 }]);
-            await doorThrough('west door out', DOOR_W, () => (q.pos()?.worldX ?? 0) < DOOR_W.x);
+        if (wantsBrew()) {
+            if (place()) {
+                await q.walk('to west door', [{ x: DOOR_W.x, z: DOOR_W.z, tol: 1 }]);
+                await doorThrough('west door out', DOOR_W, () => (q.pos()?.worldX ?? 0) < DOOR_W.x);
+            }
             await q.walk('to barman', [{ x: BARMAN.x + 1, z: BARMAN.z + 1, tol: 2 }]);
             await q.talk('barman', /^khazard barman$/i, [/khali brew/i], () => q.has(ITEM.brew), BARMAN, 40);
             q.milestone(4);
-            await q.walk('back to west door', [{ x: DOOR_W.x - 1, z: DOOR_W.z, tol: 1 }]);
-            await doorThrough('west door in', DOOR_W, () => (q.pos()?.worldX ?? 0) >= DOOR_W.x, ['R', 'R']);
+            await westDoorIn();
         }
         // 5. The brew for the cell keys (khazard_guard.rs2:88-123, or spare keys at stage 5:79-82); skip trailing chat.
         if (!q.has(ITEM.keys)) {
@@ -406,11 +429,14 @@ try {
         // guard the corridor is north through loc_1533 (2616,3147). The walk south to the first guard talk opens it; a
         // run resumed at 3 came in by the west door, and its walk to the corridor took the cell gates instead ("The
         // cell gate is securely locked", hosted bench extra:sweep-arena-resume-s3, 3 of 3 seeds).
-        await q.openDoor('door 2616,3147', 2616, 3147);
-        await q.dash('to corridor', 2617, 3151, 0, 30);
+        if ((q.pos()?.worldZ ?? 0) < 3151) {
+            await q.openDoor('door 2616,3147', 2616, 3147);
+            await q.dash('to corridor', 2617, 3151, 0, 30);
+        }
         await setPfm(true);
         await q.dash('to cell', CELL.x, CELL.z, 0, 30);
         await setPfm(true);
+        stop = await q.holdStop();
         await q.step('keys on cell', async () => {
             await guardEntry();
             await q.useOnLoc(ITEM.keys, CELL);
@@ -424,8 +450,21 @@ try {
     }
 
     // 8. The ogre; Khazard's pages, then the cells.
-    const inCells = (): boolean => { const p = q.pos(); return !!p && p.worldZ <= 3146 && p.worldX >= 2586 && p.worldX <= 2604; };
-    if (FROM < 9) {
+    const inCells = (): boolean => place() === 'cells';
+    // A run resumed at 6-11 outside. At 9-11 the guard at the north door puts the player in the arena; at 6 and 8 he
+    // lets the disguise in, and the arena door opens from its outside tile (quest_arena.rs2:33-57, 88-99, 125-131).
+    if (FROM >= 6 && FROM < 12 && !inArena() && !inCells()) {
+        await guardEntry();
+        if (!place()) await northDoor(FROM >= 9 ? inArena : () => (q.pos()?.worldZ ?? 9999) <= DOOR_N.z);
+        if (!inArena()) {
+            await q.dash('corridor south', 2617, 3151, 0, 30);
+            await q.openDoor('door 2613,3150', 2613, 3150);
+            await q.dash('to arena door', ARENA_DOOR.x + 1, ARENA_DOOR.z - 1, 0, 30);
+            await doorThrough('arena door in', ARENA_DOOR, () => inArena() || inCells());
+        }
+    }
+    if (FROM < 12) stop ??= await q.holdStop();
+    if (FROM < 8) {
         await setPfm(true);
         if (FROM === 6 && inArena() && !target(/^khazard ogre$/i) && !q.dialogOpen()) {
             const jeremy = q.npc(/^jeremy servil$/i);
@@ -436,12 +475,14 @@ try {
         await fight('ogre', /^khazard ogre$/i, () => inCells(), 600, FROM === 6);
         q.milestone(8);
         await q.waitUntil(() => q.dialogOpen() || inCells(), 15);
-        if (!inCells()) await q.converse([], () => inCells() || !q.dialogOpen(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
+    }
+    if (FROM < 9) {
+        if (FROM < 8 && !inCells()) await q.converse([], () => inCells() || !q.dialogOpen(), 60, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R', 'R', 'R'] : undefined);
         // The kill runs the cutscene only when Justin Servil is within 15 tiles of the tile 8 east of the player
         // (khazard_ogre.rs2 defeat_arena_ogre); a melee account that chased the ogre west got no cutscene (hosted run
         // 47447378990 seed 9, at 2602,3167). Khazard's talk at that stage ends in the cells (general_khazard.rs2:17-19, 42-52).
         for (let i = 0; i < 3 && !inCells(); i++) {
-            await q.waitUntil(() => q.dialogOpen() || inCells(), 5);
+            if (!(FROM === 8 && onFloor) || i > 0) await q.waitUntil(() => q.dialogOpen() || inCells(), 5);
             if (q.dialogOpen()) { await q.converse([], () => inCells() || !q.dialogOpen(), 60, true); continue; }
             const k = q.npc(/^general khazard$/i);
             console.log(`WARN ogre: no cutscene at ${q.T()}, talking to Khazard (${k ? `${k.x},${k.z}` : 'not seen'})`);
@@ -456,6 +497,7 @@ try {
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10, true, ['R']);
         clearMeleeOffence();
         q.milestone(9);
+        await stop?.safePoint();
     }
 
     // 10-11. Hengrad calls the guard; the scorpion, then Bouncer.
@@ -465,34 +507,47 @@ try {
             await guardEntry();
             await q.talk('hengrad', /^hengrad$/i, [], () => inArena() || q.sawText(/good luck friend/i), HENGRAD, 80, true);
             if (!inArena()) await q.waitUntil(() => inArena(), 45);
+        }
+        // A run resumed on the floor finds no announcement: Jeremy's talk brings the fighter out (jeremy_servil.rs2:39-44).
+        const resumedHere = FROM >= 9 && onFloor;
+        if (FROM < 10 && !resumedHere) {
             await q.waitUntil(() => q.dialogOpen() || !!target(/^khazard scorpion$/i), 15);
             if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 15, true, ['R']);
         }
         if (!inArena()) await q.fail('not back in the arena');
         await setPfm(true);
         const t0 = q.T();
-        await q.waitUntil(() => !!target(/^khazard scorpion$/i), 20);
-        await fight('scorpion', /^khazard scorpion$/i, () => false, 600, true);
-        q.milestone(10);
-        // Dismiss any trailing Hitpoints level-up dialog, then burst Khazard's 2-page Bouncer summon
-        // (general_khazard.rs2:81-84) and enter fight('bouncer') immediately so no dialog stalls the spawn.
-        for (let t = 0; t < 15 && !target(/^bouncer$/i); t++) {
-            if (q.dialogOpen()) {
-                if (levelUpDialog(q.st(), q.s.tick(), q.s.client)) {
-                    const d = q.s.sdk.getDialog();
-                    if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
-                } else {
-                    await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
-                    break;
+        if (FROM < 10) {
+            if (!resumedHere) await q.waitUntil(() => !!target(/^khazard scorpion$/i), 20);
+            await fight('scorpion', /^khazard scorpion$/i, () => false, 600, resumedHere ? 'now' : true);
+            q.milestone(10);
+            await stop?.safePoint();
+            // Dismiss any trailing Hitpoints level-up dialog, then burst Khazard's 2-page Bouncer summon
+            // (general_khazard.rs2:81-84) and enter fight('bouncer') immediately so no dialog stalls the spawn.
+            for (let t = 0; t < 15 && !target(/^bouncer$/i); t++) {
+                if (q.dialogOpen()) {
+                    if (levelUpDialog(q.st(), q.s.tick(), q.s.client)) {
+                        const d = q.s.sdk.getDialog();
+                        if (d && !d.isWaiting) void q.s.sdk.sendClickDialog(0);
+                    } else {
+                        await q.converse([], () => !q.dialogOpen(), 20, true, ['R', 'R']);
+                        break;
+                    }
                 }
+                await q.waitTicks(1);
             }
-            await q.waitTicks(1);
         }
-        await fight('bouncer', /^bouncer$/i, () => false, 600, true);
-        q.milestone(11);
-        // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
-        await q.waitUntil(() => q.dialogOpen() || q.sawText(/at least have the pleasure of killing you/i), 15);
-        await q.converse([], () => q.sawText(/at least have the pleasure of killing you/i) && !q.dialogOpen(), 40, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R'] : undefined);
+        if (FROM < 11) {
+            await fight('bouncer', /^bouncer$/i, () => false, 600, FROM === 10 ? 'now' : true);
+            q.milestone(11);
+            await stop?.safePoint();
+            // Khazard's 5 pages (general_khazard.rs2:87-91, 101-103) free the Servils (12) and start his attack.
+            await q.waitUntil(() => q.dialogOpen() || q.sawText(LAST_PAGE), 15);
+            await q.converse([], () => q.sawText(LAST_PAGE) && !q.dialogOpen(), 40, true, q.dialogOpen() ? ['R', 'R', 'R', 'R', 'R'] : undefined);
+        } else {
+            // Jeremy asks what Khazard wants, and Khazard's answer ends the same way (general_khazard_agreement).
+            await q.talk('jeremy 11', /^jeremy servil$/i, [], () => q.sawText(LAST_PAGE), JEREMY, 40);
+        }
         clearMeleeOffence();
         console.log(`NOTE arena fights ${q.T() - t0} ticks`);
         q.milestone(12);
@@ -507,6 +562,8 @@ try {
         // The last forced step to the corridor still holds movement for this tick.
         if (q.pos()?.worldX === 2607 && q.pos()?.worldZ === 3151) await q.waitTicks(1);
     }
+    await stop?.safePoint();
+    stop?.release();
     // From the arena door (out at 2607,3151) east past the open loc_1530 at 2613,3150 and up the corridor. The north
     // door opens from its own tile; a click from outside (z 3172) after stage 12 makes the guard attack
     // (khazard_guard_generals_pet), so the bot never steps back.

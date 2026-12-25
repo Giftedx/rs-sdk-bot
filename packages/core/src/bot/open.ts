@@ -35,7 +35,7 @@ import {
     repoRoot,
     serverFromEnv,
     sessionDied,
-    stopReasonOf,
+    stopStep,
     watchUnexpectedEnd,
     type LifeFields,
     type OpenBotOptions,
@@ -45,6 +45,7 @@ import { currentHostedScope } from './host-scope';
 import { RELOG_GATE, RELOG_REOPEN, setRelogHook } from './relog';
 import { appendShopSeen, shopSeenWatcher } from '../shop-seen';
 import { trackLoginTriggers } from '../login-triggers';
+import { stopWaits } from '../stop-hold';
 
 const NO_GUARD_SCRIPT_RE = /^quest|microbot/i;
 export const isNoGuardOpenScript = (scriptFile: string): boolean => NO_GUARD_SCRIPT_RE.test(basename(scriptFile));
@@ -363,6 +364,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
         leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
         stalled: () => stalled(led.rows, stallTicksNow()),
+        held: (reason: string) => stopWaits(s, reason),
     };
     const continueAfterDeath = opts.continueAfterDeath === true;
     // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.
@@ -430,7 +432,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         if (died || stopTicks % 25 === 0) {
             stopCheckOpts.died = died;
             stopCheckOpts.stopTicks = stopTicks;
-            reason = stopReasonOf(stopCheckOpts);
+            ({ reason, stopTicks } = stopStep(stopCheckOpts));
         }
         if (!stopping && !settling.has(s) && reason) {
             stopping = true;
