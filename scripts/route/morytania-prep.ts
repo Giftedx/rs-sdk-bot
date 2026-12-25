@@ -95,6 +95,12 @@ const HIGH_MEAL_IDS = [385, 373, 379, 365];
 const QUEST_MEAL_IDS = [385, 373, 379, 365, 361, 329];
 const TARGET_SHARKS = 16;
 const TARGET_DECENT_MEALS = 40;
+/**
+ * The meals that an account which can fish sharks keeps for the quests beside the Haunted Mine. Their Treus fight counts
+ * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
+ * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
+ */
+const SPARE_MEALS = 5;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -1334,7 +1340,8 @@ export function planMorytaniaPrep(
     const bossSharks = treusShort > 0
         ? treusShort + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
         : 0;
-    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS
+    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone)
+        && decentMeals < (canSupplySharks ? SPARE_MEALS : TARGET_DECENT_MEALS)
         && highMeals < TARGET_SHARKS;
     const needFallbackSharks = bossSharks > 0 || ordinaryShort
         || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
