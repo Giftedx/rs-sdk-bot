@@ -3735,15 +3735,20 @@ export async function runEntranaGlass(
                 throw Error('entrana glass outward disembark failed');
             }
         }
-        if (held(1785) < 1) {
+        // The island has one pipe. Another player can take it first; it is back after the same time as a seaweed.
+        for (let misses = 0; held(1785) < 1 && !over(); misses++) {
+            if (misses > 2) throw Error('entrana glassblowingpipe pickup failed');
+            const pipe = () => s.sdk.getState()?.groundItems.find(i => i.id === 1785);
             await walkLocal(ENTRANA_PIPE_TILE, 1);
-            await wait(() => !!s.sdk.getState()?.groundItems.find(i => i.id === 1785), 115);
-            const pipeGround = s.sdk.getState()?.groundItems.find(i => i.id === 1785);
-            if (!pipeGround) throw Error('entrana glassblowingpipe spawn unobserved');
-            await s.bot.pickupItem(pipeGround);
-            if (!(await wait(() => held(1785) >= 1, 10)) || held(1785) < 1) {
-                throw Error('entrana glassblowingpipe pickup failed');
+            await wait(() => !!pipe(), 3);
+            if (!pipe()) {
+                const clock = o.relogRespawn && await relogAllowed(s) ? newClock(() => s.tick()) : null;
+                const away = clock !== null && await relogFor(clock, SEAWEED_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS);
+                await wait(() => !!pipe(), away ? 3 : 115);
+                if (!pipe() && !away) throw Error('entrana glassblowingpipe spawn unobserved');
             }
+            const ground = pipe();
+            if (ground && (await s.bot.pickupItem(ground)).success) await wait(() => held(1785) >= 1, 10);
         }
         while (!over() && (!blowsDone() || needReserveGlass())) {
             if (held(1775) > 0 && !blowsDone()) {

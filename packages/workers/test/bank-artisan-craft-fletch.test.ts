@@ -451,6 +451,45 @@ test('SEAWEED_RELOG logs out for the respawn, goes on with the new session and c
     }
 });
 
+test('a pipe that another player takes first is waited for: logged out with SEAWEED_RELOG, in game without it', async () => {
+    const pipe = { id: 1785, x: 2822, z: 3355, distance: 1 };
+    const run = async (relog: '0' | '1', pipes: number) => {
+        const { s, login, counts, groundItems, ticker } = entranaIsland();
+        counts[1785] = 0;
+        groundItems.push({ ...pipe });
+        let left = pipes, waits = 0;
+        const taken = (session: any) => {
+            const own = session.bot.pickupItem;
+            // Each pipe but the last goes to the other player in the tick of our click.
+            session.bot.pickupItem = async (g: any) => {
+                if (g.id !== 1785 || --left <= 0) return own(g);
+                groundItems.splice(groundItems.indexOf(g), 1);
+                if (relog === '0') setTimeout(() => groundItems.push({ ...pipe }), 40);
+                return { success: false, reason: 'taken_by_other' };
+            };
+            setRelogHook(session, RELOG_LOGOUT, async () => {});
+            setRelogHook(session, RELOG_REOPEN, async () => {
+                await loginWaitOf(session.name)?.();
+                return taken(login());
+            });
+            return session;
+        };
+        const clock = (tick: () => number) => ({ elapsed: tick, dialTicks: 0, wait: async () => { waits++; groundItems.push({ ...pipe }); } });
+        try {
+            const res = await runEntranaGlass(taken(s), entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', SEAWEED_RELOG: relog, CAP: '900' }), undefined, { clock });
+            return { res, waits };
+        } finally {
+            clearInterval(ticker);
+        }
+    };
+    const away = await run('1', 2);
+    expect(away.res).toMatchObject({ ok: true, made: 1, relogs: 1 });
+    expect(away.waits).toBe(1);
+    expect((await run('0', 2)).res).toMatchObject({ ok: true, made: 1, relogs: 0 });
+    // Three pipes that went to another player end the run.
+    expect((await run('1', 9)).res).toMatchObject({ ok: false, made: 0, relogs: 2, failure: 'Error: entrana glassblowingpipe pickup failed' });
+});
+
 test('SEAWEED_RELOG goes on in the same session after a refused logout, and a failed login ends the run', async () => {
     const run = async (hooks: (s: any, groundItems: any[]) => void) => {
         const { s, counts, groundItems, ticker } = entranaIsland();
