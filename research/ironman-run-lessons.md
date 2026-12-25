@@ -64,13 +64,13 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 
 `HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. Nobody created the account, and no live run played the order. It plays the rows of HaggisNew with three rows in other places: `arrows-own` right before `qp-frem-ikov-misc`, `pray-finish` right after `legends-quest`, and `ranged-30-unlock` after Ranged 99, where the row skips itself. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`). An account without a list plays the plain rows.
 
-On hosted practice the 22 board times of the order sum to 1,755,301 (mean of 8 seeds: 51793494316, 51795641525, 51797490438). The order of HaggisNew sums to 1,850,415 on the same worker code (9 seeds: 51793497279, 51795644609, 51797493774). One seed is up to 20,000 away from its mean. The table gives the board ticks that each cut saves on the rows that it changes, with the standard error:
+On hosted practice the 22 board times of the order sum to 1,758,659 (mean of 14 seeds: 51793494316, 51795641525, 51797490438, 51800106537, 51800909289). The order of HaggisNew sums to 1,856,204 on the same worker code (13 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551). The standard deviation of one seed is 12,500. The table gives the board ticks that each cut saves on the rows that it changes, with the standard error:
 
 | Cut | Board ticks | What it does | Evidence |
 |---|---:|---|---|
-| `horror-scorpion-late`, `no-steel-kit` | 24,503 ± 5,198 | Scorpion Catcher and Horror from the Deep come after Slayer. The steel nails and the warhammer of the late quests are made right before those quests | 8 seeds of the order against 6 without the two cuts (51793500726, 51795647865). The number holds the longer Slayer row and the quests that replace the Quest Points |
+| `horror-scorpion-late`, `no-steel-kit` | 21,601 ± 4,409 | Scorpion Catcher and Horror from the Deep come after Slayer. The steel nails and the warhammer of the late quests are made right before those quests | 14 seeds of the order against 6 without the two cuts (51793500726, 51795647865). The number holds the longer Slayer row and the quests that replace the Quest Points |
 | `trials-late` | 13,942 ± 3,842 | The Fremennik Trials and Throne of Miscellania come after Slayer. Laps of the Wilderness course on the way from Lundail give the Agility XP | 6 seeds of this cut alone against HaggisNew (51788289907, 51795651109) |
-| `two-smithing-picks` | 13,300 | Both picks of The Tourist Trap go to Smithing. Laps of the gnome course give the Agility for The Grand Tree | The Superheat row takes 5,714 and 6,051 ticks without the cut (51776894534) and a mean of 4,258 with it (18 seeds). The laps take 162 ticks (51776904956) on 18 boards |
+| `two-smithing-picks` | 13,000 | Both picks of The Tourist Trap go to Smithing. Laps of the gnome course give the Agility for The Grand Tree | The Superheat row takes 5,714 and 6,051 ticks without the cut (51776894534) and a mean of 4,291 with it (23 seeds). The laps take 162 ticks (51776904956) on 18 boards |
 | `chompy-late` | 11,687 ± 1,583 | Big Chompy Bird Hunting comes after Slayer, so no row trains Ranged to 30 | 6 seeds alone (51779739343, 51793503700) |
 | `camp-99`, `bone-yard` | 10,866 ± 2,320 | The dragon camp ends at Ranged 99, and bones from the Wilderness Bone Yard give the Prayer XP that is left | 6 seeds (51779742631, 51793506426) against 6 of the same row order without the two cuts (51779745680, 51793509158). `arrows-own` before the root hunt without them loses 4,223 ± 2,484 |
 | `small-reserve` | 9,400 | The Superheat row banks 4 iron bars and 100 arrowtips | The Superheat row takes 6,740 and 6,482 ticks with it (51769042475) and 7,573 and 7,522 without it (51764915080) |
@@ -78,7 +78,8 @@ On hosted practice the 22 board times of the order sum to 1,755,301 (mean of 8 s
 | `forging-laws` | 2,790 | Two laws stay for the teleports of the Superheat row | 279 ticks (51275484044) |
 
 - `pirate-early`, `sheep-herder-early` and `monks-friend-early` give the Quest Points for Legends' Quest that the late quests leave open.
-- With Horror from the Deep after Slayer, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,306 ticks (22 seeds) against 59,235 with the quest before it (52 seeds). The standard error of the difference is 643.
+- With Horror from the Deep after Slayer, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
+- The last row has no law rune left in 14 of 19 runs, so it leaves the Haunted Mine on foot: 402 ticks against 34, with one board open.
 - **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
