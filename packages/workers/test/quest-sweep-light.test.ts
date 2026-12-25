@@ -447,6 +447,45 @@ test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and 
     expect(script).toContain("await q.useOnLoc(VIAL_EMPTY, sink);");
 });
 
+test("Shades of Mort'ton takes coins for the highest paste price when the bank has them", async () => {
+    const { morttonExtraCoins } = await import('../src/quest/sweep-plan');
+    const { shopUnitPrice } = await import('../src/market/shop-price');
+    const paste = (stock: number) => shopUnitPrice(30, 950, 40, stock, 1000);
+    expect([paste(1000), paste(905), paste(460)]).toEqual([28, 142, 178]);
+    // Two trips of six sets at the highest price fit in the purse.
+    expect(2 * 30 * paste(460)).toBeLessThan(12_000);
+    // Live HaggisNew: 4,000 withdrawn of 23,508. After the stop: 5 in the pack, 3,995 withdrawn of 19,508.
+    expect(morttonExtraCoins(0, 4000, 23_508)).toBe(8000);
+    expect(morttonExtraCoins(5, 3995, 19_508)).toBe(8000);
+    // A small bank gives what it holds, and a full purse takes nothing.
+    expect(morttonExtraCoins(0, 4000, 5000)).toBe(1000);
+    expect(morttonExtraCoins(0, 4000, 4000)).toBe(0);
+    expect(morttonExtraCoins(15_000, 0, 9000)).toBe(0);
+});
+
+test("a resumed Mort'ton quest brews once more when it holds too few doses", async () => {
+    const { morttonBrewKit, morttonDoses } = await import('../src/quest/sweep-plan');
+    const held = (rows: Record<number, number>) => (id: number) => rows[id] ?? 0;
+    expect(morttonDoses(held({ 3414: 1, 3412: 1, 3410: 2 }))).toBe(9);
+    // Live HaggisNew: one dose and an empty vial in the pack, unidentified tarromin and ashes in the bank.
+    const pack = held({ 3414: 1, 229: 1 }), bank = held({ 203: 3, 592: 1 });
+    expect(morttonBrewKit(55, pack, bank)).toEqual([{ id: 203, count: 1 }, { id: 592, count: 1 }, { id: 229, count: 1 }]);
+    // One dose is enough after the temple, two before it. A missing part means no brew.
+    expect(morttonBrewKit(65, pack, bank)).toEqual([]);
+    expect(morttonBrewKit(55, held({ 3412: 1 }), bank)).toEqual([]);
+    expect(morttonBrewKit(55, pack, held({ 203: 3 }))).toEqual([]);
+    expect(morttonBrewKit(5, pack, bank)).toEqual([]);
+});
+
+test("a Mort'ton store trip counts the pieces that the pack holds", async () => {
+    const { morttonSets } = await import('../src/quest/sweep-plan');
+    // A first trip with 14 free slots, and live HaggisNew after its stop: 6 free, 5 planks, 4 bricks, 4 pastes.
+    expect(morttonSets(14, 0, 0, 0)).toBe(6);
+    expect(morttonSets(6, 5, 4, 4)).toBe(7);
+    expect(morttonSets(28, 0, 0, 0)).toBe(8);
+    expect(morttonSets(1, 0, 0, 0)).toBe(1);
+});
+
 test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
     const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
     // Held serums from the preset or the bank left stage 5, and Razmire turned for one tick only: "razmire kept the remains".

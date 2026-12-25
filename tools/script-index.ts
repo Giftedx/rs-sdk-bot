@@ -16,7 +16,6 @@ const repo = resolve(import.meta.dir, '..');
 // Scripts that are not game work a route can start. Each entry gives the cause. A new game script gets a route in
 // its aio-<category>.ts file and not an entry here.
 export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
- 'scripts/gear-wants.ts': 'fleet control helper: computes the gear upgrade wants of an owned account from its observed stock and skills',
  'scripts/claim-account.ts': 'fleet control: registers a new account name',
  'scripts/cloud-recover.ts': 'fleet control: recovers held live sessions',
  'scripts/cloud-recovery.ts': 'fleet control helper: bounds exact recovery and bank inspection participants',
@@ -322,10 +321,8 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
 }
 
 // The table readers, the search and the registry live in tools/capabilities.ts; these names stay for their callers.
-export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
+export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, TABLES_FILE as OWNER_IDEAS_FILE, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
 
-// The owner ideas table: generated from tools/capability-registry.ts by bun tools/capabilities.ts --write.
-export const OWNER_IDEAS_FILE = 'docs/plans/joined-plan.md';
 export const OWNER_IDEAS_HEADING = 'Owner ideas';
 
 // The rows of the table under the heading (the task map by default) that hold a query word, a plural or stem of it,

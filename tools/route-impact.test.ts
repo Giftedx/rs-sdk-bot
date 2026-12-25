@@ -9,7 +9,7 @@ import { buildRouteManifest } from '../scripts/measure/route-manifest';
 import {
   analyze, behindRefusal, changedFilesBetween, classifyGitStatus, compareSeeds, definitionChanges, DIRTY_TREE_STATUS_ARGS, dirtyTreeRefusal,
   dispatchBatch, findModuleRunsAsync, formatCompare, formatImpact, gitBlobDigestAt, gitSdkPatchFilesAt, gitTreeEntry,
-  orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickBaseRun, pickContentAddressedRun, planClosureReuse,
+  orderRoutesLongestFirst, pairRuns, parseDispatchedRunId, pickContentAddressedRun, planClosureReuse,
   materializeAt, prefetchGitBlobDigestsAt, routeRunTitle, segmentSignature, staticFullChainRefusal, type ClosureCacheSnapshot,
 } from './route-impact';
 import type { SeedRun } from './route-runs';
@@ -142,7 +142,7 @@ test('a seed with no artifact on either side, or no rows at all, is missing evid
   expect([none.failed, none.text.includes('RESULT evidence missing')]).toEqual([true, true]);
 });
 
-test('pickBaseRun reuses only a plain passing or running run of the same route and seeds', () => {
+test('pickContentAddressedRun reuses only a plain passing or running run of the same route and seeds', () => {
   const jobs: Record<number, string[]> = {
     1: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
     2: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
@@ -152,12 +152,17 @@ test('pickBaseRun reuses only a plain passing or running run of the same route a
     6: ['route-chain strict s7', 'route-chain strict s8', 'route-chain strict s9'],
   };
   const title = routeRunTitle('strict', '7,8,9');
-  const run = (id: number, status: string, conclusion: string | null, display_title = title) => ({ id, status, conclusion, display_title });
   const sha = 'a'.repeat(40);
+  const run = (id: number, status: string, conclusion: string | null, display_title = title) => ({ id, status, conclusion, display_title, head_sha: sha });
   const art = (seedNo: number, expired = false, route = 'strict') => ({ name: `route-chain-${route}-s${seedNo}-${sha}`, expired });
   const arts: Record<number, ReturnType<typeof art>[]> = { 2: [art(7), art(8), art(9)], 5: [], 6: [art(7), art(8), art(9)], 7: [art(7), art(8, true), art(9)], 8: [art(7), art(8), art(9, false, 'ghost')] };
   jobs[7] = jobs[8] = jobs[2]!;
-  const pick = (runs: ReturnType<typeof run>[]) => pickBaseRun(runs, id => jobs[id]!, 'strict', '7,8,9', id => arts[id] ?? []);
+  const pick = (runs: ReturnType<typeof run>[]) => pickContentAddressedRun({
+    runs, route: 'strict', seeds: '7,8,9', targetSha: sha, segmentSignatures: [],
+    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    jobsOf: id => jobs[id]!, artifactsOf: id => arts[id] ?? [], manifestsOf: () => null,
+    diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
+  })?.id;
   expect(pick([run(1, 'completed', 'failure'), run(2, 'completed', 'success')])).toBe('2');
   expect(pick([run(5, 'in_progress', null)])).toBe('5');
   expect(pick([run(1, 'completed', 'cancelled'), run(3, 'completed', 'success'), run(4, 'completed', 'success')])).toBeUndefined();
@@ -228,16 +233,22 @@ test('BUG-R2: segmentSignature includes companion definitions', () => {
   expect(a).not.toBe(b);
 });
 
-test('BUG-R5: pickBaseRun reuses queued runs with no materialized jobs yet and checks artifact SHA', () => {
+test('BUG-R5: pickContentAddressedRun reuses queued runs with no materialized jobs yet and checks artifact SHA', () => {
   const title = routeRunTitle('strict', '7,8,9');
   const shaA = 'a'.repeat(40), shaB = 'b'.repeat(40);
   const runs = [
     { id: 10, status: 'queued', conclusion: null, display_title: title, head_sha: shaA },
     { id: 11, status: 'completed', conclusion: 'success', display_title: title, head_sha: shaA },
   ];
-  expect(pickBaseRun([runs[0]!], () => [], 'strict', '7,8,9', () => [])).toBe('10');
+  const pick = (run: (typeof runs)[number], jobs: string[], arts: { name: string; expired: boolean }[]) => pickContentAddressedRun({
+    runs: [run], route: 'strict', seeds: '7,8,9', targetSha: shaA, segmentSignatures: [],
+    harnessFiles: [], sdkPatchFiles: [], conservativeClosure: new Set(),
+    jobsOf: () => jobs, artifactsOf: () => arts, manifestsOf: () => null,
+    diffBetween: () => [], treeEntryAt: () => '160000 commit deadbeef\tvendor/rs-sdk', digestAt: () => '-',
+  })?.id;
+  expect(pick(runs[0]!, [], [])).toBe('10');
   const wrongShaArts = [7, 8, 9].map(s => ({ name: `route-chain-strict-s${s}-${shaB}`, expired: false }));
-  expect(pickBaseRun([runs[1]!], () => [7, 8, 9].map(s => `route-chain strict s${s}`), 'strict', '7,8,9', () => wrongShaArts, shaA)).toBeUndefined();
+  expect(pick(runs[1]!, [7, 8, 9].map(s => `route-chain strict s${s}`), wrongShaArts)).toBeUndefined();
 });
 
 test('content-addressed cross-commit and cross-branch reuse hits on unchanged inputs and fails closed on every adversarial mutation', () => {

@@ -214,15 +214,6 @@ const fingerprintOf = (path: string): string => {
   return saveFingerprint(parsePracticeSave(bytes), clock.energy);
 };
 
-export function hasCachedVariants(cacheDir = DEFAULT_CACHE_DIR): boolean {
-  if (!existsSync(cacheDir)) return false;
-  try {
-    return readdirSync(cacheDir).length > 0;
-  } catch {
-    return false;
-  }
-}
-
 const GUESS_HINT_MARKER = '.guess-hint';
 const GUESS_HINT_DEPS = { '__guess_hint__/never-exists': 'stale' } as const;
 
@@ -359,25 +350,6 @@ function indexPreviousSaves(cacheDir: string, repoRoot: string, hydrateDir?: str
   }
 
   return { byKeyFp, byKey };
-}
-
-/** Removes any temporary `.guess-hint` variant directories written for cross-caseHash speculation. */
-export function cleanGuessHints(cacheDir = DEFAULT_CACHE_DIR): number {
-  let removed = 0;
-  if (!existsSync(cacheDir)) return removed;
-  for (const entry of readdirSync(cacheDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    const entryPath = join(cacheDir, entry.name);
-    for (const variant of readdirSync(entryPath, { withFileTypes: true })) {
-      if (!variant.isDirectory()) continue;
-      const vdir = join(entryPath, variant.name);
-      if (existsSync(join(vdir, GUESS_HINT_MARKER))) {
-        rmSync(vdir, { recursive: true, force: true });
-        removed++;
-      }
-    }
-  }
-  return removed;
 }
 
 /**

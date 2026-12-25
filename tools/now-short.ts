@@ -102,7 +102,7 @@ function subjectLines(i: ShortInput, now: number): string[] {
     const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = raceLines(i), saved = facts.saves?.goodAt;
     out.push(control ? `control ${[...control.map(c => c.up === null ? `${c.name} DOWN` : `${c.name} up ${age(c.up)}`), page ? `dashboard ${page === 'up' ? 'answers' : page === 'slow' ? 'SLOW' : 'DOWN'}` : ''].filter(Boolean).join(', ')}${saved ? `; fleet data saved ${age(now - saved)} ago` : ''}`
         : 'control not known: the process scan failed');
-    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; up ${age(i.up)}`);
+    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);
     out.push(heavy ? `heavy   ${heavy.map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}` : 'heavy   not known: the process scan failed. Do not start a heavy job.');
     out.push(`stop    ${facts.stops?.map(s => `${s.file}: "${cut(s.text, 120)}"`).join('; ') || 'no stop-swarm'}`);
     out.push(...fleetLines(i, now));
