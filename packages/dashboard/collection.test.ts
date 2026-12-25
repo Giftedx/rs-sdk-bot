@@ -17,7 +17,7 @@ test('completed cow trips expose observed travel and spare pack capacity without
     expect(productionReview({...b,result:'ok mode=draynor-oak banked=25',ledger:{}})).toEqual([]);
     expect(productionReview({...b,result:'ok mode=fire-access phase=reclaim'})).toEqual([]);
 });
-import { collectionState, operationState, isLoopback, effectiveJob, productionGoal, boundedOperation, capacityState, swarmSummaryView, hostStopNativeProof, HOST_STOP_SOURCE } from './collection';
+import { collectionState, operationState, isLoopback, effectiveJob, productionGoal, boundedOperation, capacityState, swarmSummaryView } from './collection';
 test('normal failure counters do not mark productive workers blocked',()=>{
  expect(operationState({at:1000,phase:'t=2000 banked=25000 fails=40 picks=563',result:''},1001)).toBe('observed');
  expect(operationState({at:1000,phase:'Error: cannot reach bank',result:''},1001)).toBe('blocked');
@@ -155,47 +155,6 @@ test('capacity uses fresh controller occupancy and queues only admission/mission
     expect(capacityState({...sw,minFreeGB:4},4.5,2000)).toMatchObject({floorGB:4,headroomGB:-0.5});
     expect(capacityState({...sw,minFreeGB:2},10,2000).floorGB).toBe(4);
     expect(capacityState({...sw,minFreeGB:undefined},10,2000).floorGB).toBe(4);
-});
-
-function stopProofFixture() {
-    const actor='flhstopfixture',hashes={...HOST_STOP_SOURCE};
-    const initial={version:9,position:{x:2655,z:3283,level:0},skills:Array.from({length:21},(_,i)=>({index:i,rawExperience:i===5?0:1000,level:i===3?70:1})),
-        inventories:{93:[{slot:0,id:333,count:2}],94:[{slot:3,id:1277,count:1}],95:[{slot:0,id:526,count:222},{slot:1,id:995,count:178}]}};
-    const final=structuredClone(initial);final.inventories[95][0]!.count=218;final.skills[5]!.rawExperience=4500;final.skills[5]!.level=5;
-    const worker={ok:false,targetMet:false,buried:4,consumed:4,initialBones:222,boneBank:218,heldBones:0,preserved:true,died:false,hpMin:70,stop:'stop-file'};
-    const request={tick:12,prayerXp:112,heldBones:25,bankOpen:false,pos:[2655,3283,0]};
-    const snapshot={ok:true,actor,hostSha256:hashes.host,prayerSha256:hashes.worker,harnessSha256:hashes.harness,sourceSnapshotSha256:hashes.fixture,
-        sourcePath:'.practice/fleet-proof/prayer-flprior-source.json',code:1,timedOut:false,expectedWorkFailure:true,cleanup:true,assets:true,equipment:true,skills:true,atBank:true,life:true,
-        worker,request,debit:4,initial,final};
-    const status={name:actor,server:'localhost:8888',goal:'host.ts',at:1000,started:900,result:'fail mode=prayer targetMet=false buried=4 consumed=4'};
-    const raw=[`HOST start bots=1 script=scripts/train-prayer.ts pid=1`,'PROOF_SKILLS_EXACT true',`HOST_STOP_REQUEST ${JSON.stringify(request)}`,
-        `[${actor}] PRAYER_BANK ${JSON.stringify(worker)}`,`[${actor}] RESULT fail mode=prayer targetMet=false buried=4 stop=stop-file`,
-        `[${actor}] LOGOUT logged-out`,'HOST done ok=0/1 seconds=16','PROOF_SURVIVAL started=true died=false hpMin=70 finalHp=70'].join('\n');
-    return {status,evidence:{filename:`host-stop-${actor}-snapshot.json`,snapshot,raw,at:1100,hashes}};
-}
-
-test('expected host STOP has a native cleanup outcome while raw work failure stays failed', () => {
-    const f=stopProofFixture(),before=structuredClone(f.status);
-    const proof=hostStopNativeProof(f.status,f.evidence);
-    expect(proof?.label).toBe('Stop cleanup proved · work stopped');expect(proof?.goalMet).toBe(false);
-    expect(proof?.workerOutcome).toBe('fail');expect(proof?.level).toBe('local-native');
-    expect(f.status).toEqual(before);expect(operationState(f.status,1100)).toBe('failed');
-    f.evidence.hashes.worker='E'.repeat(64);
-    expect(hostStopNativeProof(f.status,f.evidence)?.source.matchesCurrent).toBe(false);
-});
-
-test('host STOP proof refuses failed first case, mismatched actors, live results and unbound JSON', () => {
-    const mutations:((f:ReturnType<typeof stopProofFixture>)=>void)[]=[
-        f=>{f.evidence.snapshot.ok=false;},f=>{f.evidence.snapshot.expectedWorkFailure=false;},
-        f=>{f.evidence.snapshot.worker.heldBones=22;},f=>{f.evidence.snapshot.cleanup=false;},
-        f=>{f.evidence.snapshot.final.inventories[95][1]!.count--;},f=>{f.evidence.snapshot.final.skills[0]!.rawExperience++;},
-        f=>{f.evidence.snapshot.final.skills[5]!.rawExperience++;},f=>{f.evidence.snapshot.final.inventories[94][0]!.id=1171;},
-        f=>{f.status.server='rs-sdk-demo.fly.dev';},f=>{f.status.name='another';},f=>{f.status.result='ok targetMet=true';},
-        f=>{f.evidence.filename='../host-stop-flhstopfixture-snapshot.json';},f=>{f.evidence.snapshot.sourcePath='../secret.json';},
-        f=>{f.evidence.snapshot.prayerSha256='E'.repeat(64);},f=>{f.evidence.hashes.fixture='E'.repeat(64);},f=>{f.evidence.raw=f.evidence.raw.replace('LOGOUT logged-out','LOGOUT unknown');},
-        f=>{f.evidence.raw=f.evidence.raw.replace('"heldBones":25','"heldBones":0');},f=>{f.evidence.at=200_000;},
-    ];
-    for(const mutate of mutations){const f=stopProofFixture();mutate(f);expect(hostStopNativeProof(f.status,f.evidence)).toBeNull();}
 });
 
 import {accountJobRows} from './collection';

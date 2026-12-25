@@ -54,8 +54,8 @@ function current() {
             if (!latest.json) {
                 const errJson = JSON.stringify({
                     now: Date.now(), stateError: String(e), bots: [], boards: [], events: [], results: [],
-                    scripts: [], alerts: [], requests: [], mainPlan: null, capacity: null, swarm: null,
-                    viewerTimings: [], race: null, gates: [], chain: null, gapHistory: [], economy: null,
+                    scripts: [], alerts: [], requests: [], capacity: null, swarm: null,
+                    race: null, gates: [], economy: null,
                     pageVersion: 0, icons: {}, vault: null, collection: null, map: { ...MAP, ready: false },
                     sys: null, snapshotAt: null, liveTopsAt: 0, liveTops: 0, world: {}, worldPlayers: 0,
                 });
