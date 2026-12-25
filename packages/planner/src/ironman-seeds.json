@@ -813,20 +813,20 @@
       "tree-gnome-village",
       "knight-coins",
       "thieve-knights",
+      "sea-slug",
       "imp-catcher",
+      "fish-3t-shilo",
       "smith-15-unlock",
       "knights-sword",
       "witchs-house",
       "wc-3t-draynor",
       "fletch-10-unlock",
       "tourist-trap",
-      "sea-slug",
       "lundail-runes",
       "grand-tree",
       "monkey-madness",
       "druidic-ritual",
       "shilo-village",
-      "fish-3t-shilo",
       "cook-catherby",
       "herb-34-unlock",
       "dig-site",
@@ -898,7 +898,8 @@
       "all-strings",
       "pirate-early",
       "sheep-herder-early",
-      "monks-friend-early"
+      "monks-friend-early",
+      "river-fish"
     ]
   },
   "next": [

@@ -5,7 +5,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
+    AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -240,8 +240,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-late', cuts).filter(t => t.includes('chompybird')).length).toBe(1);
         expect(texts('qp-free-early', []).some(t => t.includes('Bronze.arrow'))).toBe(true);
         expect(texts('qp-free-early', cuts).some(t => t.includes('Bronze.arrow'))).toBe(false);
-        expect(qpAfter(cuts, 'qp-morytania-chain', NEXT)).toBe(107);
-        expect(() => qpAfter(['monks-friend-early'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
+        // The fish row of NEXT stands before Shilo Village, which only river-fish allows.
+        expect(qpAfter([...cuts, 'river-fish'], 'qp-morytania-chain', NEXT)).toBe(107);
+        expect(() => qpAfter(['monks-friend-early', 'river-fish'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
@@ -332,6 +333,28 @@ describe('the cuts of an account order', () => {
             expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('slayer-99'));
             expect(texts(row, cuts).some(t => t.includes(step))).toBe(true);
         }
+    });
+
+    test('river-fish plays the fish row at the Lumbridge river, and the way to Imp Catcher buys its rod and feathers', () => {
+        const cuts = ['river-fish'], env = (own: string[]) => parseStep(texts('fish-3t-shilo', own)[0]!).env;
+        expect(env(cuts)).toMatchObject({ FISH_BANK: 'lumbridge', FISH_COOK_99: '1', FISH_UNTIL_LEVEL: '99' });
+        expect(env([]).FISH_BANK).not.toBe('lumbridge');
+        expect(texts('imp-catcher', cuts)).toEqual([RIVER_KIT_STEP.text, ...texts('imp-catcher', [])]);
+        const row = (own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === 'fish-3t-shilo')!;
+        expect(row(cuts)).toMatchObject({ requires: ['sea-slug'], place: 'lumbridge', coins: { cost: 4_412 }, train: { skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 } } });
+        // The strict proof and the calibration of Shilo Village say nothing about the river.
+        expect([row([]).strict, row([]).calibration].filter(Boolean).length).toBeGreaterThan(0);
+        expect([row(cuts).strict, row(cuts).calibration]).toEqual([undefined, undefined]);
+        const buys = (xp: number, coins: number) => stepDecision(RIVER_KIT_STEP, view({ Fishing: xp }, [], coins)).run, at74 = xpForLevel(74);
+        expect([buys(at74, 4_500), buys(at74 - 1, 4_500), buys(at74, 4_499), buys(xpForLevel(99), 4_500)]).toEqual([true, false, false, false]);
+        // With the rod and the feathers owned the fish row costs nothing, so the runner farms no coins for it.
+        const price = (owned: [number, number][]) => purchaseCost('fish-3t-shilo', 4_412, view({ Fishing: at74 }, owned));
+        expect([price([]), price([[309, 1]]), price([[309, 1], [314, 500]]), price([[309, 1], [314, 600]])]).toEqual([4_412, 4_412, 4_412, 0]);
+        // Sea Slug gives Fishing 74, so it stands before the kit.
+        const at = (id: string) => NEXT.indexOf(id);
+        expect(at('sea-slug')).toBeLessThan(at('imp-catcher'));
+        expect(at('imp-catcher')).toBeLessThan(at('fish-3t-shilo'));
+        expect(at('fish-3t-shilo')).toBeLessThan(at('cook-catherby'));
     });
 
     test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {
