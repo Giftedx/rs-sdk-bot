@@ -1967,9 +1967,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       scriptArgs: ['48', 'CAP=3000'], timeoutMs: 120_000,
       pass: s => ok(s) && /"level":48\b/.test(s) && /^SHOP_SEEN .*jiminua/mi.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 99, Hitpoints: 99, Prayer: 99, Slayer: 47 },
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 47 },
         current: { Hitpoints: 74 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, { id: 333, count: 1 }, { id: 995, count: 6000 }] },
+        inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, { id: 333, count: 1 }, { id: 995, count: 6000 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
     },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
