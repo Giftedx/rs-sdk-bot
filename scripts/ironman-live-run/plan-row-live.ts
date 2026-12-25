@@ -600,9 +600,10 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
     if (row === 'slayer-99' && view) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0, dagger = DRAGON_DAGGERS.some(id => have(id) > 0);
-        // The dagger gives 1.22 times the Slayer XP a fight tick of an adamant sword (14 matched tasks, hosted run 51714785110):
-        // about 10,000 ticks of a whole row for 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for
-        // 240 coins. The mirror shield gets no farm: its 5,000 coins are 300 ticks and save less.
+        // The dagger gives 1.22 times the Slayer XP a fight tick of an adamant sword (14 matched tasks, hosted run 51714785110,
+        // cases extra:slayer-row-no-dagger and extra:slayer-row-no-dagger-own-weapon): about 10,000 ticks of a whole row for
+        // 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for 240 coins. The mirror shield gets no
+        // farm: its 5,000 coins are 300 ticks and save less.
         const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), lawsNeeded = Math.ceil(rest / SLAYER_LAW_XP);
         const airs = Math.max(0, Math.min(SLAYER_ROW_AIRS, lawsNeeded * 5) - have(556));
         return Math.min(cost, (dagger ? 0 : SLAYER_DAGGER_COINS) + SLAYER_RESUME_COINS + Math.ceil(SLAYER_CRAWLER_COINS * rest / xpForLevel(99))
