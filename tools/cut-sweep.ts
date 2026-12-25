@@ -1,0 +1,220 @@
+// Stops plan rows part-way on hosted lockstep practice, enters them again, and prints one line for each cut. The
+// rehearsal plays each row from its start to its end, so only this sweep plays the entry that follows a live stop.
+//
+// Usage: bun tools/cut-sweep.ts [rows...] --hydrate-run <id> [--at 25,50,75] [--account HaggisNew] [--from <row>]
+//          [--seeds 7] [--ref <branch>] [--shards 1|2|4|8|16] [--no-wait]
+//        bun tools/cut-sweep.ts [rows...] [--at ...] --list       the cuts from practice-ticks.json, without a run
+//        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
+//   rows           plan rows of the account's order; none is every row, or every row from --from on
+//   --hydrate-run  a traced rehearsal of the same order (route-chain.ts --no-cache --trace): it holds the start save and
+//                  the uncut ticks of each row
+//   --at           the cuts as a percentage of the uncut ticks of the row
+// A cut row plays through scripts/measure/cut-row.ts: a logout at the cut tick, a gap with nobody logged in, and a new
+// process that enters the row again. The hosted job is route-cuts of .github/workflows/ci.yml.
+// Exit code 0 when every cut passed, 1 when a cut failed, 2 for a sweep that gave no result.
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { ghRunWaits, pickDispatchedRun, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
+
+const root = resolve(import.meta.dir, '..');
+const ROUTE = 'ironman-plan-stages';
+export const SHARDS = [1, 2, 4, 8, 16] as const;
+
+/** slayer-99 is over 100,000 ticks: its cuts are early, and each second entry ends after two more Slayer tasks. */
+const LONG_ROWS: Readonly<Record<string, { at: readonly number[]; tasks: number }>> = { 'slayer-99': { at: [10, 30, 60], tasks: 2 } };
+/** The engine start, the world load and the relog of one cut, in ticks of a lockstep run. */
+const CUT_START_TICKS = 5_000;
+
+export interface Cut { row: string; at: number; tick: number | null; tasks: number; uncut: number | null }
+
+/** A shorter row only logs in and skips its steps, so a cut finds no work to stop. */
+const MIN_ROW_TICKS = 40;
+
+/** The cuts of `rows`, none for a row under MIN_ROW_TICKS. */
+export function cutPlan(rows: readonly string[], uncutOf: (row: string) => number | undefined, at: readonly number[]): Cut[] {
+    return rows.flatMap(row => {
+        const uncut = uncutOf(row), long = LONG_ROWS[row];
+        if (uncut === undefined) return [{ row, at: 0, tick: null, tasks: 0, uncut: null }];
+        const cuts = (long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: long?.tasks ?? 0, uncut }));
+        return uncut < MIN_ROW_TICKS ? [] : cuts;
+    });
+}
+
+const cutWork = (c: Cut) => (c.tasks ? (c.tick ?? 0) + 3_000 * c.tasks : c.uncut ?? 0) + CUT_START_TICKS;
+
+/** Shard `index` of `count`: the longest cut goes to the shard with the least work, the same way on each runner. */
+export function shardCuts(cuts: readonly Cut[], index: number, count: number): Cut[] {
+    const load = Array.from({ length: count }, () => 0), mine = new Set<Cut>();
+    for (const cut of [...cuts].sort((a, b) => cutWork(b) - cutWork(a))) {
+        const to = load.indexOf(Math.min(...load));
+        load[to]! += cutWork(cut);
+        if (to === index) mine.add(cut);
+    }
+    return cuts.filter(c => mine.has(c));
+}
+
+export interface SweepArgs { rows: string[]; at: number[]; run: string; shards: number; sets: string[] }
+
+/** The route_args input of the hosted sweep, and its parser: both ends of a dispatch use this pair. */
+export const sweepRouteArgs = (a: SweepArgs): string =>
+    `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.sets.map(s => ` --set ${s}`).join('')}`;
+export function parseSweepArgs(text: string): SweepArgs {
+    const m = /^--probe-cuts ([a-z0-9-]+(?:,[a-z0-9-]+)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)((?: --set IRONMAN_ELIGIBLE=1)?)$/.exec(text.trim());
+    if (!m) throw Error('expected --probe-cuts <row,row> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16');
+    return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), sets: m[5] ? ['IRONMAN_ELIGIBLE=1'] : [] };
+}
+
+export interface CutResult extends Cut { seed: number; ok: boolean; ticks: number | null; first: number | null; position: number[] | null; step: string | null; line: string | null; wallMs: number }
+
+const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + '...' : s);
+
+/** The step that failed after the cut and the log line that names it. The lines of the first entry have a prefix. */
+export function cutFailure(log: string): { step: string | null; line: string | null } {
+    const lines = log.split(/\r?\n/).filter(l => l && !l.startsWith('CUT1| '));
+    const failed = lines.findLast(l => l.includes('PLAN_ROW_STEP_FAILED')) ?? lines.findLast(l => l.startsWith('[run-module] Stage failed:'))
+        ?? lines.findLast(l => /^RESULT fail/.test(l)) ?? lines.findLast(l => /(?:^|\W)Error:|timed out/.test(l)) ?? lines.at(-1) ?? null;
+    const named = failed && /PLAN_ROW_STEP_FAILED \S+: (.+?): /.exec(failed)?.[1];
+    const last = lines.findLast(l => /^PLAN_ROW_(?:STEP|INPLACE_RESUME|RESUME_FIRST|START) /.test(l));
+    return { step: named ?? (last ? clip(last, 160) : null), line: failed && clip(failed, 320) };
+}
+
+/** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
+export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {
+    const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), row = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
+    const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[] } : null;
+    const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
+    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...fail, wallMs };
+}
+
+export function sweepTable(results: readonly CutResult[]): string {
+    const head = ['row', 'cut', 'tick', 'result', 'ticks', 'uncut', 'extra', 'at', 'failing step'];
+    const body = results.map(r => [
+        r.row, r.tick === null ? '-' : `${r.at}%`, String(r.tick ?? '-'), r.tick === null ? 'no start save' : r.ok ? r.tasks ? `passed (${r.tasks} tasks)` : 'passed' : 'FAILED',
+        String(r.ticks ?? '-'), String(r.uncut ?? '-'), r.ticks !== null && r.uncut !== null && !r.tasks ? `${r.ticks >= r.uncut ? '+' : ''}${r.ticks - r.uncut}` : '-',
+        r.position ? r.position.join(',') : '-', r.ok ? '' : `${r.step ?? '?'} | ${r.line ?? '?'}`,
+    ]);
+    const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
+    const line = (c: string[]) => c.map((x, i) => (i >= 4 && i <= 6 || i === 2 ? x.padStart(w[i]!) : i === c.length - 1 ? x : x.padEnd(w[i]!))).join('  ');
+    return [line(head), line(w.map((n, i) => '-'.repeat(i === w.length - 1 ? head[i]!.length : n))), ...body.map(line)].join('\n');
+}
+
+export const cutResults = (log: string): CutResult[] =>
+    [...log.matchAll(/(?:^|\s)CUT_RESULT (\{.*\})\s*$/gm)].map(m => JSON.parse(m[1]!) as CutResult);
+
+/** The hosted half: plays the cuts of one shard, one engine at a time, from the start saves of the rehearsal in `dir`. */
+async function runShard(args: SweepArgs, shard: number, seed: number, dir: string): Promise<number> {
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { rows: { ok: boolean; rows?: { row: string; ticks: number }[] }[] };
+    const uncut = new Map(report.rows.filter(r => r.ok).flatMap(r => r.rows ?? []).map(r => [r.row, r.ticks]));
+    const cuts = shardCuts(cutPlan(args.rows, row => uncut.get(row), args.at), shard, args.shards);
+    const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
+    mkdirSync(logs, { recursive: true });
+    let failed = 0;
+    for (const cut of cuts) {
+        const t0 = Date.now(), name = `${cut.row}-${cut.at}`;
+        if (cut.tick === null) { failed++; console.log('CUT_RESULT ' + JSON.stringify(readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0))); continue; }
+        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, '--cut-tick', String(cut.tick), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
+            '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1' } });
+        const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+        await proc.exited;
+        const stage = /^AUDIT_STAGE \{.*?"i":(\d+)/m.exec(out), probe = /^AUDIT_RESULT .*"dir":"([^"]+)"/m.exec(out);
+        const log = stage && probe ? join(resolve(root, probe[1]!), `${stage[1]!.padStart(2, '0')}-${cut.row}.log`) : null;
+        if (log && existsSync(log)) copyFileSync(log, join(logs, name + '.log'));
+        await Bun.write(join(logs, name + '.probe.log'), out + err);
+        const result = readCut(cut, seed, out + err, log && existsSync(log) ? readFileSync(log, 'utf8') : null, Date.now() - t0);
+        // The trace of a passed cut is large and has no reader.
+        if (result.ok && probe) rmSync(resolve(root, probe[1]!), { recursive: true, force: true });
+        if (!result.ok) failed++;
+        console.log('CUT_RESULT ' + JSON.stringify(result));
+    }
+    console.log(`CUT_SHARD ${JSON.stringify({ seed, shard, of: args.shards, cuts: cuts.length, failed })}`);
+    return failed ? 1 : 0;
+}
+
+function gh(args: string[]): string {
+    const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+    if (r.status !== 0) throw Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
+    return r.stdout;
+}
+
+/** Downloads the rehearsal of `run` for one seed: the small probe input set when the run has one, else its full evidence. */
+function fetchRehearsal(repo: string, run: string, seed: number, out: string): void {
+    const info = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}`])) as { path: string; event: string; head_sha: string };
+    if (info.path !== '.github/workflows/ci.yml' || info.event !== 'workflow_dispatch') throw Error(`run ${run} is no dispatched CI run`);
+    const { artifacts } = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] };
+    const name = [`probe-inputs-${ROUTE}-s${seed}-${info.head_sha}`, `route-chain-${ROUTE}-s${seed}-${info.head_sha}`].find(n => artifacts.some(a => a.name === n && !a.expired));
+    if (!name) throw Error(`run ${run} has no rehearsal of seed ${seed}`);
+    gh(['run', 'download', run, '--repo', repo, '--name', name, '--dir', out]);
+    if (!existsSync(join(out, `seed-${seed}`, 'report.json'))) throw Error(`run ${run} has no seed-${seed}/report.json`);
+}
+
+async function accountOrder(account: string): Promise<{ order: string[]; ticks: Record<string, number> }> {
+    process.env.IRONMAN_PLAN_ACCOUNT = account;
+    const { planStages } = await import('../scripts/ironman-live-run/plan-stages');
+    const file = JSON.parse(readFileSync(join(root, 'scripts/ironman-live-run/practice-ticks.json'), 'utf8')) as Record<string, { ticks?: Record<string, number> }>;
+    return { order: planStages().map(s => s.args![1]!), ticks: file[account]?.ticks ?? {} };
+}
+
+async function main(): Promise<number> {
+    const argv = process.argv.slice(2);
+    const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
+    const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
+    const routeArgs = value('--route-args'), shard = value('--shard'), fetchTo = value('--fetch'), dir = value('--dir');
+    const seeds = value('--seeds') ?? '7';
+    const repo = () => process.env.GITHUB_REPOSITORY || repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout);
+    if (routeArgs !== undefined) {
+        const args = parseSweepArgs(routeArgs);
+        if (fetchTo) { fetchRehearsal(repo(), args.run, Number(seeds), fetchTo); return 0; }
+        if (!dir || shard === undefined) throw Error('a hosted shard needs --shard and --dir');
+        return runShard(args, Number(shard), Number(seeds), dir);
+    }
+    const account = value('--account') ?? 'HaggisNew', at = (value('--at') ?? '25,50,75').split(',').map(Number), from = value('--from'), hydrate = value('--hydrate-run');
+    const shards = Number(value('--shards') ?? 8), list = has('--list'), noWait = has('--no-wait');
+    let run = value('--run');
+    const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
+    if (!run) {
+        const { order, ticks } = await accountOrder(account);
+        const unknown = [...argv, ...(from ? [from] : [])].filter(r => !order.includes(r));
+        if (unknown.length) throw Error(`not in the order of ${account}: ${unknown.join(', ')}`);
+        const rows = argv.length ? argv : order.slice(from ? order.indexOf(from) : 0);
+        const { planRowTicks } = await import('../scripts/ironman-live-run/plan-stages');
+        const cuts = cutPlan(rows, row => ticks[row] ?? planRowTicks(row), at);
+        if (list) {
+            for (const c of cuts) console.log(`${c.row.padEnd(26)} ${String(c.at).padStart(3)}%  tick ${String(c.tick).padStart(6)} of ${c.uncut}${c.tasks ? `, then ${c.tasks} Slayer tasks` : ''}`);
+            return 0;
+        }
+        if (!hydrate) throw Error(`--hydrate-run <id> is missing: start a traced rehearsal with
+  gh workflow run CI -f route_chain=${ROUTE} -f bench_seeds=${seeds} -f route_args='--no-cache --trace' -f plan_account=${account}`);
+        const playable = rows.filter(row => cuts.some(c => c.row === row));
+        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, sets: ['IRONMAN_ELIGIBLE=1'] });
+        parseSweepArgs(route_args);
+        const since = Date.now() - 5_000, title = `Rehearsal ${routeRunTitle(ROUTE, seeds, route_args)}`.trim();
+        gh(['api', '-X', 'POST', `repos/${repo()}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${ROUTE}`, '-f', `inputs[bench_seeds]=${seeds}`,
+            '-f', `inputs[route_args]=${route_args}`, '-f', `inputs[plan_account]=${account}`]);
+        for (let i = 0; !run && i < 20; i++) {
+            await Bun.sleep(2_000);
+            const runs = JSON.parse(gh(['api', `repos/${repo()}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(ref)}&per_page=10`])) as { workflow_runs: { id: number; created_at: string; display_title: string }[] };
+            run = pickDispatchedRun(runs.workflow_runs, since, title);
+        }
+        if (!run) throw Error('the dispatched run did not appear');
+        console.log(`cut-sweep: run ${run} (${playable.length} rows, ${cuts.length} cuts, seeds ${seeds}, ref ${ref})`);
+        if (noWait) return 0;
+    }
+    await waitForRuns([run], ghRunWaits(repo()));
+    const { jobs } = JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null; started_at: string; completed_at: string }[] };
+    const mine = jobs.filter(j => j.name.startsWith('route-cuts '));
+    const results = mine.flatMap(j => { try { return cutResults(gh(['run', 'view', run!, '--repo', repo(), '--job', String(j.id), '--log'])); } catch (e) { console.error(`cut-sweep: could not read ${j.name}: ${String(e)}`); return []; } });
+    if (!results.length) { console.error(`cut-sweep: run ${run} has no cut result`); return 2; }
+    const order = [...new Set(results.map(r => r.row))], known = (await accountOrder(account)).order;
+    order.sort((a, b) => known.indexOf(a) - known.indexOf(b));
+    results.sort((a, b) => order.indexOf(a.row) - order.indexOf(b.row) || a.at - b.at || a.seed - b.seed);
+    console.log(sweepTable(results));
+    const minutes = mine.reduce((n, j) => n + (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000, 0);
+    const failed = results.filter(r => !r.ok).length;
+    console.log(`CUT_SWEEP ${JSON.stringify({ run, cuts: results.length, failed, jobs: mine.length, hostedMinutes: Math.round(minutes * 10) / 10 })}`);
+    return failed ? 1 : 0;
+}
+
+if (import.meta.main) {
+    try { process.exit(await main()); } catch (err) { console.error(`cut-sweep: ${err instanceof Error ? err.message : String(err)}`); process.exit(2); }
+}

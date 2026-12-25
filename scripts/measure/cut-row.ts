@@ -1,0 +1,166 @@
+// Plays one plan row in two entries, as a live stop does. The first entry logs out at logged-in tick n of the row. A new
+// process then enters the row again. The practice bench runs this script in place of run-module.ts
+// (route-chain.ts --probe <row> --cut-tick <n>), so both entries have one world, one account, its save, its status row,
+// its provision file and its shop marks, as two live entries have.
+//
+// Usage: bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> [--cut-tasks <k>] [--cut-gap <ticks>] <run-module arguments>
+//   --cut-tick   the first entry raises the abort flag at this logged-in tick (live-flags.ts abortFlagPath): the flag
+//                of the live anomaly watch, which settles and logs out as a stop file does
+//   --cut-tasks  the second entry ends after k Slayer tasks: slayer-99 has no task cap of its own
+//   --cut-gap    world ticks with nobody logged in between the entries (default CUT_GAP_TICKS)
+// The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. The
+// LEDGER lines keep their form: the bench adds up the logged-in ticks of both entries.
+// It runs in lockstep practice only.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import type { Session } from '../../packages/core/src/inprocess';
+import { abortFlagPath } from '../ironman-live-run/live-flags';
+
+const root = resolve(import.meta.dir, '..', '..');
+const RUN_MODULE = 'scripts/ironman-live-run/run-module.ts';
+const FIRST = '--first-entry';
+
+/** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
+export const CUT_GAP_TICKS = 120;
+
+export interface CutArgs { account: string; tick: number; tasks: number; gap: number; first: boolean; module: string[] }
+
+/** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
+export function parseCutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): CutArgs {
+    const args = [...argv];
+    const account = args.shift() ?? '';
+    const take = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
+    const at = args.indexOf(FIRST);
+    if (at >= 0) args.splice(at, 1);
+    const tick = Number(take('--cut-tick')), tasks = Number(take('--cut-tasks') ?? 0), gap = Number(take('--cut-gap') ?? CUT_GAP_TICKS);
+    const port = Number(env.BENCH_SNAPSHOT_PORT);
+    if (env.SIM_LOCKSTEP !== '1' || !/^aiob[a-z0-9_]+$/.test(account) || !env.BENCH_START_SAVE ||
+        !Number.isInteger(port) || port < 1 || port > 65535) throw Error('A row cut requires a local lockstep bench account');
+    if (!Number.isSafeInteger(tick) || tick < 1) throw Error('A row cut needs --cut-tick <logged-in tick of the row>');
+    if (!Number.isSafeInteger(tasks) || tasks < 0 || !Number.isSafeInteger(gap) || gap < 1 || gap > 3000) throw Error('Invalid --cut-tasks or --cut-gap');
+    if (!args.includes('--row')) throw Error('A row cut needs the --row argument of run-module.ts');
+    return { account, tick, tasks, gap, first: at >= 0, module: args };
+}
+
+const TASK_DONE = /^MILESTONE slayer task=/;
+
+/**
+ * True when the first entry logged out at its cut and the second entry passed. With `tasks` the second entry passes when
+ * it made that many Slayer tasks; else `receipt` (the stage receipt check of the row) decides.
+ */
+export function cutPassed(stdout: string, tasks: number, receipt: (stdout: string) => boolean): boolean {
+    if ((stdout.match(/^ROW_CUT \{.*\}\r?$/gm) ?? []).length !== 1) return false;
+    return tasks > 0 ? new RegExp(`^ROW_CUT_TASKS ${tasks}\\r?$`, 'm').test(stdout) : receipt(stdout);
+}
+
+/** Splits a stream into lines and hands each one on. */
+async function eachLine(stream: ReadableStream<Uint8Array>, take: (line: string) => void): Promise<void> {
+    const decoder = new TextDecoder();
+    let rest = '';
+    for await (const chunk of stream) {
+        const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
+        rest = lines.pop()!;
+        for (const line of lines) take(line);
+    }
+    rest += decoder.decode();
+    if (rest) take(rest);
+}
+
+type Handoff = { ticks: number; raised: boolean; shops: Record<string, number> };
+
+/** The first entry: run-module.ts with the same settings as its own main block, and the abort flag at the cut tick. */
+async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
+    // openBot and the guards read the script name from argv.
+    process.argv = [process.argv[0]!, resolve(root, RUN_MODULE), cut.account, ...cut.module];
+    const { runStageModule } = await import('../ironman-live-run/run-module');
+    const { planStages, stagedHelperEnv, stageProfile, STAGE_GUARDS, assertStageGuards } = await import('../ironman-live-run/plan-stages');
+    const { advancePracticeShops, practiceShopSnapshot, restorePracticeShops } = await import('../../packages/core/src/shop-memory');
+    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
+    const value = (flag: string) => { const i = cut.module.indexOf(flag); return i >= 0 ? cut.module[i + 1] : undefined; };
+    const stage = planStages().find(s => s.args?.[1] === value('--row'));
+    if (!stage) throw Error('Unknown practice plan row');
+    const helpers = value('--staged-helper')?.split(',') ?? [];
+    const profile = stageProfile(stage, { ...process.env, ARRAV_HELPER_READY: undefined, HERO_HELPER_ASSIST: undefined, ...(helpers.length ? stagedHelperEnv(helpers) : {}) });
+    for (const [k, v] of Object.entries({ ...profile, ...STAGE_GUARDS })) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+    }
+    assertStageGuards(process.env);
+    restorePracticeShops(process.env.BENCH_START_SAVE!, true);
+    const flag = abortFlagPath(cut.account);
+    let ticks = 0, raised = false;
+    // An abort ends the process as soon as the logout is confirmed, so the hand-over is written at the exit.
+    process.on('exit', () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot() } satisfies Handoff)));
+    const res = await runStageModule({
+        args: [cut.account, ...cut.module], profile, abortPollMs: 5,
+        onSession: (s: Session) => {
+            if (s.name !== cut.account) return;
+            s.onTick(() => {
+                advancePracticeShops(LIVE_TICK_MS);
+                if (++ticks < cut.tick || raised) return;
+                raised = true;
+                mkdirSync(dirname(flag), { recursive: true });
+                writeFileSync(flag, `practice cut at tick ${ticks}\n`);
+            });
+        },
+    });
+    process.exit(res.ok ? 0 : 1);
+}
+
+async function main(): Promise<number> {
+    const cut = parseCutArgs(process.argv.slice(2));
+    const flag = abortFlagPath(cut.account);
+    const folder = process.env.BENCH_TRACE ? resolve(root, process.env.BENCH_TRACE) : join(root, '.practice', 'sim', 'cuts');
+    const handoff = join(folder, `${cut.account}-first.json`), save = join(folder, `${cut.account}-cut.sav`);
+    mkdirSync(folder, { recursive: true });
+    if (cut.first) {
+        try { return await firstEntry(cut, handoff); } catch (err) { console.error('[cut-row] First entry failed:', err); return 1; }
+    }
+    rmSync(flag, { force: true });
+    rmSync(handoff, { force: true });
+    const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
+    const { practiceOfflineWait } = await import('../../packages/core/src/wait-offline');
+    const { practiceShopSnapshot, startPracticeShops, writePracticeShops } = await import('../../packages/core/src/shop-memory');
+    const { onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
+    const before = readFileSync(process.env.BENCH_START_SAVE!);
+    const startPlaytime = before.length >= 2 ? saveClock(before).playtime : 0;
+
+    const run = (args: string[], env: Record<string, string>, take: (line: string) => void) => {
+        const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
+        return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
+    };
+    const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...cut.module], {},
+        line => console.log(/^LEDGER /.test(line) ? line : `CUT1| ${line}`));
+    rmSync(flag, { force: true });
+    const first = existsSync(handoff) ? JSON.parse(readFileSync(handoff, 'utf8')) as Handoff : null;
+    if (!first?.raised) {
+        console.log(`RESULT fail row cut: the first entry ended with code ${firstCode} at tick ${first?.ticks ?? '?'}, before its cut at ${cut.tick}`);
+        return 1;
+    }
+    // The wait refuses a world that still has the account, so a logout that did not complete ends here.
+    startPracticeShops(first.shops);
+    const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+    try { await practiceOfflineWait(port, cut.gap); } catch (err) {
+        console.log(`RESULT fail row cut: the first entry did not log out: ${String(err)} ${JSON.stringify(await onlineState(cut.account, port).catch(String))}`);
+        return 1;
+    }
+    const bytes = readFileSync(playerSavePath(cut.account));
+    writeFileSync(save, bytes);
+    writePracticeShops(save, practiceShopSnapshot());
+    const at = parsePracticeSave(bytes).position;
+    console.log('ROW_CUT ' + JSON.stringify({ at: cut.tick, ticks: saveClock(bytes).playtime - startPlaytime, position: [at.x, at.z, at.level ?? 0], gap: cut.gap }));
+
+    let tasks = 0;
+    const code = await run([RUN_MODULE, cut.account, ...cut.module], { BENCH_START_SAVE: save }, line => {
+        console.log(line);
+        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) writeFileSync(flag, `practice cut: ${tasks} Slayer tasks are done\n`);
+    });
+    rmSync(flag, { force: true });
+    if (!cut.tasks || tasks < cut.tasks) return code;
+    console.log(`ROW_CUT_TASKS ${cut.tasks}`);
+    // The bench keeps the shop marks of a passed row beside its end save.
+    console.log('IRONMAN_SHOPS {}');
+    return 0;
+}
+
+if (import.meta.main) process.exit(await main());

@@ -202,6 +202,11 @@
       "boot_cap_sec": 40,
       "floor_sec": 10
     },
+    "route-cuts": {
+      "wall_cap_sec": 900,
+      "boot_cap_sec": 60,
+      "floor_sec": 10
+    },
     "route-chain-plan": {
       "wall_cap_sec": 45,
       "boot_cap_sec": 30,
