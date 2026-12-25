@@ -1647,6 +1647,9 @@ const WILD_LAP_TICKS = 67;
 const TOURIST_TRAP_PICK_XP = 116_250;
 /** The gnome course from level 1 to 25 on the way to The Grand Tree (extra:agility-gnome-25-from-village). */
 const GNOME_25_TICKS = 173;
+/** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
+ *  extra:smith-forging-walk, hosted run 51275484044). */
+const FORGING_LAWS_TICKS = 279;
 /** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
  *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
 const STEEL_KIT_TICKS = 350;
@@ -1696,6 +1699,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
     // The steel nails and the warhammer of two quests after slayer-99 are made right before those quests.
     'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
+    // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
+    'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and
     // eight more laps of the Wilderness course give the rest of the Agility pick.
     'two-smithing-picks': {

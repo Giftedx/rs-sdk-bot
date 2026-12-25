@@ -4,8 +4,8 @@ import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronma
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
-    planStageForRow, planStages, runeHolds, usePlanAccount,
+    AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
+    planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -26,7 +26,7 @@ function rowDigest(row: string): string {
     const stage = planStageForRow(row)!, info = planRowInfo(stage.id)!, order = planOrder();
     const at = planSchedule().order.find(s => s.id === row)!;
     return createHash('sha256').update(JSON.stringify({
-        stage, info, holds: runeHolds(row, order), price: purchaseCost(row, info.coinCost, null),
+        stage, info, holds: runeHolds(row, order, planHolds()), price: purchaseCost(row, info.coinCost, null),
         planned: { qp: at.qpGained, work: at.workTicks, skills: at.skillsCompletedHere },
     })).digest('hex').slice(0, 12);
 }
@@ -249,6 +249,17 @@ describe('the cuts of an account order', () => {
         const agility = (own: string[]) => ['tourist-trap', 'grand-tree', 'magic-alch-lundail'].reduce((n, row) => n + (xp(row, own)?.agility ?? 0), 0);
         expect(agility(cuts)).toBe(agility([]));
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('forging-laws keeps two laws from the Lundail row to the Superheat row', () => {
+        const more = (row: string) => (runeHolds(row, NEXT, planHolds(['forging-laws'])).lawrune ?? 0) - (runeHolds(row, NEXT).lawrune ?? 0);
+        const from = NEXT.indexOf('lundail-runes'), until = NEXT.indexOf('smith-superheat-shop-99');
+        for (const [at, row] of NEXT.entries()) expect([row, more(row)]).toEqual([row, at > from && at < until ? 2 : 0]);
+        // A short bank keeps them: the Grabs of the glass row give way.
+        expect(shortBankHolds(runeHolds('qp-mid-skilling', NEXT, planHolds(['forging-laws'])), 'qp-mid-skilling', NEXT, 20).lawrune)
+            .toBe(shortBankHolds(runeHolds('qp-mid-skilling', NEXT), 'qp-mid-skilling', NEXT, 20).lawrune! + 2);
+        expect(asAccount('HaggisNew', () => planHolds())).toEqual([...RUNE_HOLDS]);
+        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length + 1);
     });
 
     test('no-steel-kit leaves the steel of two quests to the steps before them, after slayer-99', () => {

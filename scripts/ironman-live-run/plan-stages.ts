@@ -455,6 +455,13 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: 1, from: ['slayer-99'], until: 'qp-fenkenstrain', why: 'Varrock Teleport out of the Haunted Mine (the walk out took 406 ticks)' },
 ];
 
+/** The holds that a cut of an order adds (ironman-schedule.ts ORDER_CUTS). */
+const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
+    'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
+};
+/** RUNE_HOLDS and the holds of `cuts`. */
+export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] => [...RUNE_HOLDS, ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])];
+
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
 export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
     const at = order.indexOf(row);
