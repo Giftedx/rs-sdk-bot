@@ -11,8 +11,8 @@
 // Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop). The four logs on the top floor of
 // Lumbridge Castle do not help: the stairs cost 65 ticks and four chopped logs 57 (hosted run 51753653882).
 // Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside
-// extra:sweep-doric-row-live for the sorted pack, and a start after a stop: extra:fm-30-resume-chop,
-// extra:fm-30-resume-burn.
+// extra:sweep-doric-row-live for the sorted pack, extra:first-rows-carry beside extra:first-rows-plan for all rows from Lumbridge
+// to Tree Gnome Village, and a start after a stop: extra:fm-30-resume-chop, extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
 //   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP), FM_UNLOCK_WATERFALL=1.
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';

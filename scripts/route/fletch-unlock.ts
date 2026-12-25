@@ -6,7 +6,8 @@
 // clearPendingAction). A knife cut 2 ticks before the first swing makes that swing roll at once (gather/knife-reset.ts).
 // The planner row fletch-10-unlock takes its trees at Lumbridge, and The Tourist Trap then walks back to the Draynor bank for
 // its kit. An account with no knife or axe ends this step with "ok":false, and that row does the job.
-// Bench: extra:fletch-10-row-fold beside extra:fletch-10-row-live.
+// Bench: extra:fletch-10-row-fold beside extra:fletch-10-row-owned (the row of the plan with the wool owned) and
+// extra:fletch-10-row-live, and extra:fletch-10-row-fold-resume after a stop.
 // Usage: bun scripts/route/fletch-unlock.ts <account> [level=10]   Env: CAP (default 400 ticks).
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';

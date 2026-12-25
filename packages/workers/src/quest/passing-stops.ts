@@ -402,6 +402,8 @@ export function waterfallKitShort(flags: Flags, owned: (id: number) => number, c
  * From the Draynor bank to the clay of Doric's Quest at Rimmington: Ned's rope and Betty's two earth runes, 46 tiles more
  * than the plain way. Waterfall Quest then needs no shop, and the account can go on from Doric straight to Almera
  * (extra:kitchen-to-waterfall-kit beside extra:kitchen-to-waterfall-live). Without them its sweep buys them as before.
+ * From Doric the walk over White Wolf Mountain is shorter than the two boats (extra:kitchen-to-waterfall-walk), and with
+ * Prayer 43 the prayer guard blocks each wolf (extra:walk-wolf-mountain-prayer-47).
  */
 export async function waterfallKitStop(q: StopHandle): Promise<void> {
     const short = () => waterfallKitShort(flagsOf(q), id => owned(q, id), q.cnt(COINS));

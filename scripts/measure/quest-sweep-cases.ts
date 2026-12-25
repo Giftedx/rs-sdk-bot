@@ -552,12 +552,13 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Fletching 10 from the willows of Draynor, where wc-3t-draynor ends, to the Draynor bank, where The Tourist Trap takes its
     // kit. 'live' is the row of the plan (the wool of Monkey Madness, then shafts at Lumbridge), 'owned' the row with the wool
     // owned. 'fold' takes the trees beside the bank (route/fletch-unlock.ts), 'fold-bank' from the bank door, where the willow
-    // row ends after a bank trip.
-    ...(['live', 'owned', 'fold', 'fold-bank'] as const).map(mode => ({ mode, fold: mode.startsWith('fold') })).map(({ mode, fold }) => ({ mode, fold, steps: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1'] : []),
+    // row ends after a bank trip, and 'fold-resume' after a stop at the fourth tree with half of the XP and one log.
+    ...(['live', 'owned', 'fold', 'fold-bank', 'fold-resume'] as const).map(mode => ({ mode, fold: mode.startsWith('fold') })).map(({ mode, fold }) => ({ mode, fold, steps: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1'] : []),
         fold ? 'scripts/route/fletch-unlock.ts 10' : 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
         'scripts/aio-logistics.ts walk-to 3092 3245 0'] })).map(({ mode, fold, steps }) => ({
       key: `extra:fletch-10-row-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, bankSeen: true, scriptArgs: steps,
-      presetConfig: { position: mode === 'fold-bank' ? { x: 3092, z: 3247, level: 0 } : { x: 3083, z: 3239, level: 0 }, varps: { 172: 1 }, skills: LIVE_BALL_SKILLS, equipment: [{ id: 1355, count: 1, slot: 3 }],
+      presetConfig: { position: mode === 'fold-bank' ? { x: 3092, z: 3247, level: 0 } : mode === 'fold-resume' ? { x: 3099, z: 3246, level: 0 } : { x: 3083, z: 3239, level: 0 },
+        varps: { 172: 1 }, skills: { ...LIVE_BALL_SKILLS, ...(mode === 'fold-resume' ? { Fletching: 6 } : {}) }, equipment: [{ id: 1355, count: 1, slot: 3 }],
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, ...(mode === 'live' ? [] : [{ id: 1759, count: 1 }])] },
       pass: (s: string) => chainOk(steps, s) && (fold ? /RESULT ok fletch-unlock \{"ok":true,"fletching":10,/ : /FLETCH_RESULT mode=shafts fletching=1\d /).test(s) } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
