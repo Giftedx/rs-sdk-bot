@@ -1442,7 +1442,7 @@ const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knight
  * the account goes on, and the later visit, 160 tiles from the Clock Tower, sells the dragon dagger for them.
  */
 const FREE_QUEST_RUNES_STEP: RowStep = {
-    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1, needsCoins: LATE_QUEST_COINS + 6 * 240,
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
 };
 
 // Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
