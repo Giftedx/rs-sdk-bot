@@ -136,6 +136,15 @@ const sum = (items: readonly Item[], id: number) => {
 const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
+const QUIVER_SLOT = 13;
+/** Whether the account wears the same items after the job, apart from the items of `skip`. A fight with a bow spends arrows. */
+const sameWorn = (before: CookJobSnapshot, after: CookJobSnapshot, skip: readonly number[] = []) => {
+    const rows = (s: CookJobSnapshot, quiver: boolean) =>
+        s.equipment.filter((i) => !skip.includes(i.id) && (i.slot === QUIVER_SLOT) === quiver).sort((a, b) => a.slot - b.slot);
+    const had = rows(before, true)[0];
+    const has = rows(after, true)[0];
+    return JSON.stringify(rows(before, false)) === JSON.stringify(rows(after, false)) && (!has || (has.id === had?.id && has.count <= had.count));
+};
 
 // gained: items the job picks for a later quest; each must rise by the number of times it is listed. worn: items the job gains and wears
 // for a later quest; each must be worn once after and absent before. eaten: food ids that may only go down (the HP floor
@@ -143,8 +152,6 @@ const ingredients = [1944, 1927, 1933];
 export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = [], equipped: readonly number[] = []) {
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten, ...equipped]);
-    const equipment = (s: CookJobSnapshot) =>
-        JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id) && !equipped.includes(i.id)).sort((a, b) => a.slot - b.slot));
     const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
     const equippedOk = equipped.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === assets(before, id) - 1);
     return {
@@ -162,7 +169,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         gained: gained.every((id) => assets(after, id) === assets(before, id) + gained.filter((g) => g === id).length),
         eaten: eaten.every((id) => assets(after, id) <= assets(before, id)),
-        equipment: equipment(before) === equipment(after) && wornOk && equippedOk,
+        equipment: sameWorn(before, after, [...worn, ...equipped]) && wornOk && equippedOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
@@ -793,8 +800,6 @@ export async function runQuestCookJob(
     };
 }
 
-const AMMO_SLOT = 13;
-
 // Pinned prices: Betty eye=3, Wydin beef=1. Only missing inputs may be bought.
 export function hettyJobChecks(
     before: CookJobSnapshot,
@@ -810,10 +815,6 @@ export function hettyJobChecks(
     const meat = [2146, 2142, 2132].every((id) => !owned(id)) ? 1 : 0;
     const selected = owned(2146) ? 2146 : owned(2142) ? 2142 : owned(2132) ? 2132 : 0;
     const debit = purchases.reduce((n, p) => n + p.coins, 0);
-    const equipment = (s: CookJobSnapshot) => JSON.stringify(s.equipment.filter((i) => i.slot !== AMMO_SLOT).sort((a, b) => a.slot - b.slot));
-    // A bow that an earlier quest left on shoots the rat, so the arrows may go down (841 and 884 from Tai Bwo Wannai Trio).
-    const arrows = (s: CookJobSnapshot) => s.equipment.find((i) => i.slot === AMMO_SLOT);
-    const shot = arrows(after);
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
@@ -830,7 +831,7 @@ export function hettyJobChecks(
             [1957, 221, 300].every((id) => left(id) === Math.max(0, owned(id) - 1)) &&
             [2146, 2142, 2132].every((id) => left(id) === owned(id) - (selected === id ? 1 : 0)),
         assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) === left(id)),
-        equipment: equipment(before) === equipment(after) && (!shot || (shot.id === arrows(before)?.id && shot.count <= arrows(before)!.count)),
+        equipment: sameWorn(before, after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };

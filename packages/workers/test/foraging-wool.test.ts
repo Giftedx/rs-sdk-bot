@@ -16,7 +16,7 @@ test('the shears bridge crossing applies only to the observed Varrock surface ha
     expect(woolBridgePlan(from, { ...to, x: 3153 })).toBeUndefined();
 });
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
-import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeGroundShears } from '../src/gather/foraging';
+import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, lightFire, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeAshes, takeGroundShears } from '../src/gather/foraging';
 
 function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2, flickEvery = 0 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
@@ -786,6 +786,45 @@ test('runWool starting underground routes via goTo instead of raw walkPath', asy
         walk.mockRestore();
         go.mockRestore();
     }
+});
+
+test('a fire in the pen gives its own ashes, and no fire lights without a tinderbox', async () => {
+    let tick = 0, litAt = Infinity;
+    const listeners = new Set<() => void>();
+    const state = {
+        player: { worldX: 3200, worldZ: 3265, level: 0 }, nearbyLocs: [] as { name: string; x: number; z: number }[],
+        groundItems: [{ id: 592, x: 3204, z: 3265 }], inventory: [{ id: 590, slot: 0, count: 1 }, { id: 1511, slot: 1, count: 1 }, { id: 1511, slot: 2, count: 1 }],
+    };
+    const sent: any[] = [];
+    const timer = setInterval(() => {
+        tick++;
+        if (tick === litAt + 4) state.nearbyLocs = [{ name: 'Fire', x: 3200, z: 3265 }];
+        if (tick === litAt + 120) { state.nearbyLocs = []; state.groundItems.push({ id: 592, x: 3200, z: 3265 }); }
+        for (const l of [...listeners]) l();
+    }, 0);
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        ended: new Promise(() => {}),
+        sdk: { getState: () => state, getInventory: () => state.inventory },
+        direct: async (m: any) => {
+            sent.push(m);
+            if (m.type === 'useItemOnItem') { litAt = tick; state.inventory = state.inventory.filter(i => i.slot !== m.targetSlot); }
+            else { state.groundItems = state.groundItems.filter(i => i.x !== m.x); state.inventory.push({ id: 592, slot: 1, count: 1 }); }
+            return { success: true };
+        },
+    } as unknown as Session;
+    try {
+        const fire = await lightFire(s, () => false);
+        expect(fire).toMatchObject({ x: 3200, z: 3265 });
+        expect(await takeAshes(s, fire!, () => false)).toBe(true);
+        expect(sent.map(m => m.type)).toEqual(['useItemOnItem', 'pickupItem']);
+        expect(sent[1]).toMatchObject({ x: 3200, z: 3265, itemId: 592 });
+        // The second log stays for Monk's Friend.
+        expect(state.inventory.filter(i => i.id === 1511)).toHaveLength(1);
+        state.inventory = state.inventory.filter(i => i.id !== 590);
+        expect(await lightFire(s, () => false)).toBeUndefined();
+    } finally { clearInterval(timer); }
 });
 
 test('the ground shears are clicked again when the server drops a click', async () => {
