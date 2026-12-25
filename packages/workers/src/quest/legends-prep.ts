@@ -1,6 +1,7 @@
 // Solo strict item acquisition, Shilo Village banking swaps, and Shilo gem-rock mining for Legends' Quest.
 import { fireMeleeWeapon, slashesWeb } from './sweep-plan';
 import { ARDY_DRUID_STAND } from '../gather/thieving';
+import { stealAtBakerTuck } from '../gather/baker-tuck';
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import {
     KNIFE,
@@ -952,6 +953,17 @@ async function takeLapMeals(q: QuestPrepHandle, laps?: WildLaps): Promise<void> 
     if (take.length) await withdrawIdsChecked(q, take);
 }
 
+/** Cakes from the Ardougne stall, between the bank and the lever, until the food of the pack heals the account above `line`. */
+async function stealMeals(q: QuestPrepHandle, line: number): Promise<void> {
+    const heal = () => q.inv().reduce((n, i) => n + (foodTotalHeal(i.id) ?? 0) * i.count, 0);
+    const done = () => q.hp() + heal() > line;
+    if ((q.s.sdk.getSkill?.('Thieving')?.baseLevel ?? 1) < 5) return;
+    // A guard who attacks ends a visit.
+    for (let i = 0; i < 3 && !done(); i++) {
+        await stealAtBakerTuck(q.s, { done, deadline: q.s.tick() + 150, walkTo: t => q.travel('to the cake stall', { x: t.x, z: t.z, tol: 0 }) });
+    }
+}
+
 /** One Lundail trip from an open bank. In the cellar (Gundai's bank open, lundailStartBank) it has no way in left, and always takes the way out. */
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
@@ -1005,6 +1017,7 @@ export async function acquireCosmicRunes(
         await closeBankChecked(q);
         // Eat to the top-up line before the lever: the Wilderness (level 56 at Mage Arena) starts at full HP less one shark.
         const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
+        if (q.hp() <= hpLine) await stealMeals(q, hpLine);
         if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp} with no food to reach ${hpLine + 1} before the Wilderness`);
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
 

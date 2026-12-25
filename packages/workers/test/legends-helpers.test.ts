@@ -18,6 +18,7 @@ import {
     LEGENDS_REWARD_PLANNER,
     createTrainingPicker,
     decideKharaziBeltStep,
+    inKharaziBelt,
     KHARAZI_JUNGLE_RECLICK_TICKS,
     LEGENDS_BOULDER_RECLICK_TICKS,
     guildLawTarget,
@@ -285,6 +286,15 @@ describe('createTrainingPicker', () => {
         xp.Hitpoints! += 30_000;
         expect(picker.isSatisfied()).toBe(true);
     });
+});
+
+test('the pocket west of the plants is not the belt: a run there goes round to a column that opens', () => {
+    // Whole route 51817277049, seed 11: the talk with Gujuo ended at 2813,2937, and the run waited for a plant at 2813,2940.
+    expect(inKharaziBelt({ x: 2813, z: 2937 })).toBe(false);
+    expect(inKharaziBelt({ x: 2816, z: 2937 })).toBe(true);
+    expect(inKharaziBelt({ x: 2819, z: 2939 })).toBe(true);
+    expect(inKharaziBelt({ x: 2816, z: 2936 })).toBe(false);
+    expect(inKharaziBelt({ x: 2816, z: 2940 })).toBe(false);
 });
 
 describe('decideKharaziBeltStep', () => {

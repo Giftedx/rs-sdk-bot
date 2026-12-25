@@ -108,6 +108,7 @@ import {
 } from '../src/gather';
 import {
     farmFood,
+    keepFish,
     DMG,
     KNIGHT_HP_FLOOR,
     knightEatAt,
@@ -3381,6 +3382,17 @@ test('waitPickpocketCombatClear returns immediately when safe, waits until clear
     } finally {
         stuck.stop();
     }
+});
+
+test('a coin farm at Thieving 99 leaves six cooked fish in the bank, the best ones first', () => {
+    const kept = (bank: { id: number; name: string; count: number }[], keep: [number, number][] = []) =>
+        [...keepFish(re => bank.find(i => re.test(i.name)), new Map(keep))];
+    // Whole route 51817277049, seed 9: the farm before the Slayer row ate the last five fish.
+    expect(kept([{ id: 329, name: 'Salmon', count: 3 }, { id: 333, name: 'Trout', count: 2 }])).toEqual([[329, 3], [333, 2]]);
+    expect(kept([{ id: 385, name: 'Shark', count: 20 }, { id: 333, name: 'Trout', count: 9 }])).toEqual([[385, 6]]);
+    // The trout of a quest stay too.
+    expect(kept([{ id: 329, name: 'Salmon', count: 4 }, { id: 333, name: 'Trout', count: 12 }], [[333, 10]])).toEqual([[333, 10], [329, 4]]);
+    expect(kept([])).toEqual([]);
 });
 
 test('the knight farm takes the weakest food first and leaves the food of a quest in the bank', () => {

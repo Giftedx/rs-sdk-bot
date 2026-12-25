@@ -1856,6 +1856,25 @@ export function farmFood<T extends { id: number; count: number }>(
     }
     return take;
 }
+/** The cooked fish that a coin farm of a plan row leaves in the bank at Thieving 99. */
+export const FARM_FISH_LEFT = 6;
+/**
+ * `keep` with the best cooked fish of the bank added, `count` pieces in all. The step after the farm can need fish: the
+ * eat guard eats no cake, and the Slayer row does not start without fish. Cakes from the stall feed the farm.
+ */
+export function keepFish<T extends { id: number; count: number }>(
+    find: (re: RegExp) => T | null | undefined, keep: ReadonlyMap<number, number>, count = FARM_FISH_LEFT,
+): Map<number, number> {
+    const kept = new Map(keep);
+    for (const re of [/^shark$/i, LOBSTER_RE, /^salmon$/i, /^trout$/i]) {
+        const item = find(re);
+        const n = item ? Math.min(count, item.count) : 0;
+        if (!item || n <= 0) continue;
+        kept.set(item.id, Math.max(kept.get(item.id) ?? 0, n));
+        count -= n;
+    }
+    return kept;
+}
 const foodRank = (i: { name: string }) => FOOD_ORDER.findIndex(re => re.test(i.name));
 export const foodBiteHeal = (i: { id: number }): number | undefined => questFoodDefinitions().get(i.id)?.heal;
 
@@ -2775,7 +2794,11 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
     const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
-    const bankFood = (room: number) => farmFood(re => s.sdk.findBankItem(re), room, plateauDone() ? new Map() : TENZING_TROUT);
+    const bankFood = (room: number) => {
+        const find = (re: RegExp) => s.sdk.findBankItem(re);
+        const keep = plateauDone() ? new Map<number, number>() : TENZING_TROUT;
+        return farmFood(find, room, TARGET_COINS > 0 && thievingBaseLevel() >= 99 ? keepFish(find, keep) : keep);
+    };
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
     const STALL_SIGHT = resolveSetting(cfg, 'STALL_SIGHT') !== '0';
     const PICK_TICKS = Number(resolveSetting(cfg, 'PICK_TICKS') ?? 2);

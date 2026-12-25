@@ -43,6 +43,7 @@ import {
     legendsFightLog,
     legendsFightTarget,
     inLegendsGemRoom,
+    inKharaziBelt,
     inLegendsJungle,
     inLegendsLowerCaves,
     inLegendsOctagram,
@@ -389,7 +390,7 @@ try {
     const inJungle = () => inLegendsJungle({ x: x(), z: z(), level: q.lvl() });
     // Through the belt at `column`. A run that stopped between the trees goes on in the column that it stands in.
     const crossBelt = async (label: string, column: number, dir: -1 | 1) => {
-        const between = inJungle() && z() > 2936, cx = between ? x() : column;
+        const between = inKharaziBelt({ x: x(), z: z(), level: q.lvl() }), cx = between ? x() : column;
         if (!between) await walk(`${label} belt`, { x: column, z: dir > 0 ? 2936 : 2940 });
         await hack(label, cx, dir, dir > 0 ? 2940 : 2936);
         await dropIds([ITEM.logs]);
