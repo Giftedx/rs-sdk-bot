@@ -20,7 +20,7 @@ import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketBy
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs } from './host';
 import { pageNeeds } from './needs';
-import { gates, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
+import { gates, race, raceSplits, requests, resultStages, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, newestDeath, newestRes, results, scripts } from './results';
 import { events, flows, phaseSince, practiceNames, rate, readStatuses } from './statuses';
 import { alerts, fleetSides, roleView, tickHealthView, vaultTrend } from './views';
@@ -363,12 +363,13 @@ function buildState() {
             return coordinationView(null, 0, now, paused);
         }
     })();
+    const stageOf = resultStages();
     return {
         now, objectives:{paused:objectives.paused,available:objectives.available,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: rows, questList: packedQuests.questList, boards,
         coordination: brainState,
         needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
-        results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
+        results: results.slice(0, 120).map(r => ({ ...r, stage: stageOf(r), practice: prac.has(r.name) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
         capacity: capacityState(sw,sys.freeGB,now),
         swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.

@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { gateView, requestEvidence } from '../../evidence';
+import { gateView, requestEvidence, stageAt, stageSpans, type StageSpan } from '../../evidence';
 import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
 import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
-import type { Race } from '../../../planner/src/race-splits';
+import { rowTitle, type Race } from '../../../planner/src/race-splits';
 import { cached, FILES, NL, practice, root, sourceRoot } from '../config';
 import { leanBunEnv } from '../../../core/src/lean-bun-env';
 
@@ -193,6 +193,24 @@ const splitsNews = (): string => {
     try { runs = readdirSync(RUN_DIR).filter(f => /^state-.*\.json$/.test(f)).map(f => join(RUN_DIR, f)); } catch { /* no run yet */ }
     return runs.length ? [join(root, 'swarm.json'), join(practice, 'live', 'specialist-launch', IRONMAN_HISCORES_FILE), ...runs].map(mt).join() : '';
 };
+// The title of the race stage that gave each result, for the page of the owner. One build looks at each state file once.
+function resultStages(): (r: { name: string; at: number }) => string | undefined {
+    let files: string[] = [];
+    try { files = readdirSync(RUN_DIR).filter(f => /^state-.*\.json$/.test(f)); } catch { /* no run yet */ }
+    const read = new Map<string, StageSpan[]>();
+    const spans = (f: string): StageSpan[] => {
+        let list = read.get(f);
+        if (!list) read.set(f, list = cached<StageSpan[]>(join(RUN_DIR, f), t => stageSpans((JSON.parse(t) as { stages?: Parameters<typeof stageSpans>[0] }).stages), []));
+        return list;
+    };
+    return r => {
+        for (const f of files) if (f.startsWith(`state-${r.name}-`)) {
+            const row = stageAt(spans(f), r.at);
+            if (row) return rowTitle(row, '');
+        }
+        return undefined;
+    };
+}
 let splits: Race | null = null, splitsAt = 0, splitsSeen = '', splitsReading = false;
 async function readSplits(): Promise<void> {
     const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
@@ -235,6 +253,7 @@ export {
     gates,
     race,
     raceSplits,
+    resultStages,
     requests,
     runGate,
     swarm,

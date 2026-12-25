@@ -448,16 +448,16 @@ test('Account linked chains select the same open-first recent entries from nativ
 test('Jobs distinguish waiting and unavailable observations from an observed empty FleetState', () => {
     for (const state of [null, {}, { coordination: {} }]) {
         const ui = mountOperations({ state, plugin: 'jobs' });
-        expect(ui.body.innerHTML).toContain('Waiting for shared queue data');
+        expect(ui.body.innerHTML).toContain('Its list of jobs comes with the next data');
         expect(ui.body.innerHTML).not.toContain('No jobs in this view.');
         expect(ui.body.innerHTML).not.toContain('data-op="job-filter"');
     }
 
     const unavailable = mountOperations({ state: { coordination: coordinationView(null, 0, 2000) }, plugin: 'jobs' });
-    expect(unavailable.body.innerHTML).toContain('Shared queue data is unavailable');
+    expect(unavailable.body.innerHTML).toContain('Its list of jobs cannot be read.');
     expect(unavailable.body.innerHTML).not.toContain('No jobs in this view.');
     expect(unavailable.body.innerHTML).not.toContain('data-op="job-filter"');
-    expect(unavailable.body.innerHTML).toContain('Operator desk');
+    expect(unavailable.body.innerHTML).toContain('Give it a job');
 
     const empty = mountOperations({
         state: { coordination: coordinationView(fleetStateFixture({ accounts: {}, activeChains: {}, goals: [], quarantinedDefects: [] }), 2000, 2000) },
@@ -465,8 +465,8 @@ test('Jobs distinguish waiting and unavailable observations from an observed emp
     });
     expect(empty.body.innerHTML).toContain('No jobs in this view.');
     expect(empty.body.innerHTML).toContain('All 0');
-    expect(empty.body.innerHTML).not.toContain('Waiting for shared queue data');
-    expect(empty.body.innerHTML).not.toContain('unavailable');
+    expect(empty.body.innerHTML).not.toContain('Its list of jobs');
+    expect(empty.body.innerHTML).not.toContain('cannot be read');
 });
 
 test('Stale available FleetState retains its filter, rows and selected details with a warning', () => {
@@ -475,14 +475,14 @@ test('Stale available FleetState retains its filter, rows and selected details w
     const ui = mountOperations({ state, plugin: 'jobs' });
 
     ui.clickOp('job-filter', 'pending');
-    expect(ui.body.innerHTML).toContain('Shared queue data is out of date');
+    expect(ui.body.innerHTML).toContain('This list is old.');
     expect(taskIds(ui.body.innerHTML)).toEqual(['chain:Queued:g-wait', 'chain:Other:g-other']);
     expect(ui.body.querySelector('[data-op="job-filter"][data-value="pending"]')?.classList.contains('active')).toBe(true);
 
     ui.setState(state);
     ui.clickOp('job-filter', 'running');
     ui.clickOp('task', 'chain:Worker:g-run');
-    expect(ui.body.innerHTML).toContain('Shared queue data is out of date');
+    expect(ui.body.innerHTML).toContain('This list is old.');
     expect(ui.body.innerHTML).toContain('skill_fishing_shrimp');
     expect(ui.body.innerHTML).toContain('data-op="task-back"');
     expect(ui.body.innerHTML).not.toContain('No jobs in this view.');
