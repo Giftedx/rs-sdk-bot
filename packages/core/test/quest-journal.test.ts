@@ -13,6 +13,10 @@ function createJournalSession(opts: {
     dropFirstOpen?: boolean;
     failClose?: boolean;
     dialogOpen?: boolean;
+    /** An attacker hits in the tick that opens the journal, and the hit closes it (npc_combat_melee.rs2 if_close). */
+    hitOnOpen?: boolean;
+    /** The body that an earlier read of the same journal left in the client. */
+    oldBody?: string;
 }) {
     const active = Array(15).fill(false);
     for (const p of opts.activePrayers ?? []) active[p] = true;
@@ -26,15 +30,13 @@ function createJournalSession(opts: {
     const sent: any[] = [];
     let togglesDuringJournal = 0;
     let journalActive = false;
+    const texts: Record<number, { text: string }> = { 8144: { text: opts.title }, 8145: { text: opts.oldBody ?? opts.bodyLine } };
 
     const client: any = {
         selfSlot: 7,
         get mainModalId() { return mainModalId; },
-        ifType(id: number) {
-            if (id === 8144) return { text: opts.title };
-            if (id === 8145) return { text: opts.bodyLine };
-            return { text: '' };
-        },
+        ifType: (id: number) => texts[id] ?? { text: '' },
+        ifMutable: (id: number) => texts[id],
         executeBotAction(a: any) {
             sent.push({ tick, ...a });
             inbox.push(a);
@@ -92,7 +94,9 @@ function createJournalSession(opts: {
                 if (opts.dropFirstOpen && !droppedOnce) {
                     droppedOnce = true;
                 } else {
-                    mainModalId = 8134;
+                    texts[8144]!.text = opts.title;
+                    texts[8145]!.text = opts.bodyLine;
+                    mainModalId = opts.hitOnOpen ? -1 : 8134;
                 }
             }
         }
@@ -180,6 +184,16 @@ describe('quest-journal', () => {
         expect(stage).toBe(3);
         expect(sim.mainModalId).toBe(-1);
         expect(sim.sent.filter(a => a.type === 'clickComponent' && a.componentId === componentId('questlist:tree'))).toHaveLength(2);
+    });
+
+    test('reads the journal that a hit closes in the tick that opens it, and not the text of an earlier read', async () => {
+        const sim = createJournalSession({
+            questKey: 'tree', title: 'Tree Gnome Village', bodyLine: 'King Bolren wants me to find the orbs.', oldBody: 'I can start this quest.', hitOnOpen: true,
+        });
+        const stage = await readQuestJournalStage(sim.q, 'tree', /Tree Gnome Village/i,
+            body => (journalText(body).includes('King Bolren') ? 2 : journalText(body).includes('start this quest') ? 0 : undefined));
+        expect(stage).toBe(2);
+        expect(sim.sent.filter(a => a.type === 'clickComponent')).toHaveLength(1);
     });
 
     test('releases PRAYER_GUARD hold in finally even when readQuestJournalStage throws', async () => {

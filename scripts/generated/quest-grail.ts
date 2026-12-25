@@ -109,6 +109,13 @@ export function grailCanFlick(prayerLevel: number, offenceCount: number, points:
     return prayerLevel >= 43 && offenceCount > 0 && points > 4;
 }
 
+/**
+ * True in the whistle room of Draynor Manor. The door stands on the north edge of its own tile (maps/m48_52.jm2 2 34 33,
+ * angle 1), so the tile of the door is inside.
+ */
+export const inWhistleRoom = (p: { x: number; z: number; level: number }): boolean =>
+    p.level === 2 && Math.max(Math.abs(p.x - WHISTLE_DOOR.x), Math.abs(p.z - WHISTLE_DOOR.z)) <= 5 && p.z <= WHISTLE_DOOR.z;
+
 export async function runQuestGrail(): Promise<void> {
 const q = await openQuest({ cap: 5000, eatAt: 60, food: [ITEM.food], lumbridgeOk: false, burst: true });
 try {
@@ -231,14 +238,15 @@ try {
         // quest_grail.rs2 [oploc1,whistledoor]: each opening adds 2 whistles on 3107,3359,2 for this account.
         ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(3107, 3359, 2, q.s.tick(), ITEM.whistle, 2 * 6);
         // A resumed account can stand in the whistle room: with no whistle left there, the door adds two on the way out.
-        const inRoom = () => q.near(WHISTLE_DOOR.x, WHISTLE_DOOR.z, 5) && (q.pos()?.worldZ ?? 0) < WHISTLE_DOOR.z;
-        const startedInside = inRoom();
-        if (startedInside && !(await q.waitUntil(() => !!ground(ITEM.whistle), 2))) {
+        const inRoom = () => { const p = q.pos(); return !!p && inWhistleRoom({ x: p.worldX, z: p.worldZ, level: q.lvl() }); };
+        if (inRoom() && !(await q.waitUntil(() => !!ground(ITEM.whistle), 2))) {
             await q.step('leave whistle room', () => q.opLoc(wdoor(), 1), () => !inRoom(), 8, 3);
         }
         if (!inRoom()) {
             await q.walk('to whistle door', [{ x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z + 1, tol: 0 }]);
-            await q.step('whistle door', () => q.opLoc(wdoor(), 1), () => !!ground(ITEM.whistle) && (!startedInside || inRoom()), 6, 4);
+            // A whistle that lies there before the door opens shows through the wall.
+            const seen = !!ground(ITEM.whistle);
+            await q.step('whistle door', () => q.opLoc(wdoor(), 1), () => !!ground(ITEM.whistle) && (!seen || inRoom()), 6, 4);
         }
         for (let i = q.cnt(ITEM.whistle); i < want; i++) await pickUp(`whistle ${i + 1}`, ITEM.whistle);
     };
