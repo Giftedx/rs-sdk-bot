@@ -17,7 +17,7 @@ test('the shears bridge crossing applies only to the observed Varrock surface ha
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
 import { ballsToLevel, DUKE_TALISMAN_PLAN, fireKitSlots, inSheepPen, pickWoollySheep, lightFire, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeAshes, takeGroundShears } from '../src/gather/foraging';
 
-function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
+function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
     const ballItem = { name: 'Ball of wool', count: 1 };
     const makeX = { componentId: 8871, index: 4, text: 'Make X' };
@@ -96,6 +96,7 @@ function spinningWheel({ loseOutput = false, interrupt = false, spinOption = fal
                 expect(prompt).toBe(true);
                 submissions.push(amount);
                 prompt = false;
+                if (dropSpins-- > 0) return { success: true };
                 pending = amount;
                 return { success: true };
             },
@@ -285,6 +286,15 @@ test('quest wool submits one wool batch and counts only the new balls', async ()
 test('quest wool rejects a debit without matching balls', async () => {
     const f = spinningWheel({ loseOutput: true });
     await expect(spinQuestWool(f.session, () => false)).rejects.toThrow('wool conversion unobserved');
+});
+
+test('quest wool clicks the wheel again when the server drops a spin, and stops after three more clicks', async () => {
+    const f = spinningWheel({ dropSpins: 1 });
+    expect(await spinQuestWool(f.session, () => false)).toBe(3);
+    expect(f.submissions).toEqual([3, 3]);
+    const dead = spinningWheel({ dropSpins: 9 });
+    await expect(spinQuestWool(dead.session, () => false)).rejects.toThrow('wool conversion unobserved');
+    expect(dead.submissions).toHaveLength(4);
 });
 
 test('quest wool resumes an interrupted batch with only the remaining wool', async () => {
