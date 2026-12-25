@@ -27,6 +27,7 @@ import {
     spotSitePath,
     type SpotSiteKey,
 } from '../../../core/src/spot-hold';
+import type { KnifeAction } from './knife-reset';
 import { HEROES_RUNITE_ROCKS, RUNITE_ROCK_IDS, type RuniteRockLoc } from './mining';
 
 export const RUNITE_SPOT_PATH = spotSitePath('heroes-runite');
@@ -174,6 +175,25 @@ export function snipeStep(next: { x: number; z: number; dueTicks: number } | nul
 export function primeAction(tick: number, base: number): 'knife' | 'close' | 'idle' {
     const phase = (((tick - base) % 3) + 3) % 3;
     return phase === 0 ? 'knife' : phase === 1 ? 'close' : 'idle';
+}
+
+/**
+ * Sends the priming step of this tick (primeAction) and returns it. The close goes out on its tick with no look at the
+ * client: "Make 1" shuts the menu itself, so no dialog is open then, but the queued cut still runs a tick later and uses
+ * the log. A CLOSE_MODAL with nothing open clears that queue (engine Player.ts closeModal).
+ */
+export async function sendPrime(
+    send: (action: KnifeAction & { reason: string }) => Promise<unknown>,
+    tick: number,
+    base: number,
+    cut: readonly KnifeAction[] | undefined,
+): Promise<ReturnType<typeof primeAction>> {
+    const act = primeAction(tick, base);
+    if (act === 'knife') {
+        if (!cut) return 'idle';
+        await Promise.all(cut.map(c => send({ ...c, reason: 'SDK' })));
+    } else if (act === 'close') await send({ type: 'closeModal', reason: 'SDK' });
+    return act;
 }
 
 /**
