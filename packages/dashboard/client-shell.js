@@ -1543,7 +1543,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
         for(let k=0;k<now.length;k++){const x=was[k],y=now[k];if(x.tagName!=='IMG'&&x.outerHTML!==y.outerHTML)x.replaceWith(y);}
       }
     };
-    const box=(img,text,title,name)=>`<button class="infobox" title="${E(title)}" ${name?'data-xp-focus="'+E(name)+'"':''}>${img?`<img src="${img}" alt="">`:''}<span>${E(text)}</span></button>`;
+    const box=(img,text,title,name)=>`<button class="infobox" title="${E(title)}" ${name?'data-xp-focus="'+E(name)+'"':''}>${img?`<img src="${E(img)}" alt="">`:''}<span>${E(text)}</span></button>`;
     const short=ms=>ms==null?'':ms<3600e3?Math.floor(ms/6e4)+'m':Math.floor(ms/3600e3)+'h'+String(Math.floor(ms%3600e3/6e4)).padStart(2,'0');
     const sessionInfo=bot=>{
       if(!bot?.uptime||bot.inWorld===false)return null;
@@ -2372,11 +2372,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(!b){const fleet=S.bots.filter(x=>!x.practice&&!x.reserved),live=fleet.filter(x=>x.operation==='observed'),stuck=fleet.filter(x=>['blocked','failed','died','active-stale'].includes(x.operation)),c=S.coordination?.counts;set('<h4>Fleet</h4>'+line('Playing',live.length+' / '+fleet.length)+line('Stopped',String(stuck.length))+(c&&window.atlasOperator()?line('AI jobs',(c.running??0)+' marked running · '+(c.pending??0)+' queued'):'')+(window.atlasOperator()&&(S.vault?.coins||S.vault?.countsComplete===false)?line(S.vault.countsComplete===false?'Known vault coins':'Vault coins',gp(S.vault.coins)+(S.vault.countsComplete===false?' · partial':'')):'')+(S.worldPlayers?line('Online',nf(S.worldPlayers)):'')+race);return;}
     const [,state]=st(b);
     // Attack range (RuneLite's combat level plugin): in the Wilderness, the combat levels that can fight the account (pvp_combat.rs2: the difference is at most the Wilderness level).
+    // A quest script names its phase by the journal stage and the script's tick (`8 499`), or by a letter for its part.
+    const phaseWords=p=>String(p).replace(/^(\d{1,3}|[A-Z]) (\d{1,5})$/,'step $1 · tick $2');
     // Skilling session (RuneLite's Woodcutting, Mining and Fishing session boxes): the account's top loot item since its
     // session started, with its count an hour (Loot tracker flow).
     const SESSION_VERB={woodcutting:'Logs cut',mining:'Ores mined',fishing:'Fish caught',cooking:'Food cooked',thieving:'Loot',smithing:'Made',crafting:'Made',fletching:'Made',firemaking:'Burned'};
     const sessionLine=b=>{const t=(b.flow?.loot||[]).slice().sort((x,y)=>y.count-x.count)[0];if(!t)return '';const hours=Math.max(1/60,((b.flow.at??Date.now())-b.flow.since)/3.6e6);const burnt=(b.flow?.loot||[]).filter(i=>/^burnt /i.test(i.name)).reduce((n,i)=>n+i.count,0),cooked=new Set(Object.values(typeof cookData==='object'?cookData:{}).map(r=>r.c)),made=burnt?(b.flow?.loot||[]).filter(i=>cooked.has(i.name)).reduce((n,i)=>n+i.count,0):0;
-      return line(SESSION_VERB[String(b.goalSkill||'').toLowerCase()]||'Gained',t.name+' '+nf(t.count)+' · '+nf(Math.round(t.count/hours))+'/hr')+(burnt&&made?line('Burnt',nf(burnt)+' · '+Math.round(burnt*100/(burnt+made))+'% burn rate'):'');};
+      return line(SESSION_VERB[String(b.goalSkill||'').toLowerCase()]||'Gained',t.name+' '+nf(t.count)+(t.count>1?' · '+nf(Math.round(t.count/hours))+'/hr':''))+(burnt&&made?line('Burnt',nf(burnt)+' · '+Math.round(burnt*100/(burnt+made))+'% burn rate'):'');};
     // PvP Tools lines: in the Wilderness, the risk, what a death keeps and loses, and the players who can attack now.
     const wildLine=b=>{const w=b.inWorld?wildLevel(b.pos):0;if(!w)return '';const p=pvpState(b),names=p.threats.slice(0,3).map(t=>t.name+' ('+t.combat+')').join(', ');return line('Wilderness','Level '+w+(b.combat?' · '+Math.max(3,b.combat-w)+'-'+Math.min(126,b.combat+w):'')+(p.multi?' · multi-way':' · single-way'))+line(p.incomplete?'Known risk':'Risk',gp(p.risk)+(p.unpriced?' + '+p.unpriced+' unpriced':'')+(p.unobserved?' · '+p.unobserved+' not reported':''))+line('Kept · lost',p.incomplete?'unknown':gp(p.keptValue)+' · '+gp(p.lost))+line('Can attack',p.threats.length?p.threats.length+': '+names.slice(0,60):'nobody in 30 tiles');};
     const sessionOf=bot=>{
@@ -2392,7 +2394,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const seenAge=seenAt?((typeof S!=='undefined'&&S?.now&&seenAt>S.now)?ago(Math.max(0,Date.now()-seenAt)):age(seenAt)):'';
     const raceLines=window.atlasRace?.lines(S,b.name)??[],raceLine=([k,v,base,of])=>base==null?line(k,v):`<div><span>${E(k)}</span><b data-race-ticks="${Math.round(base)}" data-race-of="${E(of)}">${E(v)}</b></div>`;
     const goalText=(b.goalSkill&&!(b.goalNow>=b.goalLevel)?b.goalSkill+' '+b.goalLevel:'')||String(b.goal||'').slice(0,60);
-    set('<h4>'+E(safeName(b.name))+'</h4>'+(b.practice?line('World','practice · 2D'):'')+line('Status',state)+(raceLines.length?raceLines.map(raceLine).join(''):goalText||window.atlasOperator()?line('Goal',goalText||'—'):'')+(b.phaseShort?line('Phase',String(b.phaseShort).slice(0,60)):'')+(b.xpPerHour?line('XP/hr',nf(Math.round(b.xpPerHour))):'')+(b.eta&&b.xpLeft>0?line('To target',b.eta):'')+(sess?line('Session',dur(sess.ms)+(sess.stale?' (stale)':'')):'')+(!b.inWorld&&seenAt?line('Last seen',seenAge+' ago'):'')+sessionLine(b)+wildLine(b)+race);
+    set('<h4>'+E(safeName(b.name))+'</h4>'+(b.practice?line('World','practice · 2D'):'')+line('Status',state)+(raceLines.length?raceLines.map(raceLine).join(''):goalText||window.atlasOperator()?line('Goal',goalText||'—'):'')+(b.phaseShort?line('Phase',phaseWords(b.phaseShort).slice(0,60)):'')+(b.xpPerHour?line('XP/hr',nf(Math.round(b.xpPerHour))):'')+(b.eta&&b.xpLeft>0?line('To target',b.eta):'')+(sess?line('Session',dur(sess.ms)+(sess.stale?' (stale)':'')):'')+(!b.inWorld&&seenAt?line('Last seen',seenAge+' ago'):'')+sessionLine(b)+wildLine(b)+race);
   }
   // Skills tab tooltip (2004): XP, next level at, remaining.
   hud.addEventListener('mouseover',e=>{const sk=e.target.closest('[data-skill]');const tip=hud.querySelector('.game-tip');if(!sk){tip.hidden=true;return;}const s=level(sk.dataset.skill),X=window.atlasXp;if(!s||!X){tip.hidden=true;return;}const lvl=Math.min(99,s.level),next=X.xpForLevel(Math.min(99,lvl+1));
