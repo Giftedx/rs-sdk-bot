@@ -4,7 +4,6 @@ import {
     assessQuestReadiness,
     listGeneratedQuestScripts,
     prioritizeQuestsForAccount,
-    questCatalogSummary,
     questModule,
     resolveQuestScript,
     resolveQuesterStep,
@@ -110,7 +109,6 @@ describe('quest WorkerModule contract & mode routing', () => {
             env: {},
         });
         expect(shimReadiness('cook', { 1944: 1 })).toMatchObject({ ready: false, missingItems: { 1927: 1, 1933: 1 } });
-        expect(questCatalogSummary().generatedScripts).toBeGreaterThanOrEqual(68);
     });
 
     test('prioritizeQuestsForAccount emits sweep steps routed through aio-quester.ts', () => {

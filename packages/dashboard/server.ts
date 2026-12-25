@@ -3,8 +3,7 @@
 // accounts in vendor/rs-sdk/bots (SERVER = the demo), the swarm controller (.practice/swarm-state.json), the world feed
 // (who is in the world, server tick, player count), our live hiscore ranks (cached 5 min), the board
 // snapshot (each skill board's #1), the live Equipment, Bank and Runite boards, Grand Exchange prices
-// (/api/market/items), research/owner-requests.md (the owner's request queue), the Haggis plan (research/haggis-run.md
-// when it has a board table, else haggis-plan.json here), and this machine (memory, CPU, bun processes).
+// (/api/market/items), research/owner-requests.md (the owner's request queue), and this machine (memory, CPU, bun processes).
 // One state is built every 2 s while someone watches and sent to every client over server-sent events.
 // Files it keeps: .practice/events.jsonl (phase changes), .practice/results.jsonl (RESULT lines),
 // .practice/rank-history.jsonl (rank changes), .practice/rank-latest.json (the last hiscore reads, for the next start).

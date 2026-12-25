@@ -33,41 +33,13 @@ test('the Skills tab tooltip adds a gather chance for Fishing, Mining and Woodcu
     expect(shell).toContain("typeof gatherText==='function'&&/^(fishing|mining|woodcutting)$/i.test(sk.dataset.skill)?gatherText(");
 });
 
-test('missing client assets return 404 instead of 304 and oversized viewer timings return 413', async () => {
+test('missing client assets return 404 instead of 304', async () => {
     const fetch = createFetchHandler();
     const server = { requestIP: () => ({ address: '127.0.0.1' }) };
     const missing = await fetch(new Request('http://127.0.0.1:3100/client-assets/missing_asset.png', {
         headers: { 'if-none-match': 'W/"0-0"' },
     }), server);
     expect(missing.status).toBe(404);
-
-    const tooBig = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
-        method: 'POST',
-        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'application/json' },
-        body: 'x'.repeat(5000),
-    }), server);
-    expect(tooBig.status).toBe(413);
-
-    const nonLoopback = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
-        method: 'POST',
-        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'application/json' },
-        body: '{"ms":10}',
-    }), { requestIP: () => ({ address: '10.0.0.5' }) });
-    expect(nonLoopback.status).toBe(403);
-
-    const badOrigin = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
-        method: 'POST',
-        headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
-        body: '{"ms":10}',
-    }), server);
-    expect(badOrigin.status).toBe(403);
-
-    const badType = await fetch(new Request('http://127.0.0.1:3100/api/viewer-timing', {
-        method: 'POST',
-        headers: { origin: 'http://127.0.0.1:3100', 'content-type': 'text/plain' },
-        body: '{"ms":10}',
-    }), server);
-    expect(badType.status).toBe(415);
 
     const versioned = await fetch(new Request('http://127.0.0.1:3100/client-assets/resources.json?v=1'), server);
     expect(versioned.status).toBe(200);

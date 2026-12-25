@@ -2,7 +2,7 @@
 // specialist_prep, quest_board, gear_collection, pk_army) plus squad_supply, coin_fund,
 // active Campaigns, and active Missions — all scored in normalized goal value per end-to-end hour.
 import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { repoRoot } from '../../core/src/practice-paths';
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
@@ -162,15 +162,6 @@ function lookupAccount(snapshot: WorldSnapshot | undefined, name: string | undef
     if (direct) return direct;
     const lower = name.toLowerCase();
     return Object.values(snapshot.accounts).find((a) => a.name.toLowerCase() === lower);
-}
-
-function readJsonSafe(filePath: string): unknown {
-    if (!existsSync(filePath)) return undefined;
-    try {
-        return JSON.parse(readFileSync(filePath, 'utf8'));
-    } catch {
-        return undefined;
-    }
 }
 
 export function levelToXp(level: number): number {

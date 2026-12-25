@@ -11,13 +11,12 @@ import {
     totalAvailableHeal,
 } from '../../core/src/sustain';
 import { xpForLevel } from '../../core/src/xp-curve';
-import type { BankObservation } from '../../core/src/session-types';
 import { routeFares, type Account as WorldAccount, type Tile, type World } from '../../core/src/world';
 import type { Gear, Skill } from '../../knowledge/src/gear';
 import { canWear } from '../../knowledge/src/gear-query';
 import { npcThreat } from '../../knowledge/src/npc-threat';
 import { loadGearCatalog, loadItems } from '../../knowledge/src/runtime-catalog';
-import { SHOP_GATES, type ShopGate } from '../../knowledge/src/shops';
+import { SHOP_GATES } from '../../knowledge/src/shops';
 import { readJsonOnce } from './json-cache';
 import {
     accountOwnedItemCount,
@@ -123,7 +122,6 @@ export interface KnowledgeQuestRow {
     readonly xp?: readonly { readonly skill: string; readonly xp: number }[];
 }
 
-export type ShopGateRule = ShopGate;
 export { SHOP_GATES };
 
 const QUEST_ALIASES: Readonly<Record<string, readonly string[]>> = {
