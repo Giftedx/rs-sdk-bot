@@ -1654,6 +1654,21 @@ export function demonBankBoneNeeds(
     return out;
 }
 
+const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
+
+/**
+ * Prince Ali Rescue's clay and pink skirt with Demon Slayer's kit. The clay rocks south-west of Varrock are 73 tiles from its
+ * west bank and Thessalia stands 13 tiles from Gypsy Aris. After the wool, the clay took a walk of 300 tiles to
+ * Rimmington and the skirt a teleport back to Varrock. With 25 bones in the pack there is no room for them.
+ */
+export function princeKitNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], upcoming: readonly string[]): Map<number, number> {
+    const out = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (base.has(BONES) || countItems(pack, BONES) > 5 || !upcoming.includes('prince')) return out;
+    if (!owned(CLAY) && !owned(SOFT_CLAY)) out.set(CLAY, 1);
+    if (!owned(PINK_SKIRT)) out.set(PINK_SKIRT, 1);
+    return out;
+}
+
 export function eatAtFor(maxHp: number): number {
     return Math.max(10, Math.floor(maxHp * 0.6));
 }
