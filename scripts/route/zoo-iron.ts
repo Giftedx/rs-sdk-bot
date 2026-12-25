@@ -124,6 +124,9 @@ async function bankLastLoad(s: Session, keep: ReturnType<typeof parsePackKeep>):
     if (!await waitUntil(s, () => stock() >= expected && held(s, IRON_ORE) === 0, { timeoutTicks: 5 })) throw Error('iron deposit unconfirmed');
     await withdrawPackKeep(s as any, keep);
     await s.bot.closeBank();
+    // The mining worker wields the pickaxe. A quest sweep looks for it in the pack and the bank, and walks to a new one.
+    const worn = keep.length ? s.sdk.getEquipment().find(e => PICKAXES.includes(e.id)) : undefined;
+    if (worn) await s.bot.unequipItem(worn);
     return banked;
 }
 

@@ -260,7 +260,10 @@ if (import.meta.main) {
             }
         }
         console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
-        // A trip that banked at Gundai ends in the cellar, with no bank open.
+        // A trip that went on after a stop can bank at Gundai, and then no bank is open here.
+        if (!q.st()?.bank?.isOpen && !inLundailCellar(q.pos()) && packKeep.some((k) => q.cnt(k.id) < Math.min(k.amount, bank[k.id] ?? 0))) {
+            await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
+        }
         await withdrawPackKeep(q.s as any, packKeep);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }

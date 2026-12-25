@@ -89,8 +89,8 @@ function orderCases(): BenchCase[] {
     const lundail = chain('extra:lundail-pack-keep', [LUNDAIL_FIRST], start, kept);
     const zoo = chain('extra:zoo-iron-pack-keep', [ZOO], { ...start, bank: [...start.bank, ...items({ [LAW]: 94, [WATER]: 28, [FIRE]: 101, [NATURE]: 14 })] }, kept);
     return [
-        lundail, ...stoppedAt(lundail, [75, 150, 225]),
-        zoo, ...stoppedAt(zoo, [100, 200, 300, 400]),
+        lundail, ...stoppedAt(lundail, [75, 150, 225], kept),
+        zoo, ...stoppedAt(zoo, [100, 200, 300, 400], kept),
         chain('extra:early-order-zoo-iron', [LUNDAIL_ALL, ZOO, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
         chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS], start),
         chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
