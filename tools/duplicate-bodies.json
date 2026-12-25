@@ -7,6 +7,7 @@
   "deliveryRecipientAtBank",
   "deliveryResume",
   "dismissContinueDialogs",
+  "ensurePackedGameAssets",
   "flagValue",
   "gearCatalog",
   "holdPrayer",
