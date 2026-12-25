@@ -5301,8 +5301,6 @@ const RIVER_PEN_FEATHERS = 70;
  * and two slots less in each load cost 19 ticks over the row, because a load costs 9 ticks for its way to the fire.
  */
 const RIVER_SPARE_ITEMS = 1;
-/** The amulet that Imp Catcher gives, and the slot of the neck. Worn, it leaves its pack slot to a fish of each load. */
-const IMP_AMULET = 1478, NECK_SLOT = 2;
 
 /** `FISH_KIT_ALSO=1470,1472`: one of each of these items comes out of the bank with the kit, for a quest on the way. */
 export function parseKitAlso(text: string | undefined): number[] {
@@ -5580,10 +5578,6 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
 
     let failure = '';
     try {
-        const amulet = inv().find(i => i.id === IMP_AMULET), wear = amulet?.optionsWithIndex?.find(o => /^wear$/i.test(o.text));
-        if (amulet && wear && !kitFor && !over() && !s.sdk.getEquipment().some(i => i.slot === NECK_SLOT)) {
-            await s.direct({ type: 'useInventoryItem', slot: amulet.slot, optionIndex: wear.opIndex, reason: 'SDK' });
-        }
         if (!done()) await split.time('kit', () => ensureKit(kitFor ?? LUMBRIDGE_RIVER));
         let faults = 0, idle = 0, seen = fishingLeft();
         while (!kitFor && !over() && !done()) {
