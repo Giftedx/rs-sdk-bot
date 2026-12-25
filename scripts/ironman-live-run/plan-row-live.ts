@@ -59,7 +59,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_AIRS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_SALE_RUNES, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planHolds, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -663,8 +663,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         const weapon = rest < SLAYER_DAGGER_XP || DRAGON_DAGGERS.some(id => have(id) > 0) ? 0 : SLAYER_DAGGER_COINS;
         const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
         const spec = planRowSpec(row, planOrder(), planCuts());
-        const airs = Number(/\b556:(\d+)/.exec((spec && 'steps' in spec && spec.spareAlch) || '')?.[1] ?? SLAYER_ROW_AIRS);
-        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost([{ id: 556, short: Math.max(0, airs - have(556)) }]);
+        const runes = [...((spec && 'steps' in spec && spec.spareAlch) || SLAYER_SALE_RUNES).matchAll(/\b(\d+):(\d+)/g)].map(([, id, n]) => ({ id: Number(id), short: Math.max(0, Number(n) - have(Number(id))) }));
+        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost(runes);
         return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.

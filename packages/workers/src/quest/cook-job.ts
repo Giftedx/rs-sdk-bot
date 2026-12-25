@@ -793,6 +793,8 @@ export async function runQuestCookJob(
     };
 }
 
+const AMMO_SLOT = 13;
+
 // Pinned prices: Betty eye=3, Wydin beef=1. Only missing inputs may be bought.
 export function hettyJobChecks(
     before: CookJobSnapshot,
@@ -808,7 +810,10 @@ export function hettyJobChecks(
     const meat = [2146, 2142, 2132].every((id) => !owned(id)) ? 1 : 0;
     const selected = owned(2146) ? 2146 : owned(2142) ? 2142 : owned(2132) ? 2132 : 0;
     const debit = purchases.reduce((n, p) => n + p.coins, 0);
-    const equipment = (s: CookJobSnapshot) => JSON.stringify([...s.equipment].sort((a, b) => a.slot - b.slot));
+    const equipment = (s: CookJobSnapshot) => JSON.stringify(s.equipment.filter((i) => i.slot !== AMMO_SLOT).sort((a, b) => a.slot - b.slot));
+    // A bow that an earlier quest left on shoots the rat, so the arrows may go down (841 and 884 from Tai Bwo Wannai Trio).
+    const arrows = (s: CookJobSnapshot) => s.equipment.find((i) => i.slot === AMMO_SLOT);
+    const shot = arrows(after);
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
@@ -825,7 +830,7 @@ export function hettyJobChecks(
             [1957, 221, 300].every((id) => left(id) === Math.max(0, owned(id) - 1)) &&
             [2146, 2142, 2132].every((id) => left(id) === owned(id) - (selected === id ? 1 : 0)),
         assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) === left(id)),
-        equipment: equipment(before) === equipment(after),
+        equipment: equipment(before) === equipment(after) && (!shot || (shot.id === arrows(before)?.id && shot.count <= arrows(before)!.count)),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };

@@ -6,6 +6,24 @@ export function juniorDefeated(n: any, st: any): boolean {
     return n?.id === 1347 && npcDead(n, st);
 }
 
+/** The ticks without the junior in view that end its fight when nobody saw it die. */
+export const JUNIOR_GONE_TICKS = 5;
+
+/**
+ * Whether the junior's fight is over: its death showed and it is gone, or it was out of view for JUNIOR_GONE_TICKS. One state of
+ * the spawn cutscene can lack it. In hosted run 51785175679, seed 7, the bot took that for its death, and the mother does not
+ * come while the junior lives (horror_dagannoth.rs2 spawn_dagmother).
+ */
+export function createJuniorFight(): (n: any, st: any) => boolean {
+    let dead = false, gone = 0;
+    return (n, st) => {
+        if (!n) return dead || ++gone >= JUNIOR_GONE_TICKS;
+        gone = 0;
+        dead ||= juniorDefeated(n, st);
+        return false;
+    };
+}
+
 // horror_lighthousekeeper.rs2:274-301 spawns jr1 (1344) -> jr2 (1345) -> jr3 (1346) -> jr4 (1347)
 // across p_delay(1) steps, then p_delay(1), npc_tele, p_delay(0), npc_setmode(opplayer2) + cam_reset.
 // While the spawn cutscene runs the player is delayed; clicking during it sends refused OpNpc/MoveClick packets.

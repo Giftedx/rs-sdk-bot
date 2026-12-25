@@ -5,7 +5,7 @@ import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccount
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, QUESTS_FIRST_GEAR, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests,
     legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
@@ -188,6 +188,18 @@ describe('the cuts of an account order', () => {
         expect(openStepCoins(read([]).steps, none)).toBe(0);
     });
 
+    test('a started Scorpion Catcher comes before the coin farm, which would bank the filled cage', () => {
+        const { steps } = planRowSpec('qp-mid-late', NEXT, ['horror-scorpion-late', 'trials-late']) as { steps: RowStep[] };
+        const at = (nails: number, started: string) => resumeBeforeFarm(steps, { ...view({}, [[1539, nails]], 8_713), startedQuests: new Set([started]) } as AccountView, () => 8_700);
+        const after = steps.findIndex(s => s.text.includes('frem-ikov-misc-prep.ts misc'));
+        expect(at(8, 'scorpion catcher')).toBe(after);
+        expect(steps[after - 1]!.text).toContain('sweep scorpion');
+        // Without the nails the farm comes first, as at the start of the row.
+        expect(at(7, 'scorpion catcher')).toBe(0);
+        expect(at(8, 'nothing')).toBe(0);
+        expect(steps[0]!.text).toStartWith(`scripts/route/steel-nails.ts ${steps[0]!.skipIfOwnedMin} `);
+    });
+
     test('an early Horror from the Deep leaves the lighthouse before the magic log when the Trials wait', () => {
         const row = texts('qp-frem-ikov-misc', ['trials-late', 'pirate-early']);
         expect(row[row.findIndex(t => t.includes('sweep horror')) + 1]).toBe('scripts/route/frem-ikov-misc-prep.ts exit');
@@ -210,13 +222,18 @@ describe('the cuts of an account order', () => {
         expect(price('HaggisNew')).toBe(0);
     });
 
-    test('trials-late buys the airs of its teleports with those of the Slayer row, unless the Trials come first', () => {
+    test('the Guild visit of the Slayer row buys the earth runes of the row, and the airs of the Trials when they come after it', () => {
         const spare = (order: string[], cuts: string[]) => (planRowSpec('slayer-99', order, cuts) as { spareAlch?: string }).spareAlch;
         expect(spare(BASE, ['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');
+        expect(spare(BASE, ['horror-scorpion-late'])).toBe('LAWS=56 RUNES_HELD=556:300,557:60');
+        expect(spare(BASE, ['horror-scorpion-late', 'trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340,557:60');
         expect(spare(BASE, [])).toBe('LAWS=56 RUNES_HELD=556:300');
-        expect(spare(NEXT, ['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:300');
-        const price = (account: string) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90]])));
-        expect(price('HardRockCafe')).toBe(price('HaggisNew'));
+        expect(spare(NEXT, ['horror-scorpion-late', 'trials-late'])).toBe('LAWS=56 RUNES_HELD=556:300,557:60');
+        const price = (account: string, earths: number) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90], [557, earths]])));
+        // The row farms the coins of the runes that it buys.
+        expect(price('HardRockCafe', 60)).toBe(price('HaggisNew', 60));
+        expect(price('HardRockCafe', 15)).toBeGreaterThan(price('HardRockCafe', 60));
+        expect(price('HaggisNew', 15)).toBe(price('HaggisNew', 60));
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {

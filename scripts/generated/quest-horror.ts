@@ -14,6 +14,7 @@ import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import {
     basaltJumpWaitTicks,
     createJuniorCutsceneGate,
+    createJuniorFight,
     HORROR_BASALT_NORTH,
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
@@ -278,9 +279,9 @@ try {
                     if (magicLvl >= 35 && q.cnt(562) > 25 && q.castsWith(JR_BOLT)) return { comp: 'magic:fire_bolt', runes: JR_BOLT };
                     return undefined;
                 };
-                const jrCutscene = createJuniorCutsceneGate();
+                const jrCutscene = createJuniorCutsceneGate(), jrOver = createJuniorFight();
                 let jrAtkAt = -10;
-                for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
+                for (let k = 0; k < 360 && !jrOver(npcId(JR_IDS), q.st()); k++) {
                     await q.guard('junior');
                     const n = npcId(JR_IDS);
                     const jrReady = jrCutscene.ready(n, q.T());

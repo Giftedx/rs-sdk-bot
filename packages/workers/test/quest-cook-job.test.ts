@@ -272,6 +272,19 @@ test('Hetty checks exact price-limited purchases, reward, inputs, assets and lif
  expect(Object.values(hettyJobChecks(stocked,retained,[])).every(Boolean)).toBe(true);
 });
 
+test('Hetty lets a worn bow spend its arrows on the rat, and no other gear may change',()=>{
+ const bow={id:841,count:1,slot:3},arrows=(count:number,id=884)=>({id,count,slot:13});
+ const b=snapshot({magicXp:0,equipment:[bow,arrows(9)]});
+ const same=(equipment:typeof b.equipment)=>hettyJobChecks(b,snapshot({...b,equipment}),[]).equipment;
+ expect(same([bow,arrows(9)])).toBe(true);
+ expect(same([bow,arrows(7)])).toBe(true);
+ expect(same([bow])).toBe(true);
+ expect(same([bow,arrows(10)])).toBe(false);
+ expect(same([bow,arrows(9,886)])).toBe(false);
+ expect(same([arrows(9)])).toBe(false);
+ expect(hettyJobChecks(snapshot({...b,equipment:[bow]}),snapshot({...b,equipment:[bow,arrows(1)]}),[]).equipment).toBe(false);
+});
+
 test('Hetty session leaves Tutorial Island with the bounded starter helper before quest observation and acquisition',async()=>{
  const grant=[[1351,1],[590,1],[303,1],[315,1],[1925,1],[1931,1],[2309,1],[1265,1],[1205,1],[1277,1],[1171,1],[841,1],[882,25],[556,25],[558,15],[555,6],[557,4],[559,2]].map(([id,count])=>({id:id!,count:count!}));
  for(const outcome of ['','starter','identity','quest','checkpoint','checkpoint-live','carry','carry-live','carry-extra','carry-banked','carry-from-bank']){

@@ -175,6 +175,7 @@ export const IRON_ARROW_GOAL = 750;
 /** Steel nails and warhammers that rows after smith-superheat-shop-99 use: 8 nails for Horror from the Deep (steel-nails.ts 8),
  *  30 nails and a warhammer for In Search of the Myreque (morytania-prep.ts). Both steps skip their trip for banked goods. */
 export const LATER_STEEL_KIT = '38,1';
+const STEEL_NAILS = 1539, HORROR_NAILS = 8;
 // The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
 // (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
@@ -1540,6 +1541,10 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
 export const LATE_TRIALS_AIRS = 40;
+/** The earth runes of the Lumbridge Teleports of the Slayer row, 25 to 54 in 51 whole routes, and 11 for the quests after it. The
+ *  trip for Horror from the Deep brings them to the other orders. With none, a Slayer task takes 454 ticks outside its fight
+ *  against 392 (26 and 51 whole routes). */
+export const SLAYER_ROW_EARTHS = 60;
 /** The Guild visit before the glass of an order that comes with 39 to 47 laws and about 40 airs, because a quest with
  *  teleports waits: 51 to 56 Grabs in place of 22 to 29, for 540 ticks less at the wheel of Entrana, and its airs cast the
  *  Camelot Teleport to the oaks of fletch-40-unlock (190 ticks). A visit from 15 laws short pays. */
@@ -1556,7 +1561,11 @@ const lighthouseExit = (spec: StepRow): StepRow => {
  *  (scorpion-poison.ts). The next quest takes 12 salmon at its bank and eats them, and the nail trip carries no food. */
 const nailsFirst = (spec: StepRow): StepRow => {
     const nails = (s: RowStep) => s.text.includes('steel-nails.ts');
-    return { ...spec, steps: [...spec.steps.filter(nails), ...spec.steps.filter(s => !nails(s))] };
+    // Owned nails skip the step. A started Scorpion Catcher is then the first step of a new entry, and a started quest comes
+    // before the coin farm (plan-row-live.ts resumeBeforeFarm). The farm banks the pack, and the sweep takes back only an
+    // empty scorpion cage (stop at 15 % of the row, hosted run 51785226923).
+    const once = (s: RowStep): RowStep => ({ ...s, skipIfOwnedIds: [STEEL_NAILS], skipIfOwnedMin: HORROR_NAILS });
+    return { ...spec, steps: [...spec.steps.filter(nails).map(once), ...spec.steps.filter(s => !nails(s))] };
 };
 /** The Agility potion of Tai Bwo Wannai Trio pays 200 coins for the Brimhaven arena, the ship and the vials: 257 and 342
  *  coins in two runs, and it asks for 260 in the pack. */
@@ -1607,6 +1616,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
         'craft-flax': glassVisit,
+        'slayer-99': spec => ({ ...spec, spareAlch: `${spec.spareAlch},557:${SLAYER_ROW_EARTHS}` }),
         'qp-mid-late': spec => paysForQuests(lighthouseExit(nailsFirst(spec))),
     },
     'trials-late': {
@@ -1615,7 +1625,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-mid-late': paysForQuests,
         // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
         // Karamja, where no shop sells any.
-        'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
+        'slayer-99': spec => ({ ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
         'qp-troll-chain': agilityTo99,
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
@@ -1681,7 +1691,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
-    if (row === 'slayer-99' && questsBeforeRunecraft(order)) spec = { ...spec, spareAlch: SLAYER_SALE_RUNES };
+    if (row === 'slayer-99' && questsBeforeRunecraft(order)) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }
