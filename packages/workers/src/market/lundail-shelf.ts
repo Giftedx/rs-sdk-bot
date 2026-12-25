@@ -54,10 +54,13 @@ export const LUNDAIL_TOPUP_MIN = 20;
  */
 export const QUEST_MAGIC_XP: Readonly<Record<string, number>> = { 'Horror from the Deep': 116_550, 'Watch Tower': 382_500, "Witch's Potion": 8_125 };
 
-/** Magic XP still to come from quests. `done` tells whether the quest of a journal name is complete. */
-export function pendingQuestMagicXp(done: (quest: string) => boolean): number {
-    return Object.entries(QUEST_MAGIC_XP).reduce((sum, [name, xp]) => sum + (done(name) ? 0 : xp), 0);
+/** Magic XP still to come from quests. `done` tells whether the quest of a journal name is complete, and a quest of `late` comes too late to count. */
+export function pendingQuestMagicXp(done: (quest: string) => boolean, late: ReadonlySet<string> = new Set()): number {
+    return Object.entries(QUEST_MAGIC_XP).reduce((sum, [name, xp]) => sum + (done(name) || late.has(name) ? 0 : xp), 0);
 }
+
+/** LATE_QUESTS: the journal names of the quests that the plan plays after the rows which need the XP. */
+export const parseLateQuests = (v: string | undefined): ReadonlySet<string> => new Set((v ?? '').split(',').map(name => name.trim()).filter(Boolean));
 
 /** The High Alchemy casts from `magicXp` to `toLevel`, at most the natures one Lundail shelf holds. */
 export function lundailAlchCasts(magicXp: number, toLevel: number): number {

@@ -802,6 +802,12 @@ export const prayerPotionDemand = (quest: string, prayer: number): number => {
 // of 99 with no food. Its entry is the worst run plus 20.
 export const QUEST_FIGHT_DAMAGE: Record<string, number> = { biohazard: 80, priestperil: 60, dragon: 130, hauntedmine: 155, zombiequeen: 89 };
 export const MEAL_HEAL = 12;
+// The Hitpoints level from which a quest's pack brings no meal. A ghast of Nature Spirit rots one meal, or takes 1 to 3
+// Hitpoints from an account with none (ghast.rs2). 30 plays at Hitpoints 99 ate nothing and lost 3 of their 4 meals each.
+export const MEAL_FREE_HITPOINTS: Readonly<Record<string, number>> = { druidspirit: 90 };
+export function dropSpareMeals(food: Map<number, number>, quest: string, hitpoints: number): void {
+    if (hitpoints >= (MEAL_FREE_HITPOINTS[quest] ?? Infinity)) for (const id of MEALS) food.delete(id);
+}
 
 // Leave room for Oziach's key and the maze drops. Collect the rest beside Ned
 // after spending the door, ship and map inputs.

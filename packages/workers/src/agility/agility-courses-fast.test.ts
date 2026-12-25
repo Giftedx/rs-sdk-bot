@@ -399,6 +399,59 @@ describe('B2: Wilderness rocks zeroDone fix & same-plane pre-click parity', () =
     });
 });
 
+describe('endOnGround (AGI_END_GROUND=1)', () => {
+    const at = (worldX: number, level: number, base: number) => {
+        let tick = 0, xp = 0, clicked = 0;
+        const player = { worldX, worldZ: 3420, level, animId: -1 };
+        const callbacks = new Set<() => void>(), sent: number[] = [];
+        const s = {
+            name: 'gnome-end-ground', tick: () => tick, ended: new Promise(() => {}),
+            sdk: {
+                getState: () => ({ player: { ...player }, inventory: [], gameMessages: [], dialog: { isOpen: false } }),
+                getInventory: () => [], getSkillXp: () => xp,
+                getSkill: (name: string) => (name === 'Agility' ? { level: base, baseLevel: base } : { level: 10, baseLevel: 10 }),
+            },
+            direct: async (a: { locId?: number }) => { if (a.locId) sent.push(clicked = a.locId); return { success: true }; },
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; },
+        };
+        const timer = setInterval(() => {
+            tick++;
+            if (clicked === 2312 && player.worldX < 2483) { player.worldX = 2483; xp += 188; base = 25; }
+            else if (clicked === 2314 && player.level === 2) { player.worldX = 2487; player.level = 0; }
+            clicked = 0;
+            for (const cb of [...callbacks]) cb();
+        }, 1);
+        return { s: s as unknown as Session, sent, player, stop: () => clearInterval(timer) };
+    };
+    const ground = agilityOptions('gnome', '25', { AGI_END_GROUND: '1' });
+
+    test('a lap that reaches the level on the rope goes on down the tree', async () => {
+        const f = at(2477, 2, 24);
+        try {
+            expect((await runAgility(f.s, ground)).level).toBe(25);
+            expect(f.player.level).toBe(0);
+            expect([...new Set(f.sent)].slice(0, 2)).toEqual([2312, 2314]);
+        } finally { f.stop(); }
+        const plain = at(2477, 2, 24);
+        try {
+            await runAgility(plain.s, agilityOptions('gnome', '25', {}));
+            expect(plain.player.level).toBe(2);
+        } finally { plain.stop(); }
+    });
+
+    test('a start on the platform at the level only climbs down, and a start on the ground has nothing to do', async () => {
+        const f = at(2484, 2, 25);
+        try {
+            expect(await runAgility(f.s, ground)).toMatchObject({ ok: true, xpGained: 0, laps: 0 });
+            expect(f.player.level).toBe(0);
+            const clicks = f.sent.length;
+            expect(await runAgility(f.s, ground)).toMatchObject({ ok: true, xpGained: 0 });
+            expect(f.sent.length).toBe(clicks);
+            await expect(runAgility(f.s, agilityOptions('gnome', '25', {}))).rejects.toThrow('already at target');
+        } finally { f.stop(); }
+    });
+});
+
 describe('B3: optimal alignment & nearest alt locs', () => {
     test('Gnome net2 targets (2483,3426) dead-south of pipe 154, and Wilderness rocks has alt locs', () => {
         const net2 = COURSES.gnome.steps.find(s => s.name === 'net2')!;

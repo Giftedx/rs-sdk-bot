@@ -1354,6 +1354,48 @@ test('prayer inputs sent under a hold leave automatic and forced protection on a
     guard.stop();
 });
 
+test('attack prayers that a fight loop leaves on go off after its hold, also when the loop presses them once more', () => {
+    for (const again of [false, true]) {
+        const { w, s, client, advance } = world({ level: 47 });
+        const guard = startPrayerGuard(s, { offence: true });
+        const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+        advance(4);
+        const press = (...prayers: number[]) => { for (const prayerIndex of prayers) client.executeBotAction({ type: 'togglePrayer', prayerIndex }); };
+        const held = holdSessionPrayer(s.sdk);
+        press(10, 11);
+        advance(3);
+        expect(on(w)).toEqual([10, 11, PROTECT.melee]);
+        // The kill opens a box, so the loop sends no button before its release.
+        w.window = true;
+        held.release();
+        advance();
+        w.window = false;
+        advance();
+        if (again) {
+            // The guard turned both off in this tick, and the state still shows them on.
+            const second = holdSessionPrayer(s.sdk);
+            press(10, 11);
+            second.release();
+        }
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        const drains = w.drains;
+        client.executeBotAction({ type: 'interactLoc', x: 1, z: 1, locId: 2186, optionIndex: 1 });
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        expect(w.drains - drains).toBeLessThanOrEqual(3);
+        // The next fight gets an attack prayer from the guard again.
+        w.npcs = [cow(32768 + 7)];
+        advance();
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        advance(3);
+        expect(w.active[10]).toBe(true);
+        scope.release();
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
 test('a holder turns its protection prayer off before the release: the guard flicks one that is left on to the end', () => {
     for (const left of [true, false]) {
         const { w, s, client, advance } = world({ level: 45 });
@@ -1819,6 +1861,46 @@ test('guard records a protectable hit once with its event tick, observed tile an
         candidate: { id: 81, index: 3, name: 'Cow' }, worn: -1, believed: -1, needed: 14, reason: 'protectable',
     });
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
+});
+
+test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
+    'a fall on the Wilderness course is no attack of a player: %s', text => {
+        const lines: string[] = [];
+        const { w, s, advance } = world({ points: 50 });
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        w.x = 3002; w.z = 3945;
+        advance(3);
+        w.messages.push({ tick: 4, text });
+        w.events = [{ tick: 4, type: 'damage_taken', targetType: 'player', damage: 15 }];
+        advance(3);
+        expect(w.toggles).toBe(0);
+        // The same damage with no such text is a player killer: it counts, and the guard answers it.
+        w.events = [...w.events, { tick: 7, type: 'damage_taken', targetType: 'player', damage: 9 }];
+        advance(3);
+        expect(w.toggles).toBeGreaterThan(0);
+        guard.stop();
+        expect(lines.filter(line => line.startsWith('PRAYER_DAMAGE '))).toHaveLength(1);
+        expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length))).toMatchObject({ taken: 24, protectableTaken: 9, takenFrom: { 'fall/none': 15, 'player/none': 9 } });
+    });
+
+test('a hit of an NPC in the tick that it spawns beside the player is not protectable, and the same hit one tick later is', () => {
+    const run = (seenTicks: number, step: number) => {
+        const lines: string[] = [];
+        const { w, s, advance } = world();
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        advance(3);
+        if (seenTicks) { w.npcs = [{ ...cow(-1), name: 'Vampire', distance: 1 }]; advance(seenTicks); }
+        w.x += step;
+        w.npcs = [{ ...cow(32768 + 7), name: 'Vampire', distance: 1 }];
+        w.events = [{ tick: 4 + seenTicks, type: 'damage_taken', targetType: 'player', damage: 2 }];
+        advance(1);
+        guard.stop();
+        return JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken;
+    };
+    expect(run(0, 2)).toBe(0);
+    expect(run(1, 2)).toBe(2);
+    // After a teleport or a staircase the script chooses the prayer before it arrives.
+    expect(run(0, 40)).toBe(2);
 });
 
 test('packet-counted practice keeps same-tick unknown hits separate without inventing an attacker', () => {

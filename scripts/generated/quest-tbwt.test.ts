@@ -3,7 +3,7 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { cairnClimbState, onCairnIsle, tbwtKeepsKnife, tbwtMeleeChoice } from './quest-tbwt';
+import { cairnClimbState, onCairnIsle, tbwtKeepsKnife, tbwtMeleeChoice, tbwtPutBowAway } from './quest-tbwt';
 
 test('the knife that sliced the banana stays in a pack with room', () => {
     // Practice run 51796739570, seed 9: 23 items after the slice, 23 at most later.
@@ -255,6 +255,20 @@ test('the jogre fight wields the melee weapon that the sweep took (HaggisIron pl
  expect(tbwtMeleeChoice([{ id: 1387 }, { id: 841 }], [], lv)).toBeUndefined();
 });
 
+test('the bow that shot the monkey leaves the hand for the next quests', async () => {
+    // The scimitar in the pack, with the bow and its arrows worn.
+    expect(tbwtMeleeChoice([{ id: 1329 }, { id: 1387 }], [{ id: 841 }, { id: 884, count: 9 }], () => 99)).toBe(1329);
+    const done = async (shot: boolean, blade: boolean) => {
+        const did: string[] = [];
+        await tbwtPutBowAway(shot, async () => { did.push('blade'); return blade; }, async () => { did.push('staff'); });
+        return did;
+    };
+    expect(await done(true, true)).toEqual(['blade']);
+    expect(await done(true, false)).toEqual(['blade', 'staff']);
+    // The strikes came from the staff, which stays.
+    expect(await done(false, true)).toEqual([]);
+});
+
 test('the Cairn Isle climb ends only after the whole 4-tile move west', () => {
     // HaggisIron plan-66 (live): from 2795 the server moved the bot to 2793, then 2791. The old wait ended at 2793.
     expect(cairnClimbState(2795, 2793, false)).toBe('moving');
@@ -280,7 +294,7 @@ test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear 
 });
 
 test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redundant Holy Lake and Musa Point detours', async () => {
-    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
+    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtMarinadeDrops, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep, tbwtSpearTrip } = await import('./quest-tbwt');
 
     // Only buy rum before Lubufu when the peninsula spear loop already returned to Musa Point.
     expect(tbwtBuyRumBeforeLubufu(true)).toBe(true);
@@ -290,6 +304,11 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 12_527 })).toBe(false);
     expect(tbwtBuyRumBeforeSpear({ spear: true, coins: 12_527 })).toBe(true);
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 59 })).toBe(true);
+    // The runes of a Falador Teleport take a live run straight to the hobgoblins; the other runs sail from Musa Point.
+    expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: true })).toBe('straight');
+    expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: false })).toBe('ship');
+    expect(tbwtSpearTrip({ live: true, onKaramja: false, teleport: false })).toBe('straight');
+    expect(tbwtSpearTrip({ live: false, onKaramja: true, teleport: false })).toBe('straight');
 
     // Keep 1 karambwanji after Lubufu until burnt jogre bones are pasted or marinated.
     expect(tbwtPostLubufuKjiKeep({ hasMarinade: false, hasJogrePaste: false })).toBe(1);
@@ -301,6 +320,10 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: true })).toBe(false);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: false })).toBe(true);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: false, hasMarinade: true, hasJogrePaste: false })).toBe(true);
+
+    // The pestle and mortar leaves the pack only for the 20 karambwanji of the lake: a weapon poison needs it later.
+    expect(tbwtMarinadeDrops(false)).toEqual([233]);
+    expect(tbwtMarinadeDrops(true)).toEqual([303, 3150]);
 });
 
 test('a resume knows Cairn Isle, its bridge and the foot of the rocks from the shore beside them', () => {

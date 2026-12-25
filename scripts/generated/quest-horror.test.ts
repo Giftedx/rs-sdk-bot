@@ -3,14 +3,26 @@ import { expect, test } from 'bun:test';
 import {
     basaltJumpWaitTicks,
     createJuniorCutsceneGate,
+    createJuniorFight,
     HORROR_BASALT_NORTH,
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
     horrorDoorEntered,
+    JUNIOR_GONE_TICKS,
     juniorDefeated,
     motherTarget,
+    razmireVisitPlanks,
 } from '../../packages/workers/src/quest/horror';
 import { chooseFluffsBoy } from './quest-fluffs';
+
+test('a visit to Razmire buys the planks of the lighthouse bridge only while Horror from the Deep is open', () => {
+    expect(razmireVisitPlanks(6, false, 20, 5000)).toBe(8);
+    expect(razmireVisitPlanks(6, true, 20, 5000)).toBe(6);
+    expect(razmireVisitPlanks(0, false, 20, 5000)).toBe(0);
+    // Free slots and coins limit the extra planks, never those of In Search of the Myreque.
+    expect(razmireVisitPlanks(6, false, 7, 5000)).toBe(7);
+    expect(razmireVisitPlanks(6, false, 20, 600)).toBe(6);
+});
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };
@@ -20,6 +32,23 @@ test('only a fresh lethal hit on the final junior starts missile cover before th
     expect(juniorDefeated({ ...junior, hp: 1 }, st)).toBe(false);
     expect(juniorDefeated({ ...junior, lastCombatTick: 9420 }, st)).toBe(false);
     expect(juniorDefeated(undefined, st)).toBe(false);
+});
+
+test('one state without the junior does not end its fight, and its death ends it on the next tick', () => {
+    const over = createJuniorFight(), st = { tick: 100 };
+    const alive = { id: 1344, hp: 70, lastCombatTick: 0 };
+    expect(over(alive, st)).toBe(false);
+    expect(over(undefined, st)).toBe(false);
+    expect(over({ ...alive, id: 1345 }, st)).toBe(false);
+    // Each look at the junior starts the count again.
+    for (let i = 1; i < JUNIOR_GONE_TICKS; i++) expect(over(undefined, st)).toBe(false);
+    expect(over({ ...alive, id: 1347 }, st)).toBe(false);
+    expect(over({ id: 1347, hp: 0, lastCombatTick: 99 }, st)).toBe(false);
+    expect(over(undefined, st)).toBe(true);
+    // A death that no state showed ends the fight too.
+    const unseen = createJuniorFight();
+    expect(unseen(alive, st)).toBe(false);
+    expect(Array.from({ length: JUNIOR_GONE_TICKS }, () => unseen(undefined, st))).toEqual([...Array(JUNIOR_GONE_TICKS - 1).fill(false), true]);
 });
 
 test('the emergence animation does not trigger movement or melee protection', () => {

@@ -10,7 +10,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
 import { cutPassed } from './cut-row';
-import { PLAN_ROW_SCRIPT, PLAN_ROWS, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
+import { PLAN_ROW_SCRIPT, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
     id: string;
@@ -113,7 +113,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
         if (stage.id === firstGap) break;
         stages.push(stage);
         const row = stage.args![1]!;
-        const spec = PLAN_ROWS[row];
+        const spec = planRowInfo(stage.id)?.spec;
         const checkSaves = spec && 'steps' in spec ? spec.checkSaves : undefined;
         const partner = STAGED_HELPER[row];
         const companions = staged && partner ? [{suffix:'p',preset:partner}] : stage.needsAlt ? PLAN_ROW_COMPANIONS[row] : undefined;

@@ -15,6 +15,7 @@ import {
     barbarianOutpost,
     basaltJumpWaitTicks,
     createJuniorCutsceneGate,
+    createJuniorFight,
     HORROR_BASALT_NORTH,
     HORROR_BASALT_SOUTH,
     horrorBridgeGapCrossed,
@@ -236,6 +237,8 @@ try {
             const t3 = q.s.tick();
             // Count the item: the previous item's message can land on this tick, and it would skip this slot.
             const n0 = q.cnt(id);
+            // An item that the pack does not hold went into the wall before a stop.
+            if (!n0) continue;
             const placed = () => q.cnt(id) < n0 || msgSince(/no space to put/i, t3 + 1);
             for (let i = 0; i < 3 && !placed(); i++) {
                 await q.guard(`wall ${name}`);
@@ -292,9 +295,9 @@ try {
                     if (magicLvl >= 35 && q.cnt(562) > 25 && q.castsWith(JR_BOLT)) return { comp: 'magic:fire_bolt', runes: JR_BOLT };
                     return undefined;
                 };
-                const jrCutscene = createJuniorCutsceneGate();
+                const jrCutscene = createJuniorCutsceneGate(), jrOver = createJuniorFight();
                 let jrAtkAt = -10;
-                for (let k = 0; k < 360 && npcId(JR_IDS); k++) {
+                for (let k = 0; k < 360 && !jrOver(npcId(JR_IDS), q.st()); k++) {
                     await q.guard('junior');
                     const n = npcId(JR_IDS);
                     const jrReady = jrCutscene.ready(n, q.T());

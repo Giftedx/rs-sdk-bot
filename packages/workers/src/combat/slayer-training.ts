@@ -1525,9 +1525,14 @@ export async function rechargeSlayerPrayer(
         recharge?: typeof rechargeCombatAltarIfLow;
     } = {},
 ): Promise<boolean> {
-    await (deps.leave ?? leaveCamp)(s, walk, stop);
-    // The altar search serves the surface only, and Chaeldar gives her task in Zanaris.
-    if (!stop() && s.sdk.getState()?.player && inZanarisRealm(s.sdk.getState()!.player!)) await walk(LUMBRIDGE_CHURCH, 3);
+    // On foot the way out of the hellhound chambers passes the poison spiders, and the dose of the task covers the way in alone.
+    const teleport = inHellhoundChambers(s.sdk.getState()?.player)
+        && canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
+    if (!teleport) await (deps.leave ?? leaveCamp)(s, walk, stop);
+    // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
+    // Magic Guild, where the row buys its runes, is on floor 1.
+    const at = s.sdk.getState()?.player;
+    if (!stop() && at && (teleport || inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
@@ -2553,6 +2558,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await rechargeSlayerPrayer(s, walk, stop, 'Slayer');
                 if (stop()) break;
                 if (slayerAltarDue(s.sdk.getState()?.prayers?.prayerPoints ?? 0, false)) throw Error('Slayer altar trip gave no Prayer points');
+                // Each way into the hellhound chambers needs a dose of its own.
+                if (taverleyTask) await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                 await enterSite();
                 activeSite = site;
                 skipNpcUntil.clear();

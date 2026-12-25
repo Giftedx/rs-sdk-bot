@@ -41,6 +41,9 @@ export const BAKER_EAST_BLOCKERS = [
 ] as const;
 export const BAKER_STALL_FOOD = [1891, 2309, 1901] as const; // cake, bread, chocolate slice (stealing.dbrow loot)
 export const STALL_COMBAT_WAIT_TICKS = 12;
+/** The view past the stall, the boxes and the barrel. Nobody stands on one of them, so nobody sees from there. */
+export const bakerEastSight: StallSight = (x, z, toX, toZ) =>
+    !BAKER_EAST_BLOCKERS.some(b => x >= b.x && x < b.x + b.width && z >= b.z && z < b.z + b.length) && geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
 const STALL_NAME = /^baker'?s stall$/i;
 const GUARD = /^guard$/i;
 const BAKER_COMBAT_REFUSAL = /can't steal from the market stall during combat/i;
@@ -200,7 +203,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
     const start = s.tick();
     const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
     if (!recipe) throw Error('stealing_bakery_stall recipe missing');
-    const ownerSight: StallSight = o.sight ?? ((x, z, toX, toZ) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS));
+    const ownerSight: StallSight = o.sight ?? bakerEastSight;
     // A guard looks past the same boxes and barrel, and past each stall that shows.
     const stalls = o.sight ?? (await stallSight(s, recipe));
     const sight: StallSight = (x, z, toX, toZ, level) => ownerSight(x, z, toX, toZ, level) && (!stalls || stalls(x, z, toX, toZ, level));

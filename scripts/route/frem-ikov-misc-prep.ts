@@ -1,6 +1,7 @@
 // Strict prep for the qp-frem-ikov-misc row: raw shark (The Fremennik Trials), gold ring fallback (Throne of
 // Miscellania), and 20 limpwurt roots + Fletching 65 Yew shortbow (Temple of Ikov).
-// Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>]
+// `exit` only leaves the lighthouse, where Horror from the Deep ends: no walk of another worker starts there.
+// Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>]
 import { accountOf, finish, getWorld, openBot, sessionDied, settle } from '../../packages/core/src/bot';
 import { bankOpenNow, bankShut, ensureBankOpen, leaveBank, walkFromBank, withdrawBatchFast } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -1419,7 +1420,8 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
     const qFlags = questFlags((s as { client?: unknown }).client) ?? [];
     const questKnown = qFlags.some(q => q.state !== 'unknown');
-    const bigBonesTarget = questKnown
+    // IKOV_BIG_BONES=0: the bone yard of a later row gives the Prayer XP, also when the hunt has raised Ranged before a stop.
+    const bigBonesTarget = process.env.IKOV_BIG_BONES === '0' ? 0 : questKnown
         ? ikovBigBonesTarget({
               prayerXp: s.sdk.getSkill('Prayer')?.experience ?? 0,
               rangedXp: s.sdk.getSkill('Ranged')?.experience ?? 0,
@@ -1646,8 +1648,8 @@ if (import.meta.main) {
     const capArg = process.argv.find(a => /^CAP=\d+$/.test(a));
     const siteArg = (Object.keys(HOBGOBLIN_SITES) as HobgoblinSite[]).find(k => process.argv.includes(`HOB_SITE=${k}`));
     const cap = capArg ? Number(capArg.split('=')[1]) : mode === 'ikov' ? 30000 : 12000;
-    if (!account || (mode !== 'sharks' && mode !== 'misc' && mode !== 'ikov')) {
-        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov> [CAP=<ticks>] [HOB_SITE=peninsula|ice-dungeon]');
+    if (!account || (mode !== 'sharks' && mode !== 'misc' && mode !== 'ikov' && mode !== 'exit')) {
+        throw Error('Usage: bun scripts/route/frem-ikov-misc-prep.ts <account> <sharks|misc|ikov|exit> [CAP=<ticks>] [HOB_SITE=peninsula|ice-dungeon]');
     }
     let s: Session | undefined;
     try {
@@ -1661,7 +1663,7 @@ if (import.meta.main) {
         if (!rh.ok) throw Error(rh.detail ?? 'Rellekka low-hp recovery failed');
         if (mode === 'sharks') await prepSharks(s, deadlineTick);
         else if (mode === 'misc') await prepMisc(s, deadlineTick);
-        else await prepIkov(s, deadlineTick, siteArg);
+        else if (mode === 'ikov') await prepIkov(s, deadlineTick, siteArg);
         await finish([s], true, `frem-ikov-misc-prep ${mode} ok`);
     } catch (e) {
         if (s) await settle([s], false, String(e));

@@ -122,6 +122,7 @@ Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains categor
 Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
 
 A run with `--ready-only` plays a row only after its practice proof is in `scripts/ironman-live-run/ready-rows.json`. It waits logged out at the first row that is not ready.
+An account whose order has `cuts` in `packages/planner/src/ironman-seeds.json` also needs its own whole practice route in `orders` of that file.
 Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
 Check the action and packet traces separately. Qualification never starts a live run.
 

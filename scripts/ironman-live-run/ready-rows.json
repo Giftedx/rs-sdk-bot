@@ -791,5 +791,29 @@
    "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 7/7/8 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
    "method": "KEEP: aio-skiller magic own-curse 99; auto-skips in 7-8 t when Magic is already 99 from magic-alch-lundail, sealing all 22 public boards (20x99 skills + 147 QP)."
   }
+ },
+ "orders": {
+  "HardRockCafe": {
+   "practice": "hosted route chain 51855714391 (commit 5f52e4651f of #3688, seeds 7/8/9, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0): 3/3 --account HardRockCafe --qualify (79/79 receipts a seed, packet frames of 442/442 sessions complete, clocks 236539/237594/239137 t)",
+   "cuts": [
+    "camp-99",
+    "bone-yard",
+    "horror-scorpion-late",
+    "trials-late",
+    "chompy-late",
+    "small-reserve",
+    "no-steel-kit",
+    "two-smithing-picks",
+    "forging-laws",
+    "all-strings",
+    "pirate-early",
+    "sheep-herder-early",
+    "monks-friend-early",
+    "river-fish",
+    "early-lundail",
+    "first-quests-carry",
+    "glass-relog"
+   ]
+  }
  }
 }

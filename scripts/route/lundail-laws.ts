@@ -8,6 +8,8 @@
 //   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
+//   [LAPS_TO_AGILITY=<level>: laps of the Wilderness Agility course on the way out, less the Agility XP of open quests]
+//   ["LATE_QUESTS=<journal name>,...": quests whose Magic and Agility XP come too late to count]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
 // extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
@@ -20,9 +22,10 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay, onWildLapsWay } from '../../packages/workers/src/quest/legends-prep';
+import { pendingQuestAgilityXp, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { parseLateQuests, pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
@@ -146,6 +149,14 @@ export function parseNaturesToLevel(v: string | undefined): number | undefined {
     return n;
 }
 
+/** LAPS_TO_AGILITY, or undefined when the trip runs no laps. The ridge of the course needs Agility 52. */
+export function parseLapsToAgility(v: string | undefined): number | undefined {
+    if (v === undefined || v === '') return undefined;
+    const n = Number(v);
+    if (!Number.isSafeInteger(n) || n < 53 || n > 99) throw Error(`LAPS_TO_AGILITY=${v}: expected 53..99 (the course needs Agility 52)`);
+    return n;
+}
+
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
@@ -159,6 +170,8 @@ if (import.meta.main) {
     let held: Record<number, number>;
     let funded: Record<number, number>;
     let topUp: ReturnType<typeof parseSuperheatTopUp>;
+    let lapsTo: number | undefined;
+    const late = parseLateQuests(process.env.LATE_QUESTS);
     let packKeep: ReturnType<typeof parsePackKeep>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
@@ -166,6 +179,7 @@ if (import.meta.main) {
         held = parseRunesHeld(process.env.RUNES_HELD);
         funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
+        lapsTo = parseLapsToAgility(process.env.LAPS_TO_AGILITY);
         packKeep = parsePackKeep(process.env.PACK_KEEP);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
@@ -184,8 +198,15 @@ if (import.meta.main) {
             waitTicks: (ticks = 1) => q.waitTicks(ticks),
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
-        const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos());
-        let bank = await lundailStartBank(handle);
+        const questDone = () => {
+            const flags = questFlags(q.s.client);
+            return (name: string) => !!flags?.some((f) => f.name === name && f.state === 'complete');
+        };
+        const laps = lapsTo !== undefined && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 0) >= 52
+            ? { left: (crossings: number) => wildernessLapsTo(q.s.sdk.getSkillXp('Agility') ?? 0, lapsTo!, pendingQuestAgilityXp(questDone(), late), crossings) }
+            : undefined;
+        const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos()) || (!!laps && onWildLapsWay(q.pos()));
+        let bank = await lundailStartBank(handle, laps);
         const inCellar = inLundailCellar(q.pos());
         const worn = (): { id: number }[] => (q.st()?.equipment ?? []).filter((e: any) => typeof e?.id === 'number');
         const addCounts = (to: Readonly<Record<number, number>>, items: readonly { id: number; count?: number }[]) => {
@@ -214,7 +235,7 @@ if (import.meta.main) {
         }
         const rawLawShort = lundailRawLawShort(bank, parsed.want);
         const flags = process.env.MAGIC_PENDING_XP === 'quests' ? questFlags(q.s.client) : null;
-        const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp((name) => flags.some((f) => f.name === name && f.state === 'complete')) : 0);
+        const magicXp = (q.s.sdk.getSkillXp('Magic') ?? 0) + (flags ? pendingQuestMagicXp(questDone(), late) : 0);
         // A Superheat top-up names its whole buy: no preset runes of later rows.
         let runes = topUp
             ? [...lundailHeldShort(bank, held), ...lundailSuperheatShort(bank, topUp.total, topUp.leave)]
@@ -250,6 +271,7 @@ if (import.meta.main) {
                     onGundaiBanked: (info) => {
                         gundaiBank = info.bank;
                     },
+                    ...(laps ? { laps } : {}),
                 },
             );
             if (gundaiBank) {

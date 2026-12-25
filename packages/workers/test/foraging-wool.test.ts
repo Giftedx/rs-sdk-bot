@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import type { Session } from '../../core/src/inprocess';
+import { registerSessionPrayer } from '../../core/src/prayer-guard/hold';
 import * as walking from '../../core/src/walk';
 import { woolBridgePlan } from '../src/gather/foraging';
 
@@ -17,7 +18,7 @@ test('the shears bridge crossing applies only to the observed Varrock surface ha
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
 import { ballsToLevel, DUKE_TALISMAN_PLAN, fireKitSlots, inSheepPen, pickWoollySheep, lightFire, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeAshes, takeGroundShears } from '../src/gather/foraging';
 
-function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
+function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2, flickEvery = 0 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
     const ballItem = { name: 'Ball of wool', count: 1 };
     const makeX = { componentId: 8871, index: 4, text: 'Make X' };
@@ -34,6 +35,7 @@ function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, s
     let menu = false;
     let prompt = false;
     let levelUp = false;
+    let holds = 0;
     const submissions: number[] = [];
 
     const session = {
@@ -44,6 +46,8 @@ function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, s
                 if (!active) return;
                 tick++;
                 if (pending && wool === 0) pending = 0;
+                // The flick of a prayer clears the queue on the server.
+                if (flickEvery && !holds && tick % flickEvery === 0) pending = 0;
                 if (pending && tick % 2 === 0) {
                     pending--;
                     wool--;
@@ -114,7 +118,8 @@ function spinningWheel({ dropSpins = 0, loseOutput = false, interrupt = false, s
             },
         },
     } as unknown as Session;
-    return { session, submissions, sameTick, clicks, make10, makeX, supplies: () => ({ wool, balls }) };
+    registerSessionPrayer(session.sdk, () => { holds++; return { release: () => { holds--; } }; });
+    return { session, submissions, sameTick, clicks, make10, makeX, holds: () => holds, supplies: () => ({ wool, balls }) };
 }
 
 // Tick-accurate double of spinning.rs2: OPLOCU converts immediately on tick T and sets p_delay(2) (delayedUntil = T + 3,
@@ -281,6 +286,16 @@ test('quest wool submits one wool batch and counts only the new balls', async ()
     expect(await spinQuestWool(f.session, () => false)).toBe(3);
     expect(f.submissions).toEqual([3]);
     expect(f.supplies()).toEqual({ wool: 0, balls: 5 });
+});
+
+test('quest wool holds the flicks of a prayer that a fight left on, and gives the guard back', async () => {
+    const f = spinningWheel({ flickEvery: 2 });
+    expect(await spinQuestWool(f.session, () => false)).toBe(3);
+    expect(f.submissions).toEqual([3]);
+    expect(f.holds()).toBe(0);
+    const lost = spinningWheel({ loseOutput: true });
+    await expect(spinQuestWool(lost.session, () => false)).rejects.toThrow('wool conversion unobserved');
+    expect(lost.holds()).toBe(0);
 });
 
 test('quest wool rejects a debit without matching balls', async () => {

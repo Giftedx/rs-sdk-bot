@@ -1427,12 +1427,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /"made":56/.test(s),
     }),
     // Batch 3D: strict flax picking + spinning 348 bow strings, Entrana bankless glass vs Seers flax, and banked/chopped willow fletching.
-    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', 'PRODUCT_TARGET=348', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
-      key: 'extra:flax-bowstrings-348', timeoutMs: 600_000,
+    // 476 strings are 17 loads, one for each willow longbow to Fletching 99 (ironman-schedule.ts ORDER_CUTS all-strings).
+    ...[348, 476].map(strings => skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', `PRODUCT_TARGET=${strings}`, 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: `extra:flax-bowstrings-${strings}`, timeoutMs: 600_000,
       output: /"stringsBank":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10, Agility: 50, Hitpoints: 30 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
-      pass: s => ok(s) && /SPIN_BANK .*"stringsBank":348\b/.test(s),
-    }),
+      pass: s => ok(s) && new RegExp(`SPIN_BANK .*"stringsBank":${strings}\\b`).test(s),
+    })),
     skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'MAX_MAKE=10', 'CAP=2500'], {
       key: 'extra:entrana-glass-10', timeoutMs: 300_000,
       output: /"xpPerTick":([\d.]+)/,
@@ -1539,12 +1540,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && / died=false /.test(s),
     }),
     // The ironman row fletch-willow from NotHaggis's bank at Fletching 73, with the axe it has when other players hold the
-    // Heroes' Guild runite rocks (mithril) and with the rune axe (contested-defer.ts SPEED_ONLY_REQUIRES).
-    ...([['mithril', 1355], ['rune', 1359]] as const).map(([axe, id]) =>
+    // Heroes' Guild runite rocks (mithril) and with the rune axe (contested-defer.ts SPEED_ONLY_REQUIRES), and with a string
+    // for each bow (ironman-schedule.ts ORDER_CUTS all-strings).
+    ...([['mithril', 1355, 348], ['rune', 1359, 348], ['rune', 1359, 476]] as const).map(([axe, id, strings]) =>
       skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_STRING_RESERVE=2', 'FLETCH_TARGET=99', 'CAP=80000'], {
-        key: `extra:fletch-willow-73-${axe}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+        key: `extra:fletch-willow-73-${axe}${strings === 348 ? '' : '-all-strings'}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 73, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74 },
-          bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 148 }] },
+          bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: strings }, { id: 58, count: 148 }] },
         pass: s => ok(s) && / died=false /.test(s) && new RegExp(`axe=${axe} `).test(s),
       })),
     // The row fletch-willow stopped after its cut step, through the live path from the Heroes' Guild basement with NotHaggis's
@@ -2982,6 +2984,16 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99 },
         inventory: [{ id: 995, count: 12805 }],
         bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
+    // The same buy with the laps that the alch row runs when the Fremennik Trials come after Legends' Quest (plan-stages.ts
+    // 'trials-late'): Agility 82 with the Agility quests from Underground Pass on still open leaves 5 laps.
+    { key: 'extra:lundail-wild-laps', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['scripts/route/lundail-laws.ts 126 RUNES_HELD=554:9,555:7,556:209,557:3 LAPS_TO_AGILITY=99 "LATE_QUESTS=The Fremennik Trials"'], timeoutMs: 600_000,
+      pass: s => ok(s) && /\bLUNDAIL_LAWS \{"want":126,"bought":126,/.test(s) && /\bLUNDAIL_LAPS \{"laps":5,[^\n]*"left":0,"at":\[\d+,\d+\]\}/.test(s),
+      output: /RESULT ok lundail-laws .* ticks=(\d+)/,
+      presetConfig: { position: { x: 2618, z: 3332, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 43, Magic: 66, Thieving: 99, Agility: 82 },
+        inventory: [{ id: 995, count: 12805 }],
+        bank: [{ id: 995, count: 4484 }, { id: 1329, count: 1 }, { id: 333, count: 20 }, { id: 554, count: 7 }, { id: 555, count: 3 }, { id: 556, count: 20 }] } },
     // Live HaggisBTW before the Morytania chain (plan-stages.ts MORYTANIA_LAW_STEP): 5 laws, 16,038 coins, from Draynor.
     { key: 'extra:lundail-laws-morytania', script: 'scripts/chain.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['scripts/route/lundail-laws.ts 32 RUNES_HELD=554:9,555:7,556:107,557:3'], timeoutMs: 600_000,
@@ -3363,13 +3375,14 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s) && /"barsSuperheated":0,/.test(s),
     },
-    // The row's furnace work with and without the steel for Horror from the Deep and In Search of the Myreque (STEEL_KIT).
-    ...(['', ' STEEL_KIT=38,1'] as const).map((kit): BenchCase => ({
-      key: kit ? 'extra:smith-steel-kit' : 'extra:smith-steel-kit-off',
+    // The row's furnace work with and without the steel for Horror from the Deep and In Search of the Myreque (STEEL_KIT),
+    // and without the steel for the 4 bars and 100 tips that the order cut small-reserve keeps.
+    ...([['', '119', '750'], [' STEEL_KIT=38,1', '119', '750'], ['', '4', '100']] as const).map(([kit, bars, tips]): BenchCase => ({
+      key: bars === '4' ? 'extra:smith-small-reserve' : kit ? 'extra:smith-steel-kit' : 'extra:smith-steel-kit-off',
       engineEnv: { NODE_MEMBERS: 'true' },
       script: 'scripts/chain.ts',
       preset: 'fresh_lumbridge',
-      scriptArgs: [`scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=750${kit}`],
+      scriptArgs: [`scripts/route/smith-iron-furnace.ts 99 ${bars} iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${tips}${kit}`],
       timeoutMs: 3_600_000,
       output: /"ticks":(\d+)/,
       presetConfig: {
@@ -3377,7 +3390,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Mining: 61, Smithing: 87, Magic: 65, Attack: 70, Strength: 70, Defence: 60, Hitpoints: 60, Agility: 40 },
         bank: [{ id: 1271, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 2347, count: 1 }, { id: 995, count: 30000 }],
       },
-      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && /"ironBarsBanked":(119|1[2-9]\d),/.test(s)
+      pass: s => /ok=1 failed=0/.test(s) && /"smithingLevel":99,/.test(s) && (bars === '4' ? /"ironBarsBanked":(?:[4-9]|\d\d+),/ : /"ironBarsBanked":(119|1[2-9]\d),/).test(s)
         && (!kit || /"steelKit":\{"nailBars":19,"hammerBars":3\}/.test(s)),
     })),
     // Strict rune-axe worker from bank-staged bronze pickaxe + knife + log (pre-rune-pickaxe route order).

@@ -410,6 +410,44 @@ test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async
     expect(walks).toEqual([3207]);
 });
 
+// Hosted route run 51760754012 seed 7: the row began with 1 Prayer point in the store of the Magic Guild and ended there.
+test('a Prayer trip from an upper floor goes to the ground before the altar search', async () => {
+    let at = { worldX: 2592, worldZ: 3090, level: 1 };
+    const walks: number[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const trip = () => rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test',
+        { leave: async () => {}, recharge: async () => at.level === 0 });
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+    // From the ground the search takes the nearest altar itself.
+    at = { worldX: 2651, worldZ: 3290, level: 0 };
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+});
+
+// Hosted route run 51789265475 seed 9: the way out on foot and the second way in poisoned an account without a dose, and the row ended.
+test('a Prayer trip from the hellhound chambers leaves by teleport', async () => {
+    const runes = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 557, count: 1 }];
+    const trip = async (worldX: number, worldZ: number, inventory: { id: number; count: number }[]) => {
+        let at = { worldX, worldZ, level: 0 };
+        const calls: string[] = [];
+        const s = { sdk: { getState: () => ({ player: at }), getInventory: () => inventory, getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+        const ok = await rechargeSlayerPrayer(s, async p => { calls.push('walk ' + p.x + ' ' + p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test', {
+            leave: async () => { calls.push('leave'); at = { worldX: 2884, worldZ: 3398, level: 0 }; },
+            recharge: async () => at.worldZ < 6400,
+        });
+        expect(ok).toBe(true);
+        return calls;
+    };
+    expect(await trip(2860, 9840, runes)).toEqual(['walk 3243 3207']);
+    expect(await trip(2860, 9840, [])).toEqual(['leave']);
+    // The other camps of the dungeon have no spider on the way out.
+    expect(await trip(2905, 9800, runes)).toEqual(['leave']);
+    // The second way in takes the supplies of the task again: a dose, when the pack holds none.
+    const hunt = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8').split("throw Error('Slayer altar trip gave no Prayer points')")[1]!;
+    expect(hunt.slice(0, hunt.indexOf('await enterSite();'))).toContain('if (taverleyTask) await slayerSupplies(');
+});
+
 test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {
     for (const id of [1215, 1231, 1305, 1333, 4151]) expect(wantsDroppedScimitar(id)).toBe(false);
     for (const id of [undefined, 1287, 1289]) expect(wantsDroppedScimitar(id)).toBe(true);

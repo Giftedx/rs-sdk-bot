@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ironmanOfSave, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import { keepEndSave, minEndPlaytime } from './bench-exec';
-import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
+import { assertProbeSpan, auditStart, cacheKey, checkSegmentIronman, failedSessionProgress, ironmanStart, guessSlices, joinProbeHash, orderSpeculationPlan, parseLedgers, parseSlice, pinIronmanClock, pinProbeSettings, PROBE_SETS, probeDeadline, probeSetsOk, probeStart, sessionRowTicks, spanStart, speculationPlan, verifyLine, withinProbeDeadline } from './route-chain';
 
 test('single and span probes record client packets with live clocks and random events off', () => {
   for (const span of [false, true]) {
@@ -153,6 +153,20 @@ describe('route chain', () => {
       expect(probeStart(dir, 7, 'cooks-assistant')).toBe(path);
       writeFileSync(path, withSavePlaytime(bytes, 4));
       expect(() => probeStart(dir, 7, 'cooks-assistant')).toThrow('checkpoint mismatch');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+  test('a span probe from the row save of a whole route starts with full shops, and leaves that save as it is', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'span-start-'));
+    try {
+      const save = join(dir, 'plan-60-herb-druids.sav');
+      writeFileSync(save, 'a save');
+      const copy = spanStart(save, 7, join(dir, 'out'));
+      expect(copy).toBe(join(dir, 'out', 'plan-60-herb-druids.sav'));
+      expect(readFileSync(copy, 'utf8')).toBe('a save');
+      expect(JSON.parse(readFileSync(copy + '.shops.json', 'utf8'))).toEqual({ sha256: createHash('sha256').update('a save').digest('hex'), remaining: {} });
+      expect(existsSync(save + '.shops.json')).toBe(false);
+      // A save with its own empty shops starts as it is.
+      expect(spanStart(copy, 7)).toBe(copy);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   test('independent audit only uses matching saves from the same successful seed', () => {

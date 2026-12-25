@@ -803,6 +803,13 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
     return order ? [...order] : undefined;
 }
 
+/** The cuts of `account`'s order (the seeds file's `cuts`, keys of ORDER_CUTS); none for an account that names none. */
+export function loadIronmanAccountCuts(account: string | undefined, path = IRONMAN_SEEDS_FILE): string[] {
+    if (!account || !existsSync(path)) return [];
+    const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
+    return [...raw.cuts?.[account] ?? []];
+}
+
 /** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */
 export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;
@@ -810,17 +817,18 @@ export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | unde
     return raw.next ? [...raw.next] : undefined;
 }
 
-export const IRONMAN_SEEDS_ABOUT = 'orders: the best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search. accounts: the realistic order of one live account (scripts/ironman-live-run/plan-stages.ts planOrder, chosen by live-runner.ts --account), with the rows the account played at the same index as in orders.realistic. next: the best realistic order for a fresh account.';
+export const IRONMAN_SEEDS_ABOUT = 'orders: the best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search. accounts: the realistic order of one live account (scripts/ironman-live-run/plan-stages.ts planOrder, chosen by live-runner.ts --account), with the rows the account played at the same index as in orders.realistic. cuts: the changes of rows that one account order plays (ORDER_CUTS in ironman-schedule.ts). next: the best realistic order for a fresh account.';
 
 /** Store `order` as the mode's seed in the seeds file; the other mode's seed, the account orders and the next order stay. */
 export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
     const raw = existsSync(path)
-        ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] }
+        ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; cuts?: Record<string, string[]>; next?: string[] }
         : {};
     const out = {
         about: IRONMAN_SEEDS_ABOUT,
         orders: { ...raw.orders, [mode]: [...order] },
         ...(raw.accounts ? { accounts: raw.accounts } : {}),
+        ...(raw.cuts ? { cuts: raw.cuts } : {}),
         ...(raw.next ? { next: raw.next } : {}),
     };
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
@@ -829,11 +837,12 @@ export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IR
 /** Store `order` as one live account's order (`ironman-cli.ts --account <name> --keep <n> --write-account`), or as the
  *  next order when `account` is undefined; everything else in the seeds file stays. */
 export function writeIronmanAccountOrder(account: string | undefined, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] };
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; cuts?: Record<string, string[]>; next?: string[] };
     const out = {
         about: IRONMAN_SEEDS_ABOUT,
         orders: raw.orders ?? {},
         accounts: account === undefined ? raw.accounts : { ...raw.accounts, [account]: [...order] },
+        ...(raw.cuts ? { cuts: raw.cuts } : {}),
         next: account === undefined ? [...order] : raw.next,
     };
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
@@ -1589,13 +1598,13 @@ export function trySimulate(
 }
 
 /**
- * One quest that another row plays in an order that trains every skill before the last quests (skillsFirst). Legends'
+ * One quest that another row plays in an order that plays the quests of no open skill late (questsLate). Legends'
  * Quest needs 107 Quest Points, so the rows before it hold the quests with the most points a tick, and a quest that
  * trains no open skill waits: Romeo & Juliet gives 5 points in about 360 ticks, Throne of Miscellania 1 in about 1,200
  * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
  * 3,600 ticks with their kit and meals. Ernest the Chicken and Black Knight's Fortress give 7 in about 1,000. `first`: the quest opens its new row.
  */
-export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true }
+export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true; /** The XP that moves with the quest. */ xp?: Partial<Record<Skill, number>> }
 export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     // Family Crest ends in Varrock and Priest in Peril starts there.
     { quest: 'Romeo & Juliet', qp: 5, ticks: 360, from: 'qp-free-late', to: 'family-crest' },
@@ -1608,25 +1617,222 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
 ];
 
-/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, else none. */
-export function questMoves(order: readonly string[]): readonly QuestMove[] {
-    const late = order.indexOf('qp-free-late');
-    return ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+/**
+ * A change of rows that one account's order plays (ironman-seeds.json `cuts`). An order without cuts keeps every row, so a
+ * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
+ * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row ends with a
+ * staff in the hand when the pack holds no blade, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need one
+ * (hosted runs 51764164067 and 51764167670). Throne of Miscellania closes the row: with 1,920 coins in the pack and the bank
+ * it spends them all on flowers, and Big Chompy Bird Hunting then has none for its feathers (stop tests of run 51782009217).
+ */
+export interface OrderCut {
+    /** Quests that another row plays. They stand before the SKILLS_FIRST_MOVES of the same row and replace a move of the same quest. */
+    moves?: readonly QuestMove[];
+    /** The planner rows that the cut changes, after the moves. */
+    rows?: Readonly<Record<string, (row: IronmanActivity) => IronmanActivity>>;
+}
+/** The Ranged XP of the root hunt of Temple of Ikov with a magic shortbow: about 116 hobgoblins and ice spiders shot
+ *  instead of cut (frem-ikov-misc-prep.ts). The hunt shoots when arrows-own stands before qp-frem-ikov-misc. */
+export const BOW_HUNT_RANGED_XP = 351_000;
+/** The XP that the Fremennik Trials give in each of ten skills (quest_viking.rs2). Agility alone is below 99 by then. */
+export const TRIALS_XP = 70_310;
+/** The XP of Horror from the Deep in Ranged, Magic and Strength (quest_horror.rs2), and the ticks of 72 High Alchemy casts
+ *  (1,625 XP, 5 ticks) for the Magic part. */
+export const HORROR_XP = 116_550;
+const HORROR_ALCH_TICKS = 360;
+/** The way from Lundail's hut to the Wilderness Agility course and four laps of it. Five laps took 475, 510 and 501 ticks
+ *  (extra:lundail-wild-laps against extra:lundail-laws-pack-coins, hosted run 51763087306), and a lap takes 66. */
+const WILD_LAPS_TICKS = 430;
+/** The bars and tips that `small-reserve` does not make: 73 fewer bars at 11.8 ticks and 43 fewer bars of tips at 4.3,
+ *  less 17 more platebodies at 8.8 for the XP (planSmithFurnaceLoop from 573,122 XP). From a lower start the row takes 1,745,
+ *  1,789 and 2,303 ticks less (extra:smith-small-reserve against extra:smith-steel-kit-off, hosted run 51766232902). */
+const SMALL_RESERVE_TICKS = 950;
+/** One lap of the Wilderness course, with its falls. */
+const WILD_LAP_TICKS = 67;
+/** One skill pick of Irena (irena.rs2 irena_xpreward). */
+const TOURIST_TRAP_PICK_XP = 116_250;
+/** The planner restocks Lundail's natures from the Superheat row on, one in 300 ticks, and that row is now shorter. A run
+ *  has the full shelf at the alch row (248 natures bought), because lundail-runes bought the natures of the Superheat row. */
+const SHORT_ROW_CASTS = 20;
+/** The gnome course from level 1 to 25 inside The Grand Tree, with its way in and out: 1,740, 1,655 and 1,718 ticks against
+ *  1,498, 1,577 and 1,553 (extra:sweep-grandtree-course-laps against extra:sweep-grandtree-course, hosted run 51776904956). */
+const GNOME_25_TICKS = 162;
+/** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
+export const ALL_BOW_STRINGS = 476;
+/** 128 more strings at the Gnome Stronghold: 3,531, 3,546 and 3,549 ticks for 476 (hosted runs 51776887548 and 51776897765)
+ *  against 2,580 for 348. At Seers' Village extra:flax-bowstrings-476 takes 961, 964 and 964 more than
+ *  extra:flax-bowstrings-348 (hosted run 51771335400). And the pace of the willow row with a string for each bow. */
+const ALL_STRINGS_TICKS = 960, ALL_STRINGS_WILLOW_PACE = 1.27;
+/** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
+ *  extra:smith-forging-walk, hosted run 51275484044). */
+const FORGING_LAWS_TICKS = 279;
+/** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
+ *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
+const STEEL_KIT_TICKS = 350;
+const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
+    const { floor, realistic, ...rest } = row.setupTicks!;
+    return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
+};
+const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
+    const { floor, realistic, ...rest } = row.ticks!;
+    return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
+};
+const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
+/** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
+const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
+    ...row,
+    label: 'Loop C2: 3-Tick Fly Fishing and the fire at the Lumbridge river -> Fishing 99 and Cooking 99',
+    place: 'lumbridge', minLevel: { fishing: 20, cooking: 25 }, requires: ['sea-slug'],
+    coins: { cost: 4412, source: 'extra:river-order-kit (hosted run 51752929176, seeds 7, 8 and 9): 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant' },
+    train: {
+        skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 },
+        xpPerTick: {
+            floor: 211.87, realistic: 208.68, evidence: 'MEASURED',
+            source: "extra:river-order-kit, hosted lockstep run 51752929176: the fish step takes 4,036, 3,955 and 4,050 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
+        },
+    },
+    setupTicks: {
+        floor: 18, realistic: 20, evidence: 'MEASURED',
+        source: 'The kit on the way to Imp Catcher (hosted run 51752929176): the kit step and the Imp Catcher step of extra:river-order-kit take 370, 370 and 379 ticks, the Imp Catcher step of extra:river-order-plain 352, 352 and 354.',
+    },
+    evidence: 'MEASURED',
+    source: 'extra:fish-cook-lumbridge-fire 4,143/4,068/4,102 ticks against extra:fish-cook-shilo-fire 4,277/4,246/4,216 at seeds 7/8/9 (hosted run 51752929176)',
+});
+/** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
+const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
+/** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
+const EARLY_LUNDAIL_COINS = 14_054;
+export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+    // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
+    'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
+    // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
+    'bone-yard': {},
+    // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
+    'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // The first rows take the kit of the later ones on their way.
+    'first-quests-carry': {},
+    // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
+    // the way from Lundail give the Agility XP in about an eighth of the ticks.
+    'trials-late': {
+        moves: [
+            { quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true,
+                xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) },
+            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
+        ],
+        rows: { 'magic-alch-lundail': row => setup(WILD_LAPS_TICKS)(moreXp('agility', TRIALS_XP)(row)) },
+    },
+    // Horror from the Deep takes Gunnjorn's key inside the Barbarian Outpost, whose gate needs the Barcrawl of Scorpion
+    // Catcher, so both wait. The alch row casts for the Magic XP of Horror, and the bow hunt and the camp give the Ranged XP.
+    'horror-scorpion-late': {
+        moves: [
+            { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { strength: 165_625 } },
+            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], HORROR_XP) },
+        ],
+        rows: { 'magic-alch-lundail': row => setup(HORROR_ALCH_TICKS)(moreXp('magic', HORROR_XP)(row)) },
+    },
+    // Big Chompy Bird Hunting is the one quest before Hero's Quest that needs Ranged 30. An order with this cut plays
+    // ranged-30-unlock after Ranged 99, where the row skips itself.
+    'chompy-late': {
+        moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
+        rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
+    },
+    // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
+    'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. With the kit the
+    // Superheat row takes 700 ticks more at ten open boards, and the two quests take 1,240 less (hosted runs 51777681705 and
+    // 51772684753, new order). So the cut pays with up to five boards open at those quests.
+    'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
+    // 476 bow strings, 17 loads of flax: fletch-willow strings each longbow that it cuts, where it dropped 45 of them and
+    // 189 logs with 348 strings.
+    'all-strings': {
+        rows: {
+            'flax-bowstrings': row => work(ALL_STRINGS_TICKS)(moreXp('crafting', (ALL_BOW_STRINGS - 348) * 375)(row)),
+            'fletch-willow': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, train: { ...train, xpPerTick: { ...rest, floor: floor * ALL_STRINGS_WILLOW_PACE, realistic: realistic * ALL_STRINGS_WILLOW_PACE } } };
+            },
+        },
+    },
+    // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
+    'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
+    // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and
+    // eight more laps of the Wilderness course give the rest of the Agility pick.
+    'two-smithing-picks': {
+        rows: {
+            'tourist-trap': row => ({ ...row, xp: { smithing: 2 * TOURIST_TRAP_PICK_XP } }),
+            'grand-tree': ({ minLevel: { agility, ...minLevel } = {}, ...row }) => work(GNOME_25_TICKS)(moreXp('agility', xpForLevel(25))({ ...row, minLevel })),
+            'magic-alch-lundail': row => setup(8 * WILD_LAP_TICKS + 5 * SHORT_ROW_CASTS)(
+                moreXp('magic', SHORT_ROW_CASTS * 1_625)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row))),
+        },
+    },
+    // The fish row plays at the Lumbridge river, with the cooks on the fire beside it: it needs no Shilo Village and ends
+    // Cooking 99 too. Gerrant sells its rod and feathers on the way from the boat to the Wizards' Tower.
+    'river-fish': { rows: { 'fish-3t-shilo': riverFish } },
+    // The glass row waits logged out for the seaweed: no Telekinetic Grab and no rune shop.
+    'glass-relog': {
+        rows: {
+            'craft-flax': ({ minLevel: _minLevel, coins: _coins, tools: _tools, ...row }) => ({
+                ...row,
+                relogs: { xpPerRelog: 18_393, evidence: 'MEASURED', source: 'hosted run 51747257194 (extra:probe-live-new-88): 29 relogs for 533,375 Crafting XP at seeds 7, 8 and 9' },
+                train: { ...row.train!, xpPerTick: { floor: 104.95, realistic: 104.91, evidence: 'MEASURED', source: 'hosted run 51747257194 (extra:probe-live-new-88): 533,375 Crafting XP in 5,082, 5,088 and 5,082 ticks at seeds 7, 8 and 9, without the relogs' } },
+            }),
+        },
+    },
+    'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
+    'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
+    // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
+    'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
+};
+
+function orderCuts(cuts: readonly string[]): OrderCut[] {
+    return cuts.map(id => {
+        const cut = Object.hasOwn(ORDER_CUTS, id) ? ORDER_CUTS[id] : undefined;
+        if (!cut) throw new Error(`unknown order cut ${id}; cuts: ${Object.keys(ORDER_CUTS).join(', ')}`);
+        return cut;
+    });
+}
+
+/**
+ * Are the quests that train no open skill late in `order`? They start at qp-free-late, and they are late when Herblore
+ * ends before it: the last skill with a row between Legends' Quest and Runecraft. From there Runecraft, Slayer, Quest
+ * Points and Overall are open, and the quests can stand before, between or behind the Runecraft and Slayer rows.
+ */
+export function questsLate(order: readonly string[]): boolean {
+    const herblore = order.indexOf('herb-druids');
+    return herblore >= 0 && herblore < order.indexOf('qp-free-late');
+}
+
+/** The quest moves of `order`: SKILLS_FIRST_MOVES when its quests of no open skill are late, and the moves of its cuts. */
+export function questMoves(order: readonly string[], cuts: readonly string[] = []): readonly QuestMove[] {
+    const skillsFirst = questsLate(order) ? SKILLS_FIRST_MOVES : [];
+    // Each quest moves once: the first cut that names it, then SKILLS_FIRST_MOVES.
+    const own = orderCuts(cuts).flatMap(c => c.moves ?? []);
+    if (!own.length) return skillsFirst;
+    return [...own, ...skillsFirst].filter((m, i, all) => all.findIndex(o => o.quest === m.quest) === i);
 }
 
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
-/** `activities` with the points and ticks of each moved quest in the row that plays it in `order`. A second call changes nothing. */
-export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[]): readonly IronmanActivity[] {
-    const moves = questMoves(order);
-    if (!moves.length || movedLists.has(activities)) return activities;
+/** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
+export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
+    const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => (c.rows ? [c.rows] : []));
+    if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
     const out = activities.map(a => {
-        const share = (key: 'qp' | 'ticks') => moves.reduce((n, m) => n + (m.to === a.id ? m[key] : m.from === a.id ? -m[key] : 0), 0);
-        if (!moves.some(m => m.to === a.id || m.from === a.id)) return a;
-        const ticks = share('ticks');
-        return {
-            ...a, qp: (a.qp ?? 0) + share('qp'),
+        const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
+        const here = moves.filter(m => m.to === a.id || m.from === a.id);
+        if (!here.length) return own(a);
+        const share = (of: (m: QuestMove) => number) => here.reduce((n, m) => n + (m.to === a.id ? of(m) : -of(m)), 0);
+        const ticks = share(m => m.ticks);
+        const xp = { ...a.xp };
+        for (const skill of new Set(here.flatMap(m => Object.keys(m.xp ?? {}) as Skill[]))) {
+            const left = (xp[skill] ?? 0) + share(m => m.xp?.[skill] ?? 0);
+            if (left > 0) xp[skill] = left; else delete xp[skill];
+        }
+        return own({
+            ...a, qp: (a.qp ?? 0) + share(m => m.qp),
             ...(a.ticks ? { ticks: { ...a.ticks, floor: a.ticks.floor + ticks, realistic: a.ticks.realistic + ticks } } : {}),
-        };
+            ...(here.some(m => m.xp) ? { xp } : {}),
+        });
     });
     movedLists.add(out);
     return out;
@@ -1639,9 +1845,10 @@ export function simulateIronmanSchedule(
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
     live?: LiveStart,
+    cuts: readonly string[] = [],
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
-    const byId = new Map(withQuestMoves(orderedIds, activities).map(a => [a.id, a]));
+    const byId = new Map(withQuestMoves(orderedIds, activities, cuts).map(a => [a.id, a]));
     const sim = trySimulate(orderedIds, byId, snapshot, mode, true, undefined, undefined, live);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;
