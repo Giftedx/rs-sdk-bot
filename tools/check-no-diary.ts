@@ -1,4 +1,4 @@
-// No-diary rule (AGENTS.md "Keep knowledge small"): docs, plans, research and configs state what is true now. Git
+// No-diary rule (AGENTS.md "Knowledge"): docs, plans, research and configs state what is true now. Git
 // commits are the only history. This check flags history in prose: dates, before/after wording, update logs and
 // attempt stories. Text in backticks, quotes and link targets is exempt (paths, game text, file names). TypeScript
 // comments get the date rule only: the wording rules would flag present-tense code words such as "no longer".

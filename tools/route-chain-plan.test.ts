@@ -10,8 +10,8 @@ import { ROUTES, segmentKey } from '../scripts/measure/route-cases';
 import { cacheKey, speculationPlan } from '../scripts/measure/route-chain';
 import { buildRouteManifest, ROUTE_MANIFEST_FILE, segmentSignature } from '../scripts/measure/route-manifest';
 import {
-  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices, cleanGuessHints,
-  downloadMasterHydrationArtifact, forwardRouteArgs, hasCachedVariants, MIN_GUESS_WALL_MS, needsMasterHydration,
+  analyzeRouteCache, buildGuessMatrix, chooseGuessSlices, chooseParallelCheckpointSlices,
+  downloadMasterHydrationArtifact, forwardRouteArgs, MIN_GUESS_WALL_MS, needsMasterHydration,
   parseRouteArgs, parseSeeds, planSlicesForMode,
 } from './route-chain-plan';
 
@@ -51,19 +51,6 @@ test('parseSeeds and parseRouteArgs enforce strict allowlists', () => {
   expect(() => parseRouteArgs('--bad-flag')).toThrow(/argument not allowed/);
   expect(() => parseRouteArgs('--from BAD_ID')).toThrow(/invalid --from/);
   expect(() => parseRouteArgs('--set bad=1')).toThrow(/invalid --set/);
-});
-
-test('hasCachedVariants distinguishes empty and populated segment cache directories', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'rc-plan-'));
-  try {
-    expect(hasCachedVariants(join(dir, 'missing'))).toBe(false);
-    mkdirSync(join(dir, 'empty'));
-    expect(hasCachedVariants(join(dir, 'empty'))).toBe(false);
-    writeFileSync(join(dir, 'empty', 'entry'), 'x');
-    expect(hasCachedVariants(join(dir, 'empty'))).toBe(true);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> lean route-chain join', () => {
@@ -190,7 +177,6 @@ test('analyzeRouteCache detects empty cache, valid 100%-hit cache, stale multi-m
       const newEntry = join(rotDir, cacheKey(newHash(segKey), 'new-account', []));
       expect(findVariant(resolve(import.meta.dir, '..'), newEntry, ['row.json', 'end.sav'])).toBeUndefined();
     }
-    expect(cleanGuessHints(rotDir)).toBe(2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -216,9 +202,8 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
       writeFileSync(join(vdir, 'end.sav'), '');
       writeFileSync(join(vdir, 'row.json'), JSON.stringify({ i: 0, id: seg0.id, key: k0, ok: true, startFingerprint: 'new-account', wallMs: 1000 }));
     });
-    expect(hasCachedVariants(cacheDir)).toBe(true);
 
-    // downloadMasterHydrationArtifact must NOT bail out just because hasCachedVariants(cacheDir) is true.
+    // A cache that already holds a segment does not stop the download.
     let downloadedRunId: string | undefined;
     const dlDir = downloadMasterHydrationArtifact({
       route: route.name,

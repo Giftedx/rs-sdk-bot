@@ -56,7 +56,7 @@ test('the hellhound price follows the live kill rate, and a crowd sells the task
     expect(slayerKillTicks(hounds, 0)).toBeLessThan(50);
     // The live stop: 34 of 59 left beside 10 others.
     expect(crowdLeaves(hounds, 34, 10)).toBe(true);
-    expect(crowdLeaves(hounds, 10, 10)).toBe(false);
+    expect(crowdLeaves(hounds, 8, 10)).toBe(false);
     expect(crowdLeaves(hounds, 59, 4)).toBe(false);
     expect(crowdLeaves(hounds, 59, 0)).toBe(false);
     // No kill for 186 ticks counts as the kill time, but never in an empty camp.

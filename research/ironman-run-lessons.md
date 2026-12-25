@@ -1,6 +1,6 @@
 # Strict Ironman live runs: where the ticks went, and the fixes for the next run
 
-The goal is the multi-hiscore speedrun ([AGENTS.md](../AGENTS.md#project-working-guide)): 21 boards, each timed from the first login to its own completion. A logged-in tick costs one tick on every open board, so a loss is measured in **board-ticks**: ticks lost × boards open at that time. IrnBru is the first full strict run. IronHaggis is the second, played on the planner's stage plan. Both runs completed all 21 boards.
+The goal is the multi-hiscore speedrun ([the board clock](../AGENTS.md#the-board-clock)): 22 boards, each timed from the first login to its own completion. A logged-in tick costs one tick on every open board, so a loss is measured in **board-ticks**: ticks lost × boards open at that time. IrnBru is the first full strict run. IronHaggis is the second, played on the planner's stage plan. Both runs completed 21 boards, before Slayer was a board.
 
 Evidence: the study scripts and full reports are in `.practice/study/` of the `rs-sdk-bot-claude-goal` worktree (`irnbru.md`, `ironhaggis.md`, `levers.md`, with their parsers). Live ticks per stage are wall time / 0.4 s (`packages/core/src/websocket-proxy.ts` `LIVE_TICK_MS`), an upper bound because it includes short offline waits.
 

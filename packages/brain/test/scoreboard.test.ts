@@ -57,6 +57,20 @@ test('an old Overall finish cannot set the public launch margin', () => {
     }
 });
 
+test('the record comes from the board file that the fleet refreshes, not from the older committed one', () => {
+    const board = (ticks: number) => ({ base: 'https://' + SERVER, tickMs: 400, takenAt: new Date(NOW).toISOString(), boards: [{ board: 'Overall', rows: [{ rank: 1, name: 'Leader', level: 1980, ticks }] }] });
+    write(join(root, 'research', 'hiscores-live.json'), { ...board(140_000), takenAt: new Date(NOW - 22 * 864e5).toISOString() });
+    const main = () => buildOwnerGoals({ root, now: NOW, statuses: [], questNames: [] }).main;
+    expect(main()).toMatchObject({ recordTicks: 140_000, evidence: [{ source: 'research/hiscores-live.json', gap: 'Record snapshot is stale; refresh before a scored launch' }, {}, {}] });
+    const live = '.practice/live/specialist-launch/hiscores.json';
+    write(join(root, ...live.split('/')), board(117_250));
+    expect(main()).toMatchObject({ recordTicks: 117_250, launchTargetTicks: 114_905 });
+    expect(main().evidence[0]).toEqual({ source: live, at: NOW, ageMs: 0 });
+    // A file without the Overall board gives no record, so the committed one stays in use.
+    write(join(root, ...live.split('/')), { ...board(1), boards: [] });
+    expect(main().recordTicks).toBe(140_000);
+});
+
 test('the public scoreboard tracks Slayer and cannot finish on the 68-quest practice journal', () => {
     const names = questTargetNames(join(import.meta.dir, '../../..'));
     expect(names).toHaveLength(69);

@@ -79,17 +79,17 @@ _Avoid_: clan, combat bots
 _Source_: `packages/core/src/army-roster.ts`
 
 **Scoreboard**:
-The five-part ledger measuring owner goals: Main Overall, Specialist wins, Every quest, Useful items and best gear, and PK army.
+The ledger that measures the owner goals: Ironman speedrun, Iron Man boards, Main Overall, Specialist wins, Every quest, Useful items and best gear, and PK army.
 _Avoid_: status board, KPI
 _Source_: [Scoreboards](docs/plans/joined-plan.md#scoreboards)
 
 **Hiscore board**:
-A board is one hiscore table. The public Ironman competition has 22 boards. The practice model without Slayer has 21. The main account gate uses the separate reservation text `24 boards` in `swarm.json` (see Reservation). Name the model when you give a count.
+A board is one hiscore table. The public Ironman competition has 22 boards: Overall, 20 skills and Quest Points. The main account gate uses the separate reservation text `24 boards` in `swarm.json` (see Reservation). Name the model when you give a count.
 _Avoid_: board (without a count context)
 _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards.json`, `packages/planner/src/ironman-model.ts`
 
 **Multi-hiscore speedrun**:
-The Ironman goal (owner decision OD-1): three strict solo Ironman runs each race all 22 boards at once, all by the official Iron Man rules. MoreHaggis is the official Iron Man run (it holds Iron Man status and appears on the Iron Man hiscores) and is priority 1; it plays a stage only when the stage is ready (reviewed and proved on the unofficial runs). HaggisIron and IronKilt are the unofficial runs, on the all-players boards only: HaggisIron lost its status (`ground_pickup`) and the server marks IronKilt legacy (`markLegacyIronman` in `packages/core/src/ironman-status.ts`). Both must finish, and each failure they show is fixed in shared code before MoreHaggis gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus six ticks for each relog before that finish. Each logged-in tick counts on every open board. Logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
+The Ironman goal (owner decision OD-1): each strict solo Ironman run races all 22 boards at once by the official Iron Man rules. A run with Iron Man status appears on the Iron Man hiscores. HaggisIron (lost its status, `ground_pickup`) and IronKilt (legacy, `markLegacyIronman` in `packages/core/src/ironman-status.ts`) appear on the all-players boards only. A run with `--ready-only` plays a row only when the row is ready: reviewed and proved on practice. A failure, stall or waste is fixed in shared code before the next run gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus six ticks for each relog before that finish. Each logged-in tick counts on every open board. Logged-out time counts on none. See [Time to beat](#language) and [Split](#language).
 Prefer fewer unfinished boards, then a lower sum of the 22 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
 _Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
 _Source_: [AGENTS.md](AGENTS.md#the-board-clock), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
@@ -429,7 +429,7 @@ _Source_: `openTrack` in `packages/dashboard/race.js`
 
 **Time to beat**:
 The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
-_Avoid_: target, record (our own best run)
+_Avoid_: target, record (the rank 1 time of a specialist board)
 _Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
 
 **Usual miss**:
@@ -443,7 +443,7 @@ _Avoid_: gold split, sum of best segments
 _Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
 
 **Board-ticks**:
-The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.
+The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 22 board-ticks.
 _Avoid_: ticks (when the board count matters)
 _Source_: [AGENTS.md](AGENTS.md#the-board-clock), `scripts/ironman-live-run/stage-table.ts`
 
@@ -513,7 +513,7 @@ _Avoid_: tick manipulation (without the trick name)
 _Source_: `packages/planner/src/haggis/model.ts` (`TRICKS`, `LEVERS`), `packages/workers/src/gather/knife-reset.ts`, `research/tick-tricks-web.md`
 
 **Ironman planner**:
-The planner that orders the plan rows to minimize the sum of the 21 board times (`ironman-cli.ts --mode=realistic --order`). Other planners plan other things: `haggis-cli.ts` the 24-board Haggis schedule, `cairn-cli.ts` the Cairn comparison, `rank-cli.ts` the specialist ranks, `scout-cli.ts` the hiscore snapshot, and the Fleet Brain the fleet jobs. Name the planner.
+The planner that orders the plan rows to minimize the sum of the 22 board times (`ironman-cli.ts --mode=realistic --order`). Other planners plan other things: `haggis-cli.ts` the 24-board Haggis schedule, `cairn-cli.ts` the Cairn comparison, `rank-cli.ts` the specialist ranks, `scout-cli.ts` the hiscore snapshot, and the Fleet Brain the fleet jobs. Name the planner.
 _Avoid_: the planner (without a name)
 _Source_: `packages/planner/src/ironman-cli.ts`, `packages/planner/src/ironman-model.ts`, `packages/planner/src/ironman-schedule.ts`
 

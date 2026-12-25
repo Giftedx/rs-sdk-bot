@@ -30,7 +30,7 @@ Escalate from the cheapest tier that reaches the changed behavior so edits get f
 
 `.github/workflows/ci.yml` exposes two Ironman rehearsal inputs for `workflow_dispatch`:
 
-- `plan_account=<MoreHaggis|HaggisIron|IronKilt>` runs `ironman-plan-stages` on that account's order in `packages/planner/src/ironman-seeds.json` (`IRONMAN_PLAN_ACCOUNT`).
+- `plan_account=<name>` runs `ironman-plan-stages` on that account's order in `packages/planner/src/ironman-seeds.json` (`IRONMAN_PLAN_ACCOUNT`).
 - `public_plan=trial` (or a planner `publicPlan` JSON string) adds rev-289 Slayer and Creature of Fenkenstrain practice rows (`IRONMAN_PUBLIC_PLAN`).
 
 Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do not serve as default-order hydration baselines or automatic base runs for `tools/route-impact.ts`. Pass their explicit run IDs when comparing or hydrating.
@@ -56,7 +56,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 - **Exact segment IDs.** The single canonical route in `scripts/measure/route-cases.ts` is `ironman-plan-stages` (derived from `scripts/ironman-live-run/plan-stages.ts`). `--from` and `--to` accept bare row/segment IDs without `NN-` prefixes; `tools/hosted-route.ts` validates them against the route table at `--ref` before dispatch.
 - **API budget and local logs.** Agents sharing a GitHub token share 5,000 REST calls/hour. `tools/hosted-route.ts` polls with `--no-wait` and `--run <id>` (one list call per round). Check quota with `gh api rate_limit` (free). `tools/route-ledger.ts --run` and `tools/route-impact.ts --compare` cache artifacts via `tools/route-runs.ts` under `.practice/route-runs/<run id>/`.
 - **Fast local tools and route warming.** `tools/typecheck-narrow.ts` runs native TypeScript 7 on the changed files and their importers, and keeps each pass. Warm route searches via `bun tools/route-prewarm.ts --ironman` and monitor restarts and plan-cache hit share via `bun tools/route-service-report.ts`.
-- **`route-impact.ts` `--full-chain` guard.** `tools/route-impact.ts --run` reuses matching runs via `route-manifest.json` (`pickContentAddressedRun`). `staticFullChainRefusal` blocks accidental 71-stage static replays unless `--full-chain` is explicit. Reserve `--full-chain` for route-table or optimizer PRs; use `--hydrate-run` probes and `--compare` for leaf worker edits.
+- **`route-impact.ts` `--full-chain` guard.** `tools/route-impact.ts --run` reuses matching runs via `route-manifest.json` (`pickContentAddressedRun`). `staticFullChainRefusal` blocks accidental full-route static replays unless `--full-chain` is explicit. Reserve `--full-chain` for route-table or optimizer PRs; use `--hydrate-run` probes and `--compare` for leaf worker edits.
 
 ## Stage-review checklist (OI-4 / OI-20 / OI-21)
 
@@ -83,7 +83,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 | 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `bun tools/now.ts --all` (ranks and projected rival finishes of each run in play, from the forecast of `tools/race.ts`). |
 | 1, 7 | `tools/ironman-now.ts` | Builds the `ironman` lines for `bun tools/now.ts --all`: stage, ticks vs plan, idle share, owner hold and race splits of each run in play, and one line for a finished run. |
 | 2 | `bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <n>] [--no-write]` | Offline audit of unpassed plan stages (`source`, `pickup`, `kit`, `ticks`, `bench`, `deadxp`). |
-| 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (78 stages including `start`, 0 gaps). |
+| 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (0 gaps). |
 | 2 | `bun scripts/ironman-live-run/stage-table.ts [--account <name>] [--logs <dir>]` | Per-stage logged-in ticks, XP, and board-ticks across receipts and `scripts/ironman-live-run/stage-logs.ts`. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]` | Computes and writes per-row `calibration` factors in `packages/planner/src/ironman-boards.json`. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>` | Stores the row ticks and the closing row of each board from a practice run of the account's own order, for the forecast of `tools/race.ts`. |
