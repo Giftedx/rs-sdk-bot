@@ -9,6 +9,13 @@
 // The good side needs one raft trip; the evil side needs two hideout visits and the house chest, so it is longer.
 import { openQuest, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+
+/** The stage that Ceril's answer shows (ceril_carnillean.rs2): 2 also stands for 3 (Clivet, no decision yet). At 6
+ *  Alomone is dead and the player has no armour. At 7 the armour is back and only the cupboard is left. */
+export const cerilStage = (said: (re: RegExp) => boolean): 2 | 4 | 6 | 7 | undefined =>
+    said(/i owe you nothing/i) ? 7 : said(/what are you waiting for/i) ? 6 : said(/had any luck yet/i) ? 4
+        : said(/see what i can do|recovering my armour/i) ? 2 : undefined;
 
 type Entry = {
     lvl(): number;
@@ -74,7 +81,7 @@ try {
     const lv = () => q.lvl();
     const loc = (l: { id: number; x: number; z: number }) => q.locAt(l.x, l.z) ?? l;
     const dlg = (): string => { const d: any = q.s.sdk.getDialog(); return d?.isOpen ? [d.text ?? '', ...(d.allComponents ?? []).map((c: any) => c.text ?? '')].join(' ') : ''; };
-    const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
+    const ground = (id: number): any => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id && canSessionLootGroundItem(q.s, g)).sort((a: any, b: any) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0];
 
     // Diagnostic only: snapshot the published route observation and one real OP dispatch.
     const observeEntry = (stage: string) => {
@@ -91,7 +98,8 @@ try {
             doors:q.locs().filter((l:any)=>l.x>=2563&&l.x<=2567&&l.z>=3269&&l.z<=3274),
             feedback:st?.opFeedback ?? null, dialog:q.s.sdk.getDialog()}));
     };
-    if (!q.has(ITEM.armour)) {
+    let stage = q.has(ITEM.armour) ? 6 : 0;
+    if (!stage) {
     await enterCerilHouse({...q, observeEntry, probeEntry:async()=>{
         const n=q.npc(/^ceril carnillean$/i);
         if(!n){console.log('CERIL_PROBE '+JSON.stringify({outcome:'absent',tick:q.st()?.tick}));return;}
@@ -103,13 +111,16 @@ try {
     }});
     q.milestone('house-entry');
     if (process.env.Q_STOP_AFTER_ENTRY === '1') await q.fail('interrupted house entry');
-    // 1. Ceril: "What's wrong?", "Yes, of course, I'd be happy to help." sets 2; at 2-4 he only nags about the armour.
-    await q.talk('ceril', /^ceril carnillean$/i, [/what's wrong/i, /yes, of course/i], () => q.sawText(/see what i can do|recovering my armour|had any luck yet/i), CERIL, 80);
-    const clivetDone = q.sawText(/had any luck yet/i);
+    // 1. Ceril: "What's wrong?", "Yes, of course, I'd be happy to help." sets 2. A resumed quest reads its stage from him.
+    await q.talk('ceril', /^ceril carnillean$/i, [/what's wrong/i, /yes, of course/i], () => !!cerilStage(q.sawText), CERIL, 80);
+    stage = cerilStage(q.sawText)!;
     q.milestone(2);
+    }
 
+    if (!q.has(ITEM.armour) && stage < 7) {
     // 2. The 5 sewer valves (sewervalve3 left, rest right): walking/clicking next loc closes the valve ~mesbox automatically.
-    for (const [i, v] of VALVES.entries()) {
+    //    They keep their places, so a player who killed Alomone does not turn them again.
+    if (stage < 6) for (const [i, v] of VALVES.entries()) {
         await q.walk(`to valve ${i}`, [{ x: v.x, z: v.z, tol: 4 }]);
         await q.step(`valve ${i}`, () => q.opLoc(loc(v), v.op), () => /large metal valve/i.test(dlg()), 10, 4);
     }
@@ -118,15 +129,16 @@ try {
     // 3. The cave; Clivet sets 4 (good side) before jumping onto the raft and deleting himself.
     await q.walk('to cave', [{ x: CAVE.x, z: CAVE.z + 1, tol: 1 }]);
     await q.step('cave', () => q.opLoc(loc(CAVE), 1), () => z() > 9000, 10, 4);
-    if (!clivetDone) {
+    if (stage < 4) {
         if (!q.npc(/^clivet$/i)) await q.waitUntil(() => !!q.npc(/^clivet$/i), 130);
         await q.talk('clivet', /^clivet$/i, [/what do you mean/i, /you're crazy/i], () => q.msgCount(/never find us/i) > 0, { x: 2566, z: 9683 }, 120, true);
     }
     q.milestone(4);
 
-    // 4. The raft to the hideout end (talking to Alomone clears the raft mesbox), kill Alomone, take the armour (6).
+    // 4. The raft to the hideout end, kill Alomone, take the armour (6). His death counts without his talk, and he drops
+    //    the armour again at 6 for a player who has none (alomone.rs2:112-123).
     await q.step('raft', () => q.opLoc(loc(RAFT), 1), () => q.near(2606, 9692, 4), 12, 4);
-    await q.talk('alomone', /^alomone$/i, [], () => q.sawText(/die!!!/i), { x: 2609, z: 9670 }, 40);
+    await q.walk('to alomone', [{ x: 2609, z: 9670, tol: 6 }]);
     const alo = (): any => q.npc(/^alomone$/i);
     for (let t = 0; t < 120 && !ground(ITEM.armour); t++) {
         await q.guard('alomone');
@@ -145,13 +157,13 @@ try {
         await q.step('raft back', () => q.opLoc(loc(RAFT_END), 1), () => q.near(2567, 9680, 3), 12, 4);
         await q.step('cave stairs', () => q.opLoc(loc(CAVE_STAIRS), 1), () => z() < 9000, 10, 4);
     }
-    await q.walk('to house', [{ x: 2577, z: 3231, tol: 4 }, { x: 2565, z: 3233, tol: 4 }, { x: 2565, z: 3271, tol: 1 }]);
+    if (stage < 7) await q.walk('to house', [{ x: 2577, z: 3231, tol: 4 }, { x: 2565, z: 3233, tol: 4 }, { x: 2565, z: 3271, tol: 1 }]);
     await q.openDoor('Ceril south door re-entry', 2565, 3272);
     await q.walk('to house stairs', [{ x: HOUSE_STAIRS.x, z: HOUSE_STAIRS.z + 1, tol: 2 }]);
     const stairs = () => q.findLoc(l => l.x === HOUSE_STAIRS.x && l.z === HOUSE_STAIRS.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
     await q.climb('house stairs', stairs, /climb-up/i, () => lv() === 1);
     await q.openDoor('upstairs door', 2572, 3268);
-    await q.talk('ceril up', /^ceril carnillean$/i, [], () => !q.has(ITEM.armour) && q.sawText(/don't darken my doorstep|smirks at you/i), CERIL_UP, 80, true);
+    if (stage < 7) await q.talk('ceril up', /^ceril carnillean$/i, [], () => !q.has(ITEM.armour) && q.sawText(/don't darken my doorstep|smirks at you/i), CERIL_UP, 80, true);
     await q.s.direct({ type: 'closeModal', reason: 'SDK' });     // the "kind of completed" quest scroll (:159-167)
     q.milestone(7);
 
