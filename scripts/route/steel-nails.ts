@@ -10,10 +10,17 @@ import { OVERWORLD_BANKS, ensureBankOpen, findNearestBank, walkFromBank } from '
 import { accountOf, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
+import { MINE_SOURCES, dueTarget, respawnSpotter } from '../../packages/core/src/gather';
+import { accountServer } from '../../packages/core/src/quest-complete';
+import { readWorldRoster } from '../../packages/core/src/site-census';
+import { spotLateTicks } from '../../packages/core/src/spot-hold';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { RESPAWN_MARGIN_TICKS, clearWaits, nextWait, offlineRespawnAsk } from '../../packages/core/src/wait-offline';
+import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { smithRecipe } from '../../packages/workers/src/bank-artisan/recipes';
 import { incidentalMiningGems, ORE_AREAS } from '../../packages/workers/src/gather/mining';
+import { respawnTicks } from '../../packages/workers/src/gather/mining-rotation';
 import {
     HAMMER,
     SMITHING_INTERFACE,
@@ -42,7 +49,8 @@ const MITHRIL_OR_BETTER_AXES = [1355, 1357, 1359];
 // ADAMANT_AXE=1: the trip makes an adamant axe (48/150 a roll) in place of the mithril one. Hosted run 51300661252 chops
 // Draynor willows to 99 in 3,469 to 3,705 ticks with it and in 4,151 to 4,365 with the mithril axe (seeds 7, 8, 9).
 // The iron rocks of the same chamber lift Mining to 70 first, and that XP counts toward Mining 99. The adamantite rocks
-// stand at 3042,9772 and 3042,9774. A trip that cannot get the level or the ore makes the mithril axe.
+// stand at 3035,9764, 3042,9772 and 3042,9774. A trip that cannot get the level makes the mithril axe, and so does one
+// that finds the rocks bare after ROCK_WAITS logged-out waits (takeAdamantite).
 export const ADAMANTITE_ORE = 449, ADAMANT_BAR = 2361, ADAMANT_AXE = 1357;
 export type AxeTier = 'mithril' | 'adamant';
 export const AXE_TIERS: Record<AxeTier, { axe: number; ore: number; bar: number; coal: number; mining: number; smithing: number }> = {
@@ -55,6 +63,20 @@ const ADAMANT_AXE_MAX_WOODCUTTING = 80;
 const MINING_LEVEL_CAP_TICKS = 900;
 /** The part of the mine that the axe ores and the training iron stand in. */
 const NORTH_CHAMBER = { x: 3040, z: 9770, tiles: 14 };
+const inChamber = (t: { x: number; z: number }) =>
+    Math.max(Math.abs(t.x - NORTH_CHAMBER.x), Math.abs(t.z - NORTH_CHAMBER.z)) <= NORTH_CHAMBER.tiles;
+const ADAMANTITE = MINE_SOURCES[ADAMANTITE_ORE]!, CHAMBER_ADAMANTITE = ADAMANTITE.tiles.filter(inChamber);
+/** mine.dbrow adamantite_rock_table rock_respawnrate, before the player count scales it. */
+const ADAMANTITE_RESPAWN_TICKS = 800;
+/** The players online that size the respawn when the world feed gives no count. */
+const LIVE_PLAYERS_GUESS = 1_000;
+/** Logged-out waits for an adamantite rock before the trip makes the mithril axe. One wait costs a relog on each open
+ *  board, and the mithril axe costs about 1,130 ticks more at the willows. */
+const ROCK_WAITS = 3;
+/** The price of a rerun in the mine: the login and a look. A rock due back sooner is waited for on the iron. */
+const ROCK_RERUN_TICKS = 15;
+/** Looks at the rocks in one run, and the ore mined between two looks while they are bare. */
+const ROCK_LOOKS = 40, ORE_BETWEEN_LOOKS = 3;
 /** Whether the trip makes a mithril axe: asked for, no mithril or better axe owned, and the levels allow it. */
 export const wantsMithrilAxe = (asked: boolean, ownedIds: Iterable<number>, mining: number, smithing: number) =>
     asked && mining >= 55 && smithing >= 51 && ![...ownedIds].some(id => MITHRIL_OR_BETTER_AXES.includes(id));
@@ -304,6 +326,78 @@ export async function trainMiningOnIron(s: Session, to: number, keep: number,
     return done;
 }
 
+/** The respawn of an adamantite rock with the players online: 800 ticks in an empty world, 540 with 1,300 players. */
+function adamantiteRespawn(s: Session): () => number {
+    const live = isLiveWorld(accountServer(s.name));
+    let players = live ? LIVE_PLAYERS_GUESS : 1;
+    if (live) void readWorldRoster().then(rows => { if (rows.length > 0) players = rows.length; }, () => {});
+    return () => respawnTicks(ADAMANTITE_RESPAWN_TICKS, players);
+}
+
+/** Whether a rock of the chamber is up; null when its tile is not in view. A mined rock is a bare "Rocks" loc. */
+const adamantiteUp = (locs: readonly { id: number; x: number; z: number }[], t: { x: number; z: number }): boolean | null => {
+    const here = locs.filter(l => l.x === t.x && l.z === t.z);
+    return here.length ? here.some(l => ADAMANTITE.locs.includes(l.id)) : null;
+};
+
+/**
+ * Lifts Mining to 70 and takes one adamantite ore in the north chamber. False gives the mithril axe. The rocks stand in
+ * view of the iron, so the trip times each one from its first tick in the chamber. While all are bare it mines the iron
+ * and the coal that it needs, with one slot left for the ore. Then the error asks for a logged-out wait until the first
+ * rock is back: the row runner waits and runs the step again (wait-offline.ts), and the trip goes on in the mine.
+ * Practice case: extra:steel-nails-12-adamant-axe-bare-rocks.
+ */
+export async function takeAdamantite(s: Session, want: { need: number; coal: number }, dig: typeof mine = mine,
+    respawn = adamantiteRespawn(s)): Promise<boolean> {
+    const rocks = respawnSpotter<readonly { id: number; x: number; z: number }[]>({
+        tiles: CHAMBER_ADAMANTITE, isUp: adamantiteUp, tickMs: 1, maxRespawnTicks: ADAMANTITE_RESPAWN_TICKS, continuityTicks: 10, trackUnknown: true,
+    });
+    const look = () => { rocks.observe(s.sdk.getState()?.nearbyLocs ?? [], s.tick()); return rocks.snapshot(s.tick()); };
+    const gather = (id: number, count: number) => dig(s, [{ id, count, how: 'mine' }], NORTH_CHAMBER)
+        .catch(err => console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, held: held(s, id), err: String(err) })}`));
+    const key = `${s.name}:adamantite`, empty = new Set<number>();
+    look();
+    const off = s.onTick(look);
+    try {
+        if (!await trainMiningOnIron(s, AXE_TIERS.adamant.mining, want.need, dig)) return false;
+        for (let looks = 0; looks < ROCK_LOOKS; looks++) {
+            const spot = look();
+            if (spot.rocks.some(r => r.up !== false)) {
+                if (s.sdk.getInventory().length >= 28) await dropSpareOre(s, want.need);
+                await gather(ADAMANTITE_ORE, 1);
+                if (held(s, ADAMANTITE_ORE) > 0) { clearWaits(key); return true; }
+                continue;
+            }
+            const free = 27 - s.sdk.getInventory().length;
+            const work = ([[IRON_ORE, want.need], [COAL, want.coal]] as const).find(([id, goal]) => held(s, id) < goal && !empty.has(id));
+            if (work && free > 0) {
+                const [id, goal] = work, before = held(s, id);
+                await gather(id, Math.min(ORE_BETWEEN_LOOKS, goal - before, free));
+                if (held(s, id) <= before) empty.add(id);
+                continue;
+            }
+            const late = spotLateTicks(ADAMANTITE_RESPAWN_TICKS);
+            const due = Math.max(0, (dueTarget(spot, s.tick(), respawn(), late) ?? dueTarget(spot, s.tick(), ADAMANTITE_RESPAWN_TICKS, late))?.dueTicks ?? 0);
+            const ask = offlineRespawnAsk({ waitTicks: due + RESPAWN_MARGIN_TICKS, rerunCostTicks: ROCK_RERUN_TICKS });
+            if (!ask) {
+                await trainMiningOnIron(s, 99, want.need, dig, Math.max(1, due));
+                continue;
+            }
+            const n = nextWait(key, ROCK_WAITS);
+            if (!n) return false;
+            throw Error(`adamantite rocks bare, wait ${n} of ${ROCK_WAITS} ${ask}`);
+        }
+        return false;
+    } finally { off(); }
+}
+
+/**
+ * Whether a trip goes on where it stands: in the north chamber with a pickaxe, and the hammer or the coin for one. A
+ * rerun after a logged-out wait and a restart then save the way to the Falador bank and back. Nails in the bank need it.
+ */
+export const goesOnInMine = (at: { x: number; z: number }, owned: readonly number[], banked: readonly number[]): boolean =>
+    inChamber(at) && PICKAXES.some(id => owned.includes(id)) && (owned.includes(HAMMER) || owned.includes(COINS)) && !banked.includes(STEEL_NAILS);
+
 async function dropSpareOre(s: Session, keep: number) {
     const spare = () => {
         const pack = s.sdk.getInventory();
@@ -370,6 +464,12 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     if (!exit.ok) throw Error(exit.detail ?? 'Troll Stronghold exit failed');
     const lh = await leaveLighthouse(s);
     if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
+    const at = s.sdk.getState()?.player, banked = (s.bankView?.() ?? []).map(i => i.id);
+    if (at && goesOnInMine({ x: at.worldX, z: at.worldZ }, ownedIds(false), banked)) {
+        const axe = axeWanted([...ownedIds(false), ...banked]);
+        console.log(`STEEL_NAILS_IN_MINE ${JSON.stringify({ at: [at.worldX, at.worldZ], bars, axe })}`);
+        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start });
+    }
     const prepBank = async () => {
         await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
         if (held(s, NORMAL_LOG) > 1) {
@@ -493,13 +593,8 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
             clearMiningGuildDoorBlock(s.sdk, miningLvl);
             await walk(s, target, 'dwarven mine');
             clearMiningGuildDoorBlock(s.sdk, miningLvl);
-            const adamantOre = async () => {
-                if (!await trainMiningOnIron(s, AXE_TIERS.adamant.mining, need)) return false;
-                await mine(s, [{ id: ADAMANTITE_ORE, count: 1, how: 'mine' }], NORTH_CHAMBER)
-                    .catch(err => console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id: ADAMANTITE_ORE, err: String(err) })}`));
-                return held(s, ADAMANTITE_ORE) > 0;
-            };
-            if (axe === 'adamant' && held(s, ADAMANTITE_ORE) === 0 && !await adamantOre()) {
+            if (axe === 'adamant' && held(s, ADAMANTITE_ORE) === 0
+                && !await takeAdamantite(s, { need, coal: need * 2 + AXE_TIERS.adamant.coal })) {
                 axe = 'mithril';
                 goals = steelMineGoals(need, axe);
                 console.log('STEEL_NAILS_AXE_FALLBACK mithril');

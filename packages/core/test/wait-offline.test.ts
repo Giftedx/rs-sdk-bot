@@ -1,6 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { offlineWaitAsk } from '../../workers/src/market/shop-buy';
-import { OFFLINE_WAIT_MAX_RERUNS, OFFLINE_WAIT_MAX_TICKS, RESPAWN_MARGIN_TICKS, offlineClock, offlineRespawnAsk, offlineWaitMs, waitForEvent, parseWaitOffline, respawnWatch, shouldWaitOffline, waitOfflineText } from '../src/wait-offline';
+import {
+    OFFLINE_WAIT_MAX_RERUNS,
+    OFFLINE_WAIT_MAX_TICKS,
+    RESPAWN_MARGIN_TICKS,
+    offlineClock,
+    offlineRespawnAsk,
+    offlineWaitMs,
+    waitForEvent,
+    parseWaitOffline,
+    respawnWatch,
+    shouldWaitOffline,
+    waitOfflineText,
+    nextWait,
+    clearWaits,
+} from '../src/wait-offline';
 import { sleepOffline } from '../../../scripts/ironman-live-run/plan-row-live';
 
 test('a RESULT line asks for a logged-out wait in ticks, capped', () => {
@@ -149,4 +163,11 @@ test('offlineClock runs on the wall clock live and on the save port in a lockste
     // No port, or NPCs that stop with no player near: the world cannot be timed logged out.
     expect(offlineClock({ live: false, tick: () => 0, env: { SIM_LOCKSTEP: '1' } })).toBeNull();
     expect(offlineClock({ live: false, tick: () => 0, env: { ...env, SIM_NPC_NEAR: '96' } })).toBeNull();
+});
+
+test('a step with another way counts its logged-out waits over its reruns, by account and resource', () => {
+    expect([1, 2, 3, 4, 5].map(() => nextWait('A:rock', 3))).toEqual([1, 2, 3, 0, 1]);
+    expect(nextWait('B:rock', 3)).toBe(1);
+    clearWaits('A:rock');
+    expect(nextWait('A:rock', 3)).toBe(1);
 });
