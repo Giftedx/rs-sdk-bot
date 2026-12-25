@@ -437,6 +437,11 @@ The mean difference between the Overall forecast and the later finish, over our 
 _Avoid_: error bar, confidence
 _Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
 
+**Best clean pass**:
+The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
+_Avoid_: gold split, sum of best segments
+_Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
+
 **Board-ticks**:
 The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 22 board-ticks.
 _Avoid_: ticks (when the board count matters)

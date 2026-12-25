@@ -1,9 +1,10 @@
 // A long-lived daemon loads its code once. packages/fleet/src/live-update.ts writes .practice/live-update.json when it moves the
 // checkout to a newer master, with each daemon's latest code-change time. A daemon reads that file on each pass
 // and starts a copy of itself when its code changed after its own start. Later unrelated updates retain that request.
-import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { spawn } from 'node:child_process';
+import { writeAtomicFile } from './atomic-file';
 import { leanBunEnv } from './lean-bun-env';
 
 export type LiveUpdateMark = { at: number; from: string; to: string; files: number; reload: string[]; reloadAt?: Record<string, number> };
@@ -32,9 +33,8 @@ export function writeLiveUpdate(root: string, mark: LiveUpdateMark): LiveUpdateM
         if (!Number.isFinite(at)) continue;
         for (const name of names ?? []) if (typeof name === 'string') reloadAt[name] = Math.max(reloadAt[name] ?? 0, at!);
     }
-    const next = { ...mark, reloadAt }, file = liveUpdateFile(root);
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(next));
+    const next = { ...mark, reloadAt };
+    writeAtomicFile(liveUpdateFile(root), JSON.stringify(next), { ensureDir: true });
     return next;
 }
 

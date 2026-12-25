@@ -19,6 +19,7 @@ On the PC that runs the bots, three commands show more:
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
 bun tools/race.ts DeadHaggis      # all 22 splits of one run, live or finished
+bun tools/race.ts --lost          # the plan rows that cost each live run the most board ticks
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
 
@@ -75,7 +76,7 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | Command | What it does |
 |---|---|
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
-| `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run |
+| `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
 | `bun tools/typecheck-narrow.ts` | Checks the types of the changed files, their importers and all that these import, in about 8 s with 1.4 GB of memory (CI checks all files) |
 | `bun test <changed-files>` | Runs the unit tests of the changed files (CI runs all tests on each pull request) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |

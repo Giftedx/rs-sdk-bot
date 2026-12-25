@@ -1,6 +1,6 @@
 // Discovery and launch helpers for the checkout's shared route-service.ts process.
 // Kept free of world/trip/danger/route-worker imports so route-query.ts and world/pathfinding.ts stay acyclic.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type StdioOptions } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { stripSensitiveEnv } from './base-env';
@@ -168,10 +168,16 @@ export function routeServiceEnv(env: Record<string, string | undefined> = proces
     return out;
 }
 
-// Starts one detached service through a launcher that exits at once. The service's parent is then a dead process, so
-// a tree kill of the bot that asked for it (taskkill /T) does not stop the service that other bots use.
-export function launchService(root = repoRoot): void {
-    spawn(process.execPath, [join(root, 'packages', 'core', 'src', 'route-service.ts'), '--launch'], {
-        cwd: root, detached: true, windowsHide: true, stdio: 'ignore', env: routeServiceEnv(process.env),
+// Bun reads the .env of the working folder in each child, so a child with the environment of routeServiceEnv gets the
+// secrets of the root .env again without this flag.
+export const NO_ENV_FILE = '--no-env-file';
+
+export function spawnService(root: string, args: readonly string[], stdio: StdioOptions): void {
+    spawn(process.execPath, [NO_ENV_FILE, join(root, 'packages', 'core', 'src', 'route-service.ts'), ...args], {
+        cwd: root, detached: true, windowsHide: true, stdio, env: routeServiceEnv(process.env),
     }).unref();
 }
+
+// Starts one detached service through a launcher that exits at once. The service's parent is then a dead process, so
+// a tree kill of the bot that asked for it (taskkill /T) does not stop the service that other bots use.
+export const launchService = (root = repoRoot): void => spawnService(root, ['--launch'], 'ignore');
