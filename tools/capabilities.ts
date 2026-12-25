@@ -512,7 +512,10 @@ export function ideaLines(read: Reader = repoReader(), max = 5): string[] {
 if (import.meta.main) {
     const args = process.argv.slice(2);
     if (args.includes('--help') || args.includes('-h')) {
-        console.log('Usage: bun tools/capabilities.ts [--write | --check]');
+        console.log(`Prints each idea of the capability registry with the number of places that the code serves and does not serve.
+Usage: bun tools/capabilities.ts [--write | --check]
+  --write   writes ${GENERATED_FILES.join(' and ')} again
+  --check   exits 1 when one of these files is not current`);
         process.exit(0);
     }
     const read = repoReader(), files = sourceFiles();

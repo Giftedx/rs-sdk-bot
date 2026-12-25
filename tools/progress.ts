@@ -40,9 +40,11 @@ export type Sessions = {
 
 export type Runs = {
     ok: number;
+    /** Runs that a stop file ended. A planned stop is no failure. */
+    stopped: number;
     failed: number;
     runMs: number;
-    byGoal: { goal: string; ms: number; ok: number; failed: number }[];
+    byGoal: { goal: string; ms: number; ok: number; stopped: number; failed: number }[];
     failClasses: { name: string; n: number; ms: number }[];
     topErrors: [string, number][];
 };
@@ -134,9 +136,10 @@ export function sessionStats(attempts: readonly Attempt[], w: Window): Sessions 
     return { botMs, logins, shortLogins, failedLogins, open, byScript: sortDesc(byScript) };
 }
 
-// The failure classes, first match wins. A stop file names the cause, so it comes before the work that it stopped.
+// The text of a run that a stop file ended. It comes before the failure classes, because the text also names the work.
+const PLANNED_STOP = /stop file|admission paused|stopped by owner/i;
+// The failure classes, first match wins.
 export const FAIL_CLASSES: [string, RegExp][] = [
-    ['stop file', /stop file|admission paused|stopped by owner/i],
     ['claim or lease', /claim authority|lease authority|claim held|lease conflict|lease renewal|ETIMEDOUT|remote rejected/i],
     ['login or session', /too many login|disconnected|TickStall|session ended|login refused/i],
     ['trade', /fleet-trade|cargo stopped|order window|reconcile|partner failed|stock short|trade co/i],
@@ -152,8 +155,8 @@ export const goalKey = (goal: unknown): string => (typeof goal === 'string' && g
 
 // The runs that finished in the window. Run time counts only the part inside the window.
 export function runStats(rows: readonly ResultRow[], w: Window): Runs {
-    let ok = 0, failed = 0, runMs = 0;
-    const goals = new Map<string, { goal: string; ms: number; ok: number; failed: number }>();
+    let ok = 0, stopped = 0, failed = 0, runMs = 0;
+    const goals = new Map<string, Runs['byGoal'][number]>();
     const classes = new Map<string, { name: string; n: number; ms: number }>();
     const errors = new Map<string, number>();
     for (const r of rows) {
@@ -161,12 +164,13 @@ export function runStats(rows: readonly ResultRow[], w: Window): Runs {
         const ms = Math.max(0, r.at - Math.max(finite(r.started) ? r.started : r.at, w.since));
         runMs += ms;
         const key = goalKey(r.goal);
-        const g = goals.get(key) ?? { goal: key, ms: 0, ok: 0, failed: 0 };
+        const g = goals.get(key) ?? { goal: key, ms: 0, ok: 0, stopped: 0, failed: 0 };
         g.ms += ms;
         goals.set(key, g);
         if (r.ok === true) { ok++; g.ok++; continue; }
-        failed++; g.failed++;
         const text = String(r.text ?? '');
+        if (PLANNED_STOP.test(text)) { stopped++; g.stopped++; continue; }
+        failed++; g.failed++;
         const name = failClass(text);
         const c = classes.get(name) ?? { name, n: 0, ms: 0 };
         c.n++; c.ms += ms;
@@ -174,7 +178,7 @@ export function runStats(rows: readonly ResultRow[], w: Window): Runs {
         add(errors, errorKey(text), 1);
     }
     return {
-        ok, failed, runMs,
+        ok, stopped, failed, runMs,
         byGoal: [...goals.values()].sort((a, b) => b.ms - a.ms || a.goal.localeCompare(b.goal)),
         failClasses: [...classes.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)),
         topErrors: sortDesc(errors),
@@ -416,6 +420,10 @@ function onlineText(r: ProgressReport): string {
     return `${h1(s.botMs)} bot-hours online (average ${avg.toFixed(1)} bots${use})`;
 }
 
+/** The result of a set of runs in words. A stop file ends a run on purpose, so its runs stand apart. */
+export const runWords = (r: { ok: number; stopped: number; failed: number }): string =>
+    `${int(r.ok)} ok, ${r.stopped ? `${int(r.stopped)} stopped on purpose, ` : ''}${int(r.failed)} failed`;
+
 // The one line that tools/now.ts prints.
 export function progressLine(r: ProgressReport): string {
     const parts: string[] = [];
@@ -424,7 +432,7 @@ export function progressLine(r: ProgressReport): string {
     else parts.push('online not known');
     if (r.runs) {
         const goal = r.runs.byGoal[0];
-        parts.push(`runs ${int(r.runs.ok)} ok, ${int(r.runs.failed)} failed${goal ? `, most run time ${goal.goal} ${h1(goal.ms)} of ${h1(r.runs.runMs)} h` : ''}`);
+        parts.push(`runs ${runWords(r.runs)}${goal ? `, most run time ${goal.goal} ${h1(goal.ms)} of ${h1(r.runs.runMs)} h` : ''}`);
     } else parts.push('runs not known');
     const g = r.gains;
     if (g) {
@@ -449,8 +457,8 @@ export function progressLines(r: ProgressReport): string[] {
     }
     const u = r.runs;
     if (u) {
-        out.push(`runs    ${int(u.ok + u.failed)} runs, ${int(u.ok)} ok, ${int(u.failed)} failed; ${h1(u.runMs)} run-hours`);
-        if (u.byGoal.length) out.push(`goals   ${u.byGoal.slice(0, 6).map(g => `${g.goal} ${h1(g.ms)} h (${g.ok} ok, ${g.failed} failed)`).join(', ')}`);
+        out.push(`runs    ${int(u.ok + u.stopped + u.failed)} runs, ${runWords(u)}; ${h1(u.runMs)} run-hours`);
+        if (u.byGoal.length) out.push(`goals   ${u.byGoal.slice(0, 6).map(g => `${g.goal} ${h1(g.ms)} h (${runWords(g)})`).join(', ')}`);
         if (u.failClasses.length) out.push(`fails   ${u.failClasses.map(c => `${c.name} ${c.n}`).join(', ')}`);
         for (const [e, n] of u.topErrors.slice(0, 5)) out.push(`  error ${String(n).padStart(4)}  ${e}`);
     }
@@ -485,7 +493,7 @@ export async function mainCheckout(here: string): Promise<string> {
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: bun tools/progress.ts [hours]');
+        console.log('Prints what the fleet gained: time online, runs, XP, levels, quests and coins.\nUsage: bun tools/progress.ts [hours]   (default 24)');
         process.exit(0);
     }
     const hours = Number(argv[0] ?? 24);

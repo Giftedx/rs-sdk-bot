@@ -2,6 +2,9 @@
 // Usage: bun tools/shot.ts <url> <out.png> [width=1600] [height=1200] [waitMs=4000]
 import { existsSync, writeFileSync } from 'node:fs';
 
+/** The time limit of one picture. A page that never loads or draws must not hold the caller. */
+const LIMIT_MS = 90_000;
+
 export interface ShotArgs {
     url: string;
     out: string;
@@ -34,7 +37,7 @@ export function parseShotArgs(argv: readonly string[]): ShotArgs {
 
 if (import.meta.main) {
     if (process.argv.slice(2).some(a => a === '--help' || a === '-h')) {
-        console.log('Usage: bun tools/shot.ts <url> <out.png> [width=1600] [height=1200] [waitMs=4000]');
+        console.log('Saves a picture of a web page. It stops after 90 s and names the step that did not end.\nUsage: bun tools/shot.ts <url> <out.png> [width=1600] [height=1200] [waitMs=4000]');
         process.exit(0);
     }
     let args: ShotArgs;
@@ -69,23 +72,29 @@ if (import.meta.main) {
         }
     };
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => { killTree(); process.exit(1); });
-    setTimeout(() => { console.log('shot: gave up after 90 s'); killTree(); process.exit(1); }, 90_000);
+    let step = 'start of Edge';
+    setTimeout(() => { console.error(`shot: stopped after ${LIMIT_MS / 1000} s in the step "${step}"`); killTree(); process.exit(1); }, LIMIT_MS);
     try {
         let wsUrl = '';
         for (let i = 0; i < 150 && !wsUrl; i++) {
             await Bun.sleep(200);
             try { const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json() as any[]; wsUrl = list.find(t => t.type === 'page')?.webSocketDebuggerUrl ?? ''; } catch { /* not up yet */ }
         }
-        if (!wsUrl) throw new Error('no DevTools page target');
+        if (!wsUrl) throw new Error('shot: Edge started, but it opened no page to draw on in 30 s');
+        step = 'connection to Edge';
         const ws = new WebSocket(wsUrl);
         await new Promise(r => (ws.onopen = r));
         let id = 0;
         const pending = new Map<number, (v: any) => void>();
         ws.onmessage = e => { const m = JSON.parse(String(e.data)); if (m.id && pending.has(m.id)) { pending.get(m.id)!(m.result); pending.delete(m.id); } };
         const call = (method: string, params: object = {}) => new Promise<any>(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+        step = 'page size';
         await call('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+        step = `load of ${url}`;
         await call('Page.navigate', { url });
+        step = `wait of ${WAIT} ms for the page to draw`;
         await Bun.sleep(WAIT);
+        step = 'picture of the page';
         const shot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
         writeFileSync(out, Buffer.from(shot.data, 'base64'));
         console.log(`shot ${out}`);
