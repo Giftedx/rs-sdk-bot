@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import type TS from 'typescript';
 import { spawnSyncTimed } from '../../../core/src/proc';
 import { runtimeImports } from '../../../core/src/release-digest';
+import { GIT_TIMEOUT_MS, nonInteractiveGitEnv, type Git } from '../git';
 
 // `mergedDelivery`: the local bytes are the snapshot of a coordinator delivery whose pull request merged (or had nothing
 // to commit). The build published the file here before the merge; master holds its change, so the copy is
@@ -37,40 +38,12 @@ export type UpdateInput = {
 };
 // The merged text that an update wrote over a delivery's file, by path: the hash of that text and the delivery task.
 export type RebasedFiles = Record<string, { hash: string; taskId: string }>;
-export type Git = (...args: string[]) => { ok: boolean; out: string };
 
 const lf = (s: string) => s.replaceAll('\r\n', '\n');
 
 export const few = (files: readonly string[]) => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
-export const LIVE_UPDATE_GIT_TIMEOUT_MS = 30_000;
-const nonInteractiveGitEnv = (): NodeJS.ProcessEnv => ({
-    ...process.env,
-    GIT_TERMINAL_PROMPT: '0',
-    GCM_INTERACTIVE: 'Never',
-});
-
-export const gitIn = (
-    root: string,
-    timeoutMs = LIVE_UPDATE_GIT_TIMEOUT_MS,
-    spawnSync: typeof spawnSyncTimed = spawnSyncTimed,
-): Git => (...args) => {
-    const p = spawnSync(['git', '-c', 'core.quotepath=off', ...args], {
-        cwd: root,
-        env: nonInteractiveGitEnv(),
-        windowsHide: true,
-        stdout: 'pipe',
-        stderr: 'pipe',
-        timeout: timeoutMs,
-    });
-    const out = (p.stdout.toString() + (p.exitCode === 0 ? '' : p.stderr.toString())).trimEnd();
-    return {
-        ok: p.exitCode === 0,
-        out: out || (p.exitCode === null ? `git timed out after ${timeoutMs}ms` : ''),
-    };
-};
-
-export const gitHash = (path: string, timeoutMs = LIVE_UPDATE_GIT_TIMEOUT_MS): string | null => {
+export const gitHash = (path: string, timeoutMs = GIT_TIMEOUT_MS): string | null => {
     const p = spawnSyncTimed(['git', 'hash-object', '--', path], {
         env: nonInteractiveGitEnv(),
         stdout: 'pipe',
@@ -230,10 +203,10 @@ function symlinkSameAsTarget(git: Git, target: string, path: string, linkTarget:
     return digest === entry[1];
 }
 
-export function readCheckout(git: Git, root: string, target: string): Omit<UpdateInput, 'holds' | 'heldFiles'> {
+export function readCheckout(git: Git, root: string, target: string): Omit<UpdateInput, 'branch' | 'holds' | 'heldFiles'> {
     const need = (r: { ok: boolean; out: string }, what: string) => { if (!r.ok) throw Error(`${what}: ${r.out.slice(0, 200)}`); return r.out; };
-    const branch = need(git('rev-parse', '--abbrev-ref', 'HEAD'), 'branch');
-    const ahead = Number(need(git('rev-list', '--count', `${target}..HEAD`), 'ahead')), behind = Number(need(git('rev-list', '--count', `HEAD..${target}`), 'behind'));
+    // One git process takes 1 s or more on a full CPU, so one call counts both sides.
+    const [ahead = 0, behind = 0] = need(git('rev-list', '--left-right', '--count', `HEAD...${target}`), 'commits').split('\t').map(Number);
     const incoming = behind ? need(git('diff', '--name-only', '-z', 'HEAD', target), 'diff').split('\0').filter(Boolean) : [];
     const changed = new Set(incoming);
     const dirty = !behind ? [] : parseStatus(need(git('status', '--porcelain', '-z', '--untracked-files=all'), 'status')).filter(r => touchesIncomingPath(r.path, changed)).map(r => {
@@ -260,7 +233,7 @@ export function readCheckout(git: Git, root: string, target: string): Omit<Updat
         const before = git('show', `HEAD:${f}`), after = git('show', `${target}:${f}`);
         return before.ok && after.ok && scriptsOnlyChange(before.out, after.out);
     });
-    return { branch, ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }), ...(scriptsOnly.length ? { scriptsOnly } : {}) };
+    return { ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }), ...(scriptsOnly.length ? { scriptsOnly } : {}) };
 }
 
 export const REBASED_FILE = join('.practice', 'live-update-rebased.json');
@@ -333,7 +306,7 @@ export function mergeText(ours: string, base: string, theirs: string): string | 
             stdout: 'pipe',
             stderr: 'pipe',
             windowsHide: true,
-            timeout: LIVE_UPDATE_GIT_TIMEOUT_MS,
+            timeout: GIT_TIMEOUT_MS,
         });
         return p.exitCode === 0 ? p.stdout.toString() : null;
     } finally { rmSync(dir, { recursive: true, force: true }); }

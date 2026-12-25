@@ -1,19 +1,19 @@
 // Zero-brain fleet-data git worktree checks and pull/stash helpers shared by cloud-side and fleet-sync.
 import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { gitIn, LEAN_FETCH } from './git';
 
 export const FLEET_DATA_BRANCH = 'fleet-data';
-export const FETCH_FLEET_DATA = ['fetch', '--quiet', '--no-tags', 'origin', `+refs/heads/${FLEET_DATA_BRANCH}:refs/remotes/origin/${FLEET_DATA_BRANCH}`] as const;
+export const FETCH_FLEET_DATA = [...LEAN_FETCH, 'origin', `+refs/heads/${FLEET_DATA_BRANCH}:refs/remotes/origin/${FLEET_DATA_BRANCH}`] as const;
 export const STRAY_COMMITS = 200;
 
 const SHA_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
-function git(cwd: string, ...args: string[]) {
-    const p = Bun.spawnSync(['git', ...args], {
-        cwd, stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 15_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
-    return { ok: p.exitCode === 0, out: `${p.stdout.toString()}${p.stderr.toString()}`.trim() };
-}
+const git = (cwd: string, ...args: string[]) => gitIn(cwd)(...args);
+
+const unmergedFiles = (dir: string) => git(dir, 'diff', '--name-only', '--diff-filter=U');
+// The start of a worktree problem that says nothing about the worktree itself: git gave no answer.
+export const UNREADABLE = 'git cannot read its state';
 
 export function gitDirOf(dir: string): string | null {
     const dotGit = join(dir, '.git');
@@ -129,7 +129,9 @@ export function worktreeProblem(dir: string, stray = STRAY_COMMITS): string | nu
     if (existsSync(join(dir, '.git', 'MERGE_HEAD'))) return 'it has an unfinished merge';
     const gitDir = gitDirOf(dir);
     if (gitDir && ['rebase-merge', 'rebase-apply', 'MERGE_HEAD'].some(m => existsSync(join(gitDir, m)))) return 'it has an unfinished rebase or merge';
-    if (git(dir, 'diff', '--name-only', '--diff-filter=U').out) return 'it has unmerged files';
+    const unmerged = unmergedFiles(dir);
+    if (!unmerged.ok) return `${UNREADABLE}: ${unmerged.out}`;
+    if (unmerged.out) return 'it has unmerged files';
     if (gitDir && stray >= 0) {
         const commonDir = commonGitDirOf(gitDir);
         const headSha = readHeadSha(gitDir, commonDir);
@@ -152,17 +154,25 @@ function refExists(dir: string, gitDir: string | null, commonDir: string | null,
     return git(dir, 'rev-parse', '--verify', revName).ok;
 }
 
+// True when origin holds the fleet-data branch. It throws when origin gives no answer: a caller that then went on as if
+// there were no branch would make a new one from the code, or push without the pull.
+export function originHasFleetData(dir: string): boolean {
+    const heads = git(dir, 'ls-remote', '--heads', 'origin', FLEET_DATA_BRANCH);
+    if (!heads.ok) throw Error(`ls-remote: ${heads.out}`);
+    return heads.out !== '';
+}
+
 export function ensureFleetWorktree(dir: string, base: string): string {
     if (process.platform === 'win32') {
         const config = git(base, 'config', '--local', 'core.longpaths', 'true');
         if (!config.ok) throw Error(`fleet worktree: cannot enable core.longpaths for Windows: ${config.out}`);
     }
     if (existsSync(join(dir, '.git'))) return dir;
-    git(base, ...FETCH_FLEET_DATA);
+    const fetched = git(base, ...FETCH_FLEET_DATA);
     const gitDir = gitDirOf(base);
     const commonDir = gitDir ? commonGitDirOf(gitDir) : null;
     const remote = refExists(base, gitDir, commonDir, `refs/remotes/origin/${FLEET_DATA_BRANCH}`, `origin/${FLEET_DATA_BRANCH}`);
-    if (!remote && git(base, 'ls-remote', '--exit-code', '--heads', 'origin', FLEET_DATA_BRANCH).ok) throw Error(`fleet worktree: origin has ${FLEET_DATA_BRANCH} but it could not be fetched`);
+    if (!remote && originHasFleetData(base)) throw Error(`fleet worktree: origin has ${FLEET_DATA_BRANCH} but it could not be fetched${fetched.ok ? '' : `: ${fetched.out}`}`);
     const local = refExists(base, gitDir, commonDir, `refs/heads/${FLEET_DATA_BRANCH}`, FLEET_DATA_BRANCH);
     const add = local
         ? git(base, 'worktree', 'add', dir, FLEET_DATA_BRANCH)
@@ -214,7 +224,10 @@ export function restoreAutostashes(dir: string): string[] {
     if (!entries.length) return [];
     const commonDir = gitDir ? commonGitDirOf(gitDir) : null;
     const headSha = gitDir && commonDir ? readHeadSha(gitDir, commonDir) : null;
-    const unmerged = new Set(git(dir, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
+    const conflicts = unmergedFiles(dir);
+    // Without this list a path in conflict looks like a newer local write, and its entry is dropped.
+    if (!conflicts.ok) throw Error(`restore autostash: ${conflicts.out}`);
+    const unmerged = new Set(conflicts.out.split(/\r?\n/).map(l => l.trim()).filter(Boolean));
     const restored: string[] = [];
     let dropped = 0;
     for (const [initialRef, hash, parents] of entries) {
@@ -278,7 +291,7 @@ export function restoreAutostashes(dir: string): string[] {
 // The fetch fills FETCH_HEAD alone (an empty --refmap): refs/remotes/origin/fleet-data is shared with the code checkout,
 // and runSync updates it with FETCH_FLEET_DATA. Returns the paths put back from autostash entries.
 export function pullFleetData(dir: string): string[] {
-    const fetched = git(dir, 'fetch', '--quiet', '--no-tags', '--refmap=', 'origin', FLEET_DATA_BRANCH);
+    const fetched = git(dir, ...LEAN_FETCH, '--refmap=', 'origin', FLEET_DATA_BRANCH);
     if (!fetched.ok) throw Error(`pull: fetch: ${fetched.out}`);
     const gitDir = gitDirOf(dir);
     const alreadyUpToDate = gitDir !== null
@@ -295,7 +308,8 @@ export function pullFleetData(dir: string): string[] {
     const aborted = !rebase.ok && rebaseStopped(dir) ? git(dir, 'rebase', '--abort') : null;
     const restored = rebaseStopped(dir) ? [] : restoreAutostashes(dir);
     if (!rebase.ok) throw Error(`pull: ${rebase.out}${aborted && !aborted.ok ? `; rebase --abort: ${aborted.out}` : ''}`);
-    const unmerged = git(dir, 'diff', '--name-only', '--diff-filter=U');
-    if (!unmerged.ok || unmerged.out) throw Error(`pull: local changes conflict with the fetched fleet data in ${unmerged.out || 'an unknown path'}; git keeps them in the stash`);
+    const unmerged = unmergedFiles(dir);
+    if (!unmerged.ok) throw Error(`pull: cannot check for conflicts: ${unmerged.out}`);
+    if (unmerged.out) throw Error(`pull: local changes conflict with the fetched fleet data in ${unmerged.out}; git keeps them in the stash`);
     return restored;
 }

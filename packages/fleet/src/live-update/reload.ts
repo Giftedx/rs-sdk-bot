@@ -1,13 +1,15 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { workspaceRoot } from '../../../core/src/build-workspace-root';
+import { readLease, releaseLease, takeLease } from '../../../core/src/controllers';
 import { writeLiveUpdate, type LiveUpdateMark } from '../../../core/src/live-reload';
 import { hasStopFile } from '../../../core/src/practice-paths';
 import { spawnSyncTimed } from '../../../core/src/proc';
 import { RECOVERY_SCRIPT } from '../../../core/src/session-recovery-permit';
 import { cachedReleaseFiles } from '../../../core/src/worker-release';
+import { fetchMaster, GIT_TIMEOUT_MS, gitIn, LS_MASTER, masterCommit, nonInteractiveGitEnv, ORIGIN_MASTER, type Git } from '../git';
 import { applyUpdate } from './adopt';
-import { gitHash, gitIn, importClosure, LIVE_UPDATE_GIT_TIMEOUT_MS, mergedDeliveryCopies, mergeText, readCheckout, readRebased, rebasableDeliveryEdits, REBASED_FILE } from './inspect';
+import { gitHash, importClosure, mergedDeliveryCopies, mergeText, readCheckout, readRebased, rebasableDeliveryEdits, REBASED_FILE } from './inspect';
 import { coordinatorHolds, LIVE_SERVER, liveRuns, planUpdate, releaseClosure, type LiveRunsOptions } from './plan';
 import { few } from './inspect';
 import { clearPendingUpdate, readPendingUpdate, renewedPendingUpdate, writePendingUpdate } from './pending';
@@ -71,18 +73,46 @@ export function plannedVendorRelease(input: {
     return [...out].sort();
 }
 
+// One update of a checkout at a time: the fleet agent answers each merge, and a person or an agent often starts an
+// update by hand for the same merge. Two at once collide at the index, or write two reload marks, and each daemon then
+// restarts twice. The second one waits, and finds the checkout current. A pass is shorter than LOCK_STALE_MS.
+export const LIVE_UPDATE_LOCK = join('.practice', 'live-update.lock');
+export const LOCK_WAIT_MS = 90_000;
+const LOCK_STALE_MS = 5 * 60_000;
+
+type Fetched = { ok: true; seconds: number | null } | { ok: false; line: string };
+// Brings origin/master to the head of master on GitHub. It fetches only when that head is new here. `told` is the head
+// that the caller has just read from GitHub (the fleet agent), so this pass does not ask again.
+export function bringMaster(git: Git, told: string | null): Fetched {
+    const here = () => { const r = git('rev-parse', '--verify', '--quiet', ORIGIN_MASTER); return r.ok ? r.out : null; };
+    let head = told;
+    if (!head) {
+        const asked = git(...LS_MASTER);
+        head = asked.ok ? masterCommit(asked.out) : null;
+        if (!head) return { ok: false, line: `RESULT fail live-update ls-remote: ${asked.ok ? 'origin has no master branch' : asked.out.slice(0, 200)}` };
+    }
+    const known = here();
+    if (known === head) return { ok: true, seconds: null };
+    const started = performance.now(), fetch = git(...fetchMaster(known !== null));
+    // Each worktree of this repository shares origin/master. When a different fetch moves it first, this fetch cannot
+    // lock the name, but the commit is here.
+    if (!fetch.ok && here() !== head) return { ok: false, line: `RESULT fail live-update fetch: ${fetch.out.slice(0, 200)}` };
+    return { ok: true, seconds: (performance.now() - started) / 1000 };
+}
+
+// Usage: [--dry] [--head=<commit>]
 export async function runLiveUpdateCli(
     root = resolve(import.meta.dir, '../../../..'),
     argv: readonly string[] = process.argv,
     env: Record<string, string | undefined> = process.env,
     log: (line: string) => void = console.log,
-    deps: { spawnSync?: typeof spawnSyncTimed } = {},
+    deps: { spawnSync?: typeof spawnSyncTimed; lockWaitMs?: number } = {},
 ): Promise<number> {
     const spawnSync = deps.spawnSync ?? spawnSyncTimed;
-    const dry = argv.includes('--dry'), target = 'origin/master';
+    const dry = argv.includes('--dry');
     const finish = (line: string, code = 0): number => { log(line); return code; };
     // An update that this pass cannot land has no use for a drain: its mark would hold new starts and trades, and ask
-    // runs to log out (swarm.ts drainStopAccounts), until it ages out. So the pass removes the mark. A failed fetch
+    // runs to log out (swarm.ts drainStopAccounts), until it ages out. So the pass removes the mark. A failed git call
     // keeps it, because the next pass can land the update and renews the mark.
     const cannotLand = (line: string): number => { if (!dry) clearPendingUpdate(root); return finish(line); };
     if (env.LIVE_UPDATE === '0') return cannotLand('RESULT ok live-update off (LIVE_UPDATE=0)');
@@ -91,11 +121,34 @@ export async function runLiveUpdateCli(
             return cannotLand(flag === 'live-update' ? 'RESULT ok live-update paused by stop file' : `RESULT ok live-update paused by stop-${flag}`);
         }
     }
-    const git = gitIn(root, LIVE_UPDATE_GIT_TIMEOUT_MS, spawnSync);
+    const told = /^--head=([0-9a-f]{40}|[0-9a-f]{64})$/.exec(argv.find(a => a.startsWith('--head=')) ?? '')?.[1] ?? null;
+    const land = () => landMaster({ root, env, log, finish, cannotLand, spawnSync, dry, told });
+    if (dry) return land();
+    const lock = join(root, LIVE_UPDATE_LOCK), until = Date.now() + (deps.lockWaitMs ?? LOCK_WAIT_MS);
+    mkdirSync(join(root, '.practice'), { recursive: true });
+    while (!takeLease(lock, process.pid, { staleMs: LOCK_STALE_MS })) {
+        if (Date.now() >= until) return finish(`RESULT fail live-update lock: process ${readLease(lock)?.pid ?? '(ended)'} updates this checkout`, 1);
+        await Bun.sleep(500);
+    }
+    try { return land(); } finally { releaseLease(lock); }
+}
+
+function landMaster({ root, env, log, finish, cannotLand, spawnSync, dry, told }: {
+    root: string;
+    env: Record<string, string | undefined>;
+    log: (line: string) => void;
+    finish: (line: string, code?: number) => number;
+    cannotLand: (line: string) => number;
+    spawnSync: typeof spawnSyncTimed;
+    dry: boolean;
+    told: string | null;
+}): number {
+    const target = 'origin/master', git = gitIn(root, GIT_TIMEOUT_MS, spawnSync);
     const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-    if (!branch.ok || branch.out !== 'master') return cannotLand(`RESULT ok live-update none: checkout is on ${branch.ok ? branch.out : 'no branch'}`);
-    const fetch = git('fetch', '--quiet', '--no-tags', 'origin', 'master');
-    if (!fetch.ok) return finish(`RESULT fail live-update fetch: ${fetch.out.slice(0, 200)}`, 1);
+    if (!branch.ok) return finish(`RESULT fail live-update branch: ${branch.out.slice(0, 200)}`, 1);
+    if (branch.out !== 'master') return cannotLand(`RESULT ok live-update none: checkout is on ${branch.out}`);
+    const fetched = bringMaster(git, told);
+    if (!fetched.ok) return finish(fetched.line, 1);
     try {
         const read = readCheckout(git, root, target);
         const mergedCache = join(root, '.practice', 'live-update-merged.json');
@@ -109,7 +162,7 @@ export async function runLiveUpdateCli(
                 stdout: 'pipe',
                 stderr: 'pipe',
                 windowsHide: true,
-                timeout: LIVE_UPDATE_GIT_TIMEOUT_MS,
+                timeout: GIT_TIMEOUT_MS,
             });
             const yes = p.exitCode === 0 && p.stdout.toString().trim() === 'MERGED';
             if (yes) { cache[url] = true; try { writeFileSync(mergedCache, JSON.stringify(cache)); } catch { /* the cache is a speed-up only */ } }
@@ -120,11 +173,11 @@ export async function runLiveUpdateCli(
         const show = (rev: string) => (path: string) => {
             const p = spawnSync(['git', 'show', `${rev}:${path}`], {
                 cwd: root,
-                env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' },
+                env: nonInteractiveGitEnv(),
                 stdout: 'pipe',
                 stderr: 'pipe',
                 windowsHide: true,
-                timeout: LIVE_UPDATE_GIT_TIMEOUT_MS,
+                timeout: GIT_TIMEOUT_MS,
             });
             return p.exitCode === 0 ? p.stdout.toString() : null;
         };
@@ -151,7 +204,7 @@ export async function runLiveUpdateCli(
         const vendorRelease = plannedVendorRelease({ resets, oldPatch, nextPatch, link, linkPatch, linkNextPatch });
         const liveOpts: LiveRunsOptions | undefined = env.FLEET_DIR ? { fleetDir: resolve(env.FLEET_DIR) } : undefined;
         const runs = () => liveRuns(root, LIVE_SERVER, releaseClosure(root), Date.now(), liveOpts);
-        const plan = planUpdate({ ...checkout, vendorRelease, ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
+        const plan = planUpdate({ ...checkout, branch: branch.out, vendorRelease, ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
         if (!dry) {
             if (plan.action === 'wait' && plan.drain?.length) {
                 const head = git('rev-parse', target);
@@ -172,6 +225,8 @@ export async function runLiveUpdateCli(
         if (plan.action !== 'update') return finish(`RESULT ok live-update ${plan.action}: ${plan.reason}${plan.action === 'wait' ? ` (behind ${checkout.behind})` : ''}`);
         if (dry) return finish(`RESULT ok live-update dry: would move ${checkout.behind} commits, ${checkout.incoming.length} files, adopt ${plan.adopt.length}${patchMoves ? (resets ? `, apply the SDK patch to ${SDK}` : `, keep ${SDK} as it is`) : ''}`);
         const from = git('rev-parse', '--short', 'HEAD').out;
+        // The merge that waited longest: `lag` in the result line is the time from it to the end of this update.
+        const merges = git('log', '--format=%ct', `HEAD..${target}`), oldest = merges.ok ? Math.min(...merges.out.split('\n').map(Number)) : NaN;
         const before = Object.fromEntries(Object.entries(DAEMONS).map(([name, starts]) => [name, daemonFiles(name, starts, root)]));
         const applied = applyUpdate(git, root, target, plan.adopt);
         if (!applied.ok) return finish(`RESULT fail live-update ${applied.detail}`, 1);
@@ -194,6 +249,7 @@ export async function runLiveUpdateCli(
         const vendor = link?.ok ? moveVendor(root, linkPatch, link.to) : !patchMoves || sdk === null ? null : resets ? resetVendor(root, oldPatch)
             : { ok: true, detail: inTheWay.length ? `kept: ${few(inTheWay)} in ${SDK} is in the way of the new SDK patch` : `kept: ${SDK} has edits that are not the SDK patch` };
         const note = !vendor ? '' : !vendor.ok ? ` vendor=FAILED ${vendor.detail}` : ` vendor=${vendor.detail || 'patched'}`;
-        return finish(`RESULT ${vendor && !vendor.ok ? 'fail' : 'ok'} live-update moved ${from}..${to} files=${checkout.incoming.length} adopted=${plan.adopt.length} reload=${reload.join(',') || 'none'}${note}`, vendor && !vendor.ok ? 1 : 0);
+        const times = `${Number.isFinite(oldest) ? ` lag=${Math.round(Date.now() / 1000 - oldest)}s` : ''} fetch=${fetched.seconds === null ? 'none' : `${fetched.seconds.toFixed(1)}s`}`;
+        return finish(`RESULT ${vendor && !vendor.ok ? 'fail' : 'ok'} live-update moved ${from}..${to} files=${checkout.incoming.length} adopted=${plan.adopt.length} reload=${reload.join(',') || 'none'}${times}${note}`, vendor && !vendor.ok ? 1 : 0);
     } catch (error) { return finish(`RESULT fail live-update ${String(error).slice(0, 300)}`, 1); }
 }
