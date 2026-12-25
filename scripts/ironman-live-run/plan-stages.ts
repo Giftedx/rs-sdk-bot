@@ -1577,7 +1577,9 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'river-fish': {
         'imp-catcher': spec => ({ ...spec, steps: [RIVER_KIT_STEP, ...spec.steps] }),
         // At Fishing 99 a resumed row still has to finish Cooking.
-        'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: RIVER_FISH }] }),
+        // The quests after it eat about 28 fish, and Dragon Slayer steals cakes for 363 to 407 ticks when the bank holds fewer
+        // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
+        'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     'all-strings': {

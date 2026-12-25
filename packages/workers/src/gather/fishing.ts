@@ -5231,6 +5231,8 @@ const RIVER_LAST_MARGIN = 1500;
  * costs 11 ticks more than the way north, and a load costs 0.4 ticks a fish in the south and 1 in the north.
  */
 const RIVER_COOK_FIRST = 17;
+/** The raw fish of a full pack beside the kit, and the fewest that pay for the walk of a food load to the bank. */
+const RIVER_FULL_LOAD = 23, RIVER_FOOD_LOAD = 18;
 
 /**
  * The river spot with the fewest steps to its stand, and while the pack still goes to the fire also from there to the
@@ -5268,6 +5270,15 @@ export function lumbridgeLoad(o: { trout: number; salmon: number; free: number; 
     if (beforeLast < o.free) return { catches: Math.max(raw > 0 ? 0 : 1, beforeLast), last: false };
     const spare = Math.max(0, toCatch + raw - cooks - RIVER_LAST_SPARE);
     return { catches: o.free + Math.floor(spare / Math.max(1, Math.ceil(cooks / Math.max(1, slots)))), last: false };
+}
+
+/**
+ * Whether the raw fish of the pack are a load for the bank (FISH_FOOD_LOADS): a full load among the last few, where no
+ * cook burns. The very last load stays in the pack and is no load for the bank.
+ */
+export function riverFoodLoad(o: { toBank: number; raw: number; rawXp: number; cookingLeft: number }): boolean {
+    const after = o.cookingLeft - o.rawXp;
+    return o.toBank > 0 && o.raw >= RIVER_FOOD_LOAD && after > 0 && after <= (o.toBank + 2) * RIVER_FULL_LOAD * RIVER_MEAN_COOK_XP;
 }
 
 /** The feathers for `fishingLeft` XP at the river: a kit is bought for 1,400 XP a feather, and a pack with one for each 1,440 goes on. A catch gives 1,465 on average. */
@@ -5349,7 +5360,8 @@ export async function waitPastLevelBox(s: Session, landed: () => boolean, timeou
 /**
  * Fly fishing at the Lumbridge river with the cooks on the permanent fire beside it (FISH_BANK=lumbridge). It needs no
  * quest, no bank trip, no fire log and no tinderbox. A pack of 23 raw fish goes 10 steps to the fire and takes 3 ticks a
- * fish, and the cooked fish are dropped; the last load stays in the pack as food. The kit is a fly rod, feathers, a
+ * fish, and the cooked fish are dropped; the last load stays in the pack as food. FISH_FOOD_LOADS=<n> banks n cooked
+ * loads before it at the nearest bank, for later rows that eat more than one load. The kit is a fly rod, feathers, a
  * knife, a normal log and coins. FISH_KIT_ONLY gets the kit and stops, for a row that passes Port Sarim before. That row
  * does not need the kit, so such a run ends ok with the part that it could get, and names the rest (`unmet=`).
  * Bench: extra:fish-cook-lumbridge-fire against extra:fish-cook-shilo-fire.
@@ -5363,6 +5375,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     }
     const cook99 = resolveSetting(cfg, 'FISH_COOK_99') === '1';
     const kitFor = parseKitOnly(resolveSetting(cfg, 'FISH_KIT_ONLY')), also = parseKitAlso(resolveSetting(cfg, 'FISH_KIT_ALSO'));
+    let foodLoads = digits(resolveSetting(cfg, 'FISH_FOOD_LOADS')) ?? 0;
     const ROD = FISH_PROFILES.fly.tool, FEATHERS = FISH_PROFILES.fly.bait, COINS = 995;
     const start = s.tick();
     const used = () => s.tick() - start;
@@ -5384,8 +5397,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const rawHeld = () => held(RAW_TROUT) + held(RAW_SALMON);
     const rawXp = () => held(RAW_TROUT) * RIVER_COOK_XP[RAW_TROUT]! + held(RAW_SALMON) * RIVER_COOK_XP[RAW_SALMON]!;
     const cooksShort = () => (untilLevel < 99 ? 0 : Math.max(0, Math.ceil((cookingLeft() - rawXp()) / RIVER_COOK_XP[RAW_TROUT]!)));
-    const split = tickSplit<'kit' | 'walk' | 'fish' | 'cook'>(['kit', 'walk', 'fish', 'cook'], () => s.tick());
-    const got = { cooked: 0, burnt: 0, loads: 0 };
+    const split = tickSplit<'kit' | 'walk' | 'fish' | 'cook' | 'bank'>(['kit', 'walk', 'fish', 'cook', 'bank'], () => s.tick());
+    const got = { cooked: 0, burnt: 0, loads: 0, banked: 0 };
 
     const go = (to: { x: number; z: number; level: number }) => {
         const walk = () => defaultWalkTargetPersist(s, to, undefined, cfg.deps);
@@ -5575,12 +5588,25 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     };
 
     const food = () => inv().filter(i => (RIVER_COOKED as readonly number[]).includes(i.id) || i.id === RIVER_BURNT);
+    const cooked = () => RIVER_COOKED.reduce((n, id) => n + held(id), 0);
     const drop = (i: { slot: number }) => s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' });
+    /** Leaves the cooked fish at the nearest bank and keeps the kit. The loop walks back to the river. */
+    const bankFood = async () => {
+        const p = pos()!, n = cooked();
+        const bank = defaultNearestBanks({ x: p.worldX, z: p.worldZ, level: p.level }, cfg.deps)[0];
+        if (!bank) throw Error('lumbridge fly food: no bank known');
+        await walkTo(bank, 'the bank');
+        await ensureSessionBankOpen(s, over, 15, 'lumbridge fly food');
+        await depositPack(s, item => KIT.has(item.id));
+        foodLoads--;
+        got.banked += n - cooked();
+    };
     /** Cooks the raw fish of the pack on the fire, salmon first, and starts the walk back. */
     const cookLoad = async () => {
         const t0 = s.tick(), before = { ...got };
-        // The load that finishes Cooking stays in the pack as food for the next rows.
-        const keep = rawXp() >= cookingLeft();
+        // The load that finishes Cooking stays in the pack as food for the next rows, and a food load goes to the bank.
+        const toBank = riverFoodLoad({ toBank: foodLoads, raw: rawHeld(), rawXp: rawXp(), cookingLeft: cookingLeft() });
+        const keep = toBank || rawXp() >= cookingLeft();
         const spent = () => food().filter(i => !keep || i.id === RIVER_BURNT).slice(0, USER_EVENT_CAP - 1);
         for (let miss = 0; miss < 5 && !over() && rawHeld() > 0 && cookingLeft() > 0;) {
             const p = pos();
@@ -5604,7 +5630,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         }
         got.loads++;
         console.log(`RIVER_COOK ${JSON.stringify({ ticks: s.tick() - t0, cooked: got.cooked - before.cooked, burnt: got.burnt - before.burnt, keep, cookingLeft: cookingLeft(), fishingLeft: fishingLeft() })}`);
-        if (over() || done()) return;
+        if (over() || done() || toBank) return;
         const drops = spent();
         const spot = pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0), at = spot && pickFishingApproachTile(s, spot);
         const back = at && !shutFireDoor() ? [s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' })] : [];
@@ -5639,6 +5665,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         let faults = 0, idle = 0, seen = fishingLeft();
         while (!kitFor && !over() && !done()) {
             const tick0 = s.tick();
+            // A cooked food load goes to the bank, also in a run that goes on after a stop with it in the pack.
+            if (foodLoads > 0 && rawHeld() === 0 && cooked() >= RIVER_FOOD_LOAD) {
+                await split.time('bank', bankFood);
+                continue;
+            }
             if (lackNow()) await split.time('kit', () => ensureKit(LUMBRIDGE_RIVER));
             const spotSeen = () => !!pickLumbridgeFishSpot(s.sdk.getState()!, stepsTo, cookingLeft() > 0);
             if (!spotSeen()) await split.time('walk', async () => {
@@ -5687,12 +5718,12 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
 
     const died = sessionDied(firstPlayer, pos());
     const ok = !failure && !died && (kitFor ? !lackNow() || (!!unmet && !over()) : done());
-    const { kit, walk, fish, cook } = split.ticks;
+    const { kit, walk, fish, cook, bank } = split.ticks;
     // `stopped ... died=false` is the line of a safe stop (scripts/route/retry-safe-stop.ts): the same step goes on after it.
     // A cast or a walk that the stop cuts off throws, so the stop decides and not the failure.
     const line = `${!ok && !died && (stop() || used() >= cap) ? 'stopped ' : ''}lumbridge_${kitFor ? 'kit' : 'fly'} ok=${ok} level=${level('Fishing')} cooking=${level('Cooking')} cooked=${got.cooked} burnt=${got.burnt}`
-        + ` loads=${got.loads} food=${RIVER_COOKED.reduce((n, id) => n + held(id), 0)} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
-        + ` ticks=${used()} kitTicks=${kit} walkTicks=${walk} fishTicks=${fish} cookTicks=${cook} otherTicks=${Math.max(0, used() - kit - walk - fish - cook)}`
+        + ` loads=${got.loads} food=${cooked()} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
+        + ` ticks=${used()} kitTicks=${kit} walkTicks=${walk} fishTicks=${fish} cookTicks=${cook} bankTicks=${bank} banked=${got.banked} otherTicks=${Math.max(0, used() - kit - walk - fish - cook - bank)}`
         + `${unmet ? ` unmet=${unmet}` : ''}${failure ? ` failure=${failure}` : ''}${ok ? '' : ` died=${died}`}`;
     return {
         ok,
@@ -5700,7 +5731,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         detail: line,
         delta: { elapsedTicks: used() },
         recoverable: !ok,
-        summary: { level: level('Fishing'), cooking: level('Cooking'), ...got, ticks: used(), kitTicks: kit, walkTicks: walk, fishTicks: fish, cookTicks: cook, ...(failure ? { failure } : {}) },
+        summary: { level: level('Fishing'), cooking: level('Cooking'), ...got, ticks: used(), kitTicks: kit, walkTicks: walk, fishTicks: fish, cookTicks: cook, bankTicks: bank, ...(failure ? { failure } : {}) },
         resultLine: line,
     };
 }

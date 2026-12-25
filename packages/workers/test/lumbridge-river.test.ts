@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, gerrantWait, lumbridgeKitLack, lumbridgeLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, gerrantWait, lumbridgeKitLack, lumbridgeLoad, riverFoodLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
 import { isContestedWait, OFFLINE_CONTESTED_MAX_RERUNS, parseWaitOffline, shouldWaitOffline } from '../../core/src/wait-offline';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { safeStop } from '../../../scripts/route/retry-safe-stop';
@@ -73,6 +73,15 @@ describe('the catches of a load', () => {
         expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 60_000, cookingLeft: 45_000 })).toEqual({ catches: Infinity, last: true });
         // The same cooks with too few catches left for them: a normal load.
         expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 15_000, cookingLeft: 45_000 }).last).toBe(false);
+    });
+
+    test('one full load among the last few goes to the bank, and the very last load stays in the pack', () => {
+        const load = { toBank: 1, raw: 23, rawXp: 23 * 1965 };
+        expect(riverFoodLoad({ ...load, cookingLeft: 300_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, cookingLeft: 150_000 })).toBe(true);
+        expect(riverFoodLoad({ ...load, raw: 7, rawXp: 7 * 1965, cookingLeft: 100_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, cookingLeft: 40_000 })).toBe(false);
+        expect(riverFoodLoad({ ...load, toBank: 0, cookingLeft: 150_000 })).toBe(false);
     });
 
     test('at the Fishing level it catches only what Cooking still takes, and with Cooking done it fishes to the level', () => {
