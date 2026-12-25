@@ -3,11 +3,11 @@
 // Usage: bun packages/fleet/src/watchdog.ts
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONTROLLERS, controllerState, readLaunch, type Controller, type Launch } from '../../core/src/controllers';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
-import { appendLog } from '../../core/src/log-rotate';
+import { appendLog, optionalWrite, rotateLog } from '../../core/src/log-rotate';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
 import { ensureHostedQualification, type QualifyDeps } from './recovery-qualify';
@@ -50,7 +50,7 @@ export function publisherRepo(remote: string): string | null {
 
 export type WatchdogDeps = {
     hasStop?: (flag: string) => boolean;
-    prune?: (base: string, opts: { now: number }) => { moved: string[]; kept: number; failed: number };
+    prune?: (base: string, opts: { now: number }) => { moved: string[]; logs?: string[]; kept: number; failed: number };
     recover?: () => Promise<Pick<StandaloneRecoveryPassResult, 'skipped'> | void>;
     restartController?: (c: Controller, start: string[], env: NodeJS.ProcessEnv) => void;
     log?: (line: string) => void;
@@ -68,13 +68,37 @@ export function healthLogLines(output: string): string[] {
     return output.split('\n').map(l => l.trim()).filter(l => l.startsWith('FIX ') || /\b(?:walk_loop|override_ignored):/.test(l)).slice(0, 20);
 }
 
+// The files that a pass keeps under the cap of rotateLog, because their writers are in the worker release: an edit there
+// logs each live run out once. Their readers start again on a file that got shorter.
+export const CAPPED_LOGS = ['route-service/service.log', 'swarm-repair.json.results.jsonl', 'live/loop-lag.jsonl'] as const;
+
+/**
+ * The log of one pass. A line that the pass before also had is left out, and the first pass of a day writes all its lines.
+ * watchdog-last.json holds the time and all lines of the newest pass, so a quiet log is no sign of a dead watchdog.
+ */
+export function passLog(dir: string, now: number): (line: string) => void {
+    const file = join(dir, 'watchdog.log'), state = join(dir, 'watchdog-last.json'), at = new Date(now).toISOString(), lines: string[] = [];
+    let last: { at?: string; lines?: string[] } = {};
+    try { last = JSON.parse(readFileSync(state, 'utf8')); } catch { /* the first pass */ }
+    const before = new Set(last.at?.slice(0, 10) === at.slice(0, 10) ? last.lines : []);
+    const save = () => optionalWrite(state, () => writeFileSync(state, JSON.stringify({ at, lines })));
+    rotateLog(file);
+    save();
+    return line => {
+        lines.push(line);
+        save();
+        if (!before.has(line)) appendLog(file, `${at} ${line}\n`);
+    };
+}
+
 export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Promise<{ stoppedByOwner: boolean; pruned: number }> {
     const now = (deps.now ?? Date.now)();
     const baseLogDir = join(base, '.practice', 'fleet');
     mkdirSync(baseLogDir, { recursive: true });
-    const log = deps.log ?? ((line: string) => { appendLog(join(baseLogDir, 'watchdog.log'), `${new Date(now).toISOString()} ${line}\n`); });
+    const log = deps.log ?? passLog(baseLogDir, now);
     const stopped = deps.hasStop ?? (flag => hasStopFile(flag, base));
     const prac = join(base, '.practice'), clone = join(prac, 'fleet-command', 'repo'), pubLock = join(prac, 'dashboard-publish.lock');
+    for (const file of CAPPED_LOGS) rotateLog(join(prac, file));
 
     let prunedCount = 0;
     try {
@@ -83,6 +107,7 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
         if (pruned.moved.length || pruned.failed) {
             log(`status rows: moved ${pruned.moved.length} old practice rows to status-archive, kept ${pruned.kept}${pruned.failed ? `, ${pruned.failed} not moved` : ''}`);
         }
+        if (pruned.logs?.length) log(`logs: removed ${pruned.logs.length} logs of ended swarm and pool processes`);
     } catch (e) {
         log(`status rows not pruned: ${String(e).slice(0, 200)}`);
     }
