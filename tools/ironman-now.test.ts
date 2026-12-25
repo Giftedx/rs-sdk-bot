@@ -130,7 +130,7 @@ test('ironmanLines alerts for an account offline with no runner and no hold', ()
 
 test('a finished run is one line with its Overall time and rank, and it raises no alert', () => {
     const times = Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? 290_610 : 100]));
-    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [], faults: [], ...over });
+    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [], faults: [], ...over });
     // The same row alerts twice without the race: offline with no hold, and a stage over its plan.
     const over = row({ online: false, runner: false, tail: { ...row().tail!, ticks: 3 * 7603 } });
     expect(ironmanLines([over]).alerts).toHaveLength(2);

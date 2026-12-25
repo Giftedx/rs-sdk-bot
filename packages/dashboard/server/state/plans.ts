@@ -234,7 +234,7 @@ function race() {
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
 }
 // The live Iron Man runs as splits (packages/planner/src/race-splits.ts). The reader needs the stage plan of scripts/, so
-// it runs as its own process, about 0.4 s of CPU for each read. A failed read keeps the last good race.
+// it runs as its own process, about 0.7 s of CPU for each read. A failed read keeps the last good race.
 const SPLITS_MS = 15_000, SPLITS_LIMIT_MS = 60_000;
 let splits: Race | null = null, splitsAt = 0, splitsReading = false;
 async function readSplits(): Promise<void> {
@@ -253,7 +253,7 @@ function raceSplits(now: number): Race | null {
         void readSplits().catch(e => {
             console.error(`race splits not read: ${String(e)}`);
             // The page keeps the last numbers with their own time, and says why no newer ones come.
-            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
+            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
         }).finally(() => { splitsReading = false; });
     }
     return splits;
