@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test';
+import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, type Cut } from './cut-sweep';
+
+const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
+const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
+
+describe('cutPlan', () => {
+    test('cuts a row at each percentage of its uncut ticks', () => {
+        expect(plan('rune-axe').map(c => c.tick)).toEqual([150, 300, 450]);
+    });
+    test('cuts slayer-99 early and caps each second entry at two tasks', () => {
+        expect(plan('slayer-99').map(c => [c.at, c.tick, c.tasks])).toEqual([[10, 6_000, 2], [30, 18_000, 2], [60, 36_000, 2]]);
+    });
+    test('has no cut for a row that only logs in, and names a row the rehearsal did not reach', () => {
+        expect(plan('herb-34-unlock')).toEqual([]);
+        expect(plan('qp-fenkenstrain')).toEqual([{ row: 'qp-fenkenstrain', at: 0, tick: null, tasks: 0, uncut: null }]);
+    });
+});
+
+test('the shards hold each cut once and share the work', () => {
+    const cuts = plan('rune-axe', 'legends-quest', 'slayer-99');
+    for (const count of SHARDS) {
+        const shards = Array.from({ length: count }, (_, i) => shardCuts(cuts, i, count));
+        expect(shards.flat().length).toBe(cuts.length);
+        expect(new Set(shards.flat()).size).toBe(cuts.length);
+    }
+    const [a, b] = [shardCuts(cuts, 0, 2), shardCuts(cuts, 1, 2)].map(s => s.length);
+    expect(Math.min(a!, b!)).toBeGreaterThan(0);
+});
+
+test('the dispatch input round-trips, and other text is refused', () => {
+    const args = { rows: ['rune-axe', 'qp-troll-chain'], at: [25, 50, 75], run: '51694684025', shards: 8, sets: ['IRONMAN_ELIGIBLE=1'] };
+    expect(parseSweepArgs(sweepRouteArgs(args))).toEqual(args);
+    expect(parseSweepArgs(sweepRouteArgs({ ...args, sets: [] })).sets).toEqual([]);
+    for (const bad of ['--probe-cuts a;b --at 25 --hydrate-run 1 --shards 8', '--probe-cuts a --at 25 --hydrate-run 1 --shards 3', '--probe-cuts a --at 25 --hydrate-run 1 --shards 8 --set PATH=x'])
+        expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
+});
+
+describe('a finished cut', () => {
+    const cut: Cut = { row: 'legends-quest', at: 50, tick: 2_000, tasks: 0, uncut: 4_000 };
+    const mark = 'ROW_CUT {"at":2000,"ticks":2015,"position":[2776,9341,0],"gap":120}\n';
+
+    test('passes with the ticks of both entries', () => {
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":true,"ticks":4300,"result":null}', mark, 9_000);
+        expect(r).toMatchObject({ ok: true, ticks: 4_300, first: 2_015, position: [2776, 9341, 0], step: null, line: null });
+        expect(sweepTable([r])).toContain('+300');
+    });
+
+    test('names the failing step of the second entry, not a line of the first', () => {
+        const log = `CUT1| [run-module] Stage failed: Error: PLAN_ROW_STEP_FAILED plan-59-legends-quest: first entry: aborted\n${mark}PLAN_ROW_START {"stage":"plan-59-legends-quest"}\n` +
+            '[run-module] Stage failed: Error: PLAN_ROW_STEP_FAILED plan-59-legends-quest: scripts/aio-quester.ts legends solo: RESULT fail no machete in the pack\nRESULT fail Error: PLAN_ROW_STEP_FAILED\n';
+        expect(cutFailure(log).line).toContain('no machete in the pack');
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":false,"ticks":null,"result":null}', log, 9_000);
+        expect(r).toMatchObject({ ok: false, ticks: null, first: 2_015 });
+        expect(r.step).toContain('scripts/aio-quester.ts legends solo');
+    });
+
+    test('a probe that printed no stage is a failed cut with its last error line', () => {
+        expect(readCut(cut, 7, 'Error: Probe needs a matching traced session\n', null, 10)).toMatchObject({ ok: false, line: 'Error: Probe needs a matching traced session' });
+    });
+
+    test('reads the results of a hosted job log', () => {
+        const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":true,"ticks":4300}', mark, 9_000);
+        expect(cutResults(`route-cuts s7 0\tStop each row\t2026-01-01T00:00:00Z CUT_RESULT ${JSON.stringify(r)}\n`)).toEqual([r]);
+    });
+});

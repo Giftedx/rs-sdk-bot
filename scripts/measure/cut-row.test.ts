@@ -1,0 +1,76 @@
+import { describe, expect, test } from 'bun:test';
+import { CUT_GAP_TICKS, cutPassed, firstEntryLine, parseCutArgs } from './cut-row';
+import { planRouteSegments, rowCutOf } from './ironman-plan-route';
+import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
+
+const bench = { SIM_LOCKSTEP: '1', BENCH_START_SAVE: 'start.sav', BENCH_SNAPSHOT_PORT: '8892' };
+const row = ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'rune-axe'];
+
+describe('parseCutArgs', () => {
+    test('splits the cut from the run-module arguments', () => {
+        expect(parseCutArgs(['aiob_7', '--cut-tick', '120', '--cut-tasks', '2', ...row], bench))
+            .toEqual({ account: 'aiob_7', tick: 120, tasks: 2, gap: CUT_GAP_TICKS, first: false, module: row });
+        expect(parseCutArgs(['aiob_7', '--first-entry', '--cut-tick', '120', '--cut-gap', '500', ...row], bench))
+            .toMatchObject({ first: true, gap: 500, module: row });
+    });
+
+    test('refuses a run that is not a lockstep bench of a bench account', () => {
+        const args = ['--cut-tick', '120', ...row];
+        for (const env of [{ ...bench, SIM_LOCKSTEP: undefined }, { ...bench, BENCH_START_SAVE: undefined }, { ...bench, BENCH_SNAPSHOT_PORT: undefined }])
+            expect(() => parseCutArgs(['aiob_7', ...args], env)).toThrow('lockstep bench account');
+        for (const account of ['HaggisNew', 'haggisnew', '--account'])
+            expect(() => parseCutArgs([account, ...args], bench)).toThrow('lockstep bench account');
+    });
+
+    test('refuses a cut without a tick or a row', () => {
+        expect(() => parseCutArgs(['aiob_7', ...row], bench)).toThrow('--cut-tick');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '0', ...row], bench)).toThrow('--cut-tick');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '9'], bench)).toThrow('--row');
+        expect(() => parseCutArgs(['aiob_7', '--cut-tick', '9', '--cut-gap', '0', ...row], bench)).toThrow('--cut-gap');
+    });
+});
+
+test('the bench reads START and LEDGER of the first entry, and the receipt check reads none of its lines', () => {
+    for (const line of ['START 2756 3479 0', 'LEDGER ticks=998 xp=3 bot=aiob_7']) expect(firstEntryLine(line)).toBe(line);
+    for (const line of ['LOGOUT logged-out', 'STAGE_RECEIPT {"pass":true}', 'HP_FLOOR escape ', 'RESULT fail LIVE_ANOMALY_ABORT'])
+        expect(firstEntryLine(line)).toBe('CUT1| ' + line);
+});
+
+describe('cutPassed', () => {
+    const cut = 'ROW_CUT {"at":120,"ticks":141,"position":[3200,3200,0],"gap":120}\n';
+
+    test('needs the logout of the first entry and the receipt of the second', () => {
+        expect(cutPassed(cut, 0, () => true)).toBe(true);
+        expect(cutPassed(cut, 0, () => false)).toBe(false);
+        expect(cutPassed('CUT1| ' + cut, 0, () => true)).toBe(false);
+        expect(cutPassed(cut + cut, 0, () => true)).toBe(false);
+    });
+
+    test('with a task count the Slayer tasks of the second entry decide', () => {
+        expect(cutPassed(cut + 'ROW_CUT_TASKS 2\n', 2, () => false)).toBe(true);
+        expect(cutPassed(cut + 'ROW_CUT_TASKS 1\n', 2, () => true)).toBe(false);
+        expect(cutPassed(cut, 2, () => true)).toBe(false);
+    });
+});
+
+describe('the cut segments of the plan route', () => {
+    test('a cut replaces the runner of each audited row and nothing else', () => {
+        const plain = planRouteSegments({ perRow: true, staged: true }), cut = planRouteSegments({ perRow: true, staged: true, cut: { tick: 300, tasks: 0 } });
+        expect(cut.map(s => s.id)).toEqual(plain.map(s => s.id));
+        for (const [i, seg] of cut.entries()) {
+            expect(seg.script).toBe('scripts/measure/cut-row.ts');
+            expect(seg.args).toEqual(['--cut-tick', '300', ...plain[i]!.args]);
+            expect(!!seg.checkSaves).toBe(!!plain[i]!.checkSaves);
+        }
+        expect(planRouteSegments({ perRow: true, staged: true, cut: { tick: 300, tasks: 2 } }).some(s => s.checkSaves)).toBe(false);
+    });
+
+    test('the environment cuts the audit route only', () => {
+        const env = { PRACTICE_CUT_TICK: '300' };
+        expect(chainRoute(IRONMAN_PLAN_STAGES, {}, env).segments.some(s => s.script.endsWith('cut-row.ts'))).toBe(false);
+        expect(chainRoute(IRONMAN_PLAN_STAGES, {}, { ...env, IRONMAN_AUDIT_SAVES: '1' }).segments.every(s => s.script.endsWith('cut-row.ts'))).toBe(true);
+        expect(rowCutOf({})).toBeUndefined();
+        expect(rowCutOf({ PRACTICE_CUT_TICK: '300', PRACTICE_CUT_TASKS: '2' })).toEqual({ tick: 300, tasks: 2 });
+        expect(() => rowCutOf({ PRACTICE_CUT_TICK: '-1' })).toThrow('Invalid practice cut');
+    });
+});

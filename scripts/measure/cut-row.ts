@@ -8,8 +8,9 @@
 //                of the live anomaly watch, which settles and logs out as a stop file does
 //   --cut-tasks  the second entry ends after k Slayer tasks: slayer-99 has no task cap of its own
 //   --cut-gap    world ticks with nobody logged in between the entries (default CUT_GAP_TICKS)
-// The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. The
-// LEDGER lines keep their form: the bench adds up the logged-in ticks of both entries.
+// The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
+// kinds keep their form for the bench: START, which it compares with the tile of the start save, and LEDGER, which it
+// adds up over both entries.
 // It runs in lockstep practice only.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -43,6 +44,9 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
 }
 
 const TASK_DONE = /^MILESTONE slayer task=/;
+
+/** A line of the first entry in the log of the cut. */
+export const firstEntryLine = (line: string): string => (/^(?:START|LEDGER) /.test(line) ? line : `CUT1| ${line}`);
 
 /**
  * True when the first entry logged out at its cut and the second entry passed. With `tasks` the second entry passes when
@@ -130,7 +134,7 @@ async function main(): Promise<number> {
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
     const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...cut.module], {},
-        line => console.log(/^LEDGER /.test(line) ? line : `CUT1| ${line}`));
+        line => console.log(firstEntryLine(line)));
     rmSync(flag, { force: true });
     const first = existsSync(handoff) ? JSON.parse(readFileSync(handoff, 'utf8')) as Handoff : null;
     if (!first?.raised) {

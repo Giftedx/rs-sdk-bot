@@ -72,9 +72,10 @@ const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + '...'
 /** The step that failed after the cut and the log line that names it. The lines of the first entry have a prefix. */
 export function cutFailure(log: string): { step: string | null; line: string | null } {
     const lines = log.split(/\r?\n/).filter(l => l && !l.startsWith('CUT1| '));
-    const failed = lines.findLast(l => l.includes('PLAN_ROW_STEP_FAILED')) ?? lines.findLast(l => l.startsWith('[run-module] Stage failed:'))
+    const NAMED = /PLAN_ROW_STEP_FAILED \S+: (.+?): /;
+    const failed = lines.findLast(l => NAMED.test(l)) ?? lines.findLast(l => l.startsWith('[run-module] Stage failed:'))
         ?? lines.findLast(l => /^RESULT fail/.test(l)) ?? lines.findLast(l => /(?:^|\W)Error:|timed out/.test(l)) ?? lines.at(-1) ?? null;
-    const named = failed && /PLAN_ROW_STEP_FAILED \S+: (.+?): /.exec(failed)?.[1];
+    const named = failed && NAMED.exec(failed)?.[1];
     const last = lines.findLast(l => /^PLAN_ROW_(?:STEP|INPLACE_RESUME|RESUME_FIRST|START) /.test(l));
     return { step: named ?? (last ? clip(last, 160) : null), line: failed && clip(failed, 320) };
 }
