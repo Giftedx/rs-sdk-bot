@@ -335,8 +335,13 @@ test('a restart in Shades of Mort\'ton after the serums asks for no tarromin, lo
     const plan = (started: boolean) => planMorytaniaPrep(id => own.get(id) ?? 0, 99, 99, done, true, 99, started);
     expect(morytaniaPrepTrip(plan(true))).toEqual(['meals']);
     expect(plan(false)).toMatchObject({ needTinder: 1, logsToChop: 1, needTarromin: true });
+    // Live HaggisNew, plan-58 restart: one dose, a tarromin, the ashes and a vial sent it 230 ticks for logs and a tinderbox.
     own.delete(3410);
-    own.delete(3412);
+    own.set(3412, 0).set(3414, 1).set(203, 1);
+    expect(morytaniaPrepTrip(plan(true))).toEqual(['meals']);
+    own.delete(203);
+    expect(plan(true).needTinder).toBe(1);
+    own.delete(3414);
     expect(plan(true).needTarromin).toBe(true);
 });
 
