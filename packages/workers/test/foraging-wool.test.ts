@@ -577,13 +577,15 @@ test('runWool with dukeTalisman talks to Duke on L1, descends North stairs (3204
     }
 });
 
-test('runWool with returnToFred=false descends South stairs and skips the return walk to Fred', async () => {
+/** Fred's pen and the Lumbridge Castle wheel for a finite wool order. `sheared` counts the wool cut in this run. */
+function finiteWool(o: { inventory: { id: number; name: string }[]; at?: { worldX: number; worldZ: number; level: number } }) {
     let tick = 0;
     const listeners = new Set<() => void>();
     const walks: Array<{ x: number; z: number }> = [];
+    const seen = { sheared: 0, spun: 0 };
     const state: any = {
-        player: { worldX: 3197, worldZ: 3274, level: 0, lifeId: 0, respawnCount: 0, runEnergy: 100 },
-        inventory: [{ id: 1735, name: 'Shears', count: 1, slot: 0 }],
+        player: { ...(o.at ?? { worldX: 3197, worldZ: 3274, level: 0 }), lifeId: 0, respawnCount: 0, runEnergy: 100 },
+        inventory: o.inventory.map((i, slot) => ({ ...i, count: 1, slot })),
         nearbyNpcs: [{ id: 43, index: 5, name: 'Sheep', x: 3200, z: 3266, distance: 1, reachable: true }],
         nearbyLocs: [
             { id: 1738, x: 3204, z: 3207, level: 0, distance: 2, reachable: true, name: 'Staircase', optionsWithIndex: [{ text: 'Climb-up', opIndex: 1 }] },
@@ -592,7 +594,12 @@ test('runWool with returnToFred=false descends South stairs and skips the return
         ],
         gameMessages: [],
     };
-    let pumping = false;
+    // One wool goes on the wheel by use; more open the Make X menu.
+    let menu = false, pumping = false;
+    const spin = (slots: number[]) => {
+        seen.spun += slots.length;
+        state.inventory = state.inventory.map((i: any) => (slots.includes(i.slot) ? { ...i, id: 1759, name: 'Ball of wool' } : i));
+    };
     const pump = () => {
         if (pumping || listeners.size === 0) return;
         pumping = true;
@@ -615,17 +622,19 @@ test('runWool with returnToFred=false descends South stairs and skips the return
             getState: () => state,
             getInventory: () => state.inventory,
             getSkill: () => undefined,
-            getDialog: () => ({ isOpen: false, isWaiting: false, options: [] }),
+            getDialog: () => ({ isOpen: menu, isWaiting: false, options: menu ? [{ index: 1, componentId: 8874, text: 'Ball of wool' }, { index: 4, componentId: 8871, text: 'Make X' }] : [] }),
+            sendClickDialog: async () => ({ success: true }),
+            sendCountDialog: async (n: number) => { menu = false; spin(state.inventory.filter((i: any) => i.id === 1737).slice(0, n).map((i: any) => i.slot)); return { success: true }; },
             findNearbyLoc: (re: RegExp) => state.nearbyLocs.find((l: any) => re.test(l.name) && l.level === state.player.level) ?? null,
-            sendUseItemOnNpc: async () => { state.inventory.push({ id: 1737, name: 'Wool', count: 1, slot: 1 }); return { success: true }; },
-            sendUseItemOnLoc: async (slot: number) => { state.inventory = state.inventory.map((i: any) => (i.slot === slot ? { id: 1759, name: 'Ball of wool', count: 1, slot } : i)); return { success: true }; },
+            sendUseItemOnNpc: async () => { seen.sheared++; state.inventory.push({ id: 1737, name: 'Wool', count: 1, slot: state.inventory.length }); return { success: true }; },
+            sendUseItemOnLoc: async (slot: number) => { spin([slot]); return { success: true }; },
             sendInteractLoc: async (x: number, _z: number, id: number) => {
                 if (id === 1738 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 1 });
                 else if (id === 1739 && x === 3204) Object.assign(state.player, { worldX: 3205, worldZ: 3209, level: 0 });
                 return { success: true };
             },
         },
-        bot: { interactLoc: async () => ({ success: true }) },
+        bot: { interactLoc: async () => { menu = true; return { success: true }; } },
     };
     const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
     const walk = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts: any) => {
@@ -639,19 +648,47 @@ test('runWool with returnToFred=false descends South stairs and skips the return
         Object.assign(state.player, { worldX: to.x, worldZ: to.z, level: to.level });
         return { ok: true, ticks: 1, detail: 'arrived' } as any;
     });
+    const held = (id: number) => state.inventory.filter((i: any) => i.id === id).length;
+    return { s, state, walks, seen, held, restore: () => { listeners.clear(); walker.mockRestore(); walk.mockRestore(); go.mockRestore(); } };
+}
+
+test('runWool with returnToFred=false descends South stairs and skips the return walk to Fred', async () => {
+    const f = finiteWool({ inventory: [{ id: 1735, name: 'Shears' }] });
     try {
-        const res = await runWool(s, { cap: 200, questBalls: 1, returnToFred: false });
+        const res = await runWool(f.s, { cap: 200, questBalls: 1, returnToFred: false });
         expect(res.ok).toBe(true);
-        expect(state.player.level).toBe(0);
-        expect(walks.some((p) => p.x === 3190 && p.z === 3272)).toBe(false);
-        expect(walks.some((p) => p.x === 3197 && p.z === 3275)).toBe(false);
+        expect(f.state.player.level).toBe(0);
+        expect(f.walks.some((p) => p.x === 3190 && p.z === 3272)).toBe(false);
+        expect(f.walks.some((p) => p.x === 3197 && p.z === 3275)).toBe(false);
     } finally {
-        listeners.clear();
-        walker.mockRestore();
-        walk.mockRestore();
-        go.mockRestore();
+        f.restore();
     }
 });
+
+// A stop leaves the wool of the order in the pack. The next entry shears and spins only the rest.
+const SHEARS = { id: 1735, name: 'Shears' }, WOOL = { id: 1737, name: 'Wool' }, BALL = { id: 1759, name: 'Ball of wool' };
+for (const [label, pack, balls, sheared, spun] of [
+    ['all the raw wool held needs only the wheel', [SHEARS, WOOL], 1, 0, 1],
+    ['a part of the raw wool held shears the rest', [SHEARS, WOOL], 3, 2, 3],
+    ['a ball held counts for the order', [SHEARS, BALL, WOOL], 3, 1, 2],
+    ['raw wool held with no shears needs no shears', [WOOL], 1, 0, 1],
+    ['all the balls held need nothing', [SHEARS, BALL], 1, 0, 0],
+] as const) {
+    test(`runWool finite order after a stop: ${label}`, async () => {
+        const f = finiteWool({ inventory: [...pack], at: { worldX: 3215, worldZ: 3212, level: 0 } });
+        try {
+            const res = await runWool(f.s, { cap: 200, questBalls: balls, returnToFred: false });
+            expect(res).toMatchObject({ ok: true, gathered: balls, spun: balls });
+            expect(f.seen).toEqual({ sheared, spun });
+            expect(f.held(1759)).toBe(balls);
+            expect(f.held(1737)).toBe(0);
+            // No walk back to the pen when no sheep is left to shear.
+            if (sheared === 0) expect(f.walks.some(p => inSheepPen({ worldX: p.x, worldZ: p.z, level: 0 }))).toBe(false);
+        } finally {
+            f.restore();
+        }
+    });
+}
 
 test('runWool starting underground routes via goTo instead of raw walkPath', async () => {
     let tick = 0;

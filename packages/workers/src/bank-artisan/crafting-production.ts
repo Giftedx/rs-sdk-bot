@@ -371,9 +371,8 @@ export async function runInventoryBank(
             (initialLife !== undefined && p.lifeId !== initialLife)
         );
     };
-    if ([r.product, ...(r.lossProduct !== undefined ? [r.lossProduct] : []), ...(r.byproducts ?? []).map(i => i.id)].some(id => count(id))) {
-        throw Error('bank existing production outputs and returned containers before entry');
-    }
+    const units = r.productUnits ?? 1;
+    const outputIds = [r.product, ...(r.lossProduct !== undefined ? [r.lossProduct] : []), ...(r.byproducts ?? []).map(i => i.id)];
     const read = (): ProductionSnapshot => {
         const items: Record<number, number> = {};
         for (const i of inv()) items[i.id] = (items[i.id] ?? 0) + i.count;
@@ -440,10 +439,42 @@ export async function runInventoryBank(
         await open();
         return true;
     };
+    const bankStockCount = (id: number) =>
+        countById((s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []), id);
+    // Banks the outputs in the pack. Returns the product units that went in.
+    const bankOutputs = async (halt: () => boolean): Promise<number> => {
+        const toDeposit = outputIds.filter(id => count(id) > 0);
+        if (!toDeposit.length) return 0;
+        await dismissDialogs(s, halt);
+        await open();
+        if (stopped()) throw Error('production session stopped');
+        const beforeBankProduct = bankStockCount(r.product);
+        const productUnits = count(r.product);
+        const res = await depositItemsBatchFast(
+            s,
+            toDeposit.map(id => ({ id, amount: -1 })),
+            { stop: halt, timeoutTicks: 8 },
+        );
+        if (!res.ok) throw Error('production bank deposit failed');
+        if (s.bankObservation) {
+            const waitCredit = await waitUntil(
+                s,
+                () => halt() || bankStockCount(r.product) >= beforeBankProduct + productUnits,
+                { timeoutTicks: 6 },
+            );
+            if (!waitCredit || bankStockCount(r.product) < beforeBankProduct + productUnits) {
+                throw Error('production bank credit mismatch');
+            }
+        }
+        return productUnits;
+    };
+    // A stop in the middle of an order leaves its last outputs in the pack. The next entry banks them first: they count
+    // for the stock target or as made, so the order makes only the rest. A level order has no count to reduce.
+    const heldUnits = await bankOutputs(stopped);
     let maximum = o.maximum;
+    let resumed = 0;
     if (o.productTarget !== undefined) {
         await open();
-        const units = r.productUnits ?? 1;
         const owned = countById((s.bankObservation?.()?.items ?? []), r.product);
         maximum = Math.min(o.maximum, Math.ceil(Math.max(0, o.productTarget - owned) / units) * units);
         if (maximum < 1) {
@@ -452,10 +483,21 @@ export async function runInventoryBank(
             console.log('MICROBOT_PRODUCTION ' + JSON.stringify({ ...met, productTarget: o.productTarget, owned }));
             return met;
         }
+    } else if (!o.levelOrder) {
+        resumed = Math.min(o.maximum, Math.floor(heldUnits / units) * units);
+        maximum -= resumed;
+        if (resumed > 0 && maximum < 1) {
+            await s.bot.closeBank();
+            const met = { ok: true, recipe: r.name, made: resumed, banked: resumed, losses: 0, attempts: resumed / units, ticks: 0, failure: '-' };
+            console.log('MICROBOT_PRODUCTION ' + JSON.stringify({ ...met, resumed }));
+            return met;
+        }
     }
-    const maxAttempts = o.maxAttempts ?? maximum;
+    const maxAttempts = o.maxAttempts === undefined ? maximum : o.maxAttempts - resumed / units;
+    const allowEmpty = o.allowEmpty || resumed > 0;
+    const withResumed = <T extends { made: number; banked: number; attempts: number }>(result: T): T =>
+        resumed ? { ...result, made: result.made + resumed, banked: result.banked + resumed, attempts: result.attempts + resumed / units, resumed } : result;
     if (r.inputs.length <= 2 && hasDirectChannel(s)) {
-        const units = r.productUnits ?? 1;
         if (
             ![maximum, o.cap, maxAttempts].every(n => Number.isSafeInteger(n) && n > 0) ||
             maximum % units ||
@@ -498,41 +540,8 @@ export async function runInventoryBank(
             // Unknown 1x XP rate on first burst with targetLevel: measure 1 action before bursting.
             return 1;
         };
-        const bankStockCount = (id: number) =>
-            countById((s.bankObservation?.()?.items ?? s.sdk.getState()?.bank?.items ?? []), id);
         const retainedIds = new Set([...r.tools, ...(r.optionalInputs ?? [])]);
         const inputIdSet = new Set(r.inputs.map(i => i.id));
-        const depositIds = [
-            r.product,
-            ...(r.lossProduct !== undefined ? [r.lossProduct] : []),
-            ...(r.byproducts ?? []).map(b => b.id),
-        ];
-        const depositOutputs = async () => {
-            const toDeposit = depositIds.filter(id => count(id) > 0);
-            if (!toDeposit.length) return;
-            await dismissDialogs(s, over);
-            await open();
-            if (stopped()) throw Error('production session stopped');
-            const beforeBankProduct = bankStockCount(r.product);
-            const expectedProductDelta = count(r.product);
-            const res = await depositItemsBatchFast(
-                s,
-                toDeposit.map(id => ({ id, amount: -1 })),
-                { stop: over, timeoutTicks: 8 },
-            );
-            if (!res.ok) throw Error('production bank deposit failed');
-            if (s.bankObservation) {
-                const waitCredit = await waitUntil(
-                    s,
-                    () => over() || bankStockCount(r.product) >= beforeBankProduct + expectedProductDelta,
-                    { timeoutTicks: 6 },
-                );
-                if (!waitCredit || bankStockCount(r.product) < beforeBankProduct + expectedProductDelta) {
-                    throw Error('production bank credit mismatch');
-                }
-            }
-            banked += expectedProductDelta;
-        };
 
         try {
             if (levelNow() < r.level) throw Error('production level missing');
@@ -635,7 +644,7 @@ export async function runInventoryBank(
                 if (!canCraftInInv && await fastRefill(remActions)) continue;
                 if (!canCraftInInv) {
                     trace('refill');
-                    if (depositIds.some(id => count(id) > 0)) await depositOutputs();
+                    banked += await bankOutputs(over);
                     trace('deposited');
                     await open();
                     trace('open');
@@ -676,7 +685,7 @@ export async function runInventoryBank(
                         }
                     }
                     if (feasible < 1) {
-                        if (o.levelOrder || (o.partial && (made > 0 || o.allowEmpty))) {
+                        if (o.levelOrder || (o.partial && (made > 0 || allowEmpty))) {
                             spent = true;
                             break;
                         }
@@ -1036,7 +1045,7 @@ export async function runInventoryBank(
                     if (r.extraSlot && inv().length >= 28) break;
                 }
             }
-            if (depositIds.some(id => count(id) > 0)) await depositOutputs();
+            banked += await bankOutputs(over);
             if (banked !== made) throw Error('production target incomplete');
             if (o.levelOrder) {
                 if (!reached()) throw Error(spent ? 'production inputs ended below target level' : 'production target level unreached');
@@ -1053,11 +1062,11 @@ export async function runInventoryBank(
                 failure ||= String(e);
             }
         }
-        const fastResult = { ok: !failure && !stopped(), recipe: r.name, made, banked, losses, attempts, ticks: s.tick() - startTick, failure: stopped() ? 'production session stopped' : failure || '-' };
+        const fastResult = withResumed({ ok: !failure && !stopped(), recipe: r.name, made, banked, losses, attempts, ticks: s.tick() - startTick, failure: stopped() ? 'production session stopped' : failure || '-' });
         console.log('MICROBOT_PRODUCTION ' + JSON.stringify(fastResult));
         return fastResult;
     }
-    const result = await runInventoryProduction(
+    const result = withResumed(await runInventoryProduction(
         {
             tick: () => s.tick(),
             stopped,
@@ -1139,8 +1148,8 @@ export async function runInventoryBank(
             },
         },
         r,
-        { ...o, maximum, maxAttempts: o.maxAttempts ?? maximum },
-    );
+        { ...o, maximum, maxAttempts, allowEmpty },
+    ));
     if (stopped()) {
         result.ok = false;
         result.failure = 'production session stopped';
