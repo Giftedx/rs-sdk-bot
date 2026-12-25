@@ -30,6 +30,23 @@ export function vampireHasBeerOrCoins(hasBeer: boolean, coins: number): boolean 
     return hasBeer || coins >= 2;
 }
 
+/** Fights the Count until `done`, for 200 ticks at most. The quest ends in a queue three ticks after the stake
+ *  (count_draynor.rs2:78-79), and a queue waits while a chat box is open. No command follows the stake, so a box that opens
+ *  then, such as the kitten's "I think it's hungry!", stays open: the loop closes it. */
+export async function fightCount(q: Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'guard' | 'npc' | 'has' | 'engaged' | 'opLoc' | 'dialogOpen' | 'waitTicks'>, done: () => boolean): Promise<void> {
+    const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+    for (let t = 0; t < 200 && !done(); t++) {
+        await q.guard('count');
+        const n = q.npc(/^count draynor$/i);
+        if (!q.has(ITEM.stake)) {
+            if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        } else if (n) {
+            if (!q.engaged(n)) await attack(n);
+        } else if (t % 10 === 9) await q.opLoc(COFFIN, 1);
+        await q.waitTicks(1);
+    }
+}
+
 // Run directly, or imported by scripts/quest-sweep.ts (openQuest takes its session from globalThis.QUEST_SESSION).
 if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSION) {
     // CAP is a game-tick budget; the Magic-1 walk to Varrock and back needs more than the teleport route.
@@ -106,14 +123,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: unknown }).QUEST_SESSIO
             if (pPray) await q.waitUntil(() => !!(q.st() as any)?.prayers?.activePrayers?.[14], 4);
             await q.step('coffin', () => { const c = q.findLoc(l => l.x === COFFIN.x && l.z === COFFIN.z); return c ? q.opLoc(c, 1) : q.opLoc(COFFIN, 1); }, () => !!q.npc(/^count draynor$/i), 10, 4);
             q.milestone('count');
-            const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
-            for (let t = 0; t < 200 && !done(); t++) {
-                await q.guard('count');
-                const n = q.npc(/^count draynor$/i);
-                if (n && q.has(ITEM.stake) && !q.engaged(n)) await attack(n);
-                if (!n && q.has(ITEM.stake) && t % 10 === 9) await q.opLoc(COFFIN, 1);
-                await q.waitTicks(1);
-            }
+            await fightCount(q, done);
         } finally {
             pm.release();
         }
