@@ -16,10 +16,11 @@
 // onions and then banks at Draynor, 16 tiles from Aggie. Each stop of this chain runs only when the account owns what
 // the stop before gives, so a missing item costs no walk.
 //
-// Druidic Ritual staged 481 to 866 ticks for a 190-tick quest: a cow, a giant rat, a bear and a chicken, each at its own
-// place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and passes the rats
-// north of Thurgo. The bears by the Ice Mountain take 188 tiles more on the way from Doric to Kaqemeex. The one west of
-// the gnome maze stands on the walk from Fight Arena to the log spawns of Tree Gnome Village, which it makes 1 tile longer.
+// The four kills of Druidic Ritual take 481 to 866 ticks before a quest of 190: a cow, a giant rat, a bear and a chicken,
+// each at its own place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and
+// passes the rats north of Thurgo. The bears by the Ice Mountain take 188 tiles more on the way from Doric to Kaqemeex.
+// The bear west of the gnome maze stands on the walk from Fight Arena to the log spawns of Tree Gnome Village, which it
+// makes 1 tile longer.
 // Practice cases: the stops and the ritual after them in extra:ritual-squire and extra:ritual-bear, extra:ritual-door-four-meats
 // against extra:ritual-grand-tree-no-meats, and the orders of the rows in extra:ritual-order.
 //
