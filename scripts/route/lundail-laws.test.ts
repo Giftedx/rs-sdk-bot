@@ -17,6 +17,7 @@ import {
     lundailSlashSource,
     lundailTopUpFood,
     lundailWayIn,
+    lapMeals,
     lundailWayOut,
     onLundailWay,
     onWildLapsWay,
@@ -233,14 +234,14 @@ function lundailWorld(x: number, z: number, worn: number) {
     const webs = [web(3158, 3951), web(3095, 3957), web(3093, 3957)];
     const locs = [...webs, { id: 2871, x: 3091, z: 3957, name: 'Ladder' }, { id: 2872, x: 2542, z: 4713, name: 'Ladder' }, { id: 1815, x: 3153, z: 3923, name: 'Lever' }];
     // Web k stands between room k and room k + 1: the lever, the way, the gap between the two webs, the hut.
-    const room = (p: { x: number; z: number }) => p.z > 4600 ? -10 : p.z < 3500 ? -20 : p.x <= 3092 ? 3 : p.x <= 3094 ? 2 : p.z <= 3950 ? 0 : 1;
+    const room = (p: { x: number; z: number }) => p.z > 10000 ? -30 : p.z > 4600 ? -10 : p.z < 3500 ? -20 : p.x <= 3092 ? 3 : p.x <= 3094 ? 2 : p.z <= 3950 ? 0 : 1;
     const go = (p: { x: number; z: number }) => {
         const [from, to] = [room({ x: at.worldX, z: at.worldZ }), room(p)];
         if (from !== to && (from < 0 || to < 0)) throw Error(`no way from ${at.worldX},${at.worldZ} to ${p.x},${p.z}`);
         for (let k = Math.min(from, to); k < Math.max(from, to); k++) if (locs.includes(webs[k]!)) throw Error(`web ${k + 1} stands on the way to ${p.x},${p.z}`);
         Object.assign(at, { worldX: p.x, worldZ: p.z });
     };
-    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311], 2307: [2998, 3916] };
+    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311], 2307: [2998, 3916], 1755: [3005, 3962] };
     const st = () => ({ tick: 1, player: at, equipment: [{ id: worn }], nearbyNpcs: [], gameMessages: [], bank: { isOpen: false, items: [] } });
     const q = {
         s: {
@@ -321,11 +322,20 @@ test('laps that fail leave the trip its way out, and a death on the course ends 
     await lundailWayOut(tired.q, RUNE_SCIMITAR, fakeLaps(tired, 4, 'low HP: no owned food'));
     expect(tired.labels.filter((l) => l.startsWith('laps'))).toEqual(['laps 4']);
     expect(tired.at).toMatchObject(ARDOUGNE_LEVER);
+    // Hosted route, seed 9: the eighth fall left the player in the pit without food, and no walk leads out of it.
+    const fallen = lundailWorld(2535, 4719, RUNE_SCIMITAR), lap = fakeLaps(fallen, 4);
+    await lundailWayOut(fallen.q, RUNE_SCIMITAR, { ...lap, run: async (n) => { await lap.run(n); Object.assign(fallen.at, { worldX: 3004, worldZ: 10357 }); return { ok: false, detail: 'low HP: no owned food' }; } });
+    expect(fallen.labels.slice(4, 7)).toEqual(['laps 4', 'op 1755', 'op 2307']);
+    expect(fallen.at).toMatchObject(ARDOUGNE_LEVER);
     const dead = lundailWorld(2535, 4719, RUNE_SCIMITAR);
     const laps = fakeLaps(dead, 4);
     await lundailWayOut(dead.q, RUNE_SCIMITAR, { ...laps, run: async (n) => { await laps.run(n); Object.assign(dead.at, { worldX: 3222, worldZ: 3218 }); return { ok: false, detail: 'died' }; } });
     expect(dead.at).toMatchObject({ worldX: 3222, worldZ: 3218 });
     expect(dead.labels.at(-1)).toBe('laps 4');
+});
+
+test('the pack holds the 4 meals of the trip for 4 laps, and one more for each two laps beyond them', () => {
+    expect([0, 1, 4, 5, 6, 10, 13].map(lapMeals)).toEqual([4, 4, 4, 5, 5, 7, 9]);
 });
 
 test('the alch row runs the laps that the quests to Troll Romance leave to Agility 99', () => {

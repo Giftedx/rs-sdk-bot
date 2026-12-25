@@ -37,7 +37,7 @@ import {
     lundailShelfCost,
 } from '../market/lundail-shelf';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
-import { onCourse } from '../agility/courses';
+import { COURSES, onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -667,6 +667,8 @@ export function lundailCoinNeed(lines: readonly { id: number; short: number }[])
 }
 /** The HP that a Lundail trip tops up to before the Ardougne lever: one shark short of the maximum. */
 export const LUNDAIL_WILD_HP_GAP = 20;
+/** The meals that a Lundail trip carries into the Wilderness. */
+const LUNDAIL_MEALS = 4;
 /**
  * The extra food a Lundail trip takes to eat before the lever, beyond the 4 it carries into the Wilderness: the HP from
  * `hp` to `maxHp` - LUNDAIL_WILD_HP_GAP, best heal first. Live HaggisIron (plan-69 restart) walked the Wilderness to
@@ -788,6 +790,12 @@ export function onWildLapsWay(p: LevelPos): boolean {
         && ((p.worldZ >= 3905 && p.worldZ <= 3970) || (p.worldX <= 3015 && p.worldZ >= 10335 && p.worldZ <= 10370));
 }
 
+/** The meals of the pack that the laps need: the 4 of the trip, and one for each two laps beyond the first 4. With 4
+ *  salmon a run of 10 laps with 8 falls ended 3 laps early (hosted seed 9). */
+export function lapMeals(laps: number): number {
+    return LUNDAIL_MEALS + Math.max(0, Math.ceil((laps - 4) / 2));
+}
+
 export interface WildLaps {
     /** The laps that are still to run when the ridge of the course is crossed `crossings` more times (courses.ts wildernessLapsTo). */
     left: (crossings: number) => number;
@@ -812,6 +820,10 @@ export async function wildernessLaps(q: QuestPrepHandle, { left, run }: WildLaps
         if (r.ok) laps += n;
         else why = r.detail.slice(0, 300);
     }
+    // Laps that end after a fall can leave the player in the pit. Its ladder leads to the course beside the rope swing,
+    // from where a way on foot goes to the gate.
+    const pit = COURSES.wilderness.pit!;
+    if (z(q) > 10000) await opUntilLoc(q, 'wilderness pit ladder', { id: pit.id, x: pit.x, z: pit.z }, 1, () => z(q) < 10000);
     // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
     // in the wolf pit, which is open to the east.
     if (onCourse('wilderness', q.pos()!)) {
@@ -929,6 +941,17 @@ export interface AcquireLundailOptions {
     laps?: WildLaps;
 }
 
+/** At Gundai's open bank: the meals that the laps need beyond those in the pack. */
+async function takeLapMeals(q: QuestPrepHandle, laps?: WildLaps): Promise<void> {
+    let short = laps ? lapMeals(laps.left(2)) - LEGENDS_FOOD_PRIORITY.reduce((n, id) => n + q.cnt(id), 0) : 0;
+    const bank = bankCounts(q.s), take: Array<{ id: number; amount: number }> = [];
+    for (const id of LEGENDS_FOOD_PRIORITY) {
+        const amount = Math.min(short, bank[id] ?? 0);
+        if (amount > 0) { take.push({ id, amount }); short -= amount; }
+    }
+    if (take.length) await withdrawIdsChecked(q, take);
+}
+
 /** One Lundail trip from an open bank. In the cellar (Gundai's bank open, lundailStartBank) it has no way in left, and always takes the way out. */
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
@@ -947,7 +970,7 @@ export async function acquireCosmicRunes(
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
     const wantFood: Array<{ id: number; amount: number }> = [];
-    let remFood = 4;
+    let remFood = LUNDAIL_MEALS;
     for (const fid of LEGENDS_FOOD_PRIORITY) {
         if (remFood <= 0) break;
         const avail = bank[fid] ?? 0;
@@ -1092,6 +1115,7 @@ export async function acquireCosmicRunes(
         else if (isWorn(fireStaffId)) await unequipAll(q);
         await openGundaiBank(q);
         await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
+        await takeLapMeals(q, opts.laps);
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts, naturesBought });
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
@@ -1100,6 +1124,7 @@ export async function acquireCosmicRunes(
             // A death on the course loses what the pack holds.
             await openGundaiBank(q);
             await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
+            await takeLapMeals(q, opts.laps);
             opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts: 0, naturesBought: 0 });
         }
     } else {
