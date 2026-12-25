@@ -51,10 +51,15 @@ const writeAtomic=(f:string,data:string|Uint8Array)=>writeAtomicFile(f,data,{ens
 // push takes about 15 s. The kill takes the whole tree: git's transport helpers hold the output pipes open.
 const RUN_LIMIT_MS=120_000,CLONE_LIMIT_MS=600_000;
 const killTree=(pid:number)=>{if(process.platform==='win32')Bun.spawnSync(['taskkill','/PID',String(pid),'/T','/F'],{stdout:'ignore',stderr:'ignore',windowsHide:true});else{try{process.kill(-pid,'SIGKILL');}catch{/* gone */}}};
+// After a commit, a fetch or a pull, git cleans the whole clone: it drops old log entries, deletes old states and packs the
+// rest. On Windows the command waits for that. A cleaning that the time limit stops leaves its lock file, and the lock stops
+// each later one. So no command of the publisher starts it, and packLooseObjects packs instead. The scripts of the page call
+// git too, so the setting goes to each child.
+const NO_GIT_CLEANING={GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'maintenance.auto',GIT_CONFIG_VALUE_0:'false'};
 export async function run(cmd:string[],cwd=root,limitMs=RUN_LIMIT_MS):Promise<{ok:boolean;out:string}>{
  // Off Windows the child leads its own process group, so one signal reaches its descendants.
  // A background publish must report an expired login without opening a credential dialog on every retry.
- const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GH_PROMPT_DISABLED:'1'};
+ const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GH_PROMPT_DISABLED:'1',...NO_GIT_CLEANING};
  const p=Bun.spawn(cmd,{cwd,env,stdout:'pipe',stderr:'pipe',windowsHide:true,detached:process.platform!=='win32'});
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<null>(done=>{timer=setTimeout(()=>{killTree(p.pid);done(null);},limitMs);});
@@ -165,9 +170,7 @@ export function clearStaleGitIndexLock(
  (opts?.log??log)(`PUBLISH removed stale git index.lock (${lockPath}, size=${st.size}, ageMs=${Math.round(Math.max(0,ageMs))})`);
  return true;
 }
-// After a commit or a pull, git starts its own repack of the whole clone. On Windows the command waits for that repack. A
-// repack that a time limit stops leaves its lock file, and the lock stops each later one. packLooseObjects packs instead.
-const git=(cwd:string,...args:string[])=>run(['git','-c','maintenance.auto=false',...args],cwd);
+const git=(cwd:string,...args:string[])=>run(['git',...args],cwd);
 
 // `git maintenance run` ends with exit code 0 and packs nothing while this empty file exists. A run that was killed leaves
 // the file. Windows refuses to delete it while a live run holds it open.

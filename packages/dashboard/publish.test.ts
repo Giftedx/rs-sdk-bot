@@ -570,6 +570,13 @@ describe('the packing of the publisher clone',()=>{
   expect(await pushSingleCommit(repo,'site','state')).toBe('pushed');
   expect(packs()).toBe(0);
  });
+ test('no other command of the publisher starts it',async()=>{
+  // page-import.ts and the scripts of the page call git by themselves, through run.
+  writeFileSync(join(repo,'page.txt'),'page\n');
+  expect((await run(['git','add','--','page.txt'],repo)).ok).toBe(true);
+  expect((await run(['git','commit','-q','-m','page'],repo)).ok).toBe(true);
+  expect(packs()).toBe(0);
+ });
  test('a fresh lock blocks the packing and stays',async()=>{
   age(10_000);
   expect(await packLooseObjects(repo)).toBe('blocked');
