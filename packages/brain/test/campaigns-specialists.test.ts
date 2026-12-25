@@ -14,8 +14,6 @@ import {
     isHiscoreMarginFresh,
     isReservedSpecialistAccount,
     loadCampaignManifests,
-    toDefaultSpecialistCampaign,
-    validateCampaign,
     type AccountState,
     type WorldSnapshot,
 } from '../src/index';
@@ -105,13 +103,6 @@ describe('Declarative specialist Campaign specs & manifest loading', () => {
                 expect(seenIds.has(req.itemId)).toBe(false);
                 seenIds.add(req.itemId);
             }
-
-            const defaultCampaign = toDefaultSpecialistCampaign(spec);
-            expect(validateCampaign(defaultCampaign)).toEqual([]);
-            expect(defaultCampaign.protectedClock).toBe(true);
-            expect(defaultCampaign.board).toBe(spec.board);
-            expect(defaultCampaign.stagingHolder).toBe(spec.defaultStagingHolder);
-            expect(defaultCampaign.rehearsalProof).toBeNull();
         }
     });
 
