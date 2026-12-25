@@ -251,12 +251,18 @@ try {
             await closeDialog();
             reach(70);
         }
+        // The stage moves to 75 before the pages that end with the pouch, and no later talk gives one
+        // (filliman.rs2:185-194): a stop in these pages loses the quest for good, so a planned one waits for the pouch.
+        const talk = await q.holdStop({ calm: true });
         await q.step('grotto search 2', search, () => q.dialogOpen(), 12, 4);
         await q.converse([], () => q.has(ITEM.pouchEmpty), 60);
         await q.converse([], () => !q.dialogOpen(), 20);
         if (!q.has(ITEM.blessed)) await q.fail('no blessed sickle');
         reach(75);
+        await talk.safePoint();
+        talk.release();
     }
+    if (S < 90 && !q.has(ITEM.pouchEmpty) && !q.has(ITEM.pouch)) await q.fail('no druid pouch: the grotto gives it one time only');
     // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
     if (S < 90 && harvest() < 3) {

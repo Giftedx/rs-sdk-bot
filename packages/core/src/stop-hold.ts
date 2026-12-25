@@ -8,7 +8,10 @@
 // - the reason is a planned stop (stopMayWait). Low Hitpoints, a lost link, a script that does not go on, the end of the
 //   process and each reason that is not named here do not wait,
 // - the account is safe (hp-floor.ts `safe`): enough Hitpoints, no escape, and food in the pack or a protection prayer
-//   that lets no hit through.
+//   that lets no hit through. A `calm` hold is for a talk where nothing attacks, and it needs no food.
+//
+// A script also holds the stop for a talk that the server plays one time only: a stage that moves before the talk gives
+// its item (quest-druidspirit.ts).
 // The first one that ends also ends the hold for good, and the escape starts on that tick.
 //
 // At its next safe place the script sees the request (stopAsked), sends nothing more and releases the hold with `stay`:
@@ -45,7 +48,7 @@ type HoldSession = Pick<Session, 'sdk' | 'tick' | 'onTick' | 'ended'>;
  * `holds`: each hold with the signal that ends its step. `over`: a stop went on. `asked` and `lastAsk`: the first and the
  * last tick on which a stop asked. `waiting` wakes each stop that waits.
  */
-interface Entry { holds: Map<object, AbortSignal | undefined>; stay: boolean; over: boolean; asked: number; lastAsk: number; waiting: Set<() => void> }
+interface Entry { holds: Map<object, { ended?: AbortSignal; calm: boolean }>; stay: boolean; over: boolean; asked: number; lastAsk: number; waiting: Set<() => void> }
 const entries = new WeakMap<object, Entry>();
 const entryOf = (sdk: object): Entry => {
     const key = unwrapGuarded(sdk);
@@ -55,13 +58,19 @@ const entryOf = (sdk: object): Entry => {
 };
 /** A stop that waits asks on each tick. One that asked before that was taken back. */
 const stillAsks = (e: Entry, now: number): boolean => now - e.lastAsk <= 2;
-const held = (e: Entry): boolean => [...e.holds.values()].some(ended => !ended?.aborted);
+const held = (e: Entry): boolean => [...e.holds.values()].some(h => !h.ended?.aborted);
+const calm = (e: Entry): boolean => [...e.holds.values()].some(h => h.calm && !h.ended?.aborted);
 /** The stop goes on for good, and each one that waits does so now, with no tick between. */
 const goOn = (e: Entry): void => { e.over = true; for (const wake of e.waiting) wake(); };
 
-export function holdSessionStop(sdk: object): StopHold {
+export interface StopHoldOptions {
+    /** Nothing attacks where the account stands: the hold needs neither food nor a protection prayer. */
+    calm?: boolean;
+}
+
+export function holdSessionStop(sdk: object, o: StopHoldOptions = {}): StopHold {
     const e = entryOf(sdk), token = {};
-    e.holds.set(token, executionContext.getStore()?.signal);
+    e.holds.set(token, { ended: executionContext.getStore()?.signal, calm: o.calm === true });
     e.stay = false;
     return {
         release: o => {
@@ -92,7 +101,7 @@ export function stopWaits(s: Pick<HoldSession, 'sdk' | 'tick'>, reason: string):
     const e = entryOf(s.sdk), now = s.tick();
     if (!stillAsks(e, now)) e.asked = now;
     e.lastAsk = now;
-    if (!e.over && !(held(e) && now - e.asked < STOP_HOLD_TICKS && stopMayWait(reason) && hpFloorOf(s)?.safe() === true)) goOn(e);
+    if (!e.over && !(held(e) && now - e.asked < STOP_HOLD_TICKS && stopMayWait(reason) && (calm(e) || hpFloorOf(s)?.safe() === true))) goOn(e);
     return !e.over;
 }
 
@@ -118,7 +127,7 @@ export interface ScriptStopHold {
  * The script's side. `start` begins a fight that a stop must not cut; a stop that was asked before it ends the script
  * there. `ended` ends the script after the stop closed its session. `releaseAll` frees what a failed fight left.
  */
-export function scriptStopHolds(s: HoldSession, ended: () => Promise<unknown>): { start(): Promise<ScriptStopHold>; releaseAll(): void } {
+export function scriptStopHolds(s: HoldSession, ended: () => Promise<unknown>): { start(o?: StopHoldOptions): Promise<ScriptStopHold>; releaseAll(): void } {
     const open = new Set<StopHold>();
     const free = (hold: StopHold, stay: boolean): void => { open.delete(hold); hold.release({ stay }); };
     const giveWay = async (hold?: StopHold): Promise<void> => {
@@ -128,9 +137,9 @@ export function scriptStopHolds(s: HoldSession, ended: () => Promise<unknown>): 
         await ended();
     };
     return {
-        async start() {
+        async start(o) {
             await giveWay();
-            const hold = holdSessionStop(s.sdk);
+            const hold = holdSessionStop(s.sdk, o);
             open.add(hold);
             return { safePoint: () => giveWay(hold), release: () => free(hold, false) };
         },
