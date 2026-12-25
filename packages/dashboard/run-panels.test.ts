@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { stageAt } from './evidence';
+import { stageAt, stageSpans } from './evidence';
 
 // Activity, Agents & jobs and Host resources with the real functions of the page.
 const source = readFileSync(new URL('./operations.js', import.meta.url), 'utf8'), page = readFileSync(new URL('./index.html', import.meta.url), 'utf8');
@@ -130,12 +130,13 @@ test('Agents & jobs leads with what runs or waits, names faults, and offers only
 test('the time of a result tells its stage of the race run', () => {
     const at = (h: string) => Date.parse(`2027-01-01T${h}:00.000Z`), iso = (h: string) => `2027-01-01T${h}:00.000Z`;
     const stages = { 'plan-54-regicide': { startedAt: iso('01:00'), finishedAt: iso('02:00') }, 'plan-55-qp-troll-chain': { startedAt: iso('02:10') }, 'plan-56-next': null };
-    expect(stageAt(stages, at('01:30'))).toBe('regicide');
+    const spans = stageSpans(stages);
+    expect(stageAt(spans, at('01:30'))).toBe('regicide');
     // The last status of the worker comes some seconds after the end of its stage.
-    expect(stageAt(stages, at('02:00') + 10_000)).toBe('regicide');
-    expect(stageAt({ ...stages, 'plan-55-qp-troll-chain': { startedAt: new Date(at('02:00') + 5000).toISOString() } }, at('02:00') + 10_000)).toBe('qp-troll-chain');
-    expect(stageAt(stages, at('02:05'))).toBeUndefined();
-    expect(stageAt(stages, at('09:00'))).toBe('qp-troll-chain');
-    expect(stageAt(stages, at('00:30'))).toBeUndefined();
-    expect(stageAt(undefined, NOW)).toBeUndefined();
+    expect(stageAt(spans, at('02:00') + 10_000)).toBe('regicide');
+    expect(stageAt(stageSpans({ ...stages, 'plan-55-qp-troll-chain': { startedAt: new Date(at('02:00') + 5000).toISOString() } }), at('02:00') + 10_000)).toBe('qp-troll-chain');
+    expect(stageAt(spans, at('02:05'))).toBeUndefined();
+    expect(stageAt(spans, at('09:00'))).toBe('qp-troll-chain');
+    expect(stageAt(spans, at('00:30'))).toBeUndefined();
+    expect(stageSpans(undefined)).toEqual([]);
 });

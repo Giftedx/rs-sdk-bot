@@ -522,7 +522,13 @@
  }
  const gained=(gains,max)=>gains.slice(0,max).map(([skill,xp])=>'+'+nf(xp)+' '+skill).join(', ')+(gains.length>max?' and '+count(gains.length-max,'more skill'):'');
  // The same in one line of text, for the chat box and the fleet rows.
- function outcomeLine(r){const o=outcome(r);return[o.what,o.why,gained(o.gains,3),...o.facts].filter(Boolean).join(' · ');}
+ // The chat box asks for each line again with each state, so a line is read once.
+ const readLines=new Map();
+ function outcomeLine(r){
+  const key=[r?.ok,r?.stage,r?.goal,r?.text].join('|');
+  if(!readLines.has(key)){const o=outcome(r);if(readLines.size>500)readLines.clear();readLines.set(key,[o.what,o.why,gained(o.gains,3),...o.facts].filter(Boolean).join(' · '));}
+  return readLines.get(key);
+ }
  window.atlasOutcome=outcomeLine;
  const resultSummary=text=>E(outcomeLine({text}));
  // One row per cause: repeats of one account's result, and the same result on several accounts within two minutes
