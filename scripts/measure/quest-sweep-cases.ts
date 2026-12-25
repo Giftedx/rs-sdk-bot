@@ -1145,8 +1145,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The MoreHaggis fight-arena row in melee (route chain 50231091788 seed 7 STAGE_STATE: Attack and Strength 83,
     // Hitpoints 10, Prayer 43, Defence and Magic 1; 130 coins; no food), from journal stage 3 with the Khazard armour
     // worn. Only the weapon differs: the bronze sword it owns, and the best buys within its coins (iron sword 91 coins,
-    // Varrock; iron scimitar 112 coins, Al Kharid). The tick gap is the most a weapon buy can save before the detour.
-    ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323]] as const).map(([name, id]): BenchCase => ({
+    // Varrock; iron scimitar 112 coins, Al Kharid). The black scimitar lies on the upper floor of Ardougne Castle
+    // (maps/m40_51.jm2). The tick gap is the most a weapon can save before the detour.
+    ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323], ['black-scimitar', 1327]] as const).map(([name, id]): BenchCase => ({
       key: `extra:arena-melee-weapon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_arena', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'arena', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0,
