@@ -1622,7 +1622,8 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
  * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
  * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row shoots its
  * monkey and leaves the bow in the hand, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need a blade
- * (hosted runs 51764164067 and 51764167670).
+ * (hosted runs 51764164067 and 51764167670). Throne of Miscellania closes the row: with 1,920 coins in the pack and the bank
+ * it spends them all on flowers, and Big Chompy Bird Hunting then has none for its feathers (stop tests of run 51782009217).
  */
 export interface OrderCut {
     /** Quests that another row plays. They stand before the SKILLS_FIRST_MOVES of the same row and replace a move of the same quest. */
@@ -1688,8 +1689,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         moves: [
             { quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true,
                 xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) },
-            // Its ship leaves from Rellekka, where the Trials end.
-            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true },
+            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
         ],
         rows: { 'magic-alch-lundail': row => setup(WILD_LAPS_TICKS)(moreXp('agility', TRIALS_XP)(row)) },
     },
