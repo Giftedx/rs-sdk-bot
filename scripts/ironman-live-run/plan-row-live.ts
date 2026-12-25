@@ -2188,12 +2188,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         quote = price(curView);
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
-    const spare = spec.spareAlch && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    const spare = spec.spareAlch !== undefined && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
     // The alch row's staff of fire: bows sold in Varrock pay for it at Zaff, on the way from the anvil.
     const here = curView?.pos;
     const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved
         && stockStaffWanted({ pos: here, own: id => curView?.ownedCounts?.get(id) ?? 0, coins: quote.cost });
-    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`, ...spare }
+    const sale = spare ? { step: `scripts/route/spare-alch.ts ${spare.items.join(' ')} ${spec.spareAlch}`.trim(), ...spare }
         : staffFromStock ? { step: `scripts/route/stock-staff.ts ${quote.cost}` } : null;
     if (sale) {
         const step = sale.step;

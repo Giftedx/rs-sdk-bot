@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { loadIronmanActivities } from '../../packages/planner/src/ironman-schedule';
 import { LIVE_SERVER, LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
-import { afterLostRace, clearSiteWait, readSiteWait, writeSiteWait, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, withoutWaiting, writeSiteMemory } from './contested-defer';
+import { afterLostRace, clearSiteWait, readSiteWait, writeSiteWait, CROWD_MEMORY_MS, DEFER_SITES, deferSiteOf, deferTarget, hardNeedsMet, HOLD_ROWS, holdsRow, isRowContested, judgeSite, lookAtSite, partWayStage, readSiteMemory, rowContestedError, siteDefers, siteRespawnMs, SPEED_ONLY_REQUIRES, waitsOutCrowd, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { rowDeferral } from './live-runner';
 import { PLAN_ROWS, orderPlays, planOrderFor, planStages, usePlanAccount } from './plan-stages';
 
@@ -113,6 +113,33 @@ describe('NotHaggis with both runite rocks held', () => {
         } finally {
             if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
         }
+    });
+
+    test('with players at the rocks the axe goes behind the short rows, and waits there before a long grind', () => {
+        const saved = process.env.IRONMAN_PLAN_ACCOUNT;
+        try {
+            for (const account of ['HaggisNew', 'HaggisAgain', 'NotHaggis']) {
+                usePlanAccount(account);
+                const stages = planStages(), rowOf = (id: string) => id.replace(/^plan-\d+-/, '');
+                const plan = stages.slice(stages.findIndex(s => s.id.endsWith('-rune-axe')));
+                const first: string[] = [];
+                let i = 0;
+                for (let d = rowDeferral(plan, i, stages); d; d = rowDeferral(plan, ++i, stages)) {
+                    const [next] = plan.splice(d.target, 1);
+                    plan.splice(i, 0, next!);
+                    first.push(rowOf(next!.id));
+                }
+                expect(first).toContain('family-crest');
+                for (const grind of ['slayer-99', 'rc-fire-yanille', 'legends-quest']) expect(first).not.toContain(grind);
+            }
+        } finally {
+            if (saved === undefined) delete process.env.IRONMAN_PLAN_ACCOUNT; else process.env.IRONMAN_PLAN_ACCOUNT = saved;
+        }
+        const { row, until } = HOLD_ROWS[0]!, ticks = (r: string) => ({ short: 900, long: 50_000 })[r];
+        expect(waitsOutCrowd([row, 'long', until], 0, 1, ticks)).toBe(false);
+        expect(waitsOutCrowd([row, 'short'], 0, 1, ticks)).toBe(false);
+        expect(waitsOutCrowd([row, 'long'], 0, 1, ticks)).toBe(true);
+        expect(waitsOutCrowd([row, 'unpriced'], 0, 1, ticks)).toBe(true);
     });
 
     test('a plan cut before the hold row plays the axe, and Legends does not play without it', () => {

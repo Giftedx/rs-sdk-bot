@@ -37,7 +37,7 @@ import {
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
-import { afterLostRace, DEFER_SITE_ENV, deferSiteOf, deferTarget, hardNeedsMet, holdsRow, isRowContested, partWayStage, readSiteMemory, siteDefers, SPEED_ONLY_REQUIRES, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting, writeSiteMemory } from './contested-defer';
+import { afterLostRace, DEFER_SITE_ENV, deferSiteOf, deferTarget, hardNeedsMet, holdsRow, isRowContested, partWayStage, readSiteMemory, siteDefers, SPEED_ONLY_REQUIRES, waitsOutCrowd, STAGE_OUTPUTS_ENV, stageOutputsEnv, withoutWaiting, writeSiteMemory } from './contested-defer';
 import { READY_ONLY_FLAG, READY_ROWS_FILE, loadReadyRows, readyCut, readyStopLines } from './ready-gate';
 
 const ROUTE_PREWARM_FREE_GB = FREE_FLOOR_GB + 3; // matches tools/route-prewarm.ts PREWARM_FREE_GB (4 GiB floor + route world + margin)
@@ -671,7 +671,7 @@ export async function pinLoadedRelease(
 
 /**
  * The site of the row at `idx` and the place of the row to play first when other players hold that site, or null when
- * the row needs no such site or no later row can go first. `hold` is true when that row goes first also at a free site. `stages` is the whole planned order.
+ * the row needs no such site, no later row can go first, or a long grind would (contested-defer.ts waitsOutCrowd). `hold` is true when that row goes first also at a free site. `stages` is the whole planned order.
  * `partWay` is the stage that the run stopped in (contested-defer.ts partWayStage): it goes first when its order is valid.
  */
 export function rowDeferral(plan: readonly StageDef[], idx: number, stages: readonly StageDef[], partWay: string | null = null) {
@@ -688,7 +688,7 @@ export function rowDeferral(plan: readonly StageDef[], idx: number, stages: read
         if (deferTarget(rows(plan), idx, order => order[around.before.length + idx] === row && plays(order), around) === started) return { site, target: started, hold: true, resume: true };
     }
     const target = deferTarget(rows(plan), idx, plays, around);
-    return target < 0 ? null : { site, target, hold: holdsRow(rows(plan), idx, target), resume: false };
+    return target < 0 || waitsOutCrowd(rows(plan), idx, target, planRowTicks) ? null : { site, target, hold: holdsRow(rows(plan), idx, target), resume: false };
 }
 
 async function main(): Promise<void> {

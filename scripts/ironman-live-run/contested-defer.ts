@@ -57,6 +57,21 @@ export function holdsRow(rows: readonly string[], at: number, target: number): b
     return !!hold && target > at && !hold.after.some(r => later.includes(r)) && rows.indexOf(hold.until, at + 1) > target;
 }
 
+/** The planned ticks from which a row is too long to go before a contested row that is at its place. */
+export const DEFER_MAX_TICKS = 10_000;
+/**
+ * True when the contested row at `at` stands at its place and the row at `target` is a long grind (`ticks` gives the planned
+ * ticks, undefined for a row with no price). The contested row then plays with logged-out waits: five live runs with the
+ * rock watcher got their ore after 1 to 7 waits. Without this rule the rune axe and Legends' Quest went behind Runecraft and
+ * Slayer in four live runs, and Prayer and Quest Points closed 110,000 ticks late. Before its HOLD_ROWS place a row still
+ * defers past every row.
+ */
+export function waitsOutCrowd(rows: readonly string[], at: number, target: number, ticks: (row: string) => number | undefined): boolean {
+    const hold = HOLD_ROWS.find(h => h.row === rows[at]);
+    if (hold && rows.indexOf(hold.until, at + 1) >= target) return false;
+    return (ticks(rows[target]!) ?? Infinity) >= DEFER_MAX_TICKS;
+}
+
 /** `order` as the runner plays it when no other player holds a site: each HOLD_ROWS row stands right before its `until`. */
 export function heldOrder<T extends { readonly row: string }>(order: readonly T[]): T[] {
     const out = [...order];

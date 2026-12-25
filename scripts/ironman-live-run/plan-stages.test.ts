@@ -157,6 +157,9 @@ describe('the optimized-order stage plan', () => {
         expect(before.reduce((n, s) => n + s.qpGained, 0)).toBeGreaterThanOrEqual(107);
         const finish = (id: string) => plan.boards.find(b => b.id === id)!.finish!;
         expect(finish('questpoints') - finish('overall')).toBeGreaterThan(9_000);
+        // Slayer and Prayer close two boards in fewer ticks a board than Runecraft closes one, so Runecraft is the last skill.
+        expect(Math.max(finish('slayer'), finish('prayer'))).toBeLessThan(finish('runecraft'));
+        expect(at('rc-fire-yanille')).toBeLessThan(at('body-talisman'));
         // The Slayer kills between Legends' Quest and the Prayer row pay Prayer with their bones, so the rewards go to Herblore.
         expect(slayerPaysPrayer(order)).toBe(true);
         const legends = (planRowSpec('legends-quest', order) as { steps: RowStep[] }).steps;

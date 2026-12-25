@@ -8,13 +8,13 @@ import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
 const xp99 = xpForLevel(99);
-const SKILLS = ['Magic', 'Mining', 'Runecraft', 'Smithing', 'Woodcutting', 'Firemaking', 'Fletching', 'Ranged'];
+const SKILLS = ['Magic', 'Mining', 'Runecraft', 'Smithing', 'Woodcutting', 'Firemaking', 'Fletching', 'Ranged', 'Slayer', 'Prayer'];
 // The stock of live DeadHaggis at the end of rc-fire-yanille.
 const view = (o: { coins?: number; own?: [number, number][]; skills?: Record<string, number>; quests?: string[] } = {}): SpareAlchView => ({
     skills: { ...Object.fromEntries(SKILLS.map(k => [k, xp99])), ...o.skills },
     completeQuests: new Set(o.quests ?? ['underground pass', 'regicide', 'legends quest']),
     coins: o.coins ?? 346,
-    ownedCounts: new Map<number, number>([[554, 14_762], ...SPARE_ALCH_ITEMS.map(i => [i.id, 1] as [number, number]), ...(o.own ?? [])]),
+    ownedCounts: new Map<number, number>([[554, 14_762], [1287, 1], ...SPARE_ALCH_ITEMS.map(i => [i.id, 1] as [number, number]), ...(o.own ?? [])]),
 });
 
 test('the costs match the item catalog', () => {
@@ -30,7 +30,7 @@ test('each item has a High Alchemy recipe of one nature and five fire runes', ()
 
 test('the spare gear covers the Slayer budget, so the row needs no knight farm', () => {
     const plan = spareAlchPlan(view(), 55_000 - 346)!;
-    expect(plan.items.slice(0, 3)).toEqual([1409, 1275, 1359]);
+    expect(plan.items.slice(0, 3)).toEqual([1409, 1275, 1231]);
     expect(plan.gain).toBeGreaterThanOrEqual(55_000 - 346);
     expect(plan.atStore).toBe(true);
 });
@@ -42,6 +42,8 @@ test('the plan stops at the shortfall and takes the dearest item first', () => {
 test('gear that a later row can need stays banked', () => {
     expect(spareAlchPlan(view({ skills: { Mining: 0 } }), 60_000)!.items).not.toContain(1275);
     expect(spareAlchPlan(view({ quests: ['underground pass'] }), 60_000)!.items).not.toContain(1409);
+    // The dragon dagger fights until Slayer and Prayer are at 99, and only another weapon frees it.
+    for (const o of [{ skills: { Slayer: 0 } }, { skills: { Prayer: 0 } }, { own: [[1287, 0]] }] as Parameters<typeof view>[0][]) expect(spareGear(view(o)).map(i => i.id)).not.toContain(1231);
 });
 
 test('held nature runes need no store', () => {
@@ -50,7 +52,7 @@ test('held nature runes need no store', () => {
 
 test('no plan without a gain that pays, coins for the runes, fire runes or the spell', () => {
     expect(spareAlchPlan(view(), 0)).toBeNull();
-    expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1359, 0]] }), 55_000)).toBeNull();
+    expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1231, 0], [1359, 0]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ coins: 200 }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ own: [[554, 4]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ skills: { Magic: xp99 - 1 } }), 55_000)).toBeNull();
@@ -110,7 +112,7 @@ test('the Guild casts stop where a cast pays less than the knight farm', () => {
     // Spare gear goes first: one nature rune turns the staff of Iban into 25,500 coins.
     const gear = spareGear(view());
     expect(gear.map(i => i.id)).toEqual(SPARE_ALCH_ITEMS.map(i => i.id));
-    expect(guildAlchPlan(owned({ 1409: 1, 1275: 1, 1359: 1, 847: 5 }), gear.slice(0, 3)).map(i => [i.id, i.count])).toEqual([[1409, 1], [1275, 1], [1359, 1], [847, 5]]);
+    expect(guildAlchPlan(owned({ 1409: 1, 1275: 1, 1231: 1, 847: 5 }), gear.slice(0, 3)).map(i => [i.id, i.count])).toEqual([[1409, 1], [1275, 1], [1231, 1], [847, 5]]);
     expect(spareGear(view({ skills: { Magic: xp99 - 1 } }))).toEqual([]);
     // Legends' Quest cuts its totem trees with the axe.
     expect(spareGear(view({ quests: ['underground pass', 'regicide'] })).map(i => i.id)).not.toContain(1359);
