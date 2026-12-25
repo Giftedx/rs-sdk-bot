@@ -186,6 +186,14 @@ export const GE_BLOCKED_ROUTES = [
   'market:ge-buy',
 ] as const;
 
+// The Entrana glass loop with 18 seaweed a cycle and a logged-out wait at the empty shore.
+const ENTRANA_RELOG_ARGS = ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'BUCKETS=9', 'SEAWEED_BATCH=18', 'SEAWEED_RELOG=1'];
+const FLAX_RELOG_PRESET = {
+  position: { x: 2808, z: 3441, level: 0 },
+  skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
+  bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }],
+};
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -1435,22 +1443,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // SEAWEED_BATCH. 18 seaweed and 9 buckets go to the sandpit and the furnace two times a cycle.
     // extra:craft-entrana-glass-relog-99 starts as extra:craft-entrana-glass-99 does and buys its buckets.
     // extra:craft-flax-relog-row starts as extra:craft-flax-row does, with no laws in the bank.
-    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'BUCKETS=9', 'SEAWEED_BATCH=18', 'SEAWEED_RELOG=1'], {
+    // extra:craft-flax-relog-stops is that row with a stop and a new start at 25, 50 and 75 percent (entrana-glass-stops.ts).
+    skiller('crafting', 'glass', 'fresh_lumbridge', ENTRANA_RELOG_ARGS, {
       key: 'extra:craft-entrana-glass-relog-99', offlineWait: true, timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
       presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b.*"relogs":[1-9]/.test(s),
     }),
-    skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'BUCKETS=9', 'SEAWEED_BATCH=18', 'SEAWEED_RELOG=1'], {
+    skiller('crafting', 'glass', 'fresh_lumbridge', ENTRANA_RELOG_ARGS, {
       key: 'extra:craft-flax-relog-row', offlineWait: true, timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
-      presetConfig: {
-        position: { x: 2808, z: 3441, level: 0 },
-        skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
-        bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }],
-      },
+      presetConfig: FLAX_RELOG_PRESET,
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b.*"relogs":[1-9]/.test(s),
     }),
+    {
+      key: 'extra:craft-flax-relog-stops', script: 'scripts/measure/entrana-glass-stops.ts', preset: 'fresh_lumbridge', scriptArgs: ENTRANA_RELOG_ARGS,
+      offlineWait: true, timeoutMs: 900_000, presetConfig: FLAX_RELOG_PRESET,
+      output: /"boardTicks":(\d+)\}/,
+      pass: s => /^RESULT ok entrana-glass-stops \{/m.test(s),
+    },
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },

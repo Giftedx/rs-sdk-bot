@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
-import { accountOf, chainTick, countItems, finish, getWorld, isRelogEnded, logoutSession, openBot, relogAllowed, relogSession, settle } from '../../../core/src/bot';
+import { accountOf, borrowedFrom, chainTick, countItems, finish, getWorld, isRelogEnded, logoutSession, openBot, relogAllowed, relogSession, settle } from '../../../core/src/bot';
 import { disembark, sail } from '../../../core/src/boat';
 import { bankCargo } from '../../../core/src/cargo';
 import { onEntrana } from '../../../core/src/danger';
@@ -3279,7 +3279,8 @@ export async function runEntranaGlass(
                 },
             });
         } catch (error) {
-            if (isRelogEnded(old)) throw error;
+            // A row lends its session, and the relog marks the lender's (plan-row-live.ts lendRelog).
+            if (isRelogEnded(borrowedFrom(old) ?? old)) throw error;
             console.log('GLASS_ENTRANA_RELOG refused ' + String(error).slice(0, 160));
             off = s.onTick(guard);
             return false;
@@ -3755,9 +3756,7 @@ export async function runEntranaGlass(
                 : Math.min(o.seaweedBatch, totalNeed);
             if (wantBatch <= 0) break;
             const keepOrbOnShore = o.keepOrb && blowsDone();
-            // A start in the town with part of a batch finishes it first: the next visit to the shore then fills a whole one.
-            const partBatch = o.relogRespawn && cycles === 0 && held(401) + held(1781) >= 3 && (s.sdk.getState()?.player?.worldZ ?? Infinity) < 3360;
-            if (!partBatch && held(401) + held(1781) < wantBatch) {
+            if (held(401) + held(1781) < wantBatch) {
                 const canTelegrab = () =>
                     o.telegrab
                     && (s.sdk.getSkill('Magic')?.level ?? 1) >= TELEGRAB_MAGIC
@@ -3849,9 +3848,7 @@ export async function runEntranaGlass(
                     if (take === 'shore') {
                         const stand = ENTRANA_SHORE_STANDS.get(key)!;
                         const p = s.sdk.getState()?.player;
-                        // The take routes to the tile beside the item by itself. A walk before it costs a tick.
-                        const near = o.relogRespawn && hasDirectChannel(s) && atGlassStop(p, stand, 8);
-                        if (!near && (!p || p.level !== 0 || Math.abs(p.worldX - ground.x) + Math.abs(p.worldZ - ground.z) !== 1)) {
+                        if (!p || p.level !== 0 || Math.abs(p.worldX - ground.x) + Math.abs(p.worldZ - ground.z) !== 1) {
                             if (hasDirectChannel(s) && p && p.level === 0 && Math.max(Math.abs(p.worldX - stand.x), Math.abs(p.worldZ - stand.z)) <= 3) {
                                 await reserveUserEvents(s, 1);
                                 await s.direct({ type: 'walkTo', x: stand.x, z: stand.z, running: true, reason: 'SDK' }).catch(() => undefined);

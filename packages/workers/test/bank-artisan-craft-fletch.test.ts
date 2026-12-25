@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../../core/src/bot';
-import { loginWaitOf } from '../../core/src/relog-chain';
+import { BORROWED_FROM, loginWaitOf, markRelogEnded } from '../../core/src/relog-chain';
 import { atGlassStop, EMPTY_SEAWEED_RELOGS, ENTRANA_HOUSE_RANGE_LOC, ENTRANA_SHORE_SPAWNS, entranaCycleSeaweed, entranaEmptyShore, entranaSweepTarget, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
@@ -449,6 +449,37 @@ test('SEAWEED_RELOG logs out for the respawn, goes on with the new session and c
     } finally {
         clearInterval(ticker);
     }
+});
+
+test('SEAWEED_RELOG goes on in the same session after a refused logout, and a failed login ends the run', async () => {
+    const run = async (hooks: (s: any, groundItems: any[]) => void) => {
+        const { s, counts, groundItems, ticker } = entranaIsland();
+        counts[1925] = 2;
+        hooks(s, groundItems);
+        const clock = (tick: () => number) => ({ elapsed: tick, dialTicks: 0, wait: async () => {} });
+        try {
+            return await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '2', BUCKETS: '2', RETURN_MAINLAND: '0', SEAWEED_RELOG: '1', CAP: '900' }), undefined, { clock });
+        } finally {
+            clearInterval(ticker);
+        }
+    };
+    const refused = await run((s, groundItems) => {
+        setRelogHook(s, RELOG_REOPEN, async () => { throw Error('not reached'); });
+        setRelogHook(s, RELOG_LOGOUT, async () => {
+            groundItems.push({ id: 401, x: 2809, z: 3385, distance: 1 });
+            throw Error('relog logout: refused');
+        });
+    });
+    expect(refused).toMatchObject({ ok: true, made: 2, relogs: 0 });
+    // A row lends its session: the logout ends the session of the lender (plan-row-live.ts lendRelog).
+    const failed = await run(s => {
+        const lender: any = { name: s.name };
+        s[BORROWED_FROM] = lender;
+        setRelogHook(s, RELOG_LOGOUT, async () => { markRelogEnded(lender); });
+        setRelogHook(s, RELOG_REOPEN, async () => { throw Error('the login failed'); });
+    });
+    expect(failed).toMatchObject({ ok: false, made: 0, relogs: 0 });
+    expect(failed.failure).toContain('the login failed');
 });
 
 test('runInventoryBank allowEmpty=true succeeds with made=0 when bank inputs are absent', async () => {
