@@ -2685,6 +2685,37 @@ test('Chompy leaves room to remake arrows after Elemental Workshop, even with ba
  expect(deps.every(d=>prior.includes(d.id))).toBe(true);
 });
 
+// The world router holds the outpost gate shut, so a run that stopped in the yard or on the agility course found no route.
+test('a walk out of the Barbarian Outpost takes the pipe and the gate, and only when the router finds no route',async()=>{
+ for(const [from,locs] of [[{x:2552,z:3561},[2116]],[{x:2540,z:3548},[2287,2116]]] as const){
+  const player={worldX:from.x,worldZ:from.z,level:0};
+  let tick=0;
+  const listeners=new Set<()=>void>(), clicked:number[]=[], asked:number[]=[];
+  const to={x:2522,z:3594,level:0};
+  const s:any={sdk:{getState:()=>({tick,player,inventory:[],equipment:[],skills:[],nearbyNpcs:[],nearbyLocs:[],gameMessages:[]}),getEquipment:()=>[],getInventory:()=>[]},
+   client:{},bot:{},tick:()=>tick,onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+   direct:async(a:any)=>{
+    if(a.type==='walkTo'){player.worldX=a.x;player.worldZ=a.z;}
+    if(a.type==='interactLoc'){
+     clicked.push(a.locId);
+     if(a.locId===2287&&player.worldZ<=3558)player.worldZ=3561;
+     if(a.locId===2116&&player.worldX===2546)player.worldX=2545;
+    }
+    return {success:true};
+   }};
+  const router=async(tile:{x:number;z:number})=>{
+   asked.push(player.worldX);
+   if(player.worldX>=2546||player.worldZ<3560)return {ok:false,reason:'precondition',detail:'no route to 2522,3594,0'} as any;
+   player.worldX=tile.x;player.worldZ=tile.z;return {ok:true} as any;
+  };
+  const stop=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
+  try{expect(await walkFar(s,{} as any,to,150,{router})).toMatchObject({ok:true});}finally{stop();}
+  expect(clicked).toEqual([...locs]);
+  expect(asked[0]).toBe(from.x);
+  expect(player).toMatchObject({worldX:2522,worldZ:3594});
+ }
+},30000);
+
 test('a cold Karamja crossing keeps the mainland origin for offline planning',async()=>{
  for(const to of [{x:2793,z:3188,level:0},{x:2824,z:2959,level:0}]){
   const player={worldX:2613,worldZ:3094,level:0};
@@ -4054,8 +4085,6 @@ test('trimUnder66TeleRunes trims optional laws for fishingcompo, vampire, and di
         expect(base.has(563)).toBe(false);
         expect(base.get(554)).toBe(1);
     }
-    const { horrorFrom } = await import('../src/quest/resume');
-    expect(horrorFrom(5)).toBe(4);
     const horrorSrc = readFileSync(resolve(import.meta.dir, '../../../scripts/generated/quest-horror.ts'), 'utf8');
     expect(horrorSrc).toContain("if (from('mother'))");
 });

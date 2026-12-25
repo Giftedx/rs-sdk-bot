@@ -27,7 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
-import { basaltJumpWaitTicks, HORROR_BASALT_NORTH } from './horror';
+import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, OUTPOST_GATE, OUTPOST_PIPE } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
@@ -939,6 +939,28 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
         if (!b.ok) return b;
     }
     return { ok: true };
+}
+
+/**
+ * Out of the Barbarian Outpost: from the agility course through the pipe, then through the gate. The world router holds the
+ * gate shut, because the client cannot see the Barcrawl that opens it, so it has no route out of the yard.
+ */
+export async function leaveBarbarianOutpost(s: Session, walker = () => sessionWalker(s)): Promise<{ ok: boolean; detail?: string }> {
+    const deps = await walker();
+    const pass = async (loc: { id: number; x: number; z: number }, from: { x: number; z: number }, through: () => boolean) => {
+        for (let i = 0; i < 4 && !through(); i++) {
+            const w = await walkPath(deps, [{ ...from, tol: 1 }]);
+            if (!w.ok) return { ok: false, detail: `outpost approach ${from.x},${from.z}: ${w.detail}` };
+            await s.direct({ type: 'interactLoc', locId: loc.id, x: loc.x, z: loc.z, optionIndex: 1, reason: 'SDK' });
+            await waitUntil(s, through, { timeoutTicks: 14 });
+        }
+        return through() ? { ok: true } : { ok: false, detail: `outpost loc ${loc.id} did not take the account through` };
+    };
+    if (barbarianOutpost(atTile(s)) === 'course') {
+        const out = await pass(OUTPOST_PIPE, { x: OUTPOST_PIPE.x, z: OUTPOST_PIPE.z - 1 }, () => barbarianOutpost(atTile(s)) !== 'course');
+        if (!out.ok) return out;
+    }
+    return pass(OUTPOST_GATE, { x: OUTPOST_GATE.x + 1, z: OUTPOST_GATE.z }, () => !barbarianOutpost(atTile(s)));
 }
 
 /** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
@@ -1949,6 +1971,13 @@ async function walkFarLegs(
         if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveMorytania failed' };
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
+    if (barbarianOutpost(curPos) && !barbarianOutpost(to)) {
+        const routed = await router(to);
+        if (routed.ok || stopped() || !/no route/i.test(routed.detail ?? '')) return routed;
+        const left = await leaveBarbarianOutpost(s);
+        if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveBarbarianOutpost failed' };
+        return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
+    }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
         const plan = await sweepPlan(world, curPos, to, acct);
         if (plan) return router(to, { from: curPos, to, plan });
@@ -2273,10 +2302,11 @@ export async function reachStart(
         await corridor([[2669, 3284, 2], [2644, 3293, 2], [2610, 3290, 3], [2580, 3260, 2], [2575, 3250, 0], [start.x, start.z, 2]]);
         return;
     }
-    if (quest === 'fishingcompo' && start.level === 0) {
+    const dwarf = { x: 2820, z: 3487, level: 0 };
+    if (quest === 'fishingcompo' && start.level === 0 && cheb(start, dwarf) <= 8) {
         if (p?.level !== 0) throw Error('Fishing Contest west dwarf approach requires ground entry');
         const deps = await walker();
-        const goal = { x: 2820, z: 3487, tol: 2 };
+        const goal = { x: dwarf.x, z: dwarf.z, tol: 2 };
         const near = (t: { x: number; z: number }, tol: number) => {
             const at = deps.pos();
             return !!at && at.level === 0 && Math.max(Math.abs(at.x - t.x), Math.abs(at.z - t.z)) <= tol;
@@ -2296,7 +2326,7 @@ export async function reachStart(
         console.log(`QUEST_SWEEP_DWARF ${JSON.stringify({ at: deps.pos(), observed: true })}`);
         return;
     }
-    if (quest === 'horror' && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
+    if (quest === 'horror' && start.z >= 3620 && (!p || p.level !== 0 || p.worldX > 2520 || p.worldZ < 3620)) {
         await crossBasaltRocks(s, world, start, reserve);
         return;
     }

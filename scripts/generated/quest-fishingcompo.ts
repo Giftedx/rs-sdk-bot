@@ -39,7 +39,10 @@ try {
         // as open; the forester stops the player there (mcgrubors_wood.rs2:1-8): a trial stood 1,900 ticks in his dialog.
         // The legs outside the wood are walked by waypoints that keep off the gate.
         if (!q.blockDoor(0, 2649, 3469) || !q.blockDoor(0, 2650, 3469)) console.log('WARN mcgrubor gate not blocked');
-        await q.walk('to railing', [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }, { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
+    }
+    // A run that goes on at 1 starts outside the railing (resume.ts), and one that holds the worm has nothing left in the wood.
+    if (FROM < 4 && !q.has(ITEM.worm)) {
+        await q.walk('to railing', [...(FROM < 1 ? [{ x: 2731, z: 3484, tol: 3 }, { x: 2690, z: 3499, tol: 3 }, { x: 2681, z: 3508, tol: 2 }] : []), { x: 2660, z: 3505, tol: 1 }, { x: RAILING.x - 1, z: RAILING.z, tol: 0 }]);
         const inWood = () => (q.pos()?.worldX ?? 0) >= RAILING.x;
         await q.step('railing in', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), inWood, 8, 4);
         await q.walk('to vine', [{ x: 2667, z: 3485, tol: 2 }, { x: 2650, z: 3488, tol: 2 }, { x: VINE.x + 1, z: VINE.z, tol: 1 }]);
@@ -47,7 +50,9 @@ try {
         q.milestone('worm');
         await q.walk('back to railing', [{ x: 2650, z: 3488, tol: 2 }, { x: 2667, z: 3485, tol: 2 }, { x: RAILING.x, z: RAILING.z, tol: 0 }]);
         await q.step('railing out', () => q.opLoc(q.locAt(RAILING.x, RAILING.z) ?? RAILING, 1), () => !inWood(), 8, 4);
+    }
 
+    if (FROM < 4) {
         // 3. Hemenster: Morris lets the pass through the gate (quest_fishingcompo.rs2:22-44); Bonzo's fee (stage 1, then 2).
         await q.walk('to gate', [{ x: 2660, z: 3505, tol: 2 }, { x: 2683, z: 3502, tol: 2 }, { x: 2679, z: 3472, tol: 2 }, { x: 2666, z: 3462, tol: 2 }, { x: 2645, z: 3459, tol: 2 }, { x: GATE.x + 1, z: GATE.z, tol: 0 }]);
         const inComp = () => (q.pos()?.worldX ?? 9999) <= GATE.x;

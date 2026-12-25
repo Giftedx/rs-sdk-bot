@@ -983,10 +983,10 @@ export const HAUNTED_CASTS: Readonly<Record<number, { casts: number; air: number
 };
 /**
  * The share of a full HAUNTED_CASTS kit that two owned rune stacks must give before the kit goes without a shop trip. A
- * full kit deals about 265 of the boss's 100 hitpoints at the live 5.3 a Fire Blast cast (18 and 19 casts a kill), so 0.8
- * is twice the boss.
+ * full kit deals about 265 hitpoints at the live 5.3 a Fire Blast cast (18 and 19 casts a kill). The boss has 100, so 0.7
+ * is about 185 hitpoints, 1.8 times the boss.
  */
-const HAUNTED_OWNED_SHARE = 0.8;
+const HAUNTED_OWNED_SHARE = 0.7;
 /** The Haunted Mine cast runes, dearest spell first, with the Magic level of each. */
 const HAUNTED_CAST_LEVELS: readonly (readonly [rune: number, magic: number])[] = [[565, 75], [560, 59], [562, 35], [558, 13]];
 /**

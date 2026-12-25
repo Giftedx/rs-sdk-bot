@@ -7,6 +7,7 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
+import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
@@ -1869,19 +1870,34 @@ export function horrorJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// The index of the part in quest-horror.ts STAGES: 1 has the talk with Larrissa behind it.
 export function horrorFrom(stage: number): number | undefined {
-    if (stage === 5) return 4;
-    if (stage === 4) return 2;
-    if (stage === 2 || stage === 3) return 1;
-    if (stage === 1) return 0;
+    if (stage === 5) return 5;
+    if (stage === 4) return 3;
+    if (stage === 2 || stage === 3) return 2;
+    if (stage === 1) return 1;
     return undefined;
 }
 
-export function horrorSpent(stage: number): readonly number[] {
+const HORROR_KEY = 3848, HORROR_PLANK = 960, HORROR_NAILS = 1539;
+/** A plank goes only on the bridge, after the key: with the key held, each plank less is a half of the bridge that stands. */
+const horrorHalves = (count?: (id: number) => number): number => (count && count(HORROR_KEY) > 0 ? Math.max(0, 2 - count(HORROR_PLANK)) : 0);
+export function horrorSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
     if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
     if (stage >= 2) return [960, 1539, 2347];
-    return [];
+    const halves = stage === 1 ? horrorHalves(count) : 0;
+    return halves === 2 ? [HORROR_PLANK, HORROR_NAILS, 2347] : halves === 1 ? [HORROR_PLANK, HORROR_NAILS] : [];
+}
+/** Gunnjorn's key, and the plank and the nails of the half that is left. */
+export function horrorHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage !== 1 || !count || count(HORROR_KEY) === 0) return [];
+    return [HORROR_KEY, ...(horrorHalves(count) === 1 ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
+}
+/** Without the key the quest goes on with Gunnjorn, in the Barbarian Outpost. Undefined: the preset start beside the lighthouse. */
+export function horrorStart(stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }): { x: number; z: number; level: number } | undefined {
+    if (stage !== 1 || held(HORROR_KEY) > 0) return undefined;
+    return here && barbarianOutpost(here) ? here : OUTPOST_WEST;
 }
 
 export function vikingJournalStage(body: string): number | undefined {
@@ -2465,11 +2481,13 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
-    // The pass for Morris's gate at 1; the trophy for the dwarf at 4, where the contest kit stays in the bank.
+    // The pass for Morris's gate at 1, and the red vine worm of a run that dug it; the trophy for the dwarf at 4, where the
+    // contest kit stays in the bank. At 1 the dwarf has nothing more to say: the run goes on outside the loose railing.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
         spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
-        held: (stage) => (stage === 1 ? [27] : stage === 4 ? [26] : []),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(25) > 0 ? [25] : [])] : stage === 4 ? [26] : []),
+        start: (stage) => (stage === 1 ? { x: 2660, z: 3505, level: 0 } : undefined),
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
@@ -2486,6 +2504,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 10,
         from: horrorFrom,
         spent: horrorSpent,
+        held: horrorHeld,
+        start: horrorStart,
     },
     // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
     // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.

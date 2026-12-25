@@ -12,6 +12,7 @@ import { openQuest } from './quest-lib';
 import { componentId } from '../../packages/core/src/logout';
 import { protectSessionPrayer } from '../../packages/core/src/prayer-guard';
 import {
+    barbarianOutpost,
     basaltJumpWaitTicks,
     createJuniorCutsceneGate,
     HORROR_BASALT_NORTH,
@@ -72,7 +73,7 @@ const MOTHER_SPELLS: Record<number, readonly { comp: string; level: number; rune
 };
 const PROTECT_MISSILES = 13;
 
-const STAGES = ['start', 'in', 'cave', 'fight', 'mother'] as const;
+const STAGES = ['start', 'key', 'in', 'cave', 'fight', 'mother'] as const;
 const q = await openQuest({ cap: 6000, eatAt: 50, food: [385, 373, 379, 365, 361, 329, 333], burst: true });
 const FROM = q.stageName('HD_FROM', STAGES);
 const from = (s: (typeof STAGES)[number]) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
@@ -135,20 +136,28 @@ try {
         // 1. Larrissa: "With what?", "But how can I help?", "Okay, I'll help!" sets 1 (horror_girlfriend.rs2:81-123).
         await q.talk('larrissa', /^larrissa$/i, [/^with what/i, /but how can i help/i, /okay, i'll help/i, /i'll see what i can do/i], () => q.sawText(/thank you so much! i know my darling/i), LARRISSA, 60);
         q.milestone(1);
+    }
+    // A run that goes on at stage 1 stands at or in the outpost without the key, and beside the lighthouse with it (resume.ts horrorStart).
+    if (from('key') && !q.has(ITEM.key)) {
         // 2. South over the rocks to Gunnjorn, inside the Barbarian agility course: he gives the key
         // (areas/area_barbarian_outpost/scripts/gunnjorn.rs2:1-28). The obstacle pipe (2552,3559) is the only way in
         // (trial 2: no path to him); a squeeze moves 3 tiles each way (skill_agility/scripts/barbarian_course.rs2:125-147).
         // Proof attempt 2 went to the bridge first, then round by the Rellekka shore: about 350 ticks from the bridge to the key.
-        await jump('rocks south', SOUTH);
+        if (FROM === 'start') await jump('rocks south', SOUTH);
         // The planned walk ends east of the pipe; a client-routed click reaches the north stand (barbarian_course.rs2:125-147).
         // The pipe's north stand is in the yard east of the outpost gate (2545,3569), so the bot goes out through the gate.
         const gate = async (label: string, through: () => boolean) => {
             await q.step(label, () => { const g = q.findLoc((l: any) => l.x === 2545 && l.z === 3569) ?? { id: 2116, x: 2545, z: 3569 }; return q.opLoc(g, 1); }, through, 8, 5);
         };
-        await q.walk('to outpost gate', [{ x: 2544, z: 3569, tol: 1 }]);
-        await gate('gate out', () => (q.pos()?.worldX ?? 0) >= 2546);
-        await q.dash('pipe stand', PIPE.x, PIPE.z + 2, 0, 16);
-        await q.step('pipe in', () => q.opLoc(loc(PIPE), 1), () => z() <= PIPE.z - 1, 14, 4);
+        const place = () => barbarianOutpost({ x: x(), z: z(), level: lvl() });
+        if (!place()) {
+            await q.walk('to outpost gate', [{ x: 2544, z: 3569, tol: 1 }]);
+            await gate('gate out', () => (q.pos()?.worldX ?? 0) >= 2546);
+        }
+        if (place() !== 'course') {
+            await q.dash('pipe stand', PIPE.x, PIPE.z + 2, 0, 16);
+            await q.step('pipe in', () => q.opLoc(loc(PIPE), 1), () => z() <= PIPE.z - 1, 14, 4);
+        }
         if (!q.has(ITEM.key) && q.inv().length >= 28) {
             if (q.has(1925)) {
                 await q.step('drop bucket', () => {
@@ -168,18 +177,23 @@ try {
         q.milestone('key');
         await q.walk('to rocks', [{ x: 2522, z: 3594, tol: 1 }]);
         await jump('rocks north', NORTH);
+    }
+    if (from('key')) {
         // 3. East along the causeway to the bridge (the lighthouse side reaches its west half only, the shore its east
         // half only; trial 1): a plank, 4 nails and the hammer on each half. Cross jumps the gap to 2599; with both
         // halves fixed Cross walks back over it (quest_horror.rs2:62-167).
-        await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
-        await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
-        if (x() < 2598) {
-            const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
-            const agiXp0 = agiXp();
-            await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => horrorBridgeGapCrossed(x(), agiXp(), agiXp0), 14, 3);
+        // No plank left: both halves stand.
+        if (q.has(ITEM.plank)) {
+            await q.walk('to bridge', [{ x: BRIDGE_L.x - 1, z: BRIDGE_L.z, tol: 0 }]);
+            await useOn('plank west', ITEM.plank, BRIDGE_L, () => q.cnt(ITEM.plank) === 1 || q.sawText(/half a makeshift walkway/i));
+            if (x() < 2598) {
+                const agiXp = () => q.st()?.skills?.find((k: any) => k.name === 'Agility')?.experience ?? 0;
+                const agiXp0 = agiXp();
+                await q.step('cross gap', () => q.opLoc(loc(BRIDGE_L), 1), () => horrorBridgeGapCrossed(x(), agiXp(), agiXp0), 14, 3);
+            }
+            await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
+            await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);
         }
-        await useOn('plank east', ITEM.plank, BRIDGE_R, () => !q.has(ITEM.plank) || q.sawText(/now made a makeshift walkway/i));
-        await q.step('bridge back', () => q.opLoc(loc(BRIDGE_R), 1), () => x() <= 2595, 14, 3);
         q.milestone('bridge');
         // 4. The key unlocks the door; the next click enters the 38_71 copy (2, quest_horror.rs2:1-58).
         await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
@@ -187,7 +201,7 @@ try {
         await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
         q.milestone(2);
     }
-    if (FROM !== 'start' && z() < 4000) {
+    if (FROM !== 'start' && FROM !== 'key' && z() < 4000) {
         await q.walk('to door', [{ x: DOOR.x, z: DOOR.z - 1, tol: 0 }]);
         await q.step('enter lighthouse', () => q.opLoc(loc(DOOR), 1), () => horrorDoorEntered(z()), 10, 4);
         if (FROM === 'cave' || FROM === 'fight' || FROM === 'mother') {
