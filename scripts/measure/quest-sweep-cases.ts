@@ -1686,6 +1686,25 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         varps: { 212: 2, 213: 42 },
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), { id: 2378, count: 1 }, ...Array.from({ length: 7 }, () => ({ id: 1891, count: 1 }))] } },
+    // The row again after a stop in mid-quest: the journal, and not the bank, says which prep steps still make an item.
+    // crystals: the live stop of NotHaggis plan-51 beside the wizard, with the four crystals in the pack and no dragon
+    // bone (Toban has it). banked: stage 7 with the rest of the kit in the bank, so the prep only stages it.
+    ...([
+      ['crystals', 10, { x: 2548, z: 3117, level: 1 }, [[995, 1_500], [1265, 1], [2376, 1], [2380, 1], [2381, 1], [2382, 1], [2383, 1], [229, 1], [594, 1]], [],
+        (s: string) => /^RESULT ok watchtower-prep resume: quest started, kit held/m.test(s)],
+      ['banked', 7, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [2398, 1], [1891, 10]],
+        (s: string) => /^RESULT ok watchtower-prep /m.test(s) && s.includes('MILESTONE 8 ')],
+    ] as const).map(([name, stage, position, pack, bank, prep]) => ({
+      key: `extra:watchtower-row-${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_itwatchtower', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'watchtower'],
+      presetConfig: { ...PRESETS.quest_itwatchtower!, position, coins: 0,
+        skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Magic: 87, Herblore: 28, Agility: 82, Prayer: 81 },
+        varps: { ...PRESETS.quest_itwatchtower!.varps, 212: stage, 214: 2 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [...pack.map(([id, count]) => ({ id, count })), ...Array.from({ length: pack.length ? 10 : 0 }, () => ({ id: 329, count: 1 }))],
+        bank: [...bank, [861, 1], [563, 32], [556, 300], [555, 100], [557, 100], [554, 100]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => (s.match(new RegExp(`^PLAN_ROW_SKIP .*before journal stage ${stage}"`, 'gm')) ?? []).length === 4 && prep(s)
+        && /^PLAN_ROW_STEP .* itwatchtower","result":"RESULT ok/m.test(s) && /^PLAN_ROW_DONE /m.test(s) } as BenchCase)),
     // Live FastHaggis plan-61 stopped at the Ardougne ship with the quest started (stage 1) and the notes and the machete
     // banked by the next prep: the run sails from Ardougne and never asks the guards, who only nod by then.
     { key: 'extra:legends-started-notes', script: 'scripts/aio-quester.ts', preset: 'quest_legends',
