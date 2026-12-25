@@ -372,7 +372,8 @@ try {
                 for (const idx of offence) {
                     if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-                if (!q.prayerGuardOn() && active?.[PFM]) {
+                // The guard flicks a prayer that a holder left on until the session ends, and each flick clears a Make X craft.
+                if (active?.[PFM]) {
                     void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
                 hold.release();

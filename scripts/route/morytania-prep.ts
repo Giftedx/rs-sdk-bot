@@ -12,6 +12,7 @@ import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
 import { accountForSdk } from '../../packages/core/src/door-policy';
 import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
+import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -298,17 +299,21 @@ async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boo
     if (held(s, SILVER_BAR) === 0) throw Error('failed to smelt silver bar');
 
     const makeSickleBtn = componentId('skill_multi3:make1_c');
-    for (let t = 0; t < 5 && held(s, SILVER_SICKLE) === 0; t++) {
-        const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
-        const bar = s.sdk.getInventory().find(i => i.id === SILVER_BAR);
-        if (!furnace || !bar) throw Error('missing furnace or silver bar');
-        await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
-        await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 6 });
-        if (s.sdk.getDialog()?.isOpen) {
-            await s.sdk.sendClickComponent(makeSickleBtn);
-            await waitUntil(s, () => held(s, SILVER_SICKLE) > 0, { timeoutTicks: 8 });
+    // A flick of a prayer that is still on clears the craft that this button queues.
+    const prayers = holdSessionPrayer(s.sdk);
+    try {
+        for (let t = 0; t < 5 && held(s, SILVER_SICKLE) === 0; t++) {
+            const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
+            const bar = s.sdk.getInventory().find(i => i.id === SILVER_BAR);
+            if (!furnace || !bar) throw Error('missing furnace or silver bar');
+            await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
+            await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 6 });
+            if (s.sdk.getDialog()?.isOpen) {
+                await s.sdk.sendClickComponent(makeSickleBtn);
+                await waitUntil(s, () => held(s, SILVER_SICKLE) > 0, { timeoutTicks: 8 });
+            }
         }
-    }
+    } finally { prayers.release(); }
     if (held(s, SILVER_SICKLE) === 0) throw Error('failed to craft silver sickle');
 }
 
