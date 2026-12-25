@@ -8,6 +8,7 @@ import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '..
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
+import { waitUntil } from '../../../core/src/ticks';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
@@ -422,6 +423,22 @@ export async function buyVialsOfWaterWithFallback(
         await buyFromNpcShop(q, sh.pattern, [{ id: VIAL_OF_WATER, pattern: /^vial of water$/i, wantTotal }]);
     }
     return q.cnt(VIAL_OF_WATER);
+}
+
+/**
+ * Opens a make menu with `open`, clicks its `button` and waits for the product. True when `made` holds.
+ * It waits for the button and not for any box: the kitten of Gertrude's Cat asks for food in a box of its own, and a click
+ * before the menu shows is lost. A menu that is still open gets the click with no new `open`, which would close it.
+ */
+export async function makeFromMenu(s: Session, button: number, open: () => Promise<unknown>, made: () => boolean, tries = 5): Promise<boolean> {
+    const shown = () => !!s.sdk.getDialog()?.options?.some(o => o.componentId === button);
+    for (let t = 0; t < tries && !made(); t++) {
+        if (!shown()) await open();
+        if (!(await waitUntil(s, () => made() || shown(), { timeoutTicks: 6 })) || made()) continue;
+        await s.sdk.sendClickComponent(button);
+        await waitUntil(s, made, { timeoutTicks: 8 });
+    }
+    return made();
 }
 
 export async function pickupGroundItem(
