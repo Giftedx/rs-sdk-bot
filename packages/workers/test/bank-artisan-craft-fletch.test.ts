@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../../core/src/bot';
 import { loginWaitOf } from '../../core/src/relog-chain';
-import { atGlassStop, EMPTY_SEAWEED_RELOGS, entranaEmptyShore, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
+import { atGlassStop, EMPTY_SEAWEED_RELOGS, ENTRANA_HOUSE_RANGE_LOC, ENTRANA_SHORE_SPAWNS, entranaCycleSeaweed, entranaEmptyShore, entranaSweepTarget, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
@@ -100,7 +100,10 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
     expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, relogRespawn: false, keepOrb: false });
-    expect(entranaGlassOptions({ MEMBERS: '1', SEAWEED_RELOG: '1' })).toMatchObject({ waitRespawn: false, relogRespawn: true });
+    expect(entranaGlassOptions({ MEMBERS: '1', SEAWEED_RELOG: '1' })).toMatchObject({ waitRespawn: false, relogRespawn: true, seaweedBatch: 10 });
+    expect(entranaGlassOptions({ MEMBERS: '1', BUCKETS: '9', SEAWEED_BATCH: '18' })).toMatchObject({ bucketCount: 9, seaweedBatch: 18 });
+    // The pipe, the buckets and the seaweed share 28 slots.
+    expect(() => entranaGlassOptions({ MEMBERS: '1', BUCKETS: '10', SEAWEED_BATCH: '18' })).toThrow('invalid entrana glass options');
     expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true, keepOrb: false, keepMoltenGlass: false });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
@@ -228,6 +231,7 @@ function entranaIsland() {
     const step = (n = 1) => { for (let i = 0; i < n; i++) { online.tick++; for (const cb of [...online.listeners]) cb(); } };
     const nearbyLocs = [
         { id: 2728, x: 2822, z: 3351, distance: 1, level: 0 },
+        { ...ENTRANA_HOUSE_RANGE_LOC, distance: 1, level: 0 },
         { id: 2645, x: 2816, z: 3341, distance: 1, level: 0 },
         { id: 2781, x: 2833, z: 3351, distance: 1, level: 0 },
     ];
@@ -352,6 +356,58 @@ test('entranaEmptyShore relogs for the respawn, goes on with the pack after two 
     expect(entranaEmptyShore({ ...base, relog: false })).toBe('cook');
     expect(entranaEmptyShore({ ...base, relog: false, held: 5 })).toBe('wait');
     expect(entranaEmptyShore({ ...base, relog: false, waitInGame: true })).toBe('wait');
+});
+
+test('entranaCycleSeaweed takes a full batch, and whole sweeps of the shore when the last cycles hold all that is left', () => {
+    expect(entranaCycleSeaweed(300, 18)).toBe(18);
+    expect(entranaCycleSeaweed(48, 18)).toBe(16);
+    expect(entranaCycleSeaweed(50, 18)).toBe(18);
+    expect(entranaCycleSeaweed(17, 18)).toBe(17);
+    expect(entranaCycleSeaweed(5, 18)).toBe(5);
+    expect(entranaCycleSeaweed(0, 18)).toBe(0);
+    expect(entranaCycleSeaweed(300, ENTRANA_SHORE_SPAWNS)).toBe(ENTRANA_SHORE_SPAWNS);
+    expect(entranaCycleSeaweed(300, 5)).toBe(5);
+    // A row of 300 seaweed plays as many cycles as with full batches, and 3 relogs fewer.
+    let left = 300, cycles = 0, relogs = 0;
+    while (left > 0) {
+        const n = entranaCycleSeaweed(left, 18);
+        left -= n;
+        cycles++;
+        relogs += Math.ceil(n / ENTRANA_SHORE_SPAWNS) - 1;
+    }
+    expect({ cycles, relogs }).toEqual({ cycles: Math.ceil(300 / 18), relogs: 2 * Math.ceil(300 / 18) - 3 });
+});
+
+test('entranaSweepTarget walks the shore from one end to the other and leaves the slow spawns when it needs fewer', () => {
+    const land = ENTRANA_SEAWEED_TOUR.slice(0, ENTRANA_SHORE_SPAWNS);
+    const sweep = (need: number, fromEast: boolean) => {
+        const spots = [...land], out: string[] = [];
+        for (let n = need; n > 0 && spots.length; n--) {
+            const at = entranaSweepTarget(spots, n, fromEast)!;
+            spots.splice(spots.indexOf(at), 1);
+            out.push(`${at.x},${at.z}`);
+        }
+        return out;
+    };
+    const tour = land.map(t => `${t.x},${t.z}`);
+    expect(sweep(8, true)).toEqual(tour);
+    expect(sweep(18, false)).toEqual([...tour].reverse());
+    // The five spawns that a player can stand on, from west to east, and the two of them at the east end.
+    expect(sweep(5, false)).toEqual(['2804,3380', '2805,3381', '2807,3384', '2809,3385', '2810,3387']);
+    expect(sweep(2, true)).toEqual(['2810,3387', '2809,3385']);
+    expect(entranaSweepTarget([], 3, true)).toBeUndefined();
+});
+
+test('SEAWEED_BATCH above BUCKETS goes to the sandpit and the furnace once for each load', async () => {
+    const { s, counts, groundItems, ticker } = entranaIsland();
+    groundItems.push({ id: 401, x: 2809, z: 3385, distance: 1 }, { id: 401, x: 2807, z: 3384, distance: 1 });
+    try {
+        const o = entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '3', BUCKETS: '1', SEAWEED_BATCH: '3', RETURN_MAINLAND: '0', CAP: '900' });
+        expect(await runEntranaGlass(s, o)).toMatchObject({ ok: true, made: 3, smelted: 3, filled: 3, cooked: 3, gatheredSeaweed: 3, cycles: 1 });
+        expect(counts[1925]).toBe(1);
+    } finally {
+        clearInterval(ticker);
+    }
 });
 
 test('SEAWEED_RELOG logs out for the respawn, goes on with the new session and counts the ticks of both', async () => {
