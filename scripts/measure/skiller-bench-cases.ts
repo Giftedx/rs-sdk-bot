@@ -1960,6 +1960,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 60 }] },
     },
+    // Poisoned from the start, one dose, four trout and slow kills: the dose is gone before the last kill, so the account
+    // travels to Jiminua poisoned. Without a dose at the shop it does not live to come back. A lucky seed needs no trip.
+    {
+      key: 'extra:slayer-crawlers-poisoned-trip', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['49', 'CAP=3000'], timeoutMs: 120_000,
+      pass: s => ok(s) && /"level":49\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 48 },
+        current: { Hitpoints: 73 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, ...Array.from({ length: 4 }, () => ({ id: 333, count: 1 })), { id: 995, count: 6000 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
+    },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
     // live NotHaggis at Slayer 94 with its laws spent.
@@ -2582,6 +2593,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
       presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
     })),
+    // extra:walk-zanaris-ladder-out: out of Zanaris without runes. The ladder beside the market asks a question first.
+    { key: 'extra:walk-zanaris-ladder-out', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 180_000, scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok,
+      presetConfig: { position: { x: 3249, z: 9588, level: 0 }, skills: { Hitpoints: 99, Agility: 99 } } },
     // From Burthorpe to the Rellekka Slayer cave over the rocks behind Tenzing's house, with climbing boots on. The back door
     // opens for varp 315 (Death Plateau, the map got).
     { key: 'extra:walk-tenzing-to-slayer-cave', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2796', '3615', '0'], pass: ok,

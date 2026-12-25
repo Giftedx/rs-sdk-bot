@@ -1,7 +1,7 @@
 // Validate Ironman stage probe arguments before dispatch and checkpoint download.
 // The launcher and runner share the allowed settings without loading the route table or engine.
 
-export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5})$/;
+export const PROBE_SETS = /^(?:IRONMAN_ELIGIBLE=1|ROUTE_PLAN_DELAY_MS=\d{1,5}|SIM_DROP_EVERY=\d{2,5})$/;
 export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SETS.test(s));
 
 // The syntax parser also handles historical runs with other settings.
@@ -11,9 +11,16 @@ export function parseProbeArgs(args: string) {
   return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean), ...(match[4] ? { goods: match[4] } : {}) };
 }
 
+/** Why the saved run cannot start these seeds: it holds one rehearsal for each seed that it played, until GitHub deletes it. */
+export function unsavedSeeds(run: string, seeds: string, artifacts: readonly { name: string; expired: boolean }[]): string | undefined {
+  const held = new Set(artifacts.flatMap(a => (a.expired ? [] : /^(?:probe-inputs|route-chain)-ironman-plan-stages-s(\d+)-[a-f0-9]{40}$/.exec(a.name)?.[1] ?? [])));
+  const missing = seeds.split(',').filter(seed => !held.has(seed));
+  if (missing.length) return `run ${run} holds no save of seed ${missing.join(', ')}. It holds ${held.size ? `seed ${[...held].sort((a, b) => Number(a) - Number(b)).join(', ')}` : 'no save at all'}.`;
+}
+
 export function parseHostedProbe(args: string) {
   const probe = parseProbeArgs(args);
   if (!probeSetsOk(probe.sets))
-    throw Error('A probe accepts only --set IRONMAN_ELIGIBLE=1 and --set ROUTE_PLAN_DELAY_MS=<1 to 5 digits>');
+    throw Error('A probe accepts only --set IRONMAN_ELIGIBLE=1, --set ROUTE_PLAN_DELAY_MS=<1 to 5 digits> and --set SIM_DROP_EVERY=<ticks>');
   return probe;
 }

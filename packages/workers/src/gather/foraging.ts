@@ -293,6 +293,10 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
     const spinOp = (wheel as { optionsWithIndex?: { text: string; opIndex: number }[] }).optionsWithIndex?.find(o => /^spin$/i.test(o.text))?.opIndex;
     const canLocU = typeof s.sdk.sendUseItemOnLoc === 'function';
     const wheelTimeout = Math.max(8, ((wheel as { distance?: number }).distance ?? 0) + 6);
+    // The server drops a spin when its random event roll is due (spinning.rs2 `afk_event`): the menu closes, no wool turns
+    // and no message comes, also with the events off. The next click works. Live HaggisNew lost its whole Make X so.
+    let dropped = 0;
+    const clickAgain = () => ++dropped <= 3;
     while (wool() > 0 && !stopped()) {
         const raw0 = wool(), product0 = balls();
         const xp0 = craftXp(), perBall = xpPerBall();
@@ -317,7 +321,9 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             const observed = await waitUntil(s, () => stopped() || wool() !== raw0 || balls() !== product0, { timeoutTicks: wheelTimeout });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
+            if (!observed && clickAgain()) continue;
             if (!observed || nextRaw > raw0 || raw0 - nextRaw !== nextProduct - product0) throw Error('wool conversion unobserved');
+            dropped = 0;
             // p_delay(2) clears in processPlayers of execTick + 3, when any queued advancestat modal also opens; wait
             // until execTick + 3 so the next packet lands in processClientsIn of execTick + 4.
             const readyAt = s.tick() + 3;
@@ -356,7 +362,9 @@ export async function spinQuestWool(s: Session, stopped: () => boolean): Promise
             const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
+            if (!observed && clickAgain()) break;
             if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
+            dropped = 0;
             batch -= raw - nextRaw;
             raw = nextRaw;
             product = nextProduct;
@@ -1535,6 +1543,9 @@ export async function runSpawn(
         id: number; target?: number; ticks?: number; allowWilderness?: boolean; stop?: () => boolean; deps?: GatherExternalDeps;
         /** Where the run goes next (a stacked errand's planned source): the gather takes the source on the way there. */
         near?: Tile;
+        /** The items stay in the pack for the next step. The run takes what the route passes, so a miss is no failure: the
+         *  quest that needs the item has its own source. */
+        hold?: boolean;
     },
 ) {
     const id = opts.id;
@@ -1639,7 +1650,7 @@ export async function runSpawn(
                 last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near, near: opts.near } : {})) ?? '';
             }
             const got = held();
-            if (!got) break;
+            if (!got || opts.hold) break;
             // TICKS bounds the gathering. The deposit of a held item runs past it: a stop there left the item in the
             // pack and asked for a relog (live HaggisIron plan-33, ticks=445 of TICKS=400 on the bank walk).
             const deposited = await openNearestBank(async () => {
@@ -1670,20 +1681,20 @@ export async function runSpawn(
     } catch (e) {
         failed = String(e);
     }
-    const targetMet = banked >= target;
-    const waitOffline = spawnWaitOffline({
+    const targetMet = banked + (opts.hold ? held() : 0) >= target;
+    const waitOffline = opts.hold ? null : spawnWaitOffline({
         failed: !!failed,
         targetMet,
         held: failed ? 0 : held(),
         gathered: triedGather && !blockedBeforeGather && !last.startsWith(NEAR_BLOCKED),
     });
     return {
-        ok: !failed && targetMet,
+        ok: !failed && (targetMet || !!opts.hold),
         item: id,
         banked,
         target,
         targetMet,
-        remaining: Math.max(0, target - banked),
+        remaining: Math.max(0, target - banked - (opts.hold ? held() : 0)),
         trips,
         ticks: s.tick() - start,
         waitOffline,
@@ -2103,7 +2114,7 @@ export async function runForagingSession(s: Session, cfg: NormalizedGatherConfig
             const ticks = cfg.target?.capTicks ?? Number(env.TICKS ?? env.CAP ?? 6000);
             const allowWilderness = env.ALLOW_WILDERNESS === '1';
             const near = parseTileArg(env.NEAR);
-            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps, ...(near ? { near } : {}) });
+            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps, ...(near ? { near } : {}), ...(env.HOLD === '1' ? { hold: true } : {}) });
             const line = `item=${r.item} banked=${r.banked} target=${r.target} targetMet=${r.targetMet} remaining=${r.remaining} trips=${r.trips} ticks=${r.ticks}${r.waitOffline ? ` ${r.waitOffline}` : ''} ${r.last}`;
             return {
                 ok: r.ok,

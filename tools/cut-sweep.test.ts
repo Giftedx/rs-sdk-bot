@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, type Cut } from './cut-sweep';
+import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, twice, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -49,6 +49,15 @@ test('ci.yml plays each shard count of the sweep and keeps the one-row probe apa
         expect(job).toContain(`'--shards ${count}') && '[${Array.from({ length: count }, (_, i) => i).join(',')}]'`);
     expect(job).toContain("contains(inputs.route_args, '--probe-cuts')");
     expect(yml.split('\n  route-probe:')[1]!.split('runs-on:')[0]).toContain("!contains(inputs.route_args, '--probe-cuts')");
+});
+
+test('a download that ends without its files gets one more try', () => {
+    let tries = 0;
+    expect(twice(() => { if (++tries === 1) throw Error('gh run download: no end in 180000 ms'); return 'files'; })).toBe('files');
+    expect(tries).toBe(2);
+    tries = 0;
+    expect(() => twice(() => { tries++; throw Error('gone'); })).toThrow('gone');
+    expect(tries).toBe(2);
 });
 
 describe('a finished cut', () => {

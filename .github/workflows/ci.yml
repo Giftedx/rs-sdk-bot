@@ -537,7 +537,18 @@ jobs:
           inputs="probe-inputs-ironman-plan-stages-s$SEED-$sha"
           found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=$inputs" --jq '.artifacts[] | select(.expired == false) | .name')
           if [[ "$found" == "$inputs" ]]; then echo "compact=$inputs" >> "$GITHUB_OUTPUT"; fi
+      # The download takes seconds, but it can hang until the job ends. So the first try has a limit, and a second one follows.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        id: rehearsal
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.source.outputs.run }}
+          name: ${{ steps.source.outputs.compact || format('route-chain-ironman-plan-stages-s{0}-{1}', matrix.seed, steps.source.outputs.sha) }}
+          path: ${{ runner.temp }}/rehearsal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.rehearsal.outcome != 'success'
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.source.outputs.run }}

@@ -401,10 +401,12 @@ export const MAP_JUMP_TILES = 20;
 //   with the dialog choices (spirit_tree.rs2).
 // - brimhavencart, shilocart: op2 calls the cart driver, whose dialog asks for the fare (hajedy.rs2, vigroy.rs2).
 // - entranaladdertop, zanarisladderout: a p_choice2 whose first option refuses (cave_monk.rs2:7, ladder_fairy.rs2:11).
-//   The walker answers a loc dialog it has no choice for with the first option.
+//   The walker answers a loc dialog it has no choice for with the first option. SHORTCUT_ANSWERS holds the choice for
+//   the ladder out of Zanaris. The Entrana ladder has none: its dungeon takes the prayer points.
 // - dungeon_tree_closed: needs %karam_dungeon_varbit, set only by paying the doorman (karam_dungeon.rs2:66-69).
 // - trappedchaosaltar: hits the player for floor(hitpoints * 15 / 100) + 1 (agility_dungeon.rs2:127-140).
 export const SLOW_MAP_JUMPS: ReadonlySet<string> = new Set(['ent', 'stronghold_ent', 'loc_1317', 'brimhavencart', 'shilocart', 'entranaladdertop', 'zanarisladderout', 'dungeon_tree_closed', 'trappedchaosaltar']);
+export const SHORTCUT_ANSWERS: Readonly<Record<string, string>> = { zanarisladderout: "Yes, I'm ready to leave." };
 // The cost of a shortcut row from `from`. A jump with an end in the Wilderness keeps the walked price, as teleportTravel
 // drops each teleports.json lever that starts or lands there: wildinlever (Ardougne to Wilderness level 51) priced at
 // TELEPORT_COST would send weak accounts into the deep Wilderness.
@@ -460,7 +462,7 @@ export function shortcutTravel(edges: ShortcutRecord[]): Travel[] {
                 id: edgeId, kind: e.kind, name: `${e.locName} ${e.option}`,
                 from, to: e.to, ...(slips ? { slips } : {}), ...(lands ? { lands } : {}), ...(slipDamage ? { slipDamage } : {}), coins: e.requires?.coins ?? 0,
                 needs: from.z === rolled?.bootsAtZ ? [...needs, { worn: CLIMBING_BOOTS }] : needs,
-                runes: [], run: { how: 'loc', loc: e.locName, op, option: null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
+                runes: [], run: { how: 'loc', loc: e.locName, op, option: SHORTCUT_ANSWERS[e.locName] ?? null, id: e.id, at: e.from, ...(e.bridged ? { unlisted: true as const } : {}) },
                 cost: shortcutCost(e.locName, from, e.to),
             });
         }

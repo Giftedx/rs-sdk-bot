@@ -1,6 +1,7 @@
 /* The Race panel: a speedrun timer in the RuneLite chrome. Colours come from runelite-chrome.css. The pixel fonts are sharp at 16, 32 and 48 px only. */
 .rc-page, .rt, .race-news { --rc-ahead: #78dd88; --rc-behind: #ff8a7a; --rc-fire: #ff981f; --rc-lost: repeating-linear-gradient(135deg, #ff8a7a 0 3px, #7c2f26 3px 6px); --rc-flag: linear-gradient(90deg, #000 0 1px, #d8a520 1px 3px, #0000 3px), linear-gradient(#ffcf3f, #ffcf3f) 3px 1px / 6px 7px no-repeat; }
-.rc-page { display: grid; gap: 8px; padding-top: 8px; font: 16px/17px RS, var(--fin-font); color: #c6c6c6; text-shadow: 1px 1px #000; }
+/* minmax(0, 1fr): a long line wraps or is cut in its own row, and never pushes the whole panel out. */
+.rc-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-top: 8px; font: 16px/17px RS, var(--fin-font); color: #c6c6c6; text-shadow: 1px 1px #000; }
 .rc-page .ahead { color: var(--rc-ahead); }
 .rc-page .behind { color: var(--rc-behind); }
 .rc-page b, .rc-page strong { font-weight: 400; }
@@ -32,10 +33,10 @@
 .rc-head:is(.offline, .held, .waiting) .rc-time { color: #a5a5a5; }
 .rc-note { margin: 0; padding: 7px 9px; background: #3a2f1c; color: #ffd9a0; overflow-wrap: anywhere; }
 
-.rc-stage { display: grid; gap: 5px; padding: 7px 8px; background: #1b1b1b; }
+.rc-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; padding: 7px 8px; background: #1b1b1b; }
 .rc-stage-top, .rc-stage-foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .rc-stage-top strong { min-width: 0; color: var(--rc-fire); font: 16px/17px RSBold, var(--fin-font); }
-.rc-stage-top span, .rc-stage-foot span { white-space: nowrap; }
+.rc-stage-top span, .rc-stage-foot span + span { white-space: nowrap; }
 .rc-bar { height: 6px; background: #000; }
 .rc-bar i { display: block; height: 100%; background: var(--rc-fire); }
 .rc-bar.over i { background: var(--rc-lost); }

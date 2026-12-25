@@ -555,7 +555,7 @@ export async function readSlayerDialogue(
     };
     let sent: string | undefined;
     let blankHeld = false;
-    let opened = gem, reacquired = false;
+    let opened = gem;
     const npcSpec = MASTERS[opts?.master ?? 'turael'];
     const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
@@ -590,14 +590,14 @@ export async function readSlayerDialogue(
         } else if (result) {
             return result;
         } else if (!opened) {
-            // A moving master can keep the approach active without opening a page: reacquire him once.
+            // A moving master can keep the approach active without opening a page: an account that stands diagonal to him gets
+            // no page and no message until he walks on. Click him again every 6 ticks.
             // Behind a wall of his house the server ends the approach with "I can't reach that!": click again for each one.
             // Both only before the first page, inside the original deadline.
             const refused = sawTargetRefusalMessage(s.sdk.getState()?.gameMessages, clickedAt) > 0;
-            if (refused || (!reacquired && s.tick() - start >= 6)) {
+            if (refused || s.tick() - clickedAt >= 6) {
                 const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
                 if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
-                reacquired ||= !refused;
                 clickedAt = s.tick();
             }
         }
@@ -633,6 +633,20 @@ export function slayerCreditStalled(now: number, since: number, victim: number |
         if (first !== e.tick && now - latest <= 20) return false;
     }
     return true;
+}
+
+/** A camp can stand empty this long: a kalphite worker stands up again after 100 ticks, a wolf after 180. */
+const EMPTY_CAMP_TICKS = 200;
+/**
+ * The hunt got no credit for too long. The ticks before a target count as waiting for a respawn: a worker that came into
+ * reach 81 ticks after the last kill had 4 ticks left to die in. A camp that gives no credit at all still ends the hunt.
+ */
+export function slayerHuntEnded(hunt: { now: number; since: number; victim: number | undefined; victimSince: number }, events: readonly CombatEvent[] | undefined,
+    { minTicks, maxTicks }: { minTicks: number; maxTicks: number }): boolean {
+    const gap = hunt.now - hunt.since;
+    if (gap >= EMPTY_CAMP_TICKS + maxTicks) return true;
+    if (hunt.victim === undefined) return gap >= Math.max(minTicks, EMPTY_CAMP_TICKS);
+    return slayerCreditStalled(hunt.now, Math.max(hunt.since, hunt.victimSince), hunt.victim, events, maxTicks, minTicks);
 }
 
 export const HELLHOUND_CHAMBERS: readonly Point[] = [
@@ -1606,6 +1620,7 @@ const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((i
     }));
 const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
 const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
+const DOSE = bottle / 3;
 /** A crawler poisons through the prayer: 8 HP each 30 ticks. A dose is drunk only when the Hitpoints fall to this.
  *  Case extra:slayer-crawlers-chaeldar. */
 const CRAWLER_CURE_HP = 65;
@@ -1674,7 +1689,9 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
 /** Free slots for two ropes and the pass stack; the shop check counts two passes as two slots. */
 const KALPHITE_SPARE_SLOTS = 4;
 
-export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12) {
+/** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
+ *  Case extra:slayer-crawlers-poisoned-trip. */
+export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
@@ -1779,9 +1796,10 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         }
     }
     if (name === 'cave crawlers') {
-        const budget = crawlerBudget(left);
-        const deficit = () => Math.ceil((budget - cover(s.sdk.getInventory())) / bottle);
-        if (deficit() <= 0) return;
+        const short = (ticks: number) => Math.ceil((ticks - cover(s.sdk.getInventory())) / bottle);
+        if (short(crawlerBudget(left)) <= 0) return;
+        const budget = crawlerBudget(left) + (poison?.poisoned ? DOSE : 0);
+        const deficit = () => short(budget);
         await leaveCamp(s, walk, stop);
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
@@ -1856,6 +1874,8 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         }
         if (needAntipoison()) throw Error('Slayer Taverley antipoison unavailable for ' + name);
     }
+    // Also when the Hitpoint rule wants to stop now: the logout waits for the last hit, and the poison hits again before it.
+    if (poison && (s.sdk.getState()?.player?.hp ?? 0) > 0) await maybeCurePoison(s, poison);
 }
 
 /** Above `cureHp` Hitpoints the poison is left alone. */
@@ -2340,7 +2360,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const protection = task.name === 'dagannoth' ? PROTECT.missiles : task.name === 'infernal mages' ? PROTECT.magic : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
-    await slayerSupplies(s, task.name, walk, stop, task.left);
+    await slayerSupplies(s, task.name, walk, stop, task.left, poison);
     const muffs = () => s.sdk.getEquipment().some(i => i.id === EARMUFFS);
     const nosePegWorn = () => s.sdk.getEquipment().some(i => i.id === NOSE_PEG);
     const mirrorWorn = () => s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
@@ -2376,7 +2396,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (!near(s, BURROW_EXIT, 35)) {
                 await leaveCamp(s, walk, stop, false, true);
                 const pack = s.sdk.getInventory();
-                if (!stop() && [ROPE, PASS].some(id => !countById(pack, id))) await slayerSupplies(s, task.name, walk, stop, task.left);
+                if (!stop() && [ROPE, PASS].some(id => !countById(pack, id))) await slayerSupplies(s, task.name, walk, stop, task.left, poison);
                 await passage(s, walk, BURROW, BURROW_EXIT, 3828);
             }
         } else if (waterfall) {
@@ -2508,7 +2528,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
                 if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
                     offence.release();
-                    await slayerSupplies(s, task.name, walk, stop, task.left - credited);
+                    await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                     await enterSite();
                     since = campFrom = s.tick();
                     continue;
@@ -2565,7 +2585,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 }
             }
             // With other players in the camp a lost target ends in the crowd rule above, not here.
-            if (stalled && !(isCrowdStall(site, others, ownDamage) && s.tick() - since < 2 * maxStall)) {
+            if (slayerHuntEnded({ now: s.tick(), since, victim, victimSince }, state.combatEvents, { minTicks: minStall, maxTicks: maxStall })
+                && !(isCrowdStall(site, others, ownDamage) && s.tick() - since < 2 * maxStall)) {
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
@@ -2580,7 +2601,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 else await walk(SEERS_BANK, 4);
                 prayer?.release();
                 prayer = null;
-                await slayerSupplies(s, task.name, walk, stop, task.left - credited);
+                await slayerSupplies(s, task.name, walk, stop, task.left - credited, poison);
                 if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) {
                     console.log('DAGANNOTH_FOOD_OUT ' + JSON.stringify({ kills: credited, left: task.left - credited }));
                     crowd.leave = true;

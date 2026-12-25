@@ -5,7 +5,7 @@ import { directLocRouted } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
-import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -80,11 +80,7 @@ export async function castTeleport(s: Session, to: { spell: string; x: number; z
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 12;
     };
-    for (let attempt = 0; attempt < 3 && !stop() && !near(); attempt++) {
-        await s.direct({ type: 'clickComponent', componentId: componentId(to.spell), reason: 'SDK' });
-        await waitUntil(s, () => stop() || near(), { timeoutTicks: 8 });
-    }
-    return near();
+    return castUntilLanded(s, to.spell, near, stop);
 }
 
 /** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe or a staff of water

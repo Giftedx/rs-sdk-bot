@@ -126,20 +126,36 @@ describe('the optimized-order stage plan', () => {
         // The gold ring step comes with the quest.
         expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
         // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
-        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=27 ');
+        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=26 ');
+        // Dwarf Cannon casts 2 laws, a teleport before and after it 4, and the walker holds one back.
+        expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:7,555:5,556:13');
+        expect(texts('dwarf-cannon')[1]).toBe('scripts/aio-quester.ts dwarfcannon LEGS_CAST=1');
         expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
+        // A run short of coins robs the knights on the way to Tribal Totem, so the warhammer can be bought.
+        const mid = (planRowSpec('qp-mid-late', order) as { steps: RowStep[] }).steps, rob = mid.findIndex(s => s.text.includes('thieving knights'));
+        expect(mid[rob + 1]!.text).toBe('scripts/aio-quester.ts sweep totem');
+        expect(stepDecision(mid[rob]!, view({ coins: 929 })).run).toBe(true);
+        expect(stepDecision(mid[rob]!, view({ coins: 1_559 })).run).toBe(false);
         // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.
         expect(texts('qp-mid-late').at(-1)).toBe('scripts/route/morytania-prep.ts warhammer');
         expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
         // One wool visit serves Sheep Shearer and Prince Ali Rescue, who ends beside Dommik.
         const free = texts('qp-free-late'), wool = free.indexOf('scripts/route/strict-wool.ts 23 ASHES=1');
-        expect(free.slice(wool + 1, wool + 6)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
-            'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
+        expect(free.slice(wool + 1, wool + 8)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3', 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1',
+            free[0]!, 'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
         expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
         // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
         expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
-        expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
+        // A short stock of laws is filled before the first quest, for the laws of the later visit too.
+        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=40 ');
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedMin: 13, skipIfPackHas: [1737, 1759], extra: true });
+        // A run that starts again with the wool of 23 sheep keeps it: no visit and no bank before the wheel, and the visit after Fred.
+        const late = (planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps;
+        const runs = (pack: number[]) => late.flatMap((s, i) => stepDecision(s, { ...view({ skills: { Magic: xpForLevel(99) } })!, packIds: new Set(pack), packUsed: 27, ownedCounts: new Map([[563, 4]]) }).run && (i === 0 || i === wool - 1 || i === wool || i === free.lastIndexOf(free[0]!)) ? [i] : []);
+        expect(runs([1737, 590])).toEqual([wool, free.lastIndexOf(free[0]!)]);
+        expect(runs([590])).toEqual([0, wool - 1, wool, free.lastIndexOf(free[0]!)]);
+        expect(free.slice(1, 4)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));

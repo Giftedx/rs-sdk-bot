@@ -1054,6 +1054,8 @@ export async function takeToadLegsFirst(s: Session, stop: () => boolean) {
             await waitUntil(s, () => s.sdk.getInventory().length < n, { timeoutTicks: 4 });
         }
         await gatherSwampToads(s, 2, stop);
+        // Tribal Totem starts from the Ardougne bank. With the runes of the teleport the walk back through the gate falls away.
+        if (!stop() && held(s, 563) >= 2 && held(s, 555) >= 2) await walkToTile(s, ARDY_NORTH_BANK, 'Ardougne bank by teleport', 4);
     }
     return { ok: true, ticks: s.tick() - start, legs: known(TOADS_LEGS), needed: want };
 }

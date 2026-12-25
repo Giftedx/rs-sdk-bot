@@ -460,10 +460,12 @@ try {
             for (const id of pick) if (!q.has(id)) await pickup(`${label} pick ${id}`, id);
             await opLocUntil(`${label} out`, exit, () => !inCaves());
         };
-        const understood = (m0: number) => seen(/skavid understood you/i, m0);
+        // A run that goes on at 6 can have some of these talks behind it (skavid.rs2): each skavid then says so.
+        const understood = (m0: number) => seen(/skavid understood you|already talked to this skavid/i, m0);
+        const taught = (m0: number) => seen(/those will gets you started|how are you doing learning our language|you have learned skavid/i, m0);
         // 7 holds the mad skavid's crystal: the caves and the east gate are done.
         if (FROM < 7) {
-            await cave('cave5', L.cave5, L.exit5, N.scared, [/okay, okay, I'm not going to hurt you/i], m0 => seen(/those will gets you started/i, m0));
+            await cave('cave5', L.cave5, L.exit5, N.scared, [/okay, okay, I'm not going to hurt you/i], taught);
             await cave('cave4', L.cave4, L.exit4, N.talker3, [/^cur\.$/i], understood);
             await cave('cave3', L.cave3, L.exit3, N.talker2, [/^ar\.$/i], understood);
             await cave('cave2', L.cave2, L.exit2, N.talker1, [/^ig\.$/i], understood, [O.nightshade]);

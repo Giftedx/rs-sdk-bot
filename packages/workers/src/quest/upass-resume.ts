@@ -63,6 +63,8 @@ export const inUpassOrbs = (t: Tile): boolean => inBoxes(t, ORB_BOXES);
 // %upass 3: the well lands at 2423,9660 in the corridor of the cells (the cell lock at 2393,9655); the rat pit below the
 // ledge joins it (x 2369-2373).
 export const inUpassCells = (t: Tile): boolean => inBoxes(t, [[2365, 2430, 9648, 9663], [2369, 2373, 9640, 9647]]);
+// The cell itself, south of the lock: the lock is behind an account here, and the mud (2393,9650) is before it.
+export const inUpassCellRoom = (t: Tile): boolean => inBox(t, 0, 2392, 2394, 9650, 9654);
 // The tunnel under the mud (2392,9646) west to the ledge (2374,9644).
 export const inUpassTunnel = (t: Tile): boolean => inBox(t, 0, 2374, 2395, 9640, 9647);
 // Past the ledge (2374,9638) to cage door 1 (2380,9619).

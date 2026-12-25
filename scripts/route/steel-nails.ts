@@ -38,7 +38,7 @@ import {
 import { countById } from '../../packages/core/src/inventory-count';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { QUEST_RESUME } from '../../packages/workers/src/quest/resume';
+import { QUEST_RESUME, type QuestResume } from '../../packages/workers/src/quest/resume';
 
 /** mine.dbrow iron_rock_table rock_exp 350 at the 25x rate. */
 const IRON_ORE_XP = 875;
@@ -308,6 +308,9 @@ export async function smithNails(s: Session, bars: number): Promise<number> {
     return held(s, STEEL_NAILS) - start;
 }
 
+/** The items spent at `stage`. The pack tells how far a stage with several parts is: with the lighthouse key and no plank, both halves of the bridge stand. */
+export const spentAt = (s: Session, r: Pick<QuestResume, 'spent'>, stage: number): readonly number[] => r.spent?.(stage, id => held(s, id)) ?? [];
+
 /** The items a started quest has spent at its journal stage; undefined when the quest is not started. */
 async function questSpent(s: Session, key: string): Promise<readonly number[] | undefined> {
     const r = QUEST_RESUME[key];
@@ -316,7 +319,7 @@ async function questSpent(s: Session, key: string): Promise<readonly number[] | 
     await waitUntil(s, () => state() !== 'unknown', { timeoutTicks: 20 });
     if (state() !== 'started') return undefined;
     const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
-    const spent = r.spent(stage);
+    const spent = spentAt(s, r, stage);
     console.log(`STEEL_NAILS_QUEST ${JSON.stringify({ quest: key, stage, spent })}`);
     return spent;
 }

@@ -199,47 +199,59 @@ test('Legends entry requires a gate landing even when the guard wanders north', 
     expect(legendsGateLanding(2729, 3350)).toBe(true);
 });
 
-test('a funded Shilo recharge casts before trying a cross-island walk and checks the landing', async () => {
-    const calls: string[] = [];
+/** The part of a session that a teleport cast reads: ticks that go on by themselves, and the law runes in the pack. */
+const castSession = (laws: () => number, cast: (componentId: number) => void) => {
+    let tick = 0;
+    return {
+        tick: () => tick,
+        onTick(callback: () => void) {
+            let active = true;
+            const step = () => { if (active) { tick++; callback(); queueMicrotask(step); } };
+            queueMicrotask(step);
+            return () => { active = false; };
+        },
+        sdk: { getSkill: () => ({ baseLevel: 99 }), getState: () => ({}), getInventory: () => [{ id: LEGENDS_ITEMS.law, count: laws(), slot: 0 }] },
+        direct: async (a: any) => { cast(a.componentId); return { success: true }; },
+    };
+};
+
+test('a funded Shilo recharge casts before trying a cross-island walk, checks the landing and casts a dropped spell again', async () => {
+    const casts: number[] = [];
     let worldZ = 2956;
     const q = {
         pos: () => ({ worldX: worldZ === 2956 ? 2853 : 2758, worldZ }),
         cnt: (id: number) => id === 563 ? 3 : id === 556 ? 25 : 0,
-        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
-        waitUntil: async (ok: () => boolean) => {
-            expect(ok()).toBe(false);
-            worldZ = 3477;
-            expect(ok()).toBe(true);
-        },
+        s: castSession(() => 3, id => { if (casts.push(id) === 2) worldZ = 3477; }),
     };
+    expect(await leaveKaramjaForAltar(q as any)).toBe('camelot');
     await leaveKaramjaForAltar(q as any);
-    await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent']);
+    expect(casts).toEqual([componentId('magic:camelot_teleport'), componentId('magic:camelot_teleport')]);
 });
 
 test('the cave wall runes are the server wall order, and a recharge before the wall leaves its 2 laws', async () => {
     // quest_legends.rs2 [oplocu,lgancientwalldoor]: soul, mind, earth, law, law.
     expect([...LEGENDS_RUNE_WALL]).toEqual([[566, 1], [558, 1], [557, 1], [563, 2]]);
     // Live HaggisIron plan-61 held only the 2 wall laws; a Camelot Teleport spent one and the wall refused the second.
-    const calls: string[] = [];
+    const shilo = { worldX: 2853, worldZ: 2956 };
+    let casts = 0, pos = shilo;
     let keep: ReadonlyMap<number, number> | undefined = LEGENDS_RUNE_WALL;
     let laws = 2;
     const q = {
-        pos: () => ({ worldX: 2853, worldZ: 2956 }),
+        pos: () => pos,
         cnt: (id: number) => id === 563 ? laws : id === 556 ? 25 : 0,
         keptForQuest: () => keep,
-        s: { sdk: { getSkill: () => ({ baseLevel: 99 }) }, direct: async (a: any) => calls.push(a.type) },
-        waitUntil: async () => true,
+        s: castSession(() => laws, () => { casts++; pos = { worldX: 2757, worldZ: 3478 }; }),
     };
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual([]);
+    expect(casts).toBe(0);
     laws = 3;
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent']);
+    expect(casts).toBe(1);
+    pos = shilo;
     laws = 2;
     keep = undefined;
     await leaveKaramjaForAltar(q as any);
-    expect(calls).toEqual(['clickComponent', 'clickComponent']);
+    expect(casts).toBe(2);
 });
 describe('createTrainingPicker', () => {
     test('tracks repeated skill selections like 3x Prayer + 1x Herblore until each XP gain occurs', () => {
@@ -1925,14 +1937,12 @@ describe('Legends prep route & altar optimizations', () => {
             cnt: (id: number) => id === LEGENDS_ITEMS.law ? lawCount : id === LEGENDS_ITEMS.water ? waterCount : id === LEGENDS_ITEMS.air ? 45 : 0,
             s: {
                 client: { ingame: true, ifType: (id: number) => ({ colour: id === plagueId ? 0x00f800 : 0xf80000 }) },
-                sdk: { getSkill: () => ({ baseLevel: 99 }) },
-                direct: async (a: any) => {
-                    castComps.push(a.componentId);
-                    if (a.componentId === ardyComp) pos = { worldX: 2661, worldZ: 3301 };
+                ...castSession(() => lawCount, id => {
+                    castComps.push(id);
+                    if (id === ardyComp) pos = { worldX: 2661, worldZ: 3301 };
                     else pos = { worldX: 2757, worldZ: 3478 };
-                },
+                }),
             },
-            waitUntil: async (ok: () => boolean) => ok(),
         };
         const landedArdy = await leaveKaramjaForAltar(q as any, { waterReserve: 30, reserveSegELaw: true });
         expect(landedArdy).toBe('ardougne');

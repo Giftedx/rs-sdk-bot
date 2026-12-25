@@ -26,6 +26,7 @@ import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
 import { componentId } from '../../packages/core/src/logout';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut } from '../../packages/workers/src/gather/knife-reset';
 import { mineItem, runMiningSession } from '../../packages/workers/src/gather/mining';
@@ -1280,15 +1281,8 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
                 await q.s.direct({ type: 'closeModal', reason: 'crest-prep close shop before watchtower tele' });
                 await q.waitUntil(() => !q.st()?.shop?.isOpen, 4);
             }
-            await q.s.direct({
-                type: 'clickComponent',
-                componentId: componentId('magic:watchtower_teleport'),
-                reason: 'crest-prep watchtower teleport to yanille',
-            });
-            const ok = await q.waitUntil(
-                () => q.lvl() === 2 && Math.floor((q.pos()?.worldX ?? 0) / 64) === 45 && Math.floor((q.pos()?.worldZ ?? 0) / 64) === 73,
-                8,
-            );
+            const ok = await castUntilLanded(q.s, 'magic:watchtower_teleport',
+                () => q.lvl() === 2 && Math.floor((q.pos()?.worldX ?? 0) / 64) === 45 && Math.floor((q.pos()?.worldZ ?? 0) / 64) === 73);
             console.log('CREST_PREP_WATCHTOWER_TELE', JSON.stringify({ ok, at: { x: q.pos()?.worldX, z: q.pos()?.worldZ, level: q.lvl() } }));
         }
         await enterYanilleMagicGuild(q);

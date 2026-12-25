@@ -95,6 +95,8 @@ export interface RowStep {
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
     needsPackClearOf?: readonly number[];
+    /** The step banks the pack: it is skipped while the pack holds any of these items for a later step. */
+    skipIfPackHas?: readonly number[];
     /** Explicit skip reason set by dynamic step planners when the step has nothing left to buy or do. */
     skipReason?: string;
 }
@@ -1416,14 +1418,40 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 /**
  * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the dwarf cannon
  * to the last quest the rows cast 21 to 25 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56
- * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. Runs
+ * 51800035016 and 51801285954 ended with 9 to 13 laws to spare after a visit for 45. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 27;
+export const LATE_QUEST_LAWS = 26;
+/** Demon Slayer and Prince Ali Rescue take about 110 coins and Tribal Totem 690 before a quest pays again. Slayer can leave 1,456. */
+export const LATE_QUEST_COINS = 900;
 const LATE_QUEST_RUNES_STEP: RowStep = {
-    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
+    // The pack keeps the runes of Dwarf Cannon and of two teleports, with one law rune that the walker holds back: from the Yanille bank to the commander, and from
+    // the toad's legs in the Gnome Stronghold to the Ardougne bank. Four of five practice runs took 220 ticks to the first talk on foot.
+    text: `${guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:7,555:5,556:13`,
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
+/**
+ * Coins for the flowers of Throne of Miscellania and the steel warhammer beside its dock. A run that enters Tribal Totem with 929
+ * coins came to the shop with 417 of 832, and smithed the hammer from 9 more ores: the prep took 1,635 ticks for 1,227 to 1,329 (run
+ * 51800035016). The knights stand 45 tiles from the bank where the toad's legs end, and give about 10 coins a tick.
+ */
+const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=700 TICKS=1150', skipIfCoins: 1_350, skipIfQuest: 'Throne of Miscellania', extra: true };
+/**
+ * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
+ * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
+ * The dragon dagger pays for them, also at the 240 coins a law of a shelf that other players emptied. From the goods of live HaggisNew
+ * (4 laws, 1,024 coins) rows 70 to 78 took 17,366 to 17,699 ticks with this visit and 18,035 to 18,241 without it (runs 51832342854
+ * and 51832342148). The visit banks the pack, so a run that starts again with the sheep's wool makes it after Fred.
+ */
+const FREE_QUEST_RUNES_STEP: RowStep = {
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1, skipIfPackHas: SHEEP_WOOL_IDS,
+};
+
+// Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
+// Sheep Shearer ends. From the Draynor bank the berries and the onions took a walk to Port Sarim and Rimmington.
+const PRINCE_BERRIES_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1951] };
+const PRINCE_ONIONS_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1957, 1765] };
 
 /**
  * The free quests after Slayer, with Sheep Shearer in the wool visit of Prince Ali Rescue. 20 more balls and Fred take about 300
@@ -1435,16 +1463,20 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
     const quest = 'Sheep Shearer', balls = 23;
     return [
+        FREE_QUEST_RUNES_STEP,
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
-        ...steps.slice(0, at - 1),
+        ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
         // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
-        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
+        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3, needsPackClearOf: undefined, skipIfPackHas: SHEEP_WOOL_IDS },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
-        ...steps.slice(at + 1, end + 1),
+        ...steps.slice(at + 1, end),
+        PRINCE_ONIONS_STEP,
+        { ...FREE_QUEST_RUNES_STEP, skipIfPackHas: undefined },
+        steps[end]!,
         SICKLE_MOULD_STEP,
         // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
         // then the quest starts its supplies from Al Kharid and not from Lumbridge (120 ticks and a walk back).
@@ -1517,7 +1549,7 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     const moves = questMoves(order);
     const spec = !moves.length ? listed
         : row === 'qp-free-late' && order.indexOf('sheep-shearer') > order.indexOf(row) ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
-        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps] } : listed;
+        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps.map(s => ({ ...s, text: `${s.text} LEGS_CAST=1` }))] } : listed;
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
@@ -1535,6 +1567,9 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     // The boat home lands beside the warhammer shop. The teleport of the quest's end would pass it.
     const closing = added(false).map(s => s.text === 'scripts/aio-quester.ts sweep misc' ? { ...s, text: `${s.text} MISC_EXIT=boat` } : s);
     const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
+    // The coins come before Tribal Totem, on its way out of Ardougne.
+    const totem = warhammer.length ? kept.findIndex(s => s.text === 'scripts/aio-quester.ts sweep totem') : -1;
+    if (totem >= 0) kept.splice(totem, 0, LATE_COINS_STEP);
     return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
 

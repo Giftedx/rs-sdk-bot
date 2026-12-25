@@ -63,6 +63,9 @@ const KEEP = new Set<number>([ITEM.tea, ITEM.opal, ITEM.uncutOpal, ITEM.chisel, 
 // 50379890971 seed 7 kept 15 pairs, the pack filled after 120 digs with no talisman, and the server refused each dig
 // after that ("You don't have enough space"), so the sweep stopped on no progress.
 const KEEP_MAX: Record<number, number> = { [ITEM.brush]: 1, [ITEM.gloves]: 1, [ITEM.boots]: 1, [ITEM.rope]: 2 };
+// The digs for the talisman come after the third exam, which takes the opal. A run that goes on at stage 4 can hold many
+// uncut opals: they fill the pack, and the server refuses each dig ("You don't have enough space").
+const TALISMAN_KEEP_MAX: Record<number, number> = { ...KEEP_MAX, [ITEM.uncutOpal]: 0, [ITEM.charcoal]: 1 };
 // What the digs, the pans, the workmen, the bush and the skeletons give (area_digsite.rs2 inv_add lines) and KEEP does not hold.
 const FINDS = new Set<number>([1925, 952, 687, 694, 674, 688, 710, 436, 695, 1984, 690, 686, 526, 697, 698, 1923, 689, 1627, 1935, 1931, 434, 684,
     1151, 1237, 863, 1733, 2313, 1203, 407, 680]);
@@ -99,9 +102,9 @@ try {
     const ground = (id: number): any[] => (q.st()?.groundItems ?? []).filter((g: any) => g.id === id).sort((a: any, b: any) => a.distance - b.distance);
     const free = (): number => 28 - q.inv().length;
     const closeDialog = () => q.converse([], () => !q.dialogOpen(), 10);
-    const dropJunk = async (keepFree = 4): Promise<void> => {
+    const dropJunk = async (keepFree = 4, most = KEEP_MAX): Promise<void> => {
         if (free() >= keepFree) return;
-        for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), KEEP_MAX)) void q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
+        for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), most)) void q.s.direct({ type: 'dropItem', slot, reason: 'SDK' });
         await q.waitTicks(1);
     };
     const nearestSpawn = (id: number) => [...(SPAWNS[id] ?? [])].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
@@ -394,7 +397,8 @@ try {
             let digs = 0;
             for (let i = 0; i < 300 && !q.has(ITEM.talisman); i++) {
                 await q.guard('dig');
-                await dropJunk(3);
+                await dropJunk(3, TALISMAN_KEEP_MAX);
+                if (free() === 0) await q.fail(`talisman dig: the pack is full (${q.inv().map(i => i.id).join(',')})`);
                 const soil = q.findLoc(l => /soil/i.test(l.name) && l.x >= L3.x0 && l.x <= L3.x1 && l.z >= L3.z0 && l.z <= L3.z1);
                 if (!soil) { console.log(`WARN no soil near ${x()},${z()}`); await q.walk('to soil', [{ x: 3353, z: 3406, tol: 1 }]); continue; }
                 digs++;

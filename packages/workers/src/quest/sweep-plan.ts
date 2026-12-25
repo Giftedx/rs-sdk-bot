@@ -1646,11 +1646,27 @@ export function demonBankBoneNeeds(
     const bones = base.get(BONES) ?? 0, owned = (id: number) => countItems(pack, id) + countItems(bank, id);
     if (!bones || magic < 31 || spendableLaws < 2 || countItems(pack, BONES) >= bones || bones - owned(BONES) > DEMON_BONES_FROM_MEN) return out;
     if (DEMON_CASTS.some((r) => owned(r.id) < r.count)) return out;
-    // The runes and the bones of the men need free slots: the pack is emptied only at the Draynor bank.
-    const newStacks = DEMON_CASTS.filter((r) => !countItems(pack, r.id)).length;
-    if (pack.length + newStacks + Math.max(0, bones - owned(BONES)) > 28) return out;
+    // The runes and the bones of the men need free slots before the Draynor bank empties the pack. The bank stop makes room
+    // for the runes and for two pickups, so more missing bones need a pack with room for them.
+    const newStacks = DEMON_CASTS.filter((r) => !countItems(pack, r.id)).length, missing = Math.max(0, bones - owned(BONES));
+    if (missing > 2 && pack.length + newStacks + missing > 28) return out;
     out.delete(BONES);
     for (const r of DEMON_CASTS) out.set(r.id, Math.max(out.get(r.id) ?? 0, r.count));
+    return out;
+}
+
+const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
+
+/**
+ * Prince Ali Rescue's clay and pink skirt with Demon Slayer's kit. The clay rocks south-west of Varrock are 73 tiles from its
+ * west bank and Thessalia stands 13 tiles from Gypsy Aris. After the wool, the clay took a walk of 300 tiles to
+ * Rimmington and the skirt a teleport back to Varrock. With 25 bones in the pack there is no room for them.
+ */
+export function princeKitNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], upcoming: readonly string[]): Map<number, number> {
+    const out = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (base.has(BONES) || countItems(pack, BONES) > 5 || !upcoming.includes('prince')) return out;
+    if (!owned(CLAY) && !owned(SOFT_CLAY)) out.set(CLAY, 1);
+    if (!owned(PINK_SKIRT)) out.set(PINK_SKIRT, 1);
     return out;
 }
 
@@ -2689,7 +2705,7 @@ export function withOwnedWeapon(
     return out;
 }
 
-// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
 export function creditSpawnInputs(
@@ -2704,7 +2720,7 @@ export function creditSpawnInputs(
     const keep = new Set<number>();
     const withdraw: Item[] = [];
     const remaining = gathers.flatMap(g => {
-        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        if (!(g.how === 'spawn' || g.how === 'pick' || g.how === 'mine') || need.has(g.id)) return [g];
         const pAvail = packLeft.get(g.id) ?? countItems(pack, g.id);
         const fromPack = Math.min(g.count, pAvail);
         if (fromPack > 0) {
@@ -3129,6 +3145,9 @@ export function morttonShadeTarget<T extends { name: string; hp?: number | null;
     return best(live.filter(n => /shade$/i.test(n.name) && onMe(n)), n => n.distance)
         ?? best(live.filter(n => n.reachable !== false && !onOther(n)), cost);
 }
+/** The attack on a shade is over: it is dead or out of view, or it walked into a house and no route leads to it. */
+export const morttonShadeLost = <T extends { hp?: number | null; reachable?: boolean }>(shade: T | undefined, onMe: (n: T) => boolean): boolean =>
+    !shade || (shade.hp ?? 1) <= 0 || (shade.reachable === false && !onMe(shade));
 
 /**
  * The planks that In Search of the Myreque still lacks, bought at Razmire's store. The quest can come many rows later

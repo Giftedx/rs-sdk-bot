@@ -19,7 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, resolveQuestFood } from './quest-lib';
-import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
@@ -29,7 +29,7 @@ import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
-import { passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
+import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
 import { byStill, legFrom, pitTop, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -382,9 +382,9 @@ try {
                     if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
                     if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
                     // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
-                    // eat one meal, or at full HP drop one.
+                    // eat one meal that frees its slot, or drop one.
                     if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                        const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999 });
+                        const meal = selectQuestFood(q.st(), { food: oneBiteFood(q.food), eatAt: 999 });
                         const before = q.inv().length;
                         if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
                         else {
@@ -464,8 +464,10 @@ try {
         // corridor outside the cell: the bot picks the lock and digs the mud again (packages/workers/src/quest/upass-ledge.ts).
         for (let attempt = 1; takes('ledge'); attempt++) {
             if (attempt > 1 || takes('cell')) {
-                await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
-                await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                if (!inUpassCellRoom({ x: x(), z: z(), level: q.lvl() })) {
+                    await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
+                    await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                }
                 await q.step(`mud ${n}`, () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
             }
             await q.walk(`to ledge ${n}`, [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);

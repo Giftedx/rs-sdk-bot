@@ -7,6 +7,7 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
+import { barbarianOutpost, OUTPOST_WEST } from './horror';
 import { regicidePart } from './regicide-place';
 import { onKaramja } from '../../../core/src/spawn-index';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
@@ -1135,14 +1136,18 @@ export function druidspiritSpent(stage: number): readonly number[] {
 }
 // The quest items that a stopped run can hold at each stage: the journal from the grotto tree (25), the bloom spell
 // (35-55; the cast turns it into the used spell, quest_druidspirit.rs2:196-233), the fungus (50-55), the blessed sickle
-// and the empty pouch (75-85), the swamp's harvest (85) and the filled pouch (90-105).
-export function druidspiritHeld(stage: number): readonly number[] {
+// and the empty pouch (75-85), the swamp's harvest (85) and the filled pouch (90-105). Each ghast that turns visible takes
+// a charge, and the last charge leaves the empty pouch (ghast.rs2:204-210), so an account that holds neither asks for both.
+export function druidspiritHeld(stage: number, count: (id: number) => number = () => 0): readonly number[] {
     if (stage === 25) return [NS.journal];
     if (stage >= 35 && stage <= 45) return [NS.spell, NS.usedSpell];
     if (stage >= 50 && stage <= 55) return [NS.mushroom, NS.usedSpell, NS.spell];
     if (stage >= 75 && stage <= 80) return [NS.blessed, NS.pouchEmpty];
     if (stage === 85) return [NS.blessed, NS.pouchEmpty, NS.mushroom, NS.stem, NS.pear];
-    if (stage >= 90 && stage <= 105) return [NS.blessed, NS.pouch];
+    if (stage >= 90 && stage <= 105) {
+        const inPack = [NS.pouch, NS.pouchEmpty].filter((id) => count(id) > 0);
+        return [NS.blessed, ...(inPack.length ? inPack : [NS.pouch, NS.pouchEmpty])];
+    }
     return [];
 }
 
@@ -1199,7 +1204,8 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 // The lift key opens the valve (hauntedmine_lift.rs2:72-91) until the lift is used (5), after which the lift needs no
 // power (:8-16); the Zealot gives another to a pickpocket whatever the bank holds (zealot.rs2:287-303). A glowing
 // fungus kept from before the relog lights the dark stairs to 7 (hauntedmine_darkstairs.rs2:36) and spares the cart
-// puzzle; from 7 the stairs need none. The reward key opens the reward door (hauntedmine_crystals.rs2:6-29).
+// puzzle; from 8 the stairs need none, and the script takes the 7 of the journal for 8 (quest-hauntedmine.ts). The reward
+// key opens the reward door (hauntedmine_crystals.rs2:6-29).
 export function hauntedmineHeld(stage: number): readonly number[] {
     return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 && stage < 7 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
@@ -1329,7 +1335,7 @@ export function grandtreeInPlace(stage: number, here: { x: number; z: number; le
 
 // Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
 // Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
-// walk to the start tile does not answer, so those stages refuse.
+// walk to the start tile does not answer, so those stages go on in place or refuse.
 export function fishingcompoJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 5;
@@ -1342,6 +1348,15 @@ export function fishingcompoJournalStage(body: string): number | undefined {
 }
 export function fishingcompoFrom(stage: number): number | undefined {
     return stage === 1 || stage === 4 ? stage : undefined;
+}
+/**
+ * A stop inside the contest goes on where it stands, between Bonzo and the pipes. The server keeps the paid fee, the
+ * catches and the garlic in the pipe. The run needs the rod, and the vine worm or the giant carp that it caught.
+ */
+export function fishingcompoInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage !== 2 && stage !== 3) return undefined;
+    const inside = here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
+    return inside && held(307) > 0 && (held(25) > 0 || held(338) > 0) && (stage === 3 || held(1550) > 0) ? stage : undefined;
 }
 
 // Monk's Friend: %drunkmonkquest (quest_drunkmonk.constant: Omad 10, blanket 20, Cedric 30, water 40, given water 50,
@@ -1869,19 +1884,34 @@ export function horrorJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// The index of the part in quest-horror.ts STAGES: 1 has the talk with Larrissa behind it.
 export function horrorFrom(stage: number): number | undefined {
-    if (stage === 5) return 4;
-    if (stage === 4) return 2;
-    if (stage === 2 || stage === 3) return 1;
-    if (stage === 1) return 0;
+    if (stage === 5) return 5;
+    if (stage === 4) return 3;
+    if (stage === 2 || stage === 3) return 2;
+    if (stage === 1) return 1;
     return undefined;
 }
 
-export function horrorSpent(stage: number): readonly number[] {
+const HORROR_KEY = 3848, HORROR_PLANK = 960, HORROR_NAILS = 1539;
+/** A plank goes only on the bridge, after the key: with the key held, each plank less is a half of the bridge that stands. */
+const horrorHalves = (count?: (id: number) => number): number => (count && count(HORROR_KEY) > 0 ? Math.max(0, 2 - count(HORROR_PLANK)) : 0);
+export function horrorSpent(stage: number, count?: (id: number) => number): readonly number[] {
     if (stage >= 5) return [960, 1539, 2347, 1939, 1775, 590, 1205, 882];
     if (stage >= 4) return [960, 1539, 2347, 1939, 1775, 590];
     if (stage >= 2) return [960, 1539, 2347];
-    return [];
+    const halves = stage === 1 ? horrorHalves(count) : 0;
+    return halves === 2 ? [HORROR_PLANK, HORROR_NAILS, 2347] : halves === 1 ? [HORROR_PLANK, HORROR_NAILS] : [];
+}
+/** Gunnjorn's key, and the plank and the nails of the half that is left. */
+export function horrorHeld(stage: number, count?: (id: number) => number): readonly number[] {
+    if (stage !== 1 || !count || count(HORROR_KEY) === 0) return [];
+    return [HORROR_KEY, ...(horrorHalves(count) === 1 ? [HORROR_PLANK, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS, HORROR_NAILS] : [])];
+}
+/** Without the key the quest goes on with Gunnjorn, in the Barbarian Outpost. Undefined: the preset start beside the lighthouse. */
+export function horrorStart(stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }): { x: number; z: number; level: number } | undefined {
+    if (stage !== 1 || held(HORROR_KEY) > 0) return undefined;
+    return here && barbarianOutpost(here) ? here : OUTPOST_WEST;
 }
 
 export function vikingJournalStage(body: string): number | undefined {
@@ -2465,11 +2495,14 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'drunkmonk', title: /Monk's Friend/i, stage: drunkmonkJournalStage, complete: 80, spent: drunkmonkSpent,
         held: (stage) => (stage === 10 ? [DRUNKMONK_BLANKET] : []),
     },
-    // The pass for Morris's gate at 1; the trophy for the dwarf at 4, where the contest kit stays in the bank.
+    // The pass for Morris's gate at 1, and the red vine worm of a run that dug it; the trophy for the dwarf at 4, where the
+    // contest kit stays in the bank. At 1 the dwarf has nothing more to say: the run goes on outside the loose railing.
     fishingcompo: {
         key: 'fishingcompo', title: /Fishing Contest/i, stage: fishingcompoJournalStage, complete: 5, from: fishingcompoFrom,
         spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
-        held: (stage) => (stage === 1 ? [27] : stage === 4 ? [26] : []),
+        held: (stage, count) => (stage === 1 ? [27, ...(count && count(25) > 0 ? [25] : [])] : stage === 4 ? [26] : []),
+        start: (stage) => (stage === 1 ? { x: 2660, z: 3505, level: 0 } : undefined),
+        inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
@@ -2486,6 +2519,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         complete: 10,
         from: horrorFrom,
         spent: horrorSpent,
+        held: horrorHeld,
+        start: horrorStart,
     },
     // A stop at sea leaves the account on the platform or the island, with no walk to a bank: the script goes on there.
     // Stage 5 lasts one crossing (platform Holgart sets it and rows to the island), so it goes on only from the island.
@@ -2602,6 +2637,13 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
     }
     return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
 }
+
+/**
+ * Whether the way to the bank used a stage item that the account held at the login. The prison door of Troll Stronghold
+ * takes its key and opens the next stage (quest_troll.rs2:221-230), so the journal is read again before the script starts.
+ */
+export const stageItemUsed = (held: readonly number[], entry: (id: number) => number, now: (id: number) => number): boolean =>
+    held.some((id) => entry(id) > 0 && now(id) === 0);
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again
 // (packages/practice/src/supervise.ts isNamedRefusal). An unknown quest point total does not refuse.

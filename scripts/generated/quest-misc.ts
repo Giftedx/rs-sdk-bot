@@ -49,6 +49,7 @@ export const MISC_APPROVAL_MASK = 0x7f;
 export const MISC_APPROVAL_TARGET = 96;                     // ^MISC_APPROVAL_75_PERCENT (quest_misc.constant)
 export const MISC_BANK = { x: 2619, z: 3895, level: 0 } as const; // inside Etceteria bank (2 tiles west of misc_banker 1360 at 2621,3895 across banktable 590)
 export const FLOWER_GIRL = { x: 2514, z: 3866 } as const;   // misc_flowergirl (1378), 10 tiles SE of STAIRS_N
+export const FLOWER_GIRL_DOOR = { x: 2513, z: 3868 } as const; // the house north of her stand (m39_60, loc 4696)
 export const FLOWER_COST_GP = 15;                           // flower_girl.rs2:24-29 (50% +1 approval, 0 p_delay)
 export const FLOWER_MIN_COINS = 2250;                       // 150 purchases (~97% coverage for +64 approval)
 export const FLOWER_TARGET_COINS = 3300;                    // 220 purchases (>6σ coverage for +64 approval)
@@ -140,6 +141,18 @@ export function flowerApprovalCoinsToWithdraw(
 
 /** Princess Astrid takes one gift. The pack can hold another: the bow that shot the monkey of Tai Bwo Wannai Trio. */
 export const giftGiven = (before: number, now: number): boolean => now < before;
+
+/**
+ * Clicks the Flower Girl and waits for her first page. She also walks through the house north of her stand. While its door
+ * is shut no route leads to her, and the click gets no answer, so the door opens first.
+ */
+export async function openFlowerGirl(q: Pick<Awaited<ReturnType<typeof openQuest>>, 'npc' | 'walk' | 'openDoor' | 'talkTo' | 'waitUntil' | 'dialogOpen'>): Promise<boolean> {
+    const girl = q.npc(/flower girl/i);
+    if (!girl) { await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]); return false; }
+    if (girl.reachable === false) await q.openDoor('flower girl door', FLOWER_GIRL_DOOR.x, FLOWER_GIRL_DOOR.z);
+    await q.talkTo(girl);
+    return q.waitUntil(() => q.dialogOpen(), 8);
+}
 
 const STAGES = ['start', 'weed', 'peace', 'pen'];
 
@@ -403,12 +416,6 @@ try {
             return check ? support : bought >= FLOWER_FALLBACK_PURCHASES;
         };
         const girlNpc = () => q.npc(/flower girl/i);
-        const openGirl = async (): Promise<boolean> => {
-            const n = girlNpc();
-            if (!n) { await q.walk('to flower girl', [{ ...FLOWER_GIRL, tol: 2 }]); return false; }
-            await q.talkTo(n);
-            return q.waitUntil(() => q.dialogOpen(), 8);
-        };
         while (!enough() && q.cnt(ITEM.coins) >= FLOWER_COST_GP && q.T() - t1 < 900 && stalls < 10) {
             await q.guard('flower girl');
             if (approvalNow() === undefined && check && bought - checked >= 12) {
@@ -419,7 +426,7 @@ try {
                 if (support) break;
             }
             if (!q.dialogOpen()) {
-                if (!(await openGirl())) { stalls++; continue; }
+                if (!(await openFlowerGirl(q))) { stalls++; continue; }
             }
             for (const tok of FLOWER_PURCHASE_PLAN) {
                 if (tok === 'R') { c.writeOpcode(ClientProt.RESUME_PAUSEBUTTON); c.out.p2(c.chatModalId !== -1 ? c.chatModalId : 0); }

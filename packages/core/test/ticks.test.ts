@@ -1,5 +1,5 @@
 import { test, expect, spyOn } from 'bun:test';
-import { ENDED_WAIT_MS, locWhenShown, onSessionEnd, waitTicks, waitUntil } from '../src/ticks';
+import { ENDED_WAIT_MS, locWhenShown, onSessionEnd, stoodIdle, waitTicks, waitUntil } from '../src/ticks';
 import { checked } from '../src/act';
 import { executionContext } from '../../../vendor/rs-sdk/sdk/execution-context';
 import { fakeSession, at } from './fake';
@@ -17,6 +17,21 @@ test('a gate that another player opened is found again when it shuts', async () 
     const gone = locWhenShown(s as any, () => undefined, 3);
     await s.run(4);
     expect(await gone).toBeUndefined();
+});
+
+test('an account that neither moves nor animates is idle after 6 ticks', async () => {
+    const doing = (x: number, animId?: number) => ({ player: { worldX: x, worldZ: 0, level: 0, animId } }) as any;
+    const idleAt = async (states: any[], ticks = 30) => {
+        const s = fakeSession(states);
+        const ended = waitUntil(s as any, (idle => () => idle())(stoodIdle(s as any)), { timeoutTicks: ticks }).then(ok => ok ? s.tick() : undefined);
+        await s.run(ticks);
+        return ended;
+    };
+    expect(await idleAt([doing(0, -1)])).toBe(6);
+    // Two steps, then a swing each 4 ticks, then nothing.
+    expect(await idleAt([doing(0, -1), doing(1, -1), doing(2, 879), doing(2, -1), doing(2, -1), doing(2, -1), doing(2, 879), doing(2, -1)])).toBe(12);
+    // A state with no animation field proves nothing.
+    expect(await idleAt([doing(0)])).toBeUndefined();
 });
 
 test('waitTicks resolves after n ticks', async () => {

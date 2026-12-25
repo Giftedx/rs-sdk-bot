@@ -118,6 +118,14 @@ describe('Shield of Arrav quest script', () => {
         expect(starts).toBe(1);
     });
 
+    test('an account that was stopped on the upper floor of the weapon store goes on there', () => {
+        const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
+        const up = source.slice(source.indexOf('const storeUp = async'), source.indexOf('async function helperStore'));
+        expect(up.indexOf('if (q.lvl() === 1) return;')).toBeGreaterThan(0);
+        expect(up.indexOf('if (q.lvl() === 1) return;')).toBeLessThan(up.indexOf("q.walk('store door'"));
+        expect(source.match(/await storeUp\(q, [01]\);/g)).toEqual(['await storeUp(q, 0);', 'await storeUp(q, 1);']);
+    });
+
     test('the main logs in only when the helper is back at the store door with the weaponsmaster dead', () => {
         const source = readFileSync('scripts/generated/quest-arrav.ts', 'utf8');
         // Route chain 50261125121 seed 7: the main was started first and stood 18 ticks at the store for the helper.

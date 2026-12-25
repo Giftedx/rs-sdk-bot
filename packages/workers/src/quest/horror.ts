@@ -1,5 +1,16 @@
 import { meleeGap, npcDead, PROTECT } from '../../../core/src/prayer-guard';
 
+/** Behind the gate of the Barbarian Outpost (2545,3569): the yard with its hut, or the agility course south of the pipe (2552,3559). */
+export function barbarianOutpost(p: { x: number; z: number; level: number } | undefined): 'yard' | 'course' | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2529, 2545, 3542, 3556) || within(2546, 2553, 3542, 3555) || within(2550, 2553, 3556, 3559)) return 'course';
+    return within(2546, 2555, 3556, 3573) ? 'yard' : undefined;
+}
+export const OUTPOST_GATE = { id: 2116, x: 2545, z: 3569 } as const;
+export const OUTPOST_PIPE = { id: 2287, x: 2552, z: 3559 } as const;
+export const OUTPOST_WEST = { x: 2544, z: 3569, level: 0 } as const;
+
 // The junior's death animation is the last opportunity to switch before the
 // dialogue and spawn camera. The first active form starts in applayer2.
 export function juniorDefeated(n: any, st: any): boolean {
@@ -70,6 +81,10 @@ export const HORROR_BASALT_SOUTH: readonly BasaltRockStep[] = [
     [4553, 2522, 3602, (_x, z) => z <= 3599],
     [4551, 2522, 3597, (_x, z) => z <= 3594],
 ];
+
+/** On a rock between the shore north of the Barbarian Outpost and the lighthouse island (z 3619 and up). Only the jumps leave it. */
+export const onBasaltRocks = (p: { x: number; z: number; level: number } | undefined): boolean =>
+    !!p && p.level === 0 && p.x >= 2514 && p.x <= 2522 && p.z >= 3596 && p.z <= 3618;
 
 export const HORROR_BASALT_NORTH: readonly BasaltRockStep[] = [
     [4550, 2522, 3595, (_x, z) => z >= 3598],

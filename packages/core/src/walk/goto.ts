@@ -1,6 +1,7 @@
 // High-level goTo orchestration: guild preflight, ship-deck exit, trip planning, spell-fallback replan, and bank stops.
 import type { Outcome } from '../act';
 import { accountForSdk } from '../door-policy';
+import { gameTextWatch } from '../game-messages';
 import { noteSpellRefused } from '../guild-facts';
 import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
@@ -23,6 +24,8 @@ import { leaveDeck } from './travel';
 // do not reopen the same quest journal and replan identically on every target.
 const journalCheckedByClient = new WeakMap<object, Set<string>>();
 
+/** The server's answers to a teleport that the account has not unlocked (teleport.rs2 magic_teleport). */
+const SPELL_NOT_LEARNT = /have completed .+ to use this spell|haven't learnt how to cast this spell/i;
 export const ROUTE_HARM_REFUSAL_TTL_MS = 30_000;
 const ROUTE_HARM_REFUSAL_LIMIT = 64;
 const SHORT_BYPASS_TILES = 40;
@@ -592,9 +595,11 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
     }
     // A spell leg that failed (the runes gone, a cast the server did not take) is not tried again: the legs are planned
     // once more from where the account stands for the pack it holds now, so the walk goes by foot, boat or a teleport
-    // that the pack pays. A spell that the pack still pays was refused by the server, so the replan casts no spell.
+    // that the pack pays. A spell that the pack still pays did not land, so this replan casts no spell. The spell stays out
+    // of later walks only when the server says that the account has not learnt it: a cast can also miss without an answer.
     // This covers the legs after a bank stop as well (live: HaggisIron at Edgeville bank with 2 air runes and no law
     // rune, "Camelot teleport: cannot cast now (needs 5 airrune, 1 lawrune)", failed its woodcutting bank route).
+    const unlearnt = gameTextWatch(() => s.sdk.getState()?.gameMessages, SPELL_NOT_LEARNT);
     const replanCast = async (done: Outcome, legs: TripPlan['legs'], goal: Tile, part: 'route' | 'after-bank'): Promise<Outcome> => {
         const spells = legs.flatMap(l => l.kind === 'travel' && l.travel.kind === 'spell' ? [l.travel] : []);
         if (done.ok || done.reason === 'aborted' || opts.signal?.aborted || !spells.length) return done;
@@ -602,7 +607,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
         const q = s.sdk.getState()?.player, at = q ? { x: q.worldX, z: q.worldZ, level: q.level } : from;
         const now = applyWalkMask(refreshAccount(s.sdk, acct), opts);
         const refused = spells.filter(t => travelAllowed(t, now));
-        for (const t of refused) noteSpellRefused(s.client, t.needs);
+        if (unlearnt()) for (const t of refused) noteSpellRefused(s.client, t.needs);
         const grounded = refused.length ? withoutSpells(now) : now;
         const d = await packRoute(at, goal, grounded);
         console.log(`WALK_REPLAN_NO_SPELLS ${JSON.stringify({ from: at, to: goal, part, failed: done.detail, ok: !!d })}`);

@@ -14,6 +14,7 @@ import {
 import { idleCutDue, rockCycle, SWING_TICKS } from '../gather/rock-cycle';
 import { disembark, sail } from '../../../core/src/boat';
 import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { accountServer } from '../../../core/src/quest-complete';
 import { questFlags } from '../../../core/src/quest-status';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
@@ -479,8 +480,7 @@ async function acquireLockpickAndMagicGuild(
         && q.cnt(LEGENDS_ITEMS.earth) >= 2
         && (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 58
     ) {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:watchtower_teleport'), reason: 'legends-prep watchtower teleport to yanille' });
-        const ok = await q.waitUntil(() => q.lvl() === 2 && Math.floor(x(q) / 64) === 45 && Math.floor(z(q) / 64) === 73, 8);
+        const ok = await castUntilLanded(q.s, 'magic:watchtower_teleport', () => q.lvl() === 2 && Math.floor(x(q) / 64) === 45 && Math.floor(z(q) / 64) === 73);
         console.log('LEGENDS_WATCHTOWER_TELE', JSON.stringify({ ok, at: { x: x(q), z: z(q), level: q.lvl() } }));
     }
     await q.travel('to yanille magic guild', { ...YANILLE_MAGIC_GUILD, tol: 2 });
@@ -600,12 +600,10 @@ async function acquireLockpickAndMagicGuild(
         }
     }
     if (q.cnt(LEGENDS_ITEMS.law) >= 2 && q.cnt(LEGENDS_ITEMS.water) >= 2 && (q.s.sdk.getSkill('Magic')?.baseLevel ?? 1) >= 51) {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends-prep exit yanille dungeon' });
-        await q.waitUntil(() => z(q) < 9000, 10);
+        await castUntilLanded(q.s, 'magic:ardougne_teleport', () => z(q) < 9000);
     }
     if (z(q) > 9000 && q.cnt(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) >= 3 && q.cnt(LEGENDS_ITEMS.fire) >= 1) {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:varrock_teleport'), reason: 'legends-prep exit yanille dungeon' });
-        await q.waitUntil(() => z(q) < 9000, 10);
+        await castUntilLanded(q.s, 'magic:varrock_teleport', () => z(q) < 9000);
     }
     if (z(q) > 9000) await exitYanilleAgilityDungeon(q);
     return { inlineRanarrContested };
@@ -2679,13 +2677,11 @@ export async function leaveKaramjaForAltar(
         reserveSegELaw: opts.reserveSegELaw,
     });
     if (choice === 'ardougne') {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'legends altar recharge' });
-        const landed = await q.waitUntil(() => Math.abs(x(q) - 2661) <= 5 && Math.abs(z(q) - 3301) <= 5, 8);
+        const landed = await castUntilLanded(q.s, 'magic:ardougne_teleport', () => Math.abs(x(q) - 2661) <= 5 && Math.abs(z(q) - 3301) <= 5);
         if (landed) return 'ardougne';
     }
     if (choice === 'camelot' || (choice === 'ardougne' && q.cnt(LEGENDS_ITEMS.law) - kept(LEGENDS_ITEMS.law) >= 1 && q.cnt(LEGENDS_ITEMS.air) - kept(LEGENDS_ITEMS.air) >= 5)) {
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:camelot_teleport'), reason: 'legends altar recharge' });
-        const landed = await q.waitUntil(() => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5, 8);
+        const landed = await castUntilLanded(q.s, 'magic:camelot_teleport', () => Math.abs(x(q) - 2757) <= 5 && Math.abs(z(q) - 3478) <= 5);
         return landed ? 'camelot' : null;
     }
     return null;

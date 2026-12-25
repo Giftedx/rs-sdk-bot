@@ -1027,7 +1027,7 @@ test('4. Fleet filter status counts strictly partition All in owner and public v
 
         if (isOwner) {
             expect(dash.body.innerHTML).toContain('3<i> / 8</i>');
-            expect(dash.body.innerHTML).toContain('5 in world · 12 world players');
+            expect(dash.body.innerHTML).toContain('5 in world · 12 players');
         }
 
         // Without timeline on any bot, Most idle chip does not appear

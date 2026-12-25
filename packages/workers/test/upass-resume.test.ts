@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { PASS_BRIDGES } from '../src/quest/upass-ledge';
-import { dollParts, inUpassRim, UPASS_DOVE_WAIT_TICKS, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassDoveReady, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
+import { dollParts, inUpassCellRoom, inUpassRim, UPASS_DOVE_WAIT_TICKS, UPASS_ITEM, UPASS_STAGES, upassArea2Step, upassDoveReady, upassInPlace, type UpassArea2Step, type UpassStage } from '../src/quest/upass-resume';
 
 const QUEST = 'vendor/rs-sdk/server/content/scripts/quests/quest_upass';
 const r = QUEST_RESUME.upass!;
@@ -50,6 +50,10 @@ describe('underground pass resume in place', () => {
             [tile(2397, 9598), 'railing'], [tile(2384, 9600), 'horn'], [tile(2372, 9600), 'horn'], [tile(2464, 9677), undefined],
         ];
         for (const [t, step] of steps) expect([t, upassArea2Step(t)]).toEqual([t, step]);
+        // A stop inside the cell stands behind the picked lock: the walk to the outside of the door has no way.
+        for (const [t, room] of [[tile(2393, 9654), true], [tile(2392, 9650), true], [tile(2393, 9656), false], [tile(2392, 9646), false]] as const) expect([t, inUpassCellRoom(t)]).toEqual([t, room]);
+        for (const file of ['quest-upass.ts', 'quest-regicide.ts'])
+            expect(readFileSync(join(REPO_ROOT, 'scripts/generated', file), 'utf8')).toMatch(/if \(!inUpassCellRoom\(\{ x: x\(\), z: z\(\), level: q\.lvl\(\) \}\)\) \{\s+await q\.walk\([`']to cell/);
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-upass.ts'), 'utf8');
         expect(src).toContain("if (z() >= 9691) await slide('slide 4', 2491, 9691);");
         expect(src).toContain("if (x() >= 2483) await slide('slide 5', 2482, 9679);");
