@@ -1,11 +1,12 @@
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import {createHash,randomBytes} from 'node:crypto';
-import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlinkSync,unlinkSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlinkSync,unlinkSync,utimesSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {NAMES} from '../core/src/names';
 import {checkPages,clearStaleGitIndexLock,eachPart,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {clearDeadMaintenanceLock,MAINTENANCE_LOCK_MS,PACK_BATCH,packLooseObjects} from './publish';
 import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
@@ -543,6 +544,54 @@ test('clearStaleGitIndexLock removes stale or empty index.lock in repos and work
   expect(clearStaleGitIndexLock(wt,{now:now+STALE_INDEX_LOCK_MS+1000,isGitRunning:()=>false,log:()=>{}})).toBe(true);
   expect(existsSync(wtLock)).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+describe('the packing of the publisher clone',()=>{
+ let dir:string,repo:string,lock:string;
+ const git=(...args:string[])=>{
+  const r=Bun.spawnSync(['git','-C',repo,...args],{stdout:'pipe',stderr:'pipe',windowsHide:true});
+  if(r.exitCode!==0)throw Error(r.stderr.toString());
+  return r.stdout.toString().trim();
+ };
+ const packs=()=>{const folder=join(repo,'.git','objects','pack');return existsSync(folder)?readdirSync(folder).filter(n=>n.endsWith('.pack')).length:0;};
+ const age=(ms:number)=>{writeFileSync(lock,'');const at=new Date(Date.now()-ms);utimesSync(lock,at,at);};
+ beforeAll(()=>{
+  dir=mkdtempSync(join(tmpdir(),'dash-pack-'));repo=join(dir,'repo');lock=join(repo,'.git','objects','maintenance.lock');
+  mkdirSync(repo);git('init','-q');git('config','user.name','t');git('config','user.email','t@example.invalid');git('config','commit.gpgsign','false');git('config','core.autocrlf','false');
+  // Each command of git that starts its own cleaning does it at once in this clone.
+  git('config','gc.auto','1');git('config','maintenance.loose-objects.enabled','true');git('config','maintenance.loose-objects.auto','-1');git('config','maintenance.autoDetach','false');
+  for(let i=0;i<PACK_BATCH+20;i++)writeFileSync(join(repo,`f${i}.txt`),`file ${i}\n`);
+ });
+ afterAll(()=>{rmSync(dir,{recursive:true,force:true});});
+
+ test('a commit of the publisher does not start the cleaning of git',async()=>{
+  const remote=join(dir,'remote.git');
+  Bun.spawnSync(['git','init','-q','--bare',remote],{windowsHide:true});git('remote','add','origin',remote);
+  expect(await pushSingleCommit(repo,'site','state')).toBe('pushed');
+  expect(packs()).toBe(0);
+ });
+ test('a fresh lock blocks the packing and stays',async()=>{
+  age(10_000);
+  expect(await packLooseObjects(repo)).toBe('blocked');
+  expect(existsSync(lock)).toBe(true);
+  expect(packs()).toBe(0);
+ });
+ test('a lock older than an hour goes, with one log line, and the batch is packed',async()=>{
+  age(MAINTENANCE_LOCK_MS+60_000);
+  const lines:string[]=[];
+  expect(clearDeadMaintenanceLock(repo,{log:l=>lines.push(l)})).toBe(true);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain('maintenance.lock');
+  expect(await packLooseObjects(repo)).toBe('');
+  expect(packs()).toBe(1);
+  expect(existsSync(lock)).toBe(false);
+ });
+ test('a run that ends with an error leaves no lock',async()=>{
+  // A limit of 1 ms stops the run, as the normal limit does on a loaded PC.
+  writeFileSync(join(repo,'late.txt'),'late\n');
+  expect(await packLooseObjects(repo,1)).toBe('stopped');
+  expect(existsSync(lock)).toBe(false);
+ });
 });
 
 test('ensureDashboardWith retries once after a timeout before spawning and spawns immediately on ECONNREFUSED',async()=>{
