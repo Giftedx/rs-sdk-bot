@@ -38,7 +38,6 @@ export async function finishSpecialExit(s:Session,exit:ReturnType<typeof special
 
 type NativeWeaponMeta = { id: number; name: string; debugname: string; energy: number; self: boolean; suspensionTicks: number; range: number; ammo: number; ammoSlot: number; twoHanded: boolean; bar: string; tab: number };
 const swapWeaponCache = new Map<number, NativeWeaponMeta>();
-let swapItemsById: Map<number, { id: number; debugname: string; src: string; name: string }> | undefined;
 let swapStylesText: string | undefined;
 let swapHandlersText: string | undefined;
 let swapDefaultEnergy: number | undefined;

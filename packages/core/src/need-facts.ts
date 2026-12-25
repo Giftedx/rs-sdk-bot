@@ -1,7 +1,10 @@
-// The readers of three facts of needs.ts, shared by `bun tools/now.ts` and the dashboard: the last words of the fleet
-// agent, how long an account does nothing, and whether a hold is a pause. Pure: the caller reads the files.
+// The readers of four facts of needs.ts, shared by `bun tools/now.ts` and the dashboard: the last words of the fleet
+// agent, how long an account does nothing, whether a hold is a pause, and the free space of a drive. All but the last are
+// pure: the caller reads the files.
 // No worker imports this file, so an edit changes no worker release (worker-release.ts).
-import type { NeedRun } from './needs';
+import { statfsSync } from 'node:fs';
+import { parse } from 'node:path';
+import type { NeedFacts, NeedRun } from './needs';
 import { activePlannedWait } from './planned-wait';
 import { isAutoStopText } from './stop-text';
 
@@ -33,4 +36,12 @@ export function idleNow(status: Status | null, now: number): NonNullable<NeedRun
 export function ownerHold(note: string | null): boolean {
     const stop = /^stop file \S+(?:: "(.*)")?$/.exec(note ?? '');
     return !!stop && !isAutoStopText(stop[1] ?? '');
+}
+
+/** The drive that holds `folder`, and its free space. Null when the system does not say. */
+export function driveFact(folder: string): NonNullable<NeedFacts['host']>['drive'] {
+    try {
+        const { bavail, bsize } = statfsSync(folder);
+        return { name: parse(folder).root.replace(/(?<=.)[\\/]+$/, ''), freeGB: bavail * bsize / 2 ** 30 };
+    } catch { return null; }
 }

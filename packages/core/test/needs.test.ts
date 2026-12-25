@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AWAY_MS, HOLD_MS, IDLE_TICKS, LIVE_AFTER_RUN_MS, LIVE_MS, needs, needsTitle, PR_RESTS_MS, runsInPlay, SAVE_MS, type NeedFacts, type NeedRun } from '../src/needs';
+import { AWAY_MS, DRIVE_LOW_GB, HOLD_MS, IDLE_TICKS, LIVE_AFTER_RUN_MS, LIVE_MS, needs, needsTitle, PR_RESTS_MS, runsInPlay, SAVE_MS, type NeedFacts, type NeedRun } from '../src/needs';
 
 const NOW = 1_800_000_000_000, MIN = 60_000;
 const run = (over: Partial<NeedRun> = {}): NeedRun => ({
@@ -23,6 +23,12 @@ describe('needs', () => {
         expect(needs({}, NOW)).toEqual([]);
         expect(needs({ runs: null, controllers: null, saves: null, stops: null, loginsRefusedBy: null, host: null, page: null, waiting: null, brain: null, loops: null, repeats: null, prs: null }, NOW)).toEqual([]);
         expect([needsTitle(0), needsTitle(1), needsTitle(3)]).toEqual(['Nothing needs you.', '1 thing needs you:', '3 things need you:']);
+    });
+
+    test('a drive that is nearly full needs a clean-up, before the live runs meet it', () => {
+        expect(only({ host: { drive: { name: 'F:', freeGB: 11.94 } } })).toEqual({ id: 'drive', panel: 'machine', text: 'Drive F: has only 11.9 GiB free. A full drive can end each live run. Delete the worktrees of merged pull requests, by the rule in AGENTS.md.' });
+        expect(ids(calm({ host: { drive: { name: 'F:', freeGB: DRIVE_LOW_GB } } }))).toEqual([]);
+        expect(ids(calm({ host: { drive: null } }))).toEqual([]);
     });
 
     test('a held run needs a repair, but a pause of the owner and a finished run do not', () => {

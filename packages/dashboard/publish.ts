@@ -17,6 +17,7 @@ import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {writeAtomicFile} from '../core/src/atomic-file';
+import {rotateLog} from '../core/src/log-rotate';
 import {pidStartedAfter} from '../core/src/proc';
 import {ensureLiveProcessPriority} from '../core/src/process-priority';
 import {expandQuests} from './quest-pack';
@@ -38,7 +39,7 @@ const DASH=`http://127.0.0.1:${Number(process.env.DASH_PORT??3100)}`;
 
 // The daemon writes each line to its log file itself: output inherited through a detached child's stdout can stop
 // reaching the file when a watchdog pass started the daemon.
-const LOG=join(prac,'dashboard-publish.log'),LOG_DIRECT=process.env.PUBLISH_LOG_DIRECT==='1';
+const LOG=join(prac,'dashboard-publish.log'),LOG_MAX_BYTES=2*1024*1024,LOG_DIRECT=process.env.PUBLISH_LOG_DIRECT==='1';
 const log=(line:string)=>{if(LOG_DIRECT){try{appendFileSync(LOG,line+'\n');return;}catch{/* stdout below */}}console.log(line);};
 const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
 const writeAtomic=(f:string,data:string|Uint8Array)=>writeAtomicFile(f,data,{ensureDir:true});
@@ -475,6 +476,29 @@ export function hostedPageExpandsQuests(main:string):boolean{
  try{return readFileSync(join(main,'site','index.html'),'utf8').includes('function expandQuests(');}catch{return false;}
 }
 
+/** Runs the parts of a cycle and joins their notes. A part that fails does not hold back the next one: `fault` has the
+ *  cause of each, for the caller to throw at the end. */
+export async function eachPart(parts:Record<string,()=>Promise<string>>):Promise<{note:string;fault:string}>{
+ let note='';const faults:string[]=[];
+ for(const [name,part] of Object.entries(parts))
+  try{note+=await part();}
+  catch(e){note+=` ${name}=failed`;faults.push(`${name}: ${e instanceof Error?e.message:String(e)}`);}
+ return {note,fault:faults.join('; ')};
+}
+
+async function sendControl(state:any,meta:any,now:number):Promise<string>{
+ const view:any=controlView(state,meta),control=JSON.stringify(view),size=` control=${Math.round(control.length/1024)}K`;
+ writeAtomic(join(DIR,'out','control.json'),control);
+ if(!REPO)return size;
+ const stable=withoutClocksHashValue(view);
+ if(!pushDue(control,lastControl,now,stable))return ' data=unchanged'+size;
+ writeAtomic(join(DIR,'data','control.json'),control);
+ // This push asks GitHub first whether the repository is private.
+ const result=await pushSingleCommit(join(DIR,'data'),'data','fleet control state',{repo:REPO});
+ lastControl={stable,at:now};
+ return ` data=${result}`+size;
+}
+
 async function cycle(){
  const now=Date.now();
  let {state,meta,map}=await collect();
@@ -491,23 +515,16 @@ async function cycle(){
  // A hosted tab reloads when pageVersion changes. The local server's value is the mtime of this PC's page files, which
  // change at every checkout update; the hosted tab runs the page deployed on the site branch, so that page's hash goes out.
  if(REPO){deployedPage??=pageHash(join(DIR,'site'));state={...state,pageVersion:deployedPage};}
- // The public view refuses a state that still names the main account. The owner's control view must still go out.
- // Serialize, write, hash, and push control.json before building public.json so both multi-MB views are not pinned together.
- let controlObj:any=controlView(state,meta);
- let control:string|null=JSON.stringify(controlObj);
- const controlLen=control.length;
- writeAtomic(join(DIR,'out','control.json'),control);
- if(REPO){
-  const controlStable=withoutClocksHashValue(controlObj);
-  if(pushDue(control,lastControl,now,controlStable)){
-   if(!(await isRepoPrivate(REPO)))throw Error(`refusing to write or push control.json: ${REPO} is not verified private`);
-   writeAtomic(join(DIR,'data','control.json'),control);
-   note+=` data=${await pushSingleCommit(join(DIR,'data'),'data','fleet control state',{repo:REPO})}`;
-   lastControl={stable:controlStable,at:now};
-  }else note+=' data=unchanged';
- }
- controlObj=null;control=null;
+ // One after the other, so that both multi-MB views are not pinned together.
+ const sent=await eachPart({data:()=>sendControl(state,meta,now),site:()=>sendPublic(state,now)});
+ log(`PUBLISH ${sent.fault?'part':'ok'} ${new Date(now).toISOString()} ${note}${sent.note}`);
+ if(sent.fault)throw Error(sent.fault);
+}
+
+async function sendPublic(state:any,now:number):Promise<string>{
+ let note='';
  Bun.gc(true);
+ // The public view refuses a state that still names the main account.
  let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
  try{pubObj=publicView(state,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
  const pubLen=pub?.length??0;
@@ -545,15 +562,15 @@ async function cycle(){
    }
   }
  }
- pubObj=null;pub=null;
  if(pubError!==null)throw pubError;
- log(`PUBLISH ok ${new Date(now).toISOString()} ${note} control=${Math.round(controlLen/1024)}K public=${Math.round(pubLen/1024)}K`);
+ return `${note} public=${Math.round(pubLen/1024)}K`;
 }
 
 if(import.meta.main){
  const lock=join(prac,'dashboard-publish.lock');
  if(process.argv.includes('--daemon')){
-  const out=openSync(join(prac,'dashboard-publish.log'),'a');
+  rotateLog(LOG,LOG_MAX_BYTES);
+  const out=openSync(LOG,'a');
   const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','publish.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,out],env:leanBunEnv({...process.env,PUBLISH_LOG_DIRECT:'1'})});
   closeSync(out);child.unref();console.log(`PUBLISH started pid ${child.pid} (log .practice/dashboard-publish.log)`);process.exit(0);
  }
@@ -575,7 +592,7 @@ if(import.meta.main){
     deployedPage??=pageHash(join(DIR,'site'));
     if(!deployedPage||Date.now()-state.now>10_000)throw Error('No fresh dashboard');
     return {...state,pageVersion:deployedPage};
-   },undefined,getExpectedDrops);
+   },undefined,getExpectedDrops,log);
   }catch{log('PUBLISH live stream configuration unavailable');}
  }
  for(;;){
@@ -583,7 +600,8 @@ if(import.meta.main){
    release();
    // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
    process.env.PUBLISH_LOG_DIRECT='1';
-   const pid=respawnDaemon(root,[join(root,'packages/dashboard/publish.ts'),...process.argv.slice(2)],join(prac,'dashboard-publish.log'));
+   rotateLog(LOG,LOG_MAX_BYTES);
+   const pid=respawnDaemon(root,[join(root,'packages/dashboard/publish.ts'),...process.argv.slice(2)],LOG);
    log(`PUBLISH reload after a live update: successor pid ${pid}`);
    process.exit(0);
   }

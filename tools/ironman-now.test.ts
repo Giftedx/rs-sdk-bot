@@ -168,7 +168,7 @@ test('ironmanLines takes the usual ticks of the race for the stage in play, not 
     const stage = { row: 'wc', title: 'Woodcutting', detail: '', place: 25, of: 79, ticks: 4171, planned: 2854, idlePct: null };
     const run = { account: 'HaggisIron', state: 'playing' as const, note: null, clock: 1, stage, next: [], splits: [{ id: 'overall', label: 'Overall', state: 'open' as const, ticks: null, delta: null, rank: null, leader: null }], done: 0, open: 22, toBeat: null, miss: null, source: null, waiting: [], lost: [], score: null, delta: null };
     const race: Race = { at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [run], faults: [] };
-    expect(ironmanLines([row()], race).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 2854 usual ticks (1.5x), idle 27.4%');
+    expect(ironmanLines([row()], race).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 2854 expected ticks (1.5x), idle 27.4%');
 });
 
 test('ironmanLines alerts for a stage past twice its plan ticks, and not at twice', () => {

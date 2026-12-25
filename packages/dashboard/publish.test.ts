@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {NAMES} from '../core/src/names';
-import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,eachPart,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
@@ -472,6 +472,14 @@ describe('the Pages build check after a site push',()=>{
 test('pushSingleCommit refreshes the author timestamp when amending an older commit',async()=>{
  await unwrap(pushSingleCommitRunP);
 },15_000);
+
+test('a private push that fails does not hold back the public page, and its cause is still reported',async()=>{
+ const ran:string[]=[],part=(name:string,note:string)=>async()=>{ran.push(name);return note;},failed=(name:string,cause:string)=>async()=>{ran.push(name);throw Error(cause);};
+ expect(await eachPart({data:failed('data','push data: git push stopped after 120 s'),site:part('site',' site=pushed')})).toEqual({note:' data=failed site=pushed',fault:'data: push data: git push stopped after 120 s'});
+ expect(ran).toEqual(['data','site']);
+ expect(await eachPart({data:part('data',' data=pushed'),site:part('site',' site=pushed')})).toEqual({note:' data=pushed site=pushed',fault:''});
+ expect((await eachPart({data:failed('data','one'),site:failed('site','two')})).fault).toBe('data: one; site: two');
+});
 
 test('pushSingleCommit for data fails closed unless repository is verified private',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'fleet-priv-'));

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { agentWords, idleNow, ownerHold } from '../src/need-facts';
+import { agentWords, driveFact, idleNow, ownerHold } from '../src/need-facts';
 
 const at = (iso: string) => Date.parse(iso);
 const OK = 'FLEET_AGENT sync RESULT ok fleet-sync side=local accounts=92 claims=0 lease=ours committed=true pushed=true adoption=none at 2026-12-25T01:08:47.342Z';
@@ -37,6 +37,13 @@ describe('idleNow', () => {
         expect(idleNow(null, now)).toBeNull();
         expect(idleNow({ ...status, plannedWait: { reason: 'coffin respawn', from: 440, until: 600 } }, now)).toBeNull();
     });
+});
+
+test('driveFact names the drive of a folder and its free space', () => {
+    const drive = driveFact(import.meta.dir)!;
+    expect(drive.name).toMatch(/^([A-Z]:|\/)$/i);
+    expect(drive.freeGB).toBeGreaterThan(0);
+    expect(driveFact(`${import.meta.dir}/no-such-folder`)).toBeNull();
 });
 
 test('ownerHold tells a pause from a stop of a controller and from a fault', () => {

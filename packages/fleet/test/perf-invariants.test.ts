@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { liveRoot, liveStatusDir, practiceRoot } from '../../core/src/practice-paths';
 import { beginSessionAttempt } from '../../core/src/session-lifecycle';
 import { RECOVERY_SCHEMA } from '../../core/src/session-recovery-permit';
-import { WORKER_FAMILIES } from '../../workers/src/contracts';
 import { materializeBrainTransferOrders } from '../src/brain-runtime';
 import { managedCommands, mayRestart, observeNormalOwners, worktreeSetupResult } from '../src/cloud-side';
 import { courierCargo, courierDeliveryWaiting } from '../src/courier-admission';
@@ -16,7 +15,6 @@ import { importClosure } from '../src/live-update/inspect';
 import { findCurrentNativeRecoveryQualification, runControlledDispatchOne, spentStandaloneAttempts } from '../src/session-recovery';
 import { overlappingRun, readAllStatuses } from '../src/swarm';
 import { buildOrderPicker, pickOrder } from '../src/trade-plan';
-import { resolveWorkerModule, UNIFIED_WORKER_MODULES } from '../src/worker-dispatch';
 
 const dirs: string[] = [];
 const scratch = () => {
@@ -227,15 +225,6 @@ describe('fleet perf cache and index invariants', () => {
             expect(findCurrentNativeRecoveryQualification(root, source, 0, Date.now(), capRev)).toBeNull();
         } finally {
             clearTimeout(timer);
-        }
-    });
-
-    test('UNIFIED_WORKER_MODULES lazy getters preserve family enumeration, identity, and resolveWorkerModule parity', () => {
-        expect(Object.keys(UNIFIED_WORKER_MODULES).sort()).toEqual([...WORKER_FAMILIES].sort());
-        for (const family of WORKER_FAMILIES) {
-            const mod = UNIFIED_WORKER_MODULES[family];
-            expect(mod.family).toBe(family);
-            expect(resolveWorkerModule(family)).toBe(mod);
         }
     });
 

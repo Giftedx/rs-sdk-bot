@@ -1,12 +1,11 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateView, requestEvidence, stageAt } from '../../evidence';
 import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
 import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
 import { rowTitle, type Race } from '../../../planner/src/race-splits';
-import { append, cached, FILES, NL, practice, root, sourceRoot, tailJsonl } from '../config';
+import { cached, FILES, NL, practice, root, sourceRoot } from '../config';
 import { leanBunEnv } from '../../../core/src/lean-bun-env';
-import { ALL_BOARDS } from '../world';
 
 // ---------- swarm controller (scripts/swarm.ts) ----------
 type SwarmJob = { account: string; script: string; role: string; goal: string; enabled: boolean; repeat: boolean; note: string; state: string; since: number | null };
@@ -111,48 +110,6 @@ function requests() {
     return { counts, open, total: all.length, mtime, changes: requestChanges(all, mtime), ...doc.evidence };
 }
 
-// ---------- Haggis plan: research/haggis-run.md board table if it has one, else haggis-plan.json ----------
-const PLAN_STATES = ['not started', 'method known', 'prep needed', 'rehearsed'];
-function planFromRun(text: string): Record<string, { status: string; note: string }> {
-    const out: Record<string, { status: string; note: string }> = {};
-    let header: string[] | null = null;
-    for (const raw of text.split(NL)) {
-        const line = raw.trim();
-        if (!line.startsWith('|')) { header = null; continue; }
-        const cells = line.slice(1, line.endsWith('|') ? -1 : undefined).split('|').map(c => c.trim());
-        if (cells.every(c => /^:?-+:?$/.test(c))) continue;
-        if (!header) { header = cells.map(c => c.toLowerCase()); continue; }
-        const board = ALL_BOARDS.find(b => cells.some(c => c.replace(/\*|`/g, '').toLowerCase() === b.toLowerCase() || (b === 'Runite' && /lava maze/i.test(c))));
-        if (!board) continue;
-        const si = header.findIndex(h => /status|state/.test(h));
-        const statusText = (si >= 0 ? cells[si] : cells.join(' ')) ?? '';
-        const status = PLAN_STATES.slice().reverse().find(s => statusText.toLowerCase().includes(s)) ?? (si >= 0 ? statusText.toLowerCase() : 'not started');
-        const ni = header.findIndex(h => /method|plan|note/.test(h));
-        out[board] = { status, note: (ni >= 0 ? cells[ni] : '') ?? '' };
-    }
-    return out;
-}
-let haggisPlanCache: { run: unknown; json: unknown; value: { source: string; boards: { board: string; status: string; note: string }[] } } | null = null;
-function haggisPlan() {
-    const run = existsSync(FILES.haggisRun) ? cached(FILES.haggisRun, planFromRun, {}) : EMPTY_RUN_PLAN;
-    const json = cached<{ boards: { board: string; status: string; note?: string }[] }>(FILES.haggisPlan, t => JSON.parse(t), EMPTY_JSON_PLAN);
-    if (haggisPlanCache && haggisPlanCache.run === run && haggisPlanCache.json === json) return haggisPlanCache.value;
-    const runMap = run as Record<string, { status: string; note: string }>;
-    const jsonByBoard = new Map<string, { board: string; status: string; note?: string }>();
-    for (const x of json.boards) jsonByBoard.set(x.board, x);
-    const fromRun = Object.keys(runMap).length > 0;
-    const value = {
-        source: fromRun ? 'research/haggis-run.md' : 'packages/dashboard/haggis-plan.json',
-        boards: ALL_BOARDS.map(b => {
-            const r = runMap[b], j = jsonByBoard.get(b);
-            return { board: b, status: r?.status ?? j?.status ?? 'not started', note: r?.note ?? j?.note ?? '' };
-        }),
-    };
-    haggisPlanCache = { run, json, value };
-    return value;
-}
-const EMPTY_RUN_PLAN: Record<string, { status: string; note: string }> = {};
-const EMPTY_JSON_PLAN: { boards: { board: string; status: string; note?: string }[] } = { boards: [] };
 
 // ---------- main account race: the planner's schedule against the live #1 deadlines ----------
 // One source of truth: exactly the options of `bun packages/planner/src/haggis-cli.ts research/hiscores-live.json`,
@@ -163,10 +120,6 @@ const LIVE_HISCORES = join(root, 'research', 'hiscores-live.json');
 const BOARDS_FILE = join(root, 'packages', 'planner', 'src', 'haggis-boards.json');
 const TRAVEL_FILE = join(root, 'packages', 'planner', 'src', 'haggis-travel.json');
 const GATE_FILE = join(practice, 'haggis-go.json');
-const GAP_FILE = join(practice, 'gap-history.jsonl');
-// `m: 'cli'` marks points made with the CLI's options; older points used another model (no travel) and are not shown.
-type GapRec = { at: number; gap: number | null; floorGap?: number | null; wins: number; floorWins: number; m?: string };
-const gapHistory: GapRec[] = tailJsonl<GapRec>(GAP_FILE, 300).filter(g => g.m === 'cli');
 let raceCache: { key: string; value: any } | null = null;
 const mt = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
 function race() {
@@ -224,12 +177,6 @@ function race() {
             options: 'Planner CLI scenario a. Travel on. Supplies require acquisition. Relaxed scheduling deadlines: ' + (re.boards.filter(b => b.sacrificed).map(b => b.id).join(', ') || 'none'),
         };
         raceCache = { key, value };
-        const last = gapHistory[gapHistory.length - 1];
-        if (!last || last.gap !== value.gap || last.floorGap !== value.floorGap || last.wins !== value.wins) {
-            const rec = { at: Date.now(), gap: value.gap, floorGap: value.floorGap, wins: value.wins, floorWins: value.floorWins, m: 'cli' };
-            gapHistory.push(rec); if (gapHistory.length > 300) gapHistory.shift();
-            append(GAP_FILE, rec);
-        }
         Bun.gc(true);
         return value;
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
@@ -297,9 +244,7 @@ const gateReport = (file:string) => gateView(cached<{ go: boolean; at: number; g
 const gates = () => { const authorization=gateReport(GATE_FILE); return authorization.go?authorization:gateReport(join(practice,'haggis-readiness.json')); };
 
 export {
-    gapHistory,
     gates,
-    haggisPlan,
     race,
     raceSplits,
     resultStages,

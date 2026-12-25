@@ -126,7 +126,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "No pruning tool in the repo. Rules only: AGENTS.md \"Several agents\" (worktree junction-safe delete steps); Owner decision OD-15 (prune merged-identical branches under M-39). `packages/core/src/worktree-setup.ts` sets up worktrees but does not clean them.; User skill `~/.claude/skills/catch-up` (read-only triage of a cold branch or PR). No project tool.",
         modules: ["AGENTS.md", "packages/core/src/worktree-setup.ts"],
         places: [
-            { place: "rs-sdk-bot now: 893 remote branches, 365 worktrees, 8 stashes (git branch -r, git worktree list, git stash list)", kind: "tool", files: [] },
+            { place: "rs-sdk-bot: no limit on the remote branches, worktrees and stashes (git branch -r, git worktree list, git stash list)", kind: "tool", files: [] },
             { place: "no repo tool that lists unmerged or uncommitted work across worktrees and branches", kind: "tool", files: [] },
             { place: "sister repos rs-sdk, rs-world, rs-fleet-dashboard: no branch audit", kind: "tool", files: [] },
             { place: "tools/now.ts reports this checkout and main against origin/master, not the stranded branches and worktrees", kind: "tool", files: ["tools/now.ts"], via: ["packages/core/src/worktree-setup.ts"] },
@@ -261,7 +261,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "rows whose evidence is a research note or board file, not a bench: plague-city and biohazard (research/quest-points-board.md), underground-pass, dwarf-cannon and sea-slug (haggis-boards.json)", kind: "need-kind", files: ["research/quest-points-board.md"], via: ["scripts/measure/aio-bench-cases.ts", "packages/planner/src/haggis-cli.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/hosted-bench.ts", "tools/experiment-ledger.ts", "tools/tick-waste.ts", "tools/feedback-budget.ts", "scripts/measure/bench-exec.ts", "tools/route-impact.ts"] },
             { place: "no rival bench per row: no field in PLAN_ROWS names the rival method a row beat", kind: "need-kind", files: [] },
             { place: "No check that a rejected method has a measurement", kind: "need-kind", files: [] },
-            { place: "Codex sessions: the memory note does not reach them", kind: "need-kind", files: [] },
             { place: "tools/experiment-ledger.ts (built in #1934 for measured optimization attempts) is called by no code, workflow or doc", kind: "need-kind", files: [] },
             { place: "no tool measures what a rollout saved (live-update has no before and after record)", kind: "need-kind", files: [] },
         ],
@@ -275,13 +274,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Trust tiers (experimental, practice_passed, live_proven) in `packages/brain/src/catalog.ts` (trustMeetsMinimum filters Fleet Brain activities); the ready gate `scripts/ironman-live-run/ready-gate.ts` with `scripts/ironman-live-run/ready-rows.json` (live-runner.ts --ready-only, read by `tools/ironman-stage-review.ts` and `scripts/ironman-live-run/chain.ts`); `packages/practice/src/rehearse.ts`; `packages/practice/src/prove.ts`.; `scripts/measure/route-chain.ts` with IRONMAN_PLAN_STAGES (`scripts/measure/route-cases.ts`); `scripts/ironman-live-run/session-plan.ts` (same edge decisions live and practice); STAGE_GUARDS in `scripts/ironman-live-run/plan-stages.ts`; bench check in `tools/ironman-stage-audit.ts`; the practice field of `scripts/ironman-live-run/ready-rows.json`.",
         modules: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"],
         places: [
-            { place: "MoreHaggis has no swarm.json job that runs live-runner.ts --ready-only", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"] },
-            { place: "HaggisIron and IronKilt live-runner jobs in swarm.json run without the ready gate", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"] },
             { place: "live-runner.ts prints \"trace and repair on practice before a retry\" but does not check for a practice proof before the retry", kind: "tool", files: [] },
             { place: "practice plans do not model live competition at contested spots (only the OI-1 spotter rows do)", kind: "tool", files: [] },
-            { place: "the practice proof is required only with --ready-only (MoreHaggis)", kind: "tool", files: [] },
-            { place: "HaggisIron and IronKilt play without it", kind: "tool", files: [] },
-            { place: "no row in ready-rows.json names a passing practice run", kind: "tool", files: [] },
+            { place: "the practice proof is required only with --ready-only", kind: "tool", files: [] },
         ],
         check: "bun tools/brief.ts OI-18", next: "The first MoreHaggis stage: add its practice proof row to ready-rows.json and an MoreHaggis swarm.json job with --ready-only.",
     },
@@ -307,9 +302,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`tools/ironman-now.ts` (now.ts line), `tools/ironman-stage-audit.ts`, `scripts/ironman-live-run/live-watch.ts`, `scripts/ironman-live-run/repeat-failure.ts`, `packages/fleet/src/live-repair.ts`; GLOSSARY.md \"keep watching both\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md`.",
         modules: ["tools/ironman-now.ts", "tools/ironman-stage-audit.ts", "scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/repeat-failure.ts", "packages/fleet/src/live-repair.ts", "GLOSSARY.md"],
         places: [
-            { place: "A run that does not log in: no alert reaches the agent (owner caught HaggisIron not logging in)", kind: "need-kind", files: [] },
-            { place: "MoreHaggis: no swarm.json job yet", kind: "account", files: ["swarm.json"], via: ["tools/ironman-now.ts", "tools/ironman-stage-audit.ts", "scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/repeat-failure.ts", "packages/fleet/src/live-repair.ts"] },
-            { place: "Codex sessions: the checklist is a Claude memory note", kind: "need-kind", files: [] },
+            { place: "A run that stays out of the game stands in the list of needs (tools/now.ts, Command centre)", kind: "tool", files: ["packages/core/src/needs.ts"], match: "awayMs > AWAY_MS" },
         ],
         check: "bun tools/brief.ts OI-20", next: "packages/fleet/src/live-repair.ts",
     },
@@ -321,11 +314,10 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/core/src/tick-record.ts` (per-tick record); action combos on the `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-watch.ts`; `tools/learn.ts`; `packages/core/src/bank-fast.ts`; `tools/ironman-stage-review.ts`.; `tools/ironman-stage-audit.ts` (waste in open stages, shown by `tools/now.ts`), `tools/tick-waste.ts`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md` (standing stage checklist).",
         modules: ["packages/core/src/tick-record.ts", "scripts/ironman-live-run/live-watch.ts", "tools/learn.ts", "packages/core/src/bank-fast.ts", "tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "tools/now.ts", "tools/tick-waste.ts"],
         places: [
-            { place: "no packet count per stage in tools/ironman-stage-review.ts or tools/ironman-stage-audit.ts", kind: "need-kind", files: [] },
+            { place: "Packets of each row (tools/ironman-stage-review.ts --packets)", kind: "tool", files: ["tools/ironman-stage-review.ts"], match: "--packets" },
             { place: "research/owner-requests.md row 8 (actions per tick, learned combos) is PARTIAL: combos are printed, not ranked or turned into worker changes", kind: "need-kind", files: [] },
-            { place: "Codex sessions: the checklist is a Claude memory note", kind: "need-kind", files: [] },
             { place: "Specialist boards and the PK hill climb have no standing waste audit like tools/ironman-stage-audit.ts", kind: "need-kind", files: [] },
-            { place: "AGENTS.md has no line for it", kind: "need-kind", files: ["AGENTS.md"], via: ["packages/core/src/tick-record.ts", "scripts/ironman-live-run/live-watch.ts", "tools/learn.ts", "packages/core/src/bank-fast.ts", "tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "tools/now.ts", "tools/tick-waste.ts"] },
+            { place: "The rule to cut the ticks, actions and packets of each stage", kind: "tool", files: ["AGENTS.md"], match: "Never settle: cut the ticks" },
         ],
         check: "bun tools/brief.ts OI-21", next: "Packet counts in tools/ironman-stage-review.ts.",
     },
@@ -551,7 +543,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         places: [
             { place: "Time from an owner request to its merged and live result: no tool measures it", kind: "need-kind", files: [] },
             { place: "Agent waits on hosted runs (tools/hosted-bench.ts, tools/route-impact.ts --run): no cap outside CI jobs", kind: "tool", files: ["tools/hosted-bench.ts", "tools/route-impact.ts"], via: ["tools/feedback-budget.ts", "tools/test-budget.ts"] },
-            { place: "Codex and cloud sessions: the memory notes do not reach them", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-35", next: "tools/progress.ts (now.ts progress line)",
     },
@@ -597,9 +588,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Rules only: `AGENTS.md` \"Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-always-improving.md`; `~/.claude/CLAUDE.md` \"Finish the whole task\". No code.",
         modules: ["AGENTS.md"],
         places: [
-            { place: "Coordinator wait timers: a 31-minute wait timer (owner: \"that wait timer ran for 31mins thats why i reprompted you\")", kind: "need-kind", files: [] },
-            { place: "Codex sessions: memory note does not reach them", kind: "need-kind", files: [] },
-            { place: "Subagents: no rule in their briefs", kind: "need-kind", files: [] },
+            { place: "The rule to wake on events, not timers", kind: "tool", files: ["AGENTS.md"], match: "Wake on events, not timers" },
             { place: "No tool shows an agent session that is waiting with nothing else running", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-38", next: "The coordinator's next hosted route or bench wait",
@@ -736,7 +725,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Memory note feedback-gold-is-replaceable.md. GE buyer: `packages/workers/src/market/ge-buy.ts`. Acquire resolver: `packages/brain/src/acquire.ts`.; Goal rule: AGENTS.md goals (\"Gold and helper levels count only when they supply a route, unlock, kit, or specialist win\"). Coin float per account: `packages/brain/src/acquire.ts` (DEFAULT_OPERATING_COIN_FLOAT). Gear payback by acquisition ticks: `packages/brain/src/planner.ts`.",
         modules: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "AGENTS.md", "packages/brain/src/planner.ts"],
         places: [
-            { place: "only a memory note holds it (other agents and Codex do not read it)", kind: "need-kind", files: [] },
             { place: "gang squad kit gaps (scripts/squad-ready.ts) are not bought", kind: "need-kind", files: ["scripts/squad-ready.ts"], via: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "packages/brain/src/planner.ts"] },
             { place: "army roster accounts in swarm.json have no kit purchase job", kind: "account", files: ["swarm.json"], via: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "packages/brain/src/planner.ts"] },
             { place: "no coin routing from goldfarm output (packages/workers/src/gather/thieving.ts runGoldfarmKnights) to an account with a priced coin need", kind: "worker", files: ["packages/workers/src/gather/thieving.ts"], via: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "packages/brain/src/planner.ts"] },
@@ -804,7 +792,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-53", title: "rethink the progression order for multi-questing and multi-skilling", harm: 26,
         owner: [{ words: "keep going on #2259, tackle the first 67 stages and rethink the whole progression order for massive multi-questing and multi-skilling savings.", source: "owner, 12 messages on 5 days; owner-ideas audit" }],
         words: ["rethink the progression order for multi-questing and multi-skilling", "ironman-route"],
-        scope: "The whole stage order of every Iron Man run (77 rows), and each run after the current one.",
+        scope: "The whole stage order of every Iron Man run, and each run after the current one.",
         served: "`packages/planner/src/ironman-cli.ts --order` with `packages/planner/src/ironman-seeds.json`; `scripts/ironman-live-run/errand-stack.ts` moves later ground errands to an earlier visit (called by `scripts/ironman-live-run/plan-row-live.ts`); RUNE_HOLDS in `scripts/ironman-live-run/plan-stages.ts`.",
         modules: ["packages/planner/src/ironman-cli.ts", "scripts/ironman-live-run/errand-stack.ts", "scripts/ironman-live-run/plan-row-live.ts", "scripts/ironman-live-run/plan-stages.ts"],
         places: [
@@ -823,9 +811,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-standing-approval-do-it-all.md`; `AGENTS.md` \"Carry forward explicit authorization\"; GLOSSARY.md \"Standing rule\".",
         modules: ["AGENTS.md", "GLOSSARY.md"],
         places: [
-            { place: "Codex sessions: memory note does not reach them", kind: "need-kind", files: [] },
+            { place: "The rule to carry an authorization forward", kind: "tool", files: ["AGENTS.md"], match: "Carry forward explicit authorization" },
             { place: "Context summaries drop the approval", kind: "need-kind", files: [] },
-            { place: "Subagents", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-54", next: "docs/plans/joined-plan.md row of the approved work",
     },
@@ -837,15 +824,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`research/capability-tables.md` \"Owner ideas\" table; `tools/task-map.test.ts` (rows name code that exists); `tools/script-index.ts` --capability; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-forgotten-ideas.md`.; GLOSSARY.md \"Owner words\" table, `tools/script-index.ts` (--capability; reads the Owner ideas table as OWNER_IDEAS_FILE), `tools/task-map.test.ts`, `docs/script-contract.md` \"Choose and reuse\", AGENTS.md \"Look before you build\".",
         modules: ["docs/plans/joined-plan.md", "tools/task-map.test.ts", "tools/script-index.ts", "GLOSSARY.md", "docs/script-contract.md", "AGENTS.md"],
         places: [
-            { place: "The table has 1 row (OI-1)", kind: "need-kind", files: [] },
-            { place: "the other owner ideas are in no row", kind: "need-kind", files: [] },
-            { place: "No CI check that new code joins a row", kind: "need-kind", files: [] },
-            { place: "tools/task-map.test.ts checks one direction only (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) R6)", kind: "need-kind", files: [] },
-            { place: "tools/script-index.ts --capability matches literal substrings: \"spotters\", \"busy resources\", \"contested\" give 0 rows (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) C2)", kind: "need-kind", files: [] },
-            { place: "Coordinator and Codex briefs: no generated brief carries the row", kind: "need-kind", files: [] },
-            { place: "The Owner ideas table is only on branch claude/owner-ideas, not on master", kind: "need-kind", files: [] },
+            { place: "CI fails a new module that no entry names", kind: "tool", files: [".github/workflows/ci.yml"], match: "check-reuse" },
             { place: "No gate runs script-index before a build: user hooks exit early in this project (memory reference-hooks-off-in-project.md) and tools/check-architecture.ts has no such rule", kind: "tool", files: ["tools/check-architecture.ts"], via: ["tools/task-map.test.ts", "tools/script-index.ts"] },
-            { place: "Memory notes that carry this rule are not loaded by Codex or cloud agents", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-55", next: "tools/check-architecture.ts (new-file registry check) and tools/now.ts",
     },
@@ -870,7 +850,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["scripts/monitor.ts", "packages/core/src/memory.ts", "packages/core/src/heavy-admission.ts", "tools/now.ts"],
         places: [
             { place: "scripts/monitor.ts is not started by packages/fleet/src/watchdog.ts or any controller (only tools/script-index.ts names it)", kind: "need-kind", files: ["packages/fleet/src/watchdog.ts", "tools/script-index.ts"], via: ["scripts/monitor.ts", "packages/core/src/memory.ts", "packages/core/src/heavy-admission.ts", "tools/now.ts"] },
-            { place: "tools/now.ts scans only bun and node: no line for unknown heavy processes (Ollama) or startup items", kind: "need-kind", files: [] },
+            { place: "tools/now.ts names the programs that fill the CPU", kind: "tool", files: ["tools/now.ts"], match: "topPrograms" },
             { place: "no check in tools/check-architecture.ts that a spawn sets windowsHide", kind: "tool", files: ["tools/check-architecture.ts"], via: ["scripts/monitor.ts", "packages/core/src/memory.ts", "packages/core/src/heavy-admission.ts", "tools/now.ts"] },
         ],
         check: "bun tools/brief.ts OI-57", next: "packages/fleet/src/watchdog.ts: start scripts/monitor.ts, and add unknown-process RAM to its scan.",
@@ -885,7 +865,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         places: [
             { place: "rc-fire-yanille: packages/workers/src/runecraft/strict-fire.ts has no tick-trick code (0 matches for knife/3t/one-tick/tick manip)", kind: "worker", files: ["packages/workers/src/runecraft/strict-fire.ts"], via: ["packages/workers/src/gather/knife-reset.ts", "packages/workers/src/gather/woodcutting.ts", "packages/workers/src/gather/fishing.ts", "packages/workers/src/gather/mining.ts", "packages/workers/src/bank-artisan/cooking.ts", "packages/workers/src/bank-artisan/crafting-production.ts", "scripts/route/zoo-iron.ts", "scripts/route/arrows-own.ts"] },
             { place: "herb-druids: scripts/route/herb-druids.ts has none (0 matches)", kind: "stage-row", files: ["scripts/route/herb-druids.ts"], via: ["packages/workers/src/gather/knife-reset.ts", "packages/workers/src/gather/woodcutting.ts", "packages/workers/src/gather/fishing.ts", "packages/workers/src/gather/mining.ts", "packages/workers/src/bank-artisan/cooking.ts", "packages/workers/src/bank-artisan/crafting-production.ts", "scripts/route/zoo-iron.ts", "scripts/route/arrows-own.ts"] },
-            { place: "no list of which of the 77 rows use a trick, so a new trick is not offered to the other rows (owner \"use the one-tick menu start in fletch-willow too\")", kind: "need-kind", files: [] },
+            { place: "no list of which plan rows use a trick, so a new trick is not offered to the other rows (owner \"use the one-tick menu start in fletch-willow too\")", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-58", next: "rc-fire-yanille.",
     },
@@ -910,10 +890,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`AGENTS.md` work loop step 2 (\"Every build needs a finite live consumer\") and \"Complete authorized work\"; `tools/check-architecture.ts` (orphan route scripts); `scripts/ironman-live-run/ready-gate.ts`.",
         modules: ["AGENTS.md", "tools/check-architecture.ts", "scripts/ironman-live-run/ready-gate.ts"],
         places: [
-            { place: "Runite spotter: one hand-edited swarm.json slot for HaggisIron", kind: "account", files: ["swarm.json"], via: ["tools/check-architecture.ts", "scripts/ironman-live-run/ready-gate.ts"] },
-            { place: "IronKilt logged RUNITE_NO_SPOTTER (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) C1)", kind: "need-kind", files: [] },
+            { place: "Runite spotter: one hand-edited swarm.json slot", kind: "account", files: ["swarm.json"], via: ["tools/check-architecture.ts", "scripts/ironman-live-run/ready-gate.ts"] },
             { place: "No check that a merged module runs in any live job", kind: "need-kind", files: [] },
-            { place: "Codex sessions", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-60", next: "tools/check-architecture.ts",
     },
@@ -1036,7 +1014,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/fleet/src/cloud-side.ts", "scripts/cloud-launch.ts", "packages/core/src/fleet-assign.ts", "tools/now.ts"],
         places: [
             { place: "no check enforces one branch per change or file ownership across open PRs (gh pr list is a manual step)", kind: "tool", files: [] },
-            { place: "no tool tracks the best parts of other agents' branches: 893 remote branches are unreviewed", kind: "tool", files: [] },
+            { place: "no tool tracks the best parts of other agents' branches", kind: "tool", files: [] },
         ],
         check: "bun tools/brief.ts OI-69", next: "A file-overlap check against other open PRs in the changes job of.github/workflows/ci.yml.",
     },
@@ -1130,11 +1108,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "No paid API call found (searched api.anthropic, openai.com, ANTHROPIC_API_KEY, OPENAI_API_KEY); `scripts/cloud-launch.ts` fires Claude Code routines; `packages/fleet/src/cloud-side.ts`.; `AGENTS.md` \"Use AI subscriptions, not paid APIs\". Codex works as an agent lane. No code calls a Codex or Gemini CLI (rg \"codex exec/gemini\" packages scripts tools: 0).",
         modules: ["scripts/cloud-launch.ts", "packages/fleet/src/cloud-side.ts", "AGENTS.md"],
         places: [
-            { place: "research/owner-requests.md row 17 (use GPT and Gemini subscriptions as well as Claude) is NOT STARTED and names packages/router/src, which does not exist", kind: "need-kind", files: [] },
             { place: "Gemini: no lane", kind: "need-kind", files: [] },
-            { place: "research/owner-requests.md row 17 names packages/router, which does not exist", kind: "need-kind", files: [] },
         ],
-        check: "bun tools/brief.ts OI-76", next: "research/owner-requests.md row 17: replace the deleted packages/router reference with the current launcher.",
+        check: "bun tools/brief.ts OI-76", next: "A lane for the Gemini subscription.",
     },
     {
         id: "OI-77", title: "understand the full request and repeat it back first", harm: 21,
@@ -1340,9 +1316,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/core/src/ironman-ground-gate.ts", "packages/core/src/inprocess/connect.ts", "packages/core/src/ironman-sentinel.ts", "packages/core/src/tradeguard.ts", "packages/workers/src/market/ironman-shop-guard.ts", "packages/core/src/ironman-pvp.ts", "packages/core/src/ironman-ground.ts", "scripts/ironman-live-run/plan-stages.ts", "scripts/measure/route-cases.ts"],
         places: [
             { place: "grand_exchange, duel_stake, party_room and pvp_loot: no client gate found (rg grand_exchange/duel_stake/party_room/pvp_loot finds only ironman-pvp.ts and player-save.ts)", kind: "stage-row", files: [] },
-            { place: "PROTECTED_IRONMAN_ACCOUNTS is a fixed list of three names in ironman-ground-gate.ts: a new official account needs a code edit", kind: "stage-row", files: [] },
-            { place: "none found inside the plan rows: assertStageGuards runs for every stage", kind: "stage-row", files: [] },
-            { place: "the remaining loss reasons are listed under \"never lose Iron Man status\"", kind: "stage-row", files: [] },
+            { place: "PROTECTED_IRONMAN_ACCOUNTS is a fixed list: a new official account needs a code edit", kind: "account", files: ["packages/core/src/ironman-accounts.ts"] },
         ],
         check: "bun tools/brief.ts OI-91", next: "A GE and duel packet gate for MoreHaggis.",
     },
@@ -1350,7 +1324,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-92", title: "every speedup in the project is part of the Iron Man run", harm: 18,
         owner: [{ words: "i need you to find all the work and best speed up tick efficient methods, routes and everything, every improvement, enhancement and speed up possible. they should ALL be part of the ironman end to end run", source: "owner, 7 messages on 3 days; owner-ideas audit" }],
         words: ["every speedup in the project is part of the Iron Man run", "ironman-route"],
-        scope: "Every worker, specialist script and route method in the repository, against all 77 rows.",
+        scope: "Every worker, specialist script and route method in the repository, against all plan rows.",
         served: "PLAN_ROWS in `scripts/ironman-live-run/plan-stages.ts` names the workers and bench evidence of each row; `tools/route-impact.ts`.",
         modules: ["scripts/ironman-live-run/plan-stages.ts", "tools/route-impact.ts"],
         places: [
@@ -1551,7 +1525,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-107", title: "check the whole run as a new account and every later stage a change affects", harm: 16,
         owner: [{ words: "you need to check the impact of doing this on later in the run, you should always be thinking end to end making sure to fix all problems in later scripts that your changes cause", source: "owner, 5 messages on 3 days; owner-ideas audit" }],
         words: ["check the whole run as a new account and every later stage a change affects", "ironman-route"],
-        scope: "Every change to a plan row, worker or planner order, and all 77 rows after it in the order.",
+        scope: "Every change to a plan row, worker or planner order, and each later row of the order.",
         served: "`tools/route-impact.ts` replays the route stages a change touches (A/B, `--full-chain` for all 71+ stages). `scripts/measure/route-chain.ts` runs `ironman-plan-stages` (`scripts/measure/route-cases.ts`) from a new account. `scripts/ironman-live-run/plan-stages.test.ts` checks the table.",
         modules: ["tools/route-impact.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/plan-stages.test.ts"],
         places: [
@@ -1608,7 +1582,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`docs/fleet-system-map.html`.",
         modules: [],
         places: [
-            { place: "No file links to it (rg fleet-system-map in packages, tools, scripts, docs, research, AGENTS.md, GLOSSARY.md: no hits)", kind: "need-kind", files: [] },
+            { place: "README.md links the map", kind: "tool", files: ["README.md"], match: "docs/fleet-system-map\\.html" },
             { place: "No check keeps it true to the code", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-111", next: "Link docs/fleet-system-map.html from AGENTS.md and add a staleness check.",
@@ -1736,7 +1710,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-121", title: "better tools, gear and key items earlier", harm: 14,
         owner: [{ words: "make sure we are using the smartest possible route to get everything needed to speed up the run as the ironman progresses or reorder things to get things sooner that will save ticks over the long run total end to end", source: "owner, 11 messages on 2 days; owner-ideas audit" }],
         words: ["better tools, gear and key items earlier", "ironman-route"],
-        scope: "Gear, tool and item order across all 77 rows.",
+        scope: "Gear, tool and item order across all plan rows.",
         served: "rune-axe row (`scripts/route/rune-axe.ts`), rune-pickaxe row, FIRE_MELEE_WEAPON_STEP (Mithril scimitar before grand-tree and monkey-madness) in `scripts/ironman-live-run/plan-stages.ts`; `packages/workers/src/gather/tools.ts`; kit check (bestOwnedTool) in `tools/ironman-stage-audit.ts`; `tools/gear.ts`.",
         modules: ["scripts/route/rune-axe.ts", "scripts/ironman-live-run/plan-stages.ts", "packages/workers/src/gather/tools.ts", "tools/ironman-stage-audit.ts", "tools/gear.ts"],
         places: [
@@ -1854,7 +1828,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["AGENTS.md"],
         places: [
             { place: "No check on report claims", kind: "need-kind", files: [] },
-            { place: "Codex sessions (memory note)", kind: "need-kind", files: [] },
+            { place: "The rule to report the proof level", kind: "tool", files: ["AGENTS.md"], match: "Report the proof level" },
         ],
         check: "bun tools/brief.ts OI-130", next: "The next final report",
     },
@@ -2029,8 +2003,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/core/src/worker-release.ts", "scripts/ironman-live-run/live-runner.ts", "packages/fleet/src/live-update/plan.ts"],
         places: [
             { place: "scripts/ironman-live-run/live-runner.ts keepsSessionAfter needs releaseMatches: a new release ends the carried session at the next stage edge, which costs a relog (6 ticks on every open board)", kind: "tool", files: [] },
-            { place: "the merge-while-offline rule exists only in agent session briefs (7)", kind: "tool", files: [] },
-            { place: "no gate holds a release-moving merge while an Iron Man account is online", kind: "tool", files: [] },
+            { place: "A merge under a live run: each runner pins the release that it loaded", kind: "tool", files: ["scripts/ironman-live-run/live-runner.ts"], match: "pinLoadedRelease" },
         ],
         check: "bun tools/brief.ts OI-144", next: "packages/fleet/src/live-update/plan.ts: treat an online Iron Man live run as a hold for release-moving files.",
     },
@@ -2068,8 +2041,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`scripts/ironman-live-run/repeat-failure.ts` (third login refused); `packages/core/src/tick-stall.ts` (started by `packages/core/src/bot/open.ts`); STALL codes in `scripts/ironman-live-run/live-watch.ts`; `scripts/ironman-live-run/ready-gate.ts` with `--ready-only`.",
         modules: ["scripts/ironman-live-run/repeat-failure.ts", "packages/core/src/tick-stall.ts", "packages/core/src/bot/open.ts", "scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/ready-gate.ts"],
         places: [
-            { place: "the ready gate applies only with --ready-only (MoreHaggis)", kind: "stage-row", files: [] },
-            { place: "HaggisIron and IronKilt play rows with no passing practice proof", kind: "stage-row", files: [] },
+            { place: "the ready gate applies only with --ready-only", kind: "stage-row", files: [] },
             { place: "specialist hiscore accounts in swarm.json have no ready gate or repeat-failure stop", kind: "account", files: ["swarm.json"], via: ["scripts/ironman-live-run/repeat-failure.ts", "packages/core/src/tick-stall.ts", "packages/core/src/bot/open.ts", "scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/ready-gate.ts"] },
         ],
         check: "bun tools/brief.ts OI-147", next: "The specialist accounts' launch path.",
@@ -2156,8 +2128,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/planner/src/rank-cli.ts`; `packages/planner/src/scout-cli.ts`; `packages/planner/src/specialists.ts`; `packages/brain/src/scoreboard.ts`; `tools/specialist-launch.ts`.",
         modules: ["packages/planner/src/rank-cli.ts", "packages/planner/src/scout-cli.ts", "packages/planner/src/specialists.ts", "packages/brain/src/scoreboard.ts", "tools/specialist-launch.ts"],
         places: [
-            { place: "boards with no specialist row in specialist-boards.ts: none missing, but only RECYCLED and never-logged-in accounts exist", kind: "need-kind", files: [] },
-            { place: "no board is launched", kind: "need-kind", files: [] },
+            { place: "None of the launched specialists holds rank 1: Hiltsdeep (Attack), Shaftshooter (Ranged), Mineshafted (Mining), Lochnessrod (Fishing)", kind: "account", files: [] },
         ],
         check: "bun tools/brief.ts OI-154", next: "tools/now.ts board margin line.",
     },
@@ -2652,7 +2623,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/planner/src/ironman-model.ts` quest rows with rewards; `packages/planner/src/ironman-cli.ts --order`; deadxp check in `tools/ironman-stage-audit.ts` flags QP-only rows while many boards are open.",
         modules: ["packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-cli.ts", "tools/ironman-stage-audit.ts"],
         places: [
-            { place: "none found: the planner places every quest row by board ticks (Quest Points needs every quest)", kind: "need-kind", files: [] },
             { place: "not checked against each reward row", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-194", next: "none",
@@ -2762,7 +2732,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["tools/now.ts", "AGENTS.md"],
         places: [
             { place: "no code checks the loop", kind: "tool", files: [] },
-            { place: "it is a rule in AGENTS.md \"Work loop\"", kind: "tool", files: [] },
         ],
         check: "bun tools/brief.ts OI-203", next: "none named",
     },
@@ -2896,7 +2865,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Rule only. `packages/workers/src/gather/thieving.ts` (STUN_RELOG) uses one technique.",
         modules: ["packages/workers/src/gather/thieving.ts"],
         places: [
-            { place: "none found: a rule, not a primitive", kind: "need-kind", files: [] },
+            { place: "The rule that all gameplay techniques are authorized", kind: "tool", files: ["AGENTS.md"], match: "All gameplay techniques are authorized" },
         ],
         check: "bun tools/brief.ts OI-214", next: "none named",
     },
@@ -2969,9 +2938,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/dashboard/server/market.ts`, `packages/dashboard/server/world.ts` (hiscores refresh, world feed), `packages/dashboard/viewer.ts` (rs-world embed), `research/hiscores-live.json` read by `packages/planner/src/haggis/boards.ts`.",
         modules: ["packages/dashboard/server/market.ts", "packages/dashboard/server/world.ts", "packages/dashboard/viewer.ts", "packages/planner/src/haggis/boards.ts"],
         places: [
-            { place: "research/hiscores-live.json has no writer on a timer in packages, scripts or tools (rg finds readers and tests only)", kind: "need-kind", files: [] },
+            { place: "The swarm refreshes the hiscores on a timer", kind: "tool", files: ["packages/fleet/src/swarm.ts"], match: "startHiscoreRefresh\\(" },
         ],
-        check: "bun tools/brief.ts OI-220", next: "research/hiscores-live.json writer.",
+        check: "bun tools/brief.ts OI-220", next: "none",
     },
     {
         id: "OI-221", title: "finish a board as soon as its finish is ready", harm: 4,
@@ -3258,7 +3227,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Paged practice results in `packages/dashboard/index.html` (pagedRows, line 517).",
         modules: [],
         places: [
-            { place: "none named by the audit", kind: "need-kind", files: [] },
+            { place: "The practice results stand on pages of a fixed size", kind: "tool", files: ["packages/dashboard/index.html"], match: "pagedRows\\(" },
         ],
         check: "bun tools/brief.ts OI-244", next: "none",
     },
