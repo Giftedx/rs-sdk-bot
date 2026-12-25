@@ -42,7 +42,8 @@ import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
-type Camp = Point & { ids: readonly number[]; first?: readonly number[] };
+/** `first` goes before the others of the camp. `spare` is not pulled while others stand, but it is killed once it attacks. */
+type Camp = Point & { ids: readonly number[]; first?: readonly number[]; spare?: readonly number[] };
 type MasterKey = 'turael' | 'vannaka' | 'chaeldar';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
@@ -723,6 +724,7 @@ export function slayerTarget(
         return [{ n, defending, pursuing, to }];
     }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
         Number(b.pursuing) - Number(a.pursuing) ||
+        Number(!a.defending && !!site.spare?.includes(a.n.id)) - Number(!b.defending && !!site.spare?.includes(b.n.id)) ||
         Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
     if (!plan) return candidates[0]?.n;
     // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
@@ -827,13 +829,18 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: n
 const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
 /** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
 export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || DAGANNOTH_BANKED.includes(id) || antidotes.some(d => d.id === id);
-/** The staff for Zanaris and the fire and earth runes. The teleports in and out of the cavern take air, law and water runes. */
-const DAGANNOTH_BANKED: readonly number[] = [DRAMEN_STAFF, 554, 557];
+/** The staff for Zanaris, the gem, the coins and the fire and earth runes: the bank stop before the next task takes them back.
+ *  The teleports in and out of the cavern take air, law and water runes. */
+const DAGANNOTH_BANKED: readonly number[] = [DRAMEN_STAFF, GEM, 995, 554, 557];
 /** Kit that a task put in the bank, for the next bank stop to take back. */
-export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_KIT, DRAMEN_STAFF].some(id => countById(bank, id) > 0 && !countById(carried, id));
+export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_KIT, DRAMEN_STAFF, GEM].some(id => countById(bank, id) > 0 && !countById(carried, id));
 /** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
 export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
     && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
+/** True while the food does not cover the kills that are left. Then the large dagannoths are not pulled: they give 120 XP
+ *  against 70, but only they hit through the prayer. One that attacks is still killed first. */
+export const dagannothFoodShort = (hp: number, pack: Stock, left: number): boolean =>
+    hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
 /** Ticks in which a missile from the cavern still lands after the teleport. */
 const DAGANNOTH_MISSILE_TICKS = 4;
 /** True on the way from the cavern to the bank, until the Hitpoints fall again. The HP floor counts a hit for 300 ticks: two
@@ -1541,9 +1548,14 @@ const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((i
     }));
 const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
 const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
-// 26 practice tasks took 11.0 to 13.9 ticks a kill in the cave. The passage in and out takes 60. Check again
-// between kills because a contested spawn or slow kill can run past this estimate.
-const crawlerBudget = (left: number) => 16 * left + 60;
+/** A crawler poisons through the prayer: 8 HP each 30 ticks. A dose is drunk only when the Hitpoints fall to this.
+ *  Case extra:slayer-crawlers-chaeldar. */
+const CRAWLER_CURE_HP = 65;
+// One dose holds for 111 ticks and the poison then takes about 200 more to reach CRAWLER_CURE_HP again: 4 doses for 66 kills
+// of 14 ticks. Check again between kills because a contested spawn or slow kill can run past this estimate.
+const crawlerBudget = (left: number) => 5 * left + 60;
+/** Jiminua is 99 ticks out of the way, so one visit buys for the crawler tasks to come too. */
+const CRAWLER_BOTTLES = 4;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
 // stop reserve and the ordinary assignment floor even on a short gem resume.
 export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
@@ -1716,7 +1728,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
-        if (deficit() > 0) await buyAntidotes(deficit());
+        if (deficit() > 0) await buyAntidotes(Math.max(deficit(), CRAWLER_BOTTLES));
         if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
@@ -1788,7 +1800,8 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
 }
 
-export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
+/** Above `cureHp` Hitpoints the poison is left alone. */
+export async function maybeCurePoison(s: Session, poison: PoisonState, cureHp = Infinity): Promise<boolean> {
     const hitTick = sawPoisonMessage(s.sdk.getState()?.gameMessages, poison.seenTick);
     // The message comes only when the poison starts. A poison hit stays on the screen for 3 ticks: its end cycle counts it once.
     const splat = poisonSplat(s.client);
@@ -1797,7 +1810,7 @@ export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<
         poison.splat = Math.max(poison.splat ?? 0, splat);
         poison.poisoned = true;
     }
-    if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0) return false;
+    if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0 || (s.sdk.getState()?.player?.hp ?? 0) > cureHp) return false;
     poison.immuneUntil = await antipoison(s);
     poison.poisoned = false;
     return true;
@@ -2290,7 +2303,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     if (leafBlade && !leafBladeWorn()) {
         if (!(await equipBatchFastOrBot(s, [LEAF_BLADED_SPEAR], { stop })).ok || !leafBladeWorn()) throw Error('equip leaf-bladed spear before ' + task.name);
     }
-    let safeUntil = Infinity;
     const enterSite = async () => {
         if (inCaveTask) {
             const inside = inFremCave(s.sdk.getState()?.player);
@@ -2298,7 +2310,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await leaveCamp(s, walk, stop, false, true);
                 await walk(CAVE, 2);
             }
-            if (crawlers) safeUntil = await antipoison(s);
             if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
         } else if (burrow) {
             if (!near(s, BURROW_EXIT, 35)) {
@@ -2434,7 +2445,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     await bones.last();
                     return credited;
                 }
-                if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
+                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
                     offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                     await enterSite();
@@ -2500,13 +2511,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
-            if (s.tick() >= safeUntil) {
-                offence.release();
-                safeUntil = await antipoison(s);
-                poison.immuneUntil = safeUntil;
-                poison.poisoned = false;
-                continue; // Refresh combat state after the drink delay.
-            }
             if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
                 offence.release();
                 const tripFrom = s.tick(), teleport = canCastCamelot(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
@@ -2529,7 +2533,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 since = campFrom = s.tick();
                 continue;
             }
-            if (await maybeCurePoison(s, poison)) {
+            if (await maybeCurePoison(s, poison, crawlers ? CRAWLER_CURE_HP : undefined)) {
                 continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
             }
             if (victim === undefined && !state.dialog?.isOpen && !isInputDelayed(s, s.tick())) {
@@ -2593,7 +2597,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // the server refuses it while the dying monster holds the fight (player_in_combat_check). Ticks between kills with and
                 // without it, 3 seeds each: extra:slayer-site-cockatrice 0.9 and 0.6, extra:slayer-site-lesser-demons 1.2 and 0.8,
                 // extra:slayer-site-hellhounds 3.7 and 1.8, extra:slayer-site-monkeys 7.1 and 4.9.
-                const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
+                const hunted = task.name === 'dagannoth' && dagannothFoodShort(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)
+                    ? { ...activeSite, spare: activeSite.first } : activeSite;
+                const target = canPull ? slayerTarget(s, hunted, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
                 // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
                 if (victim !== undefined && lostUnhitVictim({ canPull: !!canPull, active: !!active, target: !!target, hit: victimHit })) {
