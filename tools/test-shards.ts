@@ -1,7 +1,9 @@
 // Runs the test files of the given folders in several `bun test` processes at once and prints each shard's output.
-// Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref>] [--part i/n] <folder>...   (12 shards when not given)
+// Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref> [--list]] [--part i/n] <folder>...   (12 shards when not given)
 // The number of shards is n at most, capped by CPU capacity and memory above the floor (tools/heavy-admission.ts).
 // --changed runs only the test files that a change since <git ref> can reach (affectedTests below).
+// --list runs nothing: it prints the tests nearest to each changed file (nearestTests below), for a first local check.
+// Its folders are packages, scripts and tools when not given.
 // --part i/n runs part i of n of the files (partFiles below): CI runs the parts on n runners at once.
 // TEST_SHARDS_JUNIT=<path prefix> also writes a JUnit file for each shard, to measure the time of each file.
 // Windows uses a fresh process per file except for one audited batch of pure tests with fresh globals.
@@ -337,6 +339,23 @@ export function references(file: string, base = root): string[] {
     return referencesFromText(file, text, base, existsSync);
 }
 
+// The test files to run first for each changed file: the test itself, else the tests that import or name it, else the
+// tests one file further away. The files that `affectedTests` adds because they scan whole folders stay out.
+export function nearestTests(tests: readonly string[], changed: readonly string[], base = root): Map<string, string[]> {
+    const out = new Map<string, string[]>(), direct = new Map(tests.map(t => [t, references(t, base)]));
+    const further = new Map<string, readonly string[]>();
+    const refs = (file: string) => {
+        if (!further.has(file)) further.set(file, /\.(?:tsx?|[cm]?js)$/.test(file) ? references(file, base) : []);
+        return further.get(file)!;
+    };
+    for (const file of changed) {
+        if (direct.has(file)) { out.set(file, [file]); continue; }
+        const near = tests.filter(t => direct.get(t)!.includes(file));
+        out.set(file, near.length ? near : tests.filter(t => direct.get(t)!.some(f => refs(f).includes(file))));
+    }
+    return out;
+}
+
 // The test files that a change to `changed` can reach: the test changed, it reaches a changed file through
 // `references`, or it (or an imported helper) scans files it does not name. `null` means every test, because a wide
 // file or bunfig preload (or a transitive dependency of a preload) changed.
@@ -554,14 +573,18 @@ export function parsePorcelainPaths(raw: string): string[] {
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref>] [--part i/n] <folder>...');
+        console.log('Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref> [--list]] [--part i/n] <folder>...');
         process.exit(0);
     }
+    const listAt = argv.indexOf('--list'), list = listAt >= 0;
+    if (list) argv.splice(listAt, 1);
     const at = argv.indexOf('--shards');
     const count = at >= 0 ? Number(argv.splice(at, 2)[1]) : 12;
     const refAt = argv.indexOf('--changed');
     const changedRef = refAt >= 0 ? argv.splice(refAt, 2)[1] : undefined;
     if (refAt >= 0 && !changedRef) throw new Error('--changed needs a git ref');
+    if (list && !changedRef) throw new Error('--list needs --changed <git ref>');
+    if (list && !argv.length) argv.push('./packages', './scripts', './tools');
     const partAt = argv.indexOf('--part');
     const part = partAt >= 0 ? parsePart(argv.splice(partAt, 2)[1]) : undefined;
     if (!Number.isSafeInteger(count) || count < 1 || !argv.length) throw new Error('usage: bun tools/test-shards.ts [--shards n] [--changed <ref>] [--part i/n] <folder>...');
@@ -582,8 +605,15 @@ if (import.meta.main) {
         if (!mergeBase) throw new Error(`--changed: no merge base with ${changedRef}`);
         const changed = [...new Set([
             ...gitRaw('diff', '--name-only', '--no-renames', mergeBase, 'HEAD').trim().split(/\r?\n/),
-            ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all')),
+            // A worktree holds the SDK patch as edits inside vendor/rs-sdk: only a moved commit of it is a change.
+            ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=dirty')),
         ])].filter(Boolean).map(f => f.replaceAll('\\', '/'));
+        if (list) {
+            const near = nearestTests(files, changed), alone = [...near].filter(([, tests]) => !tests.length).map(([file]) => file);
+            for (const file of [...new Set([...near.values()].flat())].sort()) console.log(`./${file}`);
+            if (alone.length) console.log(`test-shards: no test imports or names ${alone.join(', ')}`);
+            process.exit(0);
+        }
         const selected = affectedTests(files, changed);
         console.log(selected ? `test-shards: ${changed.length} changed files reach ${selected.length} of ${total} test files` : `test-shards: a wide file changed, so all ${total} test files run`);
         if (selected) files.splice(0, files.length, ...selected);

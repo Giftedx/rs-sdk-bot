@@ -92,7 +92,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'Blind-act: stalls of the thieving worker (stage row thieve-knights)', kind: 'worker', files: ['packages/workers/src/gather/thieving.ts', 'packages/workers/src/gather/stall-sight.ts'], via: ['packages/core/src/gather/respawn-race.ts'] },
             { place: 'Respawn times measured live in the mining rotation', kind: 'worker', files: ['packages/workers/src/gather/mining-rotation.ts'], via: ['packages/core/src/gather/respawn-race.ts'] },
         ],
-        check: 'bun test packages/workers/test/runite-spot.test.ts packages/workers/test/npc-spot.test.ts packages/core/test/site-census.test.ts',
+        check: 'bun test ./packages/workers/test/runite-spot.test.ts ./packages/workers/test/npc-spot.test.ts ./packages/core/test/site-census.test.ts',
         next: 'The spotter work for the Iron Man runs, then a live pilot on HaggisIron or IronKilt',
     },
     {
@@ -118,7 +118,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'Codex briefs name the gate result', kind: 'tool', files: [] },
             { place: 'The rows of the older request register', kind: 'tool', files: ['research/owner-requests.md'], match: 'capabilities:owner-ideas-all' },
         ],
-        check: 'bun test tools/capabilities.test.ts tools/check-reuse.test.ts',
+        check: 'bun test ./tools/capabilities.test.ts ./tools/check-reuse.test.ts',
         next: 'Codex session briefs',
     },
     // The parallel copies that the #2490 audit found. Each is a candidate for one shared home.
@@ -127,7 +127,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['multi-combat', 'multi', 'isMulti', 'inMulti', 'wilderness'],
         scope: 'One multi-combat test for the danger model, the PvP fight and the dashboard.',
         modules: ['packages/core/src/danger/exposure.ts', 'packages/workers/src/pvp/fight.ts', 'packages/dashboard/client-shell.js'],
-        places: [], check: 'bun test packages/core/test/danger-exposure.test.ts', next: 'Move fight.ts to the core check',
+        places: [], check: 'bun test ./packages/core/test/danger-exposure.test.ts', next: 'Move fight.ts to the core check',
         copies: {
             job: 'decides whether a tile is multi-combat',
             members: [
@@ -143,7 +143,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['wilderness level', 'wild level', 'wildLevel', 'wildernessLevel'],
         scope: 'One wilderness level formula for danger, PvP, survival, teleports, the dashboard and the gather workers.',
         modules: ['packages/core/src/danger/catalog.ts'],
-        places: [], check: 'bun test packages/core/test/danger.test.ts', next: 'Import wildernessLevel of packages/core/src/danger/catalog.ts',
+        places: [], check: 'bun test ./packages/core/test/danger.test.ts', next: 'Import wildernessLevel of packages/core/src/danger/catalog.ts',
         copies: {
             job: 'computes the wilderness level from a tile',
             members: [{ path: 'packages/core/src/danger/catalog.ts', symbol: 'wildernessLevel' }],
@@ -155,7 +155,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['weapon picker', 'attack style', 'best weapon', 'melee weapon'],
         scope: 'One weapon and style choice for every worker and script that wields a weapon.',
         modules: ['packages/planner/src/gear-progression.ts'],
-        places: [], check: 'bun test packages/planner/src/gear-progression.test.ts', next: 'Route the script pickers through gear-progression.ts',
+        places: [], check: 'bun test ./packages/planner/src/gear-progression.test.ts', next: 'Route the script pickers through gear-progression.ts',
         copies: {
             job: 'picks a melee weapon and attack style',
             members: [
@@ -171,7 +171,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['loadout', 'kit search', 'gear optimizer'],
         scope: 'One loadout search for the planner and the owned-stock kits.',
         modules: ['packages/planner/src/gear-progression/loadout.ts', 'packages/planner/src/owned-loadout.ts'],
-        places: [], check: 'bun test packages/planner/test/owned-loadout.test.ts', next: 'One search with owned-stock limits',
+        places: [], check: 'bun test ./packages/planner/test/owned-loadout.test.ts', next: 'One search with owned-stock limits',
         copies: { job: 'chooses a loadout', members: [{ path: 'packages/planner/src/gear-progression/loadout.ts' }, { path: 'packages/planner/src/owned-loadout.ts' }] },
     },
     {
@@ -179,7 +179,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['pk kit', 'kit list', 'tribrid kit'],
         scope: 'One PK kit table for the kit code and the Brain missions.',
         modules: ['packages/core/src/pk-kits/kits.ts'],
-        places: [], check: 'bun test scripts/pk-kits.test.ts', next: 'Derive DEFAULT_PK_KIT_TARGETS from pk-kits',
+        places: [], check: 'bun test ./scripts/pk-kits.test.ts', next: 'Derive DEFAULT_PK_KIT_TARGETS from pk-kits',
         copies: {
             job: 'lists the PK kits',
             members: [{ path: 'packages/core/src/pk-kits/kits.ts' }, { path: 'packages/brain/src/missions.ts', symbol: 'DEFAULT_PK_KIT_TARGETS\\s*:' }],
@@ -190,7 +190,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['quest prerequisites', 'quest requirements', 'prereqs'],
         scope: 'One quest prerequisite table for the quest workers, Fleet Brain and the dashboard.',
         modules: ['packages/workers/src/quest/modes.ts'],
-        places: [], check: 'bun test packages/planner/test/ironman-quest-gates.test.ts', next: 'Read QUEST_PREREQUISITES in brain/src/catalog.ts',
+        places: [], check: 'bun test ./packages/planner/test/ironman-quest-gates.test.ts', next: 'Read QUEST_PREREQUISITES in brain/src/catalog.ts',
         copies: {
             job: 'lists the quests that each quest needs first',
             members: [
@@ -206,7 +206,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['prayer flick', 'flick'],
         scope: 'One prayer flick loop for the fight guard and the training worker.',
         modules: ['packages/core/src/prayer-guard.ts', 'packages/workers/src/combat/prayer-flick.ts'],
-        places: [], check: 'bun test packages/core/test/prayer-guard.test.ts', next: 'Run the training flick through prayer-guard',
+        places: [], check: 'bun test ./packages/core/test/prayer-guard.test.ts', next: 'Run the training flick through prayer-guard',
         copies: { job: 'flicks a prayer on the tick', members: [{ path: 'packages/core/src/prayer-guard.ts' }, { path: 'packages/workers/src/combat/prayer-flick.ts' }] },
     },
     {
@@ -214,7 +214,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['respawn spotter', 'spotter', 'measuredRespawn'],
         scope: 'One spotter for rocks, NPCs and ground objects (respawn-race.ts respawnSpotter).',
         modules: ['packages/core/src/gather/respawn-race.ts'],
-        places: [], check: 'bun test packages/core/test/respawn-race.test.ts packages/workers/test/runite-spot.test.ts packages/workers/test/npc-spot.test.ts', next: 'Build rockSpotter and npcSpotter on respawnSpotter',
+        places: [], check: 'bun test ./packages/core/test/respawn-race.test.ts ./packages/workers/test/runite-spot.test.ts ./packages/workers/test/npc-spot.test.ts', next: 'Build rockSpotter and npcSpotter on respawnSpotter',
         copies: {
             job: 'watches a respawn and records its delay',
             members: [
@@ -230,7 +230,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['stun relog', 'thieving relog', 'STUN_RELOG'],
         scope: 'One stun relog for the gather thieving worker and the specialist script.',
         modules: ['packages/workers/src/gather/thieving.ts'],
-        places: [], check: 'bun test packages/workers/test/thieving-stun-relog.test.ts', next: 'Run runArdougneStunRelogThieving through STUN_RELOG',
+        places: [], check: 'bun test ./packages/workers/test/thieving-stun-relog.test.ts', next: 'Run runArdougneStunRelogThieving through STUN_RELOG',
         copies: {
             job: 'relogs out of a thieving stun',
             members: [
@@ -244,7 +244,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['knight pickpocket', 'goldfarm knights', 'knights'],
         scope: 'One knight pickpocket loop.',
         modules: ['packages/workers/src/gather/thieving.ts'],
-        places: [], check: 'bun test packages/workers/test/gather-thieving.test.ts', next: 'Merge runGoldfarmStableSession into runGoldfarmKnights',
+        places: [], check: 'bun test ./packages/workers/test/gather-thieving.test.ts', next: 'Merge runGoldfarmStableSession into runGoldfarmKnights',
         copies: {
             job: 'pickpockets Ardougne knights',
             members: [
@@ -258,7 +258,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['bank run', 'bank trip loop', 'bank runner'],
         scope: 'One bank-run loop for the market worker and the microbot bank jobs.',
         modules: ['packages/workers/src/market/bank-runner.ts', 'scripts/microbot-bank-jobs.ts'],
-        places: [], check: 'bun test scripts/microbot-bank-jobs.test.ts', next: 'Run the microbot bank jobs through bank-runner.ts',
+        places: [], check: 'bun test ./scripts/microbot-bank-jobs.test.ts', next: 'Run the microbot bank jobs through bank-runner.ts',
         copies: { job: 'runs items between a bank and a site', members: [{ path: 'packages/workers/src/market/bank-runner.ts' }, { path: 'scripts/microbot-bank-jobs.ts' }] },
     },
     {
@@ -266,7 +266,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['tick waste', 'ledger report', 'idle ticks', 'wasted ticks'],
         scope: 'One report over the LEDGER lines for swarm logs, hosted routes and live stages.',
         modules: ['scripts/ironman-live-run/stage-clock.ts', 'tools/tick-waste.ts', 'tools/route-ledger.ts', 'scripts/ironman-live-run/stage-table.ts'],
-        places: [], check: 'bun test tools/tick-waste.test.ts', next: 'tools/tick-waste.ts and tools/route-ledger.ts call sessionLedger of scripts/ironman-live-run/stage-clock.ts, as the stage reports do',
+        places: [], check: 'bun test ./tools/tick-waste.test.ts', next: 'tools/tick-waste.ts and tools/route-ledger.ts call sessionLedger of scripts/ironman-live-run/stage-clock.ts, as the stage reports do',
         copies: { job: 'sums the LEDGER lines into tick waste', members: [{ path: 'tools/tick-waste.ts' }, { path: 'tools/route-ledger.ts' }, { path: 'scripts/ironman-live-run/stage-table.ts' }] },
     },
     {
@@ -274,7 +274,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['shop stock', 'shop shelf', 'shop memory', 'shop seen'],
         scope: 'One store of the shop shelves that accounts saw.',
         modules: ['packages/core/src/shop-shelf.ts', 'packages/core/src/shop-seen.ts', 'packages/core/src/shop-memory.ts', 'packages/core/src/shop-open.ts'],
-        places: [], check: 'bun test packages/core/test/shop-shelf.test.ts packages/core/test/shop-seen.test.ts packages/core/test/shop-memory.test.ts packages/core/test/shop-open.test.ts', next: 'One shelf store that the three readers query',
+        places: [], check: 'bun test ./packages/core/test/shop-shelf.test.ts ./packages/core/test/shop-seen.test.ts ./packages/core/test/shop-memory.test.ts ./packages/core/test/shop-open.test.ts', next: 'One shelf store that the three readers query',
         copies: { job: 'records the shop shelves that accounts saw', members: [{ path: 'packages/core/src/shop-shelf.ts' }, { path: 'packages/core/src/shop-seen.ts' }, { path: 'packages/core/src/shop-memory.ts' }] },
     },
     {
@@ -282,7 +282,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['travel', 'trip time', 'walk time'],
         scope: 'One travel model for the live trip and the planner tables.',
         modules: ['packages/core/src/travel.ts', 'packages/core/src/trip.ts', 'packages/planner/src/travel.ts'],
-        places: [], check: 'bun test packages/core/test/trip.test.ts packages/planner/test/travel-cache.test.ts', next: 'The planner reads the core travel model',
+        places: [], check: 'bun test ./packages/core/test/trip.test.ts ./packages/planner/test/travel-cache.test.ts', next: 'The planner reads the core travel model',
         copies: { job: 'estimates the ticks of a trip', members: [{ path: 'packages/core/src/travel.ts' }, { path: 'packages/planner/src/travel.ts' }] },
     },
     {
@@ -290,7 +290,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         words: ['pk hunt', 'pvp hunt', 'roam', 'live pilot'],
         scope: 'One live PvP hunt loop.',
         modules: ['scripts/pk-live/live-pilot.ts', 'packages/workers/src/pvp/hunt.ts', 'packages/workers/src/pvp/roam.ts'],
-        places: [], check: 'bun test packages/workers/test/pvp-hunt.test.ts scripts/pk-live/live-pilot.test.ts', next: 'Run live-pilot.ts through hunt.ts',
+        places: [], check: 'bun test ./packages/workers/test/pvp-hunt.test.ts ./scripts/pk-live/live-pilot.test.ts', next: 'Run live-pilot.ts through hunt.ts',
         copies: { job: 'hunts players in the Wilderness', members: [{ path: 'scripts/pk-live/live-pilot.ts' }, { path: 'packages/workers/src/pvp/hunt.ts' }, { path: 'packages/workers/src/pvp/roam.ts' }] },
     },
     {

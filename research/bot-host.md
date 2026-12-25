@@ -229,8 +229,8 @@ end restarts the host with only the failed accounts (10 s pause, at most 20 fail
 printed as `SUPERVISE-HOST account <name> <reason> after <n> runs` as it happens, and the swarm records it per
 account. Before a start the swarm leaves out each account whose status file is fresh and not its own
 ("external"), and each account that died (also with `repeat`). A host counts as its N bots for `maxBots`.
-`swarm-state.json` keeps one row per account (with `host: "host:a+b+..."`), so the dashboard and
-`tools/learn.ts`, which key rows by account, still work. Single-account jobs keep the old path.
+`swarm-state.json` keeps one row per account (with `host: "host:a+b+..."`), so the dashboard,
+which keys rows by account, still works. Single-account jobs keep the old path.
 
 Proof on practice (MEASURED practice, 1 run): 2 accounts under `supervise-host.ts`, `goldfarm_knights`,
 `TICKS=600`; a stop file for the second account at about 45 s:
