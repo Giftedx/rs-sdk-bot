@@ -56,7 +56,7 @@ async function answerTravelDialog(
 type Spot = { x: number; z: number; level: number };
 const onTileOf = (pos: Spot | null, npc: any): pos is Spot => !!pos && pos.x === (npc.tileX ?? npc.x) && pos.z === (npc.tileZ ?? npc.z) && npc.size === 1;
 /** A tile beside `pos` with no wall between the two, the one nearest `to` first. */
-function clearSide(s: Walker, here: () => Spot | null, pos: Spot, to?: { x: number; z: number }): Spot | undefined {
+function clearSide(s: Walker, here: () => Spot | null, pos: Spot, to?: Spot): Spot | undefined {
     const step = clientStep(s.client, here), off = (a: Spot) => to ? cheb(to, { worldX: a.x, worldZ: a.z }) : 0;
     return [{ ...pos, x: pos.x + 1 }, { ...pos, x: pos.x - 1 }, { ...pos, z: pos.z + 1 }, { ...pos, z: pos.z - 1 }]
         .sort((a, b) => off(a) - off(b))
