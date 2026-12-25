@@ -119,9 +119,7 @@ try {
     const offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+holy grail/i) > 0) questDone = true; });
     const ms = async (k: number): Promise<void> => { q.milestone(k); if (k >= STOP) await q.end(true, `stopped at ${k}`); };
     const place = () => { const p = q.pos(); return p ? grailPlace({ x: p.worldX, z: p.worldZ }) : undefined; };
-    // A resumed account can stand past the landing already: it then walks on and keeps the law rune.
-    const nearer = (landing: { x: number; z: number }, dest: { x: number; z: number }): boolean =>
-        Math.max(Math.abs(landing.x - dest.x), Math.abs(landing.z - dest.z)) + 12 < q.cheb(dest.x, dest.z);
+    const { nearer } = q;
     const tele = async (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number }): Promise<void> => {
         if (nearer(landing, dest) && q.canCast(comp)) await q.teleport(label, comp, landing.x, landing.z);
     };

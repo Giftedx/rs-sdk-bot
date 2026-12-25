@@ -197,12 +197,14 @@ function isNpcTargetingMe(st: any, npc: any, selfSlot?: number): boolean {
     return false;
 }
 
+// A banker or a shopkeeper who served the player also faces the player. Only an NPC with an Attack option is an attacker.
+const hasAttackOption = (npc: any): boolean => (npc?.optionsWithIndex ?? []).some((op: any) => /^attack$/i.test(op?.text ?? ''));
+
 function targetedByAttacker(s: Session): boolean {
     const st = s.sdk.getState();
     const slot = (s as any).client?.selfSlot;
     return !!st?.player && !st.player.isDead && (st.nearbyNpcs ?? []).some(n =>
-        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot)
-        && n.optionsWithIndex?.some(op => /^attack$/i.test(op.text)));
+        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot) && hasAttackOption(n));
 }
 
 function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | null {
@@ -274,7 +276,9 @@ function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | n
 }
 
 /**
- * Escapes active combat safely before session teardown or failure logout.
+ * Escapes active combat safely before session teardown or failure logout. An account that was hit and has no attacker near
+ * any more stays where it is: the logout presses until the 16 ticks after the hit are over (logout.rs2), and a new attacker
+ * interrupts it (confirmedLogout). A teleport there would send the next row off from another town.
  */
 export async function safeEscapeCombat(s: Session | null | undefined, opts: SafeEscapeOptions = {}): Promise<void> {
     if (!s || !s.sdk) return;
@@ -293,16 +297,26 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const selfSlot = (s as any).client?.selfSlot;
     const inWildy = typeof p.worldX === 'number' && typeof p.worldZ === 'number' && p.worldX >= 2944 && p.worldX < 3392
         && ((p.worldZ >= 3520 && p.worldZ < 6400) || (p.worldZ >= 9920 && p.worldZ < 12800));
-    const hostileNear = (st.nearbyNpcs ?? []).some(
+    const attacker = (st.nearbyNpcs ?? []).find(
         (n: any) =>
             n
             && n.hp !== 0
             && (n.distance ?? 99) <= 12
-            && (isNpcTargetingMe(st, n, selfSlot)
-                || (inWildy && (n.distance ?? 99) <= 8 && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text ?? '')))),
+            && hasAttackOption(n)
+            && (isNpcTargetingMe(st, n, selfSlot) || (p.combat?.targetType === 'npc' && p.combat.targetIndex === n.index)
+                || (inWildy && (n.distance ?? 99) <= 8)),
     );
-    const inDanger = !!p.combat?.inCombat || recentHit || hostileNear;
-    if (!inDanger) return;
+    const fought = !!p.combat?.inCombat || recentHit;
+    const why = attacker ? 'attacker near'
+        : !fought ? null
+        : inWildy || p.combat?.targetType === 'player' ? 'fight with players near'
+        : p.hp * 2 < p.maxHp ? 'hit with low Hitpoints'
+        : null;
+    if (!why) return;
+    console.log('ESCAPE_COMBAT ' + JSON.stringify({
+        account: s.name, why, npc: attacker ? { id: attacker.id, name: attacker.name, distance: attacker.distance } : null,
+        at: [p.worldX, p.worldZ, p.level], sinceHit: recentHit ? now - lastDmg : null,
+    }));
 
     await s.direct({ type: 'closeModal', reason: 'SDK safeEscapeCombat clear ui' }).catch(() => {});
 

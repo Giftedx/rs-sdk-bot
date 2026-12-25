@@ -83,4 +83,26 @@ describe('Big Chompy Bird Hunting resume', () => {
         expect(resume.held!(55)).toEqual([2871, 2872, 2873, 2874, 2883, 2876]);
         expect(resume.held!(60)).toEqual([2882]);
     });
+
+    test('in the Feldip Hills with the kit of the stages left, the script goes on without a bank pass', () => {
+        const resume = QUEST_RESUME.chompybird!;
+        const start = (stage: number, here: { x: number; z: number }, pack: Record<number, number>) =>
+            resumeStart(resume, 'Big Chompy Bird Hunting', stage, { here: { level: 0, ...here }, held: (id) => pack[id] ?? 0 });
+        const season = { 1957: 1, 2128: 1, 1982: 1 };
+        const tools = { 946: 1, 1755: 1, 1351: 1, 314: 58, 2865: 12, ...season };
+        // The stop at 75% of qp-mid-skilling: 12 headless arrows made, 58 feathers left, beside the wolves.
+        expect(start(5, { x: 2622, z: 2965 }, tools)).toMatchObject({ kind: 'resume', from: 5, inPlace: true });
+        // Too few feathers for the nine arrows of Rantz and the hunt.
+        expect(start(5, { x: 2622, z: 2965 }, { ...tools, 314: 8, 2865: 3 })).not.toHaveProperty('inPlace');
+        expect(start(5, { x: 2622, z: 2965 }, { ...tools, 1351: 0 })).not.toHaveProperty('inPlace');
+        // After Rantz took his six, the arrows left or the kit for new ones, on the grass and in his cave.
+        expect(start(15, { x: 2637, z: 9397 }, { 2866: 6, ...season })).toMatchObject({ from: 15, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...tools })).toMatchObject({ from: 40, inPlace: true });
+        expect(start(40, { x: 2634, z: 2968 }, { ...season })).not.toHaveProperty('inPlace');
+        // The raw chompy needs the three seasonings, the cooked one needs nothing.
+        expect(start(50, { x: 2630, z: 2981 }, { 2876: 1, ...season })).toMatchObject({ from: 50, inPlace: true });
+        expect(start(55, { x: 2630, z: 2981 }, { 2876: 1, 1957: 1, 2128: 1 })).not.toHaveProperty('inPlace');
+        expect(start(60, { x: 2630, z: 2989 }, { 2882: 1 })).toMatchObject({ from: 60, inPlace: true });
+        expect(start(5, { x: 2613, z: 3092 }, tools)).not.toHaveProperty('inPlace');
+    });
 });

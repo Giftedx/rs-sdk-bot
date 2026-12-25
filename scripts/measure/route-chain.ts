@@ -914,7 +914,9 @@ export function probeStart(dir: string, seed: number, id: string): string {
   const g = groups.findLastIndex(s => stages.indexOf(s.id) <= index);
   const row = report.rows?.[g];
   if (report.route !== base.name || report.seed !== seed || report.of !== groups.length ||
-      !row || row.i !== g || row.id !== groups[g]!.id || row.cached) throw Error('Probe needs a matching traced session');
+      !row || row.i !== g || row.id !== groups[g]!.id || row.cached) throw Error(`Probe needs a matching traced session: the saved run holds ${
+    report.of} logins of seed ${report.seed}, and the ${process.env.IRONMAN_PLAN_ACCOUNT ? 'order of ' + process.env.IRONMAN_PLAN_ACCOUNT : 'shared order'} holds ${
+    groups.length} of seed ${seed}. hosted-route.ts --account names the account of the saved run`);
   const name = (j: number) => String(j).padStart(2, '0') + '-' + groups[j]!.id;
   if (row.id === id) {
     const file = join(dir, g ? name(g - 1) + '.sav' : 'start.sav');

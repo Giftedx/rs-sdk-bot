@@ -76,11 +76,9 @@ Installed qualification (`.practice/ge-qualification/scimitar/release/qualified.
   PRODUCT_ID=1333` at the Varrock West anvils. A bar takes one runite ore and 8 coal; a blade takes 2 bars and a hammer.
 - **Conditions.** Practice, one account, Smithing 99, at the Al Kharid bank with 12 runite ore, 96 coal, a hammer and
   5,000 coins: 12 bars in 198 ticks (`RESULT ok`, exact order), then 6 scimitars in 463 ticks, 337 of them the walk
-  through the toll gate (10 coins) to Varrock West (`RESULT ok`). The planner offers both as pilot routes,
-  `aio-runite-bars` and `aio-rune-scimitars`, to a plan whose `aio` list names them. The trooper trainer already
-  wields the best owned scimitar for the Attack level (`selectGiantWeapon`).
-- **Evidence.** `.practice/gear/chain.ts` (`chain-a.out`, `smelt-a.log`, `smith-a.log`);
-  `packages/planner/test/autopilot.test.ts` (a smith with runite ore and coal).
+  through the toll gate (10 coins) to Varrock West (`RESULT ok`). The trooper trainer already wields the best owned
+  scimitar for the Attack level (`selectGiantWeapon`).
+- **Evidence.** `.practice/gear/chain.ts` (`chain-a.out`, `smelt-a.log`, `smith-a.log`).
 - **Gap.** One practice run; no live run. The local side's snapshot shows a Smithing 99 account with 13 runite ore
   and a Mining 99 account with 57, and no coal: 28 bars for 14 blades need 224. Delivery to another side is a fleet
   order per blade and is not run.

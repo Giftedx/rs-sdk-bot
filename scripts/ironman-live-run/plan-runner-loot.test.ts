@@ -266,6 +266,32 @@ describe('Druidic Ritual combat logout', () => {
             expect(walked).toBe(npc === cow);
         }
     });
+    // The Shilo Village row ends at its bank a few ticks after the last hit on the road, and the banker faces the player. A
+    // teleport there sent the next row off from Camelot, 158 ticks away.
+    test('an account that was hit and has no attacker near stays where it is, and a real danger still moves it', async () => {
+        const banker = { id: 494, name: 'Banker', x: 2852, z: 2953, index: 77, distance: 2, hp: null, targetIndex: 32768 + 3, inCombat: true,
+            optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Bank', opIndex: 3 }] };
+        const spider = { ...banker, id: 134, name: 'Poison spider', optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const moves = async (npcs: any[], player: any = {}, combat: any = {}) => {
+            const inputs: string[] = [];
+            const { session } = makeFakeSession({ onDirect: async (action: any) => { inputs.push(action.type); return { success: true, message: 'sent' }; } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            Object.assign(session, { tick: () => 100 });
+            session.sdk.getState = () => ({ player: { ...at, worldX: 2852, worldZ: 2955, hp: 91, maxHp: 99, ...player,
+                combat: { inCombat: true, targetType: 'none', targetIndex: -1, lastDamageTick: 89, ...combat } }, nearbyNpcs: npcs, skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return true as any; } });
+            return inputs.includes('leave');
+        };
+        expect(await moves([])).toBe(false);
+        expect(await moves([banker])).toBe(false);
+        expect(await moves([{ ...spider, targetIndex: -1 }])).toBe(false);
+        expect(await moves([spider])).toBe(true);
+        expect(await moves([{ ...spider, targetIndex: -1 }], {}, { targetType: 'npc', targetIndex: 77 })).toBe(true);
+        expect(await moves([], { hp: 40 })).toBe(true);
+        expect(await moves([], { hp: 40 }, { inCombat: false, lastDamageTick: -1 })).toBe(false);
+        expect(await moves([], { worldX: 3100, worldZ: 3560 })).toBe(true);
+        expect(await moves([], {}, { targetType: 'player', targetIndex: 9 })).toBe(true);
+    });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];
         let targeted = false;

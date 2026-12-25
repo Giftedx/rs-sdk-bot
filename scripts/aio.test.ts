@@ -10,7 +10,7 @@ import {
  AIO_CATEGORIES,aioCatalog,resolveAioStep,planAioPipeline,toSwarmChainJob,recommendNextAioJob,
  planProgressiveSkiller,discoverBankedProduction,planAutoFighterBand,assessBossReadiness,
  pvpCombatBracket,assessTribridReadiness,assessQuestReadiness,prioritizeQuestsForAccount,
- planGeRestockOrders,planFleetDistribution,
+ planGeRestockOrders,planFleetDistribution,routeLines,
 } from './aio';
 import {SKILLER_ROUTES,resolveSkillerStep,smeltRecipe,smithRecipe,planHeadless,LOGS,COURSES,RUNE_ALTARS,BONE_XP} from './aio-skiller';
 import {FIGHTER_PROFILES,resolveFighterStep,cowProfile,chickenTrainingProfile,qolDropSelection} from './aio-fighter';
@@ -322,6 +322,13 @@ test('every AIO bench case names a catalog route once and a real preset', () => 
  // Every route is in one group: it has a case, it is blocked with a cause, its case is marked known, or it has none.
  const knownRoutes = Object.keys(coverage.known).filter(k => routes.has(k) && !cases.some(c => c.key === k && !c.known));
  expect(coverage.covered + coverage.gaps.length + Object.keys(coverage.blocked).length + knownRoutes.length).toBe(coverage.routes);
+});
+
+test('--list with words gives one line for each route and quest, also by the place or the title', () => {
+ expect(routeLines(['fishing', 'shark'])[1]).toStartWith('skiller fishing shark  scripts/aio-skiller.ts  ');
+ expect(routeLines(['shilo'])).toContain('quester zombiequeen  scripts/generated/quest-zombiequeen.ts  Shilo Village');
+ expect(routeLines(['hero-owned']).filter(l => l.startsWith('quester hero-owned '))).toHaveLength(1);
+ expect(() => routeLines(['fishng'])).toThrow(/^no route has fishng\. The nearest: skiller fishing /);
 });
 
 test('every AIO route points at a script that exists and can be started from a command line', () => {
