@@ -1801,7 +1801,8 @@ async function withdrawFromNearestBank(
 const HAND_OVER_HP = 60;
 /** Ends the run outside the camp, with no poison and HAND_OVER_HP. On foot the way out of the Taverley chambers passes the poison
  *  spiders after the last dose: a run ended poisoned at 31 HP with no food, and the quest after it failed (hosted run
- *  51706275123 seed 8). A teleport passes no spider. Else one bank stop gives the antidote and the food. */
+ *  51706275123 seed 8). A teleport passes no spider. Else one bank stop gives the antidote and the food.
+ *  Case extra:slayer-hand-over-poison. */
 export async function slayerHandOver(s: Session, walk: Walk, stop: () => boolean, poison: PoisonState,
     deps: { leave?: typeof leaveCamp; withdraw?: typeof withdrawFromNearestBank; eat?: typeof eatBeforeWalk } = {}): Promise<void> {
     const player = () => s.sdk.getState()?.player, hp = () => player()?.hp ?? 0, pack = () => s.sdk.getInventory();
