@@ -100,6 +100,18 @@ test('the Shilo route supplies high healing per slot for repeated Treus rounds o
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['haunted mine']), true, 30).needFallbackSharks).toBe(false);
 });
 
+test('an account that can fish sharks makes the trip for the Treus fight only, not for the quests that eat nothing', () => {
+    const salmon = (n: number) => (id: number) => (id === 329 ? n : 0);
+    const prep = (n: number, done: string[], canFish: boolean) => planMorytaniaPrep(salmon(n), 99, 99, new Set(done), canFish);
+    // 15 salmon: the bank of the river order at Priest in Peril (hosted run 51783742925, seed 7).
+    expect(prep(15, [], true).needFallbackSharks).toBe(false);
+    expect(prep(15, [], false).needFallbackSharks).toBe(true);
+    expect(prep(13, [], true).needFallbackSharks).toBe(true);
+    // Shades of Mort'ton and In Search of the Myreque are open, the Haunted Mine is done.
+    expect(prep(5, ['haunted mine'], true).needFallbackSharks).toBe(false);
+    expect(prep(4, ['haunted mine'], true).needFallbackSharks).toBe(true);
+});
+
 test('planMorytaniaPrep plans Varrock/Falador shop pre-buys, 4 logs for knife+Mortton, and skips sharks with banked salmon', () => {
     const bank = new Map<number, number>([
         [995, 16164],
