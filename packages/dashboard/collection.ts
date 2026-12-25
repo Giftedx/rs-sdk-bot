@@ -125,7 +125,9 @@ export function collectionState(bots: any[], ownedNames: string[], cargo: any[],
 export function operationState(b: any, now: number) {
     if (b.reserved) return 'reserved';
     const recent = b.at && b.at<=now && now - b.at < 3_600_000;
-    const result = String(b.result ?? '');
+    // An Iron Man run plays many steps in one session. The result of the last step is no end while its job runs and it plays.
+    const plays = b.inWorld && b.at && b.at<=now && now - b.at <= 20_000 && /^running\b/i.test(String(b.planJob?.state??'')) && !/\bdied=true\b|\bdied\s/.test(String(b.result ?? ''));
+    const result = plays ? '' : String(b.result ?? '');
     if (recent && (b.hp?.now === 0 || /\bdied=true\b|\bdied\s/.test(result))) return 'died';
     if (/^paused:|\brelease-paused\b/i.test(String(b.planJob?.state??'')) || recent && /\bstop[- ]file\b/i.test(result)) return 'paused';
     if (/\bblocked\b/i.test(String(b.planJob?.state??''))) return 'blocked';
@@ -133,7 +135,7 @@ export function operationState(b: any, now: number) {
     if (recent && /\b(blocked|error|fail|failed|stuck)\b/i.test(String(b.phase ?? ''))) return 'blocked';
     if (!result && b.processActive && (!b.at || now - b.at > 20_000)) return 'active-stale';
     if (!b.at || now - b.at > 20_000) return b.inWorld && !result ? 'unobserved' : 'offline';
-    if (b.result) return 'ended';
+    if (result) return 'ended';
     return 'observed';
 }
 

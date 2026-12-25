@@ -4,7 +4,7 @@ import {appendFileSync,mkdirSync,mkdtempSync,rmSync,rmdirSync,symlinkSync,unlink
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
@@ -202,6 +202,14 @@ test('each site push lists every current account for the viewer nameplates, the 
  expect(ourNamesFile(null)).toBeNull();
  expect(ourNamesFile({names:['Woodpecker']})).toBeNull();
  expect(ourNamesFile([])).toBeNull();
+});
+
+test('a publisher that starts again knows the time of the last site push, and pushes at once without a usable one',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'site-push-')),file=join(dir,'site-push-at');
+ try{
+  expect(sitePushAt(file,5_000)).toBe(0);
+  for(const [text,at] of [['4000',4_000],['6000',0],['',0],['cut',0]] as const){writeFileSync(file,text);expect(sitePushAt(file,5_000)).toBe(at);}
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
 test('a command that outlives its limit is stopped and reported as a failure',async()=>{

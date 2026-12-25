@@ -26,7 +26,7 @@ const lazy = <T>(id: string): T => require(id) as T;
 
 const root = resolve(import.meta.dir, '..', '..');
 
-// Path helpers kept local: the worker-release facade (core-wide-b-structure.test.ts) exports no path internals.
+// Path helpers kept local: the worker-release facade exports no path internals.
 const codeFile = /\.(?:ts|tsx|js|mjs|cjs)$/;
 const SKIPPED_DIRS = new Set(['node_modules', '.git', '.practice']);
 const posix = (p: string) => p.replaceAll('\\', '/');

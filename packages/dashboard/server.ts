@@ -7,7 +7,8 @@
 // when it has a board table, else haggis-plan.json here), and this machine (memory, CPU, bun processes).
 // One state is built every 2 s while someone watches and sent to every client over server-sent events.
 // Files it keeps: .practice/events.jsonl (phase changes), .practice/results.jsonl (RESULT lines),
-// .practice/rank-history.jsonl (rank changes). It reads .practice/vault-log.jsonl (the banker's transfers).
+// .practice/rank-history.jsonl (rank changes), .practice/rank-latest.json (the last hiscore reads, for the next start).
+// It reads .practice/vault-log.jsonl (the banker's transfers).
 import { join } from 'node:path';
 import { bindRetry, claimPort } from './bind-retry';
 import { reloadDue, respawnDaemon } from '../core/src/live-reload';
@@ -19,7 +20,7 @@ import { clients, startStateBackground } from './server/state';
 import { startHiscoresRefresh, startWorldFeed } from './server/world';
 
 // A task that Windows starts at the logon runs below normal, and its children inherit that. A state build then takes
-// 2,000 ms in place of 156 ms on a busy PC, and the page says FROZEN.
+// 2,000 ms in place of 156 ms on a busy PC, and the page says that no new data comes.
 ensureLiveProcessPriority();
 
 // Bind first: a second start that loses the port exits before it opens a world-feed socket or reads the hiscores and

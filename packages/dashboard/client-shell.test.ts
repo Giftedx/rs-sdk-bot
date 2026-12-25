@@ -1592,7 +1592,7 @@ test('historical shared HP stays dated in the party and orb without becoming cur
  const skillStart=shell.indexOf("    if(selectedTab==='skills')"),skillCode=shell.slice(skillStart,shell.indexOf('\n    else if',skillStart));
   const skillHtml=new Function('b','Date',`${healthSource}const selectedTab='skills',skills=['Hitpoints'],reported=()=>true,legacySlayerSlot=()=>null,level=()=>b.skills[0],asset=String,skillFile=String,realSkill=()=>true,combatLine=()=>'',bankedLine=()=>'';${reportedTotalSource}let html='';${skillCode};return html;`)
   (baseOnly,{now:()=>now});
- expect(skillHtml).toContain('<span>—<small>／30</small>');expect(skillHtml).not.toContain('<span>30<small>／30</small>');
+ expect(skillHtml).toContain('<span>—<small>/30</small>');expect(skillHtml).not.toContain('<span>30<small>/30</small>');
 });
 test('respawn timers: the time left is the base scaled by the players online, less the time since the rock was taken',()=>{
  const code=shell.slice(shell.indexOf("  // Respawn timers (RuneLite's Mining"),shell.indexOf("  // Party (RuneLite's Party panel)"));
@@ -2424,12 +2424,12 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  expect(active.diagHtml).toContain('<b>1</b> loop');
  expect(active.diagHtml).toContain('IronHaggis');
  expect(active.diagHtml).toContain('<b>1</b> stale lease');
- // Unreported sa_energy and prayers stay n/r rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
+ // Unreported sa_energy and prayers stay unknown rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
  expect(minimal.pvpHtml).toContain('class="pvp-single"');
- expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec · n/r)');
- expect(minimal.pvpHtml).toContain('Overhead: n/r');
- expect(minimal.pvpHtml).toContain('Timers: stun obs · freeze n/r');
+ expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec, energy unknown)');
+ expect(minimal.pvpHtml).toContain('Overhead unknown');
+ expect(minimal.pvpHtml).toContain('Freeze timer unknown');
  expect(minimal.diagHidden).toBe(true);
 });
 
@@ -2741,4 +2741,23 @@ test('GEAR_LADDERS includes the ring ladder with Ring of charos and SLAYER_GUIDE
  expect(ring.items.find((i:any)=>i.id===2552).also).toEqual([2554,2556,2558,2560,2562,2564,2566]);
  expect(ring.items.find((i:any)=>i.id===4202)).toMatchObject({name:'Ring of charos',quest:'Creature of Fenkenstrain',slot:12});
  expect(shell).toContain("'dustdevil':[65,'Facemask']");
+});
+
+test('the pack is one Tab stop, and the arrow keys move between its slots',()=>{
+ const code=shell.slice(shell.indexOf("  // The pack is one Tab stop."),shell.indexOf("  window.addEventListener('keydown',e=>{\n    if(document.querySelector?.('dialog[open]')"));
+ let handler:any;const cells:any[]=Array.from({length:28},(_,i)=>({tabIndex:i?-1:0,focused:false,focus(){this.focused=true;}}));
+ const grid={children:cells};for(const c of cells)c.parentElement=grid;
+ new Function('hud',code)({addEventListener:(_type:string,f:any)=>{handler=f;}});
+ const press=(cell:any,key:string)=>{const e:any={key,prevented:false,target:{closest:()=>cell},preventDefault(){this.prevented=true;},stopPropagation(){}};handler(e);return e.prevented;};
+ expect(press(cells[0],'ArrowRight')).toBe(true);expect(press(cells[1],'ArrowDown')).toBe(true);
+ expect(cells[5].focused).toBe(true);expect(cells.filter(c=>c.tabIndex===0)).toEqual([cells[5]]);
+ // The edge of the pack and every other key stay with the page.
+ expect(press(cells[0],'ArrowUp')).toBe(false);expect(press(cells[5],'Enter')).toBe(false);
+});
+
+test('each icon of the column has a name, and the race stands first',()=>{
+ const code=shell.slice(shell.indexOf('  const plugins=[['),shell.indexOf("  const fallback='<svg"));
+ const {plugins,RAIL_LAST}=new Function(code+';return {plugins,RAIL_LAST};')();
+ expect(plugins[0]).toEqual(['race','Race']);expect(plugins.every(([,name]:string[])=>name!.length>1)).toBe(true);
+ expect(RAIL_LAST.every((id:string)=>plugins.some(([key]:string[])=>key===id))).toBe(true);
 });

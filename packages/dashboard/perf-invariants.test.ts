@@ -604,8 +604,9 @@ describe('dashboard perf invariants', () => {
         }
 
         // Add a second live account and verify a fresh seeded scanner picks up both while honoring the seed file.
+        // It names the live world by the address that the game dials.
         mkdirSync(join(botsDir, 'newlive'), { recursive: true });
-        writeFileSync(join(botsDir, 'newlive', 'bot.env'), 'SERVER=rs-sdk-demo.fly.dev\n');
+        writeFileSync(join(botsDir, 'newlive', 'bot.env'), 'SERVER=rs-sdk.maxbittker.com\n');
         const seededScan = createLiveAccountsScanner({ botsDir, cacheFile, readOnly: false });
         try {
             expect(seededScan()).toEqual(['livebot', 'newlive']);

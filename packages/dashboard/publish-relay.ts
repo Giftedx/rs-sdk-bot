@@ -5,6 +5,8 @@ import { createHash } from 'node:crypto';
 import { playerKey } from './player-name';
 import {priceName,projectItemPrices,type ItemPrice,type ItemPrices,type PriceIdentity} from './item-prices';
 import {examineName,projectItemExamine,type ExamineTables} from './item-examine';
+import publicBoards from '../planner/src/public-hiscores.json';
+import type {Race} from '../planner/src/race-splits';
 
 // The main account: the dashboard shows it by name like every other account, but does not control it
 // (operator-control.ts, publish-commands.ts).
@@ -212,9 +214,12 @@ const publicGoal=(g:any,itemName:ItemNamer=()=>null)=>{
  if(/^[\w-]+\.ts$/.test(g.trim()))return g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' ');
  return g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,'').replace(/\s{2,}/g,' ').trim();
 };
-// The server has read the market and the board tops since it started: what the public page shows first.
-// The server starts with pricesAt 0 and sets it when a market read finishes.
-export const stateWarm=(s:any)=>Array.isArray(s?.rivals)&&s.rivals.length>0&&Number(s?.economy?.pricesAt)>0;
+// The server has read what the public page shows first: the market, the board tops, and the ranks of 9 in 10 of the
+// accounts that played. It starts with pricesAt 0 and sets it when a market read finishes.
+export const stateWarm=(s:any)=>{
+ const played=(Array.isArray(s?.bots)?s.bots:[]).filter((b:any)=>b?.at>0&&!b.practice);
+ return Array.isArray(s?.rivals)&&s.rivals.length>0&&Number(s?.economy?.pricesAt)>0&&played.filter((b:any)=>b.ranksAt).length>=0.9*played.length;
+};
 const observedAt=(at:any,now:any):number|null=>Number.isFinite(now)&&now>0&&Number.isFinite(at)&&at>0&&at<=now?at:null;
 function publicQuestPoints(value:any,now:any){
  const at=observedAt(value?.at,now);
@@ -260,6 +265,28 @@ function publicExamines(economy:any,visible:any[]){
   if(Object.hasOwn(economy??{},field))out[field]=record(economy[field])?selected[field]:null;
  return out;
 }
+// The 22 boards of a run, by board id (packages/planner/src/ironman-hiscores.ts boardIdOf), in the order of the hiscores.
+const RACE_BOARDS=['overall',...publicBoards.categoriesAfterOverall.filter(n=>n!==null).map(n=>n.toLowerCase()),'questpoints'];
+export interface PublicRace{
+ /** When the server read these numbers. The page runs the clock on from here. */
+ at:number;
+ /** The Overall ticks of rank 1. */
+ target:number|null;
+ best:{account:string;times:Record<string,number|null>}|null;
+ /** `times` holds the finish of each closed board, and null for an open one. */
+ runs:{account:string;state:'playing'|'waiting'|'done';clock:number;times:Record<string,number|null>}[];
+}
+// The race as a visitor sees it (race.js draws it). Each field is named here, so a new field of the race stays with the
+// owner. An open board says only that it is open: its ticks are a forecast, and the owner's list stands in the order of
+// that forecast, which is the plan. A held run and a run that is offline are both waiting.
+export function publicRace(race:Race):PublicRace{
+ const ticks=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?Math.round(v):null;
+ const times=(of:(id:string)=>unknown)=>Object.fromEntries(RACE_BOARDS.map(id=>[id,ticks(of(id))]));
+ const {best}=race;
+ return{at:race.at,target:ticks(race.target?.ticks),best:best?{account:best.account,times:times(id=>best.times[id])}:null,
+  runs:race.runs.map(r=>({account:r.account,state:r.state==='playing'||r.state==='done'?r.state:'waiting',clock:ticks(r.clock)??0,
+   times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;})}))};
+}
 export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[]){
  const s=trimState(state);
  const pick=(o:any,keys:readonly string[])=>{
@@ -283,6 +310,8 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
   return copy;
  });
  const out:any=pick(s,PUBLIC_KEYS);
+ // The owner's state has its own `race`, the plan of the main account: it does not travel.
+ if(s.splits)out.race=publicRace(s.splits);
  // Retained data still needs a fault flag; the collector's exception can contain private paths and names.
  if(s.stateError)out.stateError='Fleet data could not be refreshed; showing the last snapshot.';
  out.bots=bots;
