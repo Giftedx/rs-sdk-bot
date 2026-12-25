@@ -57,7 +57,7 @@ export interface FastStateRecord {
     /** Optional direct exact-JSON serializer by key index, bypassing lazy getter materialization on cache misses. */
     serialize?(index: number): string | undefined;
 }
-// A synthetic skilling run (tick-record-measure.ts) writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
+// A synthetic skilling run writes about 84 MB of raw JSON and 2.2-2.4 MB of gzip per
 // 6,000 ticks, at 0.23-0.25 ms of process CPU per tick. The cap bounds one record to about 36,000 such ticks.
 export const RECORD_MAX_RAW_BYTES = 512 * 2 ** 20;
 // Records kept per script. Replay reads the newest few; older ones are deleted when a new record starts.

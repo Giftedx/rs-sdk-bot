@@ -1005,7 +1005,7 @@ export interface CompanionJob {
 }
 
 // The jobs that the route's other accounts run beside the specialist: the holder hands over the staged kit
-// (scripts/aio-logistics.ts specialist-supplier) and each tank holds one Deserted Keep post (scripts/pvp-relog-combat.ts).
+// (scripts/aio-logistics.ts specialist-supplier) and each tank holds one Deserted Keep post (scripts/companion-tank.ts).
 export function companionJobs(o: {
     readonly account: string;
     readonly board: string;
@@ -1037,8 +1037,8 @@ export function companionJobs(o: {
     tanks.forEach((tank, post) => {
         jobs.push({
             account: tank,
-            script: 'scripts/pvp-relog-combat.ts',
-            args: ['--companion-tank', o.account, String(post), o.cap],
+            script: 'scripts/companion-tank.ts',
+            args: [o.account, String(post), o.cap],
             role: 'specialist-tank',
             goal: `${o.board} specialist ${o.account}: tank Keep post ${post}`,
             enabled: true,
