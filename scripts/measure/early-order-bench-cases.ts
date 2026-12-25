@@ -118,10 +118,14 @@ function ritualCases(): BenchCase[] {
         ],
         bank: items({ 303: 1, 590: 1, 1205: 1, [BRONZE_AXE]: 1, 1982: 1, [CHEESE]: 1 }),
     };
+    const bear = chain('extra:ritual-bear-stop', [`${ARENA} QUEST_PASSING_STOPS=1`, TREE], waterfall, s => line(s, /QUEST_PASSING_STOP \{"stop":"gnome-bear","item":2136,"took":1,/));
+    const four = ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 });
     return [
         chain('extra:ritual-bear-none', [ARENA, TREE], waterfall),
-        chain('extra:ritual-bear-stop', [`${ARENA} QUEST_PASSING_STOPS=1`, TREE], waterfall, s => line(s, /QUEST_PASSING_STOP \{"stop":"gnome-bear","item":2136,"took":1,/)),
-        ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 }),
+        bear,
+        // Fight Arena alone, stopped on the way to the bear and in its fight: the quest is complete, and the ritual kills the bear.
+        ...stoppedAt(bear, [800, 830], s => line(bothEntries(s), /MILESTONE complete /) && !line(s, /MILESTONE complete /)),
+        four, ...stoppedAt(four, [50, 100, 150], done),
         ritual('squire-three-meats', squire, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_CHICKEN]: 1 }),
         // An empty shelf: the sweep kills the cow and the chicken too.
         ritual('squire-rat-only', squire, { [RAW_RAT]: 1 }),

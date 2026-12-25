@@ -71,6 +71,7 @@ test('a stop case passes only when its two entries did what the settings of the 
     const nails = (first: readonly string[]) => pass('extra:steel-nails-12-superheat-stop-800', first,
         [`PACK_KEEP [${kit},{"id":1893,"amount":4,"held":4},{"id":995,"amount":100,"held":193}]`, 'RESULT ok steel-nails {"nails":12,"bars":6,"smithing":82,"mithrilAxe":false,"adamantAxe":true,"ticks":123}']);
     // The stop breaks off a cast. That is no use of the furnace.
-    expect(nails(['STEEL_NAILS_HEAT {"left":4,"err":"Error: worker finished: practice cut at tick 800"}'])).toBe(true);
-    expect(nails(['SMITH_SMELT {"bar":"steel","tries":0,"used":true,"ore":10,"bars":1,"want":6}'])).toBe(false);
+    expect(nails([teleport, 'STEEL_NAILS_HEAT {"left":4,"err":"Error: worker finished: practice cut at tick 800"}'])).toBe(true);
+    expect(nails([teleport, 'SMITH_SMELT {"bar":"steel","tries":0,"used":true,"ore":10,"bars":1,"want":6}'])).toBe(false);
+    expect(nails([])).toBe(false);
 });
