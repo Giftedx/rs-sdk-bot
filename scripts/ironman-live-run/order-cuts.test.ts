@@ -251,6 +251,20 @@ describe('the cuts of an account order', () => {
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
     });
 
+    test('gobdip-late plays the goblins after Pirate\'s Treasure and keeps the points of Hero\'s Quest and Legends\' Quest', () => {
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        const early = texts('qp-early-xp', cuts), late = texts('rune-mysteries', cuts), at = (word: string) => late.findIndex(t => t.includes(word));
+        expect(early.map(t => t.split(' ').at(2))).toEqual(['murder', 'itgronigen', 'drunkmonk']);
+        expect(['runemysteries', 'sweep hunt', 'sweep gobdip', 'sweep haunted', 'sweep blackknight'].map(at)).toEqual([0, 1, 2, 3, 4]);
+        for (const quest of ['drunkmonk', 'gobdip']) {
+            expect(NEXT.flatMap(row => texts(row, cuts)).filter(t => t.includes(`sweep ${quest}`)).length).toBe(1);
+        }
+        const planned = asAccount('HardRockCafe', () => planSchedule().order);
+        const before = (row: string) => planned.slice(0, planned.findIndex(s => s.id === row)).reduce((n, s) => n + s.qpGained, 0);
+        expect(before('heroes-quest')).toBe(55);
+        expect(before('legends-quest')).toBe(107);
+    });
+
     test('forging-laws keeps two laws from the Lundail row to the Superheat row', () => {
         const more = (row: string) => (runeHolds(row, NEXT, planHolds(['forging-laws'])).lawrune ?? 0) - (runeHolds(row, NEXT).lawrune ?? 0);
         const from = NEXT.indexOf('lundail-runes'), until = NEXT.indexOf('smith-superheat-shop-99');
