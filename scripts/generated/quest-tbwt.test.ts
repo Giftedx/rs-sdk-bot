@@ -274,11 +274,16 @@ test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear 
 });
 
 test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redundant Holy Lake and Musa Point detours', async () => {
-    const { tbwtBuyRumBeforeLubufu, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
+    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
 
     // Only buy rum before Lubufu when the peninsula spear loop already returned to Musa Point.
     expect(tbwtBuyRumBeforeLubufu(true)).toBe(true);
     expect(tbwtBuyRumBeforeLubufu(false)).toBe(false);
+
+    // The customs officer takes rum: a run that sails for a spear buys it on the way back (route run 51754004912, seed 9).
+    expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 12_527 })).toBe(false);
+    expect(tbwtBuyRumBeforeSpear({ spear: true, coins: 12_527 })).toBe(true);
+    expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 59 })).toBe(true);
 
     // Keep 1 karambwanji after Lubufu until burnt jogre bones are pasted or marinated.
     expect(tbwtPostLubufuKjiKeep({ hasMarinade: false, hasJogrePaste: false })).toBe(1);
