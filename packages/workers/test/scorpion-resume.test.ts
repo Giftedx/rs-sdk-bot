@@ -452,13 +452,13 @@ test('the rubies of the Myreque hellhound are the account\'s own once their tile
 });
 
 // Run 51795580461 seed 8: a ghast beside Curpile closed his chat box with each hit, and three talks of 120 ticks brought no page.
-test('a talk stops for the ghast that hits the account, and for no other', () => {
+test('a talk that lost its box stops for a visible ghast in combat beside the account, and for no other', () => {
     const ghast = { id: 1053, index: 6555, name: 'Ghast', combatLevel: 30, inCombat: true, distance: 1 };
     const hidden = { ...ghast, index: 6566, combatLevel: 0 }, idle = { ...ghast, index: 6567, inCombat: false }, far = { ...ghast, index: 6568, distance: 8 };
     const curpile = { id: 1051, index: 6569, name: 'Curpile Fyod', combatLevel: 0, inCombat: false, distance: 1 };
     expect(strikingGhast([curpile, hidden, idle, far])).toBeUndefined();
     expect(strikingGhast([curpile, hidden, { ...ghast, index: 1, distance: 2 }, ghast, far])?.index).toBe(6555);
     const script = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8');
-    expect(script).toContain('await killGhast(label);');
-    expect(script).toContain('() => !q.dialogOpen() && !!ghast()');
+    expect(script).toContain('if (i > 0) await killGhast(label);');
+    expect(script).toContain('shut => shut > 2 && !!ghast()');
 });

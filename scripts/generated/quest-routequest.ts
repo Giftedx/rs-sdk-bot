@@ -46,10 +46,11 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     // One dialog page per tick; on an option page the option matching the LAST pattern in `pats` that matches any
     // option is taken (so a later step beats an earlier one on a page that offers both).
-    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean, stop?: () => boolean): Promise<boolean> => {
-        for (let i = 0; i < maxTicks && !q.stats.died; i++) {
+    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean, stop?: (shutTicks: number) => boolean): Promise<boolean> => {
+        for (let i = 0, shut = 0; i < maxTicks && !q.stats.died; i++) {
             if (ok()) return true;
-            if (stop?.()) return false;
+            shut = q.dialogOpen() ? 0 : shut + 1;
+            if (stop?.(shut)) return false;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting && !skipClick?.()) {
                 const opts: any[] = d.options ?? [];
@@ -77,10 +78,11 @@ try {
     const talkChat = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, pick?: (o: string[]) => number | undefined): Promise<void> => {
         for (let i = 0; i < 3 && !ok(); i++) {
             await q.guard(label);
-            await killGhast(label);
+            // A visible ghast that only stands near does not close the box, so the kill waits for a talk that lost it.
+            if (i > 0) await killGhast(label);
             if (!q.npc(re)) await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 3 }]);
             await q.step(`${label} talk`, () => { const n = q.npc(re); return n ? q.talkTo(n) : q.waitTicks(1); }, () => q.dialogOpen(), 20, 4);
-            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick, undefined, () => !q.dialogOpen() && !!ghast());
+            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick, undefined, shut => shut > 2 && !!ghast());
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };

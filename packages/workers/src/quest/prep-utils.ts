@@ -623,8 +623,9 @@ export function isMyrequeCutsceneLevel(level: number): boolean {
 }
 
 /**
- * The ghast that hits the account at `reach` tiles or less. The charge of a druid pouch makes a ghast visible when it attacks,
- * and then it goes on. Each hit closes the chat box (ghast.rs2 [ai_opplayer2,ghast_vis]), so no talk beside it ends.
+ * The visible ghast in combat at `reach` tiles or less. The charge of a druid pouch makes a ghast visible when it attacks
+ * (ghast.rs2 [ai_opplayer2,ghast_invis]), and then it strikes each 4 ticks. Each strike closes the chat box
+ * (npc_combat_melee.rs2 [proc,playerhit_n_melee]), so a talk of more than 4 ticks does not end while it fights the account.
  */
 export function strikingGhast<T extends { name: string; combatLevel?: number; inCombat?: boolean; distance: number }>(npcs: readonly T[], reach = 2): T | undefined {
     return npcs.filter(n => /^ghast$/i.test(n.name) && (n.combatLevel ?? 0) > 0 && !!n.inCombat && n.distance <= reach).sort((a, b) => a.distance - b.distance)[0];
