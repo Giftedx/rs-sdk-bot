@@ -2150,6 +2150,10 @@ export function needsJungleBoat(quest: string | undefined, here: Tile, goal: Til
     return jungleFare(quest, here, goal) > 0;
 }
 
+/** A teleport that the pack pays now and that lands within 120 tiles of `start`. */
+export const packSpellNear = (acct: Account, start: Tile): boolean => loadTravel().some(t => t.run?.how === 'spell'
+    && t.to.level === start.level && cheb(t.to, start) <= 120 && travelAllowed(t, acct));
+
 export async function reachStart(
     s: Session,
     world: World,
@@ -2181,7 +2185,9 @@ export async function reachStart(
         (p.worldZ >= 3200 || (p.worldX >= 2550 && p.worldX < 2690 && p.worldZ >= 3050));
     const observatoryEast = quest === 'itgronigen' && !!p && start.level === 0 && eastOfPass({ x: p.worldX, z: p.worldZ, level: p.level }, acct());
     const jungleBoat = p ? jungleFare(quest, atTile(s), start) : 0;
-    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0)) {
+    if (jungleBoat || cure || cureReturn || totemMainland || observatoryEast || (quest === 'cog' && p?.level === 0 && p.worldX >= 2950 && p.worldZ < 3500 && start.level === 0
+        // The two boats take about 525 ticks from Shantay Pass. The Ardougne Teleport and its walk take about 100.
+        && !packSpellNear(accountWithoutReserve(accountOf(s), reserve), start))) {
         const fares = totemMainland ? 90 : cureReturn ? 30 : jungleBoat || 60;
         const label = jungleBoat ? quest : cure || cureReturn ? 'Scorpion antipoison' : totemMainland ? 'Tribal Totem' : observatoryEast ? 'Observatory' : 'Clock Tower';
         if (countItems(s.sdk.getState()?.inventory ?? [], COINS) < fares) throw Error(`missing 995:${fares} for ${label} boat route`);

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, catchMealSharks, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -398,6 +398,9 @@ test('morytaniaTeleRunes plans Falador/Camelot/Varrock teleports while preservin
     ]);
     // At or below law reserve (<= 12): withdraws nothing so PLAN_ROW_RESERVE (8) stays intact.
     expect(morytaniaTeleRunes(stock(12), 99, ['falador', 'camelot'])).toEqual([]);
+    // The last row keeps the laws of its own quests only.
+    expect(morytaniaTeleRunes(stock(4), 99, ['falador'], LAST_ROW_KEEP_LAWS)).toHaveLength(3);
+    expect(morytaniaTeleRunes(stock(3), 99, ['falador'], LAST_ROW_KEEP_LAWS)).toEqual([]);
     // Only 1 spare law (13 total): takes only the first affordable leg.
     expect(morytaniaTeleRunes(stock(13), 99, ['falador', 'camelot'])).toEqual([
         { id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 },
@@ -492,5 +495,5 @@ test('a passing visit starts only beside its shop, with the coins in the pack', 
     expect(passingBuySkip('warhammer', dock, 3_706, 1)).toBe('owned');
     expect(passingBuySkip('warhammer', { x: 2725, z: 3485, level: 0 }, 3_706, 0)).toBe('far');
     expect(passingBuySkip('warhammer', null, 3_706, 0)).toBe('far');
-    expect(passingBuySkip('mould', { x: 2968, z: 3205, level: 0 }, 8_989, 0)).toBeNull();
+    expect(passingBuySkip('mould', { x: 3302, z: 3165, level: 0 }, 118, 0)).toBeNull();
 });

@@ -490,7 +490,7 @@ export async function runWool(
         const farOrCrossZone = !p || p.level !== level || (p.worldZ >= 6400) !== (z >= 6400) || Math.abs(p.worldX - x) + Math.abs(p.worldZ - z) > 80;
         if (useRouter || farOrCrossZone) {
             const to = { x, z, level };
-            const bridge = opts.questBalls === 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
+            const bridge = (opts.questBalls ?? 0) >= 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
             const r = await goTo(s, await getWorld(), to, accountOf(s),
                 bridge ? { precomputedPlan: bridge } : farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
