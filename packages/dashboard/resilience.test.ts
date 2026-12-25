@@ -37,7 +37,7 @@ test('the visible observations bar cannot label a failed state build live',()=>{
  const source=readFileSync(new URL('./operations.js',import.meta.url),'utf8');
  const code=source.slice(source.indexOf(' function statusBar(){'),source.indexOf(' const oldRender=render;'));
  const status={innerHTML:'',classList:{toggle:()=>{}}};
- new Function('S','status','E','age',`${code};statusBar();`)({now:Date.now(),stateError:'state unavailable'},status,String,String);
+ new Function('S','status','E','age','ago','document',`${code};statusBar();`)({now:Date.now(),stateError:'state unavailable'},status,String,String,String,{querySelector:()=>null});
  expect(status.innerHTML).toContain('State error');expect(status.innerHTML).not.toContain('Observations live');
 });
 
@@ -52,7 +52,7 @@ test('the hosted page labels a published file as a snapshot and gives its real a
  const source=readFileSync(new URL('./operations.js',import.meta.url),'utf8');
  const code=source.slice(source.indexOf(' function statusBar(){'),source.indexOf(' const oldRender=render;'));
  const status={innerHTML:'',classList:{toggle:()=>{}}},now=Date.now();
- new Function('S','status','E','age',`${code};statusBar();`)({now,hostedAge:420000},status,String,(t:number)=>String(now-t));
+ new Function('S','status','E','age','ago','document',`${code};statusBar();`)({now,hostedAge:420000},status,String,(t:number)=>String(now-t),String,{querySelector:()=>null});
  expect(status.innerHTML).toContain('Published snapshot');expect(status.innerHTML).toContain('420000 old');
 });
 
