@@ -11,8 +11,18 @@ import {
     JUNIOR_GONE_TICKS,
     juniorDefeated,
     motherTarget,
+    razmireVisitPlanks,
 } from '../../packages/workers/src/quest/horror';
 import { chooseFluffsBoy } from './quest-fluffs';
+
+test('a visit to Razmire buys the planks of the lighthouse bridge only while Horror from the Deep is open', () => {
+    expect(razmireVisitPlanks(6, false, 20, 5000)).toBe(8);
+    expect(razmireVisitPlanks(6, true, 20, 5000)).toBe(6);
+    expect(razmireVisitPlanks(0, false, 20, 5000)).toBe(0);
+    // Free slots and coins limit the extra planks, never those of In Search of the Myreque.
+    expect(razmireVisitPlanks(6, false, 7, 5000)).toBe(7);
+    expect(razmireVisitPlanks(6, false, 20, 600)).toBe(6);
+});
 
 test('only a fresh lethal hit on the final junior starts missile cover before the camera lock', () => {
     const junior = { id: 1347, hp: 0, lastCombatTick: 9439 };

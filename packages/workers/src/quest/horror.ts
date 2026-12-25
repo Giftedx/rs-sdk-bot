@@ -1,5 +1,18 @@
 import { meleeGap, npcDead, PROTECT } from '../../../core/src/prayer-guard';
 
+/** The planks that repair the bridge to the lighthouse (quest_horror.rs2). */
+export const HORROR_PLANKS = 2;
+
+/**
+ * The planks that a visit to Razmire's store buys: the `planks` of In Search of the Myreque, and those of Horror from the Deep
+ * while that quest is open. Horror from the Deep takes two from the bank, and the next plank spawns are at the Barbarian
+ * Outpost, 650 ticks from the last quests in Morytania. A plank takes a free slot and at most 100 coins.
+ */
+export function razmireVisitPlanks(planks: number, horrorDone: boolean, freeSlots: number, coins: number): number {
+    if (planks <= 0 || horrorDone) return planks;
+    return Math.max(planks, Math.min(planks + HORROR_PLANKS, freeSlots, Math.floor(coins / 100)));
+}
+
 // The junior's death animation is the last opportunity to switch before the
 // dialogue and spawn camera. The first active form starts in applayer2.
 export function juniorDefeated(n: any, st: any): boolean {
