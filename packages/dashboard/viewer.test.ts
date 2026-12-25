@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {installViewerBridge,viewerAssetRoute,viewerBridgeSource} from './viewer';
 
 function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/our-names') {
-    const messages:{data:any;origin:string}[]=[],frames:(()=>void)[]=[];
+    const messages:{data:any;origin:string}[]=[],frames:((now?:number)=>void)[]=[];
     let requests=0,fetchFails=false;
     class GL {
         canvas={tagName:'CANVAS',isConnected:true,tabIndex:0,width:640,height:320};
@@ -20,9 +20,9 @@ function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/ou
     const host:any={URL,location:{origin:'http://localhost:3102',href:'http://localhost:3102/viewer/?fps=20'},
         parent:{postMessage(data:any,origin:string){messages.push({data,origin});}},WebGL2RenderingContext:GL,
         fetch:async()=>{requests++;if(fetchFails)throw new Error('offline');return new Response(JSON.stringify(list));},
-        requestAnimationFrame(callback:()=>void){frames.push(callback);},addEventListener(){}};
+        requestAnimationFrame(callback:(now?:number)=>void){frames.push(callback);},addEventListener(){}};
     const gl=new GL();
-    const frame=()=>{for(const callback of frames.splice(0))callback();};
+    const frame=(now?:number)=>{for(const callback of frames.splice(0))callback(now);};
     const geometry=()=>{gl.framebuffer={};gl.clear();gl.drawElementsInstanced(4,36,0,0,1);};
     const present=()=>{gl.framebuffer=null;gl.drawArraysInstanced(4,0,3,1);};
     const consume=async()=>{const response=await host.fetch(hide);return response.json();};
@@ -252,15 +252,84 @@ test('the [ and ] keys step through the page accounts, not the viewer roster',()
  expect(b.messages.filter(m=>m.data.atlasStep)).toHaveLength(2);expect(stopped).toBe(2);
 });
 
-test('a ResizeObserver loop report does not fail the view; another window error does',()=>{
- const b=browser();let onError:any;
- b.host.addEventListener=(t:string,fn:any)=>{if(t==='error')onError=fn;};
- installViewerBridge(b.host);
- onError({message:'ResizeObserver loop completed with undelivered notifications.'});
- onError({message:'ResizeObserver loop limit exceeded'});
- expect(b.states().filter(s=>s?.state==='error')).toHaveLength(0);
- onError({message:'TypeError: x is undefined'});
- expect(b.states().at(-1).state).toBe('error');
+// The serialized bridge with a clock. pass(ms) runs animation frames, one each 50 ms; draw puts a viewer frame in each.
+function faultyViewer(){
+ const b=browser(),on:Record<string,any>={};let now=1000;
+ b.host.addEventListener=(t:string,fn:any)=>{on[t]=fn;};
+ b.host.document={addEventListener:(t:string,fn:any)=>{on[t]=fn;},querySelector:()=>null};
+ new Function('window',viewerBridgeSource())(b.host);
+ const pass=(ms:number,draw?:()=>void,step=50)=>{for(let t=0;t<ms;t+=step){now+=step;draw?.();b.frame(now);}};
+ const drawn=()=>{b.geometry();b.present();};
+ const ready=()=>{pass(100,drawn);expect(b.states().at(-1).state).toBe('ready');};
+ return {...b,on,pass,drawn,ready,faults:()=>b.states().filter(s=>s?.state==='error').map(s=>s.detail)};
+}
+const viewerFault=()=>({message:"TypeError: Cannot read properties of undefined (reading 'frameIds')"});
+
+test('after an error the view stays while it still draws',()=>{
+ const v=faultyViewer();v.ready();
+ const draws=['drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','clear','getExtension'],own=()=>draws.map(k=>(v.gl as any)[k]),before=own();
+ v.on.error(viewerFault());expect(own()).not.toEqual(before);
+ v.pass(100,v.drawn);expect(own()).toEqual(before);
+ // The same error in every frame, after the frame is drawn, for a minute.
+ for(let i=0;i<1200;i++){v.drawn();v.on.error(viewerFault());v.pass(50);}
+ v.pass(100,v.drawn);v.pass(60_000);
+ expect(v.faults()).toEqual([]);
+});
+
+test('an error that stops the frames fails the view after 3 seconds, once',()=>{
+ const v=faultyViewer();v.ready();
+ v.on.error(viewerFault());v.pass(2900,()=>v.on.error(viewerFault()));expect(v.faults()).toEqual([]);
+ v.pass(200);expect(v.faults()).toEqual(['The 3D view stopped after an error.']);
+ v.on.error(viewerFault());v.pass(5000);expect(v.faults()).toHaveLength(1);
+});
+
+test('a cleared screen, an off-screen draw and an empty draw are no new frame',()=>{
+ const v=faultyViewer();v.ready();v.on.error(viewerFault());
+ v.pass(3200,()=>{v.geometry();v.gl.framebuffer=null;v.gl.clear();v.gl.drawArraysInstanced(4,0,3,0);});
+ expect(v.faults()).toHaveLength(1);
+});
+
+test('each error gets the full wait, also when one comes just after a frame',()=>{
+ const v=faultyViewer();v.ready();
+ v.on.error(viewerFault());v.pass(2900);v.drawn();v.on.error(viewerFault());
+ v.pass(2900);expect(v.faults()).toEqual([]);
+ v.pass(200);expect(v.faults()).toHaveLength(1);
+});
+
+test('a blocked or hidden page uses up none of the wait',()=>{
+ const v=faultyViewer();v.ready();v.on.error(viewerFault());
+ // Ten animation frames in 100 seconds: the page was hidden or busy between them.
+ v.pass(100_000,undefined,10_000);expect(v.faults()).toEqual([]);
+ v.drawn();v.pass(60_000);expect(v.faults()).toEqual([]);
+});
+
+test('a view that draws with the multi-draw extension passes the wait',()=>{
+ const v=faultyViewer(),ext=v.gl.getExtension('WEBGL_multi_draw_instanced'),plain=v.gl.extension.multiDrawArraysInstancedWEBGL;v.ready();
+ const own=ext.multiDrawArraysInstancedWEBGL;expect(own).not.toBe(plain);
+ const present=()=>{v.gl.framebuffer=null;ext.multiDrawArraysInstancedWEBGL(4,new Int32Array([0]),0,new Int32Array([3]),0,new Int32Array([1]),0,1);};
+ v.on.error(viewerFault());expect(ext.multiDrawArraysInstancedWEBGL).not.toBe(own);
+ v.pass(100,present);expect(ext.multiDrawArraysInstancedWEBGL).toBe(own);
+ v.pass(5000);expect(v.faults()).toEqual([]);
+});
+
+test('an error while the scene loads fails the view only if no frame follows',()=>{
+ const v=faultyViewer();
+ v.on.unhandledrejection({reason:new Error('Failed to fetch')});v.pass(2900);expect(v.faults()).toEqual([]);
+ v.pass(200);expect(v.faults()).toEqual(['The 3D view could not load.']);
+ const late=faultyViewer();late.on.unhandledrejection({reason:new Error('one map square')});
+ late.pass(1000);late.ready();late.pass(5000);expect(late.faults()).toEqual([]);
+ // The error comes after the first frame is drawn and before the bridge reports the view as ready.
+ const first=faultyViewer();first.drawn();first.on.error(viewerFault());first.pass(50);
+ expect(first.states().at(-1).state).toBe('ready');first.pass(100,first.drawn);first.pass(5000);expect(first.faults()).toEqual([]);
+});
+
+test('a ResizeObserver loop report and an aborted request start no wait; a lost graphics context fails at once',()=>{
+ const v=faultyViewer();v.ready();
+ v.on.error({message:'ResizeObserver loop completed with undelivered notifications.'});
+ v.on.error({message:'ResizeObserver loop limit exceeded'});
+ v.on.unhandledrejection({reason:Object.assign(new Error('aborted'),{name:'AbortError'})});
+ v.pass(10_000);expect(v.faults()).toEqual([]);
+ v.on.webglcontextlost();expect(v.faults()).toEqual(['The 3D view lost its graphics context.']);
 });
 
 test('after a page follow the opponent is the new player\'s, though the viewer URL still names the old one',async()=>{
