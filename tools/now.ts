@@ -487,16 +487,17 @@ if(import.meta.main){
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
     try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
-    // A dynamic import: tools/ci-gate.ts imports this file, and the board lines load the planner.
-    const boardsPromise=import('./ironman-boards').then(m=>m.readIronmanBoards(main,Date.now())).catch(()=>null);
-    // A dynamic import: tools/ci-gate.ts imports this file, and the Ironman rows load the planner.
+    // A dynamic import: tools/ci-gate.ts imports this file, and the Ironman lines load the planner.
     const ironmanPromise=import('./ironman-now').catch(()=>null);
-    const [state,procs,hereCheckout,mainCheckout,progress,ironmanMod,ironmanBoards]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,ironmanPromise,boardsPromise]);
-    let ironman:{lines:string[];alerts:string[]}|null=null;
+    const [state,procs,hereCheckout,mainCheckout,progress,ironmanMod]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,ironmanPromise]);
+    let ironman:{lines:string[];alerts:string[]}|null=null,ironmanBoards:{lines:string[];alerts:string[]}|null=null;
     try{
         if(ironmanMod){
             const runners=procs===null?null:new Set(procs.filter(p=>p.scripts.includes('live-runner.ts')&&p.account).map(p=>p.account!.toLowerCase()));
-            ironman=ironmanMod.ironmanLines(ironmanMod.readIronmanRows(main,runners,Date.now()));
+            const report=ironmanMod.ironmanReport(main,runners,Date.now());
+            ({ironman,ironmanBoards}=report);
+            // A finished run cannot use a lever, so its stage audit is no alert.
+            audits=audits?.filter(a=>!report.finished.has(a.account))??null;
         }
     }catch{/* unreadable runs print as not known */}
     for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman,ironmanBoards,audits},Date.now()))console.log(line);

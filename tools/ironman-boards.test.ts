@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ironmanAccounts, ironmanHiscoresPath, plannedFinishes, readIronmanBoards, RUNNER_SCRIPT } from './ironman-boards';
-import { boardIdOf, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
+import { ironmanAccounts, ironmanHiscoresPath, readIronmanBoards, RUNNER_SCRIPT } from './ironman-boards';
+import { readRace } from './race-read';
+import { boardMax, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
 
 test('ironmanAccounts takes each enabled live-runner job once, its --account before its account field', () => {
     expect(ironmanAccounts({ jobs: [
@@ -19,15 +20,21 @@ test('ironmanAccounts takes each enabled live-runner job once, its --account bef
     expect(ironmanAccounts(null)).toEqual([]);
 });
 
-test('plannedFinishes maps each hiscore category to the planner board finish, null when the plan has none', () => {
-    const p = plannedFinishes([{ id: 'overall', finish: 300 }, { id: 'cooking', finish: 50 }, { id: 'questpoints', finish: null }, { id: 'runecraft', finish: 7 }]);
-    expect(p.size).toBe(22);
-    expect([p.get(0), p.get(8), p.get(100), p.get(21), p.get(1)]).toEqual([null, 50, null, 7, null]);
-    const complete = ironmanBoards().map(b => ({ id: boardIdOf(b.category)!, finish: 500 }));
-    const previous = plannedFinishes(complete.filter(b => b.id !== 'slayer'), 145);
-    expect([previous.get(0), previous.get(19), previous.get(21), previous.get(100)]).toEqual([null, null, 500, null]);
-    const current = plannedFinishes(complete, 147);
-    expect([current.get(0), current.get(19), current.get(100)]).toEqual([500, 500, 500]);
+test('a finished run gives no line and no alert, and the Overall of a run in play is the one of the race', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ironman-boards-'));
+    try {
+        const file = ironmanHiscoresPath(root), takenAt = '2026-12-17T07:00:00.000Z', now = Date.parse(takenAt) + 60_000;
+        mkdirSync(join(file, '..'), { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: ['Finished', 'Runner'].map(account => ({ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] })) }));
+        // A rival is first on each board. `Finished` has every board, and `Runner` has some levels.
+        const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, total: 3, rows: [['rival', 100, boardMax(b.category)], ['finished', 200, boardMax(b.category)], ['runner', 10, 5]].map(([name, ticks, level], i) => ({ rank: i + 1, name, level, ticks })) }));
+        writeFileSync(file, JSON.stringify({ base: 'b', takenAt, points: {}, boards }));
+        const out = readIronmanBoards(root, now)!, overall = readRace(root, now).runs.find(r => r.account === 'Runner')!.splits.find(s => s.id === 'overall')!;
+        expect(out.lines.length).toBeGreaterThan(0);
+        expect([...out.lines, ...out.alerts].filter(l => l.includes('Finished'))).toEqual([]);
+        expect(out.alerts).toEqual([expect.stringContaining('(Runner: ')]);
+        expect(out.lines.join('\n')).toContain(`Overall rival done at 100 vs ${overall.ticks!.toLocaleString('en-US')},`);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('readIronmanBoards reads swarm.json and the snapshot of the main checkout, and makes no request', () => {
@@ -46,8 +53,8 @@ test('readIronmanBoards reads swarm.json and the snapshot of the main checkout, 
         expect(readIronmanBoards(root, Date.parse(takenAt) + 3 * 60_000)!.lines).toEqual(['ironman-boards Us rank 1 on 1 of 1, maxed 0 (snapshot 3 min old)']);
         writeFileSync(file, JSON.stringify({ takenAt: 'never', points: {}, boards: [] }));
         expect(readIronmanBoards(root, 0)!.lines).toEqual(['ironman-boards Us on no Iron Man board (snapshot age not known)']);
-        // Production 22-board schedule projects finite Slayer and Quest Points (147 QP) finishes rather than "no plan finish".
-        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'MoreHaggis'] }] }));
+        // The race forecasts a finite Slayer and Quest Points (147 QP) finish rather than "no plan finish".
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account: 'MoreHaggis', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'MoreHaggis'] }] }));
         writeFileSync(file, JSON.stringify({
             base: 'b', takenAt, points: {},
             boards: [

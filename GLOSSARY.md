@@ -415,10 +415,10 @@ _Source_: `packages/core/src/leg-cache.ts`, `packages/core/src/walk-leg.ts`
 **Board clock**:
 The time of a run on every open board: its logged-in ticks plus 6 for each relog. All 22 boards share this one clock, and a board keeps the clock value at which it completes.
 _Avoid_: playtime (it has no relog cost), wall time
-_Source_: `scripts/ironman-live-run/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
+_Source_: `tools/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
 
 **Split**:
-One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the usual ticks of each row still to play. The usual ticks of a row are the middle one of its last three passes by our runs. Its difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
+One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the expected ticks of each row still to play. A run with its own order expects the ticks of the practice run of that order. Another run expects the usual ticks of a row: the middle one of its last three passes by our runs. The difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
 _Avoid_: lap, milestone
 _Source_: `packages/planner/src/race-splits.ts`
 
@@ -431,6 +431,11 @@ _Source_: `openTrack` in `packages/dashboard/race.js`
 The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
 _Avoid_: target, record (our own best run)
 _Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
+
+**Usual miss**:
+The mean difference between the Overall forecast and the later finish, over our finished runs at the same part of the run. The forecast shows it as "give or take". A run is level with rank 1 while the difference is smaller than the usual miss.
+_Avoid_: error bar, confidence
+_Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
 
 **Board-ticks**:
 The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.

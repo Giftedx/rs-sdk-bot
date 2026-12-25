@@ -1,5 +1,5 @@
 // The splits of one live Iron Man run, as a speedrun timer shows them: one clock, one line for each of the 22 boards,
-// each against the best finished run. Pure: scripts/ironman-live-run/race-read.ts reads the files, the dashboard's Race panel and
+// each against the best finished run. Pure: tools/race-read.ts reads the files, the dashboard's Race panel and
 // `bun tools/race.ts` draw the result.
 import { boardIdOf, boardMax, ironmanBoards, OVERALL_CATEGORY, QP_CATEGORY, type IronSnapshot } from './ironman-hiscores';
 
@@ -25,9 +25,10 @@ export interface RaceStage {
     row: string;
     title: string;
     detail: string;
-    /** The place of the row in the order, from 1, and the number of rows. */
+    /** The number of plan rows that passed plus 1, and the number of rows. */
     place: number;
     of: number;
+    /** The board ticks of the stage: its logged-in ticks plus 6 for each relog in it. */
     ticks: number;
     planned: number | null;
     idlePct: number | null;
@@ -48,6 +49,12 @@ export interface RaceRun {
     open: number;
     /** The run's Overall finish against the time to beat (`Race.target`); negative is ahead of rank 1. Null when either is not known. */
     toBeat: number | null;
+    /** The usual miss of the Overall forecast at this point of the run, in ticks. Null when Overall is finished or has no forecast. */
+    miss: number | null;
+    /** Where the ticks of the rows to play come from, in plain words. */
+    source: string | null;
+    /** One plain sentence for each row that waits. */
+    waiting: string[];
     /** The sum of the 22 board times; null while a board has no time. */
     score: number | null;
     delta: number | null;
@@ -63,7 +70,8 @@ export interface Race { at: number; snapshotAt: number | null; target: Target | 
 /** The account that finished Overall first, and its board time. */
 export interface Target { name: string; ticks: number }
 
-export interface FinishedRun { account: string; score: number; times: Record<string, number> }
+/** `rank` is the place on the Iron Man Overall board; null for an account that is not on the Iron Man boards. */
+export interface FinishedRun { account: string; score: number; times: Record<string, number>; rank?: number | null }
 
 export interface RunInput {
     account: string;
@@ -76,10 +84,21 @@ export interface RunInput {
     current: { row: string; ticks: number; idlePct: number | null } | null;
     /** The clock at which a passed row completed each board. It stands in until the hiscores show the board. */
     settled: Readonly<Record<string, number>>;
+    source?: string | null;
+    waiting?: string[];
 }
 
 /** The number of boards of a run: Overall, 20 skills, Quest Points. */
 export const BOARD_COUNT = ironmanBoards().length;
+
+/**
+ * The usual miss of the Overall forecast by the share of the forecast that is played. It is the mean miss over six
+ * finished runs at 10%, 25%, 50% and 75% of their Overall time. Each run was forecast two ways, from the passes of the
+ * other runs and from practice ticks, and the way that missed more sets the step.
+ */
+const USUAL_MISS: readonly { from: number; ticks: number }[] = [{ from: 0.75, ticks: 6_500 }, { from: 0.5, ticks: 8_000 }, { from: 0, ticks: 14_000 }];
+/** The usual miss at clock `clock` of an Overall forecast of `overall` ticks. */
+export const usualMiss = (clock: number, overall: number): number => USUAL_MISS.find(step => clock >= step.from * overall)!.ticks;
 
 const SKILL_WORD: Readonly<Record<string, string>> = {
     wc: 'Woodcutting', fm: 'Firemaking', rc: 'Runecraft', herb: 'Herblore', smith: 'Smithing', fletch: 'Fletching', cook: 'Cooking',
@@ -131,7 +150,7 @@ export function finishedRun(snapshot: IronSnapshot | null, account: string): Fin
         times[id] = row.ticks;
         score += row.ticks;
     }
-    return { account, score, times };
+    return { account, score, times, rank: rows.get(boardIdOf(OVERALL_CATEGORY)!)!.rank || null };
 }
 
 /** The boards of a finished run in the order that it completed them, each against the best finished run. */
@@ -147,6 +166,10 @@ export function overallTarget(snapshot: IronSnapshot | null): Target | null {
     const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[0];
     return top && top.level >= boardMax(OVERALL_CATEGORY) ? { name: top.name, ticks: top.ticks } : null;
 }
+
+/** The accounts with every board complete, on the hiscores or on their receipts. */
+export const finishedAccounts = (race: Race): Set<string> =>
+    new Set([...race.finished.map(f => f.account), ...race.runs.filter(r => r.state === 'done').map(r => r.account)]);
 
 /** The finished run with the lowest score. */
 export function bestRun(runs: readonly FinishedRun[]): FinishedRun | null {
@@ -192,10 +215,12 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
             leader: top ? { name: top.name, ticks: top.ticks, done: top.level >= boardMax(category) } : null,
         };
     });
-    const skillTimes = splits.filter(s => s.id !== boardIdOf(OVERALL_CATEGORY) && s.id !== boardIdOf(QP_CATEGORY)).map(s => s.ticks);
+    // Overall completes with the last skill, also before the hiscores show it.
+    const skills = splits.filter(s => s.id !== boardIdOf(OVERALL_CATEGORY) && s.id !== boardIdOf(QP_CATEGORY));
     const overall = splits.find(s => s.id === boardIdOf(OVERALL_CATEGORY))!;
-    if (overall.state !== 'done' && skillTimes.every(x => x !== null)) {
-        overall.ticks = Math.max(...skillTimes as number[]);
+    if (overall.state !== 'done' && skills.every(s => s.ticks !== null)) {
+        overall.ticks = Math.max(...skills.map(s => s.ticks!));
+        if (skills.every(s => s.state === 'done')) overall.state = 'done';
         if (best) overall.delta = overall.ticks - best.times[overall.id]!;
     }
     const target = overallTarget(snapshot);
@@ -211,11 +236,15 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         clock: input.clock,
         stage: cur ? {
             row: cur.row, title: rowTitle(cur.row, input.order[at]?.label ?? ''), detail: input.order[at]?.label ?? cur.row,
-            place: at + 1, of: input.order.length, ticks: cur.ticks, planned, idlePct: cur.idlePct,
+            place: input.order.filter(r => input.passed.has(r.id) && r.id !== cur.row).length + 1, of: input.order.length,
+            ticks: cur.ticks, planned, idlePct: cur.idlePct,
         } : null,
         next: left.slice(0, 3).map(r => rowTitle(r.id, r.label)),
         splits, done, open: BOARD_COUNT - done, score,
         delta: score !== null && best ? score - best.score : null,
         toBeat: target && overall.ticks !== null ? overall.ticks - target.ticks : null,
+        miss: overall.state !== 'done' && overall.ticks !== null ? usualMiss(input.clock, overall.ticks) : null,
+        source: input.source ?? null,
+        waiting: input.waiting ?? [],
     };
 }

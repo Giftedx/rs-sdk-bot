@@ -3,14 +3,14 @@
 // A row shows whether the account is logged in, its current plan stage, the stage's logged-in ticks against the
 // planner's ticks for the row (plan-stages.ts planRowTicks), the idle share of its last LIVE_HEALTH line, and the hold
 // that stops it (owner-hold.ts liveHold).
-// No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
+// The file lies in tools/, which no worker release holds (packages/core/src/worker-release.ts): an edit restarts no run.
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { RUNNER_SCRIPT } from '../../packages/planner/src/ironman-hiscores';
-import { liveHold, stopped } from './owner-hold';
-import { planRowTicks } from './plan-stages';
-import { currentStage, stateFileFor, type CurrentStage as StageState } from './stage-receipt';
-import { stageLogPath, stageLogsFor } from './stage-logs';
+import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
+import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
+import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
+import { currentStage, stateFileFor, type CurrentStage as StageState } from '../scripts/ironman-live-run/stage-receipt';
+import { stageLogPath, stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
 
 export { RUNNER_SCRIPT };
 // A status file written less than this long ago belongs to a logged-in session.
@@ -120,16 +120,22 @@ export function holdText(hold: string | null, firstLine: (file: string) => strin
     return `stop file ${shortPath(stop[1]!)}${text ? `: "${text.slice(0, 120)}"` : ''}`;
 }
 
-/** A part of a stage log in one login session: the first and the last session tick that its lines gave. */
-export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean }
-/** The spans of one stage log, read line by line, so a later read takes only the new bytes. */
-export interface LogCount { size: number; rest: string; account: string | undefined; spans: LogSpan[] }
-export const emptyCount = (): LogCount => ({ size: 0, rest: '', account: undefined, spans: [] });
+/**
+ * A part of a stage log in one login session: the first and the last session tick that its lines gave. `relogs` is set
+ * when the part holds more sessions than one: the logins after its first login.
+ */
+export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean; relogs?: number }
+/** The spans of one stage log, read line by line, so a later read takes only the new bytes. `step` holds the spans at the start of the plan step that runs. */
+export interface LogCount { size: number; rest: string; account: string | undefined; spans: LogSpan[]; step: { spans: number; last: LogSpan | undefined } }
+export const emptyCount = (): LogCount => ({ size: 0, rest: '', account: undefined, spans: [], step: { spans: 0, last: undefined } });
 
 const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
 // The last line of a session: its ticks from the login to the logout.
 const LEDGER = /^LEDGER ticks=(\d+)\b(?:.*\bbot=(\S+))?/;
 const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
+// scripts/route/retry-safe-stop.ts writes this line after each run of its worker. The worker logs in again and again, and
+// most of its sessions leave no line in the log.
+const WRAPPED = /^RETRY_SAFE_STOP attempt=\d+ RESULT .*?\bticks=(\d+)\b(?:.*?\brelogs=(\d+)\b)?/;
 // A new session has a health line well before this tick.
 const FIRST_LINE_TICKS = 400;
 // A health line can come this many ticks late: after the LEDGER line of its own session.
@@ -137,19 +143,32 @@ const LATE_LINE_TICKS = 20;
 /**
  * Adds `text` to the count. An attempt header starts a span. So does a login after the account's own LEDGER line, and a
  * tick that falls (a relog with no LEDGER line). A helper bot writes in the same log: its LEDGER line names it, and its
- * login line comes while the session of the account is open.
+ * login line comes while the session of the account is open. A RETRY_SAFE_STOP line has the ticks and the relogs of all
+ * sessions since its step started, so it takes the place of the lines that those sessions left.
  */
 export function countLog(count: LogCount, text: string): void {
     const lines = (count.rest + text).split('\n');
     count.rest = lines.pop()!;
     const { spans } = count;
     const open = (at: number, login: boolean) => spans.push({ at, login, first: undefined, last: 0, closed: false });
+    const startStep = () => { const last = spans.at(-1); count.step = { spans: spans.length, last: last && { ...last } }; };
     for (const raw of lines) {
         const line = raw.trim();
         const attempt = ATTEMPT.exec(line);
         if (attempt) {
             count.account = attempt[2] ?? count.account;
             open(Date.parse(attempt[1]!) || (spans.at(-1)?.at ?? 0), false);
+            startStep();
+            continue;
+        }
+        if (line.startsWith('PLAN_ROW_STEP ')) { startStep(); continue; }
+        const wrapped = WRAPPED.exec(line);
+        if (wrapped) {
+            const { step } = count;
+            spans.length = step.spans;
+            if (step.last) spans[step.spans - 1] = step.last;
+            spans.push({ at: step.last?.at ?? 0, login: true, first: 0, last: Number(wrapped[1]), closed: true, relogs: Number(wrapped[2] ?? 0) });
+            startStep();
             continue;
         }
         if (LOGIN.test(line)) {
@@ -176,7 +195,11 @@ export function countLog(count: LogCount, text: string): void {
             if (t > FIRST_LINE_TICKS) span.login = false;
         }
         span.last = t;
-        if (ledger) span.closed = true;
+        if (ledger) {
+            span.closed = true;
+            // The session of the step before can end after the line that starts the step.
+            if (spans.length === count.step.spans && count.step.last?.first !== undefined) startStep();
+        }
     }
 }
 
@@ -214,9 +237,10 @@ function readTail(file: string, bytes: number): string {
 
 /**
  * The rows of the live Ironman runs of the main checkout. `runnerAccounts` holds the `--account` of each live runner
- * process, lower case; null when the process scan failed.
+ * process, lower case; null when the process scan failed. `planTicks` gives the planner's ticks of a row. It simulates the
+ * order of the account, so a reader that does not need `planned` passes null.
  */
-export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string> | null, now: number): IronmanRow[] {
+export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string> | null, now: number, planTicks: typeof planRowTicks | null = planRowTicks): IronmanRow[] {
     const swarmFile = join(main, 'swarm.json');
     if (!existsSync(swarmFile)) return [];
     const swarmText = readFileSync(swarmFile, 'utf8');
@@ -240,7 +264,7 @@ export function readIronmanRows(main: string, runnerAccounts: ReadonlySet<string
         }
         const row = tail?.row ?? stage?.stage.replace(/^plan-\d+-/, '') ?? null;
         let planned: number | null = null;
-        try { planned = row ? planRowTicks(row, job.account) ?? null : null; } catch { /* the planner did not load */ }
+        try { planned = row ? planTicks?.(row, job.account) ?? null : null; } catch { /* the planner did not load */ }
         const hold = holdText(liveHold(job.account, undefined, () => swarmText, f => stopped(f, main)), file => {
             try { return readFileSync(file, 'utf8').split(/\r?\n/)[0]!.trim() || null; } catch { return null; }
         });

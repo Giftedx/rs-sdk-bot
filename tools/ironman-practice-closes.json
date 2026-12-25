@@ -1,0 +1,28 @@
+{
+  "HaggisNew": {
+    "run": "51697512011",
+    "closes": {
+      "attack": "knight-coins",
+      "thieving": "thieve-knights",
+      "woodcutting": "wc-3t-draynor",
+      "firemaking": "wc-3t-draynor",
+      "strength": "monkey-madness",
+      "hitpoints": "monkey-madness",
+      "cooking": "fish-3t-shilo",
+      "fishing": "fish-3t-shilo",
+      "mining": "mine-zoo-iron",
+      "defence": "dragon-slayer",
+      "crafting": "craft-flax",
+      "fletching": "fletch-willow",
+      "smithing": "smith-superheat-shop-99",
+      "ranged": "ranged-dragons",
+      "magic": "watchtower",
+      "agility": "qp-troll-chain",
+      "prayer": "legends-quest",
+      "herblore": "herb-druids",
+      "slayer": "slayer-99",
+      "runecraft": "rc-fire-yanille",
+      "questpoints": "qp-fenkenstrain"
+    }
+  }
+}
