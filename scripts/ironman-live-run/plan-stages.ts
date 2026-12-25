@@ -260,7 +260,7 @@ const GUILD_DOOR = { skill: 'Magic', level: 66 };
 export const SLAYER_ROW_LAWS = 56;
 /** Its air runes: a Camelot Teleport takes 5, and the loot brings the rest. */
 export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:140`;
-export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=40000';
+export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
