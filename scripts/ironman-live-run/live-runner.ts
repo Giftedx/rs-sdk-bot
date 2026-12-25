@@ -679,8 +679,9 @@ export async function runInProcessStage(
  * Pins this process to the release it loaded (packages/core/src/release-pin.ts): from here on each module that a stage
  * imports comes from the snapshot of that release, and each child process and Worker thread takes the same pin. A pull
  * in the middle of a plan row then stops no step (plan-row-live.ts holdIfReleaseMoved); the runner takes the new release
- * at a later stage edge (main, session-plan.ts keepsPinnedRelease). A release that moved while the snapshot was read ends the run before any login, as
- * release-paused, so that the swarm starts it again on the new code. ready-rows.json is read only before the first login.
+ * at a later stage edge (main, session-plan.ts keepsPinnedRelease). A release that moved while the snapshot was read ends
+ * the run before any login, as release-paused, so that the swarm starts it again on the new code. ready-rows.json is read
+ * only before the first login.
  */
 export async function pinLoadedRelease(
     release: string,
@@ -981,7 +982,7 @@ async function main(): Promise<void> {
             const startMs = Date.now();
             // The revision of the code this stage loads, read now without blocking a carried session's event loop. A stage on
             // the pinned release after a pull keeps the revision of the stage before.
-            const sourceAtStart = (moved ? releaseSource : null) ?? sourceRevisionAsync(ROOT);
+            const sourceAtStart: ReturnType<typeof sourceRevisionAsync> = (moved ? releaseSource : null) ?? sourceRevisionAsync(ROOT);
             releaseSource = sourceAtStart;
             appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 

@@ -50,7 +50,6 @@ export function createReleasePin(release: string, base = repoRoot, opts: {
     startOnly?: readonly string[];
     now?: number;
     roots?: readonly string[];
-    json?: readonly string[];
     releaseFiles?: (base: string) => readonly string[];
 } = {}): string {
     const dir = pinDir(base), roots = [...opts.roots ?? PIN_ROOTS];
@@ -59,8 +58,7 @@ export function createReleasePin(release: string, base = repoRoot, opts: {
         const abs = join(base, rel), s = statSync(abs);
         return { size: s.size, mtimeMs: s.mtimeMs, sha: sha256(readFileSync(abs)) };
     };
-    const json = (opts.json ?? PINNED_JSON).filter(rel => existsSync(join(base, rel)));
-    for (const rel of [...codeFiles(base, roots), ...json]) {
+    for (const rel of [...codeFiles(base, roots), ...PINNED_JSON.filter(f => existsSync(join(base, f)))]) {
         const bytes = readFileSync(join(base, rel)), sha = sha256(bytes);
         code[rel] = sha;
         const blob = blobPath(dir, sha);
