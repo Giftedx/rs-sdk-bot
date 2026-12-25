@@ -2077,7 +2077,7 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
 // skips 5 to 15 tasks, and the necklace holds 8 charges.
 const NECKLACE_TICKS_PER_SKIP = 50, NECKLACE_XP_PER_SKIP = 130_000, NECKLACE_CHARGES = 8;
 /** Ticks that the necklace adds to the way to Chaeldar, by the parts that the bank lacks. */
-const NECKLACE_COST = { parts: 14, gem: 50, bar: 35 } as const;
+const NECKLACE_COST = { parts: 14, gem: 38, bar: 28 } as const;
 const HERQUIN = { x: 2945, z: 3335, level: 0 }, FALADOR_FURNACE = { x: 2974, z: 3369, level: 0 };
 /** The gold bar in the vault under Varrock West Bank (m49_153.jm2). A spell passes the gate north of it (blockrange=no). */
 const VAULT_BAR = { x: 3192, z: 9822 }, VAULT_GATE = { x: 3192, z: 9826, level: 0 };
@@ -2798,7 +2798,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || holdsGamesNecklace([i]));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
