@@ -812,6 +812,34 @@ test('a fire in the pen gives its own ashes, and no fire lights without a tinder
     } finally { clearInterval(timer); }
 });
 
+test('the wait for the ashes stands beside the fire, inside the sight of 15 tiles', async () => {
+    let tick = 0;
+    const listeners = new Set<() => void>();
+    const timer = setInterval(() => { tick++; for (const l of [...listeners]) l(); }, 0);
+    const state = { player: { worldX: 3203, worldZ: 3258, level: 0 }, inventory: [] as { id: number; count: number }[], groundItems: [] as { id: number; x: number; z: number }[] };
+    const s = {
+        tick: () => tick, onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); }, ended: new Promise(() => {}),
+        sdk: { getState: () => state },
+        direct: async () => { state.groundItems = []; state.inventory.push({ id: 592, count: 1 }); return { success: true }; },
+    } as unknown as Session;
+    const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    const to: any[] = [];
+    const walk = spyOn(walking, 'walkPath').mockImplementation(async (_w, pts: any) => {
+        to.push(pts.at(-1));
+        Object.assign(state.player, { worldX: pts.at(-1).x, worldZ: pts.at(-1).z });
+        state.groundItems = [{ id: 592, x: 3197, z: 3274 }];
+        return { ok: true, ticks: 8, detail: 'arrived' } as any;
+    });
+    try {
+        expect(await takeAshes(s, { x: 3197, z: 3274, tick: 0 }, () => false)).toBe(true);
+        expect(to).toEqual([{ x: 3197, z: 3274, tol: 2 }]);
+        // In sight already: no walk, only the pickup.
+        state.groundItems = [{ id: 592, x: 3190, z: 3270 }];
+        expect(await takeAshes(s, { x: 3190, z: 3270, tick: 0 }, () => false)).toBe(true);
+        expect(to).toHaveLength(1);
+    } finally { clearInterval(timer); walker.mockRestore(); walk.mockRestore(); }
+});
+
 test('the ground shears are clicked again when the server drops a click', async () => {
     const take = async (dropped: number, stock = true) => {
         let tick = 0, clicks = 0;
