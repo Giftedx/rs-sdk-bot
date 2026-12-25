@@ -22,6 +22,12 @@ test('a stage over its plan says by how much, and a held run gives its reason',(
  const html=race.html(state(run({state:'held',note:'owner pause',stage:{...run().stage,ticks:260}})));
  expect(html).toContain('60 over the usual');expect(html).toContain('owner pause');expect(html).toContain('width:100.0%');
 });
+test('a long stage line wraps and does not push the panel out of its pane',async()=>{
+ const css=await Bun.file(new URL('./race.css',import.meta.url)).text(),rule=(selector:string)=>css.split(/\r?\n/).find(line=>line.startsWith(selector+' {'))??'';
+ // A grid column without a floor of 0 grows to its longest line, and the pane then cuts the right side of every row.
+ for(const grid of ['.rc-page','.rc-stage'])expect(rule(grid)).toContain('grid-template-columns: minmax(0, 1fr)');
+ expect(css).not.toContain('.rc-stage-foot span { white-space: nowrap; }');
+});
 test('the stage says how long it still takes, and the panel names the playing time to the next board, Overall and the last board',()=>{
  const open=(id:string,ticks:number|null)=>({id,label:id,state:'open',ticks,delta:null,rank:null,leader:null}),splits=[open('slayer',9_000),open('prayer',7_300),open('overall',109_000),open('questpoints',151_000),open('agility',null),open('late',900),{...open('attack',9_999),state:'done'}];
  const html=race.html(state(run({splits})));
