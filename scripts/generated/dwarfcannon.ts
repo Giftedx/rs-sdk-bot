@@ -98,6 +98,17 @@ export const RUNE_BANK_DETOUR = 120;
 /** Dwarf Cannon needs 2 laws (Falador + Camelot), 8 airs (3 + 5), and 1 water for the Nulodion round-trip. */
 export const needsDwarfCannonTeleRunes = (counts: { law: number; air: number; water: number }): boolean =>
     counts.law < 2 || counts.air < 8 || counts.water < 1;
+/** The runes of one Ardougne Teleport. */
+export const ARDOUGNE_CAST = { law: 2, water: 2 } as const;
+/**
+ * The runes that the quest takes from the bank. LEGS_CAST=1 adds an Ardougne Teleport for the row after it: the toad's legs of
+ * Tai Bwo Wannai Trio lie in the Gnome Stronghold, a walk of about 310 tiles from the Ardougne bank.
+ */
+export const cannonRunes = (legsCast: boolean): { law: number; air: number; water: number } =>
+    legsCast ? { law: 2 + ARDOUGNE_CAST.law, air: 8, water: 1 + ARDOUGNE_CAST.water } : { law: 2, air: 8, water: 1 };
+/** True when the pack pays an Ardougne Teleport to the commander on top of the runes of `need`. */
+export const castsToCommander = (held: { law: number; air: number; water: number }, need: { law: number; air: number; water: number }, tiles: number): boolean =>
+    tiles > 250 && held.law >= need.law + ARDOUGNE_CAST.law && held.air >= need.air && held.water >= need.water + ARDOUGNE_CAST.water;
 export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
     const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     const at = { x, z };
@@ -391,6 +402,12 @@ try {
     }
     if (!Number.isSafeInteger(FROM) || FROM < 0 || FROM > 10) await fail(`FROM=${FROM}: no resume point`);
     if (FROM < 8) {
+    const need = cannonRunes(process.env.LEGS_CAST === '1'), start = pos();
+    if (FROM === 0 && magicLvl() >= 51 && start?.level === 0
+        && castsToCommander({ law: cnt(563), air: cnt(556), water: cnt(555) }, need, Math.max(Math.abs(start.worldX - LAWGOF.x), Math.abs(start.worldZ - LAWGOF.z)))) {
+        const cast = await goTo(s, await getWorld(), { ...LAWGOF, level: 0 }, accountOf(s));
+        console.log(`DC_CAST ${JSON.stringify({ ok: cast.ok, law: cnt(563), water: cnt(555) })}`);
+    }
     const runeBank = runeBankFor(pos()?.worldX ?? LAWGOF.x, pos()?.worldZ ?? LAWGOF.z, LAWGOF);
     if (FROM === 0 && !opts.travelToNulodion && !opts.travelBackFromNulodion && magicLvl() >= 45
         && needsDwarfCannonTeleRunes({ law: cnt(563), air: cnt(556), water: cnt(555) }) && runeBank) {
@@ -398,8 +415,8 @@ try {
         await walk('to rune bank', [{ x: runeBank.x, z: runeBank.z, tol: 2 }]);
         const o = await s.bot.openBank();
         if (o.success) {
-            const need: [RegExp, number][] = [[/^law rune$/i, 2 - cnt(563)], [/^air rune$/i, 8 - cnt(556)], [/^water rune$/i, 1 - cnt(555)]];
-            for (const [re, want] of need) if (want > 0) await s.bot.withdrawItem(re, want);
+            const short: [RegExp, number][] = [[/^law rune$/i, need.law - cnt(563)], [/^air rune$/i, need.air - cnt(556)], [/^water rune$/i, need.water - cnt(555)]];
+            for (const [re, want] of short) if (want > 0) await s.bot.withdrawItem(re, want);
             await waitTicks(s, 1);
             await s.bot.closeBank();
         }

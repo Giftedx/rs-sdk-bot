@@ -1419,10 +1419,12 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
  * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 27;
+export const LATE_QUEST_LAWS = 31;
 const LATE_QUEST_RUNES_STEP: RowStep = {
-    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
+    // The pack keeps the runes of Dwarf Cannon and of two Ardougne Teleports: from the Yanille bank to the commander, and from
+    // the toad's legs in the Gnome Stronghold to the Ardougne bank. Four of five practice runs took 220 ticks to the first talk on foot.
+    text: `${guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:6,555:5,556:8`,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 25,
 };
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
@@ -1532,7 +1534,7 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     const moves = questMoves(order);
     const spec = !moves.length ? listed
         : row === 'qp-free-late' && order.indexOf('sheep-shearer') > order.indexOf(row) ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
-        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps] } : listed;
+        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps.map(s => ({ ...s, text: `${s.text} LEGS_CAST=1` }))] } : listed;
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
