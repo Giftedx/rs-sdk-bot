@@ -127,8 +127,8 @@ describe('the optimized-order stage plan', () => {
         expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
         // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
         expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=31 ');
-        // Dwarf Cannon casts 2 laws, and an Ardougne Teleport before and after it 4.
-        expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:6,555:5,556:8');
+        // Dwarf Cannon casts 2 laws, a teleport before and after it 4, and the walker holds one back.
+        expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:7,555:5,556:13');
         expect(texts('dwarf-cannon')[1]).toBe('scripts/aio-quester.ts dwarfcannon LEGS_CAST=1');
         expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
         // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.

@@ -1421,9 +1421,9 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
  */
 export const LATE_QUEST_LAWS = 31;
 const LATE_QUEST_RUNES_STEP: RowStep = {
-    // The pack keeps the runes of Dwarf Cannon and of two Ardougne Teleports: from the Yanille bank to the commander, and from
+    // The pack keeps the runes of Dwarf Cannon and of two teleports, with one law rune that the walker holds back: from the Yanille bank to the commander, and from
     // the toad's legs in the Gnome Stronghold to the Ardougne bank. Four of five practice runs took 220 ticks to the first talk on foot.
-    text: `${guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:6,555:5,556:8`,
+    text: `${guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:7,555:5,556:13`,
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 25,
 };
 /**

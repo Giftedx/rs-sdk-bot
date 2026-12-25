@@ -87,15 +87,17 @@ test('needsWorldRoute routes upstairs and cross-sea starts (s9 50686301666 Timfr
  expect(needsWorldRoute({ worldX: 2620, worldZ: 9797, level: 0 }, { x: 2571, z: 9851 })).toBe(false);
 });
 
-test('the cannon takes an Ardougne Teleport to the commander only with runes to spare and from afar',()=>{
+test('the cannon teleports to the commander only with runes to spare and from afar',()=>{
  expect(cannonRunes(false)).toEqual({law:2,air:8,water:1});
  const need=cannonRunes(true);
- expect(need).toEqual({law:4,air:8,water:3});
+ expect(need).toEqual({law:5,air:8,water:3});
  // The Yanille bank after the Magic Guild lies 370 tiles from the commander, the Clock Tower 218.
- expect(castsToCommander({law:6,air:8,water:5},need,370)).toBe(true);
- expect(castsToCommander({law:6,air:8,water:5},need,218)).toBe(false);
- expect(castsToCommander({law:5,air:8,water:5},need,370)).toBe(false);
- expect(castsToCommander({law:6,air:8,water:4},need,370)).toBe(false);
+ expect(castsToCommander({law:7,air:13,water:5},need,370)).toBe(true);
+ expect(castsToCommander({law:7,air:13,water:5},need,218)).toBe(false);
+ expect(castsToCommander({law:6,air:13,water:5},need,370)).toBe(false);
+ expect(castsToCommander({law:7,air:13,water:4},need,370)).toBe(false);
+ // A Camelot Teleport takes 5 air runes, and the way back from Nulodion needs 5 again.
+ expect(castsToCommander({law:7,air:8,water:5},need,370)).toBe(false);
 });
 
 test('needsDwarfCannonTeleRunes requires 2 laws (Falador + Camelot), 8 airs, and 1 water', () => {

@@ -98,17 +98,19 @@ export const RUNE_BANK_DETOUR = 120;
 /** Dwarf Cannon needs 2 laws (Falador + Camelot), 8 airs (3 + 5), and 1 water for the Nulodion round-trip. */
 export const needsDwarfCannonTeleRunes = (counts: { law: number; air: number; water: number }): boolean =>
     counts.law < 2 || counts.air < 8 || counts.water < 1;
-/** The runes of one Ardougne Teleport. */
-export const ARDOUGNE_CAST = { law: 2, water: 2 } as const;
+/** The runes of one Ardougne Teleport, and the air runes of a Camelot Teleport: the planner takes the shorter way of the two. */
+export const FAR_CAST = { law: 2, air: 5, water: 2 } as const;
+/** The late rows keep one law rune back from the walker (WALK_RESERVE_COUNTS), so a cast needs one more in the pack. */
+const LAW_HELD_BACK = 1;
 /**
  * The runes that the quest takes from the bank. LEGS_CAST=1 adds an Ardougne Teleport for the row after it: the toad's legs of
  * Tai Bwo Wannai Trio lie in the Gnome Stronghold, a walk of about 310 tiles from the Ardougne bank.
  */
 export const cannonRunes = (legsCast: boolean): { law: number; air: number; water: number } =>
-    legsCast ? { law: 2 + ARDOUGNE_CAST.law, air: 8, water: 1 + ARDOUGNE_CAST.water } : { law: 2, air: 8, water: 1 };
-/** True when the pack pays an Ardougne Teleport to the commander on top of the runes of `need`. */
+    legsCast ? { law: 2 + FAR_CAST.law + LAW_HELD_BACK, air: 8, water: 1 + FAR_CAST.water } : { law: 2, air: 8, water: 1 };
+/** True when the pack pays a teleport to the commander on top of the runes of `need`. */
 export const castsToCommander = (held: { law: number; air: number; water: number }, need: { law: number; air: number; water: number }, tiles: number): boolean =>
-    tiles > 250 && held.law >= need.law + ARDOUGNE_CAST.law && held.air >= need.air && held.water >= need.water + ARDOUGNE_CAST.water;
+    tiles > 250 && held.law >= need.law + FAR_CAST.law && held.air >= need.air + FAR_CAST.air && held.water >= need.water + FAR_CAST.water;
 export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
     const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     const at = { x, z };
