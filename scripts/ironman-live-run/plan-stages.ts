@@ -1434,7 +1434,7 @@ const LATE_QUEST_RUNES_STEP: RowStep = {
  * coins came to the shop with 417 of 832, and smithed the hammer from 9 more ores: the prep took 1,635 ticks for 1,227 to 1,329 (run
  * 51800035016). The knights stand 45 tiles from the bank where the toad's legs end, and give about 10 coins a tick.
  */
-const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=700 TICKS=1150', skipIfCoins: 1_350, skipIfQuest: 'Throne of Miscellania', extra: true };
+const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=700 TICKS=1150', skipIfCoins: 9_999, skipIfQuest: 'Throne of Miscellania', extra: true };
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
  * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
