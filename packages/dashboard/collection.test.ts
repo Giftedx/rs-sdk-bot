@@ -4,7 +4,20 @@ test('release-paused is a rollout hold, not healthy work or a gameplay block',()
  for(const state of ['paused: worker release','ended: release-paused after 1 runs','paused: Error: no worker progress: release pin missing; live starts paused'])
   expect(operationState({at:1000,result:'ok previous run',planJob:{state}},1001)).toBe('paused');
 });
-import { productionReview } from './collection';
+import { productionReview, worldSight } from './collection';
+
+test('a silent player feed is no logout: the fresh status of a playing account keeps it in the world',()=>{
+ const now=1_000_000,own={name:'HaggisNew',at:now-2_000,fresh:true,result:'',combat:126,pos:{x:2892,z:4812,level:0}};
+ const seen={name:'Haggisnew',x:2890,z:4812,level:0,combat:126,seen:now-3_000};
+ expect(worldSight(seen,now-3_000,own,now)).toBe(seen);
+ // A start of the dashboard (no roster yet), and a gap of the feed after the last sight of the account.
+ for(const [live,rosterAt] of [[undefined,0],[{...seen,seen:now-40_000},now-40_000]] as const)
+  expect(worldSight(live,rosterAt,own,now)).toEqual({name:'HaggisNew',x:2892,z:4812,level:0,combat:126,seen:own.at});
+ // The feed speaks and does not hold the account: it has left, however fresh its file is.
+ expect(worldSight(undefined,now-3_000,own,now)).toBeNull();
+ // With a silent feed, an old file, an ended session and a file with no place prove nothing.
+ for(const other of [{...own,fresh:false},{...own,result:'ok logged out'},{...own,pos:undefined}])expect(worldSight(undefined,0,other,now)).toBeNull();
+});
 
 test('completed cow trips expose observed travel and spare pack capacity without claiming an optimum',()=>{
     const b={result:'ok mode=cow creditedKills=5 targetLevel=null',tick:381,ledger:{move:230},inventory:[{id:333},{id:333}]};
