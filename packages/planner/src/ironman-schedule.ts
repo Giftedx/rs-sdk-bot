@@ -1660,6 +1660,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
         ],
     },
+    // Big Chompy Bird Hunting is the one quest before Hero's Quest that needs Ranged 30. An order with this cut plays
+    // ranged-30-unlock after Ranged 99, where the row skips itself.
+    'chompy-late': {
+        moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
+        rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
+    },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.

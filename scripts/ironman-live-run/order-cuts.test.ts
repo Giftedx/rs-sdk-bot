@@ -164,6 +164,20 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-frem-ikov-misc', ['trials-late', 'horror-scorpion-late', 'pirate-early', 'sheep-herder-early']).join()).not.toContain('prep.ts exit');
     });
 
+    test('chompy-late needs no Ranged 30 before the dragon camp', () => {
+        const cuts = ['chompy-late', 'monks-friend-early'];
+        expect(NEXT.indexOf('ranged-30-unlock')).toBeGreaterThan(NEXT.indexOf('ranged-dragons'));
+        expect(texts('qp-mid-skilling', cuts).some(t => t.includes('chompybird'))).toBe(false);
+        expect(texts('qp-mid-late', cuts).filter(t => t.includes('chompybird')).length).toBe(1);
+        expect(texts('qp-free-early', []).some(t => t.includes('Bronze.arrow'))).toBe(true);
+        expect(texts('qp-free-early', cuts).some(t => t.includes('Bronze.arrow'))).toBe(false);
+        expect(qpAfter(cuts, 'qp-morytania-chain', NEXT)).toBe(107);
+        expect(() => qpAfter(['monks-friend-early'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
+        // The trainer skips itself at Ranged 99.
+        const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
+        expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
+    });
+
     test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {
         const late = asAccount('HardRockCafe', () => alchLundailStep().late);
         expect([...late]).toEqual(lateQuests(NEXT, loadIronmanAccountCuts('HardRockCafe')));

@@ -838,7 +838,6 @@
       "wc-36-unlock",
       "holy-grail",
       "qp-early-xp",
-      "ranged-30-unlock",
       "flax-bowstrings",
       "qp-mid-skilling",
       "craft-flax",
@@ -881,6 +880,7 @@
       "fishing-contest",
       "sheep-shearer",
       "vampire-slayer",
+      "ranged-30-unlock",
       "qp-fenkenstrain"
     ]
   },
@@ -890,8 +890,10 @@
       "bone-yard",
       "trials-late",
       "horror-scorpion-late",
+      "chompy-late",
       "pirate-early",
-      "sheep-herder-early"
+      "sheep-herder-early",
+      "monks-friend-early"
     ]
   },
   "next": [
