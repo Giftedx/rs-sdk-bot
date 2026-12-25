@@ -280,11 +280,11 @@ export function finishedRun(snapshot: IronSnapshot | null, account: string): Fin
     return { account, score, times: Object.fromEntries(times), rank: rowsOf(snapshot, account).get(boardIdOf(OVERALL_CATEGORY)!)!.rank || null };
 }
 
-/** The boards of a finished run in the order that it completed them, each against the best finished run. */
-export function finishedSplits(run: FinishedRun, best: FinishedRun | null): Pick<Split, 'id' | 'label' | 'ticks' | 'delta'>[] {
+/** The boards of a finished run in the order that it completed them, each against another finished run. */
+export function finishedSplits(run: FinishedRun, other: FinishedRun | null): Pick<Split, 'id' | 'label' | 'ticks' | 'delta'>[] {
     return ironmanBoards().map(({ board, category }) => {
         const id = boardIdOf(category)!, ticks = run.times[id]!;
-        return { id, label: board, ticks, delta: best ? ticks - best.times[id]! : null };
+        return { id, label: board, ticks, delta: other ? ticks - other.times[id]! : null };
     }).sort((a, b) => a.ticks - b.ticks);
 }
 

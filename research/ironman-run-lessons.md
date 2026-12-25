@@ -9,26 +9,27 @@ The goal is the lowest sum of the 22 board times ([the board clock](../AGENTS.md
 
 ## Result
 
-The lowest sums of the nine finished runs are DeadHaggis 2,162,653, MoreHaggis 2,353,710 and HaggisAgain 2,360,320. The Master Guide has the board times of IronHaggis and IrnBru.
+The lowest sums of the ten finished runs are HaggisNew 1,973,840, DeadHaggis 2,162,653 and MoreHaggis 2,353,710. HaggisNew holds rank 1 on Overall, 31,723 ticks ahead of rank 2. The Master Guide has the board times of IronHaggis and IrnBru.
 
-DeadHaggis closed its boards at these ticks: Attack 6,037, Thieving 8,469, Firemaking 15,000, Woodcutting 16,357, Mining 28,165, Strength and Hitpoints 34,189, Fishing 39,917, Cooking 41,901, Defence 50,148, Fletching 73,943, Crafting 80,581, Smithing 87,426, Ranged 108,056, Magic 112,633, Agility 126,624, Prayer 144,931, Quest Points 160,163, Herblore 181,469, Runecraft 231,405, Overall and Slayer 290,525.
+HaggisNew closed its boards at these ticks: Attack 5,392, Thieving 8,075, Firemaking 17,992, Woodcutting 19,051, Strength and Hitpoints 26,977, Cooking 35,251, Fishing 35,458, Mining 39,899, Defence 41,850, Crafting 62,568, Fletching 69,947, Smithing 77,738, Ranged 94,514, Magic 98,879, Agility 111,811, Prayer 126,214, Herblore 132,265, Runecraft 177,369, Overall and Slayer 249,136, Quest Points 267,341. Four boards closed later than in DeadHaggis: Quest Points (107,178 ticks, because its last quests stand after Slayer), Mining (11,734), Firemaking (2,992) and Woodcutting (2,694).
 
 ## Where the ticks go
 
-Walks take more than half of the logged-in ticks (`STAGE_LEDGER` lines of the row logs):
+Walks take about half of the logged-in ticks (`STAGE_LEDGER` lines of the row logs):
 
 | Run | Ticks | Walk | Idle | Animation | XP | Inventory | Dialogue |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| HaggisNew, plan-00 to plan-64 | 140,284 | 53.2% | 23.7% | 8.1% | 9.8% | 3.6% | 1.5% |
+| HaggisNew | 210,165 | 48.9% | 25.8% | 9.9% | 10.9% | 2.8% | 1.7% |
 | DeadHaggis | 200,960 | 60.5% | 19.3% | 8.3% | 6.4% | 3.6% | 1.9% |
 | FastHaggis | 265,575 | 53.3% | 24.6% | 7.9% | 9.5% | 3.1% | 1.6% |
 
-The largest idle causes of HaggisNew are the wait after a click on an object (12,558 ticks) and the weapon cooldown (7,652). A cut that removes a walk or moves a row gives more than a faster click.
+The largest idle causes of HaggisNew are the weapon cooldown (24,989 ticks) and the wait after a click on an object (13,435). A cut that removes a walk or moves a row gives more than a faster click.
 
-The next table compares the rows of HaggisNew with a floor. The live ticks include 6 for each relog. The floor is an ESTIMATE from the walks of the router, the delays of the server and mean dice. It includes the open cuts below. The `slayer-99` row is from DeadHaggis.
+The next table compares the rows of HaggisNew with a floor. The live ticks include 6 for each relog. The floor is an ESTIMATE from the walks of the router, the delays of the server and mean dice. It includes the open cuts below.
 
 | Row | Open boards | Live ticks | Floor | Board ticks above the floor |
 |---|---:|---:|---:|---:|
+| slayer-99 | 3 | 71,772 | 56,000 | 47,316 |
 | ranged-dragons | 9 | 7,399 | 4,500 | 26,091 |
 | craft-flax | 12 | 7,661 | 5,640 | 24,252 |
 | smith-superheat-shop-99 | 10 | 7,807 | 5,580 | 22,270 |
@@ -42,7 +43,6 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 | fish-3t-shilo | 16 | 4,656 | 3,975 | 10,896 |
 | rc-fire-yanille | 4 | 42,538 | 40,100 | 9,752 |
 | qp-mid-skilling | 12 | 5,026 | 4,220 | 9,672 |
-| slayer-99 | 3 | 59,201 | 56,000 | 9,603 |
 | qp-early-xp | 12 | 2,307 | 1,614 | 8,316 |
 | shilo-village | 16 | 2,781 | 2,290 | 7,856 |
 | monkey-madness | 18 | 3,462 | 3,070 | 7,056 |
@@ -56,7 +56,7 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 | imp-catcher | 20 | 335 | 165 | 3,400 |
 
 - These rows are less than 3,100 board ticks above the floor: body-talisman, fm-30-unlock, flax-bowstrings, rune-pickaxe, qp-troll-chain, mine-zoo-iron, cook-catherby, restless-ghost, fight-arena, cooks-assistant and dorics-quest.
-- Dice are not a cut: the imps of knight-coins (816 to 1,595 ticks, mean 1,160), the guards of body-talisman (92 kills, mean 43), the Bouncer (155 to 313 ticks) and the goblin mails (18 to 66 kills).
+- Dice are not a cut: the tasks of slayer-99 (24 of 43 skipped, against 72 of 190 in practice, and 8 of 23 tasks from Turael were monkeys, 1 in 6 expected), the imps of knight-coins (816 to 1,595 ticks, mean 1,160), the guards of body-talisman (92 kills, mean 43), the Bouncer (155 to 313 ticks) and the goblin mails (18 to 66 kills).
 - The loop of rc-fire-yanille has no cut of 1,000 board ticks left. The Body altar gives the most XP a tick (25.5 against 24.7 for Fire, ESTIMATE).
 - **Gap:** 17 rows have no floor. Their live board ticks in HaggisNew are: herb-druids 30,295, legends-quest 29,634, grand-tree 29,214, heroes-quest 28,270, dig-site 28,238, tourist-trap 26,658, regicide 26,642, qp-morytania-chain 25,878, dragon-slayer 24,869, watchtower 19,000, underground-pass 18,746, holy-grail 18,228, family-crest 14,040, rune-mysteries 13,044, merlins-crystal 10,272, biohazard 9,086 and plague-city 8,616.
 

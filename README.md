@@ -18,7 +18,7 @@ On the PC that runs the bots, these commands show more:
 
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
-bun tools/race.ts DeadHaggis      # all 22 splits of one run, live or finished
+bun tools/race.ts HaggisNew       # all 22 splits of one run, live or finished
 bun tools/race.ts --lost          # the plan rows that cost each live run the most board ticks
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
