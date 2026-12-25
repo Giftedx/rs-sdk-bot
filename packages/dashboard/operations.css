@@ -152,7 +152,7 @@ button.op-kpi:hover{filter:brightness(1.15)}
 #client-share{margin-left:auto;background:none;border:0;color:var(--fin-tx-3);font-size:14px;cursor:pointer;padding:2px 6px;border-radius:5px}#client-share:hover{color:var(--fin-tx);background:#ffffff12}
 #client-share+button{margin-left:0}
 /* 3D loading: the game's own loading bar */
-#viewer-status{left:50%!important;top:42%!important;right:auto!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(340px,80%);padding:0 0 26px!important;background:none!important;border:0!important;box-shadow:none!important;text-align:center;font:15px RS,Arial,sans-serif!important;color:#fff!important;text-shadow:1px 1px #000}
+#viewer-status{left:50%!important;top:42%!important;right:auto!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(340px,80%);padding:0 0 26px!important;background:none!important;border:0!important;box-shadow:none!important;text-align:center;font:16px RS,Arial,sans-serif!important;color:#fff!important;text-shadow:1px 1px #000}
 #viewer-status::after{content:'';position:absolute;left:0;right:0;bottom:0;height:20px;border:1px solid #8c1111;background:linear-gradient(90deg,#8c1111 0 40%,transparent 40%) 0 0/200% 100%;animation:fin-load 1.6s linear infinite}
 @keyframes fin-load{from{background-position:100% 0}to{background-position:-60% 0}}
 @media(prefers-reduced-motion:reduce){#viewer-status::after{animation:none;background:#8c1111}}

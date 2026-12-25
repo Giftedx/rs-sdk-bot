@@ -1592,7 +1592,7 @@ test('historical shared HP stays dated in the party and orb without becoming cur
  const skillStart=shell.indexOf("    if(selectedTab==='skills')"),skillCode=shell.slice(skillStart,shell.indexOf('\n    else if',skillStart));
   const skillHtml=new Function('b','Date',`${healthSource}const selectedTab='skills',skills=['Hitpoints'],reported=()=>true,legacySlayerSlot=()=>null,level=()=>b.skills[0],asset=String,skillFile=String,realSkill=()=>true,combatLine=()=>'',bankedLine=()=>'';${reportedTotalSource}let html='';${skillCode};return html;`)
   (baseOnly,{now:()=>now});
- expect(skillHtml).toContain('<span>—<small>／30</small>');expect(skillHtml).not.toContain('<span>30<small>／30</small>');
+ expect(skillHtml).toContain('<span>—<small>/30</small>');expect(skillHtml).not.toContain('<span>30<small>/30</small>');
 });
 test('respawn timers: the time left is the base scaled by the players online, less the time since the rock was taken',()=>{
  const code=shell.slice(shell.indexOf("  // Respawn timers (RuneLite's Mining"),shell.indexOf("  // Party (RuneLite's Party panel)"));
@@ -2424,12 +2424,12 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  expect(active.diagHtml).toContain('<b>1</b> loop');
  expect(active.diagHtml).toContain('IronHaggis');
  expect(active.diagHtml).toContain('<b>1</b> stale lease');
- // Unreported sa_energy and prayers stay n/r rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
+ // Unreported sa_energy and prayers stay unknown rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
  expect(minimal.pvpHtml).toContain('class="pvp-single"');
- expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec · n/r)');
- expect(minimal.pvpHtml).toContain('Overhead: n/r');
- expect(minimal.pvpHtml).toContain('Timers: stun obs · freeze n/r');
+ expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec, energy unknown)');
+ expect(minimal.pvpHtml).toContain('Overhead unknown');
+ expect(minimal.pvpHtml).toContain('Freeze timer unknown');
  expect(minimal.diagHidden).toBe(true);
 });
 
