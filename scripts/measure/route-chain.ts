@@ -366,9 +366,9 @@ function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(copy, withGoods(readFileSync(save), decodeGoods(process.env.ROUTE_GOODS ?? '', id)));
-  // The empty shops belong to the exact save (shop-memory.ts).
+  // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
-  if (existsSync(shops)) writePracticeShops(copy, JSON.parse(readFileSync(shops, 'utf8')).remaining);
+  writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
   return copy;
 }
 
