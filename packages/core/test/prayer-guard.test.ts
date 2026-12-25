@@ -1863,6 +1863,46 @@ test('guard records a protectable hit once with its event tick, observed tile an
     expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken).toBe(1);
 });
 
+test.each(['You slip and fall to the pit below.', 'You slip and fall onto the spikes below.', '...You lose your footing and fall into the lava.'])(
+    'a fall on the Wilderness course is no attack of a player: %s', text => {
+        const lines: string[] = [];
+        const { w, s, advance } = world({ points: 50 });
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        w.x = 3002; w.z = 3945;
+        advance(3);
+        w.messages.push({ tick: 4, text });
+        w.events = [{ tick: 4, type: 'damage_taken', targetType: 'player', damage: 15 }];
+        advance(3);
+        expect(w.toggles).toBe(0);
+        // The same damage with no such text is a player killer: it counts, and the guard answers it.
+        w.events = [...w.events, { tick: 7, type: 'damage_taken', targetType: 'player', damage: 9 }];
+        advance(3);
+        expect(w.toggles).toBeGreaterThan(0);
+        guard.stop();
+        expect(lines.filter(line => line.startsWith('PRAYER_DAMAGE '))).toHaveLength(1);
+        expect(JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length))).toMatchObject({ taken: 24, protectableTaken: 9, takenFrom: { 'fall/none': 15, 'player/none': 9 } });
+    });
+
+test('a hit of an NPC in the tick that it spawns beside the player is not protectable, and the same hit one tick later is', () => {
+    const run = (seenTicks: number, step: number) => {
+        const lines: string[] = [];
+        const { w, s, advance } = world();
+        const guard = startPrayerGuard(s, { log: line => lines.push(line) });
+        advance(3);
+        if (seenTicks) { w.npcs = [{ ...cow(-1), name: 'Vampire', distance: 1 }]; advance(seenTicks); }
+        w.x += step;
+        w.npcs = [{ ...cow(32768 + 7), name: 'Vampire', distance: 1 }];
+        w.events = [{ tick: 4 + seenTicks, type: 'damage_taken', targetType: 'player', damage: 2 }];
+        advance(1);
+        guard.stop();
+        return JSON.parse(lines.at(-1)!.slice('PRAYER_GUARD '.length)).protectableTaken;
+    };
+    expect(run(0, 2)).toBe(0);
+    expect(run(1, 2)).toBe(2);
+    // After a teleport or a staircase the script chooses the prayer before it arrives.
+    expect(run(0, 40)).toBe(2);
+});
+
 test('packet-counted practice keeps same-tick unknown hits separate without inventing an attacker', () => {
     const lines: string[] = [];
     const { w, s, advance } = world();

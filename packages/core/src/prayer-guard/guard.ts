@@ -128,7 +128,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     // fights the attacker by auto-retaliate. After that message the attack the guard sends again goes to the
     // attacker, not to the script's refused target, until the script sends its next input or the attacker is gone.
     let refusedSeen = -1, attackerIndex: number | null = null;
-    let spiderDrainSeen = -1, spiderDrainTick = -Infinity, pickpocketFailTick = -Infinity, ignoreHitsUpTo = -Infinity;
+    let spiderDrainSeen = -1, spiderDrainTick = -Infinity, pickpocketFailTick = -Infinity, fallTick = -Infinity, ignoreHitsUpTo = -Infinity;
+    /** The NPCs of the tick before. */
+    const npcsBefore: number[] = [];
     let lastPickpocketNpcIndex: number | null = null, lastPickpocketAt = -Infinity, flickCueAt = -Infinity;
     // Ticks of the last two hits the player dealt, for the tick of the next one.
     let swingAt = -Infinity, swingBefore = -Infinity;
@@ -455,6 +457,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     if (t > spiderDrainSeen) {
                         if (/^The spider drains your prayer/i.test(text)) spiderDrainTick = now;
                         if (/^You fail to pick the /i.test(text)) pickpocketFailTick = t;
+                        // An agility obstacle hurts in the tick of its text (skill_agility/scripts/agility.rs2, agility_delay_fail).
+                        if (/\bfall (?:to|onto|into) the /i.test(text)) fallTick = t;
                         if (/^I can't reach that!$/.test(text) && (pending.kind === 'other' || pending.kind === 'attack')) pending = { kind: 'none' };
                         if (pending.kind !== 'attack' || !attackTarget(pending.action, st)) flickCueAt = now;
                         spiderDrainSeen = t;
@@ -495,6 +499,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             const e = events[ei];
             if (e.type === 'damage_taken' && e.targetType === 'player') {
                 const stunned = e.tick >= pickpocketFailTick - 1 && e.tick <= pickpocketFailTick + 4;
+                const fell = e.tick === fallTick;
                 // A new event whose new splats are all poison splats. A tick with a poison splat and another splat counts as a hit.
                 if (e.tick > lastEvent && freshSplats?.poisonOnly) poisonTicks.add(e.tick);
                 const poison = poisonTicks.has(e.tick);
@@ -504,7 +509,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const worn = wornNow;
                         const believed = activeProtectionIndex(believedPrayers(st, intents, now).reduce<boolean[]>((arr, idx) => { arr[idx] = true; return arr; }, []));
                         const by = findDamageSourceNpc(st, selfSlot);
-                        const key = `${damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
+                        const key = `${fell ? 'fall' : damageSourceName(st, p, selfSlot)}/${worn < 0 ? 'none' : worn}`;
                         stats.takenFrom[key] = (stats.takenFrom[key] ?? 0) + e.damage;
                         const forced = forcedProtects.at(-1)?.index;
                         const needed = forced ?? (by && o.protect ? o.protect(by, st) : 14);
@@ -512,11 +517,14 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                         const dagMotherSwitch = by !== undefined && by.id >= 1348 && by.id <= 1356 && (worn === 13 || worn === 14) && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 2;
                         const inFlightFromProtected = (needed !== 14 && worn >= 12 && now - (lastProtectedAt.get(worn) ?? -Infinity) <= 4) || dagMotherSwitch;
                         const koscheiForm4Zero = by?.id === 1293 && prayers.prayerPoints === 0;
-                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : koscheiForm4Zero ? 'koschei-drain'
+                        // An NPC that spawned beside the player and hit in its first tick: no input could come before the hit.
+                        const unseen = by !== undefined && !npcsBefore.includes(by.index) && p.level === lastLevel
+                            && Math.max(Math.abs(p.worldX - lastX), Math.abs(p.worldZ - lastZ)) <= 2;
+                        const reason = poison ? 'poison' : stunned ? 'pickpocket' : fell ? 'fall' : koscheiForm4Zero ? 'koschei-drain'
                             : !((prayers.prayerLevel ?? 1) >= reqLevel) ? 'level'
                             : /^unknown\//i.test(key) ? 'unknown-source' : /^elvarg\/14$/i.test(key) ? 'elvarg-melee'
                             : worn === needed ? 'worn' : believed === needed ? 'intent'
-                            : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : 'protectable';
+                            : protectsNow ? 'other-threat' : inFlightFromProtected ? 'in-flight' : unseen ? 'unseen' : 'protectable';
                         if (reason === 'protectable') protectableTaken += e.damage;
                         if (o.log && (traceDamage || reason === 'protectable')) {
                             // The splat has no attacker. Facing and a nearby NPC targeting us are separate observations.
@@ -540,7 +548,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
                     && !p.combat?.inCombat
                     && !findDamageSourceNpc(st, selfSlot);
                 const hitWindow = p.combat?.inCombat ? 8 : 3;
-                if (!stunned && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
+                if (!stunned && !fell && !poison && !agilityTrap && e.tick > ignoreHitsUpTo && now - e.tick <= hitWindow) hit = true;
             }
             if (e.type === 'damage_dealt' && e.sourceType === 'player' && e.tick > swingAt) { swingBefore = swingAt; swingAt = e.tick; }
             newest = Math.max(newest, e.tick);
@@ -586,6 +594,8 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         }
         const movedThisTick = p.worldX !== lastX || p.worldZ !== lastZ;
         lastX = p.worldX; lastZ = p.worldZ; lastLevel = p.level;
+        npcsBefore.length = 0;
+        for (const n of st.nearbyNpcs ?? []) npcsBefore.push(n.index);
 
         // The NPC that attacks the player, and the game's refusal of an attack on another NPC.
         if (p.combat?.targetType === 'npc' && typeof p.combat.targetIndex === 'number' && p.combat.targetIndex >= 0) {
