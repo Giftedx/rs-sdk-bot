@@ -2,7 +2,8 @@
 // (OpHeldHandler.ts), a held click clears the object click, one object interaction a tick, a herb goes into the first free slot.
 import { expect, test } from 'bun:test';
 import { inPurseCave, PURSE_WALLS, PURSE_XP, purseClicks, purseRefusal, purseSlots, purseStageOpen, purseUnsafe, purseWall, QUIET_WALL, CLEAN_PURSE, UNID_PURSE, type PurseClick } from '../src/bank-artisan/purse';
-import { parsePurseArgs } from '../../../scripts/route/herb-purse';
+import { parsePurseArgs, purseExitKeep } from '../../../scripts/route/herb-purse';
+import { planFirstBankedStandardTeleport } from '../src/bank-artisan/smithing';
 
 function world(filled: number) {
     const pack: (number | null)[] = Array.from({ length: 28 }, (_, i) => (i < filled ? 995 : null));
@@ -101,4 +102,12 @@ test('the target and the cap come from the arguments or the environment', () => 
     expect(parsePurseArgs(['TARGET_LEVEL=80'], { TARGET_LEVEL: '90', CAP: '9000', EXIT: 'walk' })).toEqual({ level: 80, cap: 9000, exits: [] });
     expect(() => parsePurseArgs(['3'], {})).toThrow('level 4..99');
     expect(() => parsePurseArgs(['EXIT=camelot'], {})).toThrow('EXIT varrock');
+});
+
+test('the way to the cave keeps the runes of the way out', () => {
+    const plan = (inv: { id: number; count: number }[]) => planFirstBankedStandardTeleport(['varrock', 'falador'], { magicLevel: 99, members: true, worn: [], inv, bank: [] });
+    // Varrock Teleport: 1 law, 3 airs, 1 fire. One more law in the pack stays free for the router.
+    expect(purseExitKeep(plan([{ id: 563, count: 2 }, { id: 556, count: 3 }, { id: 554, count: 1 }]))).toEqual(new Map([[563, 1], [556, 3], [554, 1]]));
+    expect(purseExitKeep(plan([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }]))).toEqual(new Map([[563, 1], [556, 3], [555, 1]]));
+    expect(purseExitKeep(plan([{ id: 556, count: 30 }])).size).toBe(0);
 });

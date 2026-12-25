@@ -44,6 +44,12 @@ export function parsePurseArgs(rest: readonly string[], env: Record<string, stri
     return { level, cap, exits };
 }
 
+/** The runes that the way to the cave leaves in the pack: those of the way out. The router would cast with the law rune before
+ *  the boat, which saves 2 ticks there and costs about 160 behind the cave (hosted runs 51782305511 and 51782815084). */
+export function purseExitKeep(exit: ReturnType<typeof planFirstBankedStandardTeleport>): ReadonlyMap<number, number> {
+    return new Map(exit.ok ? Object.entries(exit.spell.runes).map(([id, n]) => [Number(id), n]) : []);
+}
+
 /** The quest state that keeps the wall shut, or undefined. A started Jungle Potion shows its stage in the journal. */
 async function refusal(s: Session): Promise<string | undefined> {
     const state = (name: string) => questFlags(s.client)?.find(q => q.name === name)?.state;
@@ -86,6 +92,7 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
     let wantFood = false, banked = false;
     const kitReady = () => purseSlots(pack()) >= PURSE_SLOTS && (!wantFood || !!q.meal())
         && (inCave() || (inKaramja() ? countById(pack(), COINS) >= KARAMJA_SHIP_FARE : countById(pack(), COINS) >= BOAT_COINS && (banked || !exits.length || exitPlan({}).ok)));
+    const toPothole = () => q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }, { reserve: purseExitKeep(exitPlan({})) });
     const way = async (): Promise<PurseRun> => {
         if (!kitReady()) {
             if (inCave()) await leaveJogreCave(q);
@@ -101,8 +108,8 @@ export async function runHerbPurse(account: string, level: number, cap: number, 
                 ...(food === undefined ? [] : [{ id: food, amount: Math.min(LOW_COMBAT_FOOD, owned[food]!) }]),
                 ...(exit.ok ? exit.withdraw : []),
             ]);
-            await fromBank(prep, () => q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }));
-        } else if (!inCave()) await q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 });
+            await fromBank(prep, toPothole);
+        } else if (!inCave()) await toPothole();
         if (!inCave()) {
             await q.step('enter the cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || inCave(), 8, 4);
             await q.converse([/yes, i'll enter the cave/i], inCave, 20);
