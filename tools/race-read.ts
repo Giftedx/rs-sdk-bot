@@ -4,13 +4,15 @@
 // the dashboard's Race panel draws it. The file lies in tools/, which no worker release holds: an edit restarts no run.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { liveRoot } from '../packages/core/src/practice-paths';
+import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
     type PlannedRow, type Race, type RowPass, type RowWork,
 } from '../packages/planner/src/race-splits';
-import { deferTarget, hardNeedsMet, holdsRow } from '../scripts/ironman-live-run/contested-defer';
+import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 import { stageLogDir } from '../scripts/ironman-live-run/stage-logs';
 import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
@@ -371,6 +373,18 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
     return [`${rowTitle(row.id, row.label)} waits: other players hold ${line.site === 'heroes-runite' ? 'the rocks' : 'its place'}.`];
 }
 
+/** What a run waits for at each contested place. */
+const SITE_WANTS: Readonly<Record<ResourceSite, string>> = {
+    'heroes-runite': 'runite ore', 'shilo-gems': 'the gem rocks of Shilo Village', 'yanille-druids': 'the chaos druids at Yanille',
+    'taverley-druids': 'the chaos druids at Taverley', 'ardougne-druids': 'the chaos druids at Ardougne',
+};
+/** Why a logged-out run is no fault: its stage rests until a contested place is ready again (contested-defer.ts SiteWait). */
+function restingStage(main: string, account: string, stage: string | undefined, now: number): string[] {
+    const wait = stage ? readSiteWait(account, stage, liveRoot(main)) : null;
+    if (!wait || wait.untilMs <= now) return [];
+    return [`Logged out on purpose until ${new Date(wait.untilMs).toISOString().slice(11, 16)} UTC. It waits for ${SITE_WANTS[parseSiteToken(wait.result)!]}, and the clock stands.`];
+}
+
 function readSession(main: string, account: string): Session | null {
     try {
         const s = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { tick?: number; at?: number; started?: number };
@@ -431,7 +445,7 @@ export function readRace(main: string, now: number): Race {
             settled: Object.fromEntries([...closed].map(([board, stage]) => [board, endOf(stage) ?? clock])),
             current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
-            waiting: waitingRows(main, r.account, planned, started),
+            waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
             lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels),
         }, snapshot, best);
     };
