@@ -1679,6 +1679,26 @@ const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
+/** The row fish-3t-shilo at the Lumbridge river. The Shilo proof and its calibration do not count for it. */
+const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: IronmanActivity): IronmanActivity => ({
+    ...row,
+    label: 'Loop C2: 3-Tick Fly Fishing and the fire at the Lumbridge river -> Fishing 99 and Cooking 99',
+    place: 'lumbridge', minLevel: { fishing: 20, cooking: 25 }, requires: ['sea-slug'],
+    coins: { cost: 4412, source: 'extra:river-order-kit (hosted run 51752929176, seeds 7, 8 and 9): 20,708 coins before the kit and 16,296 after it, for the two boats to Port Sarim (60), the fly fishing rod and 596 feathers at Gerrant' },
+    train: {
+        skill: 'fishing', toLevel: 99, side: { cooking: 1.2101 },
+        xpPerTick: {
+            floor: 211.87, realistic: 208.68, evidence: 'MEASURED',
+            source: "extra:river-order-kit, hosted lockstep run 51752929176: the fish step takes 4,036, 3,955 and 4,050 ticks at seeds 7, 8 and 9 from the Wizards' Tower, for 819,083 Fishing XP (74 to 99) and Cooking 30 to 99. Rate = train XP / (step ticks - 89 ticks of travel from Draynor to Lumbridge); realistic the pooled seeds, floor the best seed.",
+        },
+    },
+    setupTicks: {
+        floor: 18, realistic: 20, evidence: 'MEASURED',
+        source: 'The kit on the way to Imp Catcher (hosted run 51752929176): the kit step and the Imp Catcher step of extra:river-order-kit take 370, 370 and 379 ticks, the Imp Catcher step of extra:river-order-plain 352, 352 and 354.',
+    },
+    evidence: 'MEASURED',
+    source: 'extra:fish-cook-lumbridge-fire 4,143/4,068/4,102 ticks against extra:fish-cook-shilo-fire 4,277/4,246/4,216 at seeds 7/8/9 (hosted run 51752929176)',
+});
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
@@ -1740,6 +1760,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
                 moreXp('magic', SHORT_ROW_CASTS * 1_625)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row))),
         },
     },
+    // The fish row plays at the Lumbridge river, with the cooks on the fire beside it: it needs no Shilo Village and ends
+    // Cooking 99 too. Gerrant sells its rod and feathers on the way from the boat to the Wizards' Tower.
+    'river-fish': { rows: { 'fish-3t-shilo': riverFish } },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.

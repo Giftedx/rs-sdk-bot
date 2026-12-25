@@ -402,10 +402,22 @@ test('Demon Slayer leaves its bones in the bank when the runes of both teleports
     expect(demonBankBoneNeeds(base, [], [{ id: 526, count: 25 }, { id: 563, count: 9 }], 99, 9)).toEqual(base);
     expect(demonBankBoneNeeds(base, [{ id: 526, count: 25 }], bank(0), 99, 9)).toEqual(base);
     expect(demonBankBoneNeeds(new Map([[995, 1]]), [], bank(25), 99, 9)).toEqual(new Map([[995, 1]]));
-    // Four rune stacks and two bones of the men need six free slots.
+    // The bank stop makes room for two bones of the men in any pack. Four rune stacks and three bones need seven free slots.
     const other = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 }));
-    expect(demonBankBoneNeeds(base, other(22), bank(23), 99, 9).has(526)).toBe(false);
-    expect(demonBankBoneNeeds(base, other(23), bank(23), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, other(27), bank(23), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(21), bank(22), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(22), bank(22), 99, 9)).toEqual(base);
+});
+
+test('Demon Slayer brings the clay and the skirt of Prince Ali Rescue from Varrock when its bones stay in the bank', async () => {
+    const { princeKitNeeds } = await sweep();
+    const base = new Map([[995, 1], [563, 2]]);
+    expect([...princeKitNeeds(base, [], [], ['sheep', 'prince'])]).toEqual([[995, 1], [563, 2], [434, 1], [1013, 1]]);
+    expect(princeKitNeeds(base, [{ id: 1761, count: 1 }], [{ id: 1013, count: 1 }], ['prince'])).toEqual(base);
+    expect(princeKitNeeds(base, [], [], ['sheep', 'cog'])).toEqual(base);
+    const bones = new Map([[526, 25]]);
+    expect(princeKitNeeds(bones, [], [], ['prince'])).toEqual(bones);
+    expect(princeKitNeeds(base, Array.from({ length: 25 }, () => ({ id: 526, count: 1 })), [], ['prince'])).toEqual(base);
 });
 
 test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {

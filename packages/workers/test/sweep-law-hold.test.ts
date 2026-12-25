@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { reservedUpcomingExitLaws, startLawsShort, sweepReserveLaws } from '../src/quest/sweep';
+import { princeLawNeeds, reservedUpcomingExitLaws, startLawsShort, sweepReserveLaws } from '../src/quest/sweep';
 
 test("a sweep before Clock Tower keeps the two laws of its Ardougne Teleport", () => {
     expect(sweepReserveLaws(['cog'], 51, {})).toBe(2);
@@ -27,4 +27,19 @@ test('a sweep keeps the laws a later row holds out of its teleports', () => {
     // With 126 laws banked the sweep may stage only the 24 float (sweep.ts spendableLaws).
     expect(Math.max(0, 126 - sweepReserveLaws([], 1, env))).toBe(24);
     expect(Math.max(0, 100 - sweepReserveLaws([], 1, env))).toBe(0);
+});
+
+test('Prince Ali Rescue leaves the laws of Clock Tower and one for its own way', async () => {
+    const { needs } = await import('../src/quest/sweep-needs');
+    const { presetFor } = await import('../src/quest/sweep-plan');
+    // The laws of the quest's preset are optional goods, not needs.
+    const optional = needs(presetFor('prince'), true, 'prince');
+    expect(needs(presetFor('prince'), false, 'prince').has(563)).toBe(false);
+    expect(optional.get(563)).toBe(4);
+    const left = (owned: number) => {
+        const food = new Map(optional);
+        princeLawNeeds(food, Math.max(0, owned - sweepReserveLaws(['cog'], 80, { WALK_RESERVE_COUNTS: 'lawrune:1' })));
+        return food.get(563);
+    };
+    expect([left(2), left(4), left(7), left(54)]).toEqual([undefined, undefined, 3, 4]);
 });

@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
-import { assertStageGuards, stageProfile, STAGE_GUARDS } from './plan-stages';
+import { assertStageGuards, PLAN_ACCOUNT_ENV, stageProfile, STAGE_GUARDS, usePlanAccount } from './plan-stages';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { equipmentObserved, setEquipmentObserved } from '../../packages/core/src/container-observation';
 import { openHooks, settleTargets, type OpenBotOptions } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -41,6 +42,8 @@ function makeFakeSession(opts: {
     onDirect?: (action: unknown) => Promise<{ success: boolean; message: string }>;
     onClose?: () => Promise<void>;
     questJournalReady?: boolean;
+    /** The skills that the session shows, as name and XP. */
+    skills?: Record<string, number>;
 } = {}) {
     let resolveEnd!: (e: { reason: string }) => void;
     const ended = opts.endedPromise ?? new Promise<{ reason: string }>(r => { resolveEnd = r; });
@@ -54,12 +57,13 @@ function makeFakeSession(opts: {
         clickDialogByText: async () => ({ success: true }),
         getState: () => ({
             player: { x: 3222, z: 3218, worldX: 3222, worldZ: 3218, level: 0, combatLevel: 3, runEnergy: 100 },
-            skills: [],
+            skills: Object.keys(opts.skills ?? {}).map(name => ({ name })),
             inventory: [],
             equipment: [],
             quests: opts.questJournalReady ? [{ name: 'Rune Mysteries Quest', stage: 0 }] : [],
         }),
         getSkill: () => ({ name: 'Hitpoints', baseLevel: 10, level: 10, experience: 1154 }),
+        getSkillXp: (name: string) => opts.skills?.[name] ?? 0,
         getInventory: () => [],
         getEquipment: () => [],
     };
@@ -822,6 +826,19 @@ describe('Track 2B: plan-row-live zero extra receipt login', () => {
             const res3 = await runPlanRow(ctx, { row: 'sea-slug', onLine: () => {}, statusRoot, needSession: true });
             expect(openCalls).toBe(1);
             expect(res3.session).not.toBeNull();
+
+            // A step that needs a level is judged on the session: the status file of a practice world can miss the last row.
+            const kitLines: string[] = [], before = process.env[PLAN_ACCOUNT_ENV];
+            writeFileSync(statusPath, JSON.stringify({ name: account, quests: [], skills: [{ name: 'Fishing', xp: xpForLevel(80) }], inventory: [{ id: 995, count: 9_000 }], bank: [] }));
+            try {
+                usePlanAccount('HardRockCafe');
+                const { session } = makeFakeSession({ questJournalReady: true, skills: { Fishing: xpForLevel(73) } });
+                await runPlanRow(ctx, { row: 'imp-catcher', session: Object.assign(session, { name: account }), onLine: l => kitLines.push(l), statusRoot });
+            } finally {
+                if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+                else process.env[PLAN_ACCOUNT_ENV] = before;
+            }
+            expect(kitLines.filter(l => l.includes('FISH_KIT_ONLY')).join()).toContain(`Fishing ${xpForLevel(73)} XP < level 74`);
 
             openCalls = 0;
             const startLines: string[] = [];

@@ -1481,6 +1481,18 @@ const LATE_QUEST_RUNES_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
+/**
+ * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
+ * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
+ */
+const FREE_QUEST_RUNES_STEP: RowStep = {
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
+};
+
+// Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
+// Sheep Shearer ends. From the Draynor bank the berries and the onions took a walk to Port Sarim and Rimmington.
+const PRINCE_BERRIES_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1951] };
+const PRINCE_ONIONS_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1957, 1765] };
 
 /**
  * The free quests after Slayer, with Sheep Shearer in the wool visit of Prince Ali Rescue. 20 more balls and Fred take about 300
@@ -1492,16 +1504,19 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
     const quest = 'Sheep Shearer', balls = 23;
     return [
+        FREE_QUEST_RUNES_STEP,
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
-        ...steps.slice(0, at - 1),
+        ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
         // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
         { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
-        ...steps.slice(at + 1, end + 1),
+        ...steps.slice(at + 1, end),
+        PRINCE_ONIONS_STEP,
+        steps[end]!,
         SICKLE_MOULD_STEP,
         // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
         // then the quest starts its supplies from Al Kharid and not from Lumbridge (120 ticks and a walk back).
@@ -1612,6 +1627,15 @@ const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_
 export const AGILITY_25_STEP: RowStep = {
     text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 25 }, onGnomeCourse: true,
 };
+/** Fishing 74 to 99 and Cooking 99 at the Lumbridge river, with the cooks on the fire beside it (research/gathering-tricks.md). */
+const RIVER_FISH = 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=lumbridge FISH_UNTIL_LEVEL=99 FISH_COOK_99=1';
+/** The rod and the feathers of that row. Gerrant is on the way from the boat to the Wizards' Tower, and the bank stop for the
+ *  coins also takes the four beads of Imp Catcher. They cost 4,491 coins on a full shelf with both boats. A short shelf costs
+ *  more, and the step waits logged out until these coins pay. */
+export const RIVER_KIT_STEP: RowStep = {
+    text: `${RIVER_FISH} FISH_KIT_ONLY=3109/3167 FISH_KIT_ALSO=1470,1472,1474,1476`,
+    needsLevel: { skill: 'Fishing', level: 74 }, needsCoins: 4_500, extra: true, skipAtLevel: { skill: 'Fishing', level: 99 },
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1655,6 +1679,14 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // Karamja, where no shop sells any.
         'slayer-99': spec => ({ ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
         'qp-troll-chain': agilityTo99,
+    },
+    // extra:river-order-kit against extra:river-order-plain, and extra:river-stops for a stop at 25, 50 and 75 percent.
+    'river-fish': {
+        'imp-catcher': spec => ({ ...spec, steps: [RIVER_KIT_STEP, ...spec.steps] }),
+        // At Fishing 99 a resumed row still has to finish Cooking.
+        // The quests after it eat about 28 fish, and Dragon Slayer steals cakes for 363 to 407 ticks when the bank holds fewer
+        // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
+        'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,
