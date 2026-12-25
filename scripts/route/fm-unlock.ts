@@ -7,13 +7,14 @@
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Tree Gnome Village asks for six logs, and the spawns near it held two or three for each live account, which then
 // waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS) and end with the pack of the next rows
-// at the Draynor bank (FM_UNLOCK_KEEP). The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65
+// at the Draynor bank (FM_UNLOCK_KEEP). FM_UNLOCK_WATERFALL=1 goes on to Ned and Betty for the rope and the earth runes of
+// Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop). The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65
 // ticks and four chopped logs 57 (hosted run 51753653882).
 // Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside
 // extra:sweep-doric-row-live for the sorted pack, and a start after a stop: extra:fm-30-resume-chop,
 // extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
-//   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP).
+//   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP), FM_UNLOCK_WATERFALL=1.
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -23,6 +24,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
 import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
+import { routeHandle, waterfallKitStop } from '../../packages/workers/src/quest/passing-stops';
 import { walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -133,11 +135,13 @@ export interface FmUnlockKit {
     spareLogs: number;
     /** What the pack keeps at the Draynor bank after the burn; null leaves the pack as it is. */
     keep: ReadonlyMap<number, number> | null;
+    /** The rope and the earth runes of Waterfall Quest after the burn. */
+    waterfall: boolean;
 }
 export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = process.env): FmUnlockKit {
     const spareLogs = Number(env.FM_UNLOCK_SPARE_LOGS ?? 0);
     if (!Number.isSafeInteger(spareLogs) || spareLogs < 0 || spareLogs > 14) throw Error('invalid FM_UNLOCK_SPARE_LOGS');
-    return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null };
+    return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null, waterfall: env.FM_UNLOCK_WATERFALL === '1' };
 }
 
 /** The starter sword and shield: worn, they free two slots for logs. */
@@ -265,6 +269,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, kit = fmUnloc
     }
     if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
+    if (kit.waterfall && lvl >= level) await waterfallKitStop(routeHandle(s));
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };
 }
 

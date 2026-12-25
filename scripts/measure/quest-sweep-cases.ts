@@ -467,6 +467,23 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
+    // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
+    // the plan: after Doric the tomato of Big Chompy Bird Hunting, the cheese of Witch's House, Ned, Betty and two boats.
+    // 'kit' buys the rope and the earth runes on the way to Doric's clay and goes from Doric straight to Almera.
+    ...(['live', 'kit'] as const).map(mode => ({ key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
+      scriptArgs: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`,
+        'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
+        ...(mode === 'live' ? ['scripts/aio-skiller.ts foraging spawn 1982 1 TICKS=400 NEAR=3087,3261,0', 'scripts/aio-skiller.ts foraging spawn 1985 1 TICKS=800'] : []),
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`],
+      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
+        equipment: [AMULET_WORN, ...(mode === 'live' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(mode === 'live' ? 0 : 3)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => (mode === 'live' ? /ok=5 failed=0/ : /ok=3 failed=0/).test(s)
+        && (mode === 'kit') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
+    // White Wolf Mountain on foot with 10 Hitpoints: the prayer guard blocks each wolf at Prayer 47 (danger/exposure.ts).
+    { key: 'extra:walk-wolf-mountain-prayer-47', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, scriptArgs: ['walk-to', '2523', '3495', '0'],
+      pass: (s: string) => ok(s) && /WALK_START /.test(s),
+      presetConfig: { position: { x: 2952, z: 3453, level: 0 }, varps: { 31: 100, 172: 1 }, skills: { ...KITCHEN_SKILLS, Woodcutting: 26, Firemaking: 31, Mining: 51 }, coins: 182,
+        equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN], inventory: [946, 1265, 2309, 954].map(id => ({ id, count: 1 })).concat([{ id: 556, count: 25 }, { id: 555, count: 6 }, { id: 557, count: 6 }], LOGS_OF(6)) } } as BenchCase,
     // The carry row after a stop: 'chop' at the trees with 7 of the 14 logs, 'burn' on the burn line with 3 logs left to burn
     // over the six (Firemaking 25). No log is cut twice.
     ...([['chop', { x: 3192, z: 3234, level: 0 }, 1, 7], ['burn', { x: 3080, z: 3246, level: 0 }, 25, 9]] as const).map(([mode, position, level, logs]) => ({

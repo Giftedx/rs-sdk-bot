@@ -232,7 +232,7 @@ export async function redberryStop(q: Handle): Promise<void> {
 }
 
 /** One gather walk of the dye chain, to sources at most `reach` tiles from `at`. */
-async function gatherNear(q: Handle, gathers: readonly Gather[], at: Tile, reach: number): Promise<string | null> {
+async function gatherNear(q: StopHandle, gathers: readonly Gather[], at: Tile, reach: number): Promise<string | null> {
     const world = await getWorld();
     return gatherItems(q.s, world, gathers, async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach
         ? { ok: false, detail: 'outside the passing stop' }
@@ -289,12 +289,12 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
 }
 
-const AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
+const ROPE = 954, AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
 /** The price of three ropes and a ball of wool with room for a low shelf (adventurershop.inv). */
 export const AEMAD_COINS = 100;
 const AEMAD_STOCK: readonly { id: number; name: RegExp; uses: readonly Use[] }[] = [
     { id: 1759, name: /^ball of wool$/i, uses: [{ quest: 'Monkey Madness', count: 1 }] },
-    { id: 954, name: /^rope$/i, uses: [{ quest: 'Digsite Quest', count: 2 }, { quest: 'Shilo Village', count: 1 }] },
+    { id: ROPE, name: /^rope$/i, uses: [{ quest: 'Digsite Quest', count: 2 }, { quest: 'Shilo Village', count: 1 }] },
 ];
 /** What Aemad sells of the things that later quests need and the account does not own. */
 export const aemadShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
@@ -385,4 +385,26 @@ const TOWER_LOGS: readonly Tile[] = [{ x: 3106, z: 3160, level: 0 }, { x: 3106, 
 export async function towerLogsStop(q: StopHandle): Promise<void> {
     const count = Math.min(TOWER_LOGS.length, passingShort(flagsOf(q), owned(q, LOGS), [MONTAI_LOGS]), freeSlots(q) - 1);
     if (count > 0) await logged('tower-logs', q, LOGS, () => takeInView(q, LOGS, TOWER_LOGS, { count, needed: 0, wait: 0 }));
+}
+
+const NED: Tile = { x: 3100, z: 3258, level: 0 }, BETTY: Tile = { x: 3012, z: 3259, level: 0 }, EARTH_RUNE = 557;
+/** Ned's price for a rope (ned.rs2) and Betty's for an earth rune. A new account owns 25 coins. */
+const NED_COINS = 15, EARTH_RUNE_COINS = 4;
+const WATERFALL_ROPE: Use = { quest: 'Waterfall Quest', count: 1 }, WATERFALL_EARTH: Use = { quest: 'Waterfall Quest', count: 6 };
+/** What a new account still lacks for Waterfall Quest and can pay: the starter pack holds four of the six earth runes. */
+export function waterfallKitShort(flags: Flags, owned: (id: number) => number, coins: number): { rope: boolean; earth: number } {
+    const rope = passingShort(flags, owned(ROPE), [WATERFALL_ROPE]) > 0 && coins >= NED_COINS;
+    const earth = passingShort(flags, owned(EARTH_RUNE), [WATERFALL_EARTH]);
+    return { rope, earth: coins - (rope ? NED_COINS : 0) >= earth * EARTH_RUNE_COINS ? earth : 0 };
+}
+/**
+ * From the Draynor bank to the clay of Doric's Quest at Rimmington: Ned's rope and Betty's two earth runes, 46 tiles more
+ * than the plain way. Waterfall Quest then needs no shop, and the account can go on from Doric straight to Almera
+ * (extra:kitchen-to-waterfall-kit beside extra:kitchen-to-waterfall-live). Without them its sweep buys them as before.
+ */
+export async function waterfallKitStop(q: StopHandle): Promise<void> {
+    const short = () => waterfallKitShort(flagsOf(q), id => owned(q, id), q.cnt(COINS));
+    if (short().rope && freeSlots(q) > 0) await logged('ned', q, ROPE, () => gatherNear(q, [{ id: ROPE, count: 1, how: 'npc' }], NED, 4));
+    const { earth } = short();
+    if (earth > 0) await shopStop(q, 'betty', BETTY, /^betty$/i, [{ id: EARTH_RUNE, name: /^earth rune$/i, count: earth }]);
 }

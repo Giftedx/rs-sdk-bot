@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { aemadShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop } from '../src/quest/passing-stops';
+import { aemadShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -141,6 +141,17 @@ describe('passing stops', () => {
         expect(plan(quests('not started'), { 954: 3, 1759: 1 })).toEqual([]);
         expect(plan(quests('complete'), {})).toEqual([]);
         expect(plan(null, {})).toEqual([]);
+    });
+
+    test('a new account buys the rope and two earth runes of Waterfall Quest with its 25 coins', () => {
+        const waterfall = (state: string) => [{ name: 'Waterfall Quest', state }];
+        const run = (state: string, owned: Record<number, number>, coins: number) => waterfallKitShort(waterfall(state), of(owned), coins);
+        expect(run('not started', { 557: 4 }, 25)).toEqual({ rope: true, earth: 2 });
+        // After Ned, and on a new start with the kit in the pack or the bank.
+        expect(run('not started', { 557: 4, 954: 1 }, 10)).toEqual({ rope: false, earth: 2 });
+        expect(run('not started', { 557: 6, 954: 1 }, 2)).toEqual({ rope: false, earth: 0 });
+        expect(run('not started', { 557: 4 }, 16)).toEqual({ rope: true, earth: 0 });
+        expect(run('started', {}, 25)).toEqual({ rope: false, earth: 0 });
     });
 
     test('no stop runs without the plan row flag', () => {
