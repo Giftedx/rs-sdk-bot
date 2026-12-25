@@ -1,5 +1,4 @@
 // Thin compatibility facade over packages/workers/src/combat magic-order implementation.
-// Acceptance belongs to packages/practice/src/magic-order-proof.ts.
 import { runMagicOrderCli } from '../packages/workers/src/combat';
 
 export {

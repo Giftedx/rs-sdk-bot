@@ -364,7 +364,7 @@ export function simDrawCounter(source: SimDrawSource): () => number {
 
 async function installFromEngine(engineRoot: string, port: number) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
-    // Same import order as shark-fishing-diagnostic.ts: the pack tools first, then World.
+    // The pack tools first, then World.
     await load('tools/pack/PackAll.ts');
     const World = (await load('src/engine/World.ts')).default as SaveWorld;
     let resetFrames: (() => void) | undefined;

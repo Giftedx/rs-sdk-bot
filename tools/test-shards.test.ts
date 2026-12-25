@@ -248,12 +248,12 @@ test('a shard whose only failures are (fail) lines is not an unknown failure, an
 test('GitHub Actions groups retain the failed filename without their command prefix', () => {
     const output = [
         '  ::group::scripts\\passing.test.ts:  ', '(pass) fine', '::endgroup::',
-        '::group::packages\\practice\\test\\goldfarm-order-proof.test.ts:', '(fail) proof [5.00ms]', '(fail) another proof', '::endgroup::',
+        '::group::packages\\practice\\test\\ge-bulk-order-proof.test.ts:', '(fail) proof [5.00ms]', '(fail) another proof', '::endgroup::',
         '::group::packages/dashboard/panel.test.tsx:', '(fail) panel [5.00ms]', '::endgroup::',
         'scripts/plain.test.ts:', '(fail) plain [5.00ms]',
     ].join('\r\n');
     expect(failedFiles(output)).toEqual([
-        'packages/practice/test/goldfarm-order-proof.test.ts', 'packages/dashboard/panel.test.tsx', 'scripts/plain.test.ts',
+        'packages/practice/test/ge-bulk-order-proof.test.ts', 'packages/dashboard/panel.test.tsx', 'scripts/plain.test.ts',
     ]);
 });
 

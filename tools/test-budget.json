@@ -38,9 +38,6 @@
  "packages/practice/test/proc.test.ts": {
   "windows": 15
  },
- "packages/practice/test/shark-supply-order-proof.test.ts": {
-  "windows": 14
- },
  "scripts/fleet-owner-claim.test.ts": {
   "windows": 15
  },

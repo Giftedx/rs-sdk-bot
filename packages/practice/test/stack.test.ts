@@ -79,10 +79,10 @@ test('default engine launch disables live reload/startup build, gates ACTION_TRA
     });
     expect(engineCommand({ lockstep: { seed: 7 } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('false');
     expect(engineCommand({ lockstep: { seed: 7 }, engineEnv: { WEB_TRANSPORT_WORKER: 'true' } }, 8888, 'linux', undefined, false).env.WEB_TRANSPORT_WORKER).toBe('true');
-    const module = join(import.meta.dir, '../src/shark-fishing-diagnostic.ts');
-    const r = engineCommand({ tickMs: 150, xpRate: 25, enginePreload: { module, env: { SHARK_FISHING_DIAGNOSTIC_OUT: 'x' } } }, 8888, 'linux', undefined, false);
+    const module = join(import.meta.dir, '../src/save-endpoint.ts');
+    const r = engineCommand({ tickMs: 150, xpRate: 25, enginePreload: { module, env: { PRELOAD_OUT: 'x' } } }, 8888, 'linux', undefined, false);
     expect(r.cmd).toEqual(['bun', '--preload', module, MARKERS.engine]);
-    expect(r.env.SHARK_FISHING_DIAGNOSTIC_OUT).toBe('x');
+    expect(r.env.PRELOAD_OUT).toBe('x');
     expect(() => engineCommand({ enginePreload: { module: 'relative.ts', env: {} } }, 8888)).toThrow(/not found/);
     expect(() => engineCommand({ enginePreload: { module, env: { NODE_TICKRATE: '1' } } }, 8888)).toThrow(/cannot replace/);
 });
@@ -115,7 +115,7 @@ test('a lockstep engine on Windows preloads fine timers by default unless SIM_FI
     expect(engineCommand({ lockstep: { seed: 7 } }, 8888, 'linux', '1').cmd).toEqual(['bun', MARKERS.engine]);
     expect(engineCommand({}, 8888, 'win32', undefined).cmd).toEqual(['bun', MARKERS.engine]);
     expect(engineCommand({}, 8888, 'win32', '1').cmd).toEqual(['bun', MARKERS.engine]);
-    const module = join(import.meta.dir, '../src/shark-fishing-diagnostic.ts');
+    const module = join(import.meta.dir, '../src/save-endpoint.ts');
     expect(engineCommand({ lockstep: {}, enginePreload: { module, env: {} } }, 8888, 'win32', undefined).cmd).toEqual(['bun', '--preload', timers, '--preload', module, MARKERS.engine]);
 });
 
