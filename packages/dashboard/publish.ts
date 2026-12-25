@@ -159,7 +159,39 @@ export function clearStaleGitIndexLock(
  (opts?.log??log)(`PUBLISH removed stale git index.lock (${lockPath}, size=${st.size}, ageMs=${Math.round(Math.max(0,ageMs))})`);
  return true;
 }
-const git=(cwd:string,...args:string[])=>run(['git',...args],cwd);
+// After a commit or a pull, git starts its own repack of the whole clone. On Windows the command waits for that repack. A
+// repack that a time limit stops leaves its lock file, and the lock stops each later one. packLooseObjects packs instead.
+const git=(cwd:string,...args:string[])=>run(['git','-c','maintenance.auto=false',...args],cwd);
+
+// `git maintenance run` ends with exit code 0 and packs nothing while this empty file exists. A run that was killed leaves
+// the file. Windows refuses to delete it while a live run holds it open.
+export const MAINTENANCE_LOCK_MS=3600_000;
+export function clearDeadMaintenanceLock(repoDir:string,opts?:{now?:number;maxAgeMs?:number;log?:(line:string)=>void}):boolean{
+ const gitDir=resolveGitDir(repoDir);
+ if(!gitDir)return true;
+ const lockPath=join(gitDir,'objects','maintenance.lock');
+ const st=statSync(lockPath,{throwIfNoEntry:false});
+ if(!st)return true;
+ const ageMs=Math.max(0,(opts?.now??Date.now())-st.mtimeMs);
+ if(ageMs<(opts?.maxAgeMs??MAINTENANCE_LOCK_MS))return false;
+ try{rmSync(lockPath,{force:true});}catch{return false;}
+ (opts?.log??log)(`PUBLISH removed a dead git maintenance.lock (${lockPath}, ageMs=${Math.round(ageMs)})`);
+ return true;
+}
+
+// Each amended private snapshot leaves loose objects in the shared clone. One call drops the loose copies of packed objects
+// and packs one batch, with no history expiry. The batch ends well inside the limit on a loaded PC.
+// Returns why nothing was packed: `blocked` by a lock, or `stopped` by an error or the limit. An empty text is success.
+export const PACK_BATCH=256,PACK_LIMIT_MS=30_000;
+export async function packLooseObjects(main:string,limitMs=PACK_LIMIT_MS):Promise<''|'blocked'|'stopped'>{
+ if(!clearDeadMaintenanceLock(main))return 'blocked';
+ const pack=await run(['git','-c',`maintenance.loose-objects.auto=${PACK_BATCH}`,'-c',`maintenance.loose-objects.batchSize=${PACK_BATCH}`,
+  '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,limitMs);
+ if(pack.ok)return '';
+ // The run is dead now, and so is its lock. Windows needs a moment to close the file.
+ for(let i=0;i<4&&!clearDeadMaintenanceLock(main,{maxAgeMs:0,log:()=>{}});i++)await Bun.sleep(500);
+ return 'stopped';
+}
 async function ensureClone(){
  const main=join(DIR,'repo');
  if(!existsSync(join(main,'.git'))){mkdirSync(DIR,{recursive:true});const c=await run(['gh','repo','clone',REPO,main,'--','--branch','main'],root,CLONE_LIMIT_MS);if(!c.ok)throw Error(`clone: ${c.out}`);}
@@ -535,11 +567,8 @@ async function cycle(){
     const head=await git(site,'rev-parse','HEAD');
     const publicHash=REPO.toLowerCase()==='giftedx/rs-fleet-command'?createHash('sha256').update(pub).digest('hex'):undefined;
     if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now,publicHash);
-    // Amending the private snapshot creates loose objects in the shared publisher clone.
-    // Git packs a bounded batch and removes only duplicates already in packs. No history expiry.
-    const pack=await run(['git','-c','maintenance.loose-objects.auto=512','-c','maintenance.loose-objects.batchSize=512',
-     '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,30_000);
-    if(!pack.ok)note+=' packing=deferred';
+    const packing=await packLooseObjects(main);
+    if(packing)note+=` packing=${packing}`;
    }
   }
  }
