@@ -1559,7 +1559,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return { ...row, steps: row.steps.map(s => ({ ...s, trainsOutputs })), checkSaves: smithCheck('smith-iron-furnace', QUEST_IRON_BARS, OWN_ARROW_TIPS) };
         },
     },
-    // Horror from the Deep and In Search of the Myreque come after slayer-99, and the steps before them make the steel there.
+    // Horror from the Deep and In Search of the Myreque come after Herblore 99, and the steps before them make the steel there.
     'no-steel-kit': {
         'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
     },
@@ -1636,6 +1636,8 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     }
     if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
+    if (row === 'slayer-99' && questsBeforeRunecraft(order)) spec = { ...spec, spareAlch: SLAYER_SALE_RUNES };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }

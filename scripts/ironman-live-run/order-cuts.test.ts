@@ -194,12 +194,13 @@ describe('the cuts of an account order', () => {
         expect(price('HaggisNew')).toBe(0);
     });
 
-    test('trials-late buys the airs of its teleports with those of the Slayer row', () => {
-        const spare = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { spareAlch?: string }).spareAlch;
-        expect(spare(['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');
-        expect(spare([])).toBe('LAWS=56 RUNES_HELD=556:300');
+    test('trials-late buys the airs of its teleports with those of the Slayer row, unless the Trials come first', () => {
+        const spare = (order: string[], cuts: string[]) => (planRowSpec('slayer-99', order, cuts) as { spareAlch?: string }).spareAlch;
+        expect(spare(BASE, ['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');
+        expect(spare(BASE, [])).toBe('LAWS=56 RUNES_HELD=556:300');
+        expect(spare(NEXT, ['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:300');
         const price = (account: string) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90]])));
-        expect(price('HardRockCafe')).toBeGreaterThan(price('HaggisNew'));
+        expect(price('HardRockCafe')).toBe(price('HaggisNew'));
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {
@@ -291,7 +292,7 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length + 1);
     });
 
-    test('no-steel-kit leaves the steel of two quests to the steps before them, after slayer-99', () => {
+    test('no-steel-kit leaves the steel of two quests to the steps before them, after Herblore 99', () => {
         const smith = (cuts: string[]) => parseStep(texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!);
         expect(smith(['small-reserve']).env.STEEL_KIT).toBe('38,1');
         expect(smith(['small-reserve', 'no-steel-kit']).env).not.toHaveProperty('STEEL_KIT');
@@ -300,7 +301,7 @@ describe('the cuts of an account order', () => {
         // With an early Horror from the Deep the nails would be made with nine boards open.
         expect(cuts).toEqual(expect.arrayContaining(['no-steel-kit', 'horror-scorpion-late']));
         for (const [row, step] of [['qp-mid-late', 'steel-nails.ts 8 '], ['qp-fenkenstrain', 'morytania-prep.ts fenk']] as const) {
-            expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('slayer-99'));
+            expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('herb-druids'));
             expect(texts(row, cuts).some(t => t.includes(step))).toBe(true);
         }
     });
