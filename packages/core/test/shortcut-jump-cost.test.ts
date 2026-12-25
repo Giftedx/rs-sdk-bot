@@ -38,6 +38,7 @@ describe('shortcut cost of a map jump', () => {
         for (const loc of SLOW_MAP_JUMPS) for (const t of named(loc)) expect(t.cost).toBe(tiles(t) + 3);
     });
 
+    // The walk with the real guard: bench case extra:walk-zanaris-ladder-out.
     test('the ladder out of Zanaris carries the answer that climbs it, and no other shortcut carries one', () => {
         // ladder_fairy.rs2:11-16: the first option stays in Zanaris.
         const out = named('zanarisladderout');
