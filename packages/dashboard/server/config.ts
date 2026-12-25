@@ -6,9 +6,11 @@ import { folderScan } from '../folder-scan';
 import { scanJsonlTail, tailJsonlFile } from '../jsonl-tail';
 import { type PriceIdentity } from '../item-prices';
 import { isFleetAccountName } from '../../core/src/account-name';
+import { serverFromEnv } from '../../core/src/bot-env-server';
 import { SIDE_NAME } from '../../core/src/fleet';
 import { canonicalSnapshots, type OwnerOf } from '../../core/src/fleet-snapshots';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
+import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { resolveFleetDataDir, simStatusDir, statusReadDirs } from '../../core/src/practice-paths';
 import { buildMapBytesFromCollision, readCachedMapBytes, writeMapCacheFile } from './build-map';
 
@@ -24,6 +26,7 @@ export const FILES = {
     events: join(practice, 'events.jsonl'),
     results: join(practice, 'results.jsonl'),
     ranks: join(practice, 'rank-history.jsonl'),
+    rankLatest: join(practice, 'rank-latest.json'),
     vault: join(practice, 'vault-log.jsonl'),
     swarm: join(practice, 'swarm-state.json'),
     requests: join(root, 'research', 'owner-requests.md'),
@@ -275,7 +278,7 @@ export function createLiveAccountsScanner(opts: {
         for (const n of toCheck) {
             if (n === '_template') continue;
             try {
-                if (/SERVER=rs-sdk-demo/.test(readFileSync(join(opts.botsDir, n, 'bot.env'), 'utf8'))) live.add(n);
+                if (isLiveWorld(serverFromEnv(readFileSync(join(opts.botsDir, n, 'bot.env'), 'utf8')))) live.add(n);
                 else live.delete(n);
                 known.add(n);
             } catch {

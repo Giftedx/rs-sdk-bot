@@ -351,12 +351,17 @@ test('public explicit unknown health and quest points cannot borrow heartbeat da
  expect(Object.hasOwn(legacy,'hpAt')).toBe(false);expect(Object.hasOwn(legacy,'questPoints')).toBe(false);
 });
 
-test('a state is warm once the server has read the market and the board tops',()=>{
+test('a state is warm once the server has read the market, the board tops and the ranks of most accounts that played',()=>{
  expect(stateWarm({rivals:[],economy:{pricesAt:1}})).toBe(false);
  expect(stateWarm({rivals:[{board:'Overall'}],economy:{pricesAt:null}})).toBe(false);
  // The server's value before its first market read.
  expect(stateWarm({rivals:[{board:'Overall'}],economy:{pricesAt:0}})).toBe(false);
  expect(stateWarm({rivals:[{board:'Overall'}],economy:{pricesAt:1}})).toBe(true);
+ const bots=(read:number)=>Array.from({length:106},(_,i)=>({name:'Bot'+i,at:5,ranksAt:i<read?9:null}));
+ // An account that never played and a practice bot have no ranks to wait for.
+ const others=[{name:'New',at:0,ranksAt:null},...Array.from({length:40},(_,i)=>({name:'fl'+i,at:5,practice:true,ranksAt:null}))];
+ expect(stateWarm({rivals:[{board:'Overall'}],economy:{pricesAt:1},bots:[...bots(41),...others]})).toBe(false);
+ expect(stateWarm({rivals:[{board:'Overall'}],economy:{pricesAt:1},bots:[...bots(100),...others]})).toBe(true);
 });
 
 test('practice bots and their runs stay with the owner; script file goals read as words',()=>{

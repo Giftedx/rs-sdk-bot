@@ -3,10 +3,11 @@ import { join } from 'node:path';
 import { readWorn } from '../appearance';
 import { fleetDisplayNames, playerKey } from '../player-name';
 import { type DeathRecap } from '../death-recap';
+import { keptReads } from '../rank-latest';
 import { hiscoreRows, parseHiscoresApiRows, valueBoardRows, ONLINE_MS, RIVALS_PER_BOARD, type BoardRow, type HiscoreRow, type ValueRow } from '../world-view';
 import { RosterFeed } from '../../core/src/roster-feed';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
-import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, SKILL_SLOTS, tailJsonl, TRAINED_SKILLS, type Row, type Status } from './config';
+import { append, DEMO, FILES, liveAccounts, OBJS, remoteNames, root, scanJsonl, SKILL_SLOTS, TRAINED_SKILLS, type Row, type Status } from './config';
 
 // ---------- world feed: who is in the world, server tick, player count ----------
 const roster = new Map<string, { name: string; x: number; z: number; level: number; combat: number; seen: number }>();
@@ -79,20 +80,24 @@ const parseTime = (t: string) => { let s = 0; for (const [, n, u] of t.matchAll(
 const SKILL_BOARDS = ['Overall', ...TRAINED_SKILLS, 'Quest Points'];
 const EXTRA = [{ board: 'Equipment', path: 'outfit' }, { board: 'Bank', path: 'bank' }, { board: 'Runite', path: 'runite' }];
 const ALL_BOARDS = [...SKILL_BOARDS, ...EXTRA.map(e => e.board)];
-const ranks = new Map<string, { at: number; rows: Row[] }>();
+// `changedAt` is the time at which the rows last moved.
+type RankRead = { at: number; rows: Row[]; changedAt?: number };
+const ranks = new Map<string, RankRead>();
 type RankRec = { at: number; name: string; board: string; rank: number; level: number };
 type RankEntry = { at: number; rank: number; level: number };
 const rankHist = new Map<string, RankEntry[]>(); // name|board -> history, oldest first
-for (const r of tailJsonl<RankRec>(FILES.ranks, 5000)) {
+// The whole file: append() keeps it below 4 MB, and the change of a day needs the rows of a day.
+scanJsonl<RankRec>(FILES.ranks, Infinity, r => {
     const k = r.name + '|' + r.board;
     let l = rankHist.get(k);
     if (!l) { l = []; rankHist.set(k, l); }
+    const last = l[l.length - 1];
+    if (last && last.rank === r.rank && last.level === r.level) return;
     l.push({ at: r.at, rank: r.rank, level: r.level });
     if (l.length > 200) l.shift();
-}
+});
 type IronmanInfo = { ironman: boolean; reason: string; pvpXp?: number; shopAdvantageGp?: number };
-const ironmanByAccount = new Map<string, IronmanInfo>();
-const ironmanFetchedAt = new Map<string, number>();
+const ironmanByAccount = new Map<string, { at: number; info: IronmanInfo | null }>();
 async function fetchIronman(name: string): Promise<IronmanInfo | null> {
     try {
         const r = await fetch(gameDialAddress(`${DEMO}/api/ironman/${encodeURIComponent(name.toLowerCase())}?profile=main`), { signal: AbortSignal.timeout(5_000) });
@@ -107,28 +112,25 @@ async function fetchIronman(name: string): Promise<IronmanInfo | null> {
         };
     } catch { return null; }
 }
-let ranksRefreshing = false;
-// When an account's ranks last moved: a quiet account is read every 30 minutes, an active one every 5.
-const rankChangedAt = new Map<string, number>();
+// A quiet account is read every 30 minutes, one whose ranks moved in the last 2 hours every 5.
+const ranksDueAt = (r: RankRead | undefined) => r ? r.at + (Date.now() - (r.changedAt ?? 0) > 2 * 3600_000 ? 1_800_000 : 300_000) : 0;
 async function refreshRanks() {
-    if (ranksRefreshing) return;
-    ranksRefreshing = true;
-    try {
-    for (const name of [...new Set([...liveAccounts(), ...remoteNames()])]) {
-        const key = name.toLowerCase();
-        const imAt = ironmanFetchedAt.get(key) ?? 0;
-        if (Date.now() - imAt > 1_800_000) {
+    // The most overdue account first: one with no ranks, then the one that waits longest.
+    const names = [...new Set([...liveAccounts(), ...remoteNames()])].sort((a, b) => ranksDueAt(ranks.get(a)) - ranksDueAt(ranks.get(b)));
+    for (const name of names) {
+        const key = name.toLowerCase(), known = ironmanByAccount.get(key);
+        if (Date.now() - (known?.at ?? 0) > 1_800_000) {
             const im = await fetchIronman(name);
             // On transient fetch failure, retry in 5 minutes instead of hiding Iron Man status for 30 minutes.
-            ironmanFetchedAt.set(key, im ? Date.now() : Date.now() - 1_500_000);
-            if (im) ironmanByAccount.set(key, im);
+            ironmanByAccount.set(key, im ? { at: Date.now(), info: im } : { at: Date.now() - 1_500_000, info: known?.info ?? null });
         }
         const r = ranks.get(name);
-        if (r && Date.now() - r.at < (Date.now() - (rankChangedAt.get(name) ?? 0) > 2 * 3600_000 ? 1_800_000 : 300_000)) continue;
+        if (Date.now() < ranksDueAt(r)) continue;
         try {
             const response = await fetch(gameDialAddress(`${DEMO}/hiscores/player/${encodeURIComponent(name.toLowerCase())}?profile=main`), { signal: AbortSignal.timeout(15_000) });
-            if (!response.ok) throw Error(`Player ranks HTTP ${response.status}`);
-            const rows: Row[] = hiscoreRows(await response.text(), SKILL_BOARDS);
+            // The hiscores have no page (404) for an account that never played.
+            if (!response.ok && (response.status !== 404 || r?.rows.length)) throw Error(`Player ranks HTTP ${response.status}`);
+            const rows: Row[] = response.ok ? hiscoreRows(await response.text(), SKILL_BOARDS) : [];
             let changed = !r || r.rows.length !== rows.length;
             if (!changed && r) {
                 for (let ri = 0; ri < rows.length; ri++) {
@@ -136,8 +138,7 @@ async function refreshRanks() {
                     if (a.board !== b.board || a.rank !== b.rank || a.level !== b.level || a.time !== b.time) { changed = true; break; }
                 }
             }
-            if (changed) rankChangedAt.set(name, Date.now());
-            ranks.set(name, { at: Date.now(), rows });
+            ranks.set(name, { at: Date.now(), rows, changedAt: changed ? Date.now() : r?.changedAt });
             for (const row of rows) {
                 const k = name + '|' + row.board, l = rankHist.get(k) ?? [], last = l[l.length - 1];
                 if (last && last.rank === row.rank && last.level === row.level) continue;
@@ -148,27 +149,24 @@ async function refreshRanks() {
         } catch { /* next round */ }
         await Bun.sleep(1200);
     }
-    } finally { ranksRefreshing = false; }
 }
-const EMPTY_RANK_DELTA = { delta: 0, since: null as number | null, hist: [] as number[] };
-function rankDelta(name: string, board: string) {
+type RankDelta = { delta: number; since: number | null; hist?: number[] };
+const NO_RANK_DELTA: RankDelta = { delta: 0, since: null };
+/** The change of a rank in 24 hours. Only Overall carries its last ranks: the page draws no other line. */
+function rankDelta(name: string, board: string): RankDelta {
     const l = rankHist.get(name + '|' + board);
-    if (!l || l.length === 0) return EMPTY_RANK_DELTA;
-    if (l.length === 1) return { delta: 0, since: null as number | null, hist: [l[0]!.rank] };
+    if (!l || l.length < 2) return NO_RANK_DELTA;
     // A row is written only when a rank changes, so the rank held 24 hours ago is the newest row older than that.
     const day = Date.now() - 86_400_000;
     let baseIdx = 0;
     for (let i = l.length - 1; i >= 0; i--) {
         if (l[i]!.at < day) { baseIdx = i; break; }
     }
-    const base = l[baseIdx]!, now = l[l.length - 1]!;
-    const start = Math.max(0, l.length - 30);
-    const hist = new Array<number>(l.length - start);
-    for (let i = start; i < l.length; i++) hist[i - start] = l[i]!.rank;
-    return { delta: base.rank - now.rank, since: base.at, hist };
+    const base = l[baseIdx]!, now = l[l.length - 1]!, change = { delta: base.rank - now.rank, since: base.at };
+    return board === 'Overall' ? { ...change, hist: l.slice(-30).map(x => x.rank) } : change;
 }
 // Live #1 per skill board (category = skill index + 1, Quest Points 100: packages/planner/src/scout-cli.ts),
-// refreshed hourly, one request a second. The snapshot is only the fallback, with its age shown.
+// refreshed every 15 minutes, one request a second. The snapshot is only the fallback, with its age shown.
 const CATEGORY: Record<string, number> = { Overall: 0, 'Quest Points': 100 };
 SKILL_SLOTS
     .forEach((b, i) => { if (b) CATEGORY[b] = i + 1; });
@@ -182,15 +180,16 @@ function parseBoard(html: string): { rank: number; name: string; level: number; 
     if (ticks.length < n || nums.length < 2 * n) return [];
     return names.map((name, i) => ({ rank: nums[i]!, name, level: nums[n + i]!, ticks: ticks[i]! }));
 }
-const liveTop = new Map<string, { name: string; level: number; ticks: number; at: number }>();
 const boardTops = new Map<string, { at: number; rows: BoardRow[] }>();
+const readBefore = (read: { at: number } | undefined, ms: number) => !!read && Date.now() - read.at < ms;
 async function refreshLiveTops() {
     for (const b of SKILL_BOARDS) {
+        if (readBefore(boardTops.get(b), 900_000)) continue;
         try {
             const response = await fetch(gameDialAddress(`${DEMO}/hiscores?category=${CATEGORY[b]}&profile=main`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) throw Error(`Board HTTP ${response.status}`);
             const rows = parseBoard(await response.text());
-            if (rows[0]) { liveTop.set(b, { name: rows[0].name, level: rows[0].level, ticks: rows[0].ticks, at: Date.now() }); boardTops.set(b, { at: Date.now(), rows: rows.slice(0, RIVALS_PER_BOARD) }); }
+            if (rows[0]) boardTops.set(b, { at: Date.now(), rows: rows.slice(0, RIVALS_PER_BOARD) });
         } catch { /* keep the last value */ }
         await Bun.sleep(1000);
     }
@@ -218,8 +217,8 @@ const snapshot: { takenAt: string } | null = (() => {
 })();
 const snapshotTakenAt = snapshot?.takenAt ? (Date.parse(snapshot.takenAt) || 0) : 0;
 function topOf(board: string): { name: string; level: number; ticks: number; at: number; live: boolean } | null {
-    const l = liveTop.get(board);
-    if (l) return { ...l, live: true };
+    const t = boardTops.get(board), l = t?.rows[0];
+    if (t && l) return { name: l.name, level: l.level, ticks: l.ticks, at: t.at, live: true };
     const s = snapshotTopByBoard.get(board);
     return s ? { name: s.name, level: s.level, ticks: s.ticks, at: snapshotTakenAt, live: false } : null;
 }
@@ -266,6 +265,7 @@ function lookupPlayer(name: string): Promise<Lookup | null> {
 const extraBoards = new Map<string, { at: number; rows: ValueRow[] }>();
 async function refreshExtra() {
     for (const e of EXTRA) {
+        if (readBefore(extraBoards.get(e.board), 600_000)) continue;
         try {
             const response = await fetch(gameDialAddress(`${DEMO}/hiscores/${e.path}?profile=main`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) throw Error(`Value board HTTP ${response.status}`);
@@ -332,7 +332,7 @@ const ironmanTops = new Map<string, { at: number; rows: BoardRow[] }>();
 async function refreshIronmanTops() {
     for (const b of SKILL_BOARDS) {
         const cat = CATEGORY[b];
-        if (cat == null) continue;
+        if (cat == null || readBefore(ironmanTops.get(b), 900_000)) continue;
         try {
             const response = await fetch(gameDialAddress(`${DEMO}/api/hiscores?category=${cat}&profile=main&ironman=1&limit=${RIVALS_PER_BOARD}`), { signal: AbortSignal.timeout(15_000) });
             if (!response.ok) continue;
@@ -343,15 +343,21 @@ async function refreshIronmanTops() {
     }
 }
 
+const keepReads = keptReads(FILES.rankLatest, { ranks, ironman: ironmanByAccount, boards: boardTops, ironmanBoards: ironmanTops, valueBoards: extraBoards }, { readOnly: process.env.DASH_READ_ONLY === '1' });
+/** Runs a pass at once and then each minute, one at a time. A pass reads only what is due. */
+function eachMinute(pass: () => Promise<void>) {
+    let running = false;
+    const run = () => {
+        if (running) return;
+        running = true;
+        void pass().finally(() => { running = false; });
+    };
+    setInterval(run, 60_000);
+    run();
+}
 function startHiscoresRefresh() {
-    setInterval(() => void refreshRanks(), 60_000);
-    void refreshRanks();
-    setInterval(() => void refreshLiveTops(), 900_000);
-    void refreshLiveTops();
-    setInterval(() => void refreshIronmanTops(), 900_000);
-    void refreshIronmanTops();
-    setInterval(() => void refreshExtra(), 600_000);
-    void refreshExtra();
+    for (const pass of [refreshRanks, refreshLiveTops, refreshIronmanTops, refreshExtra]) eachMinute(pass);
+    setInterval(keepReads, 120_000);
 }
 
 export {
@@ -365,14 +371,12 @@ export {
     inferRole,
     ironmanByAccount,
     ironmanTops,
-    liveTop,
     lookupPlayer,
     NO_ROLE,
     parseTime,
     rankDelta,
     ranks,
     recapCache,
-    refreshRanks,
     roster,
     serverTick,
     SKILL_BOARDS,
