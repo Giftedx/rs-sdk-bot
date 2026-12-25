@@ -84,7 +84,7 @@
 
 .op-heading {
     color: var(--fin-tx);
-    font: 20px/1.15 RSBold, "Segoe UI", sans-serif;
+    font: 16px/1.15 RSBold, "Segoe UI", sans-serif;
 }
 
 .op-eyebrow {
@@ -112,7 +112,7 @@
 
 .fl-deck .fl-tile b {
     color: var(--fin-gold);
-    font: 22px/1.1 RSBold, "Segoe UI", sans-serif;
+    font: 32px/1.1 RSBold, "Segoe UI", sans-serif;
 }
 
 .fl-deck .fl-tile small {

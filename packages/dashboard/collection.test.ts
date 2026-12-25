@@ -39,6 +39,13 @@ test('bank evidence excludes packs, cargo, strangers and practice; flags name-on
     expect(c.transferCount).toBe(1);
 });
 test('stale presence and fresh errors do not count as running', () => {
+    // One session of an Iron Man run plays many steps, and the status keeps the result of the last one.
+    const run = { at: 29_000, inWorld: true, result: 'ok qp=1 ticks=1632 died=false', planJob: { state: 'running' } };
+    expect(operationState(run, 30_000)).toBe('observed');
+    expect(operationState({ ...run, result: 'fail tbwt refused' }, 30_000)).toBe('observed');
+    expect(operationState({ ...run, result: 'fail died=true' }, 30_000)).toBe('died');
+    expect(operationState({ ...run, inWorld: false }, 30_000)).toBe('ended');
+    expect(operationState({ ...run, planJob: { state: 'ended: ok' } }, 30_000)).toBe('ended');
     expect(operationState({ at: 1, inWorld: true }, 30_000)).toBe('unobserved');
     expect(operationState({ at: 29_000, result: 'error connection refused' }, 30_000)).toBe('failed');
     expect(operationState({ at: 29_000, phase: 'blocked path' }, 30_000)).toBe('blocked');

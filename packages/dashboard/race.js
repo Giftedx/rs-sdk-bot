@@ -44,6 +44,8 @@
     }
     const runs = state => raceOf(state)?.runs || [];
     const find = (state, name) => runs(state).find(r => r.account.toLowerCase() === String(name ?? '').toLowerCase()) || null;
+    /** An account of the race, also after its run has ended. */
+    const isRunner = (state, name) => !!find(state, name) || (raceOf(state)?.finished || []).some(f => f.account.toLowerCase() === String(name ?? '').toLowerCase());
     /** The run to show: the chosen account's run, else the first run (the runs in play come first). */
     const shown = (state, name) => find(state, name) || runs(state)[0] || null;
 
@@ -483,5 +485,5 @@ ${total(m)}</div>`;
 
     const has = state => { const race = raceOf(state); return !!race && (race.runs.length > 0 || race.finished.length > 0 || race.faults?.length > 0); };
 
-    global.atlasRace = { race: raceOf, html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, rowText, news, newsText, flash, icon, find, shown, running, has, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null };
+    global.atlasRace = { race: raceOf, html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, rowText, news, newsText, flash, icon, find, isRunner, shown, running, has, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null };
 })(globalThis);
