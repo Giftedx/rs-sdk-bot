@@ -65,14 +65,18 @@ export async function waitForRuns(ids: readonly string[], deps: {
   }
 }
 
-// The calls waitForRuns makes through gh for one repository: the newest 100 CI runs, one run, and the core limit reset
-// (the rate_limit endpoint does not count against the limit).
+/** The time until the core limit of GitHub starts again. The rate_limit endpoint does not count against the limit. */
+export function limitResetMs(call: (args: string[]) => string = gh): number {
+  try { return Number(JSON.parse(call(['api', 'rate_limit'])).resources.core.reset) * 1000 - Date.now() + 5_000; } catch { return POLL_MS; }
+}
+
+// The calls waitForRuns makes through gh for one repository: the newest 100 CI runs, one run, and the core limit reset.
 export function ghRunWaits(repo: string, call: (args: string[]) => string = gh) {
   return {
     list: () => (JSON.parse(call(['api', `repos/${repo}/actions/workflows/ci.yml/runs?per_page=100`])) as { workflow_runs: RunState[] }).workflow_runs,
     one: (id: string) => JSON.parse(call(['api', `repos/${repo}/actions/runs/${id}`])) as RunState,
     sleep: (ms: number) => Bun.sleep(ms),
-    resetMs: () => { try { return Number(JSON.parse(call(['api', 'rate_limit'])).resources.core.reset) * 1000 - Date.now() + 5_000; } catch { return POLL_MS; } },
+    resetMs: () => limitResetMs(call),
   };
 }
 
