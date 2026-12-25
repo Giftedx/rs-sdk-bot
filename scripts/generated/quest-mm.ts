@@ -65,6 +65,8 @@ import {
     TEMPLE_POCKET_TICKS,
     TEMPLE_REROLL_STILL,
     mmPlace,
+    mmStatueFirst,
+    MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
     mmCastsLeft,
@@ -1786,6 +1788,12 @@ try {
         };
         // The jungle north of 2727 is on the landing's side of the ravine: no bridge to cross.
         const northSide = (): boolean => z() < 6400 && z() > 2727 && place() !== 'landing';
+        const me = q.pos(), statueFirst = me ? mmStatueFirst(pts(), { x: me.worldX, z: me.worldZ, level: me.level }) : 'no';
+        if (statueFirst !== 'no') {
+            console.log(`NOTE ${label} points=${pts()} at=${me!.worldX},${me!.worldZ},${me!.level}: the statue first`);
+            if (statueFirst === 'climb down') await locOp(`${label} bridge ladder down`, { x: 2803, z: 2734 }, /ladder/i, /climb-down/i, [], () => level() === 0, 10, 8, false);
+            await prayAtStatue(MM_TUNNEL_POINTS);
+        }
         for (let k = 0; k < 8 && northSide(); k++) {
           try {
             if (inCell()) { rejails++; await knockout(`${label} jail`, reentry); }

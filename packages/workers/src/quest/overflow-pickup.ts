@@ -246,3 +246,23 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
 }
 
 export type QuestOverflow = ReturnType<typeof watchQuestOverflow>;
+
+/** The parts of a quest session that takeGiven needs (openQuest has them all). */
+export interface GiveSession {
+    overflow: Pick<QuestOverflow, 'arm' | 'pending'>;
+    takeOverflow(label: string): Promise<void>;
+    waitUntil(f: () => boolean, ticks: number): Promise<unknown>;
+}
+
+/**
+ * Sends one op that gives an item, and waits until the pack holds it (`got`) or the item lies on the player's tile: a
+ * full pack drops it there, and each new op drops one more. The pile is taken back at once. True when the pack holds it.
+ * For an op that a script sends itself; step() and talk() of the quest library do the same.
+ */
+export async function takeGiven(q: GiveSession, label: string, send: () => unknown, got: () => boolean, ticks: number): Promise<boolean> {
+    q.overflow.arm(ticks + 5);
+    await send();
+    await q.waitUntil(() => got() || q.overflow.pending().length > 0, ticks);
+    if (!got()) await q.takeOverflow(label);
+    return got();
+}

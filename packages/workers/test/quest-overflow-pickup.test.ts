@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { attachOwnKillLootGuard } from '../../core/src/loot';
-import { freeSlotPlan, OverflowPiles, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
+import { waitUntil } from '../../core/src/ticks';
+import { freeSlotPlan, OverflowPiles, takeGiven, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
 
 // Nulodion's room (nulodion.rs2:22-23 gives notes 3 and mould 4); 385 is a shark.
 const AT = { x: 3011, z: 3453, level: 0 };
@@ -281,6 +282,30 @@ describe('watchQuestOverflow', () => {
         expect(stuck).toContain('440 Iron ore x1');
         expect(stuck).toContain('1511 Logs x1');
         o.stop();
+    });
+
+    // eadgar_troll_thistle.rs2:2-7 gives the thistle with inv_add. A run that went on after a stop had a full pack, and
+    // each of its picks dropped one more thistle.
+    test('one pick of the troll thistle with a full pack takes the thistle from the floor', async () => {
+        const THISTLE = 3262;
+        for (const full of [true, false]) {
+            const w = world({ hp: 97 });
+            if (!full) w.inventory.pop();
+            const o = watchQuestOverflow(w.s, { food: [SHARK], log: () => {} });
+            w.step(); w.step();
+            const got = () => w.inventory.some(i => i.id === THISTLE);
+            const q = {
+                overflow: o,
+                takeOverflow: async (label: string) => { await o.recover(label); },
+                waitUntil: (f: () => boolean, ticks: number) => waitUntil(w.s, f, { timeoutTicks: ticks }),
+            };
+            let picks = 0;
+            expect(await pumped(w, takeGiven(q, 'thistle', () => { picks++; w.give(THISTLE); }, got, 15))).toBe(true);
+            expect(picks).toBe(1);
+            expect(w.groundItems.filter(g => g.id === THISTLE)).toEqual([]);
+            expect(w.sent.filter(a => a.type === 'dropItem')).toHaveLength(full ? 1 : 0);
+            o.stop();
+        }
     });
 
     test('takes nothing and reports when no slot can be freed', async () => {

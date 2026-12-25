@@ -4,6 +4,7 @@ import {
     HERO_ASSIST_CASTS,
     heroAssistExit,
     heroAssistKitMissing,
+    heroAssistStart,
     heroAssistSpell,
     heroCastTarget,
     heroHelperAssists,
@@ -36,6 +37,18 @@ describe('heroCastTarget', () => {
         expect(heroCastTarget(q, candidates)?.index).toBe(12);
         expect(heroCastTarget(q, [{ index: 11 }])?.index).toBe(11);
         expect(heroCastTarget(q, [])).toBeUndefined();
+    });
+});
+
+describe('heroAssistStart', () => {
+    test('with Grip dead the helper leaves, also from the bank with no kit', () => {
+        // After Grip the helper banks its kit at Varrock. The main stopped later, in the treasure room, and went on.
+        const after = { stage: 5, staged: false, prepared: true };
+        expect(heroAssistStart({ ...after, gripDead: true })).toBe('leave');
+        expect(heroAssistStart({ ...after, gripDead: false })).toBe('not staged');
+        expect(heroAssistStart({ ...after, gripDead: false, prepared: false })).toBe('assist');
+        expect(heroAssistStart({ ...after, gripDead: false, staged: true })).toBe('assist');
+        expect(heroAssistStart({ gripDead: false, stage: -1, staged: false, prepared: false })).toBe('black arm');
     });
 });
 

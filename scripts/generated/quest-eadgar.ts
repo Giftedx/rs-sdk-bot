@@ -16,6 +16,7 @@ import { trollLocationStep } from '../../packages/workers/src/quest/troll-rocks'
 import { openQuest } from './quest-lib';
 import { expandPath, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { storeroomLanding } from '../../packages/workers/src/quest/eadgar-store';
+import { takeGiven } from '../../packages/workers/src/quest/overflow-pickup';
 
 const SGUARDS = new Set([1142, 1143, 1144, 1145, 1146, 1147, 1148, 1149]);
 
@@ -261,9 +262,8 @@ try {
             const n = q.npc(/^thistle$/i);
             if (!n) { const [sx, sz] = SPOTS[i % SPOTS.length]!; await q.walk('to thistle', [{ x: sx, z: sz, tol: 2 }]); continue; }
             const opi = (n.optionsWithIndex ?? []).find((o: any) => /pick/i.test(o.text))?.opIndex ?? (n.optionsWithIndex ?? [])[0]?.opIndex ?? 1;
-            await q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: opi, reason: 'SDK' });
-            await q.waitUntil(() => q.has(ITEM.thistle), 15);
-            if (!q.has(ITEM.thistle)) console.log(`WARN thistle try ${i} npc ${n.x},${n.z} opts ${JSON.stringify(n.optionsWithIndex ?? [])} me ${x()},${z()} op=${JSON.stringify(q.st()?.opFeedback ?? {})}`);
+            const pick = () => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: opi, reason: 'SDK' });
+            if (!await takeGiven(q, 'thistle', pick, () => q.has(ITEM.thistle), 15)) console.log(`WARN thistle try ${i} npc ${n.x},${n.z} opts ${JSON.stringify(n.optionsWithIndex ?? [])} me ${x()},${z()} op=${JSON.stringify(q.st()?.opFeedback ?? {})}`);
         }
         if (!q.has(ITEM.thistle)) await q.fail('thistle');
         // A fire needs a tile with no loc (firemaking.rs2:133-143); most tiles by the cave hold scenery, so the bot
