@@ -120,6 +120,9 @@ test('a logged-out miner wakes when the spotter sees a rock up or due back withi
         expect(spotterWake(now, path)).toBe(true);
         writeRuniteSpot({ at: now, tickMs: 400, rocks: [{ x: 2937, z: 9882, up: false, depletedAtMs: due(SNIPE_LEAD_TICKS + 1) }] }, path);
         expect(spotterWake(now, path)).toBe(false);
+        // The early ask of the fleet claim: 90 s are 225 ticks.
+        writeRuniteSpot({ at: now, tickMs: 400, rocks: [{ x: 2937, z: 9882, up: false, depletedAtMs: due(SNIPE_LEAD_TICKS + 225) }] }, path);
+        expect([spotterWake(now, path), spotterWake(now, path, 90_000), spotterWake(now, path, 89_000)]).toEqual([false, true, false]);
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
