@@ -159,9 +159,10 @@ try {
         await q.step('raft back', () => q.opLoc(loc(RAFT_END), 1), () => q.near(2567, 9680, 3), 12, 4);
         await q.step('cave stairs', () => q.opLoc(loc(CAVE_STAIRS), 1), () => z() < 9000, 10, 4);
     }
-    if (stage < 7) await q.walk('to house', [{ x: 2577, z: 3231, tol: 4 }, { x: 2565, z: 3233, tol: 4 }, { x: 2565, z: 3271, tol: 1 }]);
-    await q.openDoor('Ceril south door re-entry', 2565, 3272);
-    await q.walk('to house stairs', [{ x: HOUSE_STAIRS.x, z: HOUSE_STAIRS.z + 1, tol: 2 }]);
+    if (stage < 7) await q.walk('to house', [{ x: 2577, z: 3231, tol: 4 }, { x: 2565, z: 3233, tol: 4 }]);
+    // The hall north of the stairs, their only side (3 tiles long, forceapproach). A wall and the door at 2567,3271 part
+    // the hall from the sitting room, where Ceril's talk ends.
+    await q.walk('to house stairs', [{ x: HOUSE_STAIRS.x, z: HOUSE_STAIRS.z + 3, tol: 0 }]);
     const stairs = () => q.findLoc(l => l.x === HOUSE_STAIRS.x && l.z === HOUSE_STAIRS.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-up/i.test(o.text)));
     await q.climb('house stairs', stairs, /climb-up/i, () => lv() === 1);
     await q.openDoor('upstairs door', 2572, 3268);
