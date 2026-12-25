@@ -1303,6 +1303,19 @@ test('the skilling session box shows the burn rate of the cooked foods',()=>{
  expect(sessionLine(b)).toBe('Food cooked: Raw shark 100 · 100/hr\nBurnt: 25 · 25% burn rate\n');
  b.flow.loot=[{name:'Shark',count:10}];
  expect(sessionLine(b)).toBe('Food cooked: Shark 10 · 10/hr\n');
+ // One item says nothing about a pace.
+ b.flow.loot=[{name:'Crest part',count:1}];
+ expect(sessionLine(b)).toBe('Food cooked: Crest part 1\n');
+});
+test('the overlay reads the step code of a quest script in words, and leaves each other phase as it is',()=>{
+ const line=shell.split('\n').find(l=>l.includes('const phaseWords='))!,phaseWords=new Function(line+';return phaseWords;')();
+ expect(phaseWords('8 499')).toBe('step 8 · tick 499');expect(phaseWords('D 6844')).toBe('step D · tick 6844');
+ for(const as of ['Fishing sharks','olaf 1','wall','1 9 key','banked 15.0K'])expect(phaseWords(as)).toBe(as);
+});
+test('the small boxes over the game escape each part, also the address of the picture',()=>{
+ const line=shell.split('\n').find(l=>l.includes('const box=(img,text,title,name)=>'))!,E=(v:any)=>String(v).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+ const html=new Function('E',line+';return box;')(E)('a"><b>','<i>','<u>','"x');
+ expect(html).not.toMatch(/<[biu]>/);expect(html.match(/"/g).length).toBe(10);
 });
 
 test('high alch: the server value, the profit of a cast after the market buy and a nature rune, no coins',()=>{
