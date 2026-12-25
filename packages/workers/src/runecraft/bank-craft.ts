@@ -15,7 +15,7 @@ import {
 } from '../../../core/src/bank-trip';
 import { disembark, sail, sendTalkPlan } from '../../../core/src/boat';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
-import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { onEntrana } from '../../../core/src/danger';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
@@ -1023,10 +1023,7 @@ export async function runRuneBankCraft(s: Session, target = 99, options: RuneBan
             const p = pos();
             return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - FALADOR_TELE.x), Math.abs(p.worldZ - FALADOR_TELE.z)) <= 12;
         };
-        await action('falador-teleport', async () => {
-            await s.direct({ type: 'clickComponent', componentId: componentId('magic:falador_teleport'), reason: 'SDK' });
-            await waitUntil(s, () => stop() || landed(), { timeoutTicks: 10 });
-        });
+        await action('falador-teleport', () => castUntilLanded(s, 'magic:falador_teleport', landed, stop));
         check();
         if (!landed()) return false;
         lawSpent++;

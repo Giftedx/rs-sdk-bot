@@ -27,7 +27,7 @@ import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { stoodIdle, waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { isItemStackable } from '../../packages/workers/src/bank-artisan/catalog';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
@@ -267,9 +267,10 @@ export async function chop(s: Session, want: number) {
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
         const standing = () => (s.sdk.getState()?.nearbyLocs ?? []).some(l => l.x === tree.x && l.z === tree.z && l.id === tree.id);
+        const idle = stoodIdle(s);
         await waitUntil(
             s,
-            st => held(s, LOGS.normal.id) > before || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || !standing(),
+            st => held(s, LOGS.normal.id) > before || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || !standing() || idle(),
             { timeoutTicks: 40 },
         );
         const got = held(s, LOGS.normal.id) > before;

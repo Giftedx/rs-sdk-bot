@@ -2,7 +2,7 @@
 import { MINING_PICKAXES_DESC, bestMiningPickaxe } from '../gather/tools';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
-import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
@@ -834,8 +834,7 @@ async function tryTeleportToArdougne(q: QuestPrepHandle, bank: Readonly<Record<n
     if (!runes.length) return false;
     await withdrawIdsChecked(q, runes);
     await closeBankChecked(q);
-    await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'watchtower-prep to ardougne' });
-    return q.waitUntil(() => q.near(2661, 3301, 12), 10);
+    return castUntilLanded(q.s, 'magic:ardougne_teleport', () => q.near(2661, 3301, 12));
 }
 
 async function stageFinalPackAndShop(
@@ -898,8 +897,7 @@ async function stageFinalPackAndShop(
     await withdrawIdsChecked(q, reqWithCoins);
     if (directArdyRunes.length) {
         await closeBankChecked(q);
-        await q.s.direct({ type: 'clickComponent', componentId: componentId('magic:ardougne_teleport'), reason: 'watchtower-prep direct to ardougne' });
-        await q.waitUntil(() => q.near(2661, 3301, 12), 10);
+        await castUntilLanded(q.s, 'magic:ardougne_teleport', () => q.near(2661, 3301, 12));
     }
     if (needAemad) {
         await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
