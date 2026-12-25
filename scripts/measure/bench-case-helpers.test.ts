@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createSaveData } from '../../vendor/rs-sdk/sdk/test/utils/save-generator';
-import { agilityFixturePreset, NATIVE_NULL_VARPS } from './bench-case-helpers';
+import { agilityFixturePreset, bothEntries, NATIVE_NULL_VARPS } from './bench-case-helpers';
+import { firstEntryLine } from './cut-row';
+import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
+import { buildSkillerAndWorkerCases } from './skiller-bench-cases';
 
 test('the null varps are the permanent coord and boolean varps of the server content', () => {
     const root = new URL('../../vendor/rs-sdk/server/content/', import.meta.url);
@@ -37,4 +40,37 @@ test('an agility fixture starts with the null varps and full special energy, and
     for (const id of Object.keys(NATIVE_NULL_VARPS).map(Number)) expect(varp(id)).toBe(-1);
     expect([varp(300), varp(266), varp(77)]).toEqual([1000, 1, 2]);
     expect(agilityFixturePreset({ varps: { 4: 123 } }).varps![4]).toBe(123);
+});
+
+const log = (first: readonly string[], second: readonly string[]) => [...first.map(firstEntryLine), ...second, 'RESULT ok cut-step {"cut":1,"stopped":true,"entries":[1,1],"ticks":8}'].join('\n');
+
+test('the log of both entries has the lines of the first entry as that entry printed them', () => {
+    const first = ['SMITH_TELEPORT {"ok":true,"ticks":4}', 'LEDGER ticks=71 xp=1'], second = ['RESULT ok smith-unlock {}', 'a CUT1| in a line stays'];
+    expect(bothEntries([...first.map(firstEntryLine), ...second].join('\n'))).toBe([...first, ...second].join('\n'));
+});
+
+test('a stop case passes only when its two entries did what the settings of the step ask for', () => {
+    const cases = new Map([...EARLY_ORDER_BENCH_CASES, ...buildSkillerAndWorkerCases()].map(c => [c.key, c]));
+    const pass = (key: string, first: readonly string[], second: readonly string[]) => cases.get(key)!.pass(log(first, second));
+
+    const shop = 'QUEST_PASSING_STOP {"stop":"wydin","item":2132,"took":1,"owned":1,"ticks":3}', rat = 'QUEST_PASSING_STOP {"stop":"thurgo-rat","item":2134,"took":1,"owned":1,"ticks":46}';
+    for (const tick of [250, 400, 550]) {
+        const squire = (first: readonly string[], second: readonly string[]) => pass(`extra:ritual-squire-stops-stop-${tick}`, first, [...second, 'MILESTONE 100 352']);
+        expect(squire([shop, 'SQUIRE_WYDIN {"1933":1,"1951":1}', rat], [])).toBe(true);
+        expect(squire([], [shop, rat])).toBe(true);
+        // A first entry that opens the shop and leaves the meats on the shelf.
+        expect(squire(['SQUIRE_WYDIN {"1933":1,"1951":1}'], [rat])).toBe(false);
+    }
+
+    const teleport = 'SMITH_TELEPORT {"ok":true,"ticks":4}', unlock = (first: readonly string[], casts: string) => pass('extra:smith-15-tower-superheat-stop-70', first, [`RESULT ok smith-unlock {"smithing":17,${casts}"ironBars":2,"ticks":236}`]);
+    expect(unlock([teleport], '"casts":14,')).toBe(true);
+    expect(unlock([], '"casts":14,')).toBe(false);
+    expect(unlock([teleport], '')).toBe(false);
+
+    const kit = [2132, 2134, 2138, 1985, 1059].map(id => `{"id":${id},"amount":1,"held":1}`).join(',');
+    const nails = (first: readonly string[]) => pass('extra:steel-nails-12-superheat-stop-800', first,
+        [`PACK_KEEP [${kit},{"id":1893,"amount":4,"held":4},{"id":995,"amount":100,"held":193}]`, 'RESULT ok steel-nails {"nails":12,"bars":6,"smithing":82,"mithrilAxe":false,"adamantAxe":true,"ticks":123}']);
+    // The stop breaks off a cast. That is no use of the furnace.
+    expect(nails(['STEEL_NAILS_HEAT {"left":4,"err":"Error: worker finished: practice cut at tick 800"}'])).toBe(true);
+    expect(nails(['SMITH_SMELT {"bar":"steel","tries":0,"used":true,"ore":10,"bars":1,"want":6}'])).toBe(false);
 });

@@ -59,8 +59,11 @@ async function run(args: string[], env: Record<string, string>, line: (text: str
 async function main(): Promise<number> {
     const cut = parseStepCut(process.argv.slice(2));
     if (cut.first) return firstEntry(cut);
-    const first = await run([import.meta.path, cut.account, String(cut.tick), cut.text, FIRST], {}, firstEntryLine);
-    const second = first.code === 0 ? await run([cut.step.script, cut.account, ...cut.step.args], cut.step.env, text => text) : null;
+    // Both processes get the settings of the step. A quest module that the sweep imports while it plays (sweep-travel.ts
+    // handOver) runs outside the scope of the hosted bot, so it reads the environment of its process.
+    const { script, args, env } = cut.step;
+    const first = await run([import.meta.path, cut.account, String(cut.tick), cut.text, FIRST], env, firstEntryLine);
+    const second = first.code === 0 ? await run([script, cut.account, ...args], env, text => text) : null;
     const result = stepCutResult(cut.tick, first, second);
     console.log(result);
     return result.startsWith('RESULT ok') ? 0 : 1;

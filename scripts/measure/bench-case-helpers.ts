@@ -26,6 +26,10 @@ export const stoppedAt = (c: BenchCase, ticks: readonly number[], pass: (s: stri
     pass: (s: string) => pass(s) && /^RESULT ok cut-step /m.test(s), output: /"ticks":(\d+)/,
 }));
 
+/** The log of a stop case with the lines of its first entry as that entry printed them (cut-row.ts firstEntryLine). A
+ *  condition on what the step did reads these. The stop itself makes the first entry print failures too. */
+export const bothEntries = (s: string): string => s.replace(/^CUT1\| /gm, '');
+
 const kitItemsCache = new Map<string, ReturnType<typeof rawKitItems>>();
 export const kitItems = (kit: string): ReturnType<typeof rawKitItems> => {
   let tpl = kitItemsCache.get(kit);

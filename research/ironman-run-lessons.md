@@ -162,5 +162,6 @@ These cases play one row or one part of a row from a saved state (`bun run bench
 
 - A whole late row through `plan-row-live.ts`: `extra:fishing-contest-row` (1,031/1,035/1,031, 50323941340), `extra:body-talisman-row`, `extra:water-talisman-row` and `extra:magic-66-curse-row`.
 - A part of a row: `extra:hero-row-live`, `extra:sweep-squire-pie`, `extra:thieve-knights-empty-bakery`, `extra:sheep-sweep-no-food`, `extra:jungle-shilo-vials`, `extra:walk-draynor-ardougne`, `extra:smith-steel-kit`, `extra:legends-prep-lockpick-plan-laws`, `extra:ironman-mm-demon-adamant-sword` and `extra:magic-curse-99-own-prep-draynor`.
+- The rows from the Ardougne bank to Witch's House, from the save of HaggisNew (`early-order-bench-cases.ts`): `extra:early-order-live` has its order, `extra:early-order-lundail-first` has the three `smith-` cuts of #3628, and `extra:early-order-all` has `start-ritual-meats` too. A case `-stop-<n>` stops the row at tick n and starts it again (`cut-step.ts`).
 
 Two code comments cite this document by number. **Fix 2** is one supply plan for each stage (`scripts/ironman-live-run/stage-supply.ts`). **Fix 5** is no third login for a repeated failure (`scripts/ironman-live-run/repeat-failure.ts`).

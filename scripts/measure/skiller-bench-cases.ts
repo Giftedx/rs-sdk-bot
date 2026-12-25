@@ -4,7 +4,7 @@ import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, stoppedAt, wears } from './bench-case-helpers';
+import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -216,7 +216,7 @@ function guildNailCases(): BenchCase[] {
         },
         pass: s => plain.pass!(s) && /PACK_KEEP \[(?:\{"id":(?:2132|2134|2138|1985|1059),"amount":1,"held":1\},){5}\{"id":1893,"amount":4,"held":4\},\{"id":995,"amount":100,"held":\d{3}\}\]/.test(s),
     };
-    const smelted = (s: string) => /^SMITH_SMELT /m.test(s) || /^STEEL_NAILS_HEAT /m.test(s);
+    const furnace = (s: string) => /^SMITH_SMELT /m.test(s), smelted = (s: string) => furnace(s) || /^STEEL_NAILS_HEAT /m.test(s);
     const heat = (name: string, runes: readonly { id: number; count: number }[], pass: (s: string) => boolean): BenchCase => ({
         ...whole, key: `extra:steel-nails-12-superheat${name}`, scriptArgs: [...whole.scriptArgs!, 'STEEL_SUPERHEAT=1'],
         presetConfig: { ...whole.presetConfig!, skills: { ...whole.presetConfig!.skills, Magic: 47 }, bank: [...whole.presetConfig!.bank!, ...runes] },
@@ -225,7 +225,7 @@ function guildNailCases(): BenchCase[] {
     const superheat = heat('', [{ id: 561, count: 7 }, { id: 554, count: 28 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], s => !smelted(s) && /^SMITH_TELEPORT \{"ok":true/m.test(s));
     return [
         plain, whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900]),
-        superheat, heat('-no-runes', [], smelted), ...stoppedAt(superheat, [200, 400, 600, 800], s => whole.pass!(s) && !smelted(s)),
+        superheat, heat('-no-runes', [], smelted), ...stoppedAt(superheat, [200, 400, 600, 800], s => whole.pass!(s) && !smelted(s) && !furnace(bothEntries(s))),
     ];
 }
 

@@ -2,7 +2,7 @@
 // Sword with its nail trip (scripts/ironman-live-run/plan-stages.ts lundail-runes, imp-catcher, smith-15-unlock and
 // knights-sword). Each save holds what live HaggisNew had where that row started.
 import { STRICT_SWEEP_ENV } from '../ironman-live-run/plan-stages';
-import { stoppedAt } from './bench-case-helpers';
+import { bothEntries, stoppedAt } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 type Stack = { id: number; count: number };
@@ -59,7 +59,7 @@ function unlockCases(): BenchCase[] {
         // Settings on and no runes: the walk and the furnace, as without the settings.
         unlock('-no-runes', all, {}, {}, s => !teleports(s) && !casts(s)),
         superheat,
-        ...stoppedAt(superheat, [70, 140, 210], done),
+        ...stoppedAt(superheat, [70, 140, 210], s => done(s) && casts(s) && teleports(bothEntries(s))),
     ];
 }
 
@@ -128,7 +128,7 @@ function ritualCases(): BenchCase[] {
         ritual('grand-tree-no-meats', { x: 2482, z: 3481, level: 1 }, {}),
         chain('extra:ritual-squire-no-stops', [SQUIRE], kit, s => line(s, /MILESTONE 100 /)),
         stops,
-        ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /)),
+        ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /) && meats(bothEntries(s))),
         chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], live, s => done(s) && meats(s)),
         chain('extra:ritual-order-live', [SQUIRE, NAILS_NEW, BALL], live),
     ];
