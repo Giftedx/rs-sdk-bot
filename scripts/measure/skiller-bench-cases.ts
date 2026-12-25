@@ -1819,8 +1819,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Dagannoths below the lighthouse from Vannaka with a live-sized 47 kills left, after Horror from the Deep. The bank holds
     // salmon as DeadHaggis's does. -trout has the weakest food, so the pack runs out and refills at Seers Bank. -resume logs
     // in inside the cavern. -next takes the last kill and then a new task. -ladders does that with no teleport runes.
+    // -long is a whole task of 82 with the poisoned dagger, to the XP of about 63 kills: it measures XP a tick with the food trips.
     // -lean has the least food that keeps the task (dagannothFoodEnough): 37 trout for 47 kills.
-    ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
+    ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-long', 82, 57, 329, 137], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
       .map(([name, left, target, food, fish]): BenchCase => ({
       key: 'extra:slayer-dagannoth' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 120_000,
@@ -1829,8 +1830,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: name === '-resume' ? { x: 2515, z: 10016, level: 0 } : { x: 3145, z: 9914, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
-        varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: left, 395: 35 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 },
+        varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: left, 395: 35 }, equipment: [{ id: name === '-long' ? 1231 : 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, ...(name === '-long' ? [175, 1590, 952].map(id => ({ id, count: 1 })) : []),
           ...(name === '-ladders' ? [] : [{ id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }])],
         bank: [{ id: food, count: fish }, { id: 995, count: 20_000 }] },
     })),
@@ -1847,6 +1848,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 60, Slayer: 55 },
         varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
     })),
+    // A Chaeldar crawler task with the poisoned dagger, from Chaeldar, with no antipoison: the way over Jiminua and the doses.
+    {
+      key: 'extra:slayer-crawlers-chaeldar', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['60', 'CAP=4500'], timeoutMs: 120_000,
+      pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=58 xp=12760\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3214, z: 9554, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 57 },
+        varps: { 394: 66, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
+        bank: [{ id: 329, count: 60 }] },
+    },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
     // live NotHaggis at Slayer 94 with its laws spent.

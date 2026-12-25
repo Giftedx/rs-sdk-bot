@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { FIRE_GIANT_ROOMS, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, dagannothFoodShort, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { guildAffordable } from '../src/market/spare-alch';
@@ -227,19 +227,27 @@ test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, 
     const session = { sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: [npc(1, 1338, 1), npc(2, 1342, 5)] }) } } as unknown as Session;
     expect(slayerTarget(session, site)?.index).toBe(2);
     expect(slayerTarget(session, site, 1)?.index).toBe(1);
+    // Without food for the kills that are left, a large one is not pulled, but it is killed first once it attacks.
+    expect([dagannothFoodShort(99, slots(0), 11), dagannothFoodShort(99, slots(0), 12), dagannothFoodShort(99, [{ id: 329, count: 18 }], 51)]).toEqual([false, true, false]);
+    const spare = { ...site, spare: site.first };
+    expect(slayerTarget(session, spare)?.index).toBe(1);
+    const attackers = [npc(1, 1338, 1), npc(2, 1342, 5)].map(n => ({ ...n, targetIndex: 32768 + 7, inCombat: true }));
+    const attacked = { client: { selfSlot: 7 }, sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: attackers }) } } as unknown as Session;
+    expect(slayerTarget(attacked, spare)?.index).toBe(2);
 });
 
-test('a dagannoth task banks the kit of other tasks for food, and keeps the runes of its teleports, the gem, the key and the boosts', () => {
-    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448, 772, 554, 557]) expect(dagannothSpare(id)).toBe(true);
-    for (const id of [995, 4155, 556, 563, 555, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
+test('a dagannoth task banks the kit of other tasks, the gem and the coins for food, and keeps the runes of its teleports, the key and the boosts', () => {
+    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448, 772, 995, 4155, 554, 557]) expect(dagannothSpare(id)).toBe(true);
+    for (const id of [556, 563, 555, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
     const pack = [995, 4155, 954, 1854, 4166, 4168, 4156, 295, 175, 175, 554, 555, 556, 557, 563, 1590, 145, 145].map(id => ({ id, count: 1 }));
     const bank = [{ id: 329, count: 66 }];
     const food = (items: typeof pack) => dagannothFood(items, bank, 45)[0]!.amount;
     expect(food(pack)).toBe(9);
-    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(19);
+    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(21);
     // The staff opens Zanaris for the next task, so its place in the bank forces the next bank stop.
     expect(taskKitBanked([{ id: 772, count: 1 }], [])).toBe(true);
     expect(taskKitBanked([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toBe(false);
+    expect(taskKitBanked([{ id: 4155, count: 1 }], [{ id: 772, count: 1 }])).toBe(true);
 });
 
 test('the cavern exit teleports with a law and five air runes, and the last kills need no food trip', () => {
@@ -500,7 +508,7 @@ test('extra:slayer-crawlers-low-prayer preserves the stop reserve at the full ro
     expect(crawlerPrayer(1)).toBe(12);
 });
 
-test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered doses', async () => {
+test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the doses of several tasks', async () => {
     expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 49 * 220 }, 58)).toBe(false);
     expect(slayerGoal({ baseLevel: 58, experience: 46_534 + 50 * 220 }, 58)).toBe(true);
     const supplies = async (left: number, ids: number[], stock = 10) => {
@@ -520,16 +528,33 @@ test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered do
         expect(walks).toBe(purchases.length);
         return purchases;
     };
-    expect(await supplies(50, [])).toEqual([3]);
-    expect(await supplies(85, [])).toEqual([5]); // Chaeldar's largest roll
-    expect(await supplies(50, [175, 175])).toEqual([1]);
-    expect(await supplies(50, [185, 179])).toEqual([1]);
+    expect(await supplies(50, [])).toEqual([4]);
+    expect(await supplies(50, [175])).toEqual([]);
+    expect(await supplies(85, [175])).toEqual([4]); // Chaeldar's largest roll
+    expect(await supplies(85, [175, 175])).toEqual([]);
     expect(await supplies(50, [181])).toEqual([]);
     expect(await supplies(12, [175, 177])).toEqual([]);
     expect(await supplies(1, [179])).toEqual([]);
     // A short shelf sells what it holds. An empty shelf stops the task.
     expect(await supplies(50, [], 2)).toEqual([2]);
     await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
+});
+
+test('a crawler task drinks its antipoison only at low Hitpoints', async () => {
+    let tick = 0, drinks = 0;
+    const cure = async (hp: number, limit?: number) => {
+        const inventory = [{ id: 179, slot: 0, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] }];
+        const session = { tick: () => tick, onTick(cb: () => void) { const timer = setInterval(() => { tick++; cb(); }, 0); return () => clearInterval(timer); },
+            sdk: { getInventory: () => inventory, getState: () => ({ player: { hp }, gameMessages: [{ text: 'You have been poisoned!', tick: 5 }] }),
+                sendUseItem: async () => { drinks++; inventory[0]!.id = 229; return { success: true }; } } } as unknown as Session;
+        const poison = { seenTick: -1, poisoned: false, immuneUntil: -Infinity };
+        return [await maybeCurePoison(session, poison, limit), poison.poisoned];
+    };
+    expect(await cure(80, 65)).toEqual([false, true]);
+    expect(drinks).toBe(0);
+    expect(await cure(65, 65)).toEqual([true, false]);
+    expect(await cure(80)).toEqual([true, false]);
+    expect(drinks).toBe(2);
 });
 
 for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Slayer credit pulls the next eligible NPC' : 'during combat re-engages the active NPC'} without clicking dialog`, async () => {
