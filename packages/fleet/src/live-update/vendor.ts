@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { spawnSyncTimed } from '../../../core/src/proc';
 import { runtimeTrees } from '../../../core/src/worker-release';
 import { patchNewFiles, patchState, type PatchState } from '../../../core/src/worktree-setup';
@@ -40,14 +40,18 @@ export function vendorState(root: string): PatchState | null {
 
 // The exact form of vendorState, for a restore: `applied` or `clean` only when the tracked files of vendor/rs-sdk, and
 // the files that the patch creates, are the pinned commit with this patch or with no patch, and nothing else.
+// Each index starts as a copy of the real one, so git reads only the files whose time or size changed. From an empty
+// index it reads every file of the SDK, and on a busy PC that takes longer than the time limit of one git call.
 export function vendorExact(root: string): PatchState | null {
     const vendor = join(root, SDK), patch = join(root, SDK_PATCH);
     if (!existsSync(join(vendor, 'package.json'))) return null;
     const text = existsSync(patch) ? readFileSync(patch, 'utf8') : '', dir = mkdtempSync(join(tmpdir(), 'live-update-index-'));
     try {
+        const real = gitIn(vendor)('rev-parse', '--git-path', 'index');
         const tree = (index: string, steps: string[][]): string | null => {
+            if (real.ok && existsSync(resolve(vendor, real.out))) copyFileSync(resolve(vendor, real.out), join(dir, index));
             const run = gitIn(vendor, GIT_TIMEOUT_MS, (cmd, o) => spawnSyncTimed(cmd, { ...o, windowsHide: true, env: { ...o.env, GIT_INDEX_FILE: join(dir, index) } }));
-            for (const step of [['read-tree', 'HEAD'], ...steps]) if (!run(...step).ok) return null;
+            for (const step of [['read-tree', '--reset', 'HEAD'], ...steps]) if (!run(...step).ok) return null;
             const written = run('write-tree');
             return written.ok ? written.out : null;
         };
@@ -113,14 +117,19 @@ export function planGitlinkMove(
 }
 
 // Moves vendor/rs-sdk to `to`: takes `oldPatch` off, checks out the commit, and applies the patch file of this checkout.
+// When git refuses the commit, the files of the old patch come back: no worker can log in on an SDK without the patch.
 export function moveVendor(root: string, oldPatch: string, to: string): { ok: boolean; detail: string } {
     const git = gitIn(join(root, SDK));
+    const kept = [...patchSections(oldPatch).keys()].map(file => join(root, SDK, file)).filter(file => existsSync(file)).map(file => [file, readFileSync(file)] as const);
     const created = new Set(patchNewFiles(oldPatch)), changed = [...patchSections(oldPatch).keys()].filter(file => !created.has(file));
     const restore = changed.length ? git('restore', '--source=HEAD', '--worktree', '--', ...changed) : { ok: true, out: '' };
     if (!restore.ok) return { ok: false, detail: `restore of ${SDK}: ${restore.out.slice(0, 160)}` };
     for (const file of created) rmSync(join(root, SDK, file), { force: true });
     const checkout = git('checkout', '--quiet', to);
-    if (!checkout.ok) return { ok: false, detail: `checkout of ${SDK} ${to.slice(0, 9)}: ${checkout.out.slice(0, 160)}` };
+    if (!checkout.ok) {
+        for (const [file, bytes] of kept) writeFileSync(file, bytes);
+        return { ok: false, detail: `${SDK} keeps its commit and its patch, because git refuses ${to.slice(0, 9)}: ${checkout.out.slice(0, 160)}` };
+    }
     const reset = resetVendor(root, '');
     return reset.ok ? { ok: true, detail: `moved to ${to.slice(0, 9)}` } : reset;
 }

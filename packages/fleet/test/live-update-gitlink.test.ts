@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gitIn } from '../src/git';
-import { moveVendor, planGitlinkMove, SDK, SDK_PATCH } from '../src/live-update/vendor';
+import { moveVendor, planGitlinkMove, SDK, SDK_PATCH, vendorExact } from '../src/live-update/vendor';
 
 const roots: string[] = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
@@ -54,5 +54,28 @@ describe('a pin change moves vendor/rs-sdk and keeps the SDK patch', () => {
         expect(git('rev-parse', 'HEAD').out).toBe(b);
         expect(readFileSync(join(sdk, 'x.ts'), 'utf8')).toBe('2\n');
         expect(readFileSync(join(sdk, 'p.ts'), 'utf8')).toBe('b\n');
+    });
+
+    test('a commit that git refuses leaves the old commit with its patch', () => {
+        const { root, sdk, git, a, b, patch } = fixture();
+        writeFileSync(join(sdk, 'x.ts'), 'local\n');
+        const moved = moveVendor(root, patch, b);
+        expect(moved.ok).toBe(false);
+        expect(moved.detail).toStartWith(`${SDK} keeps its commit and its patch, because git refuses ${b.slice(0, 9)}: `);
+        expect(git('rev-parse', 'HEAD').out).toBe(a);
+        expect(readFileSync(join(sdk, 'p.ts'), 'utf8')).toBe('b\n');
+        expect(readFileSync(join(sdk, 'x.ts'), 'utf8')).toBe('local\n');
+    });
+
+    test('the exact state names the patch, no patch and any other edit, and leaves the index of the SDK alone', () => {
+        const { root, sdk, git } = fixture();
+        const index = readFileSync(join(sdk, '.git', 'index'));
+        expect(vendorExact(root)).toBe('applied');
+        writeFileSync(join(sdk, 'p.ts'), 'a\n');
+        expect(vendorExact(root)).toBe('clean');
+        writeFileSync(join(sdk, 'x.ts'), 'local\n');
+        expect(vendorExact(root)).toBe('other');
+        expect(readFileSync(join(sdk, '.git', 'index')).equals(index)).toBe(true);
+        expect(git('diff', '--name-only').out).toBe('x.ts');
     });
 });
