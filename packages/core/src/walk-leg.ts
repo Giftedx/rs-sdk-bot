@@ -36,6 +36,22 @@ export function envReserveCounts(
     return Object.keys(out).length ? out : undefined;
 }
 
+/** The bank items that a walk may take: what a later row needs (WALK_RESERVE_COUNTS) and the pack does not cover stays there. */
+export function bankBeyondHold(
+    items: Readonly<Record<string, number>>,
+    pack: Readonly<Record<string, number>>,
+    own: Readonly<Record<string, number>> = {},
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, number> {
+    const out = { ...items };
+    for (const [name, held] of Object.entries(envReserveCounts(env) ?? {})) {
+        const free = (out[name] ?? 0) - Math.max(0, held - Math.max(0, (pack[name] ?? 0) - (own[name] ?? 0)));
+        if (free > 0) out[name] = free;
+        else delete out[name];
+    }
+    return out;
+}
+
 /** Session surface needed to walk or interact along a single route leg. */
 export interface Walker extends TickSource {
     client?:unknown;

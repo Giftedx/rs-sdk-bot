@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { envReserveCounts, withoutReserveCounts, walkReserves } from '../src/walk-leg';
+import { bankBeyondHold, envReserveCounts, withoutReserveCounts, walkReserves } from '../src/walk-leg';
 import { applyWalkStockMask, castAccount, withoutSpells } from '../src/walk';
 import type { Account } from '../src/world-types';
 
@@ -31,6 +31,17 @@ test('WALK_RESERVE_COUNTS keeps a later row\'s laws out of every walk', () => {
     const masked = withoutReserveCounts(only, reserve);
     expect(masked.items).not.toContain('lawrune');
     expect(masked.counts?.lawrune ?? 0).toBe(withoutSpells(only).counts?.lawrune ?? 0);
+});
+
+test('a bank stop of a walk leaves the runes that a later row holds', () => {
+    // The willow row took one of the two laws of the Superheat row out of the Falador bank for a Lumbridge Teleport.
+    const env = { WALK_RESERVE_COUNTS: 'lawrune:2' }, bank = { lawrune: 2, airrune: 9, earthrune: 1 };
+    expect(bankBeyondHold(bank, {}, {}, env)).toEqual({ airrune: 9, earthrune: 1 });
+    expect(bankBeyondHold({ ...bank, lawrune: 5 }, {}, {}, env)).toEqual({ ...bank, lawrune: 3 });
+    // A pack that covers the hold frees the bank, but not with the runes that the walk itself keeps.
+    expect(bankBeyondHold(bank, { lawrune: 2 }, {}, env)).toEqual(bank);
+    expect(bankBeyondHold(bank, { lawrune: 2 }, { lawrune: 1 }, env)).toEqual({ ...bank, lawrune: 1 });
+    expect(bankBeyondHold(bank, {}, {}, {})).toEqual(bank);
 });
 
 test('a cast spends the staged pack runes while a later row holds bank runes', () => {

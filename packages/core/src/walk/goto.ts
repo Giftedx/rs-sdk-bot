@@ -7,7 +7,7 @@ import { canStepLocal } from '../reach';
 import { waitTicks } from '../ticks';
 import type { TripPlan } from '../trip';
 import { topUpFareFloat, unpaidFaresNear } from './fare-float';
-import { envReserveCounts, walkReserves, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
+import { bankBeyondHold, envReserveCounts, walkReserves, withoutReserveCounts, type WalkOptions, type Walker } from '../walk-leg';
 import { blockedDoorsNear, installDoorPolicy, ROUTE_BUDGET_MS, type Account, type Tile, type World } from '../world';
 import { eatBeforeWalk, routeDangerText, routeHarm, stageFood } from './harm';
 import { leaveIkovArmadyl, needsIkovShinyKeyExit } from './ikov-exit';
@@ -307,7 +307,7 @@ export async function goTo(s: Walker, world: World, to: Tile, acct: Account, opt
             else delete items[name];
         }
         rawStock = { ...rawStock, items };
-    }
+    } else if (rawStock?.items) rawStock = { ...rawStock, items: bankBeyondHold(rawStock.items, preflight.acct.counts ?? {}, opts.reserveCounts) };
     const stock = applyWalkStockMask(rawStock, opts);
     const budgetMs = opts.planBudgetMs ?? ROUTE_BUDGET_MS;
     const canStageFood = Boolean(hasBank && !opts.noFoodStage && rawStock);

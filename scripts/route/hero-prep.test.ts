@@ -140,6 +140,19 @@ test('heroRowCoins prices what is not owned and never less than the budget that 
     }
 });
 
+test('Hero\'s Quest leaves the laws of a later row in the bank', () => {
+    const laws = (hold?: string) => {
+        const prev = process.env.WALK_RESERVE_COUNTS;
+        if (hold === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = hold;
+        try {
+            return buildHeroPrepPackRequests({ 563: 10 }).find(r => r.id === 563)?.amount;
+        } finally {
+            if (prev === undefined) delete process.env.WALK_RESERVE_COUNTS; else process.env.WALK_RESERVE_COUNTS = prev;
+        }
+    };
+    expect([laws(), laws('lawrune:2'), laws('lawrune:10')]).toEqual([10, 8, undefined]);
+});
+
 test('heroDirectKit packs the quest kit and every coin from the start bank with a vial in place of the potion', () => {
     // The bank of live NotHaggis before the row.
     const bank = { [COINS]: 8500, [LAW]: 84, [FIRE]: 28, [WATER]: 2, 229: 1, 1511: 3, 590: 1, 1265: 1, 1329: 1, 1590: 1, 333: 319, 329: 176 };
