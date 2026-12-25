@@ -1715,6 +1715,9 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
         if (row === 'qp-free-late') spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps] };
         // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
         if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
+        // The quests end with the staff of fire in the hand, and the fighter changes only an empty hand: 28 ticks a guard, 20 with the
+        // scimitar of the bank.
+        if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
     if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);

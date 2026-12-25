@@ -388,6 +388,13 @@ describe('the cuts of an account order', () => {
             expect([visits(NEXT), visits(BASE)]).toEqual([0, 1]);
         });
 
+        // The 40 rows of this order fought the guards with the staff of fire: 28 ticks a kill. The 37 rows of the other order had the scimitar: 20.
+        test('the guards of the body talisman meet the best weapon of the bank, not the staff of the last quest', () => {
+            const fight = (order: string[]) => parseStep((planRowSpec('body-talisman', order, []) as { steps: RowStep[] }).steps[0]!.text);
+            expect(fight(NEXT)).toEqual({ ...fight(BASE), env: { ...fight(BASE).env, RECONCILE_LOADOUT: '1' } });
+            expect(fight(BASE).env.RECONCILE_LOADOUT).toBeUndefined();
+        });
+
         test('the bone yard keeps the 25 bones of Demon Slayer when the quests come next', () => {
             const yard = (order: string[], cuts: string[] = []) => (planRowSpec('pray-finish', order, cuts) as { steps: RowStep[] }).steps.map(s => s.text).filter(t => t.includes('bone-yard.ts'));
             expect(yard(NEXT, loadIronmanAccountCuts('HardRockCafe'))).toEqual([`${BONE_YARD_STEP} KEEP_BONES=25`]);
