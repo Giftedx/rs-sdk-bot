@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { remoteBots, fleetSidesView } from './fleet-view';
-import { publicView, pushDue, withoutClocks, withoutClocksValue } from './publish-relay';
+import { CONTROL_STRIP_BOT, publicView, pushDue, withoutClocks, withoutClocksValue } from './publish-relay';
 import { contentionView, hiscoreRows, overtakeView, rosterView, wildernessView } from './world-view';
 import { boundedOperation, collectionState } from './collection';
 import { createVaultItems } from './vault-items';
@@ -632,6 +632,16 @@ describe('dashboard perf invariants', () => {
         expect(cachedOwnerOf(dir)('workera')).toBe('local');
         writeFileSync(file, JSON.stringify({ version: 1, accounts: { WorkerA: { side: 'cloud', server: 'rs-sdk-demo.fly.dev' } } }));
         expect(cachedOwnerOf(dir)('workera')).toBe('cloud');
+    });
+
+    test('the state leaves out only row fields that no page file and no reader of the state names', () => {
+        const buildSrc = readFileSync(new URL('./server/state/build.ts', import.meta.url), 'utf8');
+        const extra = buildSrc.match(/const UNREAD_ROW_KEYS = \[\.\.\.CONTROL_STRIP_BOT, ([^\]]+)\]/)![1]!.match(/\w+/g)!;
+        expect(extra).toContain('plannedWait');
+        expect(buildSrc).toContain('for (const key of UNREAD_ROW_KEYS) delete row[key];');
+        const readers = ['index.html', 'client-shell.js', 'operations.js', 'race.js', 'map-shell.js', 'xp-tracker.js', 'live-stream.ts', '../../tools/now.ts']
+            .map(file => readFileSync(new URL('./' + file, import.meta.url), 'utf8')).join('\n');
+        expect([...CONTROL_STRIP_BOT, ...extra].filter(key => new RegExp(`(?<!process)\\.${key}\\b`).test(readers))).toEqual([]);
     });
 
     test('routes.ts, build.ts, and client-shell.js retain zero-allocation and caching invariants', () => {

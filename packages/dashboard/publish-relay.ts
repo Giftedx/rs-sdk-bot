@@ -36,9 +36,9 @@ export function trimState(state:any){
  const brain=same?coordination:hasBrain?trimQueue(state.brain):state.brain;
  return {...state,...(hasCoord?{coordination}:{}),...(hasBrain?{brain}:{})};
 }
-const FALSE_DEFAULTS=['practice','reserved','main','roleInferred','processActive','training','production','phaseExact','remote','bounded','seenInFeed'] as const;
-const EMPTY_DEFAULTS=['ground','spark'] as const;
-const NULL_DEFAULTS=['action','eta','finish','pace','lastRes','nativeProof','xpPerTick','xpPerHour','xpLeft','goalNow','goalXp','ranksAt','bankAt','questsAt','phaseSince','snapshotAt','uptime','death','outcome','flow','planJob','job','lastSeen','live'] as const;
+const FALSE_DEFAULTS=['practice','reserved','main','roleInferred','processActive','training','production','remote','bounded'] as const;
+const EMPTY_DEFAULTS=['ground'] as const;
+const NULL_DEFAULTS=['action','eta','finish','pace','lastRes','xpPerTick','xpPerHour','xpLeft','goalNow','goalXp','ranksAt','bankAt','questsAt','phaseSince','snapshotAt','uptime','death','outcome','flow','planJob','job','lastSeen','live'] as const;
 function compactItemList(list:any){
  if(!Array.isArray(list))return list;
  let out:any[]|null=null;
@@ -143,7 +143,7 @@ export function withSides(state:any,owners:ReadonlyMap<string,{side:string}>){
  if(!Array.isArray(state?.bots))return state;
  return {...state,bots:state.bots.map((b:any)=>({...b,side:(b?.remote&&typeof b.side==='string'&&b.side)||(owners.get(String(b?.name??'').toLowerCase())?.side??'local')}))};
 }
-const CONTROL_STRIP_BOT=['inputs','progression','guildFacts','workRevision','sessionAttemptId','coordinatorRunId','doorStates'] as const;
+export const CONTROL_STRIP_BOT=['inputs','progression','guildFacts','workRevision','sessionAttemptId','coordinatorRunId','doorStates'] as const;
 export function controlView(state:any,controlMeta:any){
  const {nonce:_nonce,...meta}=controlMeta??{};
  const s=trimState(state);
@@ -172,7 +172,7 @@ export function controlView(state:any,controlMeta:any){
 // (control.json).
 export const PUBLIC_BOT=['name','server','side','remote','practice','reserved','at','started','fresh','inWorld','operation','hp','hpAt','combat','questPoints','ironman',
  'skills','quests','questsDone','questsStarted','questsUnknown','questsAt','equipment','equipmentObserved','ranks','ranksAt','role',
- 'xpPerTick','xpPerHour','rateSkill','spark','uptime','action','death','seenInFeed','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
+ 'xpPerTick','xpPerHour','rateSkill','uptime','action','death','lastSeen','outcome','training','snapshotAt','roleInferred'] as const;
 // The state's own snapshotAt is the date of the fixed hiscores file that board tops fall back to (world.ts), not the
 // age of anything the page shows, so it stays out.
 const PUBLIC_KEYS=['now','questList','world','worldPlayers','boards','roster','rivals','ironmanRivals','contention','lookups','farms','icons','map','pageVersion','liveTopsAt','liveTops'] as const;

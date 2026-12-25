@@ -2756,7 +2756,7 @@ test('lookupCard precomputes fleet bestBySkill (including Runecraft and legacy S
 });
 
 test('GEAR_LADDERS includes the ring ladder with Ring of charos and SLAYER_GUIDE covers dustdevil alias',()=>{
- const ladderBlock=shell.slice(shell.indexOf('  const GEAR_LADDERS=['),shell.indexOf('  function skillBaseOf('));
+ const ladderBlock=shell.slice(shell.indexOf('  const GEAR_LADDERS=['),shell.indexOf('  function mergedTierSkills('));
  const ladders=new Function(`${ladderBlock};return GEAR_LADDERS;`)() as any[];
  const ring=ladders.find(l=>l.id==='ring');
  expect(ring).toBeDefined();

@@ -9,6 +9,7 @@ import { GEAR_TARGETS } from '../../goal-details';
 import { GOAL_RECEIPTS, goalPlan, goalProgress, questPointObservation, type GoalInputs } from '../../goals';
 import { projectItemExamine } from '../../item-examine';
 import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } from '../../item-prices';
+import { CONTROL_STRIP_BOT } from '../../publish-relay';
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
@@ -17,12 +18,12 @@ import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
-import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
+import { getBuildMs, getCpuPct, getPrRows, procs } from './host';
 import { pageNeeds } from './needs';
-import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
-import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
-import { events, flows, phaseSince, practiceNames, rate, readStatuses, spark } from './statuses';
-import { alerts, fleetSides, foodChain, roleView, tickHealthView, vaultTrend } from './views';
+import { gates, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
+import { died, fleetDiagnostics, newestDeath, newestRes, results, scripts } from './results';
+import { events, flows, phaseSince, practiceNames, rate, readStatuses } from './statuses';
+import { alerts, fleetSides, roleView, tickHealthView, vaultTrend } from './views';
 
 const PAGE_VERSION_FILES = [
     PAGE_FILE,
@@ -61,9 +62,11 @@ function visibleItemValues(
     return out;
 }
 
+// Status fields and helper values of this file that no page and no tool reads from the state.
+const UNREAD_ROW_KEYS = [...CONTROL_STRIP_BOT, 'env', 'plannedWait', 'progressionCrowding', 'role4', 'seenInFeed'] as const;
+
 // ---------- state ----------
 function buildState() {
-    const proofs=nativeProofs(Date.now());
     const localStatuses = readStatuses();
     const sw = swarm();
     const accountJobs=accountJobRows(sw?.jobs);
@@ -142,14 +145,13 @@ function buildState() {
             role: guess ? guess.toLowerCase() + '*' : s.role, roleInferred: !!guess, seenInFeed: firstSeen.has(nameLower),
             practice: isLocalServer(s.server), lastSeen: Math.max(s.at || 0, live?.seen ?? 0) || null,
             goalSkill: skill, goalLevel: target, goalNow: sk?.level ?? null, goalXp: sk?.xp ?? null, xpPerTick: r,
-            xpPerHour: r != null ? r * 3_600_000 / world.tickMs : null, spark: s.snapshotOnly ? [] : spark.get(name) ?? [], rateSkill: skill ?? "all skills", xpLeft,
+            xpPerHour: r != null ? r * 3_600_000 / world.tickMs : null, rateSkill: skill ?? "all skills", xpLeft,
             eta: ticksLeft != null ? fmtTicks(ticksLeft) : null, finish: finish != null ? fmtTicks(finish) : null,
             pace: finish != null && top ? { top: top.name, topTime: fmtTicks(top.ticks), ahead: finish < top.ticks, gap: fmtTicks(Math.abs(top.ticks - finish)) } : null,
             action: fresh ? ({ x: 'xp', v: 'inventory', m: 'move', a: 'anim', d: 'dialog', s: 'stun', i: 'idle' } as Record<string, string>)[last] ?? null : null,
-            phaseShort: shortPhase(ph), phaseSince: since?.at ?? null, phaseExact: since?.exact ?? false,
+            phaseShort: shortPhase(ph), phaseSince: since?.at ?? null,
             uptime: s.started && s.at ? s.at - s.started : null,
             outcome: !res ? null : died(res) ? 'died' : /^ok\b/.test(res) ? 'ok' : 'fail',
-            nativeProof: resultProof({name,text:res},proofs),
             job, planJob: jobRaw, bounded: boundedOperation(s), reserved: name === MAIN || (reservedEntry && !job), main: name === MAIN,
             // Training: a fresh bot whose goal skill is still below its target, not a gold farmer or a banker.
             training: fresh && !production && sk != null && sk.level < target && !/^(gold farm|bank\b|give to the bank\b)/i.test(String(job?.goal ?? s.goal ?? '')),
@@ -165,7 +167,7 @@ function buildState() {
         const key = r.name.toLowerCase();
         local.add(key);
         const im = ironmanByAccount.get(key)?.info;
-        (bots as any[]).push({ ...r, ...(im ? { ironman: im } : {}), ranksAt: ranks.get(r.name)?.at ?? null, ranks: [...(ranks.get(r.name)?.rows ?? []).map(x => ({ ...x, ...rankDelta(r.name, x.board) })), ...valueRanks(r.name)], spark: [], rateSkill: 'all skills' });
+        (bots as any[]).push({ ...r, ...(im ? { ironman: im } : {}), ranksAt: ranks.get(r.name)?.at ?? null, ranks: [...(ranks.get(r.name)?.rows ?? []).map(x => ({ ...x, ...rankDelta(r.name, x.board) })), ...valueRanks(r.name)], rateSkill: 'all skills' });
     }
     for (const bot of bots as any[]) { bot.questPoints=questPointObservation(bot,now); Object.assign(bot,healthObservation(bot,now)); }
     bots.sort(rowOrder);
@@ -289,6 +291,7 @@ function buildState() {
     const progress=goalProgress({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard},goalInputs);
     // The quest journals travel as one list and each bot's finished and started ids (quest-pack.ts); the page expands them.
     const packedQuests = packQuests(bots as any[]);
+    const rows = packedQuests.bots.map(b => { const row = { ...b }; for (const key of UNREAD_ROW_KEYS) delete row[key]; return row; });
     const brainState = (() => {
         const file = fleetStateFile(root);
         const paused = Boolean(findStopFile('swarm', root));
@@ -361,17 +364,16 @@ function buildState() {
         }
     })();
     return {
-        now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
+        now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: rows, questList: packedQuests.questList, boards,
         coordination: brainState,
         needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
-        results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name),nativeProof:resultProof(r,proofs) })), scripts: scripts(proofs), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(), mainPlan: haggisPlan(),
+        results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
         capacity: capacityState(sw,sys.freeGB,now),
         swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.
-        viewerTimings: viewerTimings.slice(0, 20),
         splits: raceSplits(now),
-        race: currentRace, gates: currentGates, chain: foodChain(st, now), gapHistory: gapHistory.slice(-120).map(g => ({ at: g.at, gap: g.gap, floorGap: g.floorGap ?? null })), economy,
+        race: currentRace, gates: currentGates, economy,
         pageVersion: every(5_000, 'pageVersion', () => {
             let maxMt = 0;
             for (const f of PAGE_VERSION_FILES) {

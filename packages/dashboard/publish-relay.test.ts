@@ -11,7 +11,7 @@ const state=()=>({now:1,bots:[
   {name:'CoinCock',env:{target:null},sessionAttemptId:'1-2',workRevision:'abc',inputs:{},coordinatorRunId:null,bank:[{name:'Coins',count:5}],pos:{x:1,z:2},reserved:false},
   {name:MAIN,reserved:true,bank:[],env:{}},
  ],coordination:{available:true,tasks:[{id:'t1',why:'w'.repeat(1000),detail:'d'.repeat(1000),status:'pending'}]},
- sys:{freeGB:5,procs:[{pid:1,script:'swarm.ts'}]},viewerTimings:[{ms:1}],vault:{coins:9},collection:{items:[]},economy:{supplies:[{name:'Lobster',ask:100}],pricesAt:7,goldPerTick:3,farmers:[{name:'CoinCock'}],trend:[1]},mainPlan:{rows:[{board:'Overall',note:`${MAIN} first`}]},requests:{open:[{id:'1',request:'owner words'}]},race:{rows:[]},gates:{go:false},
+ sys:{freeGB:5,procs:[{pid:1,script:'swarm.ts'}]},vault:{coins:9},collection:{items:[]},economy:{supplies:[{name:'Lobster',ask:100}],pricesAt:7,goldPerTick:3,farmers:[{name:'CoinCock'}],trend:[1]},requests:{open:[{id:'1',request:'owner words'}]},race:{rows:[]},gates:{go:false},
  fleetSides:{sides:[{side:'cloud',at:1,late:false,accounts:[{name:'TossTheCaber',at:1,total:40,coins:900},{name:MAIN,at:1,total:1,coins:1}]}],orders:[{from:'BowBeforeMe',to:'Shaftsinker',item:'Air talisman',count:1}]},
  roster:[['Zezima',1,2,0,99],[MAIN,3,4,0,3]],rivals:[{board:'Attack',at:1,ours:{rank:2,name:MAIN},rows:[{rank:1,name:'Zezima'},{rank:2,name:MAIN}]}],
  contention:[{side:'local',resource:'knight:1,2',others:['Zezima',MAIN],ours:[MAIN]}],lookups:{zezima:{name:'Zezima'},[MAIN]:{name:MAIN}},
@@ -44,7 +44,7 @@ describe('hosted views',()=>{
  });
  test('control keeps every bot and holding, names the main account verbatim and carries the operator metadata without its nonce',()=>{
   const c=controlView(state(),meta);
-  expect(c.mainPlan.rows[0].note).toBe('Haggis first');expect(c.requests.open[0].request).toBe('owner words');
+  expect(c.requests.open[0].request).toBe('owner words');
   expect(c.bots).toHaveLength(2);expect(c.bots[1].name).toBe('Haggis');
   expect('revealName' in c).toBe(false);
   expect(c.bots[0].bank[0].count).toBe(5);
@@ -52,14 +52,14 @@ describe('hosted views',()=>{
   expect(JSON.stringify(c)).not.toContain('secret-nonce');
   expect(controlView(state(),null).control).toBeNull();
  });
- test('public keeps the main account row like any other, drops private bot fields, the process list and viewer timings; keeps the map data',()=>{
+ test('public keeps the main account row like any other, drops private bot fields and the process list; keeps the map data',()=>{
   const p=publicView(state());
   expect(p.bots.map((b:any)=>b.name)).toEqual(['CoinCock','Haggis']);expect('reserved' in p.bots[1]).toBe(false);
   for(const f of ['env','sessionAttemptId','workRevision','inputs','coordinatorRunId','bank','bankAt'])expect(f in p.bots[0]).toBe(false);
   expect('pos' in p.bots[0]).toBe(false);
   expect(p.economy).toEqual({supplies:[{name:'Lobster',ask:100}],pricesAt:7,itemValues:{},itemExamine:{},goldPerTick:0,farmers:[],trend:[]});
   // Everything outside the whitelist is absent: banks, the plan, host resources, scripts, pull requests.
-  for(const k of ['vault','collection','sys','viewerTimings','mainPlan','race','gates','requests','objectives','gapHistory','scripts','prs','capacity','swarm','scoreboard','overtake','chain'])expect(k in p).toBe(false);
+  for(const k of ['vault','collection','sys','race','gates','requests','objectives','scripts','prs','capacity','swarm','scoreboard','overtake'])expect(k in p).toBe(false);
   expect(p.coordination.tasks).toEqual([]);expect(p.coordination.available).toBe(true);expect(JSON.stringify(p)).not.toContain('w'.repeat(50));
   expect(JSON.stringify(p)).not.toContain('owner words');
   expect(p.fleetSides.sides[0].accounts).toEqual([{name:'TossTheCaber',at:1,total:40},{name:'Haggis',at:1,total:1}]);
@@ -89,7 +89,7 @@ describe('hosted views',()=>{
   const c=controlView(s,null);
   expect(c.bots.map((b:any)=>b.name)).toEqual(['Haggis','IronHaggis','CoinCock']);expect(JSON.stringify(c)).not.toContain('⟦');
   // A field outside the whitelist still never reaches the public file.
-  expect('mainPlan' in publicView({bots:[],mainPlan:{note:'haggis route'},objectives:{lanes:[{next:'haggis route'}]}})).toBe(false);
+  expect('privateNote' in publicView({bots:[],privateNote:{note:'haggis route'},objectives:{lanes:[{next:'haggis route'}]}})).toBe(false);
  });
  test('public collector failures retain dated data with a generic warning, without the private exception',()=>{
   const now=1_000_000,raw='Error reading C:\\private\\Haggis\\status.json: secret worker details';
@@ -112,7 +112,7 @@ describe('hosted views',()=>{
  });
  test('public bots keep game-visible fields and lose run counters, banks and internal runtime fields',()=>{
   const b={name:'CoinCock',pos:{x:1,z:2},skills:[{name:'Attack',level:5,xp:400}],inventory:[{name:'Coins',count:9}],equipment:[],ranks:[],goal:'coins [task-1a2b] buy (607 short): 1630 bronze in the bank',currentGoal:'run-ranged-coincock-owned-band50',
-   phase:'banked=15000 packCoins=5100',phaseShort:'banked 15.0K',result:'ok banked=15000',lastRes:{text:'ok banked=15000'},ledger:{coins:1},counters:{banked:15000},job:{script:'x'},planJob:{next:'y'},nativeProof:{ok:true},timeline:'xxi',role4:{coinsPerTick:3},bank:[{name:'Coins',count:1}],bankAt:1,env:{a:1}};
+   phase:'banked=15000 packCoins=5100',phaseShort:'banked 15.0K',result:'ok banked=15000',lastRes:{text:'ok banked=15000'},ledger:{coins:1},counters:{banked:15000},job:{script:'x'},planJob:{next:'y'},timeline:'xxi',role4:{coinsPerTick:3},bank:[{name:'Coins',count:1}],bankAt:1,env:{a:1}};
   const p=publicView({bots:[b],results:[{at:1,name:'CoinCock',ok:true,goal:'coins [task-9]',text:'ok banked=15000 packCoins=5100',counters:{banked:15000}}],events:[{at:1,name:'CoinCock',text:'banked 15.0K',full:'banked=15000'}]});
   expect(Object.keys(p.bots[0]).sort()).toEqual(['equipment','name','ranks','skills']);
   expect(p.results).toEqual([{at:1,name:'CoinCock',ok:true,text:'coins'}]);expect(p.events).toEqual([]);
@@ -391,7 +391,7 @@ test('relay Views strip redundant defaults, raw collector blobs, unused vault ta
    equipment:[{id:1333,baseId:1333,name:'Rune scimitar',slot:3}],
    bank:[{id:995,baseId:995,name:'Coins',count:5000}],
    ranks:[{board:'Overall',rank:4,delta:0,since:null,hist:[10,4]}],
-   equipmentObserved:true,practice:false,reserved:false,ground:[],spark:[],action:null,eta:null,flow:null,
+   equipmentObserved:true,practice:false,reserved:false,ground:[],action:null,eta:null,flow:null,
    inputs:{huge:true},progression:{step:1},guildFacts:{varps:{}},workRevision:9,sessionAttemptId:'s1',coordinatorRunId:'r1',doorStates:{a:1},
    progressionContext:{target:{x:3200,z:3200,level:0},prayers:[true],varps:{huge:1},style:{currentStyle:1,known:true,styles:[{index:0,name:'Accurate'},{index:1,name:'Aggressive'}]}},
   }],
@@ -410,7 +410,7 @@ test('relay Views strip redundant defaults, raw collector blobs, unused vault ta
  expect(pub.bots[0].ranks).toEqual([{board:'Overall',rank:4}]);
  expect(pub.boards[0].best.hist).toEqual([10,4]);
  expect(pub.bots[0].skills[0].currentLevel).toBe(43);
- for(const omitted of ['equipmentObserved','practice','reserved','ground','spark','action','eta','flow','inventory','pos'])expect(omitted in pub.bots[0]).toBe(false);
+ for(const omitted of ['equipmentObserved','practice','reserved','ground','action','eta','flow','inventory','pos'])expect(omitted in pub.bots[0]).toBe(false);
 
  const ctl=controlView(raw,ctlMeta);
  expect(ctl.bots[0].bank).toEqual([{id:995,name:'Coins',count:5000}]);
