@@ -7,7 +7,8 @@
 //   nothing,
 // - the reason is a planned stop (stopMayWait). Low Hitpoints, a lost link, a script that does not go on, the end of the
 //   process and each reason that is not named here do not wait,
-// - the account is safe (hp-floor.ts `safe`): enough Hitpoints, food in the pack and no escape.
+// - the account is safe (hp-floor.ts `safe`): enough Hitpoints, no escape, and food in the pack or a protection prayer
+//   that lets no hit through.
 // The first one that ends also ends the hold for good, and the escape starts on that tick.
 //
 // At its next safe place the script sees the request (stopAsked), sends nothing more and releases the hold with `stay`:

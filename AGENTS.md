@@ -100,8 +100,8 @@ Most of the game has a script, a bench case and a measured route. Check these fi
 |---|---|
 | The owner's words | `bun tools/brief.ts "<owner words>"`, `bun tools/script-index.ts --capability <word ...>` |
 | A script | `bun tools/script-index.ts <word ...>`, `rg -l -i <game word> scripts packages`, the [task map](docs/script-contract.md#choose-and-reuse) |
-| A route or quest | `bun scripts/aio.ts --list`, `scripts/aio-quester.ts`, and `scripts/ironman-live-run/plan-stages.ts` for the Iron Man route |
-| A bench case | `bun run bench --coverage`, `bun run bench <pattern>`, `scripts/measure/aio-bench-cases.ts` |
+| A route or quest | `bun scripts/aio.ts --list <word ...>`, `scripts/aio-quester.ts`, and `scripts/ironman-live-run/plan-stages.ts` for the Iron Man route |
+| A bench case | `bun run bench --list <word ...>` (one line for each case, no engine), `bun run bench --coverage`, `scripts/measure/aio-bench-cases.ts` |
 | A rival or the main route | `bun packages/planner/src/cairn-cli.ts`, `bun packages/planner/src/haggis-cli.ts --order --supplies --evidence --levers` |
 | A measurement tool | `tools/measure/`, `scripts/measure/` |
 | A finding | [research/INDEX.md](research/INDEX.md), the [project use map](research/project-use-map.md) |
