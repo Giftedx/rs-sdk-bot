@@ -1,7 +1,8 @@
 // Restarts and plan cache use of the route service, from its log (packages/core/src/route-service.ts SERVICE_LOG).
 // Usage: bun tools/route-service-report.ts [--log <file>] [--since <ISO time>]
+// Without --log it reads both parts of the log: a full one moves to <log>.1 (packages/core/src/log-rotate.ts).
 // A service counts from its ROUTE_SERVICE_START; its last ROUTE_SERVICE_STATS or ROUTE_SERVICE_STOP gives its totals.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { SERVICE_LOG } from '../packages/core/src/route-service';
 
 export type ServiceRun = { pid: number; started: number; stop: string | null; plans: number; hits: number; nearHits: number; loaded: number; holds: number };
@@ -51,5 +52,6 @@ if (import.meta.main) {
     const args = process.argv.slice(2), arg = (name: string) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
     const since = arg('--since') ? Date.parse(arg('--since')!) : 0;
     if (Number.isNaN(since)) throw Error('--since needs an ISO time');
-    console.log(JSON.stringify(serviceReport(serviceRuns(readFileSync(arg('--log') ?? SERVICE_LOG, 'utf8')), since)));
+    const log = arg('--log'), parts = log ? [log] : [`${SERVICE_LOG}.1`, SERVICE_LOG].filter(p => existsSync(p));
+    console.log(JSON.stringify(serviceReport(serviceRuns(parts.map(p => readFileSync(p, 'utf8')).join('\n')), since)));
 }

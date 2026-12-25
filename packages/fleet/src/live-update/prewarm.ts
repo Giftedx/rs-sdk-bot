@@ -4,6 +4,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { rotateLog } from '../../../core/src/log-rotate';
 import { importClosure } from './inspect';
 
 // The route planner a live walk runs (route-plan.ts starts it): its import closure is the route code.
@@ -39,6 +40,7 @@ export function startRoutePrewarm(root: string, env: Record<string, string | und
     try {
         const dir = join(root, '.practice', 'route-prewarm');
         mkdirSync(dir, { recursive: true });
+        rotateLog(join(dir, 'run.log'));
         const out = openSync(join(dir, 'run.log'), 'a');
         const child = start(process.execPath, [join(root, 'tools', 'route-prewarm.ts')], { cwd: root, detached: true, stdio: ['ignore', out, out], windowsHide: true });
         child.unref();
