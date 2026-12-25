@@ -4,6 +4,7 @@ import { nearestNames, Refusal } from '../../packages/core/src/known-name';
 import { entryLines, typedPattern } from '../../packages/core/src/word-search';
 import { aioCatalog } from '../aio';
 import type { BenchCase } from './bench-case-types';
+import { EARLY_ORDER_BENCH_CASES } from './early-order-bench-cases';
 import { FISHING_BENCH_CASES } from './fishing-bench-cases';
 import { PROGRESSION_BENCH_CASES } from './progression-bench-cases';
 import { routeCases } from './route-cases';
@@ -102,6 +103,7 @@ export function benchCases(): BenchCase[] {
       ...questCases(),
       ...buildQuestSweepCases(),
       ...PROGRESSION_BENCH_CASES,
+      ...EARLY_ORDER_BENCH_CASES,
       ...SPECIALIST_RANGED_CASES,
       ...SPECIALIST_GATHERING_CASES,
       ...SPECIALIST_GATHERING_EXTERNAL_CASES,
