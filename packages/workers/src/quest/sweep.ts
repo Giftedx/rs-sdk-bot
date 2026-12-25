@@ -174,6 +174,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     squirePieNeeds,
+    demonBankBoneNeeds,
     scorpionAntipoisonNeeds,
     digOpalKitNeeds,
     scorpionShopBeforeBank,
@@ -2296,6 +2297,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
+            if (quest === 'demon') base = demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws);
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).

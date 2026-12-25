@@ -1618,6 +1618,29 @@ export function miscIsleBankNeeds(
     return out;
 }
 
+const BONES = 526;
+/** The runes of Demon Slayer's Lumbridge Teleport to the bones and its Varrock Teleport from the Wizards' Tower. */
+const DEMON_CASTS: readonly Item[] = [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 554, count: 1 }, { id: 557, count: 1 }];
+/** Bones that quest-demon.ts takes from the men of Lumbridge when the bank holds fewer than 25. */
+export const DEMON_BONES_FROM_MEN = 5;
+
+/**
+ * Demon Slayer with the bones left in the bank. 25 bones from Varrock fill the pack, so the runes stay behind: the bot
+ * walks 394 tiles from Sir Prysin to the Wizards' Tower and then to Draynor for the runes of its way back. With the runes in the
+ * pack it casts to Lumbridge, takes the bones at the Draynor bank on the way (267 tiles) and casts from the tower.
+ */
+export function demonBankBoneNeeds(
+    base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], magic: number, spendableLaws: number,
+): Map<number, number> {
+    const out = new Map(base);
+    const bones = base.get(BONES) ?? 0, owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (!bones || magic < 31 || spendableLaws < 2 || countItems(pack, BONES) >= bones || bones - owned(BONES) > DEMON_BONES_FROM_MEN) return out;
+    if (DEMON_CASTS.some((r) => owned(r.id) < r.count)) return out;
+    out.delete(BONES);
+    for (const r of DEMON_CASTS) out.set(r.id, Math.max(out.get(r.id) ?? 0, r.count));
+    return out;
+}
+
 export function eatAtFor(maxHp: number): number {
     return Math.max(10, Math.floor(maxHp * 0.6));
 }
