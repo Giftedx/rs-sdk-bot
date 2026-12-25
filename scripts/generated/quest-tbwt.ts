@@ -96,6 +96,15 @@ export function trioLakeKji(o: { hasVessel: boolean; pasted: boolean; kji: numbe
     return { need, noRoom };
 }
 
+/**
+ * What the pack drops once the bones are marinated on the village fire. The pestle and mortar goes only when Holy Lake
+ * follows, whose 20 karambwanji need its slot. With the vessel in the pack no lake follows and the pack stays at 16 slots
+ * or fewer (hosted probe 51773164176), so the account keeps the tool: its weapon poison needs one (weapon-poison.ts).
+ */
+export function tbwtMarinadeDrops(hasVessel: boolean): number[] {
+    return hasVessel ? [ITEM.net, ITEM.kji] : [ITEM.pestle];
+}
+
 /** Whether Step 5 (Holy Lake fishing + pasting) is still needed after Step 2. */
 export function tbwtNeedsHolyLakeStep(o: { hasVessel: boolean; hasMarinade: boolean; hasJogrePaste: boolean }): boolean {
     return !o.hasVessel || (!o.hasMarinade && !o.hasJogrePaste);
@@ -911,7 +920,7 @@ try {
         await q.converse([], () => !q.dialogOpen(), 4);
     }
     if (q.has(ITEM.marinade)) {
-        await dropIds('drop pestle after early marinate', [ITEM.pestle, ...(q.has(ITEM.vessel) ? [ITEM.net, ITEM.kji] : [])]);
+        await dropIds('early marinate', tbwtMarinadeDrops(q.has(ITEM.vessel)));
     }
     q.milestone('kit');
 

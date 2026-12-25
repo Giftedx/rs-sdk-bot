@@ -274,7 +274,7 @@ test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear 
 });
 
 test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redundant Holy Lake and Musa Point detours', async () => {
-    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
+    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtMarinadeDrops, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
 
     // Only buy rum before Lubufu when the peninsula spear loop already returned to Musa Point.
     expect(tbwtBuyRumBeforeLubufu(true)).toBe(true);
@@ -295,6 +295,10 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: true })).toBe(false);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: false })).toBe(true);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: false, hasMarinade: true, hasJogrePaste: false })).toBe(true);
+
+    // The pestle and mortar leaves the pack only for the 20 karambwanji of the lake: a weapon poison needs it later.
+    expect(tbwtMarinadeDrops(false)).toEqual([233]);
+    expect(tbwtMarinadeDrops(true)).toEqual([303, 3150]);
 });
 
 test('a resume knows Cairn Isle, its bridge and the foot of the rocks from the shore beside them', () => {
