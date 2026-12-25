@@ -16,7 +16,6 @@ const repo = resolve(import.meta.dir, '..');
 // Scripts that are not game work a route can start. Each entry gives the cause. A new game script gets a route in
 // its aio-<category>.ts file and not an entry here.
 export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
- 'scripts/bramble-claim.ts': 'fleet control: sequential one-time 1 gp trade claim with an authorized Varrock West Bank partner',
  'scripts/gear-wants.ts': 'fleet control helper: computes the gear upgrade wants of an owned account from its observed stock and skills',
  'scripts/claim-account.ts': 'fleet control: registers a new account name',
  'scripts/cloud-recover.ts': 'fleet control: recovers held live sessions',
@@ -41,10 +40,9 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/generated/thieveguards.ts': 'practice measurement of 300 ticks from a preset guard thieving recording',
  'scripts/generated/thieveknights.ts': 'practice measurement of 300 ticks from a preset knight thieving recording',
  'scripts/haggis-gate.ts': 'the launch gate of the main account',
- 'scripts/microbot-action-replay.ts': 'replays a recorded action list; it needs a recording file and a bindings file, and no route supplies them',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
  'scripts/provision-readiness.ts': 'fleet control: checks the crew of an account provision',
- 'scripts/pvp-relog-combat.ts': 'overall combat trainer: 1-tick action_delay PvP relog trainer at Deserted Keep for Haggis Overall',
+ 'scripts/companion-tank.ts': 'specialist route: holds one Deserted Keep post for a combat specialist; tools/specialist-launch.ts --tanks starts it',
  'scripts/ranged-live-prep.ts': 'specialist prep worker for Ranged live kit: buys Thessalia leather body, brews and decants Prayer potions (scripts/ranged-specialist.ts)',
  'scripts/session-check.ts': 'fleet control: the login and logout check of a session recovery',
  'scripts/squad-ready.ts': 'report: the kit of each gang squad account from its own stock, each missing piece with its nearest owned donor, and the staging plan',
