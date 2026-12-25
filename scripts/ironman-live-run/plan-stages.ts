@@ -95,6 +95,8 @@ export interface RowStep {
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
     needsPackClearOf?: readonly number[];
+    /** The step banks the pack: it is skipped while the pack holds any of these items for a later step. */
+    skipIfPackHas?: readonly number[];
     /** Explicit skip reason set by dynamic step planners when the step has nothing left to buy or do. */
     skipReason?: string;
 }
@@ -1438,11 +1440,12 @@ const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knight
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
  * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
- * A law costs 240 coins on the shelf that other players emptied (live HaggisNew: 8 laws for 1,900 coins). With coins for fewer than six
- * the account goes on, and the later visit, 160 tiles from the Clock Tower, sells the dragon dagger for them.
+ * The dragon dagger pays for them, also at the 240 coins a law of a shelf that other players emptied. From the goods of live HaggisNew
+ * (4 laws, 1,024 coins) rows 70 to 78 took 17,366 to 17,699 ticks with this visit and 18,035 to 18,241 without it (runs 51832342854
+ * and 51832342148). The visit banks the pack, so a run that starts again with the sheep's wool makes it after Fred.
  */
 const FREE_QUEST_RUNES_STEP: RowStep = {
-    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1, needsCoins: LATE_QUEST_COINS + 6 * 240,
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1, skipIfPackHas: SHEEP_WOOL_IDS,
 };
 
 // Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
@@ -1465,13 +1468,14 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
         // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
-        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
+        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3, needsPackClearOf: undefined, skipIfPackHas: SHEEP_WOOL_IDS },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
         ...steps.slice(at + 1, end),
         PRINCE_ONIONS_STEP,
+        { ...FREE_QUEST_RUNES_STEP, skipIfPackHas: undefined },
         steps[end]!,
         SICKLE_MOULD_STEP,
         // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
