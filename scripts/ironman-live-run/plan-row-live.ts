@@ -746,6 +746,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         for (const [id, count] of view.ownedCounts ?? []) ownedRecord[id] = count;
         return Math.min(cost, watchtowerPrepCoinCost(ownedRecord));
     }
+    // The kit step of row imp-catcher (RIVER_KIT_STEP) buys the fly rod and the feathers of this row, one for each 1,440 XP
+    // (fishing.ts lumbridgeKitLack). With both owned nothing is left to pay.
+    if (row === 'fish-3t-shilo' && view?.ownedCounts?.get(309) && (view.ownedCounts.get(314) ?? 0) * 1440 >= XP_99 - (view.skills.Fishing ?? 0)) return 0;
     // The glass row's coins only pay Betty's air runes (TELEGRAB_AIR_STEP), at 4.9 each for all 68 from a full shelf.
     if (row === 'craft-flax' && view?.bankObserved) {
         const airs = view.ownedCounts?.get(556) ?? 0;
@@ -2173,9 +2176,10 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }
     };
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
-     *  (rowIdle) and in the loop, so the two cannot disagree. */
+     *  (rowIdle) and in the loop, so the two cannot disagree. A step that needs a level is judged on the session: the
+     *  status file of a practice world can be 1,000 ticks older (core/src/status.ts) and miss the level that the row before gave. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || rowSteps[i]!.needsLevel || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());
