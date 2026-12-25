@@ -2691,6 +2691,17 @@ export function hauntedMineLightStairs(x: number): { stand: { x: number; z: numb
 }
 
 /**
+ * The way from a tile of the boss room to its door at 2799,4453. East of the crane the room has no way to the west stairs,
+ * so a stop at 2788,4454 left the walk to them at 2775,4459. Undefined outside that part. North of the cart track the way
+ * goes round it, as in the fight (quest-hauntedmine.ts exitToCenter).
+ */
+export function hauntedMineBossDoorPath(x: number, z: number): Array<{ x: number; z: number; tol: number }> | undefined {
+    if (x < 2775 || x >= 2799 || z < 4450 || z > 4470) return undefined;
+    const north: Array<[number, number]> = z < 4457 ? [] : x >= 2790 ? [[2794, 4457], [2794, 4455]] : [...(z >= 4462 ? [[2780, 4461] as [number, number]] : []), [2781, 4461], [2781, 4457]];
+    return [...north, [2791, 4454], [2798, 4453]].map(([px, pz], i) => ({ x: px!, z: pz!, tol: i < north.length ? 0 : 1 }));
+}
+
+/**
  * Exit scripted Morytania pockets (Haunted Mine, Nature Grotto level 0/1, Grotto Island) to the Morytania surface.
  * No-op when already on the Morytania surface, in the Paterdomus cellar, or outside Morytania.
  */
@@ -2704,6 +2715,13 @@ export async function exitMorytaniaPocketsToSurface(s: Session): Promise<{ ok: b
             const w = await morytaniaWalk(s, [{ x: 2772, z: 4449, tol: 1 }]);
             if (!w.ok) return w;
             const d = await morytaniaLocStep(s, 'haunted mine reward door out', [4964, 4963], 2772, 4450, /^open$/i, () => (pos()?.worldZ ?? 0) >= 4450);
+            if (!d.ok) return d;
+        }
+        const toDoor = hauntedMineBossDoorPath(pos()?.worldX ?? 0, pos()?.worldZ ?? 0);
+        if (toDoor) {
+            const w = await morytaniaWalk(s, toDoor);
+            if (!w.ok) return w;
+            const d = await morytaniaLocStep(s, 'haunted mine boss door out', [4962], 2799, 4453, /^open$/i, () => (pos()?.worldX ?? 0) >= 2799);
             if (!d.ok) return d;
         }
         if ((pos()?.worldX ?? 0) >= 2751 && (pos()?.worldZ ?? 9999) <= 4470) {

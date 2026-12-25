@@ -8,7 +8,7 @@ import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed } from '../src/quest/sweep';
-import { hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
+import { hauntedMineBossDoorPath, hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
 
@@ -534,6 +534,18 @@ test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Tr
 test('the way out of the Haunted Mine boss level takes the stairs on the side of the bot (live HaggisBTW at 2808,4453)', () => {
     expect(hauntedMineLightStairs(2808)).toEqual({ stand: { x: 2811, z: 4454, tol: 1 }, loc: { x: 2812, z: 4452 } });
     expect(hauntedMineLightStairs(2772).loc).toEqual({ x: 2755, z: 4452 });
+});
+
+test('the boss room of the Haunted Mine has no way west past the crane, so a stop inside it leaves by the boss door', () => {
+    const path = (x: number, z: number) => hauntedMineBossDoorPath(x, z)?.map(p => `${p.x},${p.z}`).join(' ');
+    // The stop of a crash in the fight room, and the tile where its walk to the west stairs ended.
+    expect(path(2788, 4454)).toBe('2791,4454 2798,4453');
+    expect(path(2775, 4459)).toBe('2781,4461 2781,4457 2791,4454 2798,4453');
+    // North of the cart track, on both sides of the crane.
+    expect(path(2794, 4460)).toBe('2794,4457 2794,4455 2791,4454 2798,4453');
+    expect(path(2784, 4463)).toBe('2780,4461 2781,4461 2781,4457 2791,4454 2798,4453');
+    // West of the crane, behind the door and on the other levels nothing changes.
+    for (const [x, z] of [[2772, 4451], [2764, 4454], [2799, 4453], [2808, 4453], [2788, 4440], [2788, 4500]] as const) expect(path(x, z)).toBeUndefined();
 });
 
 // Stop test of the troll chain at 50%, seed 7: 25 kept items, three free slots and three Salmon to withdraw, with the thistle
