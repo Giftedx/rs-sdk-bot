@@ -9,6 +9,7 @@ const cssSource = readFileSync(join(dir, 'client-shell.css'), 'utf8');
 const htmlSource = readFileSync(join(dir, 'index.html'), 'utf8');
 const opsSource = readFileSync(join(dir, 'operations.js'), 'utf8');
 const xpSource = readFileSync(join(dir, 'xp-tracker.js'), 'utf8');
+const raceSource = readFileSync(join(dir, 'race.js'), 'utf8');
 const mapShellSource = readFileSync(join(dir, 'map-shell.js'), 'utf8');
 
 function extractInlineScript(source: string): string {
@@ -20,6 +21,7 @@ function extractInlineScript(source: string): string {
 const inlineHtmlScript = extractInlineScript(htmlSource);
 const compiledInlineHtml = new Script(inlineHtmlScript);
 const compiledXp = new Script(xpSource);
+const compiledRace = new Script(raceSource);
 const compiledShell = new Script(shellSource);
 const compiledOps = new Script(opsSource);
 const appHtmlStart = htmlSource.indexOf('<div class="app">');
@@ -659,6 +661,7 @@ function mountDashboard(opts: MountOpts = {}) {
     const sandbox = createContext(ctx);
     compiledInlineHtml.runInContext(sandbox);
     compiledXp.runInContext(sandbox);
+    compiledRace.runInContext(sandbox);
     compiledShell.runInContext(sandbox);
     if (opts.shots) ctx.atlasShots = () => opts.shots;
     if (opts.withOperations) compiledOps.runInContext(sandbox);
@@ -789,6 +792,25 @@ test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, 
     dash3.hud.querySelector('.visitor-backdrop')!.onclick({ target: boardsBtn });
     expect(dash3.hud.querySelector('.visitor-backdrop')).toBeNull();
     expect(dash3.win.atlasClient.selectedPlugin()).toBe('boards');
+});
+
+test('a visitor gets the race panel, its rail button and a welcome card that leads to it; without a race there is none of them', () => {
+    const race = { at: 1000, target: 4000, best: { account: 'Best', times: { attack: 900, overall: 3000 } }, runs: [{ account: 'Racer', state: 'playing', clock: 700, times: { attack: 600, overall: null } }] };
+    const visit = (state: any) => {
+        const dash = mountDashboard({ owner: false, withOperations: true });
+        dash.setViewer('3d', { state: 'ready', origin: 'http://127.0.0.1:3100', url: '/viewer/' });
+        dash.setState({ now: 1000, bots: [{ name: 'Racer', operation: 'observed', inWorld: true, fresh: true, at: 1000 }], ...state });
+        return dash;
+    };
+    const dash = visit({ race });
+    const card = dash.hud.querySelector('.visitor-backdrop')!;
+    expect(card.innerHTML).toContain('one clock');
+    card.onclick({ target: card.querySelector('[data-card="race"]')! });
+    expect(dash.win.atlasClient.selectedPlugin()).toBe('race');
+    expect(dash.body.innerHTML).toContain('1 of 2 done, against Best');
+    const quiet = visit({});
+    expect(quiet.hud.querySelector('[data-card="race"]')).toBeNull();
+    expect(quiet.win.atlasClient.selectedPlugin()).toBe('fleet');
 });
 
 test('Fleet opens with the list first and keeps operator tools inside the live panel', () => {

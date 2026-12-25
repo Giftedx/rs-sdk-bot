@@ -16,7 +16,7 @@ import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
-import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
+import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
 import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
@@ -137,7 +137,7 @@ function buildState() {
         const res = String(s.result ?? '');
         // Floor items are what the account saw at its last status: once it is out of the world and its status is old,
         // they are days-old sightings, and the map would draw them as current.
-        const im = ironmanByAccount.get(nameLower);
+        const im = ironmanByAccount.get(nameLower)?.info;
         return {
             ...s, ...(im ? { ironman: im } : {}), ground: !(fresh || inWorld) ? [] : s.ground ?? [], flow: s.snapshotOnly ? null : flowView(flows, name), name, fresh, inWorld, processActive, currentGoal, production, operation: s.snapshotOnly ? (inWorld ? 'unobserved' : 'offline') : operationState({ ...s, inWorld, processActive, planJob:job, reserved: name === MAIN }, now), live: inWorld ? live : null, ranksAt:ranks.get(name)?.at??null, ranks: rankRows.map(x => ({ ...x, ...rankDelta(name, x.board) })),
             role: guess ? guess.toLowerCase() + '*' : s.role, roleInferred: !!guess, seenInFeed: firstSeen.has(nameLower),
@@ -165,7 +165,7 @@ function buildState() {
     for (const r of remoteBots(snapshots, local, roster, firstSeen, now, side, fleetList(join(FILES.fleet, 'plans')), ownerOf)) {
         const key = r.name.toLowerCase();
         local.add(key);
-        const im = ironmanByAccount.get(key);
+        const im = ironmanByAccount.get(key)?.info;
         (bots as any[]).push({ ...r, ...(im ? { ironman: im } : {}), ranksAt: ranks.get(r.name)?.at ?? null, ranks: [...(ranks.get(r.name)?.rows ?? []).map(x => ({ ...x, ...rankDelta(r.name, x.board) })), ...valueRanks(r.name)], spark: [], rateSkill: 'all skills' });
     }
     for (const bot of bots as any[]) { bot.questPoints=questPointObservation(bot,now); Object.assign(bot,healthObservation(bot,now)); }
@@ -408,7 +408,7 @@ function buildState() {
         scoreboard:currentScoreboard, fleetSides:fleetSides(now, snapshots),
         wildernessOverlay: wildernessOverlayData(),
         diagnostics:fleetDiagnostics(now),
-        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: (() => { let m = 0; for (const t of liveTop.values()) if (t.at > m) m = t.at; return m; })(), liveTops: liveTop.size,
+        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: (() => { let m = 0; for (const t of boardTops.values()) if (t.at > m) m = t.at; return m; })(), liveTops: boardTops.size,
     };
 }
 

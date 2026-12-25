@@ -496,6 +496,15 @@ test('a public fleet row keeps its whole job line in a title',()=>{
  expect(row).toContain('<span class="fl-sub" title="Total 288 · '+job+'">');
 });
 
+test('the row of a racing account says only the race: its boards and its clock',()=>{
+ const code=operations.slice(operations.indexOf(' function goalShare('),operations.indexOf(' function fleetRow(b){'))+operations.slice(operations.indexOf(' function publicRow('),operations.indexOf(' function fleet(){'));
+ const row=(sel:string|null,text:string)=>new Function('window','S','sel','st','overallRank','totalLevel','E','nf','compactRate','safeName','skillIcon','age',`${code};return publicRow;`)
+  ({atlasJobName:String,atlasRace:{rowText:()=>text}},{results:[{name:'Racer',at:1,ok:true,text:'Official Iron Man multi hiscore speedrun'}]},sel,()=>['','observed'],()=>null,()=>288,String,String,String,String,()=>'/skill.png',String)({name:'Racer',operation:'observed',inWorld:true,xpPerHour:9000}) as string;
+ const race='Racing: 15 of 22 boards · 99,876 ticks';
+ expect(row(null,race)).toContain('<span class="fl-sub" title="'+race+'">'+race+'</span>');expect(row('Racer',race)).not.toContain('speedrun');
+ expect(row('Racer','')).toContain('Before this: Official Iron Man multi hiscore speedrun');expect(row('Racer','')).toContain('Total 288');
+});
+
 test('Idle / Blockers and Specialist Campaigns Readiness panels render dead controls, defects and campaign gates',()=>{
  const code=operations.slice(operations.indexOf(' function idleBlockersCard('),operations.indexOf(' // Job end states'));
  const api=new Function('E','badge','safeName','tasks',`${code};return {idleBlockersCard,campaignsReadinessCard};`)(

@@ -1,7 +1,13 @@
 import { test, expect } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildSkillTools, lines } from '../src/skill-tools';
 
 const out = buildSkillTools();
+
+test('knowledge/skill-tools.json is the output of the present code', () => {
+    expect(JSON.stringify(out, null, 1) + '\n').toBe(readFileSync(join(import.meta.dir, '../../../knowledge/skill-tools.json'), 'utf8'));
+});
 
 // The text of a `path:line` citation, read from the content tree.
 function at(src: string | null): string {

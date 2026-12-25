@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { watchRandomEvents, outOfReach, solveCube } from '../src/randomevents';
+import { mazeDoorId, mazeWalls, watchRandomEvents, outOfReach, solveCube } from '../src/randomevents';
 
 // A fake session: one mutable state, a tick counter, and a log of every action that reached the "client".
 function fake(state: any) {
@@ -43,6 +43,11 @@ test('outOfReach follows Npc.ts targetWithinMaxRange (op branch): past maxrange+
     expect(outOfReach({ x: 6, z: 6 }, sp, 5)).toBe(true);
     expect(outOfReach({ x: 6, z: 5 }, sp, 5)).toBe(false);
     expect(outOfReach({ x: 0, z: -17 }, sp, 15)).toBe(true);
+});
+
+test('the maze walls and doors come from the server map', () => {
+    expect(mazeWalls().length).toBeGreaterThan(0);
+    expect(mazeDoorId(2910, 4576)).toBe(3628);
 });
 
 test('dryad: flee to a tile 7 from its spawn, hold the script, walk back, then release it', async () => {

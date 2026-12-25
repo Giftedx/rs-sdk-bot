@@ -430,18 +430,11 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(strictRate('smith-iron-furnace', [487188, 487188, 487188])).toBe(32.19);
     // Walks Ardougne -> Draynor -> Al Kharid -> Varrock west.
     expect(byId.get('smith-iron-furnace')?.setupTicks).toMatchObject({ floor: 232 + 132 + 150, realistic: 234 + 204 + 152, evidence: 'MEASURED' });
-    // The rate is the Yanille druid segment less its lockpick fetch (972 ticks, extra:lockpick-trip). The stage takes
-    // goutweed, which needs no lockpick (no setupTicks), at 35.5 ticks a herb against the druids' 38.1-39.5 (hosted run
-    // 50375250671, food and eating included).
-    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 15.96, realistic: 15.29, evidence: 'MEASURED' });
-    const druidWork = byId.get('herb-druids')!.strict!.ticks.map(t => t - 972);
-    expect(Math.round((357018 + 358010 + 351362) / druidWork.reduce((x, y) => x + y, 0) * 100) / 100).toBe(15.29);
-    expect(byId.get('herb-druids')?.setupTicks).toBeUndefined();
-    expect(byId.get('herb-druids')?.lawRunes).toBeUndefined();
-    expect(byId.get('herb-druids')?.minLevel).toEqual({ magic: 61 });
-    // The goutweed trip runes (plan-stages.ts GOUTWEED_RUNES_STEP) after Eadgar's Ruse (qp-troll-chain).
-    expect(byId.get('herb-druids')?.coins?.cost).toBe(22000);
-    expect(byId.get('herb-druids')?.requires).toContain('qp-troll-chain');
+    // One purse a tick at the wall of the Pothole cave, with no shop, law or quest gate past Jungle Potion.
+    expect(byId.get('herb-druids')?.train?.xpPerTick).toMatchObject({ floor: 2.5 * 25, realistic: 60, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.setupTicks).toMatchObject({ floor: 215, realistic: 275, evidence: 'MEASURED' });
+    expect(byId.get('herb-druids')?.requires).toEqual(['druidic-ritual', 'shilo-village']);
+    expect(byId.get('herb-druids')?.coins).toBeUndefined();
     // Curse with the staff of earth on own body and water runes (tools/measure/ironman-own-runes.ts).
     expect(byId.get('magic-66-curse')?.train?.xpPerTick).toMatchObject({ floor: 25.08, realistic: 21.11, evidence: 'MEASURED' });
     // magic-curse-99 splashes every Curse on runes it crafts from essence it mines: Magic 93 to 99 in the strict chain.
@@ -628,8 +621,7 @@ test('a move teleports with law runes: chaos druid kills drop them, and the Lund
     const early = regionTravel('falador', 'varrock', 'realistic', true, undefined, true);
     expect(early.laws).toBe(1);
     expect(early.ticks).toBeLessThan(walk.ticks / 3);
-    // The Magic Guild law shelf reads empty live. herb-druids takes its herbs from goutweed, which spends laws and gives none;
-    // the Lundail visits of lundail-runes and regicide buy laws up to 24 (a float).
+    // The Magic Guild law shelf reads empty live. The Lundail visits of lundail-runes and regicide buy laws up to 24 (a float).
     const sources = loadIronmanActivities().filter(a => a.lawRunes).map(a => [a.id, a.lawRunes!.count, !!a.lawRunes!.float]);
     expect(sources).toEqual([['lundail-runes', 24, true], ['regicide', 24, true]]);
     expect(lawsAfter(5, { lawRunes: { count: 24, float: true, evidence: 'CODE-READ', source: '' } })).toBe(24);

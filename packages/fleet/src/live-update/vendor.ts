@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { spawnSyncTimed } from '../../../core/src/proc';
 import { runtimeTrees } from '../../../core/src/worker-release';
 import { patchNewFiles, patchState, type PatchState } from '../../../core/src/worktree-setup';
-import { gitIn } from './inspect';
+import { GIT_TIMEOUT_MS, gitIn } from '../git';
 
 export const SDK = 'vendor/rs-sdk', SDK_PATCH = 'patches/rs-sdk-working.patch';
 
@@ -45,7 +46,7 @@ export function vendorExact(root: string): PatchState | null {
     const text = existsSync(patch) ? readFileSync(patch, 'utf8') : '', dir = mkdtempSync(join(tmpdir(), 'live-update-index-'));
     try {
         const tree = (index: string, steps: string[][]): string | null => {
-            const run = (...args: string[]) => { const p = Bun.spawnSync(['git', '-c', 'core.quotepath=off', ...args], { cwd: vendor, env: { ...process.env, GIT_INDEX_FILE: join(dir, index) }, windowsHide: true, stdout: 'pipe', stderr: 'pipe' }); return { ok: p.exitCode === 0, out: p.stdout.toString().trim() }; };
+            const run = gitIn(vendor, GIT_TIMEOUT_MS, (cmd, o) => spawnSyncTimed(cmd, { ...o, windowsHide: true, env: { ...o.env, GIT_INDEX_FILE: join(dir, index) } }));
             for (const step of [['read-tree', 'HEAD'], ...steps]) if (!run(...step).ok) return null;
             const written = run('write-tree');
             return written.ok ? written.out : null;

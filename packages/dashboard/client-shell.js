@@ -11,7 +11,7 @@
   window.atlasHousekeeping=text=>/^(?:read-bank|recover-|chain-)/.test(String(text??''));
   window.atlasJobName=text=>String(text??'').replace(/([a-z])-(?=[a-z])/g,'$1 ').replace(/(?:\s+at)?\s+\d{3,4},\s?\d{3,4}\b/g,'');
   // Owner-only: commands, jobs, banks, host resources, the plan (goals) and the private repository's pull requests.
-  const OPERATOR_PLUGINS=['race','operations','dispatch','raw','jobs','machine','stock','goals','prs'];
+  const OPERATOR_PLUGINS=['operations','dispatch','raw','jobs','machine','stock','goals','prs'];
   // One home per fact for a spectator: the open row in Fleet holds the account summary and its last run, so these two
   // plugins stay off the public toolbar.
   const PUBLIC_HIDDEN=['account','activity'];window.atlasPublicHidden=PUBLIC_HIDDEN;
@@ -364,7 +364,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(typeof loadSkillData==='function'&&(selectedTab==='skills'||selectedPlugin==='xp'||calcSkill))loadSkillData();
     const b=account(),panel=$('#game-panel');let html='';
     if(selectedTab==='inventory'){const dm=deathMarks(b);if(dm)for(const it of b.equipment||[])deathCls(dm,it);if(Array.isArray(b?.inventory)){const layout=inventoryLayout(b.inventory);const stop=layout.cells.find(c=>c.item)?.slot??0;html='<div class="inventory-grid">'+layout.cells.map(({item,index,slot})=>itemCell(item,index,deathCls(dm,item),slot,slot===stop?0:-1)).join('')+'</div>'+(layout.note?'<p class="game-muted">'+E(layout.note)+'</p>':'')+invWorth(b.inventory)+teleLine(b);}else html='<p class="game-muted">Select an account with a reported inventory.</p>';}
-    if(selectedTab==='skills'){html='<div class="skill-grid">'+skills.map(n=>{const s=level(n);return `<button class="game-skill" data-skill="${n}" title="${n}${s?(s.xp!=null?' · '+s.xp.toLocaleString()+' XP':' · level '+s.level):' · not reported by this game'}${n==='Hitpoints'?healthNote(b):''}"><img src="${asset('skill-'+skillFile(n)+'.png')}" alt=""><span>${s?n==='Hitpoints'?recordedHp(b)?.now??'—':s.currentLevel??s.level:'—'}<small>／${s?s.level:'—'}</small></span></button>`;}).join('')+'</div><div class="skill-total">Total level: '+(reportedTotal(b)??'—')+'</div>'+combatLine(b)+bankedLine(b);}
+    if(selectedTab==='skills'){html='<div class="skill-grid">'+skills.map(n=>{const s=level(n);return `<button class="game-skill" data-skill="${n}" title="${n}${s?(s.xp!=null?' · '+s.xp.toLocaleString()+' XP':' · level '+s.level):' · not reported by this game'}${n==='Hitpoints'?healthNote(b):''}"><img src="${asset('skill-'+skillFile(n)+'.png')}" alt=""><span>${s?n==='Hitpoints'?recordedHp(b)?.now??'—':s.currentLevel??s.level:'—'}<small>/${s?s.level:'—'}</small></span></button>`;}).join('')+'</div><div class="skill-total">Total level: '+(reportedTotal(b)??'—')+'</div>'+combatLine(b)+bankedLine(b);}
     if(selectedTab==='equipment'&&b?.equipmentObserved!==false&&b?.equipment?.length&&b.equipment.every(e=>e.slot==null)){html='<div class="game-list">'+b.equipment.map(it=>`<span class="equip-row">${icon(it,32)}<span>${E(it.name)}</span></span>`).join('')+'</div><p class="game-muted">The '+E(b.side||'other')+' side reports worn items without their slots. Snapshot '+age(b.at)+' old.</p>';}
     else if(selectedTab==='equipment'){const slots=[[0,'Head',78,4,0],[1,'Cape',37,43,1],[2,'Neck',78,43,2],[13,'Ammo',119,43,10],[3,'Weapon',22,82,3],[4,'Body',78,82,5],[5,'Shield',134,82,6],[7,'Legs',78,122,7],[9,'Hands',22,162,8],[10,'Feet',78,162,9],[12,'Ring',134,162,4]];const dm=deathMarks(b),known=Array.isArray(b?.equipment)&&b.equipmentObserved!==false;html='<div class="equipment-doll">'+slots.map(([id,name,x,y,f])=>{const it=known?b.equipment.find(e=>e.slot===id):null,su=setupSlot(b,id,it);return `<button class="equipment-slot${su.cls}${deathCls(dm,it)}" style="left:${x}px;top:${y}px" data-equipment="${id}" title="${(it?E(it.name)+(it.count>1?' × '+E(it.count):''):name+' · '+(known?'empty':'not reported'))+E(su.tip)}">${it?icon(it,32)+(it.count>1?qty(it.count):'')+chargeTag(it):'<i class="worn-icon" style="background-position:-'+32*(f%4)+'px -'+32*Math.floor(f/4)+'px"></i>'}</button>`;}).join('')+'</div>'+(b?'<p class="game-muted">'+(known?(window.atlasOperator()?'Observed ':'Updated ')+''+age(b.at)+' ago':'Equipment is not reported for this account.')+'</p>':'<p class="game-muted">Select an account in the title bar.</p>')+equipStats(b)+setupPanel(b);}
     if(selectedTab==='quests'&&questScope==='fleet')html=fleetQuests();
@@ -2079,9 +2079,9 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(!d||!d.visible){el.hidden=true;if(el._h!==''){el._h='';el.innerHTML='';}return;}
     el.hidden=false;
     const top=d.wild>0||d.multi?`<div class="pvp-top">${d.wild>0?`<span class="pvp-skull" title="Wilderness level ${d.wild}">${SKULL_SVG}Level: ${d.wild}</span><span class="pvp-bracket" title="Attackable combat level range">Lvl ${d.minCb??'?'}-${d.maxCb??'?'}</span>`:'<span class="pvp-bracket">Safe area</span>'}${d.multi?`<span class="pvp-multi" title="Multi-way combat zone">${MULTIWAY_SVG}</span>`:(d.wild>0?'<span class="pvp-single" title="Single-way combat">Single</span>':'')}${d.threats?`<span class="pvp-threat" title="Attackable non-fleet players in 30 tiles">${d.threats} in range</span>`:''}</div>`:'';
-    const specBar=d.saPct!==null||d.specCost!==null||d.wild>0?`<div class="pvp-spec-bar${d.specialActive?' active':''}${d.saPct===null?' unknown':''}" title="${E(d.saPct!==null?'Special attack energy (sa_energy): '+d.saPct+'%':(d.weapon&&d.specCost!=null?d.weapon.name+' costs '+d.specCost+'% · ':'')+'sa_energy is not reported by current bot status')}">${d.saPct!==null?`<div class="pvp-spec-fill" style="width:${d.saPct}%"></div>`:''}<div class="pvp-spec-ticks"></div><span class="pvp-spec-text">${d.saPct!==null?'Special Attack: '+d.saPct+'%':(d.specCost!=null?E(d.weapon.name)+' ('+d.specCost+'% spec · n/r)':'Special Attack: n/r')}</span></div>`:'';
-    const prayerBadge=d.overhead?`<span class="pvp-prayer" title="Active overhead: ${E(d.overhead.name)}"><img src="${asset('prayer-'+d.overhead.file+'.png')}" alt="">${E(d.overhead.name.replace('Protect from ',''))}</span>`:(d.protectItem?`<span class="pvp-prayer" title="Protect Item active"><img src="${asset('prayer-protect-item.png')}" alt="">+1 Item</span>`:(d.wild>0?(d.prayersReported?'<span class="pvp-chip">Overhead: off</span>':'<span class="pvp-chip" title="No activePrayers array in bot status">Overhead: n/r</span>'):''));
-    const timerRow=(prayerBadge||d.timers.length||d.wild>0)?`<div class="pvp-status-row">${prayerBadge}<div class="pvp-timers">${d.timers.length?d.timers.map(t=>`<span class="pvp-chip ${t.cls}" title="${E(t.title)}">${E(t.text)}</span>`).join(''):(d.wild>0?'<span class="pvp-chip" title="Stun is read from tick timeline; freeze and immunity timers require bot telemetry">Timers: stun obs · freeze n/r</span>':'')}</div></div>`:'';
+    const specBar=d.saPct!==null||d.specCost!==null||d.wild>0?`<div class="pvp-spec-bar${d.specialActive?' active':''}${d.saPct===null?' unknown':''}" title="${E(d.saPct!==null?'Special attack energy (sa_energy): '+d.saPct+'%':(d.weapon&&d.specCost!=null?d.weapon.name+' costs '+d.specCost+'% · ':'')+'sa_energy is not reported by current bot status')}">${d.saPct!==null?`<div class="pvp-spec-fill" style="width:${d.saPct}%"></div>`:''}<div class="pvp-spec-ticks"></div><span class="pvp-spec-text">${d.saPct!==null?'Special Attack: '+d.saPct+'%':(d.specCost!=null?E(d.weapon.name)+' ('+d.specCost+'% spec, energy unknown)':'Special Attack unknown')}</span></div>`:'';
+    const prayerBadge=d.overhead?`<span class="pvp-prayer" title="Active overhead: ${E(d.overhead.name)}"><img src="${asset('prayer-'+d.overhead.file+'.png')}" alt="">${E(d.overhead.name.replace('Protect from ',''))}</span>`:(d.protectItem?`<span class="pvp-prayer" title="Protect Item active"><img src="${asset('prayer-protect-item.png')}" alt="">+1 Item</span>`:(d.wild>0?(d.prayersReported?'<span class="pvp-chip">Overhead: off</span>':'<span class="pvp-chip" title="No activePrayers array in bot status">Overhead unknown</span>'):''));
+    const timerRow=(prayerBadge||d.timers.length||d.wild>0)?`<div class="pvp-status-row">${prayerBadge}<div class="pvp-timers">${d.timers.length?d.timers.map(t=>`<span class="pvp-chip ${t.cls}" title="${E(t.title)}">${E(t.text)}</span>`).join(''):(d.wild>0?'<span class="pvp-chip" title="Stun is read from tick timeline; freeze and immunity timers require bot telemetry">Freeze timer unknown</span>':'')}</div></div>`:'';
     const html=top+specBar+timerRow;
     if(el._h!==html){el._h=html;el.innerHTML=html;}
   }
@@ -2357,7 +2357,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function overlay(){
     const b=account(),el=hud.querySelector('.game-overlay');
     // The box is written only when its text changes. The infoboxes sit below the box, whatever its height.
-    const set=html=>{if(el._h===html)return;el._h=html;el.innerHTML=html;const ib=hud.querySelector('.game-infoboxes'),h=ib?el.offsetHeight:0;if(h){const top=el.offsetTop+h+4+'px';if(ib.style.top!==top)ib.style.top=top;}};
+    const set=html=>{if(el._h===html)return;el._h=html;el.innerHTML=html;window.atlasRace?.tick?.(el,S,typeof sel==='undefined'?null:sel,Date.now()+(S?.clockOffset||0));const ib=hud.querySelector('.game-infoboxes'),h=ib?el.offsetHeight:0;if(h){const top=el.offsetTop+h+4+'px';if(ib.style.top!==top)ib.style.top=top;}};
     const line=(k,v)=>`<div><span>${E(k)}</span><b>${E(v)}</b></div>`;
     // Owner targets come from the goal ledger. Public hiscores describe observations without an all-board target.
     const ranked=(S.boards||[]).filter(x=>x.best?.rank),near=ranked.filter(x=>x.gap&&!x.gap.ahead&&x.best.rank>1).sort((a,b)=>(b.gap.close||0)-(a.gap.close||0))[0];
@@ -2403,7 +2403,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   hud.addEventListener('mouseout',e=>{if(e.target.closest('[data-skill]')&&!e.relatedTarget?.closest?.('[data-skill]'))hud.querySelector('.game-tip').hidden=true;});
   let welcomed=false;
   function chatFeed(){
-    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.find(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&window.atlasRace?.find(S,r.name))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?String(r.text??''):window.atlasJobName(r.text)).slice(0,120).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
+    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.isRunner(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&window.atlasRace?.isRunner(S,r.name))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?String(r.text??''):window.atlasJobName(r.text)).slice(0,120).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
       .sort((a,b)=>a.at-b.at).slice(-60);
     const items=[];
     for(const r of rows){const key=r.kind+'|'+r.at+'|'+r.name+'|'+r.text;if(seen.has(key))continue;seen.add(key);if(seen.size>800)seen.delete(seen.values().next().value);items.push({kind:r.kind,name:safeName(r.name),text:r.text,at:toBrowserAt(r.at)});}
@@ -2498,13 +2498,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const raceNewsBox=hud.querySelector('.race-news');
   raceNewsBox.addEventListener('click',e=>{const what=e.target.closest('button')?.dataset.news;if(!what)return;raceNewsBox.hidden=true;if(what==='track'){showPlugin('race');body.querySelector('[data-op="race-track"]')?.click();}});
   function raceNews(){
-    const R=window.atlasRace;if(!R||!S.splits)return;
+    const R=window.atlasRace,race=R?.race(S);if(!race)return;
     const first=raceKnown===null;
     if(first)try{const v=JSON.parse(localStorage.getItem(RACE_KEY));raceKnown=v&&typeof v==='object'?v:{};}catch{raceKnown={};}
     const {known,items}=R.news(S,raceKnown),text=JSON.stringify(known);
     if(text!==JSON.stringify(raceKnown))try{localStorage.setItem(RACE_KEY,text);}catch{}
     raceKnown=known;
-    for(const r of S.splits.runs){const title=r.stage?.title;if(!title)continue;if(raceStages.has(r.account)&&raceStages.get(r.account)!==title)pushChat({kind:'Game',name:safeName(r.account),text:`stage ${nf(r.stage.place)} of ${nf(r.stage.of)}, ${title}.`,at:Date.now()});raceStages.set(r.account,title);}
+    for(const r of race.runs){const title=r.stage?.title;if(!title)continue;if(raceStages.has(r.account)&&raceStages.get(r.account)!==title)pushChat({kind:'Game',name:safeName(r.account),text:`stage ${nf(r.stage.place)} of ${nf(r.stage.of)}, ${title}.`,at:Date.now()});raceStages.set(r.account,title);}
     for(const item of items){
       const words=R.newsText(item,first);
       pushChat({kind:'Game',name:safeName(item.account),text:words,at:Date.now()});
@@ -2515,7 +2515,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function raceBanner(item){
     const n=item.boards.length,one=item.boards[0],was=item.open+n;
     raceNewsBox.innerHTML='<i></i><i></i><i></i>'+(item.over
-      ?`<img src="${window.atlasRace.icon('overall')}" alt=""><strong>${E(safeName(item.account))} is done</strong><span>All 22 boards. Score ${item.score==null?'—':nf(item.score)}, ${E(item.place)}.</span><p><button data-news="track">Race track</button><button data-news="close">Close</button></p>`
+      ?`<img src="${window.atlasRace.icon('overall')}" alt=""><strong>${E(safeName(item.account))} is done</strong><span>All 22 boards.${item.score==null?'':' Score '+nf(item.score)+(item.place?', '+E(item.place):'')+'.'}</span><p><button data-news="track">Race track</button><button data-news="close">Close</button></p>`
       :`<img src="${window.atlasRace.icon(one.id)}" alt=""><strong>${E(n>2?n+' boards':item.boards.map(b=>b.label).join(' and '))} done</strong><span>${E(safeName(item.account))} at ${nf(one.ticks)}${one.against?`, <b class="${one.delta<=0?'ahead':'behind'}">${E(one.against)}</b>`:''}</span><span>+${was} a tick is now +${item.open}</span>`);
     raceNewsBox.hidden=false;clearTimeout(raceNewsTimer);if(!item.over)raceNewsTimer=setTimeout(()=>{raceNewsBox.hidden=true;},9000);
   }
@@ -3281,8 +3281,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const opener=document.activeElement;
     const back=document.createElement('div');back.className='visitor-backdrop';
     const card=document.createElement('div');card.className='visitor-card';card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','visitor-card-title');card.tabIndex=-1;
-    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots play, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world on the rs-sdk demo server. Gold names are our bot team, climbing the hiscores. Everyone else is another player.</p><p>The arrows in the title bar swap to the next account.</p><div class="visitor-card-actions"><button data-card="tour">Tour the accounts</button><button data-card="boards">See the hiscores</button><button data-card="close">Just watch</button></div>';
-    const dismiss=act=>{const owned=back.contains(document.activeElement);back.remove();if(act==='tour')tourSet(true);else if(act==='boards')showPlugin('boards');if(opener?.isConnected&&(owned||document.activeElement===document.body))opener.focus?.({preventScroll:true});};
+    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots race, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world, and the gold names are our team of bots. They race for 22 public high score boards on one clock. Each game tick costs a tick on every board that is still open.</p><div class="visitor-card-actions">'+(window.atlasRace?.has(S)?'<button data-card="race">See the race</button>':'')+'<button data-card="tour">Tour the accounts</button>'+(window.atlasRace?.has(S)?'':'<button data-card="boards">See the hiscores</button>')+'<button data-card="close">Just watch</button></div>';
+    const dismiss=act=>{const owned=back.contains(document.activeElement);back.remove();if(act==='tour')tourSet(true);else if(act==='boards'||act==='race')showPlugin(act);if(opener?.isConnected&&(owned||document.activeElement===document.body))opener.focus?.({preventScroll:true});};
     back.onclick=e=>{if(e.target===back){dismiss('close');return;}const a=e.target.closest('[data-card]')?.dataset.card;if(a)dismiss(a);};
     back.onkeydown=e=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismiss('close');return;}
@@ -3290,7 +3290,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     };
     back._dismiss=()=>dismiss('close');
     back.append(card);hud.append(back);
-    (card.querySelector('[data-card="tour"]')||card).focus?.({preventScroll:true});
+    (card.querySelector('[data-card="race"]')||card.querySelector('[data-card="tour"]')||card).focus?.({preventScroll:true});
   }
   function openShot(s,opener){
     if(document.querySelector('.shot-view'))return;
