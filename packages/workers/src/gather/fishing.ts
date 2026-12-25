@@ -26,11 +26,11 @@ import { objPackIds } from '../../../core/src/obj-pack';
 import { claimOrderJournal, settleOrderJournal } from '../../../core/src/order-journal';
 import { readStatusRow, resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { questFlags } from '../../../core/src/quest-status';
-import { opportunisticShopDecision } from '../../../core/src/shop-seen';
+import { opportunisticShopDecision, SHOP_RETRY_TICKS } from '../../../core/src/shop-seen';
 import { depositItemsBatchFast, dismissDialogs, ensureFreshBankOpen, hasDirectChannel, withdrawItemsBatchFast } from '../bank-artisan/burst';
 import { ensureSessionBankOpen } from '../shared/bank-staging';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
-import { waitOfflineText } from '../../../core/src/wait-offline';
+import { clearWaits, nextWait, offlineRespawnAsk, waitOfflineText } from '../../../core/src/wait-offline';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import { type PathDeps, type PathPoint, type PathTile, expandPath, goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
@@ -5270,10 +5270,16 @@ export function lumbridgeLoad(o: { trout: number; salmon: number; free: number; 
     return { catches: o.free + Math.floor(spare / Math.max(1, Math.ceil(cooks / Math.max(1, slots)))), last: false };
 }
 
-/** What a pack lacks for `fishingLeft` XP at the river. It buys for 1,400 XP a feather, and a pack with one for each 1,440 goes on: a catch gives 1,465 on average. */
+/** The feathers for `fishingLeft` XP at the river: a kit is bought for 1,400 XP a feather, and a pack with one for each 1,440 goes on. A catch gives 1,465 on average. */
+const riverFeathers = (fishingLeft: number, cooksShort: number) => ({
+    least: Math.max(1, Math.ceil(fishingLeft / 1440), cooksShort),
+    want: Math.max(Math.ceil(fishingLeft / 1400), cooksShort) + 10,
+});
+
+/** What a pack lacks for `fishingLeft` XP at the river (riverFeathers). */
 export function lumbridgeKitLack(held: (id: number) => number, fishingLeft: number, cooksShort = 0): { rod: boolean; feathers: number; knife: boolean; log: boolean } | undefined {
     if (fishingLeft <= 0 && cooksShort <= 0) return undefined;
-    const least = Math.max(1, Math.ceil(fishingLeft / 1440), cooksShort), want = Math.max(Math.ceil(fishingLeft / 1400), cooksShort) + 10;
+    const { least, want } = riverFeathers(fishingLeft, cooksShort);
     const lack = {
         rod: held(FISH_PROFILES.fly.tool) < 1,
         feathers: held(FISH_PROFILES.fly.bait) >= least ? 0 : want - held(FISH_PROFILES.fly.bait),
@@ -5283,17 +5289,29 @@ export function lumbridgeKitLack(held: (id: number) => number, fishingLeft: numb
     return lack.rod || lack.feathers > 0 || lack.knife || lack.log ? lack : undefined;
 }
 
-/** Coins for `feathers` and a rod at Gerrant: 2 for the first 50 feathers of a full shelf, 1 more for each 50 up to 12 (shop.rs2 shop_delta 10). */
-export function gerrantCoins(feathers: number, rod: boolean): number {
+/** Gerrant's full shelf of feathers. One feather comes back each tick, and a rod each 100 (port_sarim.inv fishingshop). */
+const GERRANT_SHELF = 1000, GERRANT_ROD_TICKS = 100;
+/**
+ * Coins for `feathers` and a rod at Gerrant: 2 for the first 50 feathers of a full shelf, 1 more for each 50 up to 12
+ * (shop.rs2 shop_delta 10). The buyPrice of a shop item is the price of a full shelf at each count (StateCollector.ts).
+ */
+export function gerrantCoins(feathers: number, rod: boolean, shelf = GERRANT_SHELF): number {
     let sum = rod ? 5 : 0;
-    for (let k = 0; k < feathers; k++) sum += 2 + Math.min(10, Math.floor(k / 50));
+    for (let k = 0; k < feathers; k++) sum += 2 + Math.max(0, Math.min(10, Math.floor((GERRANT_SHELF - shelf + k) / 50)));
     return sum;
 }
+/** Ticks until Gerrant's shelf sells `feathers` for `coins`, or undefined when a full shelf costs more. */
+export function gerrantWait(feathers: number, shelf: number, coins: number): number | undefined {
+    for (let ticks = Math.max(0, feathers - shelf); ; ticks++) {
+        if (gerrantCoins(feathers, false, shelf + ticks) <= coins) return ticks;
+        if (shelf + ticks >= GERRANT_SHELF) return undefined;
+    }
+}
+/** The logged-out waits of a kit-only run for Gerrant's shelf. After them the fish row buys the rest. */
+const GERRANT_KIT_WAITS = 2;
 /** The two boats from Ardougne to Port Sarim, for an account west of Musa Point. */
 const RIVER_BOAT_COINS = 60;
 const boatCoins = (x: number) => (x < 2960 ? RIVER_BOAT_COINS : 0);
-/** Ticks in which Gerrant's empty shelf gets a rod; a feather comes back each tick (port_sarim.inv fishingshop). */
-const GERRANT_ROD_TICKS = 100;
 /** A shortfall of feathers up to this count comes from the chickens 31 ticks from the river at 3.3 ticks a feather, a larger one from Gerrant, 296 ticks there and back. */
 const RIVER_PEN_FEATHERS = 70;
 /**
@@ -5332,7 +5350,8 @@ export async function waitPastLevelBox(s: Session, landed: () => boolean, timeou
  * Fly fishing at the Lumbridge river with the cooks on the permanent fire beside it (FISH_BANK=lumbridge). It needs no
  * quest, no bank trip, no fire log and no tinderbox. A pack of 23 raw fish goes 10 steps to the fire and takes 3 ticks a
  * fish, and the cooked fish are dropped; the last load stays in the pack as food. The kit is a fly rod, feathers, a
- * knife, a normal log and coins. FISH_KIT_ONLY gets the kit and stops, for a row that passes Port Sarim before.
+ * knife, a normal log and coins. FISH_KIT_ONLY gets the kit and stops, for a row that passes Port Sarim before. That row
+ * does not need the kit, so such a run ends ok with the part that it could get, and names the rest (`unmet=`).
  * Bench: extra:fish-cook-lumbridge-fire against extra:fish-cook-shilo-fire.
  */
 export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherConfig, stop: () => boolean): Promise<GatherOutcome> {
@@ -5400,26 +5419,63 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         if (wants.length) await withdrawItemsBatchFast(s, wants, { stop: over, timeoutTicks: 10 });
     };
 
-    /** Buys the rod and the feathers. An empty shelf fills again by itself, so the run waits for it logged out. */
+    /** What a kit-only run could not get. The fish row gets it. */
+    let unmet = '';
+    const short = (why: string) => {
+        if (!kitFor) throw Error(`next acquisition: ${why}`);
+        unmet += `${unmet && '; '}${why}`;
+    };
+
+    /**
+     * Buys the rod and the feathers. A drained shelf gets one feather back each tick, so a rest that costs more ticks than
+     * another look at the shelf is a logged-out wait. Another player can keep the shelf empty: a kit-only run gives up
+     * after GERRANT_KIT_WAITS waits, and the fish row waits on as at a contested resource. Bench: extra:river-short-shelf.
+     */
     const kitFromGerrant = async () => {
-        const { GERRANT_SHOP, burstShopBuy } = await import('./foraging');
+        const { FEATHER_BUY_SEEN_TICKS, GERRANT_SHOP, burstShopBuy } = await import('./foraging');
         const { openShopNpc } = await import('../bank-artisan/amulet-trip');
         await walkTo(GERRANT_SHOP, 'Gerrant');
-        await openShopNpc(s, /^gerrant$/i, 'fly fishing');
-        const lack = lackNow();
-        if (lack?.rod) await burstShopBuy(s, /^fly fishing rod$/i, 1, over);
-        const target = held(FEATHERS) + (lack?.feathers ?? 0);
-        if (lack?.feathers) await burstShopBuy(s, /^feather$/i, target, over);
+        const { least, want } = riverFeathers(fishingLeft(), cooksShort());
+        const lacks = () => ({ rod: held(ROD) < 1, feathers: held(FEATHERS) < least ? want - held(FEATHERS) : 0 });
+        const complete = () => !lacks().rod && lacks().feathers < 1;
         const shelf = (id: number) => (s.sdk.getState()?.shop?.shopItems ?? []).find(i => i.id === id)?.count ?? 0;
-        const onShelf = { rods: shelf(ROD), feathers: shelf(FEATHERS) };
-        await s.direct({ type: 'closeModal', reason: 'SDK' });
-        const short = { rod: held(ROD) < 1, feathers: lackNow()?.feathers ? target - held(FEATHERS) : 0 };
-        console.log(`RIVER_KIT ${JSON.stringify({ rod: held(ROD), feathers: held(FEATHERS), short, onShelf, coins: held(COINS) })}`);
-        if (over() || (!short.rod && !short.feathers)) return;
-        if ((short.rod && onShelf.rods > 0) || (short.feathers > 0 && onShelf.feathers > 0)) {
-            throw Error(`next acquisition: ${held(COINS)} coins buy no more at Gerrant, still short ${JSON.stringify(short)}`);
+        /** Ticks until the shelf sells the rest of the feathers for the coins in the pack. */
+        const fills = () => [want, least].map(n => gerrantWait(n - held(FEATHERS), shelf(FEATHERS), held(COINS))).find(ticks => ticks !== undefined);
+        const beatsRelog = (ticks: number) => offlineRespawnAsk({ waitTicks: ticks, rerunCostTicks: SHOP_RETRY_TICKS }) !== null;
+        // A shelf with no more than this shows only the feathers that came back since the last burst.
+        const drained = (shown: number) => shown <= FEATHER_BUY_SEEN_TICKS + 1;
+        // Coins that do not pay for an empty shelf run out at a short one, and pay for the rest once it is fuller.
+        const dear = (shown: number) => held(COINS) < gerrantCoins(want - held(FEATHERS), false, 0)
+            && (held(COINS) < gerrantCoins(1, false, shown) || beatsRelog(fills() ?? 0));
+        const leave = (shown: number) => (drained(shown) ? held(FEATHERS) >= least || beatsRelog(least - held(FEATHERS) - shown) : dear(shown));
+        /** What stops the buy of a kit that is not complete: undefined when the next burst can still land. */
+        const ends = (): 'shelf' | 'coins' | 'pack' | undefined => {
+            const { rod } = lacks(), ticks = fills(), shown = shelf(FEATHERS);
+            if (free() < 1 && held(rod ? ROD : FEATHERS) < 1) return 'pack';
+            if (rod ? held(COINS) < gerrantCoins(0, true) : ticks === undefined) return 'coins';
+            return (rod ? shelf(ROD) < 1 : drained(shown) || dear(shown) || beatsRelog(ticks!)) ? 'shelf' : undefined;
+        };
+        const LOOKS = 3;
+        let end: ReturnType<typeof ends>;
+        for (let look = 0; look < LOOKS && !end && !over() && !complete(); look++) {
+            await openShopNpc(s, /^gerrant$/i, 'fly fishing');
+            if (lacks().rod) await burstShopBuy(s, /^fly fishing rod$/i, 1, over);
+            if (lacks().feathers > 0) await burstShopBuy(s, /^feather$/i, want, over, leave);
+            if (s.sdk.getState()?.shop?.isOpen && !complete()) end = ends();
         }
-        throw Error(`next acquisition: Gerrant's shelf is short ${JSON.stringify(short)} (${waitOfflineText(Math.max(short.rod ? GERRANT_ROD_TICKS : 0, short.feathers))})`);
+        const onShelf = { rods: shelf(ROD), feathers: shelf(FEATHERS) }, ticks = fills() ?? 0;
+        await s.direct({ type: 'closeModal', reason: 'SDK' });
+        const lack = lacks(), still = `still short ${JSON.stringify(lack)}`, key = `${s.name}:gerrant`;
+        console.log(`RIVER_KIT ${JSON.stringify({ rod: held(ROD), feathers: held(FEATHERS), short: lack, onShelf, coins: held(COINS), end })}`);
+        if (complete()) return clearWaits(key);
+        if (over()) return;
+        if (end === 'coins') return short(`${held(COINS)} coins buy no more at Gerrant, ${still}`);
+        if (end === 'pack') return short(`the pack has no slot for the goods of Gerrant, ${still}`);
+        if (!end) return short(`a buy at Gerrant showed no result in ${FEATHER_BUY_SEEN_TICKS} ticks, ${LOOKS} times, ${still}`);
+        const wait = kitFor ? nextWait(key, GERRANT_KIT_WAITS) : undefined;
+        if (wait === 0) return short(`Gerrant's shelf is short after ${GERRANT_KIT_WAITS} waits, ${still}`);
+        // A logged-out tick costs nothing, so the shortest wait gives a rod its time and another buyer time to leave.
+        throw Error(`next acquisition: Gerrant's shelf is short, ${still}, ${wait ? `wait ${wait} of ${GERRANT_KIT_WAITS}` : 'contested'} (${waitOfflineText(Math.max(GERRANT_ROD_TICKS, ticks))})`);
     };
 
     /** A ground log or knife on the way to `to`. Both spawns stand beside the roads to Lumbridge. */
@@ -5429,11 +5485,11 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
         const wants = [...(lack?.log ? [NORMAL_LOGS] : []), ...(lack?.knife ? [KNIFE] : [])].map(id => ({ id, count: 1, how: 'spawn' as const }));
         if (!wants.length) return;
         const why = await gatherItems(s, await getWorld(), wants, go, { destination: to });
-        if (why) throw Error(`next acquisition: ${why}`);
+        if (why) short(why);
     };
 
     const ensureKit = async (to: { x: number; z: number; level: number }) => {
-        for (let tries = 0; tries < 3 && !over(); tries++) {
+        for (let tries = 0; tries < 3 && !over() && !unmet; tries++) {
             const lack = lackNow(), view = s.bankView?.();
             const banked = (id: number) => countById(view ?? [], id) > 0;
             const alsoBanked = tries === 0 && also.some(id => held(id) < 1 && banked(id));
@@ -5447,8 +5503,9 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             }
             const shop = !!lack && (lack.rod || lack.feathers > 0);
             const coins = shop ? gerrantCoins(lack.feathers, lack.rod) + boatCoins(p.worldX) : 0;
+            const slots = shop ? (lack.rod ? 1 : 0) + (lack.feathers > 0 && held(FEATHERS) < 1 ? 1 : 0) : 0;
             // A bank that no session saw can hold the coins too.
-            if (alsoBanked || (tries === 0 && shop && ((lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
+            if (alsoBanked || (tries === 0 && shop && (free() < slots || (lack.rod && banked(ROD)) || (lack.feathers > 0 && banked(FEATHERS)) || (held(COINS) < coins && (!view || banked(COINS)))))) {
                 await kitFromBank(coins);
                 continue;
             }
@@ -5460,7 +5517,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             await kitFromGround(to);
         }
         const lack = lackNow();
-        if (lack && !over()) throw Error(`next acquisition: the lumbridge fly kit still lacks ${JSON.stringify(lack)}`);
+        if (lack && !over() && !unmet) short(`the lumbridge fly kit still lacks ${JSON.stringify(lack)}`);
     };
 
     const shutFireDoor = () => {
@@ -5629,14 +5686,14 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     }
 
     const died = sessionDied(firstPlayer, pos());
-    const ok = !failure && !died && (kitFor ? !lackNow() : done());
+    const ok = !failure && !died && (kitFor ? !lackNow() || (!!unmet && !over()) : done());
     const { kit, walk, fish, cook } = split.ticks;
     // `stopped ... died=false` is the line of a safe stop (scripts/route/retry-safe-stop.ts): the same step goes on after it.
     // A cast or a walk that the stop cuts off throws, so the stop decides and not the failure.
     const line = `${!ok && !died && (stop() || used() >= cap) ? 'stopped ' : ''}lumbridge_${kitFor ? 'kit' : 'fly'} ok=${ok} level=${level('Fishing')} cooking=${level('Cooking')} cooked=${got.cooked} burnt=${got.burnt}`
         + ` loads=${got.loads} food=${RIVER_COOKED.reduce((n, id) => n + held(id), 0)} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
         + ` ticks=${used()} kitTicks=${kit} walkTicks=${walk} fishTicks=${fish} cookTicks=${cook} otherTicks=${Math.max(0, used() - kit - walk - fish - cook)}`
-        + `${failure ? ` failure=${failure}` : ''}${ok ? '' : ` died=${died}`}`;
+        + `${unmet ? ` unmet=${unmet}` : ''}${failure ? ` failure=${failure}` : ''}${ok ? '' : ` died=${died}`}`;
     return {
         ok,
         kind: ok ? 'completed' : died ? 'died' : 'failed',

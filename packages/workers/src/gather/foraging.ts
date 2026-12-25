@@ -1021,9 +1021,11 @@ export const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 } as const;
 
 /**
  * Buys an item at the open shop until the pack holds `target`: at most 5 buys of 10, 5 or 1 units a tick. It ends when
- * the shelf or the coins are out, or when a burst changes nothing in the time a live server takes to show it.
+ * the shelf or the coins are out, or when a burst changes nothing in the time a live server takes to show it. A shelf
+ * that gets a unit back each tick never shows 0, so the buyer then stands there for one unit a tick. `leave` ends the
+ * buy before a burst: it gets the units that the shelf shows.
  */
-export async function burstShopBuy(s: Session, item: RegExp, target: number, over: () => boolean): Promise<void> {
+export async function burstShopBuy(s: Session, item: RegExp, target: number, over: () => boolean, leave: (shown: number) => boolean = () => false): Promise<void> {
     const st = () => s.sdk.getState() as any;
     while (!over() && st()?.shop?.isOpen) {
         const row = (st()?.shop?.shopItems ?? []).find((i: any) => item.test(i.name) && i.count > 0);
@@ -1032,7 +1034,7 @@ export async function burstShopBuy(s: Session, item: RegExp, target: number, ove
         const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
         if (!row || coins < price || (freeSlots <= 0 && countItems(s, item) === 0)) break;
         let want = Math.min(target - countItems(s, item), row.count, Math.floor(coins / price));
-        if (want <= 0) break;
+        if (want <= 0 || leave(row.count)) break;
         if (typeof s.direct === 'function') {
             let sent = 0;
             const before = countItems(s, item);

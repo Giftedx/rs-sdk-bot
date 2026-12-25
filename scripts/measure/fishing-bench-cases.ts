@@ -180,4 +180,25 @@ const riverStopAtFire: BenchCase = {
   },
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+// Gerrant's shelf is short (river-short-shelf.ts), with the coins of HaggisNew. A second account holds the shelf at 300
+// feathers in the first login and empty in the next three. The kit-only run buys the 300, waits logged out two times and
+// ends ok without the rest. The fish row waits once more, buys the rest when the second account has left, and goes on to
+// Fishing 99 and Cooking 99.
+const riverShortShelf: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:river-short-shelf',
+  script: 'scripts/measure/river-short-shelf.ts',
+  scriptArgs: ['{bot:b}', 'SHELF=300,0,0,0', `${RIVER_STEP} FISH_UNTIL_LEVEL=99 FISH_KIT_ONLY=3109/3167`, `${RIVER_STEP} FISH_UNTIL_LEVEL=99`],
+  offlineWait: true,
+  pass: s => /^RESULT ok river-short-shelf \{"logins":5,"waits":\[\d+,\d+,\d+\]/m.test(s) && riverDone(s)
+    && /^RESULT ok lumbridge_kit .* unmet=Gerrant's shelf is short after 2 waits/m.test(s) && /^RESULT fail lumbridge_fly .* contested \(wait_offline=/m.test(s),
+  output: /"boardTicks":(\d+)/,
+  presetConfig: {
+    position: {x: 3029, z: 3217, level: 0},
+    skills: RIVER_SKILLS,
+    inventory: [{id: 995, count: 20_750}, {id: 946, count: 1}, {id: 1511, count: 1}],
+  },
+  companions: [{suffix: 'b', preset: 'fresh_lumbridge', presetConfig: {position: {x: 3014, z: 3224, level: 0}, inventory: [{id: 995, count: 1_000_000}]}}],
+};
+
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];

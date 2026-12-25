@@ -234,8 +234,16 @@ spots, 1,677 to 1,705 to walk to the fire and cook, and 120 to 137 from the shop
 On the live world the fire serves each player at the same time, and a spot is not used up. The spots move between the south
 and the north. The bot takes the spot with the shortest way to it and to the fire. When both schools go north while it
 stands in the south with 17 or more raw fish, it cooks them first. The door of the house at (3246,3244) shuts 500 ticks after
-each open, and the bot opens it from each side. An empty shelf at Gerrant fills by one feather a tick, so the row ends with
-`wait_offline` and the run waits logged out.
+each open, and the bot opens it from each side.
+
+Gerrant's shelf holds 1,000 feathers when it is full. One feather comes back each tick and a rod each 100 ticks, and other
+players buy there too. The bot buys what the shelf has. It buys a rest of up to 12 feathers in game, one a tick. A larger
+rest is a logged-out wait (`wait_offline`), because another look at the shelf costs each open board 12 ticks: the relog, the
+login and the shop. An empty shelf asks 12 coins a feather, 7,181 for the kit, so with fewer coins the bot waits until the
+shelf is full enough for them. The row itself waits as at a contested resource, up to 36 times. A run with `FISH_KIT_ONLY`
+waits two times at most, then ends ok with what it has, and the row buys the rest. In `extra:river-short-shelf` a second
+account holds the shelf at 300 feathers in the first login and empty in the next three
+(`scripts/measure/river-short-shelf.ts`).
 **Gap:** practice only. The row ends with 20 to 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
 
 ## Contested respawns: the take on the first state
