@@ -50,7 +50,7 @@ After a failure, read the raw result, find the first failed step and reproduce i
 Keep the loop fast:
 
 - Run one light local check at a time (the `heavy` line of `now.ts`). Leave `bun tools/ci-gate.ts --full`, `bun run typecheck`, test shards and benches of more than one case or seed to CI.
-- Beside a live run, leave the type check to CI when less than 6 GiB is free. Its daemon holds 2 GB for 10 minutes, and the run logs out at a stage edge with less than 4.5 GiB free.
+- A live run logs out at a stage edge with less than 4.5 GiB free. So `typecheck-narrow.ts` waits up to 60 s for 6 GiB, and exit code 3 means that it did not run. Then leave the type check to CI.
 - Read the pass and fail counts unfiltered. Join a commit to its test with `&&`. Run an unrelated failing test alone before you debug it.
 - A test file has 12 s in CI, or its cap in `tools/test-budget.json`. A CI job has its cap in `tools/feedback-budget.json`. Never raise a cap. Make the check faster, then lower the cap with `bun tools/test-times.ts --run <run> --write` and `bun tools/feedback-budget.ts --ratchet <telemetry...> --write`. CI runs `bun tools/feedback-budget.ts --declare-check --check-ratchet`.
 - Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits, never with a `sleep` loop. When a wait repeats, measure it and cut it first.
