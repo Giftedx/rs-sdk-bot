@@ -1,11 +1,16 @@
 import { expect, test } from 'bun:test';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from '../scripts/ironman-live-run/live-rows';
-import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards } from '../packages/planner/src/ironman-hiscores';
-import type { Race } from '../packages/planner/src/race-splits';
-import { joinLogs, loggedAt, missedTicks, ownOrderTicks, readRace, settledBoards, stageLogNames, usualTicks } from '../scripts/ironman-live-run/race-read';
+import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from './live-rows';
+import { xpForLevel } from '../packages/core/src/xp-curve';
+import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
+import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
+import type { Race, RaceRun } from '../packages/planner/src/race-splits';
+import {
+    closedBoards, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, usualTicks, withPracticeRows,
+    type PracticeCloses, type PracticeTicks,
+} from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 import { raceText } from './race';
 
@@ -33,16 +38,64 @@ test('a health line that comes late, after the session total, starts no session'
     expect(countedTicks(read(log))).toBe(12_018);
 });
 
+test('a worker that logs in again and again hides its sessions: the line of its wrapper gives the ticks and the relogs', () => {
+    const wrapped = (attempt: number, ticks: number, relogs: number, result = 'ok') => `RETRY_SAFE_STOP attempt=${attempt} RESULT ${result} ticks=${ticks} picks=468 coinsPerTick=13.57 idleTicks=0 hpMin=17 relogs=${relogs} relogFails=0`;
+    const seen = [1, 8, 22, 11, 101, 1, 27].map(health);
+    const thieve = read([head('01:00:00', 'plan-09'), ...seen, wrapped(1, 1511, 58), 'RESULT ok retry-safe-stop ticks=1511', 'PLAN_ROW_STEP {"step":"knights"}', ''].join('\n'));
+    expect(countedTicks(thieve)).toBe(1_511);
+    expect(joinLogs([{ stage: 'plan-09', count: thieve }]).clock).toBe(1_511 + 348);
+    // A step before the wrapper keeps its session, and the shop after it is a new login.
+    const coins = read([
+        head('01:00:00', 'plan-08'), 'START 1 1 0', health(300), health(700), 'PLAN_ROW_STEP {"step":"beads"}', 'LOGOUT logged-out', 'LEDGER ticks=817 xp=1',
+        health(3), health(40), wrapped(1, 300, 10, 'fail stopped'), health(9), wrapped(2, 200, 5), 'PLAN_ROW_STEP {"step":"knights"}', 'START 1 1 0', 'LEDGER ticks=97 xp=1', '',
+    ].join('\n'));
+    expect(countedTicks(coins)).toBe(817 + 300 + 200 + 97);
+    expect(joinLogs([{ stage: 'plan-08', count: coins }]).clock).toBe(817 + 300 + 200 + 97 + 6 * (1 + 10 + 1 + 5 + 1));
+    // A wrapper that never got in has no ticks.
+    expect(countedTicks(read([head('01:00:00', 'plan-09'), 'RETRY_SAFE_STOP attempt=1 RESULT fail login: Error: paused', ''].join('\n')))).toBe(0);
+});
+
 test('a board that a later row completed adds no missed ticks to the clock', () => {
     const boards = [{ time: 78_000, end: 77_000, ticks: 7_000 }, { time: 179_000, end: 105_000, ticks: 3_000 }, { time: 120_100, end: 119_000, ticks: 5_000 }];
     expect(missedTicks(boards)).toEqual([1_000, 1_100]);
 });
 
-test('Quest Points stay open while a quest row is left, and a skill while the hiscores show it under 99', () => {
-    const order = [{ id: 'legends', label: '', ticks: 1, boards: [], quests: true }, { id: 'last', label: '', ticks: 1, boards: ['questpoints', 'magic', 'agility'], quests: true }];
-    const settled = (...rows: string[]) => settledBoards(order, new Map(rows.map(r => [r, `plan-${r}`])), 900, () => 800, board => board === 'magic');
-    expect(settled('last')).toEqual({ agility: 800 });
-    expect(settled('last', 'legends')).toEqual({ questpoints: 800, agility: 800 });
+test('a passed row closes the boards that its receipt shows complete, whatever the plan says', () => {
+    const order = [
+        { id: 'legends', label: '', ticks: 1, boards: [], quests: true },
+        { id: 'druids', label: '', ticks: 1, boards: ['herblore', 'magic'] },
+        { id: 'last', label: '', ticks: 1, boards: ['questpoints', 'agility'], quests: true },
+    ];
+    const row = (at: number, state: { qp: number; skills: Record<string, number> } | null) => ({ at, state });
+    const closed = (passes: Record<string, ReturnType<typeof row>>) =>
+        Object.fromEntries(closedBoards(order, new Map(Object.entries(passes).map(([id, r]) => [id, { stage: `plan-${id}`, ...r }]))));
+    const full = xpForLevel(99);
+    // Herblore closes at Legends' Quest, the first receipt with 99. Magic is under 99 after its own row, so it stays open.
+    expect(closed({
+        druids: row(2, { qp: 100, skills: { Herblore: full + 9, Magic: full - 1 } }),
+        legends: row(1, { qp: 100, skills: { Herblore: full, Magic: 5 } }),
+    })).toEqual({ herblore: 'plan-legends' });
+    expect(closed({ last: row(3, { qp: LIVE_MAX_QP, skills: { Agility: full } }) })).toEqual({ agility: 'plan-last', questpoints: 'plan-last' });
+    // With no receipt the plan says it, and Quest Points stay open while a quest row is left.
+    expect(closed({ last: row(3, null) })).toEqual({ agility: 'plan-last' });
+    expect(closed({ last: row(3, null), legends: row(1, null) })).toEqual({ agility: 'plan-last', questpoints: 'plan-last' });
+});
+
+test('a row to come closes the boards that it closed in practice, while it is still to play', () => {
+    const order = [{ id: 'legends', boards: [] as string[] }, { id: 'druids', boards: ['herblore', 'magic'] }];
+    const boards = (closes: Record<string, string>, ...passed: string[]) => withPracticeRows(order, closes, new Set(passed)).map(r => r.boards);
+    expect(boards({ herblore: 'legends' })).toEqual([['herblore'], ['magic']]);
+    expect(boards({ herblore: 'legends' }, 'legends')).toEqual([[], ['herblore', 'magic']]);
+    expect(boards({ herblore: 'gone' })).toEqual([[], ['herblore', 'magic']]);
+});
+
+test('a row that the runner holds for a later place is forecast at that place', () => {
+    const play = (...ids: string[]) => orderOfPlay(ids.map(id => ({ id }))).map(r => r.id);
+    expect(play('rune-axe', 'biohazard', 'regicide', 'family-crest', 'legends-quest')).toEqual(['biohazard', 'regicide', 'rune-axe', 'family-crest', 'legends-quest']);
+    // The willows come faster with the axe, so it does not wait before them.
+    expect(play('rune-axe', 'fletch-willow', 'biohazard', 'family-crest')).toEqual(['rune-axe', 'fletch-willow', 'biohazard', 'family-crest']);
+    expect(play('rune-axe', 'legends-quest')).toEqual(['rune-axe', 'legends-quest']);
+    expect(play('rune-axe')).toEqual(['rune-axe']);
 });
 
 test('the usual ticks of a row are the middle one of its last three passes', () => {
@@ -50,10 +103,12 @@ test('the usual ticks of a row are the middle one of its last three passes', () 
     expect(usualTicks([pass('a', 9_000, 1), pass('a', 500, 2), pass('a', 700, 4), pass('a', 600, 3), pass('b', 0, 1)])).toEqual(new Map([['a', 600], ['b', 0]]));
 });
 
-test('a run with its own practice expects the practice ticks at its own pace', () => {
-    const practice = { quests: 1_000, slayer: 60_000, herbs: 5 };
+test('a run with its own practice expects the practice ticks, and its own pace only on the short rows', () => {
+    const practice = { quests: 1_000, slayer: 60_000, runes: 40_000, herbs: 5 };
     // This run took 10% more ticks than practice. Its row `other` has no practice ticks, so it sets no pace.
-    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'other', ticks: 9_000 }])).toEqual(new Map([['quests', 1_100], ['slayer', 66_000], ['herbs', 6]]));
+    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'other', ticks: 9_000 }])).toEqual(new Map([['quests', 1_100], ['slayer', 60_000], ['runes', 40_000], ['herbs', 6]]));
+    // A long row that ran at half the ticks says nothing about the short rows.
+    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'slayer', ticks: 30_000 }]).get('herbs')).toBe(6);
     expect(ownOrderTicks(practice, [])).toEqual(new Map(Object.entries(practice)));
 });
 
@@ -84,10 +139,10 @@ test('stages that share a session lose no ticks between their logs, in the order
         { stage: 'plan-04', count: read([head('03:00:00', 'plan-04'), 'START 1 1 0', health(90), ''].join('\n')) },
         { stage: 'plan-09', count: read([head('01:00:00', 'plan-09'), 'START 1 1 0', health(400), ''].join('\n')) },
     ]);
-    expect(joined.stages.get('plan-09')).toEqual({ ticks: 400, end: 400 });
-    expect(joined.stages.get('plan-03')).toEqual({ ticks: 300, end: 700 });
+    expect(joined.stages.get('plan-09')).toEqual({ ticks: 400, relogs: 0, end: 400 });
+    expect(joined.stages.get('plan-03')).toEqual({ ticks: 300, relogs: 0, end: 700 });
     // The second login costs 6.
-    expect(joined.stages.get('plan-04')).toEqual({ ticks: 90, end: 796 });
+    expect(joined.stages.get('plan-04')).toEqual({ ticks: 90, relogs: 1, end: 796 });
     expect(joined).toMatchObject({ clock: 796, last: 90 });
 });
 
@@ -95,6 +150,20 @@ test('the text names each run, and says so when there is none', () => {
     const race: Race = { at: 0, snapshotAt: null, target: null, best: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No run has the name Nobody. Live: none. Finished: none.');
+});
+
+test('the forecast comes with its usual miss, and a lead inside the miss is level with rank 1', () => {
+    const run = (overall: number, miss: number | null, state: 'open' | 'done' = 'open'): RaceRun => ({
+        account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [],
+        splits: [{ id: 'overall', label: 'Overall', state, ticks: overall, delta: null, rank: null, leader: null }],
+    });
+    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
+    expect(say(run(700, 200))).toBe('  Overall forecast at 700, give or take 200: 300 ticks ahead of rank 1 rival (1,000)');
+    expect(say(run(801, 200))).toBe('  Overall forecast at 801, give or take 200: level with rank 1 rival (1,000)');
+    expect(say(run(1_150, 200))).toBe('  Overall forecast at 1,150, give or take 200: level with rank 1 rival (1,000)');
+    expect(say(run(1_300, 200))).toBe('  Overall forecast at 1,300, give or take 200: 300 ticks behind rank 1 rival (1,000)');
+    expect(say(run(900, null, 'done'))).toBe('  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    expect(say(run(1_000, null, 'done'))).toBe('  Overall at 1,000: level with rank 1 rival (1,000)');
 });
 
 test('a finished run shows its board times in the order it completed them, against our best run and rank 1', () => {
@@ -134,7 +203,8 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
         const [run] = readRace(root, now).runs;
         // 300 + 100 logged ticks, 20 since the last health line, and one relog of 6.
         expect(run).toMatchObject({ account: 'RaceTest', state: 'playing', clock: 426, done: 0 });
-        expect(run!.stage).toMatchObject({ row: 'witchs-house', title: "Witch's House", ticks: 120 });
+        // The relog is in this stage, so the stage took 6 board ticks more than its 120 logged-in ticks.
+        expect(run!.stage).toMatchObject({ row: 'witchs-house', title: "Witch's House", ticks: 126, place: 2 });
         expect(run!.splits).toHaveLength(22);
         // Offline, the run keeps the clock of its last status.
         expect(readRace(root, now + 3_600_000).runs[0]).toMatchObject({ state: 'offline', clock: 426 });
@@ -146,27 +216,83 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('a level under 99 opens the board of a passed row only when the hiscores saved it after the row', () => {
+/** A checkout with one live run. `stages` are its stages in the order played, 300 ticks each; the last one runs when `running` is set. */
+function withRun<T>(account: string, stages: { row: string; state?: object }[], o: { running?: boolean; swarmLog?: string[]; level?: Record<string, number> }, use: (race: Race) => T): T {
     const root = mkdtempSync(join(tmpdir(), 'race-'));
     try {
-        const live = join(root, '.practice', 'ironman-live-run'), logs = join(live, 'logs', 'RaceTest'), hiscores = join(root, '.practice', 'live', 'specialist-launch');
-        mkdirSync(logs, { recursive: true });
-        mkdirSync(hiscores, { recursive: true });
-        const now = 1_800_000_000_000, at = (ago: number) => new Date(now - ago).toISOString();
-        const skillRow = accountPlanSchedule('RaceTest').order.find(r => r.skillsCompletedHere.length > 0)!, board = skillRow.skillsCompletedHere[0]!;
-        const stage = `plan-01-${skillRow.id}`;
-        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account: 'RaceTest', script: RUNNER_SCRIPT, enabled: true, args: ['--account', 'RaceTest'] }] }));
-        writeFileSync(join(live, 'state-RaceTest-Mightyrod.json'), JSON.stringify({ stages: { [stage]: { status: 'passed', finishedAt: at(900_000) } } }));
-        writeFileSync(join(logs, `${stage}.log`), `${head(at(1_100_000).slice(11, 19), stage)}\nSTART 1 1 0\n${health(300)}\n`);
-        writeFileSync(join(logs, 'plan-02-later.log'), `${head(at(800_000).slice(11, 19), 'plan-02-later')}\n${health(300)}\n${health(700)}\n`);
-        const open = (saved: number) => {
-            const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: b.board.toLowerCase() === board ? [{ name: 'racetest', rank: 1, level: 97, ticks: saved }] : [] }));
-            writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: at(10_000), boards }));
-            return readRace(root, now).runs[0]!.splits.find(s => s.id === board)!.state !== 'done';
-        };
-        expect(open(250)).toBe(false);
-        expect(open(600)).toBe(true);
+        const live = join(root, '.practice', 'ironman-live-run'), logs = join(live, 'logs', account), hiscores = join(root, '.practice', 'live', 'specialist-launch'), swarmLogs = join(root, '.practice', 'swarm-logs');
+        for (const d of [logs, hiscores, swarmLogs]) mkdirSync(d, { recursive: true });
+        const now = 1_800_000_000_000, time = (i: number, minutes = 0) => new Date(now - (stages.length - i) * 3_600_000 + minutes * 60_000).toISOString();
+        const id = (i: number) => `plan-${String(i + 1).padStart(2, '0')}-${stages[i]!.row}`;
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] }] }));
+        writeFileSync(join(live, `state-${account}-Mightyrod.json`), JSON.stringify({ stages: Object.fromEntries(stages.map((s, i) => [id(i), o.running && i === stages.length - 1
+            ? { status: 'running', startedAt: time(i) } : { status: 'passed', startedAt: time(i), finishedAt: time(i, 10), ...(s.state ? { receipt: { state: s.state } } : {}) }])) }));
+        stages.forEach((_, i) => writeFileSync(join(logs, `${id(i)}.log`), `=== [${time(i)}] START ${id(i)} account=${account} ===\n${i ? '' : 'START 1 1 0\n'}${health(300 * i + 1)}\n${health(300 * (i + 1))}\n`));
+        writeFileSync(join(swarmLogs, `${account}.log`), (o.swarmLog ?? []).join('\n'));
+        const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: o.level?.[b.board] === undefined ? [] : [{ name: account.toLowerCase(), rank: 1, level: o.level[b.board], ticks: 100 }] }));
+        writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: time(stages.length), boards }));
+        return use(readRace(root, now));
     } finally { rmSync(root, { recursive: true, force: true }); }
+}
+const splitOf = (race: Race, id: string) => race.runs[0]!.splits.find(s => s.id === id)!;
+
+test('Herblore 99 on the receipt of Legends\' Quest is a finished board there, also when the plan names another row and the hiscores are behind', () => {
+    const full = xpForLevel(99), plan = accountPlanSchedule('RaceTest').order.find(r => r.skillsCompletedHere.includes('herblore'))!.id;
+    expect(plan).not.toBe('legends-quest');
+    const state = (herblore: number) => ({ qp: 100, skills: { Herblore: herblore } });
+    withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: 'legends-quest', state: state(full) }, { row: plan, state: state(full + 5) }], { level: { Herblore: 97 } },
+        race => expect(splitOf(race, 'herblore')).toMatchObject({ state: 'done', ticks: 600 }));
+    withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: plan, state: state(full - 1) }], {}, race => expect(splitOf(race, 'herblore').state).not.toBe('done'));
+});
+
+test('the rune axe is not the next row while the runner holds it, and it waits in words when other players hold the rocks', () => {
+    const title = 'Rune axe', order = accountPlanSchedule('RaceTest').order.map(r => r.id);
+    const played = [...order.slice(0, order.indexOf('family-crest') - 2).filter(id => id !== 'rune-axe'), 'fletch-willow'].filter((id, i, all) => all.lastIndexOf(id) === i);
+    const line = (o: object) => `[live-runner] ROW_DEFERRED ${JSON.stringify({ stage: 'plan-41-rune-axe', site: 'heroes-runite', crowded: false, lostRace: false, hold: false, resume: false, ...o })}`;
+    const stages = played.map(row => ({ row }));
+    withRun('RaceTest', stages, { running: true, swarmLog: [line({ crowded: true }), line({ hold: true }), 'x'] }, race => {
+        expect(race.runs[0]!.next[0]).not.toBe(title);
+        expect(race.runs[0]!.waiting).toEqual([]);
+    });
+    withRun('RaceTest', stages, { running: true, swarmLog: [line({ hold: true }), line({ crowded: true }), 'x'] }, race => {
+        expect(race.runs[0]!.waiting).toEqual(['Rune axe waits: other players hold the rocks.']);
+        expect(raceText(race)).toContain('Rune axe waits: other players hold the rocks.');
+    });
+    // The row that waited is played now, or has passed.
+    withRun('RaceTest', [...stages, { row: 'rune-axe' }], { running: true, swarmLog: [line({ crowded: true })] }, race => expect(race.runs[0]!.waiting).toEqual([]));
+});
+
+test('a run names the source of its row ticks, and a run with its own order needs a practice run of that order', () => {
+    const practice = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as Record<string, { run: string }>;
+    const [own] = Object.entries(practice)[0]! as [string, { run: string }];
+    withRun(own, [{ row: 'cooks-assistant' }], {}, race => {
+        expect(race.runs[0]!.source).toBe(`practice run ${practice[own]!.run}`);
+        expect(race.faults).toEqual([]);
+        expect(raceText(race)).toContain(`practice run ${practice[own]!.run}`);
+    });
+    withRun('RaceTest', [{ row: 'cooks-assistant' }], {}, race => expect([race.runs[0]!.source, race.faults]).toEqual(['our last three runs', []]));
+    withRun('RaceTest', [], {}, race => expect(race.runs[0]!.source).toBe('the plan'));
+    // DeadHaggis has its own order in ironman-seeds.json and no practice run of it.
+    expect(practice.DeadHaggis).toBeUndefined();
+    withRun('DeadHaggis', [{ row: 'cooks-assistant' }], {}, race => {
+        expect(race.runs[0]!.source).toBe('our last three runs');
+        expect(race.faults).toEqual([expect.stringMatching(/^DeadHaggis plays its own order, and no practice run of it is stored/)]);
+    });
+    expect(practiceFault('A', ['x', 'y'], { run: '7', ticks: { start: 1, y: 2, x: 1 } })).toBeNull();
+    expect(practiceFault('A', ['x', 'y'], { run: '7', ticks: { start: 1, x: 1, z: 2 } })).toBe('The practice run 7 of A has other rows than its order (not in practice: y; not in the order: z), so the forecast of those rows is not from practice.');
+});
+
+test('each stored practice run has the rows of the order that its account plays, and its closing rows are of the same run', () => {
+    const ticks = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as PracticeTicks, closes = JSON.parse(readFileSync(PRACTICE_CLOSES_FILE, 'utf8')) as PracticeCloses;
+    expect(Object.keys(closes)).toEqual(Object.keys(ticks));
+    for (const [account, practice] of Object.entries(ticks)) {
+        const order = loadIronmanAccountOrder(account)!;
+        expect(practiceFault(account, order, practice)).toBeNull();
+        expect(closes[account]!.run).toBe(practice!.run);
+        // Overall closes with the last skill, so it has no row of its own.
+        expect(Object.keys(closes[account]!.closes).sort()).toEqual(ironmanBoards().map(b => boardIdOf(b.category)!).filter(id => id !== 'overall').sort());
+        expect(Object.values(closes[account]!.closes).filter(row => !order.includes(row))).toEqual([]);
+    }
 });
 
 test('a damaged file hides only its own run and is named; damaged hiscores hide no run', () => {

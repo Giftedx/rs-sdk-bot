@@ -8,11 +8,15 @@
 // Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <GitHub Actions run>] [--write]
 // The run id defaults to the digits of a `run-<id>` folder in the log path. --write stores the calibration of every
 // chain row in packages/planner/src/ironman-boards.json; the other rows keep theirs.
-// --practice <account> does another job: it stores the mean ticks of each row for the Race view's forecast of that account,
-// from a chain that ran the account's own order (`-f plan_account=<account>`), and no calibration.
+// --practice <account> --stages <folder> does another job: it stores what the Race view's forecast of that account needs, from
+// a chain that ran the account's own order (`-f plan_account=<account>`), and no calibration. The run log gives the mean
+// ticks of each row. The folder with the artifacts of the run (`gh run download <run> --dir <folder>`) has the stage
+// receipts, and they give the row that closed each board.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { PRACTICE_TICKS_FILE } from '../scripts/ironman-live-run/race-read';
+import { PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE } from './race-read';
+import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
+import { boardIdOf, LIVE_MAX_QP, QP_CATEGORY } from '../packages/planner/src/ironman-hiscores';
 import { defaultHiscoresPath } from '../packages/planner/src/haggis/boards';
 import type { Mode } from '../packages/planner/src/haggis/model';
 import {
@@ -38,6 +42,25 @@ export function parseChainRows(log: string): Map<number, ChainRow[]> {
 export function practiceTicks(rows: ReadonlyMap<number, readonly ChainRow[]>): Record<string, number> {
     const byRow = Map.groupBy([...rows.values()].flat().filter(r => !r.cached), r => r.row);
     return Object.fromEntries([...byRow].map(([row, list]) => [row, Math.round(list.reduce((sum, r) => sum + r.ticks, 0) / list.length)]));
+}
+
+/**
+ * The row that closed each board in a practice run. `logs` has the stage logs of each seed in chain order: the first
+ * STAGE_STATE line that shows the skill at 99, or all Quest Points, names the row. The middle one of the seeds counts.
+ */
+export function closingRows(logs: ReadonlyMap<number, string>): Record<string, string> {
+    const byBoard = new Map<string, { at: number; row: string }[]>();
+    for (const log of logs.values()) {
+        const closed = new Map<string, { at: number; row: string }>();
+        for (const m of log.matchAll(/^STAGE_STATE (\{.*\})\r?$/gm)) {
+            const j = JSON.parse(m[1]!) as { stage: string; qp: number; skills: Record<string, number> };
+            const boards = Object.entries(j.skills).filter(([, xp]) => xp >= XP_99).map(([skill]) => skill.toLowerCase());
+            if (j.qp >= LIVE_MAX_QP) boards.push(boardIdOf(QP_CATEGORY)!);
+            for (const board of boards) if (!closed.has(board)) closed.set(board, { at: m.index, row: j.stage.replace(/^plan-\d+-/, '') });
+        }
+        for (const [board, c] of closed) byBoard.set(board, [...byBoard.get(board) ?? [], c]);
+    }
+    return Object.fromEntries([...byBoard].map(([board, list]) => [board, list.sort((a, b) => a.at - b.at)[Math.floor(list.length / 2)]!.row]));
 }
 
 type Pair = { floor: number; realistic: number };
@@ -117,17 +140,28 @@ export function chainCalibrations(
 if (import.meta.main) {
     const args = process.argv.slice(2);
     const logArg = args.includes('--run') ? args[args.indexOf('--run') + 1] : undefined;
-    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write | --practice <account>]');
+    if (!logArg) throw new Error('Usage: bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write | --practice <account> --stages <folder>]');
     const logPath = resolve(logArg);
     const run = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1]! : /run-(\d+)/.exec(logPath)?.[1];
     if (!run || !/^\d+$/.test(run)) throw new Error('No run id: give --run-id <GitHub Actions run>');
     if (args.includes('--practice')) {
         const account = args[args.indexOf('--practice') + 1];
         if (!account || !loadIronmanAccountOrder(account)) throw new Error(`--practice needs an account with its own order, not ${account}`);
-        const ticks = practiceTicks(parseChainRows(readFileSync(logPath, 'utf8')));
-        const known = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as Record<string, unknown>;
-        writeFileSync(PRACTICE_TICKS_FILE, JSON.stringify({ ...known, [account]: { run, ticks } }, null, 2) + '\n');
-        console.log(`Wrote ${Object.keys(ticks).length} rows of ${account} to ${PRACTICE_TICKS_FILE}`);
+        const stages = args.includes('--stages') ? args[args.indexOf('--stages') + 1] : undefined;
+        if (!stages) throw new Error(`--practice needs --stages <folder>: the artifacts of run ${run} (gh run download ${run} --dir <folder>)`);
+        const logs = new Map<number, string>();
+        for (const file of [...new Bun.Glob('**/seed-*/[0-9][0-9]-*.log').scanSync(stages)].filter(f => !f.endsWith('.bench.log')).sort()) {
+            const seed = Number(/seed-(\d+)/.exec(file)![1]);
+            logs.set(seed, `${logs.get(seed) ?? ''}${readFileSync(join(stages, file), 'utf8')}\n`);
+        }
+        const ticks = practiceTicks(parseChainRows(readFileSync(logPath, 'utf8'))), closes = closingRows(logs);
+        const store = (file: string, entry: object) => {
+            const known = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+            writeFileSync(file, JSON.stringify({ ...known, [account]: { run, ...entry } }, null, 2) + '\n');
+        };
+        store(PRACTICE_TICKS_FILE, { ticks });
+        store(PRACTICE_CLOSES_FILE, { closes });
+        console.log(`Wrote ${Object.keys(ticks).length} rows and ${Object.keys(closes).length} closing rows of ${account} from ${logs.size} seeds to ${PRACTICE_TICKS_FILE} and ${PRACTICE_CLOSES_FILE}`);
         process.exit(0);
     }
     const raw = JSON.parse(readFileSync(IRONMAN_BOARDS_FILE, 'utf8')) as { activities: IronmanActivity[] };
