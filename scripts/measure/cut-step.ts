@@ -24,12 +24,14 @@ export function parseStepCut(argv: readonly string[], env: Readonly<Record<strin
     return { account, tick, text, step: parseStep(text), first: first === FIRST };
 }
 
-/** The result of both entries: the first logged out at the cut, and the second one passed. */
+/** The result of both entries: the first logged out at the cut, and the second one passed. A second entry that finds its
+ *  quest complete passes too, as on a live row (plan-row-live.ts stepResultOk). */
 export function stepCutResult(tick: number, first: { code: number; out: string }, second: { code: number; out: string } | null): string {
     const entries = [first, second].flatMap(e => [...(e?.out ?? '').matchAll(/^LEDGER ticks=(\d+)/gm)].map(m => Number(m[1])));
     const ticks = entries.reduce((n, t) => n + t, 0) + RELOG_PENALTY_TICKS * Math.max(0, entries.length - 1);
     const stopped = first.code === 0 && /^LOGOUT logged-out/m.test(first.out);
-    const ok = stopped && second?.code === 0 && /^RESULT ok\b/m.test(second.out);
+    const passed = !!second && ((second.code === 0 && /^RESULT ok\b/m.test(second.out)) || /^RESULT fail .*refused:? .+ is complete\b/m.test(second.out));
+    const ok = stopped && passed;
     return `RESULT ${ok ? 'ok' : 'fail'} cut-step ${JSON.stringify({ cut: tick, stopped, entries, ticks })}`;
 }
 

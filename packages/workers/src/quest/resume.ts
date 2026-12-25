@@ -2384,7 +2384,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     druid: {
         key: 'druid', title: /Druidic Ritual/i, stage: druidJournalStage, complete: 4,
-        spent: (stage) => (stage >= 3 ? DRUID_RAW_MEATS : []),
+        // At 2 a dipped meat in the pack stands for its raw one.
+        spent: (stage, count) => (stage >= 3 ? DRUID_RAW_MEATS : stage < 2 ? [] : DRUID_RAW_MEATS.filter((_, k) => (count?.(DRUID_ENCHANTED_MEATS[k]!) ?? 0) > 0)),
         held: (stage) => (stage === 2 ? DRUID_ENCHANTED_MEATS : []),
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.

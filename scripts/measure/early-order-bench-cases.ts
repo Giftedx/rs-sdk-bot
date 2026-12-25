@@ -123,9 +123,11 @@ function ritualCases(): BenchCase[] {
     return [
         chain('extra:ritual-bear-none', [ARENA, TREE], waterfall),
         bear,
-        // Fight Arena alone, stopped on the way to the bear and in its fight: the quest is complete, and the ritual kills the bear.
-        ...stoppedAt(bear, [800, 830], s => line(bothEntries(s), /MILESTONE complete /) && !line(s, /MILESTONE complete /)),
-        four, ...stoppedAt(four, [50, 100, 150], done),
+        // Fight Arena alone, stopped on the way to the bear and in its fight. The quest is complete there, so a live row goes
+        // on without the meat, and the ritual kills the bear.
+        ...stoppedAt(bear, [800, 830], s => line(bothEntries(s), /MILESTONE complete /)),
+        // At 150 the four meats are dipped. The second entry hunts no raw one.
+        four, ...stoppedAt(four, [50, 100, 150], s => done(s) && !line(s, /QUEST_SWEEP_GATHER_PLAN /)),
         ritual('squire-three-meats', squire, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_CHICKEN]: 1 }),
         // An empty shelf: the sweep kills the cow and the chicken too.
         ritual('squire-rat-only', squire, { [RAW_RAT]: 1 }),
