@@ -1779,21 +1779,24 @@ async function antipoison(s: Session, tries = 3): Promise<number> {
     return expires;
 }
 
+type BankRequest = { id: number; amount: number };
+/** With a function, `reqs` picks from the open bank: a run that resumed at its camp has no view of it. */
 async function withdrawFromNearestBank(
     s: Session,
     walk: Walk,
     stop: () => boolean,
-    reqs: readonly { id: number; amount: number }[],
+    reqs: readonly BankRequest[] | ((bank: Stock) => readonly BankRequest[]),
     label: string,
 ): Promise<boolean> {
-    if (!reqs.length) return true;
+    if (typeof reqs !== 'function' && !reqs.length) return true;
     await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
     if (!p) throw Error(label + ' bank start unknown');
     if (!s.sdk.getState()?.bank.isOpen) await walk(findNearestBank({ x: p.worldX, z: p.worldZ, level: p.level }).coord, 4);
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) return false;
     try {
-        return (await withdrawFastOrBot(s, [...reqs])).ok;
+        const wanted = typeof reqs === 'function' ? reqs(s.bankView?.() ?? []) : reqs;
+        return !wanted.length || (await withdrawFastOrBot(s, [...wanted])).ok;
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
 }
 
@@ -1815,11 +1818,12 @@ export async function slayerHandOver(s: Session, walk: Walk, stop: () => boolean
     const teleport = inside && canCastCamelot(pack(), s.sdk.getSkill('Magic')?.level ?? 1);
     if (teleport) await walk(SEERS_BANK, 4);
     else await (deps.leave ?? leaveCamp)(s, walk, stop);
-    let ok = await fit(), taken: { id: number; amount: number }[] = [];
+    let ok = await fit(), taken: BankRequest[] = [];
     if (!ok && !stop()) {
-        const bank = s.bankView?.() ?? [], antidote = poison.poisoned ? antidoteWithdrawals(pack(), bank, 1, 1) : [];
-        taken = [...antidote, ...dagannothFood([...pack(), ...antidote.map(r => ({ id: r.id, count: r.amount }))], bank, 0, Math.max(0, 99 - hp()))];
-        await (deps.withdraw ?? withdrawFromNearestBank)(s, walk, stop, taken, 'Slayer hand-over');
+        await (deps.withdraw ?? withdrawFromNearestBank)(s, walk, stop, bank => {
+            const antidote = poison.poisoned ? antidoteWithdrawals(pack(), bank, 1, 1) : [];
+            return taken = [...antidote, ...dagannothFood([...pack(), ...antidote.map(r => ({ id: r.id, count: r.amount }))], bank, 0, Math.max(0, 99 - hp()))];
+        }, 'Slayer hand-over');
         ok = await fit();
     }
     console.log('SLAYER_HAND_OVER ' + JSON.stringify({ ok, teleport, ticks: s.tick() - since, hp: [from, hp()], poisoned: poison.poisoned, taken }));
