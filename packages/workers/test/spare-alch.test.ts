@@ -54,6 +54,9 @@ test('no plan without a gain that pays, coins for the runes, fire runes or the s
     expect(spareAlchPlan(view(), 0)).toBeNull();
     expect(spareAlchPlan(view({ own: [[1409, 0], [1275, 0], [1231, 0], [1359, 0]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ coins: 200 }), 55_000)).toBeNull();
+    // With the runes of the Watchtower Teleport no gate or ferry takes coins: the first nature rune costs 120 at most.
+    expect(spareAlchPlan(view({ coins: 120, own: [[563, 2], [557, 2]] }), 55_000)).not.toBeNull();
+    expect(spareAlchPlan(view({ coins: 119, own: [[563, 2], [557, 2]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ own: [[554, 4]] }), 55_000)).toBeNull();
     expect(spareAlchPlan(view({ skills: { Magic: xp99 - 1 } }), 55_000)).toBeNull();
 });

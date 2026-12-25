@@ -85,7 +85,6 @@ const SHIP_GATE = { x: 2945, z: 3041 };               // grandtree_fencegate_l, 
 const FOREMAN = { x: 2999, z: 3043 };
 const VARROCK_TREE = { x: 3177, z: 3506 };            // young spirit tree (m49_54 loc 1317)
 const ANITA_STAIRS = { x: 2389, z: 3512 };            // spiralstairs to l1, Anita at 2390,3514
-const DEMON_ARRIVE = { x: 2491, z: 9864 };
 // Daconia roots, varp 151 = 1..15 (daconia_coords.enum; index 0 shares 2456,9886 with 1 and Map.set keeps 1).
 // random_range(1, 15) is randominc, so each root is equally likely (random_range.rs2). The varp has no transmit, so the
 // client cannot see it. The order is the least mean search time from Narnode in the roots: findLongPath lengths between

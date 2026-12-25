@@ -1,6 +1,4 @@
 import { resolve } from 'node:path';
-import type { Tile } from '../../../core/src/world';
-import type { QuestFlag } from '../../../core/src/quest-status';
 
 export const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 
@@ -60,56 +58,3 @@ export interface QuestConfig {
     readonly stop?: () => boolean;
 }
 
-export interface QuestModeSpec {
-    readonly mode: string;
-    readonly script: string;
-    readonly defaultArgs?: readonly string[];
-    readonly defaultEnv?: Readonly<Record<string, string>>;
-    readonly description: string;
-}
-
-export interface QuestStep {
-    readonly script: string;
-    readonly args: string[];
-    readonly env: Record<string, string>;
-}
-
-export interface QuestReadinessAssessment {
-    readonly quest: string;
-    readonly slug: string;
-    readonly name: string | null;
-    readonly alreadyComplete: boolean;
-    readonly ready: boolean;
-    readonly skillsMet: boolean;
-    readonly questsMet: boolean;
-    readonly pairRequired: boolean;
-    readonly missingItems: Record<number, number>;
-    readonly blockers: string[];
-    readonly step: QuestStep | null;
-}
-
-export interface PrioritizedQuestsResult {
-    readonly readyNow: QuestReadinessAssessment[];
-    readonly needsItems: QuestReadinessAssessment[];
-    readonly blocked: QuestReadinessAssessment[];
-    readonly complete: QuestReadinessAssessment[];
-}
-
-export interface QuestOrderSpecMeta {
-    readonly key: string;
-    readonly questName: string;
-    readonly varpId: number;
-    readonly qpVarpId: number;
-    readonly complete: number;
-    readonly questPoints: number;
-    readonly script: string;
-    readonly items: readonly { id: number; name: string }[];
-    readonly start: Tile;
-    readonly bank: { x: number; z: number; level: number };
-    readonly corridor: readonly { x: number; z: number; tol: number }[];
-    readonly startRadius: number;
-    readonly questCap: number;
-    readonly bankCap: number;
-}
-
-export type QuestStateSnapshot = QuestFlag['state'];

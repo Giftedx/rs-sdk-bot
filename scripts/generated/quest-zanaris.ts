@@ -16,7 +16,6 @@ const WARRIOR = { x: 3145, z: 3202 };
 const SHAMUS_TREE = { id: 2409, x: 3138, z: 3212 };        // leprechauntree, maps/m49_50.jm2 0 2 12
 const MONKS = { x: 3046, z: 3235 };                         // shipmonk spawns 3045-3049,3234-3236, maps/m47_50.jm2
 const CAVE_MONK = { x: 2822, z: 3374 };                     // cave_monk beside entranaladdertop 2820,3374
-const DUNGEON = { x: 2822, z: 9774 };                       // cave_monk.rs2:13 0_44_152_6_46
 const ZOMBIES = { x: 2845, z: 9761 };                       // zombie_entranan spawns 2842-2849,9756-9766
 const TREE = { id: 1292, x: 2860, z: 9734 };                // dramentree, maps/m44_152.jm2 0 44 6
 const MAGIC_DOOR = { id: 2407, x: 2874, z: 9750 };          // zanarismagicdoor -> 0_50_58_50_60 (3250,3772)

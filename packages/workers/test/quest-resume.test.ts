@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, fluffsJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -120,13 +120,12 @@ describe('arena journal stage', () => {
         expect(arenaJournalStage('Fight Arena')).toBeUndefined();
     });
 
-    test('the script goes on from the start tile before the ogre and after Bouncer, and refuses in the arena', () => {
-        expect([0, 1, 2, 3, 5].map(arenaFrom)).toEqual([0, 1, 2, 3, 5]);
-        expect([6, 8, 9, 10, 11].map(arenaFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-        expect([12, 13].map(arenaFrom)).toEqual([12, 12]);
-        const arena = QUEST_RESUME.arena!;
+    test('the script goes on from the start tile at each stage, and refuses a bank pass from the arena floor', () => {
+        expect([0, 1, 2, 3, 5, 6, 8, 9, 10, 11].map(stage => arenaFrom(stage))).toEqual([0, 1, 2, 3, 5, 6, 8, 9, 10, 11]);
+        expect([12, 13].map(stage => arenaFrom(stage))).toEqual([12, 12]);
+        const arena = QUEST_RESUME.arena!, floor = { here: { x: 2598, z: 3160, level: 0 }, held: () => 0 };
         expect(resumeStart(arena, 'Fight Arena', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [], extra: [] });
-        expect(resumeStart(arena, 'Fight Arena', 6)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 6 has no resume from the start tile' });
+        expect(resumeStart(arena, 'Fight Arena', 6, floor)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 6 has no resume from the start tile or from 2598,3160,0' });
         expect(resumeStart(arena, 'Fight Arena', 14)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 14 is complete' });
     });
 });
@@ -399,10 +398,66 @@ describe('grail journal stage', () => {
         expect([2, 3, 4, 7, 8, 9].map(grailFrom)).toEqual([1, 2, 3, 3, 7, 8]);
         expect([5, 6].map(grailFrom)).toEqual([undefined, undefined]);
         const grail = QUEST_RESUME.grail!;
-        expect(resumeStart(grail, 'Holy Grail', 4)).toEqual({ kind: 'resume', from: 3, spent: [35], held: [15, 16, 35], extra: [{ id: 995, count: 500 }] });
+        expect(resumeStart(grail, 'Holy Grail', 4)).toEqual({ kind: 'resume', from: 3, spent: [35, 1333], held: [15, 16, 35, 1333, 1331, 1329], extra: [{ id: 995, count: 500 }] });
+        // The Lady of the Lake takes 500 coins from an account without the sword only.
+        const bank = { x: 2946, z: 3368, level: 0 };
+        expect(resumeStart(grail, 'Holy Grail', 4, { here: bank, held: id => (id === 35 ? 1 : 0) })).toEqual({ kind: 'resume', from: 3, spent: [35, 1333], held: [15, 16, 35, 1333, 1331, 1329], extra: [] });
         expect(resumeStart(grail, 'Holy Grail', 8)).toEqual({ kind: 'resume', from: 7, spent: [35, 1333], held: [15, 16], extra: [] });
         expect(resumeStart(grail, 'Holy Grail', 9)).toEqual({ kind: 'resume', from: 8, spent: [35, 1333], held: [15, 16, 19], extra: [] });
         expect(resumeStart(grail, 'Holy Grail', 6)).toEqual({ kind: 'refuse', reason: 'refused: Holy Grail journal stage 6 has no resume from the start tile' });
+        // The script starts from any tile after Merlin: the bank pass does not go back to King Arthur.
+        expect(grail.start!(2, () => 0, bank)).toBeUndefined();
+        expect([3, 4, 8, 9].map(stage => grail.start!(stage, () => 0, bank))).toEqual([bank, bank, bank, bank]);
+    });
+
+    const pack = (...ids: [number, number][]) => (id: number) => new Map(ids).get(id) ?? 0;
+    const at = (x: number, z: number, level = 0) => ({ x, z, level });
+
+    test('the law runes of the rest of the route follow the stage, the items and the tile', () => {
+        const none = pack(), napkin = pack([15, 1]), whistles = pack([15, 1], [16, 2]), whistle = pack([15, 1], [16, 1]);
+        expect(grailLaws(2, at(2764, 3515), none)).toBe(8);
+        expect(grailLaws(3, at(2767, 3500, 1), none)).toBe(8);
+        // Entrana, the dock, Galahad's side, the napkin in hand, and Falador or the manor with it.
+        expect(grailLaws(4, at(2829, 3373), none)).toBe(6);
+        expect(grailLaws(4, at(3048, 3237), none)).toBe(6);
+        expect(grailLaws(4, at(2700, 3476), none)).toBe(5);
+        expect(grailLaws(4, at(2612, 3474), napkin)).toBe(5);
+        expect(grailLaws(4, at(3106, 3362, 2), napkin)).toBe(4);
+        // Both whistles: in the manor, on the way to the ship, and before the titan.
+        expect(grailLaws(4, at(3106, 3359, 2), whistles)).toBe(4);
+        expect(grailLaws(4, at(2700, 3400), whistles)).toBe(3);
+        expect(grailLaws(4, at(2806, 4715), whistles)).toBe(3);
+        // The Fisher King, the sacks, the restored realm, and the grail in the pack.
+        expect(grailLaws(8, at(2762, 4688, 1), whistles)).toBe(3);
+        expect(grailLaws(8, at(2960, 3507), whistles)).toBe(2);
+        expect(grailLaws(9, at(2960, 3507), whistle)).toBe(2);
+        expect(grailLaws(9, at(2648, 4684, 1), whistle)).toBe(1);
+        expect(grailLaws(9, at(2965, 3378), pack([19, 1]))).toBe(1);
+    });
+
+    test('a stopped run goes on in place with the runes of the route and Excalibur; short of either it takes the bank pass', () => {
+        const kit = (laws: number, ...more: [number, number][]) => pack([563, laws], [35, 1], ...more);
+        expect(grailInPlace(2, at(2767, 3500, 1), kit(8))).toBe(1);
+        expect(grailInPlace(2, at(2946, 3368), kit(8))).toBeUndefined();
+        expect(grailInPlace(3, at(3045, 3240), kit(6))).toBe(2);
+        // Entrana lets no weapon in: the sword lies on the dock.
+        expect(grailInPlace(4, at(2829, 3373), pack([563, 6]))).toBe(3);
+        expect(grailInPlace(4, at(3048, 3237), pack([563, 6]))).toBe(3);
+        expect(grailInPlace(4, at(2965, 3378), pack([563, 6], [15, 1]))).toBeUndefined();
+        // The escape from the manor's monsters takes a Falador teleport: one law short of the rest of the route.
+        expect(grailInPlace(4, at(3108, 3364), kit(4, [15, 1]))).toBe(3);
+        expect(grailInPlace(4, at(2965, 3378), kit(3, [15, 1]))).toBeUndefined();
+        expect(grailInPlace(4, at(2761, 4703), kit(3, [15, 1], [16, 2]))).toBe(3);
+        expect(grailInPlace(8, at(2762, 4688, 1), pack([563, 3], [16, 2]))).toBe(7);
+        expect(grailInPlace(9, at(2649, 4684, 2), pack([563, 1], [16, 1]))).toBe(8);
+        expect(grailInPlace(9, at(2649, 4684, 2), pack([16, 1]))).toBeUndefined();
+        expect(grailInPlace(6, at(2761, 4703), kit(8))).toBeUndefined();
+    });
+
+    test('the tiles of the route name their place', () => {
+        // Entrana's priest, the dropped sword, the whistle room, the crossing, both realms, and Falador.
+        expect([at(2851, 3349), at(3046, 3237), at(3107, 3359, 2), at(2742, 3235), at(2806, 4715), at(2649, 4684, 2), at(2965, 3378)].map(grailPlace))
+            .toEqual(['entrana', 'dock', 'manor', 'brimhaven', 'realm', 'restored', undefined]);
     });
 });
 

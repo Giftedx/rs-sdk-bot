@@ -20,7 +20,6 @@ import {
     playerPos,
     restockAtBank,
     rubJewelryTeleport,
-    type SpecialistCatalogItemRow,
     type SupplyEntry,
     TRADE_CONFIRM_ACCEPT,
     TRADE_MAIN_ACCEPT,
@@ -137,8 +136,6 @@ export interface SpecialistArgs {
  helpers: string[];
  env: Record<string, string | undefined>;
 }
-
-export type CatalogItemRow = SpecialistCatalogItemRow;
 
 export function parseSpecialistArgs(
  argv: readonly string[] = process.argv.slice(2),
@@ -958,58 +955,6 @@ export async function fastTradeExternalReceive(
  throw Error(`fastTradeExternalReceive(${supplierNames.join(',')}) exceeded cap`);
 }
 
-export async function tradeExternalSupplier(
- spec: Session,
- supplierNames: readonly string[],
- opts: {
-  acceptOffer: (offer: readonly { id: number; count: number }[]) => boolean;
-  give?: readonly { item: RegExp; amount: number }[];
-  deadlineTick: number;
- },
-): Promise<void> {
- const nameSet = new Set(supplierNames.map(n => n.toLowerCase()));
- while (spec.tick() < opts.deadlineTick) {
-  await clearBlockingModal(spec);
-  await spec.bot.dismissBlockingUI();
-  const near = spec.sdk.getNearbyPlayers().find(p => nameSet.has(p.name.toLowerCase()));
-  if (!near) {
-   await waitTicks(spec, 1);
-   continue;
-  }
-  const peerRe = new RegExp('^' + near.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i');
-  const tr = await spec.bot.trade(peerRe, {
-   ...(opts.give?.length ? { give: [...opts.give] } : {}),
-   accept: offer => opts.acceptOffer(offer),
-   requestTimeout: 10_000,
-   timeout: 45_000,
-   retryOnBusy: true,
-  });
-  if (tr.success) {
-   await waitTicks(spec, 1);
-   return;
-  }
-  await waitTicks(spec, 1);
- }
- throw Error(`tradeExternalSupplier(${supplierNames.join(',')}) exceeded cap`);
-}
-
 // Re-export curve helpers so specialist scripts import from one boundary.
 export { finish, openBot, getWorld, accountOf, waitTicks, waitUntil, xpForLevel, levelForXp };
 
-export function buildTradeGiveForIds(
- spec: Session,
- returnIds: readonly number[],
-): { item: RegExp; amount: number }[] {
- if (!returnIds.length) return [];
- const catalog = loadItemCatalog();
- const wanted = new Set(returnIds);
- const counts = new Map<number, number>();
- for (const item of spec.sdk.getInventory()) {
-  if (!wanted.has(item.id)) continue;
-  counts.set(item.id, (counts.get(item.id) ?? 0) + item.count);
- }
- return [...counts.entries()].map(([id, amount]) => {
-  const name = catalog.get(id)?.name ?? `Item ${id}`;
-  return { item: new RegExp('^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$', 'i'), amount };
- });
-}

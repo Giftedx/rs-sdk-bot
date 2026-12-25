@@ -2369,7 +2369,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   hud.addEventListener('mouseout',e=>{if(e.target.closest('[data-skill]')&&!e.relatedTarget?.closest?.('[data-skill]'))hud.querySelector('.game-tip').hidden=true;});
   let welcomed=false;
   function chatFeed(){
-    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.isRunner(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&window.atlasRace?.isRunner(S,r.name))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?window.atlasOutcome?.(r)??String(r.text??''):window.atlasJobName(r.text)).slice(0,160).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
+    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.isRunner(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&(r.run||window.atlasRace?.isRunner(S,r.name)))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?window.atlasOutcome?.(r)??String(r.text??''):window.atlasJobName(r.text)).slice(0,160).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
       .sort((a,b)=>a.at-b.at).slice(-60);
     const items=[];
     for(const r of rows){const key=r.kind+'|'+r.at+'|'+r.name+'|'+r.text;if(seen.has(key))continue;seen.add(key);if(seen.size>800)seen.delete(seen.values().next().value);items.push({kind:r.kind,name:safeName(r.name),text:r.text,at:toBrowserAt(r.at)});}

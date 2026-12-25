@@ -2564,6 +2564,16 @@ test('Prayer tab names, levels and drains are the values of the content prayer t
 });
 
 // A run with no goal text ends as "stopped", not "stopped:" with nothing after it.
+// The page has no race in the first seconds after a start of its server.
+test('chat: a finished stage of a run stays out before the page has the race',()=>{
+ const code=shell.slice(shell.indexOf('  function chatFeed(){'),shell.indexOf('  // Desktop notifications'));
+ const pushed:any[]=[];
+ const S:any={events:[],results:[{at:1,name:'HaggisNew',ok:true,text:'plan-64',run:true},{at:2,name:'HaggisNew',ok:false,text:'died',run:true},{at:3,name:'Woodpecker',ok:true,text:'aio logistics'}]};
+ const window:any={atlasOperator:()=>false,atlasHousekeeping:()=>false,atlasJobName:(t:any)=>String(t??'')};
+ new Function('S','window','seen','safeName','toBrowserAt','pushChat',`let welcomed=true;${code};chatFeed();`)(S,window,new Set(),String,(n:number)=>n,(...items:any[])=>pushed.push(...items));
+ expect(pushed.map(i=>i.name+': '+i.text)).toEqual(['HaggisNew: stopped: died','Woodpecker: finished: aio logistics']);
+});
+
 test('chat: a run result with no goal text has no dangling colon',()=>{
  const code=shell.slice(shell.indexOf('  function chatFeed(){'),shell.indexOf('  // Desktop notifications'));
  const pushed:any[]=[];

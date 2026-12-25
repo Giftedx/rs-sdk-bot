@@ -9,7 +9,7 @@ import { messageTally } from '../packages/core/src/message-tally';
 import { simBotsDir } from '../packages/core/src/practice-paths';
 import { RESERVED_ACCOUNTS } from '../packages/core/src/specialist-boards';
 import { waitTicks, waitUntil } from '../packages/core/src/ticks';
-import { goTo, sessionWalker, walkPath, type PathPoint } from '../packages/core/src/walk';
+import { goTo, sessionWalker, walkPath } from '../packages/core/src/walk';
 import {
     bandTicks,
     CANNON_REFRESH,
@@ -33,7 +33,6 @@ import {
 } from '../packages/workers/src/combat';
 import { runDwarfCannon } from './generated/dwarfcannon';
 import {
-    equipItemById,
     KEEP_SPECIALIST_POST,
     pullArdougneLeverToWildy,
     runWildyPvpRelogLoop,
@@ -117,7 +116,6 @@ export function variantKit(variant: RangedKitVariant = 'knives'): readonly KitSp
     return RANGED_SPECIALIST_KIT;
 }
 
-export const SUPPLIER_STAND = { x: 3223, z: 3222, level: 0 } as const;
 export const EDGEVILLE_HANDOFF = { x: 3088, z: 3496, level: 0 } as const;
 export const CASTLE_WARS = { x: 2440, z: 3089, level: 0 } as const;
 export const AL_KHARID = { x: 3315, z: 3235, level: 0 } as const;

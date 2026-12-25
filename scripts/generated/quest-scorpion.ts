@@ -23,7 +23,6 @@ const SCORP_B = { x: 2552, z: 3570 };
 const TAV_LADDER = { x: 2884, z: 3397 };                    // ladder_cellar_inside_down (1759), maps/m45_53.jm2
 const WALL = { id: 2117, x: 2875, z: 9799 };                 // scorpionwall, south wall of the tile
 const SCORP_A = { x: 2877, z: 9796 };
-const ABBOT = { x: 3058, z: 3484 };
 const MON_LADDER = { x: 3057, z: 3483 };                     // monasteryladder (2641)
 const SCORP_C = { x: 3058, z: 3488 };
 // Sorcerer's Tower ladders (maps/m42_53.jm2): 0 -> 1 at 2701,3408; 1 -> 2 at 2704,3403; 2 -> 3 at 2699,3405.

@@ -151,7 +151,6 @@ const MARKET_STALLS: readonly MarketStallSpec[] = [
         offsets: [[2, 0]],
     },
 ];
-const MARKET_STALL_LOOT_IDS = new Set<number>(MARKET_STALLS.flatMap(s => s.lootIds));
 
 export function selectPickpocketTier(level: number): PickpocketTier {
     for (let i = ARDOUGNE_PICKPOCKET_TIERS.length - 1; i >= 0; i--) {

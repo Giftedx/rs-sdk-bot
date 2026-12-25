@@ -54,6 +54,12 @@ export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99),
     return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! + keep - laws) / (24 / 25 + LAW_XP * perXp) / 25);
 }
 
+/** A batch before the laws end pays from this essence count: its one way to the altar bank and back costs about 150 ticks. */
+const TOP_UP_ESSENCE = 75;
+/** True when a loop above Runecraft 54 has laws for its trips but not the `keep` laws of the rows after it. */
+export const lawTopUp = (xp: number, laws: number, keep: number): boolean =>
+    keep > 0 && xp < xpForLevel(99) && lawBatchEssence(xp, laws, undefined, keep) >= TOP_UP_ESSENCE;
+
 /** With too few laws below Runecraft 54: the essence to craft at the loop's own altar, from a bank, until 20 or 54. */
 export function lowBatchEssence(xp: number): number {
     const body = xp >= xpForLevel(20);

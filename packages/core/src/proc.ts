@@ -52,10 +52,6 @@ export type ProcessTableInfo = { createdAt: number | null; commandLine: string |
 const processInfoCache = new Map<number, { at: number; info: ProcessTableInfo }>();
 let inFlightBatch: { key: string; promise: Promise<Map<number, ProcessTableInfo> | null> } | null = null;
 
-export function clearProcessInfoCache(): void {
-    processInfoCache.clear();
-}
-
 // Non-blocking batch read of CreationDate and CommandLine for live PIDs on Windows (Linux reads /proc synchronously
 // in microseconds). Uses a short TTL cache unless `uncached` is true so concurrent pool logins do not spawn
 // redundant PowerShell processes while kill authorization checks never trust stale entries.

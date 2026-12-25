@@ -35,14 +35,12 @@ import {
     makeRangedHealer,
     runVisibleGroundLoot,
     type CombatPotionPolicy,
-    type LootQuoteSnapshot,
     type PreparedCombatAlch,
     type TelegrabPolicy,
     telegrabPolicy,
 } from './survivability';
 import { combatTrip } from './trip-kit';
 import {
-    COOKED_KARAMBWAN_ID,
     TickInputBudget,
     attackNpcNonBlocking,
     canUseFastEquipDirect,
@@ -2034,17 +2032,6 @@ async function executeRangedAcquireStep(
         arrow: ARROW_IDS.includes(itemId) ? itemId : 0,
         ...(ok ? {} : { failure: res.failure && res.failure !== '-' ? res.failure : `ranged GE acquire unfilled for ${method}` }),
     };
-}
-
-function ownedStockList(account: RangedObservedAccount): Item[] {
-    const counts = new Map<number, number>();
-    for (const container of [account.bank?.value, account.inventory.value, account.equipment?.value]) {
-        if (!container) continue;
-        for (const [idStr, count] of Object.entries(container)) {
-            if (count > 0) counts.set(Number(idStr), (counts.get(Number(idStr)) ?? 0) + count);
-        }
-    }
-    return [...counts].map(([id, count]) => ({ id, count }));
 }
 
 const RANGED_FOODS = [385, 373, 379, 333, 2142, 2309, 1901, 1895, 1893, 1891] as const;

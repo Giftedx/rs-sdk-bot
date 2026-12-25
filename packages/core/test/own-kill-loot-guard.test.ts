@@ -572,15 +572,15 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         expect(guard.canLoot(at([log]), log, 301)).toBe(true);
     });
 
-    // Holy Grail (quest-grail.ts): the sword stays on the Port Sarim dock while the player sails to Entrana and back.
-    const sword = { id: 35, x: 3048, z: 3234, reachable: true, distance: 0 };
+    // Holy Grail (quest-grail.ts): the scimitar stays on the Port Sarim dock while the player sails to Entrana and back.
+    const sword = { id: 1329, x: 3048, z: 3234, reachable: true, distance: 0 };
     const near = (ground: any[]) => ({ player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
     const entrana = { player: { ...me, worldX: 2834, worldZ: 3331, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: [] };
 
     test('an own drop that leaves the view while the player is away is the account\'s own when it comes back', () => {
         const guard = createOwnKillLootGuard({ ironman: true });
         guard.observe(near([]), 9500);
-        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 1329);
         guard.observe(near([sword]), 9501);
         guard.observe(entrana, 9560);
         guard.observe(near([sword]), 9700);
@@ -590,7 +590,7 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
     test('an own drop that goes while the player is near is not the account\'s own when a pile comes back', () => {
         const guard = createOwnKillLootGuard({ ironman: true });
         guard.observe(near([]), 9500);
-        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 1329);
         guard.observe(near([sword]), 9501);
         guard.observe(near([]), 9560);
         guard.observe(near([sword]), 9600);
@@ -600,30 +600,48 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
     test('an own drop out of view after its drop window is not the account\'s own', () => {
         const guard = createOwnKillLootGuard({ ironman: true });
         guard.observe(near([]), 9500);
-        guard.recordSelfTile(3048, 3234, 0, 9500, 35);
+        guard.recordSelfTile(3048, 3234, 0, 9500, 1329);
         guard.observe(near([sword]), 9501);
         guard.observe(entrana, 9560);
         guard.observe(near([sword]), 9900);
         expect(guard.canLoot(near([sword]), sword, 9900)).toBe(false);
     });
 
-    test('two whistles a quest script adds for the account are its own; two unnamed piles are not', () => {
-        const whistle = { id: 16, x: 3107, z: 3359, reachable: true, distance: 2 };
-        const room = (ground: any[]) => ({ player: { ...me, worldX: 3106, worldZ: 3361, level: 2, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+    test('two piles a quest script adds for the account are its own; two unnamed piles are not', () => {
+        const item = { id: 1438, x: 3105, z: 3162, reachable: true, distance: 2 };
+        const room = (ground: any[]) => ({ player: { ...me, worldX: 3105, worldZ: 3163, level: 0, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
         const named = createOwnKillLootGuard({ ironman: true });
         const unnamed = createOwnKillLootGuard({ ironman: true });
         for (const g of [named, unnamed]) g.observe(room([]), 10500);
-        named.expectScriptSpawn!(3107, 3359, 2, 10500, 16, 12);
-        for (const g of [named, unnamed]) g.observe(room([whistle, whistle]), 10502);
-        expect(named.canLoot(room([whistle, whistle]), whistle, 10502)).toBe(true);
-        expect(unnamed.canLoot(room([whistle, whistle]), whistle, 10502)).toBe(false);
+        named.expectScriptSpawn!(3105, 3162, 0, 10500, 1438, 12);
+        for (const g of [named, unnamed]) g.observe(room([item, item]), 10502);
+        expect(named.canLoot(room([item, item]), item, 10502)).toBe(true);
+        expect(unnamed.canLoot(room([item, item]), item, 10502)).toBe(false);
+    });
+
+    // A new process after a stop does not know what the first one dropped. Zone.revealObj never shows an untradeable
+    // pile to another player, so the ones in view at the login are the account's own.
+    test('an untradeable quest item in view at the login is the account\'s own; a tradeable one is not', () => {
+        const dock = (ground: any[]) => ({ player: { ...me, worldX: 3046, worldZ: 3236, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });
+        const excalibur = { id: 35, x: 3046, z: 3237, reachable: true, distance: 1 };
+        const scimitar = { ...excalibur, id: 1329 };
+        const guard = createOwnKillLootGuard({ ironman: true });
+        guard.observe(dock([excalibur, scimitar]), 9700);
+        expect(guard.canLoot(dock([excalibur, scimitar]), excalibur, 9700)).toBe(true);
+        expect(guard.canLoot(dock([excalibur, scimitar]), scimitar, 9700)).toBe(false);
+        // The whistle door adds two at each opening, the fisherman one bell at each talk.
+        const whistle = { id: 16, x: 3107, z: 3359, reachable: true, distance: 2 };
+        const room = { player: { ...me, worldX: 3106, worldZ: 3360, level: 2, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: [whistle, whistle] };
+        const second = createOwnKillLootGuard({ ironman: true });
+        second.observe(room, 100);
+        expect(second.canLoot(room, whistle, 100)).toBe(true);
     });
 
     test('a drop sent straight to the SDK counts as the account\'s own', () => {
         const before = process.env.IRONMAN_ELIGIBLE;
         process.env.IRONMAN_ELIGIBLE = '1';
         try {
-            const st: any = { tick: 9500, player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], inventory: [{ slot: 4, id: 35, count: 1 }], groundItems: [] };
+            const st: any = { tick: 9500, player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], inventory: [{ slot: 4, id: 1329, count: 1 }], groundItems: [] };
             const session = makeMockSession(st);
             const sent: number[] = [];
             const rawDrop = (slot: number) => { sent.push(slot); return true; };

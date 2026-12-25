@@ -548,43 +548,6 @@ async function walkNear(
     if (!at()) throw Error(`walkNear timeout at ${posOf(s)?.worldX},${posOf(s)?.worldZ} -> ${target.x},${target.z}`);
 }
 
-async function receiveTradeFrom(
-    s: Session,
-    partnerName: string,
-    want: readonly SupplyEntry[],
-    maxTicks = 180,
-    supplierReady?: () => boolean,
-): Promise<void> {
-    const t0 = s.tick();
-    const partnerRe = exactNameRe(partnerName);
-    const allowed = new Set(want.map(w => w.id));
-    const received = () => want.every(w => cntId(s, w.id) >= w.count);
-    while (!received() && s.tick() - t0 < maxTicks) {
-        if (supplierReady && !supplierReady()) {
-            await waitTicks(s, 1);
-            continue;
-        }
-        const partner = (s.sdk.getState()?.nearbyPlayers ?? []).find((p: any) => partnerRe.test(p.name));
-        if (!partner) {
-            await waitTicks(s, 1);
-            continue;
-        }
-        await clearAllDialogs(s, 4);
-        const tr = await s.bot.trade(partnerRe, {
-            accept: offer => offer.every((o: any) => allowed.has(o.id)) && want.every(w => countById(offer, w.id) >= w.count),
-            requestTimeout: 10_000,
-            timeout: 45_000,
-            retryOnBusy: true,
-        });
-        if (tr.success || received()) return;
-        await waitTicks(s, 1);
-    }
-    if (!received()) {
-        const missing = want.filter(w => cntId(s, w.id) < w.count).map(w => `${w.id}:${cntId(s, w.id)}/${w.count}`).join(',');
-        throw Error(`trade with ${partnerName} timed out (missing=${missing})`);
-    }
-}
-
 async function waitNearbyLoc(s: Session, re: RegExp, near?: { x: number; z: number }, r = 10, ticks = 25): Promise<any> {
     let found: any;
     await waitUntil(s, () => {
@@ -759,14 +722,6 @@ class SupplierAgent {
             },
         });
     }
-}
-
-async function doLumbridgePrepTourist(s: Session): Promise<void> {
-    // Drop unneeded tutorial starter items cleanly (5/tick = 4 ticks).
-    await dropExcept(s, new Set<number>(), 8);
-    // Receive Trade 1 from supplier standing in Lumbridge.
-    const cfgKeep = new Set<number>(TOURIST_TRADE_1.map(t => t.id));
-    await dropExcept(s, cfgKeep, 6);
 }
 
 async function runFletchingTo10(s: Session): Promise<void> {
