@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { PINNED_JSON, pinnedEnv } from '../../packages/core/src/release-pin';
 import { PIN_VERSION, blobPath, sha256 } from '../../packages/core/src/release-pin-load';
-import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
+import { isWorkerReleaseHold, releaseFiles } from '../../packages/core/src/worker-release';
 import { pinLoadedRelease, runnerFailureResult } from './live-runner';
+import { PLAN_ROW_SCRIPT } from './plan-stages';
 
 const R = 'a'.repeat(64), MOVED = 'b'.repeat(64);
 
@@ -45,6 +46,14 @@ test('a pinned process plans with the row prices and the order of its own releas
         await p.exited;
         expect((out + err).trim()).toBe('["pinned label",["pinned-row"]]');
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the practice tick table of the tools is no file of the live release', () => {
+    // A text that names a whole folder puts each file of that folder in the release, and a pull that changes a data file
+    // of the release stops a live row at its next step.
+    const files = releaseFiles([PLAN_ROW_SCRIPT, 'scripts/ironman-live-run/live-runner.ts'], resolve(import.meta.dir, '..', '..'));
+    expect(files).toContain('scripts/ironman-live-run/run-module.ts');
+    expect(files).not.toContain('scripts/ironman-live-run/practice-ticks.json');
 });
 
 test('a release that moved while the snapshot was read ends the run before a login, as a release pause', async () => {
