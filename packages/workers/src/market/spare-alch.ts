@@ -40,10 +40,12 @@ export const SPARE_ALCH_MIN_GAIN = 5_000;
  * and Curse rows after slayer-99 are skipped (plan-stages.ts CURSE_SUPPLY_DONE). `cost` is the server's obj cost
  * (special_items.obj, pickaxes.obj, axes.obj). The diamond is not here: the Zanaris market takes one for the dagger trip.
  * Nor is a staff of fire: the cast wields it for its runes.
+ * `insteadOf`: the item is spare only beside one of these, an adamant sword, rune sword or rune scimitar for the last quests.
  */
-export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number; skills: readonly string[]; quests: readonly string[] }[] = [
+export const SPARE_ALCH_ITEMS: readonly { id: number; name: string; cost: number; skills: readonly string[]; quests: readonly string[]; insteadOf?: readonly number[] }[] = [
     { id: 1409, name: 'Staff of iban', cost: 42_500, skills: ['Magic'], quests: ['underground pass', 'regicide'] },
     { id: 1275, name: 'Rune pickaxe', cost: 32_000, skills: ['Mining', 'Runecraft', 'Smithing'], quests: [] },
+    { id: 1231, name: 'Dragon dagger(p)', cost: 24_000, skills: ['Slayer', 'Prayer'], quests: [], insteadOf: [1287, 1289, 1333] },
     { id: 1359, name: 'Rune axe', cost: 12_800, skills: ['Woodcutting', 'Firemaking', 'Fletching'], quests: ['legends quest'] },
     { id: 2568, name: 'Ring of forging', cost: 2_025, skills: ['Smithing'], quests: [] },
     { id: 861, name: 'Magic shortbow', cost: 1_600, skills: ['Ranged', 'Fletching'], quests: [] },
@@ -63,6 +65,7 @@ export interface SpareAlchPlan { items: number[]; gain: number; natures: number;
 export function spareGear(view: SpareAlchView) {
     const xp99 = xpForLevel(99);
     return (view.skills.Magic ?? 0) < xp99 ? [] : SPARE_ALCH_ITEMS.filter(i => (view.ownedCounts?.get(i.id) ?? 0) > 0
+        && (!i.insteadOf || i.insteadOf.some(id => (view.ownedCounts?.get(id) ?? 0) > 0))
         && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
 }
 

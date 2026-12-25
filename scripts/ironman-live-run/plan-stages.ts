@@ -1264,6 +1264,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
         fundingBank: 'nearest',
+        // In an order with Slayer 99 before this row the dragon dagger pays 14,400 coins, about 700 ticks of the knight farm.
+        spareAlch: '',
         steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }],
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
