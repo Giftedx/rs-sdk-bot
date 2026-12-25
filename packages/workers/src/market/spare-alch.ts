@@ -251,10 +251,14 @@ const GUILD_STAFF: Readonly<Record<number, { cost: number; base: number }>> = { 
 const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000);
 const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost, 1000, 10, stock, guildStock(id));
 
-/** The coins that `lines` cost from a store shelf with `laws` law runes and a full count of the others. */
+/** The low end of the shelves that live visits emptied in part: 774 to 3,000 water runes, 1,305 to 3,000 earth runes. Live
+ *  HaggisNew paid 24 coins for each of 27 water runes, found no coins for 3 laws and lost about 450 ticks in the Runecraft loop. */
+const LOW_SHELF: Readonly<Record<number, number>> = { 555: 774, 557: 1305 };
+
+/** The coins that `lines` cost from a store shelf with `laws` law runes, the LOW_SHELF counts and a full count of the others. */
 export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE)): number {
     return lines.reduce((sum, l) => {
-        const stock = l.id === LAW_RUNE ? laws : guildStock(l.id);
+        const stock = l.id === LAW_RUNE ? laws : LOW_SHELF[l.id] ?? guildStock(l.id);
         for (let k = 0; k < Math.min(l.short, stock); k++) sum += guildPrice(l.id, stock - k);
         return sum;
     }, 0);

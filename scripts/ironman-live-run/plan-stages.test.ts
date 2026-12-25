@@ -761,9 +761,9 @@ describe('the row runner rules', () => {
     test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {
         const cost = (runecraft: number, owned: [number, number][]) =>
             purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
-        expect(cost(1, [])).toBe(1_500 + 175 + 10_590 + 36 * 240);
-        expect(cost(1, [[1383, 1], [555, 40], [556, 660], [563, 20]])).toBe(16 * 240);
-        expect(cost(54, [[1383, 1], [555, 40], [556, 660]])).toBe(0);
+        expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240);
+        expect(cost(1, [[1383, 1], [555, 40], [556, 620], [563, 20]])).toBe(16 * 240);
+        expect(cost(54, [[1383, 1], [555, 40], [556, 620]])).toBe(0);
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
