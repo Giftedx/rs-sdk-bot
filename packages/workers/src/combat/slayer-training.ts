@@ -1547,9 +1547,13 @@ const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((i
     }));
 const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
 const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
-// 26 practice tasks took 11.0 to 13.9 ticks a kill in the cave. The passage in and out takes 60. Check again
-// between kills because a contested spawn or slow kill can run past this estimate.
-const crawlerBudget = (left: number) => 16 * left + 60;
+/** A crawler poisons through the prayer: 8 HP each 30 ticks. A dose is drunk only when the Hitpoints fall to this. */
+const CRAWLER_CURE_HP = 65;
+// One dose holds for 111 ticks and the poison then takes about 200 more to reach CRAWLER_CURE_HP again: 4 doses for 66 kills
+// of 14 ticks. Check again between kills because a contested spawn or slow kill can run past this estimate.
+const crawlerBudget = (left: number) => 5 * left + 60;
+/** Jiminua is 99 ticks out of the way, so one visit buys for the crawler tasks to come too. */
+const CRAWLER_BOTTLES = 4;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
 // stop reserve and the ordinary assignment floor even on a short gem resume.
 export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
@@ -1722,7 +1726,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         if (cover(s.bankView?.() ?? []) || s.sdk.getInventory().length + deficit() > 28) {
             await bankAntidotes(s, walk, stop, budget);
         }
-        if (deficit() > 0) await buyAntidotes(deficit());
+        if (deficit() > 0) await buyAntidotes(Math.max(deficit(), CRAWLER_BOTTLES));
         if (!cover(s.sdk.getInventory())) throw Error('Slayer antipoison shortage after resupply');
     }
     if (name === 'kalphite' && !near(s, BURROW_EXIT, 35)) {
@@ -1794,7 +1798,8 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
 }
 
-export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
+/** Above `cureHp` Hitpoints the poison is left alone. */
+export async function maybeCurePoison(s: Session, poison: PoisonState, cureHp = Infinity): Promise<boolean> {
     const hitTick = sawPoisonMessage(s.sdk.getState()?.gameMessages, poison.seenTick);
     // The message comes only when the poison starts. A poison hit stays on the screen for 3 ticks: its end cycle counts it once.
     const splat = poisonSplat(s.client);
@@ -1803,7 +1808,7 @@ export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<
         poison.splat = Math.max(poison.splat ?? 0, splat);
         poison.poisoned = true;
     }
-    if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0) return false;
+    if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0 || (s.sdk.getState()?.player?.hp ?? 0) > cureHp) return false;
     poison.immuneUntil = await antipoison(s);
     poison.poisoned = false;
     return true;
@@ -2296,7 +2301,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     if (leafBlade && !leafBladeWorn()) {
         if (!(await equipBatchFastOrBot(s, [LEAF_BLADED_SPEAR], { stop })).ok || !leafBladeWorn()) throw Error('equip leaf-bladed spear before ' + task.name);
     }
-    let safeUntil = Infinity;
     const enterSite = async () => {
         if (inCaveTask) {
             const inside = inFremCave(s.sdk.getState()?.player);
@@ -2304,7 +2308,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await leaveCamp(s, walk, stop, false, true);
                 await walk(CAVE, 2);
             }
-            if (crawlers) safeUntil = await antipoison(s);
             if (!inside && !stop()) await passage(s, walk, CAVE, CAVE_EXIT, 4499);
         } else if (burrow) {
             if (!near(s, BURROW_EXIT, 35)) {
@@ -2440,7 +2443,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     await bones.last();
                     return credited;
                 }
-                if (crawlers && safeUntil - s.tick() < 100 && !cover(s.sdk.getInventory())) {
+                if (crawlers && poison.poisoned && (player.hp ?? 99) <= CRAWLER_CURE_HP && !cover(s.sdk.getInventory())) {
                     offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                     await enterSite();
@@ -2506,13 +2509,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
-            if (s.tick() >= safeUntil) {
-                offence.release();
-                safeUntil = await antipoison(s);
-                poison.immuneUntil = safeUntil;
-                poison.poisoned = false;
-                continue; // Refresh combat state after the drink delay.
-            }
             if (task.name === 'dagannoth' && dagannothRestockDue(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)) {
                 offence.release();
                 const tripFrom = s.tick(), teleport = canCastCamelot(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1);
@@ -2535,7 +2531,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 since = campFrom = s.tick();
                 continue;
             }
-            if (await maybeCurePoison(s, poison)) {
+            if (await maybeCurePoison(s, poison, crawlers ? CRAWLER_CURE_HP : undefined)) {
                 continue; // Refresh combat state after curing unexpected poison (e.g. Taverley Poison spiders).
             }
             if (victim === undefined && !state.dialog?.isOpen && !isInputDelayed(s, s.tick())) {
