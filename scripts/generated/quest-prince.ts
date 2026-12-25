@@ -339,6 +339,12 @@ try {
             if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 10);
             q.milestone(50);
         }
+        // Keli can leave the jail and take the rope outside (3131,3242). From there no route leads to the cell door while the
+        // jail door is shut, and the client sends no use at all (hosted run 51769042475, seed 8).
+        if (!inJail(x(), z())) {
+            await jailDoor();
+            await q.walk('into jail to the cell', [{ x: 3128, z: 3245, tol: 0 }]);
+        }
         // The cell is x <= 3125, z <= 3243; the bot ends on 3123,3243 (3126,3243 is the corridor east of it).
         await q.step('cell door', () => q.useOnLoc(ITEM.key, ALIDOOR), () => x() <= 3125 && z() <= 3243, 12, 4);
         await q.talk('prince', /^prince ali$/i, [], () => !q.has(ITEM.skirt) && !q.dialogOpen(), { x: 3123, z: 3242 }, 60);

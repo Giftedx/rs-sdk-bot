@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 function runPrinceAtCombat75(
     prayerGuard: '0' | '1',
     interruptions = 0,
-    opts?: { initialBeers?: number; coins?: number; combatLevel?: number; attackLevel?: number; canTeleport?: boolean; from?: number },
+    opts?: { initialBeers?: number; coins?: number; combatLevel?: number; attackLevel?: number; canTeleport?: boolean; from?: number; keliOutside?: boolean },
 ) {
     const root = resolve(import.meta.dir, '../..');
     const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
@@ -102,7 +102,7 @@ function runPrinceAtCombat75(
         talkTo: async (n) => { lastNpc = n?.name ?? ''; if (n) { wx = n.x; wz = n.z; } dlgOpen = true; return { success: true }; },
         useOnNpc: async (item, n) => {
             lastNpc = n?.name ?? '';
-            if (item === 954) counts[954] = 0;
+            if (item === 954) { counts[954] = 0; if (${opts?.keliOutside ?? false}) { wx = 3132; wz = 3242; doorOpen = false; } }
             if (item === 1917) {
                 events.push({ type: 'offer', beers: counts[1917], doorOpen });
                 const hit = interrupted-- > 0;
@@ -117,7 +117,7 @@ function runPrinceAtCombat75(
         attackNpc: async () => {},
         step: async (label, fn) => {
             if (label === 'dye wig') counts[2419] = 1;
-            if (label === 'cell door') { wx = 3123; wz = 3243; }
+            if (label === 'cell door') { events.push({ type: 'cell door', wx, wz, doorOpen }); wx = 3123; wz = 3243; }
             await fn();
         },
         talk: async (label, _re, _pats, _ok, _home, _maxTicks, _stopOpen, plan) => {
@@ -194,4 +194,15 @@ test('quest-prince shuts the jail door and protects above combat 52 (draynor jai
     expect(guarded.events.some(e => e.type === 'walk' && e.label === 'into jail')).toBe(true);
     expect(guarded.events.some(e => e.type === 'opLoc' && e.loc?.x === 3128 && e.loc?.z === 3246)).toBe(true);
     expect(guarded.events.some(e => e.type === 'togglePrayer')).toBe(false);
+});
+
+test('quest-prince goes back into the jail for the cell door after Keli took the rope outside', () => {
+    const cell = (run: ReturnType<typeof runPrinceAtCombat75>) => run.events.filter(e => e.type === 'cell door').map(e => [e.wx, e.wz]);
+    const outside = runPrinceAtCombat75('1', 0, { keliOutside: true });
+    expect(outside.ok).toBe(true);
+    expect(cell(outside)).toEqual([[3128, 3245]]);
+    const last = outside.events.findIndex(e => e.type === 'cell door');
+    expect(outside.events.slice(last - 2, last).map(e => [e.type, e.label])).toEqual([['openDoor', 'jail door'], ['walk', 'into jail to the cell']]);
+    // Inside the jail the step needs no walk.
+    expect(runPrinceAtCombat75('1').events.some(e => e.label === 'into jail to the cell')).toBe(false);
 });
