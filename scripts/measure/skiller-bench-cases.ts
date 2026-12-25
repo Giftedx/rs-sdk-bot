@@ -1734,15 +1734,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       } },
     // The same loop as the whole Runecraft row, with the runes of one Magic Guild visit: 36 laws reach level 54, and one
     // batch at the Law altar pays the rest. The second case starts with no law, as a run that stopped at the end of its laws.
-    ...([['', 1, 36, 46_000], ['-law-batch', 95, 0, 12_000]] as const).map(([name, runecraft, laws, cap]): BenchCase => ({
+    ...([['', 1, 36, 46_000, 1], ['-law-batch', 95, 0, 12_000, 1], ['-no-laws', 20, 0, 46_000, 2]] as const).map(([name, runecraft, laws, cap, batches]): BenchCase => ({
       key: 'extra:rc-body-loop-99' + name, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', `CAP=${cap}`], timeoutMs: 900_000,
       output: /"totalTicks":(\d+)/,
-      pass: s => ok(s) && /"lawBatches":1\b/.test(s),
+      pass: s => ok(s) && s.includes(`"batches":${batches}`),
       presetConfig: {
         position: { x: 2655, z: 3283, level: 0 },
         varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
         skills: { Runecraft: runecraft, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
-        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 640 }, { id: 555, count: 640 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 640 }, { id: 1383, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
     // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.

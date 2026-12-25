@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { xpForLevel } from '../../core/src/xp-curve';
-import { lawBatchEssence, loopAltar, loopLaws } from '../src/runecraft/teleport-loop';
+import { lawBatchEssence, loopAltar, loopLaws, lowBatchEssence, tripRunes } from '../src/runecraft/teleport-loop';
 
 const goal = xpForLevel(99);
 
@@ -12,6 +12,17 @@ describe('Runecraft teleport loop', () => {
         expect(loopLaws(goal - 4_500, goal)).toBe(3);
         expect(loopLaws(goal - 4_501, goal)).toBe(6);
         expect(loopLaws(goal, goal)).toBe(0);
+    });
+    test('a staff of water pays the water runes', () => {
+        expect(tripRunes(false)).toEqual({ 563: 3, 556: 3, 555: 3 });
+        expect(tripRunes(true)).toEqual({ 563: 3, 556: 3 });
+    });
+    test('with no laws a bank batch reaches the next altar', () => {
+        for (const [from, to, xp] of [[1, 20, 125], [20, 54, 187.5]] as const) {
+            const n = lowBatchEssence(xpForLevel(from));
+            expect(xpForLevel(from) + n * xp).toBeGreaterThanOrEqual(xpForLevel(to));
+            expect(xpForLevel(from) + (n - 1) * xp).toBeLessThan(xpForLevel(to));
+        }
     });
     test('a law batch pays every later trip, and none runs below 54 or with enough laws', () => {
         expect(lawBatchEssence(xpForLevel(54) - 1, 0)).toBe(0);

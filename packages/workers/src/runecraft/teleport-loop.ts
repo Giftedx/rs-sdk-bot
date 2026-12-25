@@ -19,6 +19,12 @@ import type { RunecraftExternalDeps } from './types';
 const AIR_RUNE = 556, WATER_RUNE = 555, LAW_RUNE = 563;
 /** Falador Teleport: 3 air, 1 water, 1 law. Ardougne Teleport: 2 water, 2 law (magic_spells.dbrow). */
 export const LOOP_TRIP_RUNES: Readonly<Record<number, number>> = { [LAW_RUNE]: 3, [AIR_RUNE]: 3, [WATER_RUNE]: 3 };
+export const WATER_STAFF = 1383;
+/** The runes of a trip that the pack holds. A worn staff of water pays its water runes, and the pickaxe takes their slot. */
+export function tripRunes(water: boolean): Readonly<Record<number, number>> {
+    return water ? { [LAW_RUNE]: 3, [AIR_RUNE]: 3 } : LOOP_TRIP_RUNES;
+}
+export const wearsWaterStaff = (s: Session): boolean => s.sdk.getEquipment().some(e => e.id === WATER_STAFF);
 const CROMPERTY = { id: 844, tile: { x: 2683, z: 3326, level: 0 } as Tile };
 const ESSENCE_ROCK = 2491;
 export const FALADOR = { spell: 'magic:falador_teleport', x: 2965, z: 3378 };
@@ -32,7 +38,7 @@ export const inEssenceMine = (p: { worldX: number; worldZ: number } | null | und
 /** The altar of the next trip: Body from Runecraft 20, Air below it. */
 export const loopAltar = (level: number): RuneAltar => ALL_ALTARS_BY_NAME.get(level >= 20 ? 'body' : 'air')!;
 
-/** Essence of one trip: talisman and three rune stacks take four slots. */
+/** Essence of one trip: four slots hold the talisman, the law and air runes, and the water runes or the pickaxe. */
 const TRIP_ESSENCE = 24, BODY_XP = 187.5, LAW_XP = 237.5, LAW_LEVEL = 54;
 /** Laws that the loop still spends from `xp` to `goal`. */
 export const loopLaws = (xp: number, goal: number): number => LOOP_TRIP_RUNES[LAW_RUNE]! * Math.ceil(Math.max(0, goal - xp) / (TRIP_ESSENCE * BODY_XP));
@@ -46,6 +52,12 @@ export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99))
     const perXp = LOOP_TRIP_RUNES[LAW_RUNE]! / (TRIP_ESSENCE * BODY_XP);
     // The way to the altar bank and the way back to the wizard take three laws, and the last trip is a whole one.
     return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! - laws) / (24 / 25 + LAW_XP * perXp) / 25);
+}
+
+/** With too few laws below Runecraft 54: the essence to craft at the loop's own altar, from a bank, until 20 or 54. */
+export function lowBatchEssence(xp: number): number {
+    const body = xp >= xpForLevel(20);
+    return Math.max(0, Math.ceil((xpForLevel(body ? LAW_LEVEL : 20) - xp) / (body ? BODY_XP : 125)));
 }
 
 export interface TeleportLoopOptions {
@@ -69,8 +81,8 @@ export async function castTeleport(s: Session, to: { spell: string; x: number; z
     return near();
 }
 
-/** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe worn. It ends with
- *  failure `no teleport runes` when the pack cannot pay the next trip. */
+/** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe or a staff of water
+ *  (and the pickaxe in the pack) worn. It ends with failure `no teleport runes` when the pack cannot pay the next trip. */
 export async function runTeleportLoop(s: Session, target: number, o: TeleportLoopOptions): Promise<TeleportLoopResult> {
     const start = s.tick(), life = s.sdk.getState()?.player;
     const getWorld = o.deps?.getWorld ?? defaultGetWorld, accountOf = o.deps?.accountOf ?? defaultAccountOf;
@@ -184,7 +196,7 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             const at = s.tick(), a = loopAltar(level());
             if (!insideRuneAltar(a, pos())) {
                 if (count(ESSENCE) === 0 || inEssenceMine(pos())) {
-                    if (Object.entries(LOOP_TRIP_RUNES).some(([id, n]) => count(Number(id)) < n)) return done('no teleport runes');
+                    if (Object.entries(tripRunes(wearsWaterStaff(s))).some(([id, n]) => count(Number(id)) < n)) return done('no teleport runes');
                     if (!inEssenceMine(pos())) {
                         const p = pos()!;
                         if (Math.max(Math.abs(p.worldX - CROMPERTY.tile.x), Math.abs(p.worldZ - CROMPERTY.tile.z)) > 80 && count(LAW_RUNE) >= 5) await teleport(ARDOUGNE);
