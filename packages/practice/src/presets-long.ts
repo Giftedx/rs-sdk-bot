@@ -314,11 +314,11 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
 
     // Beside Mosol Rei, east of the Shilo Village gates (spawn 2883,2951, maps/m45_46.jm2).
     quest_zombiequeen: zq({ x: 2884, z: 2951 }),
-    // Debug (ZQ_FROM=mound): beside the mound with the quest started (%zombiequeen 1).
+    // Debug (ZQ_FROM=10): beside the mound with the quest started (%zombiequeen 1).
     quest_zombiequeen_mound: zq({ x: 2921, z: 2997 }, { 116: 1 }),
-    // Debug (ZQ_FROM=azr): in Ah Za Rhoon below the fissure (%zombiequeen 7), the candle and rope used.
+    // Debug (ZQ_FROM=70): in Ah Za Rhoon below the fissure (%zombiequeen 7), the candle and rope used.
     quest_zombiequeen_azr: zq({ x: 2898, z: 9401 }, { 116: 7 }, [], 14, [1755, 1794, 526, 526, 526]),
-    // Debug (ZQ_FROM=cairn): east of the Cairn Isle rocks, Ah Za Rhoon done (%zombiequeen 8, both scrolls read: bits
+    // Debug (ZQ_FROM=73): east of the Cairn Isle rocks, Ah Za Rhoon done (%zombiequeen 8, both scrolls read: bits
     // 5 and 6), Zadimus' remains and the 2 scrolls in the pack.
     quest_zombiequeen_cairn: zq({ x: 2796, z: 2979 }, { 116: 8, 117: 96 }, [610, 607, 608], 14, [1755, 1794, 526, 526, 526]),
 

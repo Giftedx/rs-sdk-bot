@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, type AccountView } from './plan-row-live';
+import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
@@ -373,6 +373,22 @@ test('a started Legends Quest without its fares farms before the quest', () => {
     const at = (coins: number) => resumeBeforeFarm(steps, { ...view(coins, 998_458), startedQuests: new Set(['legends quest']) }, () => 0);
     expect(at(19)).toBe(0);
     expect(at(5_000)).toBe(steps.length);
+});
+
+test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle Potion, without the wire trip to a bank', () => {
+    const info = planRowInfo(planStageForRow('shilo-village')!.id);
+    if (!info || 'gap' in info.spec) throw new Error('shilo-village has no row');
+    const steps = info.spec.steps, WIRE = 1794, TRUFITUS = { x: 2809, z: 3086, level: 0 };
+    const wires = Number(steps[0]!.text.split(' ')[1] ?? 1);
+    const mid = (owned: number, ...started: string[]): AccountView => ({
+        ...view(17_685, 5_000_000), startedQuests: new Set(started), ownedIds: new Set(owned ? [WIRE] : []), ownedCounts: new Map([[WIRE, owned]]),
+    });
+    expect(startedResumeSweep(steps, mid(wires, 'jungle potion'))).toBe('junglepotion');
+    expect(inPlaceResumeStepIndex(steps, 'junglepotion', 3, { here: TRUFITUS, held: () => 0 })).toBe(1);
+    // A wire short: the step that makes it runs first.
+    expect(startedResumeSweep(steps, mid(wires - 1, 'jungle potion'))).toBeUndefined();
+    // The beads take one wire, and by then Shilo Village itself is started.
+    expect(startedResumeSweep(steps, mid(wires - 1, 'shilo village'))).toBe('zombiequeen');
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
