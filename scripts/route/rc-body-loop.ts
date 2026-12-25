@@ -110,10 +110,11 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
                 total.batches++;
                 continue;
             }
-            // A restarted run that lacks the laws of later rows makes them now. In the mine or at the altar one trip ends first.
+            // A restarted run that lacks the laws of later rows makes them now. A trip that is under way ends first.
             const p = s.sdk.getState()?.player, xp = s.sdk.getSkillXp('Runecraft') ?? 0;
-            const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, countById(s.sdk.getInventory(), LAW_RUNE), keepLaws);
-            const inTrip = inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
+            const held = (id: number) => countById(s.sdk.getInventory(), id);
+            const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, held(LAW_RUNE), keepLaws);
+            const inTrip = held(ESSENCE) > 0 || inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
             if (topUp && !inTrip) {
                 await bankBatch(s, account, left(), keepLaws);
                 total.batches++;
