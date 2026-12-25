@@ -49,6 +49,7 @@ if (import.meta.main) {
         if (r.actual !== r.expected) console.error(`rs-sdk pin mismatch: expected ${r.expected}, vendor HEAD ${r.actual || '(no repo)'}`);
         if (r.gitlink !== r.expected) console.error(`rs-sdk gitlink mismatch: expected ${r.expected}, git ls-tree HEAD vendor/rs-sdk ${r.gitlink || '(none)'}`);
         if (r.edits.length) console.error(`rs-sdk local edits: ${r.edits.slice(0, 5).join(', ')}${r.edits.length > 5 ? ` and ${r.edits.length - 5} more` : ''}`);
+        if (r.gitlink === r.expected) console.error('Run bun tools/worktree-setup.ts. It moves vendor/rs-sdk to the pinned commit, or names the edits that stop it.');
         process.exit(1);
     }
 }
