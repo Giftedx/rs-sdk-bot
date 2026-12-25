@@ -1266,12 +1266,12 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
 export function lendRelog(
     handle: BorrowedSessionHandle,
     real: Session,
-    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; logout?: (s: Session) => Promise<void> },
+    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; log?: (line: string) => void; logout?: typeof relogLogout },
 ): void {
     setRelogHook(handle.session, RELOG_LOGOUT, async () => {
         if (!o.isActive()) throw new Error('relog: the borrowed session is not the active session of the row');
         o.release();
-        await (o.logout ?? relogLogout)(real);
+        await (o.logout ?? relogLogout)(real, { log: o.log });
         o.onLoggedOut();
         handle.cleanup();
     });
@@ -1913,6 +1913,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     isActive: () => activeSession === real && !activeEnded,
                     release,
                     onLoggedOut: () => { activeEnded = true; },
+                    log: emit,
                 });
                 await releaseSpentBait(real);
                 if (real.sdk?.getDialog?.()?.isOpen) {

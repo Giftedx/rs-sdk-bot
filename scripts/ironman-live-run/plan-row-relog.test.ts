@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -67,14 +69,18 @@ describe('stun relog through a borrowed live session', () => {
             isActive: () => active,
             release: () => events.push('release'),
             onLoggedOut: () => { events.push('ended'); active = false; },
-            logout: async s => { events.push(`logout ${s === real ? 'real' : 'proxy'}`); resolveEnd({ reason: 'logged-out' }); },
+            log: line => events.push(line),
+            // relogLogout prints the LEDGER line of the session that ends.
+            logout: async (s, o) => { events.push(`logout ${s === real ? 'real' : 'proxy'}`); o?.log?.('LEDGER ticks=98'); resolveEnd({ reason: 'logged-out' }); },
         });
         const next = fakeReal().real;
         // plan-row-live.ts runStepInProcess sets the reopen hook to the step host's openBot.
         setRelogHook(handle.session, RELOG_REOPEN, async () => { events.push('reopen'); return next; });
         expect(canRelog(handle.session)).toBe(true);
         expect(await relogSession(handle.session)).toBe(next);
-        expect(events).toEqual(['release', 'logout real', 'ended', 'reopen']);
+        // The line stands in the output of the stage: its log would miss the ticks of every session that a relog ended.
+        expect(events).toEqual(['release', 'logout real', 'LEDGER ticks=98', 'ended', 'reopen']);
+        expect(readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8')).toMatch(/lendRelog\(handle, real, \{[^}]*\}[^}]*log: emit,/);
         expect(handle.realEnded()).toBe(true);
     });
 

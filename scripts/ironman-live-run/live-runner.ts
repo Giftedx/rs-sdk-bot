@@ -285,6 +285,8 @@ interface StageRecord {
     status: 'pending' | 'running' | 'passed' | 'failed';
     startedAt?: string;
     finishedAt?: string;
+    /** Logged-in ticks of every entry of the stage. */
+    ticks?: number;
     exitCode?: number | null;
     wallSec?: number;
     logPath?: string;
@@ -324,16 +326,16 @@ function loadState(account: string, alt: string, acceptLegacy: boolean): RunnerS
 // Each save writes the whole state, with the receipts in it, so the next save repairs one that a full disk refused.
 // main() makes one more save at the run end when the last one was lost.
 let stateLost = false;
-function saveState(state: RunnerState): void {
+export function saveState(state: RunnerState, dir = LIVE_DIR): void {
     state.updatedAt = new Date().toISOString();
-    const file = stateFileFor(LIVE_DIR, state.account, state.alt);
+    const file = stateFileFor(dir, state.account, state.alt);
     stateLost = !optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(state, null, 2) + '\n'));
 }
 
-function writeReceipt(receipt: StageReceipt): string {
-    const file = join(RECEIPTS_DIR, receipt.account, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
+export function writeReceipt(receipt: StageReceipt, dir = RECEIPTS_DIR): string {
+    const file = join(dir, receipt.account, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
     optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(receipt, null, 2) + '\n', { ensureDir: true }));
-    appendLog(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
+    appendLog(join(dir, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
     return file;
 }
 
@@ -501,9 +503,12 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
 // 2750 logged-in ticks against a benched 1264, and only a person reading LIVE_HEALTH lines could see it.
 export const STAGE_OVERRUN_FACTOR = 2;
 
-/** Adds up a stage's logged-in ticks from status ticks; a lower tick is a new session, which counts from 0. */
-export function stageTickCounter(): (tick: number) => number {
-    let last: number | undefined, total = 0;
+/**
+ * Adds up a stage's logged-in ticks from status ticks; a lower tick is a new session, which counts from 0. `total` holds
+ * the ticks of the stage's earlier entries: a row that a stop ends is entered again.
+ */
+export function stageTickCounter(total = 0): (tick: number) => number {
+    let last: number | undefined;
     return tick => {
         if (last !== undefined) total += tick >= last ? tick - last : tick;
         last = tick;
@@ -522,6 +527,7 @@ function startAnomalyWatch(
     account: string,
     logPath: string,
     startMs: number,
+    record: StageRecord,
 ): ReturnType<typeof setInterval> {
     const statusPath = join(ROOT, '.practice', 'live', 'status', `${account}.json`);
     const abortEnabled = process.env.ANOMALY_ABORT !== '0';
@@ -529,7 +535,7 @@ function startAnomalyWatch(
     let consecutiveAnomalies = 0;
     let pollCount = 0;
     let abortWritten = false;
-    const stageTicks = stageTickCounter();
+    const stageTicks = stageTickCounter(record.ticks);
     const planned = planRowTicks(stageId.replace(/^plan-\d+-/, ''));
     let overrunWritten = false;
     return setInterval(() => {
@@ -539,7 +545,8 @@ function startAnomalyWatch(
             if (!raw || typeof raw.tick !== 'number') return;
             const role = stageStatusRole(raw, startMs);
             if (role === 'stale') return;
-            const overrun = role === 'carried' ? null : stageOverrunLine(stageId, stageTicks(raw.tick), planned);
+            if (role !== 'carried') record.ticks = stageTicks(raw.tick);
+            const overrun = role === 'carried' ? null : stageOverrunLine(stageId, record.ticks ?? 0, planned);
             if (overrun && !overrunWritten) {
                 overrunWritten = true;
                 const line = `[live-runner][${stageId}] WARN ${overrun}`;
@@ -969,11 +976,12 @@ async function main(): Promise<void> {
             const sourceAtStart = sourceRevisionAsync(ROOT);
             appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 
-            state.stages[stage.id] = {
+            const record: StageRecord = state.stages[stage.id] = {
                 status: 'running',
                 startedAt: new Date(startMs).toISOString(),
                 logPath,
                 release: release.slice(0, 12),
+                ticks: state.stages[stage.id]?.ticks,
             };
             saveState(state);
 
@@ -994,7 +1002,7 @@ async function main(): Promise<void> {
             rmSync(abortFlagPath(account), { force: true });
             rmSync(plannedLowHpPath(account), { force: true });
 
-            const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs);
+            const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs, record);
             let code: number;
             let text: string;
             try {
