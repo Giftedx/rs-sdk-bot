@@ -6,6 +6,8 @@ import { expandPath } from '../../core/src/walk';
 import {
     BLIND_SETTLE_TICKS,
     PROFILES,
+    dataProfile,
+    derivedProfile,
     approachLegs,
     approachShop,
     planShortOf,
@@ -52,6 +54,19 @@ import {
     type ShopSaleOptions,
     type ShopTripJob,
 } from '../src/market';
+
+test('a shop that has no hand profile gets one from the content', () => {
+    for (const shop of ['armourshop', 'helmetshop', 'legsshop', 'topshop', 'swordshop', 'chainmailshop', 'runeplateshop']) {
+        expect(derivedProfile(shop)?.items.length).toBeGreaterThan(0);
+    }
+    const armour = derivedProfile('armourshop')!;
+    expect(armour.npc.test('Horvik')).toBe(true);
+    expect(armour.npcSpot).toEqual({ x: 3229, z: 3438 });
+    expect(armour.items.some(i => i.re.test('Steel platebody'))).toBe(true);
+    expect(dataProfile('data:armourshop')).toEqual(armour);
+    expect(derivedProfile('dragonswordshop')).toBeUndefined();
+    expect(PROFILES.jukat?.realm).toBeDefined();
+});
 
 test('a stocked staff outside the coin budget cannot be fixed by waiting for restock', () => {
     const need = [{ name: 'Staff of earth' }];

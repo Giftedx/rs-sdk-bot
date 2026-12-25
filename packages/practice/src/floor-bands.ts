@@ -76,7 +76,6 @@ export const FIREMAKING: Band[] = [
 ];
 
 export const PRAYER: Band[] = [{ from: 1, name: 'dragon bones', xp: 72, inputs: { dragon_bones: 1 } }];
-export const PRAYER_BIG: Band[] = [{ from: 1, name: 'big bones', xp: 15, inputs: { big_bones: 1 } }];
 
 export const SMITHING: Band[] = [
     { from: 1, name: 'bronze dagger', xp: 12.5, inputs: { bronze_bar: 1 } },
