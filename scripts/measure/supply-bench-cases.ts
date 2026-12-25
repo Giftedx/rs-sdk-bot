@@ -49,6 +49,19 @@ export const SUPPLY_BENCH_CASES: readonly BenchCase[] = [
         pass: s => loggedOut(s) && /"made":2,"banked":2\b/.test(s),
     },
     {
+        // The poison of the Slayer row from the parts that a run owns: a dirty kwuarm, an empty vial and no scale.
+        key: 'extra:weapon-poison-scale',
+        script: 'scripts/route/weapon-poison.ts',
+        preset: 'fresh_lumbridge',
+        presetConfig: {
+            position: { x: 3013, z: 3356, level: 0 },
+            skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Herblore: 87 },
+            bank: [{ id: 213, count: 1 }, { id: 229, count: 2 }, { id: 233, count: 1 }, { id: 1590, count: 1 }, { id: 333, count: 20 }],
+            equipment: [{ id: 1540, count: 1, slot: 5 }],
+        },
+        pass: s => loggedOut(s) && /RESULT ok weapon-poison .*"made":1/.test(s),
+    },
+    {
         key: 'extra:supply-poison-dds',
         script: 'scripts/aio-skiller.ts',
         preset: 'bank_gems',
