@@ -50,7 +50,7 @@ const FALADOR = { x: 2965, z: 3378 };                      // the landing of the
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
 const CHEESE = 1985;
-const q = await openQuest({ cap: 3000, reservedFood: { [ITEM.pie]: 1, ...(passingStopsOn() ? { [CHEESE]: 1 } : {}) }, burst: true });
+const q = await openQuest({ cap: 3000, reservedFood: passingStopsOn() ? { [ITEM.pie]: 1, [CHEESE]: 1 } : { [ITEM.pie]: 1 }, burst: true });
 try {
     const FROM = q.stageFrom('SQUIRE_FROM');
     console.log(`SQUIRE_FROM ${FROM}`);
