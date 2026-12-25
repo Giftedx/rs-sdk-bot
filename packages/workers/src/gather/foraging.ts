@@ -502,8 +502,14 @@ export async function lightFire(s: Session, stop: () => boolean): Promise<{ x: n
 /** Waits for the ashes of a fire that this account lit, and takes them. */
 export async function takeAshes(s: Session, fire: { x: number; z: number; tick: number }, stop: () => boolean): Promise<boolean> {
     const from = s.tick();
+    const seen = (state: any) => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z);
+    const p = s.sdk.getState()?.player;
+    // The last sheep can stand outside the pen, and the state holds the ground items of 15 tiles.
+    if (p && Math.max(Math.abs(p.worldX - fire.x), Math.abs(p.worldZ - fire.z)) > 3 && !seen(s.sdk.getState()).length) {
+        await walkPath(await sessionWalker(s), [{ x: fire.x, z: fire.z, tol: 2 }], { stop: () => stop() || seen(s.sdk.getState()).length > 0 });
+    }
     const raced = await raceObjTake(s, {
-        items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z),
+        items: seen,
         held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 20 - from), settleTicks: 6,
     });
     console.log(`WOOL_ASHES ${JSON.stringify({ result: raced.kind, waited: s.tick() - from, lit: from - fire.tick })}`);
