@@ -26,6 +26,7 @@ import {
     readPendingUpdate,
     reloadsFor,
     scriptsOnlyChange,
+    typesOnlyChange,
     writePendingUpdate,
     type UpdateInput,
 } from '../src/live-update';
@@ -200,6 +201,38 @@ describe('fleet live-update facade', () => {
         const repo = resolve(import.meta.dir, '../../..'), smithing = 'packages/workers/src/bank-artisan/smithing.ts';
         expect(drainedFiles({ at: Date.now(), target: 't', files: [smithing, 'docs/not-code.md'] }, ['scripts/aio-skiller.ts'], repo)).toEqual([smithing]);
     }, 120_000);
+
+    test('an update of type packages goes live before bun install; an update of the compiler waits for it', () => {
+        const pkg = (types: string, compiler: string) => JSON.stringify({ name: 'x', devDependencies: { '@types/bun': types, typescript: compiler } }, null, 2);
+        const lock = (types: string, compiler: string, more = '') => [
+            '{', '  "workspaces": {', '    "": {', '      "devDependencies": {', `        "@types/bun": "${types}",`, `        "typescript": "${compiler}",`, '      },', '    },', '  },',
+            '  "packages": {', `    "@types/bun": ["@types/bun@${types}", "", { "dependencies": { "bun-types": "${types}" } }, "sha512-a"],`,
+            `    "bun-types": ["bun-types@${types}", "", {}, "sha512-b"],`, `    "typescript": ["typescript@${compiler}", "", {}, "sha512-c"],`, more, '  },', '}',
+        ].join('\n');
+        expect(typesOnlyChange(pkg('1.4.5', '5.9.3'), pkg('1.5.0', '5.9.3'))).toBe(true);
+        expect(typesOnlyChange(lock('1.4.5', '5.9.3'), lock('1.5.0', '5.9.3'))).toBe(true);
+        expect(typesOnlyChange(lock('1.4.5', '5.9.3'), lock('1.5.0', '5.9.3').replaceAll('\n', '\r\n'))).toBe(true);
+        expect(typesOnlyChange(pkg('1.5.0', '5.9.3'), pkg('1.5.0', '5.9.4'))).toBe(false);
+        expect(typesOnlyChange(lock('1.4.5', '5.9.3'), lock('1.5.0', '5.9.4'))).toBe(false);
+        expect(typesOnlyChange(lock('1.4.5', '5.9.3'), lock('1.5.0', '5.9.3', '    "zod": ["zod@4.0.0", "", {}, "sha512-d"],'))).toBe(false);
+        expect(typesOnlyChange(pkg('1.5.0', '5.9.3'), pkg('1.5.0', '5.9.3'))).toBe(false);
+
+        const both = ['package.json', 'bun.lock'];
+        expect(planUpdate({ ...baseInput, incoming: both, typesOnly: both }).action).toBe('update');
+        expect(planUpdate({ ...baseInput, incoming: both, typesOnly: ['package.json'] }).action).toBe('wait');
+        const shown = (compiler: string): Record<string, string> => ({
+            'HEAD:package.json': pkg('1.4.5', '5.9.3'), 'origin/master:package.json': pkg('1.5.0', compiler),
+            'HEAD:bun.lock': lock('1.4.5', '5.9.3'), 'origin/master:bun.lock': lock('1.5.0', compiler),
+        });
+        const fake = (files: Record<string, string>) => (...a: string[]) => {
+            if (a[0] === 'rev-list') return { ok: true, out: '0\t1' };
+            if (a[0] === 'diff') return { ok: true, out: 'package.json\0bun.lock\0' };
+            if (a[0] === 'status') return { ok: true, out: '' };
+            return a[0] === 'show' && a[1]! in files ? { ok: true, out: files[a[1]!]! } : { ok: false, out: `unexpected git ${a.join(' ')}` };
+        };
+        expect(readCheckout(fake(shown('5.9.3')), '/repo', 'origin/master').typesOnly).toEqual(both);
+        expect(readCheckout(fake(shown('5.9.4')), '/repo', 'origin/master').typesOnly).toBeUndefined();
+    });
 
     test('detects preloads, patch sections, collisions, reloads, and fast-forward update plans', () => {
         expect(SDK).toBe('vendor/rs-sdk');

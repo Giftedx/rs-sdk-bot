@@ -162,6 +162,9 @@ describe('owner requests',()=>{
   expect(lines[8]).toBe('| 8 | "map / fly between bots" | NOT STARTED | Sent from the hosted dashboard | Triage: name the goal, the useful output and its consumer |');
   expect(lines[9]).toBe('');
   expect(lines.at(-2)).toBe('| 9 | "old" | DONE |');
+  // Only the hosted dashboard proves its sender. Each program of this PC can use the local page.
+  await applyCommand({id:ID,action:'request',at:NOW,text:'from here'},{root,sender:'the dashboard on this PC, which any program of this PC can use'});
+  expect(readFileSync(join(root,'research','owner-requests.md'),'utf8')).toContain('| 9 | "from here" | NOT STARTED | Sent from the dashboard on this PC, which any program of this PC can use | Triage');
   expect(existsSync(join(root,'research','owner-requests.md.tmp'))).toBe(false);
   expect(existsSync(join(root,'.practice','live','plan-write-lock.json'))).toBe(false);
   rmSync(root,{recursive:true,force:true});

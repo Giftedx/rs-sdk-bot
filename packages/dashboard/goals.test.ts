@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { goalPlan,goalProgress,questPointObservation,type GoalInputs,type OwnerGoals } from './goals';
+import { goalCards,goalPlan,goalProgress,questPointObservation,type GoalInputs,type OwnerGoals } from './goals';
 import { healthObservation,remoteBots } from './fleet-view';
 test('dashboard goals come from the current plan, not the historical request ledger', () => {
     const text=readFileSync(new URL('../../docs/plans/joined-plan.md',import.meta.url),'utf8');
@@ -46,6 +46,16 @@ test('the goal cards read the goal ledger, not wealth, the best skills of the fl
  expect(cards[3]).toMatchObject({share:2/3,blocker:'Sheep.',next:'Finish Sheep.'});
  expect(JSON.stringify(cards)).not.toMatch(/unknown|null|undefined|\bms\b|24 boards|Fleet & wealth/i);
  expect(goalProgress({...state(),scoreboard:{available:true,goals:{...ownerLedger(),version:2}}},inputs())[0]!.title).toBe('Fleet & wealth');
+});
+test('a wrong record behind the goal cards costs only these cards',()=>{
+ const ledger=ownerLedger();delete (ledger.specialists.targets[0] as any).account;
+ const wrong={...state(),objectives:{paused:false},scoreboard:{available:true,goals:ledger}};
+ expect(()=>goalProgress(wrong,inputs())).toThrow();
+ const cards=goalCards(wrong,inputs());
+ expect(cards).toHaveLength(1);
+ expect(cards[0]).toMatchObject({title:'Goals',metric:'Not known',next:'Repair the record, or the program that writes it.',rows:[]});
+ expect(cards[0]!.blocker).toContain('A record behind these cards is wrong: ');
+ expect(goalCards(state(),inputs())).toEqual(goalProgress(state(),inputs()));
 });
 test('the race stands first with its boards, the forecast against rank 1 and against our best run',()=>{
  const first=(...runs:any[])=>cardsOf({splits:race(...runs)})[0]!;

@@ -18,7 +18,7 @@ import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
 import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
-import {age,CPU_HIGH,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
+import {age,CPU_HIGH,isOwnPr,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
 import {mainCheckout} from '../packages/core/src/heavy-admission';
 import {FREE_FLOOR_GB} from '../packages/core/src/memory';
 import {agentWords,driveFact,idleNow,liveFolders,ownerHold} from '../packages/core/src/need-facts';
@@ -50,7 +50,7 @@ export type DashState={
     }|null;
     scoreboard?:{available:boolean;at?:number|null;skills99?:number|null;remaining?:string[];goals?:{version:number;main:{rank:number|null;gapTicks:number|null};specialists:{rank1s:unknown[]};quests:{complete:number;total:number};collection:{scopeKnown:boolean};army:{maxed:number;roster:string[]}}|null}|null;
     fleetSides?:{sides:{side:string;at:number|null;late:boolean}[]}|null;
-    prs?:{number:number;branch:string;draft:boolean;state:string}[];
+    prs?:{number:number;branch:string;draft:boolean;state:string;author?:string;url?:string}[];
 };
 // One bun or node process: the script files that its command line names, how long it has run, and the value of its
 // `--account` argument when it has one.
@@ -222,7 +222,8 @@ export function nowLines(state:DashState|null,local:Local,now:number):string[]{
         });
         add('prs',()=>{
             const prs=(state.prs??[]).filter(p=>p.state==='OPEN');
-            return `prs     ${prs.length} open`+(prs.length?': '+prs.map(p=>`${p.number} ${p.branch}${p.draft?' (draft)':''}`).join(', '):'');
+            // Any person can choose a branch name, and an agent reads this line as ours.
+            return `prs     ${prs.length} open`+(prs.length?': '+prs.map(p=>`${p.number} ${isOwnPr(p)?p.branch:'of another person'}${p.draft?' (draft)':''}`).join(', '):'');
         });
     }else{
         out.push('dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.');

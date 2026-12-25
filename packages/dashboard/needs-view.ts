@@ -2,7 +2,7 @@
 // those of packages/core/src/needs.ts, so the page and `bun tools/now.ts` give one list. This file turns the state of
 // the page into the facts of that function. A fact that the page does not know is null, and its rule says nothing.
 import { agentWords, idleNow, ownerHold } from '../core/src/need-facts';
-import { needs, needsTitle, RUN_MARGIN_GB, type Need, type NeedFacts, type NeedRun } from '../core/src/needs';
+import { isOwnPr, needs, needsTitle, RUN_MARGIN_GB, type Need, type NeedFacts, type NeedRun } from '../core/src/needs';
 import { isAutoStopText } from '../core/src/stop-text';
 import type { Race } from '../planner/src/race-splits';
 
@@ -63,7 +63,7 @@ export function needFacts(s: NeedState, reads: NeedReads, now: number): NeedFact
         loops: s.loops,
         prs: s.prs?.filter(p => p.state === 'OPEN').map(p => ({
             number: p.number, title: p.title, draft: p.draft, updatedAt: Date.parse(p.updatedAt),
-            own: !!p.author && p.author === /github\.com\/([^/]+)\//.exec(p.url)?.[1],
+            own: isOwnPr(p),
         })) ?? null,
     };
 }
