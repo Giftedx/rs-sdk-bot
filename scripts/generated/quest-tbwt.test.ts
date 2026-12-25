@@ -274,7 +274,7 @@ test('Holy Lake karambwanji deadline is loop-relative so a long hobgoblin spear 
 });
 
 test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redundant Holy Lake and Musa Point detours', async () => {
-    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtMarinadeDrops, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep } = await import('./quest-tbwt');
+    const { tbwtBuyRumBeforeLubufu, tbwtBuyRumBeforeSpear, tbwtMarinadeDrops, tbwtNeedsHolyLakeStep, tbwtPostLubufuKjiKeep, tbwtSpearTrip } = await import('./quest-tbwt');
 
     // Only buy rum before Lubufu when the peninsula spear loop already returned to Musa Point.
     expect(tbwtBuyRumBeforeLubufu(true)).toBe(true);
@@ -284,6 +284,11 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 12_527 })).toBe(false);
     expect(tbwtBuyRumBeforeSpear({ spear: true, coins: 12_527 })).toBe(true);
     expect(tbwtBuyRumBeforeSpear({ spear: false, coins: 59 })).toBe(true);
+    // The runes of a Falador Teleport take a live run straight to the hobgoblins; the other runs sail from Musa Point.
+    expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: true })).toBe('straight');
+    expect(tbwtSpearTrip({ live: true, onKaramja: true, teleport: false })).toBe('ship');
+    expect(tbwtSpearTrip({ live: true, onKaramja: false, teleport: false })).toBe('straight');
+    expect(tbwtSpearTrip({ live: false, onKaramja: true, teleport: false })).toBe('straight');
 
     // Keep 1 karambwanji after Lubufu until burnt jogre bones are pasted or marinated.
     expect(tbwtPostLubufuKjiKeep({ hasMarinade: false, hasJogrePaste: false })).toBe(1);

@@ -87,6 +87,7 @@ import {
     fromBank,
     depositAllExcept,
     equipFirstOwned, prepMeleeTier,
+    makeFromMenu,
     openBankChecked,
     pickupGroundItem,
     unequipAll,
@@ -1317,11 +1318,11 @@ export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Rec
             await q.waitUntil(() => q.has(LEGENDS_ITEMS.moltenGlass), 10);
         }
     }
-    await q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass);
-    await q.waitUntil(() => (q.st()?.modalInterface ?? 0) > 0 || q.dialogOpen(), 8);
-    await q.s.direct({ type: 'clickComponent', componentId: componentId('skill_multi3:make1_c'), reason: 'SDK' });
-    await q.waitUntil(() => q.has(LEGENDS_ITEMS.orb), 10);
-    if (!q.has(LEGENDS_ITEMS.orb)) await q.fail('failed crafting Unpowered orb');
+    const blown = await makeFromMenu(
+        q.s, componentId('skill_multi3:make1_c'),
+        async () => q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass), () => q.has(LEGENDS_ITEMS.orb),
+    );
+    if (!blown) await q.fail('failed crafting Unpowered orb');
 }
 
 // The tile beside each Shilo gem rock from which the next openings are 1 or 2 steps away, and the middle of the site for

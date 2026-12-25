@@ -107,6 +107,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 | 5 | `bun tools/hosted-bench.ts '<pattern>' [--seeds 7,8,9] [--args '--profile'] [--seed-jobs <n>] [--batch <n>] [--no-batch] [--ref <branch>] [--no-wait] [--run <id>]` | Hosted standalone bench cases (exit 1 = case fail, exit 2 = no result). |
 | 5, 6 | `bun tools/hosted-route.ts ironman-plan-stages [--seeds 7,8,9] [--ref <branch>] [--args "..."] [--parallel-checkpoints] [--fast-sim] [--run <id>] [--no-wait]` | Hosted route chain, stage probe (`--probe`), or parallel checkpoint dev run. |
 | 5 | `tools/route-chain-plan.ts` | Plans dynamic guess slices, `parallel-checkpoints` fan-out (up to 20 runners), and master hydration. |
+| 5, 6 | `bun tools/run-files.ts <run id> [words ...] [--artifact <word>] [--get]` | Lists the files of a hosted run, or takes single ones (worker log, tick record) without the whole artifact. |
 | 5, 6 | `tools/route-runs.ts` | Downloads and caches hosted route-chain artifacts under `.practice/route-runs/` and diffs saves. |
 | 6, 8 | `bun tools/route-impact.ts [--base <ref>] [--head <ref>] [--modules-run <ids>] [--no-runtime] [--json] [--compare <base> <head> --route ironman-plan-stages] [--allow-outcome] [--run [--full-chain] [--seeds 7,8,9]]` | Segment closure inspection, run pairing/outcome diff, and guarded hosted route replay. |
 | 6 | `bun tools/ironman-receipts.ts <dir> <commit> 7,8,9 [--qualify] [--account <name>]` | Offline audit of downloaded uncached `ironman-plan-stages` runs against the clean patched checkout. |

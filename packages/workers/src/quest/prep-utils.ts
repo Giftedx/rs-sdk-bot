@@ -8,6 +8,7 @@ import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '..
 import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
+import { waitUntil } from '../../../core/src/ticks';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
@@ -424,6 +425,23 @@ export async function buyVialsOfWaterWithFallback(
     return q.cnt(VIAL_OF_WATER);
 }
 
+/**
+ * Opens a make menu with `open`, clicks its `button` and waits for the product. True when `made` holds.
+ * It waits for the button and not for any box: the kitten of Gertrude's Cat asks for food in a box of its own, and a click
+ * before the menu shows is lost. A menu that is still open gets the click with no new `open`, which would close it.
+ * Cases extra:sweep-fenk (the lightning conductor) and extra:legends-prep-orb (the unpowered orb).
+ */
+export async function makeFromMenu(s: Session, button: number, open: () => Promise<unknown>, made: () => boolean, tries = 5): Promise<boolean> {
+    const shown = () => !!s.sdk.getDialog()?.options?.some(o => o.componentId === button);
+    for (let t = 0; t < tries && !made(); t++) {
+        if (!shown()) await open();
+        if (!(await waitUntil(s, () => made() || shown(), { timeoutTicks: 6 })) || made()) continue;
+        await s.sdk.sendClickComponent(button);
+        await waitUntil(s, made, { timeoutTicks: 8 });
+    }
+    return made();
+}
+
 export async function pickupGroundItem(
     q: QuestPrepHandle,
     label: string,
@@ -548,16 +566,6 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
         return i.activeOffence.length > 0 ? { toggles: [...i.activeOffence], flicked: false } : { toggles: [], flicked: false };
     }
     return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
-}
-
-/**
- * The toggles that end the wolf fight: the offence prayers, and Protect from Melee when the fight turned it on. The prayer
- * guard takes back only a prayer that it owned before the hold. One without an owner stays on and is flicked each 2 or 3
- * ticks for the rest of the run, and each flick ends the Make-X batch of a furnace, a wheel or a range.
- */
-export function chompyWolfReleaseOps(i: { active: readonly (boolean | undefined)[] | undefined; offence: readonly number[]; guardOn: boolean; protectWasOn: boolean }): number[] {
-    const PFM = 14;
-    return [...i.offence, ...(i.guardOn && i.protectWasOn ? [] : [PFM])].filter(p => i.active?.[p]);
 }
 
 // Bloated toad placement (bloated_toad.rs2:78-79: p_delay(0) + ~push_player(coord) -> p_teleport + p_delay(0)) keeps

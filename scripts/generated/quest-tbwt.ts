@@ -128,6 +128,14 @@ export const TBWT_PENINSULA_COINS = 60;
  */
 export const tbwtBuyRumBeforeSpear = (o: { spear: boolean; coins: number }): boolean => o.spear || o.coins < TBWT_PENINSULA_COINS;
 
+/**
+ * How a live run leaves Karamja for the hobgoblins of the peninsula. With the runes of Falador Teleport it lands about 110
+ * tiles from them. The walk to the pier of Musa Point casts a teleport too when that is shorter, but then it sails back to
+ * Karamja only to sail out again, and no coins are left for the ship home. So the ship keeps the law runes in the pack.
+ */
+export const tbwtSpearTrip = (o: { live: boolean; onKaramja: boolean; teleport: boolean }): 'ship' | 'straight' =>
+    o.live && o.onKaramja && !o.teleport ? 'ship' : 'straight';
+
 /** Keep 1 leftover karambwanji after Lubufu so Step 2 pastes and marinates the burnt jogre bones on the same fire. */
 export function tbwtPostLubufuKjiKeep(o: { hasMarinade: boolean; hasJogrePaste: boolean }): number {
     return o.hasMarinade || o.hasJogrePaste ? 0 : 1;
@@ -146,7 +154,7 @@ const ITEM = {
     jogre: 3125, burntJogre: 3127, jogrePaste: 3128, marinade: 3130, kji: 3150, kjiPaste: 3155, shrimp: 317,
     corpse: 3166, skin: 3167, seaweed: 401, sandwich: 3168, bananaRaw: 1963, banana: 3162, rum: 431, bananaRum: 3164,
     loaded: 3159, vessel: 3157, manual: 3161, coins: 995, mind: 558, fire: 554, air: 556, nature: 561,
-    knife: 946, tinderbox: 590, staffFire: 1387,
+    knife: 946, tinderbox: 590, staffFire: 1387, law: 563,
 };
 // The melee weapon for the jogres and the hobgoblins: 'worn' when one is worn, else the one to wield from the pack, else
 // undefined. It is the weapon that the sweep takes from the bank (sweep-plan.ts fireMeleeWeapon). A fixed list of ids
@@ -643,7 +651,13 @@ try {
             throw Error('peninsula crossing unobserved');
         };
         if (usePeninsula) {
-            if (z() < 3200 && x() < 2980 && process.env.IRONMAN_LIVE_STAGE === '1') await cross(true);
+            const trip = tbwtSpearTrip({ live: process.env.IRONMAN_LIVE_STAGE === '1', onKaramja: z() < 3200 && x() < 2980, teleport: q.canCast('magic:falador_teleport') });
+            if (trip === 'ship') {
+                const kept = q.keptForQuest();
+                q.keepForQuest(new Map([...kept ?? [], [ITEM.law, q.cnt(ITEM.law)]]));
+                await cross(true);
+                q.keepForQuest(kept);
+            }
             await q.travel('to crafting guild peninsula hobgoblins', { ...hobSpot, tol: 3 });
         }
         else await q.walk('to holy lake hobgoblins', [{ ...hobSpot, tol: 2 }]);

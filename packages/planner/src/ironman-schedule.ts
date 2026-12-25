@@ -1652,8 +1652,9 @@ const TOURIST_TRAP_PICK_XP = 116_250;
 /** The planner restocks Lundail's natures from the Superheat row on, one in 300 ticks, and that row is now shorter. A run
  *  has the full shelf at the alch row (248 natures bought), because lundail-runes bought the natures of the Superheat row. */
 const SHORT_ROW_CASTS = 20;
-/** The gnome course from level 1 to 25 on the way to The Grand Tree (extra:agility-gnome-25-from-village). */
-const GNOME_25_TICKS = 173;
+/** The gnome course from level 1 to 25 inside The Grand Tree, with its way in and out: 1,740, 1,655 and 1,718 ticks against
+ *  1,498, 1,577 and 1,553 (extra:sweep-grandtree-course-laps against extra:sweep-grandtree-course, hosted run 51776904956). */
+const GNOME_25_TICKS = 162;
 /** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
 export const ALL_BOW_STRINGS = 476;
 /** 128 more strings at Seers' Village, and the pace of the willow row with a string for each bow. */

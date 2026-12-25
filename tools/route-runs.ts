@@ -166,7 +166,7 @@ export function readCachedRun(run: string, opts: { route?: string; runsDir?: str
   return out.sort((x, y) => x.route.localeCompare(y.route) || x.seed - y.seed);
 }
 
-async function mapConcurrent<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapConcurrent<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out = new Array<R>(items.length);
   let next = 0;
   const workers = Math.max(1, Math.min(limit, items.length));
