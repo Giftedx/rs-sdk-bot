@@ -2,7 +2,13 @@ import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { currentStage, holdText, ironmanJobs, ironmanLines, OVERRUN_FACTOR, readIronmanRows, RUNNER_SCRIPT, stageTail, STATUS_FRESH_MS, type IronmanRow } from './ironman-now';
+import { ironmanLines, ironmanReport, OVERRUN_FACTOR } from './ironman-now';
+import { currentStage, holdText, ironmanJobs, readIronmanRows, RUNNER_SCRIPT, stageTail, STATUS_FRESH_MS, type IronmanRow } from './live-rows';
+import { raceText } from './race';
+import { readRace } from './race-read';
+import { xpForLevel } from '../packages/core/src/xp-curve';
+import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
+import type { Race } from '../packages/planner/src/race-splits';
 import { STAGE_OVERRUN_FACTOR } from '../scripts/ironman-live-run/live-runner';
 
 const NOW = 1_800_000_000_000;
@@ -120,6 +126,42 @@ test('ironmanLines alerts for an account offline with no runner and no hold', ()
     expect(ironmanLines([{ ...off, online: true }]).alerts).toEqual([]);
     expect(ironmanLines([{ ...off, hold: 'stop file x', done: true }]).lines[0]).toEndWith(', run done, held: stop file x');
     expect(ironmanLines([{ ...off, seenAgoMs: null, runner: null }]).lines[0]).toStartWith('ironman IronKilt OFFLINE (no status file), runner not known,');
+});
+
+test('a finished run is one line with its Overall time and rank, and it raises no alert', () => {
+    const times = Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? 290_610 : 100]));
+    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [], faults: [], ...over });
+    // The same row alerts twice without the race: offline with no hold, and a stage over its plan.
+    const over = row({ online: false, runner: false, tail: { ...row().tail!, ticks: 3 * 7603 } });
+    expect(ironmanLines([over]).alerts).toHaveLength(2);
+    const finished = (rank: number | null) => ironmanLines([over], race({ finished: [{ account: 'HaggisIron', score: 1, times, rank }] }));
+    expect(finished(3)).toEqual({ lines: ['ironman HaggisIron finished 290,610, rank 3'], alerts: [] });
+    expect(finished(null).lines).toEqual(['ironman HaggisIron finished 290,610, not on the Iron Man boards']);
+});
+
+test('the receipts finish a run before the hiscores show it, and a run in play brings its splits', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ironman-now-'));
+    try {
+        const live = join(root, '.practice', 'ironman-live-run'), hiscores = join(root, '.practice', 'live', 'specialist-launch');
+        mkdirSync(join(live, 'logs', 'Done'), { recursive: true });
+        mkdirSync(hiscores, { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: ['Done', 'Runs', 'Old'].map(account => ({ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] })) }));
+        const skills = Object.fromEntries(ironmanBoards().filter(b => b.category !== 0 && b.category !== 100).map(b => [b.board, xpForLevel(99)]));
+        writeFileSync(join(live, 'state-Done-Mightyrod.json'), JSON.stringify({ stages: { 'plan-79-last': { status: 'passed', startedAt: '2026-12-17T06:00:00.000Z', finishedAt: '2026-12-17T07:00:00.000Z', receipt: { state: { qp: LIVE_MAX_QP, skills } } } } }));
+        writeFileSync(join(live, 'logs', 'Done', 'plan-79-last.log'), `${header('plan-79-last', 'Done')}\nSTART 1 1 0\n${health('plan-79-last', 300, 1)}\n`);
+        writeFileSync(join(live, 'state-Runs-Mightyrod.json'), JSON.stringify({ stages: { 'plan-01-cooks-assistant': { status: 'running', startedAt: '2026-12-17T06:00:00.000Z' } } }));
+        writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ base: 'b', takenAt: new Date(NOW).toISOString(), points: {}, boards: ironmanBoards().map(b => ({ board: b.board, category: b.category, total: 1, rows: [{ rank: 4, name: 'old', level: boardMax(b.category), ticks: 500 }] })) }));
+        const race = readRace(root, NOW), report = ironmanReport(root, new Set(), NOW), text = report.ironman!.lines.join('\n');
+        expect(report.ironman!.lines.slice(0, 3)).toEqual(['ironman Done finished 300, rank not known yet', expect.stringMatching(/^ironman Runs OFFLINE .*plan-01-cooks-assistant running/), 'ironman Old finished 500, rank 4']);
+        expect([...report.finished].sort()).toEqual(['Done', 'Old']);
+        // The run in play has the same words here and in tools/race.ts.
+        const runs = { ...race, finished: [], runs: race.runs.filter(r => r.account === 'Runs') };
+        expect(runs.runs).toHaveLength(1);
+        expect(text).toEndWith(raceText(runs));
+        expect(report.ironman!.lines.filter(l => /^(ironman )?(Done|Old)\b/.test(l))).toHaveLength(2);
+        expect(report.ironman!.alerts).toEqual(['ironman offline with no runner and no stop file (Runs)']);
+        expect(report.ironmanBoards!.lines.filter(l => /Done|Old/.test(l))).toEqual([]);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('ironmanLines alerts for a stage past twice its plan ticks, and not at twice', () => {
