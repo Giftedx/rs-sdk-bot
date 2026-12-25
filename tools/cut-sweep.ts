@@ -33,7 +33,7 @@ const MIN_ROW_TICKS = 40;
 
 /** The cuts of `rows`, none for a row under MIN_ROW_TICKS. */
 export function cutPlan(rows: readonly string[], uncutOf: (row: string) => number | undefined, at: readonly number[]): Cut[] {
-    return rows.flatMap(row => {
+    return rows.flatMap((row): Cut[] => {
         const uncut = uncutOf(row), long = LONG_ROWS[row];
         if (uncut === undefined) return [{ row, at: 0, tick: null, tasks: 0, uncut: null }];
         const cuts = (long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: long?.tasks ?? 0, uncut }));
