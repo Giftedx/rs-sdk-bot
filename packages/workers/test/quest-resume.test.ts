@@ -994,14 +994,14 @@ describe('tbwt resume', () => {
         expect(horrorJournalStage("I must search this place and find out what has happened to Larrissa's boyfriend Jossik!")).toBe(4);
         expect(horrorJournalStage('I must defeat these sea monsters to save him!')).toBe(5);
         expect(horrorJournalStage('I found a strange casket. QUEST COMPLETE!')).toBe(10);
-        expect(horrorFrom(5)).toBe(4);
-        expect(horrorFrom(4)).toBe(2);
-        expect(horrorFrom(2)).toBe(1);
+        const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-horror.ts'), 'utf8');
+        const parts = /const STAGES = \[(.*?)\]/.exec(src)![1]!.split(', ').map((name) => name.slice(1, -1));
+        expect([1, 2, 3, 4, 5].map((stage) => parts[horrorFrom(stage)!])).toEqual(['key', 'in', 'in', 'cave', 'mother']);
         expect(horrorSpent(5)).toEqual([960, 1539, 2347, 1939, 1775, 590, 1205, 882]);
         expect(questEntry('horror', 'Horror from the Deep', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.horror! });
         expect(resumeStart(QUEST_RESUME.horror!, 'Horror from the Deep', 5)).toEqual({
             kind: 'resume',
-            from: 4,
+            from: 5,
             spent: [960, 1539, 2347, 1939, 1775, 590, 1205, 882],
             held: [],
             extra: [],
@@ -1010,6 +1010,22 @@ describe('tbwt resume', () => {
             kind: 'refuse',
             reason: 'refused: Horror from the Deep journal stage 10 is complete',
         });
+    });
+
+    test('a stop at stage 1 of Horror goes on with Gunnjorn, or with the halves of the bridge that are left', () => {
+        const pack = (items: Record<number, number>) => (id: number) => items[id] ?? 0;
+        const horror = QUEST_RESUME.horror!, yard = { x: 2552, z: 3561, level: 0 }, course = { x: 2540, z: 3548, level: 0 };
+        // Without the key: in the outpost from where the account stands, else in front of its gate.
+        expect(horror.start!(1, pack({ 960: 2 }), yard)).toEqual(yard);
+        expect(horror.start!(1, pack({ 960: 2 }), course)).toEqual(course);
+        expect(horror.start!(1, pack({ 960: 2 }), { x: 2700, z: 3484, level: 0 })).toEqual({ x: 2544, z: 3569, level: 0 });
+        expect([horror.held!(1, pack({ 960: 2 })), horror.spent!(1, pack({ 960: 2 }))]).toEqual([[], []]);
+        // With the key: the lighthouse side, and only the planks and nails that the bridge still takes.
+        expect(horror.start!(1, pack({ 3848: 1 }), yard)).toBeUndefined();
+        expect([horror.held!(1, pack({ 3848: 1, 960: 2 })), horror.spent!(1, pack({ 3848: 1, 960: 2 }))]).toEqual([[3848], []]);
+        expect([horror.held!(1, pack({ 3848: 1, 960: 1 })), horror.spent!(1, pack({ 3848: 1, 960: 1 }))]).toEqual([[3848, 960, 1539, 1539, 1539, 1539], [960, 1539]]);
+        expect([horror.held!(1, pack({ 3848: 1 })), horror.spent!(1, pack({ 3848: 1 }))]).toEqual([[3848], [960, 1539, 2347]]);
+        expect(horror.start!(2, pack({}), yard)).toBeUndefined();
     });
 
     test('viking journal stages map Koschei Form 4 / 7-votes resumes cleanly', () => {
