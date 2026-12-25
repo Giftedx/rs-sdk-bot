@@ -308,11 +308,34 @@ export function advanceWhileOffline(world: SaveWorld, ticks: number, lockstep: b
     return json({start, tick: world.currentTick});
 }
 
+interface StandingPlayer { username: string; levels: ArrayLike<number>; client?: { state?: number } }
+const standing = (world: SaveWorld) => (world.players ?? []).filter(Boolean) as StandingPlayer[];
+/** ClientSocket.state is 1 from the login to the close. A dead client leaves a NullClientSocket with state 0. */
+const hasClient = (world: SaveWorld) => standing(world).some(p => p.client?.state === 1);
+const HITPOINTS = 3;
+
+// A crashed client leaves its character in the world, and a lockstep world parks with no client. This runs the ticks
+// that the character stands there alone: up to `ticks`, or until the engine takes the last player out. `low` is the
+// lowest Hitpoints of each player: 0 is a death.
+export function advanceWhileAlone(world: SaveWorld, ticks: number, lockstep: boolean): Response {
+    if (!lockstep || !world.cycle) return json({error: 'requires parked lockstep'}, 409);
+    if (!Number.isInteger(ticks) || ticks < 1 || ticks > 1000) return json({error: 'invalid wait'}, 400);
+    if (hasClient(world) || (world.loginRequests?.size ?? 0) > 0) return json({error: 'a client is connected'}, 409);
+    const start = world.currentTick, low: Record<string, number> = {};
+    for (let i = 0; i < ticks && standing(world).length; i++) {
+        world.cycle();
+        if (world.currentTick !== start + i + 1) return json({error: 'cycle did not advance'}, 500);
+        for (const p of standing(world)) low[p.username] = Math.min(low[p.username] ?? Infinity, p.levels[HITPOINTS]!);
+    }
+    return json({start, tick: world.currentTick, standing: standing(world).map(p => p.username), low});
+}
+
+const parkedLockstep = () => process.env.SIM_LOCKSTEP === '1' && process.env.SIM_DET === '1';
+
 export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (world: SaveWorld) => void): Response {
     const parts = new URL(req.url).pathname.split('/').filter(Boolean);
-    if (req.method === 'POST' && parts.length === 2 && parts[0] === 'offline') {
-        return advanceWhileOffline(world, Number(parts[1]), process.env.SIM_LOCKSTEP === '1' && process.env.SIM_DET === '1');
-    }
+    if (req.method === 'POST' && parts.length === 2 && parts[0] === 'offline') return advanceWhileOffline(world, Number(parts[1]), parkedLockstep());
+    if (req.method === 'POST' && parts.length === 2 && parts[0] === 'alone') return advanceWhileAlone(world, Number(parts[1]), parkedLockstep());
     if (req.method === 'POST' && parts.length === 1 && parts[0] === 'reset') {
         if (!isWorldIdle(world)) return json({error: 'world busy', tick: world.currentTick}, 409);
         if (!resetWorld) return json({error: 'reset unsupported'}, 501);
@@ -337,12 +360,15 @@ export function handleSaveRequest(world: SaveWorld, req: Request, resetWorld?: (
     return new Response(bytes.slice(), {headers});
 }
 
-// The logout packet can precede the engine's removal of a player and completion of the pending save.
+// The logout packet can precede the engine's removal of a player and completion of the pending save, and a killed
+// process is gone before the engine sees its socket close.
 // Wait before the first cycle only. Replaying a partially advanced request would duplicate world ticks.
 export async function serveSaveRequest(world: SaveWorld, req: Request, resetWorld?: (world: SaveWorld) => void): Promise<Response> {
-    if (req.method === 'POST' && new URL(req.url).pathname.startsWith('/offline/')) {
+    const path = new URL(req.url).pathname;
+    const ready = req.method !== 'POST' ? null : path.startsWith('/offline/') ? () => isWorldIdle(world) : path.startsWith('/alone/') ? () => !hasClient(world) : null;
+    if (ready) {
         const deadline = performance.now() + 3000;
-        while (!isWorldIdle(world) && performance.now() < deadline) await Bun.sleep(20);
+        while (!ready() && performance.now() < deadline) await Bun.sleep(20);
     }
     return handleSaveRequest(world, req, resetWorld);
 }
