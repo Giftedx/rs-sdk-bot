@@ -14,7 +14,7 @@ import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync} 
 import {join, resolve} from 'node:path';
 import {Refusal} from '../packages/core/src/known-name';
 import type {BenchCase} from '../scripts/measure/aio-bench-cases';
-import {gitCommit, refCommit} from './hosted-route';
+import {gitCommit, limitResetMs, refCommit} from './hosted-route';
 
 export const MAX_JOBS = 40;
 export const INITIAL_POLL_WAIT_MS = 10_000;
@@ -225,6 +225,12 @@ export type PollState =
     | { done: false }
     | { done: true; planFailed: boolean; conclusion?: string | null };
 
+/** What a failed look at the run means: an exhausted API limit waits for its reset (`waitMs`), and three other failures in a row end the wait (null). */
+export function afterFailedPoll(err: string, failures: number, resetMs: () => number = limitResetMs): {failures: number; waitMs: number} | null {
+    if (/rate limit/i.test(err)) return {failures, waitMs: Math.max(INITIAL_POLL_WAIT_MS, resetMs())};
+    return failures + 1 < 3 ? {failures: failures + 1, waitMs: 0} : null;
+}
+
 export function evaluatePollState(view: { status?: string; jobs?: { name: string; status: string; conclusion?: string | null }[] }): PollState {
     const jobs = view.jobs ?? [];
     const planJob = jobs.find(j => j.name === 'bench-plan');
@@ -321,16 +327,24 @@ if (import.meta.main) {
         process.exit(2);
     }
     // Wait for the bench jobs only: the other jobs of the workflow take longer and hold no bench result.
-    const deadline = Date.now() + 40 * 60_000;
+    let deadline = Date.now() + 40 * 60_000;
     if (startedFreshRun) await Bun.sleep(INITIAL_POLL_WAIT_MS);
     let pollFailures = 0;
     let pollIndex = 0;
     for (;;) {
         const res = gh(['run', 'view', run, '--json', 'status,jobs']);
         if (!res.ok) {
-            if (++pollFailures >= 3) {
+            const next = afterFailedPoll(res.err, pollFailures);
+            if (!next) {
                 console.error(`hosted-bench: could not inspect run ${run}: ${res.err.trim() || 'gh run view failed'}`);
                 process.exit(2);
+            }
+            pollFailures = next.failures;
+            if (next.waitMs) {
+                console.error(`hosted-bench: GitHub API rate limit reached; next check in ${Math.round(next.waitMs / 1000)} s`);
+                deadline += next.waitMs;
+                await Bun.sleep(next.waitMs);
+                continue;
             }
         } else {
             pollFailures = 0;
@@ -353,6 +367,8 @@ if (import.meta.main) {
     if (!download.ok) {
         console.error(`hosted-bench: artifact download failed for run ${run}: ${download.err.trim() || 'gh run download failed'}`);
     }
+    // One artifact for each runner. A runner with several seeds gives one result set for each seed.
+    const runners = readdirSync(dir).filter(n => n.startsWith('bench-')).length;
     const expanded = expandMultiSeedArtifacts(dir);
     const jobs = (existsSync(dir) ? readdirSync(dir) : []).filter(n => n.startsWith('bench-') && !expanded.has(n)).map(name => {
         // The artifact holds .practice/bench-cases, alone or beside the case logs.
@@ -364,6 +380,6 @@ if (import.meta.main) {
     });
     const {lines, failed, cases, noResult} = resultLines(jobs);
     console.log(lines.join('\n'));
-    console.log(`hosted-bench: run ${run}: ${cases - failed} of ${cases} cases passed${noResult ? `; ${noResult} ${noResult === 1 ? 'runner' : 'runners'} gave no result` : ''} on ${jobs.length} ${jobs.length === 1 ? 'runner' : 'runners'}; files in .practice/hosted-bench/${run}`);
+    console.log(`hosted-bench: run ${run}: ${cases - failed} of ${cases} cases passed${noResult ? `; ${noResult} ${noResult === 1 ? 'runner' : 'runners'} gave no result` : ''} on ${runners} ${runners === 1 ? 'runner' : 'runners'}; files in .practice/hosted-bench/${run}`);
     process.exit(!jobs.length ? 2 : failed || noResult ? 1 : 0);
 }
