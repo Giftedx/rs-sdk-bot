@@ -72,8 +72,11 @@ export async function runHerbPurse(account: string, level: number, cap: number):
     const wall = purseWall(combat);
     if (combat <= JOGRE_IGNORES_ABOVE) console.log(`PURSE_LOW_COMBAT ${JSON.stringify({ combat, ignoredAbove: JOGRE_IGNORES_ABOVE, wall: `${wall.x},${wall.z}`, needs: `food for level 53 jogres on the way, ${LOW_COMBAT_FOOD} taken from the bank` })}`);
 
-    const kitReady = () => purseSlots(pack()) >= PURSE_SLOTS && (inCave() || countById(pack(), COINS) >= (inKaramja() ? KARAMJA_SHIP_FARE : BOAT_COINS));
     const inKaramja = () => { const p = q.pos(); return !!p && inKaramjaIsland({ x: p.worldX, z: p.worldZ, level: p.level }); };
+    // The wall loop ended on low Hitpoints with no food in the pack: the next way takes food first.
+    let wantFood = false;
+    const kitReady = () => purseSlots(pack()) >= PURSE_SLOTS && (!wantFood || !!q.meal())
+        && (inCave() || countById(pack(), COINS) >= (inKaramja() ? KARAMJA_SHIP_FARE : BOAT_COINS));
     const way = async (): Promise<PurseRun> => {
         if (!kitReady()) {
             if (inCave()) await leaveJogreCave(q);
@@ -81,7 +84,8 @@ export async function runHerbPurse(account: string, level: number, cap: number):
             await depositAllExcept(prep, new Set([COINS]));
             const owned = bankCounts(s), held = countById(pack(), COINS);
             if (held + (owned[COINS] ?? 0) < BOAT_COINS) await q.fail(`${BOAT_COINS} coins needed for the boat, the account has ${held + (owned[COINS] ?? 0)}`);
-            const food = combat > JOGRE_IGNORES_ABOVE ? undefined : FOOD.find(id => (owned[id] ?? 0) > 0);
+            const food = combat > JOGRE_IGNORES_ABOVE && !wantFood ? undefined : FOOD.find(id => (owned[id] ?? 0) > 0);
+            if (wantFood && food === undefined) await q.fail(`the cave needs food at ${s.sdk.getSkill('Hitpoints')?.level} Hitpoints, the bank holds none`);
             await withdrawIdsChecked(prep, [
                 { id: COINS, amount: Math.max(0, BOAT_COINS - held) },
                 ...(food === undefined ? [] : [{ id: food, amount: Math.min(LOW_COMBAT_FOOD, owned[food]!) }]),
@@ -94,7 +98,7 @@ export async function runHerbPurse(account: string, level: number, cap: number):
             if (!inCave()) await q.fail('the cave entrance did not open');
         }
         console.log(`PURSE_START ${JSON.stringify({ ticks: s.tick() - start, herblore: xp(), wall: `${wall.x},${wall.z}`, slots: purseSlots(pack()) })}`);
-        return runPurseWall(s, { wall, targetXp, deadline: start + cap });
+        return runPurseWall(s, { wall, targetXp, deadline: start + cap, food: () => !!q.meal() });
     };
 
     let stop = '';
@@ -102,7 +106,8 @@ export async function runHerbPurse(account: string, level: number, cap: number):
         try {
             const run = await way();
             wallTicks += run.ticks; wallXp += run.xp; idle += run.idle; hpMin = Math.min(hpMin, run.hpMin);
-            if (run.end !== 'room' && run.end !== 'left') stop = run.end;
+            wantFood = run.end === 'hp';
+            if (!['room', 'left', 'hp'].includes(run.end)) stop = run.end;
         } catch (e) {
             stop = String(e).slice(0, 300);
         }
