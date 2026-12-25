@@ -2565,6 +2565,15 @@ test('Prayer tab names, levels and drains are the values of the content prayer t
 
 // A run with no goal text ends as "stopped", not "stopped:" with nothing after it.
 // The page has no race in the first seconds after a start of its server.
+test('chat: a line that is not from today shows its day',()=>{
+ const code=shell.split('\n').find(l=>l.startsWith('  const stamp=at=>'))!,now=new Date(2026,11,25,8,5);
+ class Clock extends Date{constructor(...a:any[]){super(...(a.length?a:[now.getTime()]) as [number]);}}
+ const stamp=new Function('Date',`${code};return at=>stamp(at).replace(/<[^>]+>/g,'');`)(Clock);
+ expect(stamp(new Date(2026,11,25,0,33).getTime())).toBe('[00:33] ');
+ expect(stamp(new Date(2026,11,24,23,59).getTime())).toBe('[24 Dec 23:59] ');
+ expect(stamp(new Date(2025,11,25,8,5).getTime())).toBe('[25 Dec 08:05] ');
+ expect(stamp(null)).toBe('');
+});
 test('chat: a finished stage of a run stays out before the page has the race',()=>{
  const code=shell.slice(shell.indexOf('  function chatFeed(){'),shell.indexOf('  // Desktop notifications'));
  const pushed:any[]=[];

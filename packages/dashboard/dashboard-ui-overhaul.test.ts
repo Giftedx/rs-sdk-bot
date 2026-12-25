@@ -794,6 +794,23 @@ test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, 
     expect(dash3.win.atlasClient.selectedPlugin()).toBe('boards');
 });
 
+test('the welcome card comes with the first data, whatever the 3D view does, and the owner gets none', () => {
+    for (const [mode, state] of [['3d', 'loading'], ['2d', 'unavailable'], ['3d', 'ready']] as const) {
+        const dash = mountDashboard({ owner: false });
+        dash.setViewer(mode, { state, origin: 'http://127.0.0.1:3100', url: '/viewer/' });
+        expect(dash.hud.querySelector('.visitor-backdrop')).toBeNull();
+        dash.setState({ now: 1000, bots: [] });
+        expect(dash.hud.querySelector('.visitor-backdrop .visitor-world')).not.toBeNull();
+        // It comes once.
+        dash.dispatchWindow('keydown', { key: 'Escape', target: dash.doc.activeElement, preventDefault() {}, stopPropagation() {} });
+        dash.setState({ now: 2000, bots: [] });
+        expect(dash.hud.querySelector('.visitor-backdrop')).toBeNull();
+    }
+    const owner = mountDashboard({ owner: true });
+    owner.setState({ now: 1000, bots: [] });
+    expect(owner.hud.querySelector('.visitor-backdrop')).toBeNull();
+});
+
 test('a visitor gets the race panel, its rail button and a welcome card that leads to it; without a race there is none of them', () => {
     const race = { at: 1000, target: 4000, best: { account: 'Best', times: { attack: 900, overall: 3000 } }, runs: [{ account: 'Racer', state: 'playing', clock: 700, times: { attack: 600, overall: null } }] };
     const visit = (state: any) => {
