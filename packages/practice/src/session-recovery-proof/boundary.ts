@@ -10,7 +10,7 @@ export const root=resolve(import.meta.dir,'../../../..'),engine=join(root,'vendo
 export const CONTROLLER_MARKER='packages/practice/src/session-recovery-proof.ts';
 export const sha=(b:string|Buffer)=>createHash('sha256').update(b).digest('hex'),hash=(p:string)=>sha(readFileSync(p));
 
-// The private world listens on 0.0.0.0 only (engine WebTransportServer.ts). On Windows 'localhost' tries ::1 first, where
+// The private world listens on IPv4 only (engine WebTransportServer.ts). On Windows 'localhost' tries ::1 first, where
 // another process can accept and drop the connection, and canBind checks IPv4 only. Clients use the IPv4 address the world binds.
 export const worldHost=(port:number)=>`127.0.0.1:${port}`;
 
