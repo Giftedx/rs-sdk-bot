@@ -120,11 +120,13 @@ try {
     if (!q.has(ITEM.armour) && stage < 7) {
     // 2. The 5 sewer valves (sewervalve3 left, rest right): walking/clicking next loc closes the valve ~mesbox automatically.
     //    They keep their places, so a player who killed Alomone does not turn them again.
-    if (stage < 6) for (const [i, v] of VALVES.entries()) {
-        await q.walk(`to valve ${i}`, [{ x: v.x, z: v.z, tol: 4 }]);
-        await q.step(`valve ${i}`, () => q.opLoc(loc(v), v.op), () => /large metal valve/i.test(dlg()), 10, 4);
+    if (stage < 6) {
+        for (const [i, v] of VALVES.entries()) {
+            await q.walk(`to valve ${i}`, [{ x: v.x, z: v.z, tol: 4 }]);
+            await q.step(`valve ${i}`, () => q.opLoc(loc(v), v.op), () => /large metal valve/i.test(dlg()), 10, 4);
+        }
+        q.milestone('valves');
     }
-    q.milestone('valves');
 
     // 3. The cave; Clivet sets 4 (good side) before jumping onto the raft and deleting himself.
     await q.walk('to cave', [{ x: CAVE.x, z: CAVE.z + 1, tol: 1 }]);
