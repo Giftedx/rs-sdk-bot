@@ -14,15 +14,13 @@
 import type { Session } from '../inprocess';
 import { currentHostedScope } from './host-scope';
 import { closeWithin, ledgers, logoutSession, sessionLogs, settling, stopSessionMonitors } from './monitors';
-import { isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
+import { borrowedFrom, isRelogEnded, latestSession, markRelogEnded, setLoginWait, setRelogPending, setSuccessor } from '../relog-chain';
 
-export { chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
+export { BORROWED_FROM, borrowedFrom, chainTick, isRelogEnded, isRelogPending, latestSession } from '../relog-chain';
 
 export const RELOG_REOPEN = Symbol.for('rsbot.relogReopen');
 export const RELOG_LOGOUT = Symbol.for('rsbot.relogLogout');
 export const RELOG_GATE = Symbol.for('rsbot.relogGate');
-export const BORROWED_FROM = Symbol.for('rsbot.borrowedFrom');
-export const borrowedFrom = (s: Session) => (s as Session & { [BORROWED_FROM]?: Session })[BORROWED_FROM];
 
 type Reopen = () => Promise<Session>;
 type Logout = () => Promise<void>;
