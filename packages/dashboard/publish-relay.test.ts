@@ -1,5 +1,6 @@
 import {describe,expect,test} from 'bun:test';
-import {controlView,publicView,trimState,withSides,WHY_LIMIT,FINISHED_KEEP,stateWarm} from './publish-relay';
+import {boardIdOf,ironmanBoards} from '../planner/src/ironman-hiscores';
+import {controlView,publicRace,publicView,trimState,withSides,WHY_LIMIT,FINISHED_KEEP,stateWarm} from './publish-relay';
 import {buildItemPrices} from './item-prices';
 import {buildItemExamine,projectItemExamine} from './item-examine';
 import {questPointObservation} from './goals';
@@ -137,6 +138,39 @@ describe('hosted views',()=>{
  test('a specialist run id reads as the skill specialist, not as the account name',()=>{
   const p=publicView({bots:[{name:'NockAndLoad'},{name:'Mineshafted'}],results:[{at:1,name:'NockAndLoad',ok:true,goal:'run-nockandload-fletching-specialist-1795166115412 [task-1a2b]'},{at:2,name:'Mineshafted',ok:true,goal:'run-mineshafted-mining-specialist-1795166115999'}]});
   expect(p.results.map((r:any)=>r.text)).toEqual(['Fletching specialist','Mining specialist']);
+ });
+});
+
+describe('the public race',()=>{
+ const BOARDS=['overall','attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','slayer','runecraft','questpoints'];
+ // Every field that a private race holds (packages/planner/src/race-splits.ts), and one unknown field at each level.
+ // The forecasts are 9,0xx, the current ticks of a stage 8,0xx: no such number may travel.
+ const split=(id:string,state:string,ticks:number|null)=>({id,label:'Secret label',state,ticks,delta:-7001,rank:3,leader:{name:'SecretLeader',ticks:7002,done:true},extra:'SecretSplit'});
+ const run=(state:string,splits:any[])=>({account:'Racer',state,note:'SecretNote',clock:5000,stage:{row:'secret-row',title:'SecretStage',detail:'SecretDetail',place:73,of:79,ticks:8001,planned:8002,idlePct:4},next:['SecretNext'],
+  splits,done:2,open:20,toBeat:-7003,score:7004,delta:7005,miss:7006,source:'SecretSource',waiting:['SecretWait'],extra:'SecretRun'});
+ // The owner's list stands in the order of the forecast: the last board of the hiscores is the next to close here.
+ const open=(ids:string[])=>ids.map((id,i)=>split(id,i?'open':'next',9000+i));
+ const race=(state='playing'):any=>({at:1000,snapshotAt:7007,target:{name:'SecretTarget',ticks:280_859,extra:'SecretTarget2'},
+  best:{account:'BestRun',score:7008,times:{...Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i])),secret:7009},extra:'SecretBest'},
+  finished:[{account:'SecretOther',score:7010,times:{overall:7011}}],faults:['SecretFault'],extra:'SecretRace',
+  runs:[run(state,[split('attack','done',900),split('questpoints','done',1200),...open(BOARDS.filter(id=>!['attack','questpoints'].includes(id)).reverse())])]});
+ test('it holds the account, its state, the clock, the closed boards, our best run and the ticks of rank 1, and nothing else',()=>{
+  const p=publicView({...state(),splits:race()});
+  expect(p.race).toEqual({at:1000,target:280_859,best:{account:'BestRun',times:Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i]))},
+   runs:[{account:'Racer',state:'playing',clock:5000,times:{...Object.fromEntries(BOARDS.map(id=>[id,null])),attack:900,questpoints:1200}}]});
+  // toEqual passes over a key with no value, so the keys are read from the text that travels.
+  const keys=new Set<string>();JSON.parse(JSON.stringify(p.race),(k,v)=>{if(k&&!/^\d+$/.test(k))keys.add(k);return v;});
+  expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','runs','state','target','times'].sort());
+  expect('splits' in p).toBe(false);expect(JSON.stringify(p)).not.toMatch(/secret|\b[789]0\d\d\b/i);
+ });
+ test('the boards stand in one fixed order, so the order of the plan does not travel',()=>{
+  const [r]=publicRace(race()).runs;
+  expect(Object.keys(r!.times)).toEqual(BOARDS);expect(ironmanBoards().map(b=>boardIdOf(b.category))).toEqual(BOARDS);
+ });
+ test('a held run and a run that is offline are both waiting, and a run with no best run and no target still travels',()=>{
+  expect(['playing','offline','held','done'].map(s=>publicRace(race(s)).runs[0]!.state)).toEqual(['playing','waiting','waiting','done']);
+  expect(publicRace({...race(),target:null,best:null,runs:[]})).toEqual({at:1000,target:null,best:null,runs:[]});
+  expect('race' in publicView({...state(),splits:null})).toBe(false);
  });
 });
 
