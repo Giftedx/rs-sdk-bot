@@ -271,6 +271,14 @@ export function checkBenchIdentity(text: string, row: SegmentRow, seed: number) 
     [row.key, true, 1, 1, row.ticks, row.endPlaytime, row.endFingerprint, true], row.key + ' settled result');
 }
 
+/** Adds the damage of each reason in the PRAYER_DAMAGE lines to `sum`. Only `protectable` fails the check, so a wrong reason must show here. */
+export function addDamage(sum: Record<string, number>, log: string): void {
+  for (const [, json] of log.matchAll(/^PRAYER_DAMAGE (\{.*\})/gm)) {
+    const { reason, damage } = JSON.parse(json!);
+    sum[reason] = (sum[reason] ?? 0) + damage;
+  }
+}
+
 function checkPrayerGuards(log: string, traces: string[], group: string): void {
   // Each login stops its own guard. Match the suffix from the worker to the actor
   // in the trace so a second main report cannot stand in for a missing helper.
@@ -734,6 +742,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
   let finalRelogs: ReturnType<typeof relogsOfSave> = null;
   const frozen99 = new Map<number, { playtime: number; relogs: number | null }>();
   const receiptIds: string[] = [];
+  const damage: Record<string, number> = {};
   const timings = [];
   const ends: StageEnd[] = [];
   let names: readonly (string | null)[] | undefined = target ? current : undefined;
@@ -768,6 +777,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     deepStrictEqual(records('PLAN_ROW_DONE').map(s => s.stage), ids);
     const account = states[0].account.toLowerCase();
     ok(account.length > 0);
+    addDamage(damage, log);
     const stageReceipts = records('STAGE_RECEIPT');
     deepStrictEqual(stageReceipts.map(r => r.stage), ids, name + ' STAGE_RECEIPT stages');
     if (target) checkReceiptPartners(group, segment.companions ?? [], stageReceipts, account);
@@ -958,6 +968,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     reconnectOrTakeoverLogins,
     receipts: receiptIds.length,
     packetAudit: target ? 'verified' as const : 'not evaluated' as const,
+    damageByReason: Object.fromEntries(Object.entries(damage).sort((a, b) => b[1] - a[1])),
     boards: scored,
     timings,
   };
