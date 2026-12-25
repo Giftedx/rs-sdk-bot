@@ -1463,7 +1463,7 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
     const quest = 'Sheep Shearer', balls = 23;
     return [
-        FREE_QUEST_RUNES_STEP,
+        { ...FREE_QUEST_RUNES_STEP, skipReason: 'practice' },
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
