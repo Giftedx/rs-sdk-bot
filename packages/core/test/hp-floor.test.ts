@@ -345,13 +345,16 @@ test('a poison tick with a big hit still in the window never escapes (route chai
     advance(1);
     expect(floor.line()).toEqual({ floor: 54, maxHit: 27 });
     advance(40);
+    expect(floor.poisonHit()).toBe(false);
     for (let k = 0; k < 6; k++) { poison(4); advance(30); }
+    expect(floor.poisonHit()).toBe(true);
     expect(lines.some(l => l.startsWith('HP_FLOOR escape '))).toBe(false);
     expect(floor.escaping()).toBe(false);
     expect(stops).toEqual([]);
     // An attacker's hit at the floor with no food still escapes.
     hit(4);
     advance(1);
+    expect(floor.poisonHit()).toBe(false);
     expect(lines.some(l => /^HP_FLOOR escape hp=44\/99 floor=54 /.test(l))).toBe(true);
 });
 

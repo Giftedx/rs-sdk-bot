@@ -225,6 +225,8 @@ export interface HpFloor {
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
+    /** True while the last loss of Hitpoints came from poison and not from a hit. */
+    poisonHit(): boolean;
     stop(): void;
 }
 
@@ -807,6 +809,7 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         },
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
+        poisonHit: () => lastPoisonTick > lastDropTick,
         stop,
     };
     activeFloors.add(handle);
