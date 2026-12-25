@@ -51,7 +51,7 @@ test('the panel says if the run takes Overall from rank 1, and the finish and th
  const splits=[{id:'overall',label:'Overall',state:'open',ticks:276503,delta:null,rank:null,leader:null}];
  const s:any=state(run({toBeat:-4356,splits}));s.splits.target={name:'<b>rival',ticks:280859};
  const html=race.html(s);
- expect(html).toContain('<strong class="ahead">4,356</strong><span>ahead of rank 1, forecast</span></div><p class="rc-goal" data-race-say="goal">279,859 left to take rank 1 &lt;b&gt;rival 280,859</p>');expect(html).toContain('<b>276,503</b>');
+ expect(html).toContain('<strong class="ahead">4,356</strong><span>ahead of rank 1, forecast</span></div><p class="rc-goal" data-race-say="goal">279,859 left to take rank 1, &lt;b&gt;rival 280,859</p>');expect(html).toContain('<b>276,503</b>');
  // The flag of rank 1 stands on the Overall lane, on the same axis as the clock.
  expect(html).toContain('<i class="rc-flag" style="left:99.01%">');
  s.splits.runs.push(run({account:'NotHaggis',toBeat:9}));expect(race.html(s)).toContain('<em class="behind">9 behind</em>');
@@ -93,9 +93,9 @@ test('the clock runs on in the world only, and stops a minute after the last rea
  const tick=(now:number)=>race.tick({querySelectorAll:(q:string)=>({'[data-race-ticks]':[el,of],'[data-race-end]':[line],'[data-race-say]':words})[q]},s,'DeadHaggis',now);
  tick(14_000);
  expect(el.textContent).toBe('1,010');expect(of.textContent).toBe('60 / 200');expect(line['--now']).toBe('50.00%');
- expect(words.map(w=>w.textContent)).toEqual(['490','left to take rank 1','490 left to take rank 1 rival 1,500','ticks played, 7 min']);
+ expect(words.map(w=>w.textContent)).toEqual(['490','left to take rank 1','490 left to take rank 1, rival 1,500','ticks played, 7 min']);
  s.splits.target.ticks=1005;tick(14_000);
- expect(words.map(w=>w.textContent).slice(0,3)).toEqual(['5','too late to take rank 1','5 too late to take rank 1 rival 1,005']);
+ expect(words.map(w=>w.textContent).slice(0,3)).toEqual(['5','too late to take rank 1','5 too late to take rank 1, rival 1,005']);
 });
 
 // ---- the clock follows the world ----
@@ -314,6 +314,28 @@ test('a visitor sees the clock, the closed boards and our best run, and no part 
  for(const part of ['rc-stage','rc-sum','All runs','place '])expect(html).not.toContain(part);
  expect(race.has(s)).toBe(true);expect(race.playing(s)).toBe('DeadHaggis');expect(race.lines(s,'DeadHaggis')).toEqual([['Board clock','900',900,''],['Boards','2 / 22']]);
  expect(race.rowText(s,'deadhaggis')).toBe('Racing: 2 of 22 boards · 900 ticks');expect(race.rowText(s,'Other')).toBe('');
+});
+test('a visitor reads if the run takes Overall from rank 1, how sure that is, and the ticks that are left for it',()=>{
+ // `finish` is the Overall forecast of the run. Rank 1 stands at 4,000 and the clock at 900.
+ const html=(over:any,closed?:string[])=>race.html(visitor({finish:3500,miss:100,...over},closed),'DeadHaggis');
+ const winning=html({});
+ expect(winning).not.toMatch(/undefined|NaN|null|Secret/);
+ expect(winning).toContain('<strong class="ahead">500</strong><span>ahead of rank 1, forecast</span><span>give or take 100</span></div>');
+ expect(winning).toContain('<p class="rc-goal" data-race-say="goal">3,100 left to take rank 1 at 4,000</p>');
+ expect(html({finish:4500})).toContain('<strong class="behind">500</strong><span>behind rank 1, forecast</span>');
+ expect(html({miss:501})).toContain('<strong class="">500</strong><span>ahead of rank 1, forecast</span><span>too close to call</span>');
+ expect(html({miss:null})).toContain('<span>ahead of rank 1, forecast</span></div>');
+ // Overall names its forecast. Each other open board says only that it is open.
+ const rows=[...winning.matchAll(/<li class="rc-split open" title="([^"]+)"/g)].map(m=>m[1]!);
+ expect(rows.filter(t=>t.includes('forecast'))).toEqual(['Overall is open\nBest finished it at 1,000\nforecast finish at 3,500 ticks']);expect(rows).toHaveLength(20);
+ // A finish that is made is no forecast.
+ const made=html({},['attack','overall']);expect(made).not.toContain('forecast');expect(made).not.toContain('rc-goal');expect(made).toContain('<span>ahead of rank 1</span><span>rank 1 at 4,000</span>');
+});
+test('the words of the head card move with the clock',()=>{
+ const say=(key:string)=>({dataset:{raceSay:key},textContent:''}),words=['played','left','take','goal'].map(say);
+ const at=(over:any)=>{race.tick({querySelectorAll:(q:string)=>q==='[data-race-say]'?words:[]},visitor(over),'x',10_000);return words.map(w=>w.textContent);};
+ expect(at({finish:3500})).toEqual(['ticks played, 6 min','3,100','left to take rank 1','3,100 left to take rank 1 at 4,000']);
+ expect(at({finish:3500,clock:4600,state:'offline'})).toEqual(['ticks played, 31 min','600','too late to take rank 1','600 too late to take rank 1 at 4,000']);
 });
 // The hosted page reads a file that can be 10 minutes old.
 const late=(ms:number,over:any={})=>({...visitor(over),now:10_000+ms,hosted:{at:12_000,kind:'public'},hostedAge:ms-2_000});

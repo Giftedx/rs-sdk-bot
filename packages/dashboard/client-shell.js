@@ -3248,7 +3248,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const opener=document.activeElement;
     const back=document.createElement('div');back.className='visitor-backdrop';
     const card=document.createElement('div');card.className='visitor-card';card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','visitor-card-title');card.tabIndex=-1;
-    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots race, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world, and the gold names are our team of bots. They race for 22 public high score boards on one clock. Each game tick costs a tick on every board that is still open.</p><div class="visitor-card-actions">'+(window.atlasRace?.has(S)?'<button data-card="race">See the race</button>':'')+'<button data-card="tour">Tour the accounts</button>'+(window.atlasRace?.has(S)?'':'<button data-card="boards">See the hiscores</button>')+'<button data-card="close">Just watch</button></div>';
+    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots race, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world, and the gold names are our team of bots. They race for 22 public high score boards on one clock. Each game tick costs a tick on every board that is still open.</p><div class="visitor-card-actions">'+(window.atlasRace?.has(S)?'<button data-card="race">See the race</button>':'')+'<button data-card="tour">Tour the accounts</button>'+(window.atlasRace?.has(S)?'':'<button data-card="boards">See the hiscores</button>')+'<button data-card="close">Just watch</button></div><p class="visitor-world" hidden></p>';
     const dismiss=act=>{const owned=back.contains(document.activeElement);back.remove();if(act==='tour')tourSet(true);else if(act==='boards'||act==='race')showPlugin(act);if(opener?.isConnected&&(owned||document.activeElement===document.body))opener.focus?.({preventScroll:true});};
     back.onclick=e=>{if(e.target===back){dismiss('close');return;}const a=e.target.closest('[data-card]')?.dataset.card;if(a)dismiss(a);};
     back.onkeydown=e=>{
@@ -3257,6 +3257,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     };
     back._dismiss=()=>dismiss('close');
     back.append(card);hud.append(back);
+    if(typeof showViewerStatus==='function')showViewerStatus();
     (card.querySelector('[data-card="race"]')||card.querySelector('[data-card="tour"]')||card).focus?.({preventScroll:true});
   }
   function openShot(s,opener){

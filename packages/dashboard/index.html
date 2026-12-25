@@ -316,6 +316,9 @@ function showViewerStatus(){
     if(!number){number=document.createElement('span');number.setAttribute('aria-hidden','true');notice.append(number);}
     if(number.textContent!==say)number.textContent=say;notice.style.setProperty('--loaded',(file.loaded/file.total*100).toFixed(1)+'%');
   }
+  // The dim layer of the welcome card hides this line, so the card says the same words.
+  const card=$('.visitor-world'),told=notice.hidden?'':notice.textContent;
+  if(card&&card.textContent!==told){card.textContent=told;card.hidden=!told;}
   $('#mw').classList.toggle('loading3d',mode==='3d'&&VIEWER.state!=='ready');
   $('#b3').textContent=['checking','loading'].includes(VIEWER.state)?'3D…':'3D';
 }

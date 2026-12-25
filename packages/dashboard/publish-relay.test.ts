@@ -1,6 +1,7 @@
 import {describe,expect,test} from 'bun:test';
+import {readFileSync} from 'node:fs';
 import {boardIdOf,ironmanBoards} from '../planner/src/ironman-hiscores';
-import {controlView,publicRace,publicView,trimState,withSides,WHY_LIMIT,FINISHED_KEEP,stateWarm} from './publish-relay';
+import {controlView,publicRace,publicView,trimState,withSides,WHY_LIMIT,FINISHED_KEEP,IDLE_TICKS,stateWarm} from './publish-relay';
 import {buildItemPrices} from './item-prices';
 import {buildItemExamine,projectItemExamine} from './item-examine';
 import {questPointObservation} from './goals';
@@ -251,6 +252,19 @@ test('public bots carry no position, pack or goal fields',()=>{
  }
  expect(Object.keys(p.icons)).toEqual(['Rune pickaxe']);
  expect(JSON.stringify(p.bots)).not.toMatch(/3201|Copper ore|mine copper|supply_chain/);
+});
+
+test('one still tick does not make an account idle on the public page: the tick statistics decide, as for the owner',()=>{
+ const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+ expect(html).toContain(`const IDLE_TICKS=${IDLE_TICKS};`);
+ const word=new Function(`const IDLE_TICKS=${IDLE_TICKS};${html.split('\n').find(l=>l.includes('const st=b=>'))!.trim()};return b=>st(b)[1];`)();
+ const row=(action:string|null,still?:number)=>({name:'Worker',at:5,fresh:true,inWorld:true,operation:'observed',action,...(still===undefined?{}:{tickStats:{currentStandStill:still}})});
+ for(const [action,still,says] of [['idle',1,'playing'],['idle',IDLE_TICKS-1,'playing'],['idle',IDLE_TICKS,'idle'],['idle',undefined,'idle'],['move',0,'playing'],[null,undefined,'playing']] as const){
+  const bot=row(action,still),shown=publicView({now:10,bots:[bot]}).bots[0];
+  expect([word(bot),word(shown)]).toEqual([says,says]);
+  // The statistics themselves stay with the owner.
+  expect('tickStats' in shown).toBe(false);
+ }
 });
 
 test('public examine facts retain exact carried IDs without selecting hidden same-name bank or practice descriptions',()=>{

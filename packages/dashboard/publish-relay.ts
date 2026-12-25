@@ -165,6 +165,8 @@ export function controlView(state:any,controlMeta:any){
  const control=controlMeta?{...meta,...(Array.isArray(meta.capabilities)?{capabilities:meta.capabilities.map((c:any)=>c&&Array.isArray(c.checks)?{...c,checks:c.checks.map(({id,phase,timeoutMs}:any)=>({id,phase,timeoutMs}))}:c)}:{})}:null;
  return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,hosted:{at:Date.now(),kind:'control'}};
 }
+// An account that stands still for this many ticks is idle (index.html has the same number).
+export const IDLE_TICKS=10;
 // The public page is open to anyone with its link, rival players included. It carries a whitelist, so a new state
 // field stays private until it is added here: each bot's levels, quests, worn items and ranks, and other players.
 // A bot's position (pos, live, and the tiles of the floor items near it), its pack and its goal (the goal texts, the
@@ -316,6 +318,8 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
   if(Object.hasOwn(b,'hpAt')){const at=observedAt(copy.hpAt,s.now),accountAt=observedAt(copy.at,s.now);copy.hpAt=at!==null&&accountAt!==null&&at<=accountAt?at:null;}else delete copy.hpAt;
   if(Object.hasOwn(b,'questPoints'))copy.questPoints=publicQuestPoints(copy.questPoints,s.now);else delete copy.questPoints;
   if(copy.death)copy.death={at:copy.death.at,text:'died'};
+  // The action is that of one tick, and a visitor reads this file for ten minutes: one still tick is not an idle account.
+  if(copy.action==='idle'&&b.tickStats&&!(b.tickStats.currentStandStill>=IDLE_TICKS))delete copy.action;
   return copy;
  });
  const out:any=pick(s,PUBLIC_KEYS);

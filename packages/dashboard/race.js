@@ -141,8 +141,10 @@
 
     /** The words of the head card that move with the clock. tick() and the first markup take them from here. */
     function clockWords(race, clock, tickMs) {
-        const left = race.target ? race.target.ticks - clock : 0, take = left < 0 ? 'too late to take' : 'left to take';
-        return { played: `ticks played, ${span(clock, tickMs)}`, ...(race.target && { left: num(Math.abs(left)), take: take + ' rank 1', goal: `${num(Math.abs(left))} ${take} ${rankOne(race.target)}` }) };
+        const target = race.target, played = `ticks played, ${span(clock, tickMs)}`;
+        if (!target) return { played };
+        const left = num(Math.abs(target.ticks - clock)), take = `${clock > target.ticks ? 'too late' : 'left'} to take rank 1`;
+        return { played, left, take, goal: `${left} ${take}${target.name ? ', ' + target.name : ' at'} ${num(target.ticks)}` };
     }
 
     /**
