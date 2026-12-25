@@ -99,6 +99,8 @@ export const runsInPlay = <R extends Pick<NeedRun, 'state' | 'note'>>(runs: read
 export const needsTitle = (count: number): string => count === 0 ? 'Nothing needs you.' : count === 1 ? '1 thing needs you:' : `${count} things need you:`;
 
 const IDLE_WORDS = { still: 'stands still', dialogue: 'waits in a dialogue', window: 'waits in an open window' } as const;
+/** The names that Windows gives a program, where they tell a reader nothing. */
+const PROGRAMS: Readonly<Record<string, string>> = { MsMpEng: 'Windows Defender' };
 const DOWN_WORDS: Readonly<Record<string, string>> = { 'swarm.ts': 'no bot starts', 'fleet-agent.ts': 'nothing saves the fleet data and no merged commit goes live' };
 
 function runNeeds(r: NeedRun): Need[] {
@@ -133,7 +135,7 @@ export function needs(f: NeedFacts, now: number): Need[] {
 
     const { cpu, cores, top = [], freeGB, floorGB } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
     const late = f.page === 'slow' ? ` The dashboard did not answer in ${PAGE_WAIT_MS / 1000} s.` : '';
-    if (busy) add('cpu', 'machine', `The CPU is at ${Math.round(cpu)}%${playing ? ` while ${playing.account} plays` : ''}${top.length ? `: ${top.slice(0, 3).map(x => `${x.name} ${x.cores.toFixed(1)}`).join(', ')}${cores ? ` of ${cores} cores` : ''}` : ''}.${late} Start no heavy job.`);
+    if (busy) add('cpu', 'machine', `The CPU is at ${Math.round(cpu)}%${playing ? ` while ${playing.account} plays` : ''}${top.length ? `: ${top.slice(0, 3).map(x => `${PROGRAMS[x.name] ?? x.name} ${x.cores.toFixed(1)}`).join(', ')}${cores ? ` of ${cores} cores` : ''}` : ''}.${late} Start no heavy job.`);
     if (freeGB != null && floorGB != null && freeGB < floorGB + FREE_MARGIN_GB) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free, and the floor is ${floorGB.toFixed(1)} GiB. Start nothing.`);
     if (f.page === 'down') add('page', 'machine', 'The dashboard does not run. Run bun packages/dashboard/server.ts in the main checkout.');
     else if (late && !busy) add('page', 'machine', `${late.trim()} Read the end of .practice/dashboard.err.log.`);

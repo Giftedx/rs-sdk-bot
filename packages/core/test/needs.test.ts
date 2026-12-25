@@ -78,7 +78,7 @@ describe('needs', () => {
     test('the PC: refused logins, a full CPU, little memory, a silent dashboard', () => {
         expect(only({ loginsRefusedBy: ['A', 'B', 'C', 'D'] }).text).toStartWith('No account can log in, because the last session of A, B, C and 1 more has no end.');
         const host = { cpu: 96.4, cores: 16, top: [{ name: 'MsMpEng', cores: 2.91 }, { name: 'chrome', cores: 1.9 }], freeGB: 9, floorGB: 4 };
-        expect(only({ host }).text).toBe('The CPU is at 96% while HaggisNew plays: MsMpEng 2.9, chrome 1.9 of 16 cores. Start no heavy job.');
+        expect(only({ host }).text).toBe('The CPU is at 96% while HaggisNew plays: Windows Defender 2.9, chrome 1.9 of 16 cores. Start no heavy job.');
         // The full CPU is the usual cause of a late answer, so the two are one need.
         expect(only({ host, page: 'slow' }).text).toContain('of 16 cores. The dashboard did not answer in 3 s. Start no heavy job.');
         expect(only({ page: 'slow' })).toEqual({ id: 'page', panel: 'machine', text: 'The dashboard did not answer in 3 s. Read the end of .practice/dashboard.err.log.' });
