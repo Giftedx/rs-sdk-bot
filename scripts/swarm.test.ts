@@ -1008,7 +1008,7 @@ test('a run another job of the account started is foreign to a job that is off o
     expect(foreignRun(planned, planned[0]!, { revision: 'changed-mission' })).toBe(false);
 });
 
-import { SWARM_STOP, clearSwarmStop, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState } from '../packages/fleet/src/swarm';
+import { SWARM_STOP, clearSwarmStop, controllerStoppedEnd, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState, supervisorEndLine } from '../packages/fleet/src/swarm';
 
 for(const [enabled,stopAll,label] of [[false,false,'disabled job'],[true,true,'global stop']] as const){
     test(`a running ${label} preserves the owner's pause through automatic resume`,()=>{
@@ -1086,6 +1086,23 @@ test('the controller knows its own stop files, and a standing job retries the en
     expect(standingRetryable('stopped after 1 runs', prayerTruncated, true, { BONE_RESERVE: '6' })).toBe(false);
     expect(standingRetryable('blocked after 1 runs', 'fail no progress: target unreachable')).toBe(true);
     expect(standingRetryable('blocked after 1 runs', prayerNotExhausted, true, { BONE_RESERVE: '6' })).toBe(true);
+});
+
+test('a standing job starts again after a controller stop that its worker answered with RESULT ok', () => {
+    // The last lines of the rune rock watcher when the controller gave its lease back for a reload.
+    const status = 'ok runite-spotter changes=4 end=stop';
+    const result = 'RESULT ok runite-spotter site=heroes-runite ahead=2 changes=4 end=stop stopped=fleet controller lease unavailable';
+    const own = supervisorEndLine('SUPERVISE end done after 3 runs')!;
+    expect(standingRetryable(own, status)).toBe(false);
+    const end = controllerStoppedEnd(own, result);
+    expect(end).toBe('stopped after 3 runs');
+    expect(standingRetryable(end, status)).toBe(true);
+    for (const text of Object.values(SWARM_STOP)) expect(controllerStoppedEnd('done after 1 runs', `RESULT ok watch end=stop stopped=${text}`)).toBe('stopped after 1 runs');
+    // A finished job, an owner's stop text and each other end keep the reason of the supervisor.
+    expect(controllerStoppedEnd('done after 1 runs', 'RESULT ok runite-spotter site=heroes-runite ahead=2 changes=4 end=done')).toBe('done after 1 runs');
+    expect(controllerStoppedEnd('done after 1 runs', 'RESULT ok watch end=stop stopped=hold offline until the GE pilot')).toBe('done after 1 runs');
+    expect(controllerStoppedEnd('gave-up after 4 runs', result)).toBe('gave-up after 4 runs');
+    expect(controllerStoppedEnd('exit unknown', undefined)).toBe('exit unknown');
 });
 
 test('a finite standing job opts out of standing retries', () => {
