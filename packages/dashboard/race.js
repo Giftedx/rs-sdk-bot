@@ -116,7 +116,7 @@
         const part = percent(s.ticks, s.planned || 0);
         return `<div class="rc-stage" title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
 <div class="rc-bar${over ? ' over' : ''}" role="img" aria-label="${Math.round(part)}% of the usual ticks"><i style="width:${part.toFixed(1)}%"></i></div>
-<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of recent stage ticks with no action">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
+<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 

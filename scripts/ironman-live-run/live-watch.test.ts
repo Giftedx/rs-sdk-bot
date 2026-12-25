@@ -123,3 +123,9 @@ test('attacks with no damage, drop or quest change for 600 ticks are still COMBA
     const refused = dropCamp(false);
     expect(refused.codes.at(-1)).toContain('COMBAT_STAGNATION');
 });
+
+test('the health line tells the ticks in which nothing ran from the idle ticks of a fight', () => {
+    const line = (tickStats?: object) => analyzeLiveStatus(baseStatus({ ledger: { ticks: 1000, idle: 402 }, ...(tickStats ? { tickStats } : {}) }), null).summaryLine;
+    expect(line({ standStill: 18 })).toContain(' idle=40.2% still=1.8% combos=');
+    expect(line()).toContain(' idle=40.2% combos=');
+});
