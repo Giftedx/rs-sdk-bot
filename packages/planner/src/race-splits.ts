@@ -148,8 +148,8 @@ export interface RowWork { qp: number; xp: Readonly<Record<string, number>> }
  */
 export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean; hunts?: readonly DropHunt[] }
 
-/** The kills and the ticks of one hunt for a drop. */
-export interface DropHunt { item: number; kills: number; drops: number; ticks: number }
+/** The kills and the ticks of one hunt for a drop. `item` is an id, or the name when the log gives only that. */
+export interface DropHunt { item: number | string; kills: number; drops: number; ticks: number }
 
 /**
  * Rows that share work: what one run does in the first row, another run does in the next one. Only a whole block compares.
@@ -191,9 +191,12 @@ function sameWork(a: RowWork | null, b: RowWork | null, skills = Object.keys({ .
     });
 }
 
-/** The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. `passes` come from blockPasses. */
+/**
+ * The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. A pass
+ * of no ticks is a row that the run skipped, so it shows no pace. `passes` come from blockPasses.
+ */
 export function goldPasses(plan: readonly string[], passes: readonly RowPass[]): Map<string, RowPass> {
-    const byRow = Map.groupBy(passes.toSorted((a, b) => a.ticks - b.ticks), p => p.row);
+    const byRow = Map.groupBy(passes.filter(p => p.ticks > 0).sort((a, b) => a.ticks - b.ticks), p => p.row);
     return new Map([...new Set(plan.map(blockOf))].flatMap(row => {
         const list = byRow.get(row) ?? [];
         const usual = list.map(p => list.filter(q => sameWork(p.work, q.work))).reduce((most, l) => l.length > most.length ? l : most, []);
@@ -212,7 +215,7 @@ export function goldSplits(gold: ReadonlyMap<string, RowPass>): Gold | null {
  * for as many drops, at the pace of the best pass. It counts only a drop that both passes hunted.
  */
 function dropLuck(pass: RowPass, best: RowPass): number {
-    const hunt = (p: RowPass, item: number) => (p.hunts ?? []).filter(h => h.item === item)
+    const hunt = (p: RowPass, item: DropHunt['item']) => (p.hunts ?? []).filter(h => h.item === item)
         .reduce((sum, h) => ({ kills: sum.kills + h.kills, drops: sum.drops + h.drops, ticks: sum.ticks + h.ticks }), { kills: 0, drops: 0, ticks: 0 });
     let luck = 0;
     for (const item of new Set(pass.hunts?.map(h => h.item))) {
