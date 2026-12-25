@@ -3,7 +3,7 @@
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
 import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
-import { hasSessionPrayerGuard, holdSessionPrayer, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
+import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { scriptStopHolds } from '../../packages/core/src/stop-hold';
@@ -796,9 +796,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // The state of a continue click on a script's last page (TALK_EARLY): the page reads closed on it.
     let closedAt = -1;
+    // The box "Congratulations, you just advanced a magic level." belongs to no script, and the next command closes it on
+    // the server. Inside a step it counts as closed: a step that waits for an NPC's page would end on the box of the
+    // teleport before it, with nothing sent (the Rising Sun barmaid after the Falador Teleport).
+    let steps = 0;
+    const levelUpBox = (): boolean => levelUpDialog({ dialog: { isOpen: true }, recentDialogs: st()?.recentDialogs }, -Infinity, lite);
     const dialogOpen = (): boolean => {
         if (closedAt === s.tick()) return false;
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
+        if (steps > 0 && levelUpBox()) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
     const delayedModals = delayedModalTable();
@@ -1209,6 +1215,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     };
     // Sends, then waits up to `ticks` for `ok`; retries. A stray dialog page is clicked through between tries.
     const step = async (label: string, send: () => unknown, ok: () => boolean, ticks = 20, tries = 3): Promise<void> => {
+        steps++;
+        try { await stepTries(label, send, ok, ticks, tries); } finally { steps--; }
+    };
+    const stepTries = async (label: string, send: () => unknown, ok: () => boolean, ticks: number, tries: number): Promise<void> => {
         for (let i = 0; i < tries; i++) {
             await guard(label);
             if (ok()) return;
