@@ -16,7 +16,7 @@ test('the shears bridge crossing applies only to the observed Varrock surface ha
     expect(woolBridgePlan(from, { ...to, x: 3153 })).toBeUndefined();
 });
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
-import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool } from '../src/gather/foraging';
+import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeGroundShears } from '../src/gather/foraging';
 
 function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2, flickEvery = 0 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
@@ -788,3 +788,30 @@ test('runWool starting underground routes via goTo instead of raw walkPath', asy
     }
 });
 
+test('the ground shears are clicked again when the server drops a click', async () => {
+    const take = async (dropped: number, stock = true) => {
+        let tick = 0, clicks = 0;
+        const listeners = new Set<() => void>();
+        const state = { player: { worldX: 3151, worldZ: 3305, level: 0 }, inventory: [] as { id: number; count: number }[], groundItems: stock ? [{ id: 1735, x: 3152, z: 3306 }] : [] };
+        const timer = setInterval(() => { tick++; for (const l of [...listeners]) l(); }, 0);
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+            ended: new Promise(() => {}),
+            sdk: { getState: () => state },
+            direct: async () => {
+                if (++clicks > dropped) { state.groundItems = []; state.inventory.push({ id: 1735, count: 1 }); }
+                return { success: true };
+            },
+        } as unknown as Session;
+        const error = await takeGroundShears(s, () => false).then(() => '', e => String(e));
+        clearInterval(timer);
+        return { clicks, tick, error, held: state.inventory.length };
+    };
+    expect(await take(0)).toMatchObject({ clicks: 1, error: '', held: 1 });
+    const again = await take(1);
+    expect(again).toMatchObject({ clicks: 2, error: '', held: 1 });
+    expect(again.tick).toBeLessThan(12);
+    expect(await take(9)).toMatchObject({ clicks: 4, error: 'Error: ground shears pickup unobserved (stuck)', held: 0 });
+    expect(await take(0, false)).toMatchObject({ clicks: 0, error: 'Error: ground shears unavailable' });
+});

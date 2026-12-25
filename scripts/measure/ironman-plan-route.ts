@@ -77,16 +77,16 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  * sessionGroups): one runner invocation from `from` (or the start) to `to` (or the first gap row), so a chain proof
  * plays the session edges of the live run. `perRow` gives one segment and one login for each row: the independent
  * stage audit and the stage probe of route-chain.ts replay single rows. `staged` gives the partner rows the staged
- * partner presets of the session rehearsal. `cut` plays each row in two entries with a logout at `tick` between them
- * (cut-row.ts), for the stage probe.
+ * partner presets of the session rehearsal. `cut` plays each row in two entries with a logout or a crash at `tick` between
+ * them (cut-row.ts), for the stage probe.
  */
 export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut };
-export type RowCut = { tick: number; tasks: number };
+export type RowCut = { tick: number; tasks: number; crash?: true };
 
-/** The cut of route-chain.ts --cut-tick and --cut-tasks, which its bench child reads from the environment. */
+/** The cut of route-chain.ts --cut-tick, --cut-crash and --cut-tasks, which its bench child reads from the environment. */
 export function rowCutOf(env: Readonly<Record<string, string | undefined>>): RowCut | undefined {
     if (!env.PRACTICE_CUT_TICK) return undefined;
-    const cut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0) };
+    const cut: RowCut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0), ...(env.PRACTICE_CUT_CRASH === '1' ? { crash: true } : {}) };
     if (!Number.isSafeInteger(cut.tick) || cut.tick < 1 || !Number.isSafeInteger(cut.tasks) || cut.tasks < 0) throw new Error('Invalid practice cut');
     return cut;
 }
@@ -96,7 +96,7 @@ function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
     return {
         ...rest,
         script: 'scripts/measure/cut-row.ts',
-        args: ['--cut-tick', String(cut.tick), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
+        args: ['--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
         pass: s => cutPassed(s, cut.tasks, seg.pass),
         // A second entry that ends after its Slayer tasks leaves the row open.
         ...(checkSaves && !cut.tasks ? { checkSaves } : {}),

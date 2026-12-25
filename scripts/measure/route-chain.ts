@@ -10,7 +10,7 @@
 // the cached state.
 //
 // One independent stage from a traced session: --probe smith-15-unlock --hydrate-from <seed directory> --seed 9
-// The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-tasks <k>] (cut-row.ts)
+// The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-crash] [--cut-tasks <k>] (cut-row.ts)
 // The same stage with the goods of a live account: --goods <id>, and the goods in ROUTE_GOODS (live-goods.ts)
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
 //          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
@@ -1182,7 +1182,7 @@ if (import.meta.main) {
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
-  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), goods = value('--goods');
+  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), goods = value('--goods');
   const deadline = !probe ? undefined : cutTick || goods ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
@@ -1196,9 +1196,10 @@ if (import.meta.main) {
       if (probeTo) throw Error('A cut needs one stage: --probe <stage> --cut-tick <n>');
       process.env.PRACTICE_CUT_TICK = cutTick;
       process.env.PRACTICE_CUT_TASKS = cutTasks ?? '';
-    }
+      process.env.PRACTICE_CUT_CRASH = cutCrash ? '1' : '';
+    } else if (cutCrash) throw Error('--cut-crash needs --cut-tick <n>');
     pinProbeSettings(sets, !!probeTo);
-  } else if (cutTick || cutTasks || goods) throw Error('--cut-tick and --goods need --probe <stage>');
+  } else if (cutTick || cutTasks || cutCrash || goods) throw Error('--cut-tick and --goods need --probe <stage>');
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
