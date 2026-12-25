@@ -199,18 +199,10 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
     const start = s.tick();
     const recipe = stallRecipes().find(r => r.name === 'stealing_bakery_stall');
     if (!recipe) throw Error('stealing_bakery_stall recipe missing');
-    const clientSight = o.sight ?? (await stallSight(s, recipe));
-    const sight: StallSight =
-        clientSight ??
-        ((x, z, toX, toZ) =>
-            geometricStallSight(
-                x,
-                z,
-                toX,
-                toZ,
-                (s.sdk.getState()?.nearbyLocs ?? []).filter(l => /stall/i.test(l.name)).map(l => ({ x: l.x, z: l.z, width: 2, length: 2 })),
-            ));
     const ownerSight: StallSight = o.sight ?? ((x, z, toX, toZ) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS));
+    // A guard looks past the same boxes and barrel, and past each stall that shows.
+    const stalls = o.sight ?? (await stallSight(s, recipe));
+    const sight: StallSight = (x, z, toX, toZ, level) => ownerSight(x, z, toX, toZ, level) && (!stalls || stalls(x, z, toX, toZ, level));
     const keep = o.keep ?? (() => true);
     const isLoot = (id: number) => (BAKER_STALL_FOOD as readonly number[]).includes(id);
     const loot = () => countWhere(s.sdk.getInventory(), i => isLoot(i.id));

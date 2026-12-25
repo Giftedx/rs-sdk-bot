@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { canReachLocal, canStepLocal, clientReach } from '../src/reach';
+import { canReachLocal, canStepLocal, clientBlocked, clientReach } from '../src/reach';
 
 // A 10x10 open scene with a wall on the east side of column x=4 (blocks moves between x=4 and x=5).
 const W_E = 0x8, W_W = 0x80, SOLID = 0x200000;
@@ -58,4 +58,15 @@ test('stamp-reused BFS and out-of-scene slow fallback match exact reachability a
     expect(canReachLocal(wide, { lx: -2, lz: 2 }, { lx: 3, lz: 2 })).toBe(true);
     expect(canReachLocal(wide, { lx: 1, lz: 2 }, { lx: -2, lz: 2 })).toBe(true);
     expect(canReachLocal(wide, { lx: 0, lz: 2 }, { lx: 105, lz: 2 }, { maxSteps: 20 })).toBe(false);
+});
+
+test('a tile that a loc fills is blocked, a tile behind a wall is not, and a tile outside the scene is unknown', () => {
+    const flags = new Int32Array(104 * 104);
+    flags[4 * 104 + 2] = W_E;
+    flags[5 * 104 + 2] = W_W | 0x100;
+    const client = { collision: [{ flags }], minusedlevel: 0, mapBuildBaseX: 3000, mapBuildBaseZ: 3000, ensureCollision() {} };
+    const at = (x: number, z: number) => clientBlocked(client, { x, z, level: 0 });
+    expect([at(3004, 3002), at(3005, 3002), at(3006, 3002)]).toEqual([false, true, false]);
+    expect([at(2999, 3002), at(3104, 3002)]).toEqual([null, null]);
+    expect(clientBlocked({}, { x: 3004, z: 3002, level: 0 })).toBeNull();
 });

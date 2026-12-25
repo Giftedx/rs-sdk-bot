@@ -217,6 +217,38 @@ test('bakerSeesTile uses east stall blockers so the west side is shielded from t
     expect(bakerSeesTile(BAKER_TUCK_TILE, bakerWest, ownerSight)).toBe(false);
 });
 
+test('the line of sight is the one of the server, with blockers on any tile', () => {
+    const rsmod = require('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder') as typeof import('../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder');
+    const X = 1000, Z = 1000, SIZE = 12, LOC_BLOCKS_SIGHT = 131072;
+    let seed = 7;
+    const roll = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    let blind = 0, seen = 0;
+    for (let round = 0; round < 40; round++) {
+        const blockers = Array.from({ length: 6 }, () => ({ x: X + roll(SIZE), z: Z + roll(SIZE), width: 1 + roll(2), length: 1 + roll(2) }));
+        for (let x = X - 1; x <= X + SIZE + 1; x++) for (let z = Z - 1; z <= Z + SIZE + 1; z++) {
+            const on = blockers.some(b => x >= b.x && x < b.x + b.width && z >= b.z && z < b.z + b.length);
+            rsmod.__set(x, z, 0, on ? LOC_BLOCKS_SIGHT : 0);
+        }
+        for (let i = 0; i < 400; i++) {
+            const [x, z, toX, toZ] = [X + roll(SIZE), Z + roll(SIZE), X + roll(SIZE), Z + roll(SIZE)];
+            const server = rsmod.hasLineOfSight(0, x, z, toX, toZ, 1, 1, 1, 1, 0);
+            if (geometricStallSight(x, z, toX, toZ, blockers) !== server) throw Error(`${x},${z} -> ${toX},${toZ} server=${server} ${JSON.stringify(blockers)}`);
+            if (server) seen++;
+            else blind++;
+        }
+    }
+    expect(Math.min(seen, blind)).toBeGreaterThan(1_000);
+    for (let x = X - 1; x <= X + SIZE + 1; x++) for (let z = Z - 1; z <= Z + SIZE + 1; z++) rsmod.__set(x, z, 0, 0);
+});
+
+test('the Baker sees the tucked tile past the corner of the boxes', () => {
+    const sight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
+    const baker = (x: number, z: number) => [{ id: 571, name: 'Baker', x, z, inCombat: false }];
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2671, 3313), sight)).toBe(true);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2672, 3314), sight)).toBe(true);
+    expect(bakerSeesTile(BAKER_TUCK_TILE, baker(2670, 3313), sight)).toBe(false);
+});
+
 test('pickBakerEastTile prefers the tucked tile, switches to shielded west side when Baker watches, or returns null', () => {
     const sight = (x: number, z: number, toX: number, toZ: number) => geometricStallSight(x, z, toX, toZ, BAKER_EAST_BLOCKERS);
     expect(pickBakerEastTile(BAKER_TUCK_TILE, [], sight, sight)).toEqual(BAKER_TUCK_TILE);
