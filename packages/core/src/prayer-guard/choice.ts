@@ -7,6 +7,8 @@ const PROTECT_ITEM = 8;
 const LEVEL: Record<number, number> = { 1: 4, 2: 7, 4: 13, 5: 16, 8: 25, 10: 31, 11: 34, 12: 37, 13: 40, 14: 43 };
 // Strength and Attack prayers, the strongest first (5%, 10%, 15%).
 const STRENGTH = [10, 4, 1], ATTACK = [11, 5, 2];
+/** A Strength or Attack prayer: it helps only while the account attacks. */
+export const isOffencePrayer = (prayer: number): boolean => STRENGTH.includes(prayer) || ATTACK.includes(prayer);
 const best = (prayers: readonly number[], level: number): number | null => prayers.find(i => level >= LEVEL[i]!) ?? null;
 
 const PROTECT_FROM: Record<AttackStyle, number> = { melee: PROTECT.melee, ranged: PROTECT.missiles, magic: PROTECT.magic };

@@ -3,6 +3,7 @@ import {
     backFirst,
     believedPrayers,
     chooseWantedPrayers,
+    isOffencePrayer,
     intendToggle,
     MAX_FLICKED,
     planPrayerTransition,
@@ -98,7 +99,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
     let flicksPaused = false;
     // Scoped protection requests (hold.ts protectSessionPrayer): keeps guard ownership and 0-drain flicking.
     const forcedProtects: { index: number; steady: boolean; startedOff: boolean }[] = [];
-    const heldProtections = new Set<number>();
+    const heldPrayers = new Set<number>();
     let stopped = false, flickAt = -Infinity, threatAt = -Infinity, threatNow = false, activeThreat = false;
     let scriptPrayerAt = -Infinity, scriptPrayers: number[] = [], inputTick = -1, inputs = 0;
     let pending: Pending = { kind: 'none' };
@@ -259,7 +260,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             if (holders === 0 && scriptPrayers.includes(prayer)) stats.yielded = true;
             scriptPrayers.push(prayer);
             scriptPrayerAt = now; owned.clear(); inputs++;
-            if (holders && forcedProtects.some(scope => scope.index === prayer && scope.startedOff)) heldProtections.add(prayer);
+            // A fight loop can end while a box is open, with its Strength and Attack prayers on. They drain three points
+            // where the overhead alone drains one, so the guard owns them after the hold and drops them with no attack pending.
+            if (holders && (isOffencePrayer(prayer) || forcedProtects.some(scope => scope.index === prayer && scope.startedOff))) heldPrayers.add(prayer);
             if (holders === 0) stats.manual = true;
             // The script chose from the prayers before a flick in progress. The flick finishes first, so the script's
             // button acts on those prayers; two ticks later the repair turns on a chosen prayer the state shows off.
@@ -899,7 +902,7 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
         holders++;
         // Keep responsibility for guard-owned prayers across a hold (both auto-enabled protection and forced scopes).
         // Otherwise the guard loses ownership on release and keeps flicking them forever during calm/skilling tasks.
-        for (const index of owned.keys()) heldProtections.add(index);
+        for (const index of owned.keys()) heldPrayers.add(index);
         resume = []; expect = null; owned.clear(); pending = { kind: 'none' }; pendingResend = false; retaliate = null; lastEngagedNpcIndex = null;
         let held = true;
         return { release: () => {
@@ -907,9 +910,9 @@ export function startPrayerGuard(s: GuardSession, o: PrayerGuardOptions = {}) {
             held = false;
             if (--holders) return;
             if (!stats.manual && !stats.yielded) {
-                for (const index of heldProtections) owned.set(index, s.tick());
+                for (const index of heldPrayers) owned.set(index, s.tick());
             }
-            heldProtections.clear();
+            heldPrayers.clear();
         } };
     };
     const protectGuard = (prayerIndex: number, mode?: 'steady') => {

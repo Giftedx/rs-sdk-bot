@@ -1354,6 +1354,48 @@ test('prayer inputs sent under a hold leave automatic and forced protection on a
     guard.stop();
 });
 
+test('attack prayers that a fight loop leaves on go off after its hold, also when the loop presses them once more', () => {
+    for (const again of [false, true]) {
+        const { w, s, client, advance } = world({ level: 47 });
+        const guard = startPrayerGuard(s, { offence: true });
+        const scope = protectSessionPrayer(s.sdk, PROTECT.melee);
+        advance(4);
+        const press = (...prayers: number[]) => { for (const prayerIndex of prayers) client.executeBotAction({ type: 'togglePrayer', prayerIndex }); };
+        const held = holdSessionPrayer(s.sdk);
+        press(10, 11);
+        advance(3);
+        expect(on(w)).toEqual([10, 11, PROTECT.melee]);
+        // The kill opens a box, so the loop sends no button before its release.
+        w.window = true;
+        held.release();
+        advance();
+        w.window = false;
+        advance();
+        if (again) {
+            // The guard turned both off in this tick, and the state still shows them on.
+            const second = holdSessionPrayer(s.sdk);
+            press(10, 11);
+            second.release();
+        }
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        const drains = w.drains;
+        client.executeBotAction({ type: 'interactLoc', x: 1, z: 1, locId: 2186, optionIndex: 1 });
+        advance(12);
+        expect(on(w)).toEqual([PROTECT.melee]);
+        expect(w.drains - drains).toBeLessThanOrEqual(3);
+        // The next fight gets an attack prayer from the guard again.
+        w.npcs = [cow(32768 + 7)];
+        advance();
+        client.executeBotAction({ type: 'interactNpc', npcIndex: 3, optionIndex: 2 });
+        advance(3);
+        expect(w.active[10]).toBe(true);
+        scope.release();
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
 test('a holder turns its protection prayer off before the release: the guard flicks one that is left on to the end', () => {
     for (const left of [true, false]) {
         const { w, s, client, advance } = world({ level: 45 });
