@@ -276,7 +276,9 @@ function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | n
 }
 
 /**
- * Escapes active combat safely before session teardown or failure logout.
+ * Escapes active combat safely before session teardown or failure logout. An account that was hit and has no attacker near
+ * any more stays where it is: the logout presses until the 16 ticks after the hit are over (logout.rs2), and a new attacker
+ * interrupts it (confirmedLogout). A teleport there would send the next row off from another town.
  */
 export async function safeEscapeCombat(s: Session | null | undefined, opts: SafeEscapeOptions = {}): Promise<void> {
     if (!s || !s.sdk) return;
@@ -301,9 +303,15 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
             && n.hp !== 0
             && (n.distance ?? 99) <= 12
             && hasAttackOption(n)
-            && (isNpcTargetingMe(st, n, selfSlot) || (inWildy && (n.distance ?? 99) <= 8)),
+            && (isNpcTargetingMe(st, n, selfSlot) || (p.combat?.targetType === 'npc' && p.combat.targetIndex === n.index)
+                || (inWildy && (n.distance ?? 99) <= 8)),
     );
-    const why = p.combat?.inCombat ? 'in combat' : recentHit ? 'recent hit' : attacker ? 'attacker near' : null;
+    const fought = !!p.combat?.inCombat || recentHit;
+    const why = attacker ? 'attacker near'
+        : !fought ? null
+        : inWildy || p.combat?.targetType === 'player' ? 'fight with players near'
+        : p.hp * 2 < p.maxHp ? 'hit with low Hitpoints'
+        : null;
     if (!why) return;
     console.log('ESCAPE_COMBAT ' + JSON.stringify({
         account: s.name, why, npc: attacker ? { id: attacker.id, name: attacker.name, distance: attacker.distance } : null,
