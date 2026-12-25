@@ -792,14 +792,20 @@ export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[
 }
 
 /** New runs that play the stored order of an older run. An entry of the account's own wins. */
-export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain' };
+export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain', WeeHaggis: 'HardRockCafe' };
+
+/** The name in the seeds file whose order and cuts `account` plays. Its practice proof in ready-rows.json has this name too. */
+export function ironmanOrderName(account: string, path = IRONMAN_SEEDS_FILE): string {
+    const raw = JSON.parse(pinnedSource(path)) as { accounts?: Record<string, string[]> };
+    return raw.accounts?.[account] ? account : IRONMAN_ORDER_OF[account] ?? account;
+}
 
 /** The realistic order one live account plays (the seeds file's `accounts`): the shared order with the rows it has
  *  played kept in place and the rest ordered from its own state. Undefined when the account has none. */
 export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;
     const raw = JSON.parse(pinnedSource(path)) as { accounts?: Record<string, string[]> };
-    const order = raw.accounts?.[account] ?? raw.accounts?.[IRONMAN_ORDER_OF[account] ?? ''];
+    const order = raw.accounts?.[ironmanOrderName(account, path)];
     return order ? [...order] : undefined;
 }
 
@@ -807,7 +813,7 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
 export function loadIronmanAccountCuts(account: string | undefined, path = IRONMAN_SEEDS_FILE): string[] {
     if (!account || !existsSync(path)) return [];
     const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
-    return [...raw.cuts?.[account] ?? []];
+    return [...raw.cuts?.[ironmanOrderName(account, path)] ?? []];
 }
 
 /** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */

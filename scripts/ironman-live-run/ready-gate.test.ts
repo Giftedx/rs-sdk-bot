@@ -64,6 +64,11 @@ describe('ready gate', () => {
                 expect(readyStopOf(readyStopLines(stop!, run.length).at(-1))).toEqual({ stage: stop!.stage, row: stop!.row });
             }
             expect(readyCut(stages, proof([...cuts].reverse()), own).stop).toBeNull();
+            // A run that plays the stored order by another name plays its cuts and takes its proof.
+            usePlanAccount('WeeHaggis');
+            expect(planCuts()).toEqual(cuts);
+            expect(cutOrder()).toEqual(own);
+            expect(readyCut(planStages(), loadReadyRows(), cutOrder())).toEqual({ run: planStages(), stop: null });
         } finally {
             if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
             else usePlanAccount(prevAcc);
