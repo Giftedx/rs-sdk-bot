@@ -71,6 +71,9 @@ export const BENCH_JOB_FILES: Record<string, unknown> = {
   [CUT_JOB_PATH]: { family: 'inventory', recipe: 'cut-dragonstone', target: 10, batch: 10, cap: 2000, returnTicks: 300, members: true, bank: { x: 3092, z: 3243, level: 0 }, site: { x: 3092, z: 3243, level: 0 } },
 };
 
+/** The combat skills of an Iron Man run at its herb row: combat 113, above the limit of the cave's jogres. */
+const PURSE_SKILLS = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Agility: 99 } as const;
+
 const CHICKEN_FIXTURE: SaveConfig = {
   position: { x: 3092, z: 3247, level: 0 },
   skills: { Attack: 20, Strength: 20, Defence: 20, Hitpoints: 30 },
@@ -1717,6 +1720,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 3253, z: 3420, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 97, Magic: 99, Agility: 99 },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         bank: [{ id: 329, count: 60 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 554, count: 40 }] } },
+    // Herblore on the Rogue's Purse wall of the Pothole cave: 76,818 XP (1,230 herbs) from the cave entrance, with the way
+    // to the wall and out of the cave in the ticks.
+    { key: 'extra:herb-purse', script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: ['71', 'CAP=2500'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && Number(/^RESULT ok herb-purse .*"xpPerTick":([\d.]+)/m.exec(s)?.[1] ?? 0) >= 57, output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2831, z: 9520, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: 12 }, inventory: [] } },
+    // The whole way with a full pack: from the Ardougne bank, and from the Legends' Guild, where the row before it ends.
+    ...([['travel', 2655, 3283], ['legends', 2728, 3348]] as const).map(([name, x, z]): BenchCase => ({
+      key: `extra:herb-purse-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: ['TARGET_LEVEL=71', 'CAP=3000'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: 12 },
+        inventory: Array.from({ length: 28 }, () => ({ id: 1511, count: 1 })), bank: [{ id: 995, count: 25_000 }] },
+    })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
     ...([['', 57, 57], ['-short', 5, 26]] as const).map(([name, left, target]): BenchCase => ({
