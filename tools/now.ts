@@ -19,6 +19,7 @@ import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
 import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
+import {age} from '../packages/core/src/needs';
 import {ideaLines,repoReader} from './capabilities';
 
 type BrainChain = { account: string; goal?: string; step?: string };
@@ -75,13 +76,7 @@ export function readSyncedLeases(dir:string):SyncedLease[]|null{
     });}catch{return null;}
 }
 
-export function age(ms:number):string{
-    const s=Math.max(0,ms)/1000;
-    if(s<90)return `${Math.round(s)} s`;
-    if(s<5400)return `${Math.round(s/60)} min`;
-    if(s<172800)return `${(s/3600).toFixed(1)} h`;
-    return `${(s/86400).toFixed(1)} d`;
-}
+export {age};
 const gb=(n:number|null|undefined)=>n==null?'?':n.toFixed(1);
 // Counts the values and names the owners of each value that is not `quiet`: "running 24, exit orphaned 2 (A, B)".
 function tally(rows:{key:string;name:string}[],quiet:string[]=[]):string{
