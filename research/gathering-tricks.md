@@ -205,6 +205,39 @@ gives 1,957 ticks (652 rolls); at the measured 3.06 ticks a cycle, about 2,000. 
 2,257. Gap: practice preset runs to Fishing 80, not a live run from 78 to 99; spot moves over 2,000 ticks are in the
 3.06 only as far as these runs saw them.
 
+## Fish and cook at the Lumbridge river
+
+**Claim:** Fishing 74 to 99 and Cooking 33 to 99 take 142 ticks less at the Lumbridge river than at Shilo Village, and the
+river needs no quest. The bot fishes trout and salmon with the knife reset and cooks each load on the permanent fire at
+(3245,3246). It uses no bank and makes no fire.
+**Conditions:** `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`
+(`packages/workers/src/gather/fishing.ts` `runLumbridgeFlyCooking`), a knife, a normal log and 5,000 coins. Gerrant in Port
+Sarim sells the rod and 598 feathers for 4,376 coins. The south spots are 10 to 11 steps from the fire, the north spots 18
+to 21. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and goes to that tile, and `FISH_KIT_ALSO=<id,...>` takes one of each of
+these items out of the bank with it.
+**Evidence:** ticks of hosted run 51752929176 (lockstep, `bun tools/hosted-bench.ts`):
+
+| Case | What it plays | Seed 7 | Seed 8 | Seed 9 |
+|---|---|---|---|---|
+| `extra:fish-cook-lumbridge-fire` | the row from the Port Sarim dock, with the shop | 4,143 | 4,068 | 4,102 |
+| `extra:fish-cook-shilo-fire` | the row at Shilo Village with the same levels (`FISH_COOK_FIRE=1`, first step) | 4,277 | 4,246 | 4,216 |
+| `extra:river-order-plain` | Sea Slug, Imp Catcher and the walk to Bob's shop, without the row | 961 | 955 | 957 |
+| `extra:river-order-kit` | the same, the kit bought before Imp Catcher and the row after it | 4,938 | 4,859 | 4,955 |
+| `extra:river-order-first` | the same, the row before Imp Catcher | 5,104 | 5,122 | 5,068 |
+| `extra:river-order-castle` | the row from the castle kitchen, the kit in the pack | 3,973 | 4,013 | 3,959 |
+| `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each of 3 relogs | 4,190 | 4,142 | 4,159 |
+| `extra:river-stop-at-fire` | a start at Fishing 96 in the shut fire house, raw and cooked fish in the pack | 931 | 871 | 944 |
+
+`extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 3,977, 3,904 and
+3,998 ticks. `extra:fish-cook-lumbridge-fire` plays 22 or 23 loads: 2,220 to 2,292 ticks to fish and to walk back to the
+spots, 1,677 to 1,705 to walk to the fire and cook, and 120 to 137 from the shop to the river.
+On the live world the fire serves each player at the same time, and a spot is not used up. The spots move between the south
+and the north. The bot takes the spot with the shortest way to it and to the fire. When both schools go north while it
+stands in the south with 17 or more raw fish, it cooks them first. The door of the house at (3246,3244) shuts 500 ticks after
+each open, and the bot opens it from each side. An empty shelf at Gerrant fills by one feather a tick, so the row ends with
+`wait_offline` and the run waits logged out.
+**Gap:** practice only. The row ends with 22 or 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
+
 ## Contested respawns: the take on the first state
 
 **Claim:** a bot takes a contested respawn (a ground obj such as grapes or snape grass, or a loc such as a rock or a

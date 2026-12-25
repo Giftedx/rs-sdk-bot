@@ -105,7 +105,9 @@ margin of 1.4x to 2.3x.
   and `[oplocu,_cooking_fire]` (`skill_cooking/scripts/cooking.rs2:2`) only gates the Fremennik fires. The nearest
   one to the fly spot is inside the Lumbridge general store at **(3214,3249)**, 25 tiles west of the spot, north of
   the spider bank. Other cooking locs near Lumbridge: range (3230,3196), fire (3245,3246) in the goblin camp east of
-  the river, fireplace (3100,3256) in Draynor (map scan with `packages/knowledge/src/jm2.ts`).
+  the river, fireplace (3100,3256) in Draynor (map scan with `packages/knowledge/src/jm2.ts`). The fire is 10 steps from
+  the south fly spots, and `FISH_BANK=lumbridge` cooks there
+  ([gathering-tricks](gathering-tricks.md#fish-and-cook-at-the-lumbridge-river)).
 - **Levels and XP** (`cooking_generic.dbrow`): raw chicken 1 (30 XP), trout 15 (70 XP), salmon 25 (90 XP). At 25x
   that is 750 / 1,750 / 2,250 XP. Cooking 15 is 1,860 XP on this curve (`xpForLevel`), so 3 cooked chickens reach it.
 - **Burn chance** (`stat_random`, `engine/script/handlers/PlayerOps.ts:591-599`: success if
