@@ -69,7 +69,7 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 - `pray-finish` and the nine late quest rows (`qp-free-late` to `qp-fenkenstrain`) come after `legends-quest`, before the Runecraft and Slayer rows.
 - `ranged-30-unlock` comes last. It skips itself at Ranged 99.
 
-On hosted practice the 22 board times of the order sum to 1,630,530 (mean of 16 seeds, 7 to 22: 51827216810, 51829021286, 51834361197). The order of HaggisNew sums to 1,854,526 (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 17,600.
+On hosted practice the 22 board times of the order sum to 1,630,530 (mean of 16 seeds, 7 to 22: 51827216810, 51829021286, 51834361197). The order of HaggisNew sums to 1,854,526 (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 17,600. The commit that passes the strict check gives 1,620,848 (seeds 7 to 12, 51855714391).
 
 The table gives the board ticks that each cut saves on the rows that it changes, with the standard error. The first eight rows were measured with Slayer before the late quests:
 
@@ -92,6 +92,7 @@ The table gives the board ticks that each cut saves on the rows that it changes,
 - Without Horror from the Deep before the Slayer row, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
 - The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
 - The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.7. Below that share the row walks to Varrock for chaos runes and leaves the mine on foot, about 900 ticks more with one board open.
+- The strict check (`tools/ironman-receipts.ts --qualify`) passes on seeds 7, 8 and 9 of 51855714391.
 - **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
@@ -119,10 +120,14 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 
 Cuts below 1,000 board ticks:
 
+- `lundail-fewer-laws` 660 to 1,355: the early Lundail trip buys 94 laws, and 29 to 35 are left at the second trip (5 seeds). With 65 laws the coin farms of the first rows are shorter, and those of the later rows longer.
+- `haunted-trout` 855: trout from Barbarian Village feed the boss fight of the Haunted Mine in place of sharks from Catherby. The trip takes about 214 ticks against 556, and 10 of 16 seeds make it.
 - `fish-paste-on-arena-walk` 900: the purse holds 2 to 122 coins there, and the paste costs 47 to 71.
 - `rune-hide-bodies` 600: 7 to 9 dragon hides fit in the pack.
 - `slayer-dagannoth-prayer` 500: one wrong tick costs five blocked swings.
 - `rune-scale-at-dragons` 400: 4 of 19 practice accounts make the scale trip.
+
+One idea has no price: HaggisNew played the last 60,000 Slayer XP without law runes. A Guild visit that also buys the laws of the late rows saves about 350 ticks a task (ESTIMATE). It needs the coins for about 26 more laws.
 
 Do not build these cuts, because the numbers refute them:
 
@@ -162,6 +167,8 @@ A process that dies leaves the character alone in the world. `bun tools/cut-swee
 - 13 of the 163 accounts died in that time, all in `slayer-99`, `monkey-madness` and `qp-troll-chain`. A death empties the pack: the coins, the enchanted gem, the monkey bones.
 - A crash costs a row 534 ticks in the median of 73 stops (302 to 3,190). A planned stop costs -2 to 126 ticks in the median of three sweeps.
 - These stops do not go on: `underground-pass` at 75% (a planned stop fails there too), `qp-troll-chain` at 75% (the way out of Troll Stronghold) and at 50% after a death, `monkey-madness` at 75% with no Prayer points, and `qp-frem-ikov-misc` at 50% on seed 9.
+- These planned stops do not go on (51829231333 and 51782009217): `underground-pass` at 70% (stage 2, no resume from 2135,4579), `qp-mid-late` at 70% (Tai Bwo Wannai Trio, journal stage -1 at 2767,3167), `qp-fenkenstrain` at 70% (the dark stairs of the Haunted Mine, stage 7) and `qp-early-xp` at 25% (the gate of the Sinclair house at 2741,3555).
+- Two whole routes stopped with no repair: the jail of Monkey Madness (51800109697, seed 9) and Elvarg after the last meal (51804265435, seed 9).
 - **Gap:** no stop has played a restart within the 500 ticks, where the new login takes the standing character over. The watchdog looks each 5 minutes, which is 750 ticks.
 
 ## Contested sites and shop shelves
