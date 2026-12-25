@@ -74,17 +74,28 @@ export interface TeleportLoopOptions {
 }
 export interface TeleportLoopResult { ok: boolean; level: number; xp: number; trips: number; essence: number; ticks: number; failure?: string }
 
+/**
+ * Casts from the pack until `landed`, at most three times. teleport.rs2 takes the runes on the tick of the cast and drops the cast with
+ * no message when a random event is due: law runes that stay in the pack for 5 ticks show it. One dropped cast in the Haunted Mine sent
+ * the account out on foot, 304 to 309 ticks (hosted run 51833626953).
+ */
+export async function castUntilLanded(s: Session, spell: string, landed: () => boolean, stop: () => boolean = () => false): Promise<boolean> {
+    const laws = () => countById(s.sdk.getInventory(), LAW_RUNE);
+    for (let attempt = 0; attempt < 3 && !stop() && !landed(); attempt++) {
+        const before = laws(), sent = s.tick();
+        await s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: 'SDK' });
+        await waitUntil(s, () => stop() || landed() || (s.tick() - sent >= 5 && laws() === before), { timeoutTicks: 8 });
+    }
+    return landed();
+}
+
 /** Casts from the pack, up to three times. True when the player stands at the landing. */
 export async function castTeleport(s: Session, to: { spell: string; x: number; z: number }, stop: () => boolean): Promise<boolean> {
     const near = () => {
         const p = s.sdk.getState()?.player;
         return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 12;
     };
-    for (let attempt = 0; attempt < 3 && !stop() && !near(); attempt++) {
-        await s.direct({ type: 'clickComponent', componentId: componentId(to.spell), reason: 'SDK' });
-        await waitUntil(s, () => stop() || near(), { timeoutTicks: 8 });
-    }
-    return near();
+    return castUntilLanded(s, to.spell, near, stop);
 }
 
 /** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe or a staff of water
