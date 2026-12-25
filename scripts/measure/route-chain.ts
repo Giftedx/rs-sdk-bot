@@ -28,7 +28,7 @@
 // route-chain job adds their folders to its cache before the chain walk.
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
@@ -369,6 +369,17 @@ function goodsStart(save: string, seed: number, id: string): string {
   // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
   const shops = save + '.shops.json';
   writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
+  return copy;
+}
+
+/** The start save of a span probe. A session reads the empty shops beside its save, and the row saves of a whole route have
+ *  none, so a copy starts with full shops. */
+export function spanStart(save: string, seed: number, out = join(OUT_ROOT, 'probes', `seed-${seed}`)): string {
+  if (existsSync(save + '.shops.json')) return save;
+  const copy = join(out, basename(save));
+  mkdirSync(out, { recursive: true });
+  writeFileSync(copy, readFileSync(save));
+  writePracticeShops(copy, {});
   return copy;
 }
 
@@ -1241,8 +1252,9 @@ if (import.meta.main) {
     console.log(`ROUTE_CHAIN_SEEDS ${JSON.stringify({ route: route.name, seeds: list, ticks, failed: reports.map(r => r?.failed ?? null), median: okTicks.length ? okTicks[Math.floor((okTicks.length - 1) / 2)] : null })}`);
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
+  const probeSave = (save: string) => goods ? goodsStart(save, seed, goods) : probeTo ? spanStart(save, seed) : save;
   const opts: ChainOpts = probe
-    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: goods ? goodsStart(probeStart(hydrateFrom!, seed, probeFrom!), seed, goods) : probeStart(hydrateFrom!, seed, probeFrom!) }
+    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeSave(probeStart(hydrateFrom!, seed, probeFrom!)) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (parallelCheckpoints && !guessSlice) {
