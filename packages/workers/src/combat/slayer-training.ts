@@ -392,6 +392,11 @@ export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
 
 /** Runes and level for a Trollheim Teleport. The spell also needs Eadgar's Ruse. */
 export const canCastTrollheim = (inv: Stock, magic: number): boolean => magic >= 61 && countById(inv, 563) >= 2 && countById(inv, 554) >= 2;
+/** True when the route planner takes the Trollheim Teleport: with the runes of the pack, or after a bank stop on the way. The
+ *  teleport lands behind Dad's arena, so a walk to the arena's west gate then crosses it backwards and stops at the gate
+ *  (hosted run 51730926751, extra:slayer-row-spare-alch seed 11). Two laws more pay for the way to the bank. */
+export const trollheimRunes = (pack: Stock, bank: Stock, magic: number): boolean => canCastTrollheim(pack, magic)
+    || (countById(pack, 563) + countById(bank, 563) >= 4 && canCastTrollheim([...pack, ...bank], magic));
 
 /** Runes and level for a Camelot Teleport, which lands 32 tiles from the Seers bank. */
 export const canCastCamelot = (inv: Stock, magic: number): boolean => magic >= 45 && countById(inv, 563) >= 1 && countById(inv, 556) >= 5;
@@ -2351,7 +2356,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
             const eadgar = (questFlags(s.client) ?? []).some(f => /eadgar/i.test(f.name) && f.state === 'complete');
-            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && canCastTrollheim(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1))) {
+            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1))) {
                 // The SDK walk opens the arena gates only on the way back (actions-helpers.ts isPassage). walkPath opens them.
                 await walk(TROLL_ARENA_WEST, 1);
                 if (!stop()) await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
