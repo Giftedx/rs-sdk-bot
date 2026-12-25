@@ -2,7 +2,9 @@
 // The account banks its pack and its worn items first, so a death there costs only the walk back.
 // Usage: bun scripts/route/bone-yard.ts <account> [prayer level] [CAP=<ticks>] [KEEP_BONES=<count>]
 // KEEP_BONES: the plain bones that the pack holds at the end, for a later quest.
-import { finish, openBot } from '../../packages/core/src/bot';
+import { rechargePrayerNearest } from '../../packages/core/src/altar';
+import { PRAYER_ALTARS } from '../../packages/core/src/altar-catalog';
+import { finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { accountServer } from '../../packages/core/src/ironman-status';
 import { objSpawns } from '../../packages/core/src/spawn-index';
 import { isInputDelayed } from '../../packages/core/src/sustain';
@@ -19,6 +21,12 @@ const FOOD = [379, 373, 385, 361, 365, 329, 333] as const;
 const FOOD_PACK = 10;
 const VARROCK_RUNES = [{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 554, amount: 1 }];
 const YARD_ENTRY = { x: 3229, z: 3741, tol: 6 };
+/** The altar beside the way from the Varrock Teleport to the Wilderness, about 19 ticks more. */
+const WAY_ALTARS = PRAYER_ALTARS.filter(a => a.name === 'Varrock East Church Altar');
+/** The Varrock Teleport and 74 tiles. A plan that walks from a far bank costs hundreds. */
+const ALTAR_COST = 120;
+/** The skeletons take up to 30 prayer points in a trip, and the rows after it meet more attackers before an altar. */
+const YARD_PRAYER = 60;
 const MAX_TRIPS = 5;
 /** Below this many Prayer XP a tick over a whole window another player takes the bones, and the dragons or giants pay more. */
 const SLOW_XP_A_TICK = 12;
@@ -40,7 +48,14 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
     const meals = food === undefined ? 0 : Math.max(0, Math.min(FOOD_PACK, owned[food]!, PACK_SLOTS - runes.length - keep));
     await withdrawIdsChecked(q, [...runes, ...(meals ? [{ id: food!, amount: meals }] : [])]);
     console.log(`BONE_YARD_KIT ${JSON.stringify({ food: food ?? null, teleport, bank: Object.keys(bank).length })}`);
-    await fromBank(q, () => q.travel('to the bone yard', YARD_ENTRY));
+    await fromBank(q, async () => {
+        if (teleport && ((q.st() as any)?.prayers?.prayerPoints ?? 0) < YARD_PRAYER) {
+            const altar = await rechargePrayerNearest(s, await getWorld(), { altars: WAY_ALTARS, maxCost: ALTAR_COST, legTimeoutTicks: 150 });
+            // Without the points the trip still pays: the skeletons hit for 3 at most.
+            if (!altar.ok) console.log(`BONE_YARD_NO_ALTAR ${JSON.stringify(altar.detail ?? '')}`);
+        }
+        return q.travel('to the bone yard', YARD_ENTRY);
+    });
 
     const watch = new YardWatch(boneYardSpawns(objSpawns()));
     const spawns = watch.spawns;
