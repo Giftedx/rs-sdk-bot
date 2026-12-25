@@ -977,7 +977,7 @@ describe('the row runner rules', () => {
         // The shield never adds a farm. A row with no dagger prices it, until the XP left no longer pays for it.
         expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
         expect(price(at(28_300, false, 20_420))).toBe(price(live) + DRAGON_DAGGER_COINS);
-        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, questPoints: 200, hasLostCity: true });
+        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, craftingLevel: 1, questPoints: 200, hasLostCity: true });
         expect([buys(SLAYER_DAGGER_XP), buys(SLAYER_DAGGER_XP - 1)]).toEqual(['dragon_dagger', null]);
         expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 2 * 240);
         expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
