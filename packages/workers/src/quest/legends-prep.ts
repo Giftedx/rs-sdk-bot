@@ -1528,13 +1528,15 @@ export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: num
     return !combatTargetFinished(st, last, self, 0).dead;
 }
 
-// Picking up a drop clears our attack without clearing the attacker's target.
-// Only resume our own interrupted fight inside the assigned camp.
+// Picking up a drop clears our attack without clearing the attacker's target. While the account has no target of its own,
+// a camp druid that targets the account is the fight to go on with, our last target first: the account does not strike
+// back by itself, so a wait for that fight has no end.
 export function interruptedCampTarget(st: ReturnType<QuestPrepHandle['st']>, camp: DropCamp,
     last: number | undefined, self: number | undefined, now: number, retryAt: ReadonlyMap<number, number>) {
-    if (last === undefined || st?.player?.combat?.targetType !== 'none' || (retryAt.get(last) ?? 0) > now) return;
-    return st.nearbyNpcs?.find((n: any) => n.index === last && n.hp !== 0 && n.reachable !== false &&
+    if (st?.player?.combat?.targetType !== 'none') return;
+    const onUs = (st.nearbyNpcs ?? []).filter((n: any) => n.hp !== 0 && n.reachable !== false && (retryAt.get(n.index) ?? 0) <= now &&
         camp.npc.test(n.name ?? '') && inCampBox(camp.npcBox, n) && isNpcTargetingMe(st, n, self));
+    return onUs.find((n: any) => n.index === last) ?? onUs[0];
 }
 
 /** The free pack slots that a camp keeps from spare herbs: the wanted drops, the worn gear that unequipAll takes off before the bank, and two for the trip on. */
@@ -1671,6 +1673,8 @@ async function farmCampDrops(
                 }
             }
             const had = q.cnt(drop.id);
+            // From here "I can't reach that!" is about the drop, not about the druid that was clicked before.
+            clicked = undefined;
             const r: any = await q.s.bot.pickupItem(drop);
             if (!r?.success || !(await q.waitUntil(() => q.cnt(drop.id) > had, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
@@ -1686,8 +1690,9 @@ async function farmCampDrops(
         const self = resolveSelfSlot(st, q.s.client);
         const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
         if (!resume && campFightActive(st, lastTarget, self, refusedTarget)) {
-            // A fight with misses gives no XP but is not idle: a refused attack starts no fight.
-            lastProgressTick = now;
+            // A fight with misses gives no XP but is not idle: a refused attack starts no fight. Hits on an account that has
+            // no target are no fight of ours, so they count as idle and the camp can end.
+            if (st?.player?.combat?.targetType !== 'none') lastProgressTick = now;
             phase = 'fight';
             await q.waitTicks(1);
             continue;
