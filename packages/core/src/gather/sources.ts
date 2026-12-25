@@ -253,8 +253,9 @@ export const KILL_SOURCES: Record<number, { npcs: number[]; name: string; combat
     // Bones: every chicken drops its death_drop (npc_combat.param default bones; chicken.rs2 obj_add death_drop). Demon
     // Slayer's 25 for Traiborn; the one bone spawn east of Varrock would take 25 respawns.
     526: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1, magicDefence: -42 },
-    // Feathers: 15 on 32 of 128 rolls and 5 on 32 (chicken.rs2), a drop on half the kills, 10 a drop. A strict account
-    // counts the feather shelves as empty (IrnBru's live logs found Gerrant's empty), and The Tourist Trap needs 40.
+    // Feathers: 15 on 32 of 128 rolls and 5 on 32 (chicken.rs2), a drop on half the kills, 10 a drop. The strict quest
+    // sweeps do not count on the shelves (STRICT_SWEEP_EMPTY_IDS), and The Tourist Trap needs 40. Gerrant's shelf fills by
+    // one feather each tick up to 1,000 (port_sarim.inv fishingshop), so a drained one is a wait and not a missing supply.
     314: { npcs: [41, 1017], name: 'chicken', combat: 1, hp: 3, chance: 1 / 2, each: 10, magicDefence: -42 },
     2134: { npcs: [86, 87, 950], name: 'giant rat', combat: 6, hp: 5, chance: 1 },
     2136: { npcs: [105, 106], name: 'bear', combat: 21, hp: 27, chance: 1 },

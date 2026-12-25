@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { attachOwnKillLootGuard } from '../../core/src/loot';
-import { freeSlotPlan, OverflowPiles, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
+import { waitUntil } from '../../core/src/ticks';
+import { freeSlotPlan, OverflowPiles, takeGiven, watchQuestOverflow, type PackItem } from '../src/quest/overflow-pickup';
 
 // Nulodion's room (nulodion.rs2:22-23 gives notes 3 and mould 4); 385 is a shark.
 const AT = { x: 3011, z: 3453, level: 0 };
@@ -152,7 +153,7 @@ function world(opts: { guard?: boolean; publicPile?: boolean; hp?: number; eatDe
     const sent: any[] = [];
     const give = (id: number) => {
         if (inventory.length < 28) inventory.push({ id, slot: [...Array(28).keys()].find(i => !inventory.some(x => x.slot === i))!, count: 1, name: String(id) });
-        else groundItems.push(pile(id));
+        else groundItems.push(pile(id, player.worldX, player.worldZ));
     };
     const client: any = {
         executeBotAction(a: any) {
@@ -181,8 +182,9 @@ function world(opts: { guard?: boolean; publicPile?: boolean; hp?: number; eatDe
         direct: (a: any) => Promise.resolve(s.client.executeBotAction(a)),
     };
     const step = () => { tick++; for (const cb of [...listeners]) cb(); };
+    const arrive = (x: number, z: number) => { player.worldX = x; player.worldZ = z; };
     if (opts.guard) attachOwnKillLootGuard(s, { guard: undefined, log: () => {} });
-    return { s, step, give, inventory, groundItems, sent };
+    return { s, step, give, arrive, inventory, groundItems, sent };
 }
 
 // Steps ticks while `p` runs.
@@ -280,6 +282,41 @@ describe('watchQuestOverflow', () => {
         const stuck = lines.find(l => l.startsWith('QUEST_OVERFLOW_STUCK'))!;
         expect(stuck).toContain('440 Iron ore x1');
         expect(stuck).toContain('1511 Logs x1');
+        o.stop();
+    });
+
+    // eadgar_troll_thistle.rs2:2-7 gives the thistle with inv_add, in the tick in which the player arrives. A run that
+    // went on after a stop had a full pack, and each of its picks dropped one more thistle.
+    test('one pick of the troll thistle with a full pack puts the thistle in the pack', async () => {
+        const THISTLE = 3262;
+        for (const full of [true, false]) {
+            const w = world({ hp: 97 });
+            if (!full) w.inventory.pop();
+            const o = watchQuestOverflow(w.s, { food: [SHARK], log: () => {} });
+            w.step(); w.step();
+            const got = () => w.inventory.some(i => i.id === THISTLE);
+            const q = {
+                overflow: o,
+                takeOverflow: async (label: string) => { await o.recover(label); },
+                waitUntil: (f: () => boolean, ticks: number) => waitUntil(w.s, f, { timeoutTicks: ticks }),
+            };
+            let picks = 0;
+            const pick = () => { picks++; w.arrive(AT.x + 3, AT.z + 1); w.give(THISTLE); };
+            expect(await pumped(w, takeGiven(q, 'thistle', pick, got, 15))).toBe(true);
+            expect(picks).toBe(1);
+            expect(w.groundItems.filter(g => g.id === THISTLE)).toEqual([]);
+            expect(w.sent.filter(a => a.type === 'dropItem')).toHaveLength(full ? 1 : 0);
+            o.stop();
+        }
+        // No food to spare: the op would only drop the item, so it is not sent.
+        const w = world();
+        for (const i of w.inventory) { i.id = 1265; i.name = 'Bronze pickaxe'; delete i.optionsWithIndex; }
+        const lines: string[] = [];
+        const o = watchQuestOverflow(w.s, { food: [SHARK], log: l => lines.push(l) });
+        const q = { overflow: o, takeOverflow: async () => {}, waitUntil: (f: () => boolean, ticks: number) => waitUntil(w.s, f, { timeoutTicks: ticks }) };
+        let picks = 0;
+        expect(await pumped(w, takeGiven(q, 'thistle', () => { picks++; }, () => false, 15))).toBe(false);
+        expect([picks, lines.filter(l => l.startsWith('QUEST_OVERFLOW_STUCK')).length]).toEqual([0, 1]);
         o.stop();
     });
 

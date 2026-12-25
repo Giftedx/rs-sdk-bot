@@ -186,6 +186,27 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
     read();
     const off = s.onTick(read);
     const waitFor = (f: () => boolean, ticks: number): Promise<boolean> => waitUntil(s, () => f(), { timeoutTicks: ticks });
+    // Frees one slot of a full pack (freeSlotPlan). Returns what went, or null with the reason in the log.
+    const freeSlot = async (about: { label: string; id?: number; x?: number; z?: number }, floor: ReadonlySet<number>, keep?: ReadonlySet<number>): Promise<string | null> => {
+        const st = s.sdk.getState();
+        const pack: PackItem[] = st?.inventory ?? [];
+        const plan = freeSlotPlan(pack, { food: policy.food, reserved: policy.reserved?.(), keep, floor, healed: healed(st) });
+        if (!plan) {
+            log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ ...about, why: 'no spare quest food to free a slot',
+                pack: pack.map(i => `${i.id}${i.name ? ` ${i.name}` : ''} x${i.count ?? 1}`) })}`);
+            return null;
+        }
+        // An eat inside the last meal's 3 ticks does nothing (%eat_delay): it goes again after the wait.
+        for (let send = 0; send < 3; send++) {
+            const r = await s.direct(plan.kind === 'eat'
+                ? { type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' }
+                : { type: 'dropItem', slot: plan.slot, reason: 'SDK' });
+            if (r?.success === false) break;
+            if (await waitFor(() => freeSlotsOf(s.sdk.getState()) > 0, 3)) return `${plan.kind} ${plan.id}`;
+        }
+        log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label: about.label, id: about.id, why: `${plan.kind} ${plan.id} freed no slot` })}`);
+        return null;
+    };
     // keep: pack items the step never eats or drops to free a slot.
     const recover = async (label: string, opts: { keep?: ReadonlySet<number>; stopped?: () => boolean } = {}): Promise<number> => {
         let picked = 0;
@@ -196,30 +217,8 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
             const all = piles.pending(ground);
             const next = all[0];
             if (!next) break;
-            const pack: PackItem[] = st?.inventory ?? [];
-            let freed = '';
-            if (freeSlotsOf(st) <= 0) {
-                const plan = freeSlotPlan(pack, { food: policy.food, reserved: policy.reserved?.(), keep: opts.keep, floor: new Set(all.map(p => p.id)), healed: healed(st) });
-                if (!plan) {
-                    log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, x: next.x, z: next.z, why: 'no spare quest food to free a slot',
-                        pack: pack.map(i => `${i.id}${i.name ? ` ${i.name}` : ''} x${i.count ?? 1}`) })}`);
-                    break;
-                }
-                // An eat inside the last meal's 3 ticks does nothing (%eat_delay): it goes again after the wait.
-                let ok = false;
-                for (let send = 0; send < 3 && !ok; send++) {
-                    const r = await s.direct(plan.kind === 'eat'
-                        ? { type: 'useInventoryItem', slot: plan.slot, optionIndex: plan.opIndex, reason: 'SDK' }
-                        : { type: 'dropItem', slot: plan.slot, reason: 'SDK' });
-                    if (r?.success === false) break;
-                    ok = await waitFor(() => freeSlotsOf(s.sdk.getState()) > 0, 3);
-                }
-                if (!ok) {
-                    log(`QUEST_OVERFLOW_STUCK ${JSON.stringify({ label, id: next.id, why: `${plan.kind} ${plan.id} freed no slot` })}`);
-                    break;
-                }
-                freed = `${plan.kind} ${plan.id}`;
-            }
+            const freed = freeSlotsOf(st) > 0 ? '' : await freeSlot({ label, id: next.id, x: next.x, z: next.z }, new Set(all.map(p => p.id)), opts.keep);
+            if (freed === null) break;
             const there = (): number => ((s.sdk.getState()?.groundItems ?? []) as GroundPile[]).filter(g => g.id === next.id && g.x === next.x && g.z === next.z).length;
             const there0 = there();
             const r = await s.direct({ type: 'pickupItem', x: next.x, z: next.z, itemId: next.id, reason: 'SDK' });
@@ -238,6 +237,8 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
         arm: (windowTicks = OVERFLOW_WINDOW_TICKS) => piles.arm(s.tick(), windowTicks),
         /** The overflow piles in view now. */
         pending: () => piles.pending(s.sdk.getState()?.groundItems ?? []),
+        /** Frees a slot before an op that gives an item. True when the pack has room. */
+        makeRoom: async (label: string): Promise<boolean> => freeSlotsOf(s.sdk.getState()) > 0 || await freeSlot({ label }, new Set()) !== null,
         /** Leaves the overflow of these items on the floor. */
         release: (ids: ReadonlySet<number>) => piles.release(ids),
         recover,
@@ -246,3 +247,26 @@ export function watchQuestOverflow(s: OverflowSession, policy: OverflowPolicy) {
 }
 
 export type QuestOverflow = ReturnType<typeof watchQuestOverflow>;
+
+/** The parts of a quest session that takeGiven needs (openQuest has them all). */
+export interface GiveSession {
+    overflow: Pick<QuestOverflow, 'arm' | 'pending' | 'makeRoom'>;
+    takeOverflow(label: string): Promise<void>;
+    waitUntil(f: () => boolean, ticks: number): Promise<unknown>;
+}
+
+/**
+ * Sends one op that gives an item, and waits until the pack holds it (`got`) or the item lies on the player's tile: a
+ * full pack drops it there, and each new op drops one more. An op that walks to its target gives in the tick of the
+ * arrival, before the watch names the tile, and the loot guard then refuses the pile. So a full pack frees a slot
+ * first, and with no food to spare the op is not sent. True when the pack holds the item.
+ * For an op that a script sends itself; step() and talk() of the quest library take the pile back.
+ */
+export async function takeGiven(q: GiveSession, label: string, send: () => unknown, got: () => boolean, ticks: number): Promise<boolean> {
+    if (!await q.overflow.makeRoom(label)) return false;
+    q.overflow.arm(ticks + 5);
+    await send();
+    await q.waitUntil(() => got() || q.overflow.pending().length > 0, ticks);
+    if (!got()) await q.takeOverflow(label);
+    return got();
+}

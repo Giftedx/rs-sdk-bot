@@ -174,6 +174,17 @@ export function heroHelperAssists(forced: boolean, heroState: string | undefined
     return forced || heroState === 'started' || heroState === 'complete';
 }
 
+/**
+ * What the assist does after its login. The main's plan comes first: with Grip dead (a main that goes on after a stop)
+ * the helper leaves from where it stands, with any kit. `prepared`: the plan row staged this helper, and one that is not
+ * at the arrow slit with its kit stops the row, since the main would wait for its walk.
+ */
+export function heroAssistStart(o: { gripDead: boolean; stage: number; staged: boolean; prepared: boolean }): 'leave' | 'black arm' | 'not staged' | 'assist' {
+    if (o.gripDead) return 'leave';
+    if (o.stage === -1) return 'black arm';
+    return o.prepared && !o.staged ? 'not staged' : 'assist';
+}
+
 /** Where the drinks cabinet sends Grip: npc_walk(0_43_49_25_62) (brimhaven_scarface_mansion.rs2 summon_grip). */
 const GRIP_LURE_TILE = { x: 2777, z: 3198 } as const;
 
@@ -233,6 +244,11 @@ export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefin
     if (!blackArm || smithing === undefined || smithing >= 99 || !ids.includes(BRONZE_PICKAXE)) return;
     return new Set(ids.filter(id => id !== BRONZE_PICKAXE));
 }
+
+// tele() reads a cast by a jump of more than 20 tiles, and a teleport lands within 2 tiles of its square. A run that goes
+// on beside the landing would cast until its runes are gone.
+export const teleLandingNear = (land: { x: number; z: number }, at: { x: number; z: number; level: number }): boolean =>
+    at.level === 0 && Math.max(Math.abs(at.x - land.x), Math.abs(at.z - land.z)) <= 22;
 
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
@@ -381,6 +397,7 @@ const tele = async (q: Q, label: string, comp: string) => {
         if (onKaramja(q)) await leaveKaramja(q, label);
         await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
     };
+    if (land && teleLandingNear(land, { x: x(q), z: z(q), level: q.pos()?.level ?? 0 })) return;
     if (land && !canTele(q, comp)) {
         await walkToLand(`cannot cast ${comp}`);
         return;
@@ -994,15 +1011,17 @@ const heldCounts = (q: Q): Record<number, number> => {
 async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     blockQuestDoors(q);
     const stage = await readQuestJournalStage(q, 'hero', HERO_JOURNAL_TITLE, heroPhoenixStage);
-    if (stage === -1) await q.fail('helper is Black Arm Gang, cannot assist Grip');
     const magic = q.s.sdk.getSkill('Magic')?.level ?? 1;
     const staged = stage >= 4 && inHeroSideRoom(q.pos()) && heroAssistKitMissing(heldCounts(q), magic, true).length === 0;
-    console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged}`);
-    if (!prepareOnly && process.env.IRONMAN_LIVE_STAGE === '1' && process.env.HERO_HELPER_ASSIST === '1' && !staged) {
-        await q.fail('prepared Heroes helper missing the side-room position, quest progress or kit');
-    }
+    if (!prepareOnly) await waitFlag(q, 'b-plan', 300);
+    const begin = heroAssistStart({ gripDead: flags.has('grip-dead'), stage, staged,
+        prepared: !prepareOnly && process.env.IRONMAN_LIVE_STAGE === '1' && process.env.HERO_HELPER_ASSIST === '1' });
+    console.log(`NOTE phoenixAssist journal stage=${stage} staged=${staged} start=${begin}`);
+    if (begin === 'black arm') await q.fail('helper is Black Arm Gang, cannot assist Grip');
+    if (begin === 'not staged') await q.fail('prepared Heroes helper missing the side-room position, quest progress or kit');
     const handle = prepHandle(q);
     const varrockBank = { x: 3185, z: 3436, level: 0 } as const;
+    if (begin === 'leave') return assistExit(q, handle, varrockBank);
     let spellComp = heroAssistSpell(heldCounts(q), magic) ?? 'magic:fire_blast';
     if (!staged) {
         if (inHeroSideRoom(q.pos())) await tele(q, 'assist side room exit', 'magic:varrock_teleport');
@@ -1073,12 +1092,10 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     if (prepareOnly) return;
     set('p-ready');
     q.milestone('side room');
-    // A main that resumes with Grip's keys sets grip-dead at its start (heroBlackArmPlan gripKill false): no cast then.
-    if (!(await q.waitUntil(() => flags.has('b-cabinet') || flags.has('grip-dead'), 2400))) await q.fail('partner never reached b-cabinet');
+    await waitFlag(q, 'b-cabinet', 2400);
     const spellCompId = componentId(spellComp);
     let last = -100;
     const gripDead = () => flags.has('grip-dead') || (!npcsOf(q, [NPC.grip]).length && !!ground(q, ITEM.gripKeys));
-    const resumed = flags.has('grip-dead');
     for (let t = 0; t < 600 && !gripDead(); t++) {
         await q.guard('assist grip');
         if (!at(q, { x: 2780, z: 3198 })) await q.dash('assist arrow slit', 2780, 3198, 0, 6);
@@ -1091,7 +1108,7 @@ async function phoenixAssist(q: Q, prepareOnly = false): Promise<void> {
     }
     if (!gripDead()) await q.fail('grip not killed from the side room');
     set('grip-dead');
-    if (!resumed) q.milestone('grip');
+    q.milestone('grip');
     await assistExit(q, handle, varrockBank);
 }
 
@@ -1143,8 +1160,9 @@ async function blackarm(q: Q, done: () => boolean, assisted: Promise<boolean>): 
     if (stage >= HERO_BLACKARM.complete) await q.fail('refused: Hero\'s Quest is complete');
     const plan = heroBlackArmPlan(stage, id => heldCounts(q)[id] ?? 0);
     console.log(`NOTE blackarm journal stage=${stage} plan=${Object.entries(plan).filter(([, v]) => v).map(([k]) => k).join(',')}`);
-    // The partner's Grip part is done: a staged assist logs in, sees this and leaves.
+    // The partner's Grip part is done: the assist logs in, sees this and leaves (heroAssistStart).
     if (!plan.gripKill) set('grip-dead');
+    set('b-plan');
     if (plan.start) await start(q);
     q.blockDoor(0, LOC.baDoor.x, LOC.baDoor.z);
     const toKatrine = async (label: string) => {
