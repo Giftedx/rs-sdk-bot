@@ -13,6 +13,7 @@ import { reloadDue, respawnDaemon } from '../../core/src/live-reload';
 import { BIDS_FILE, MARKET_CACHE_MS, MARKET_FILE } from '../../core/src/market-cache';
 import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
+import { ensureLiveProcessPriority } from '../../core/src/process-priority';
 import { lastResult } from '../../core/src/run-child';
 import { cachedReleaseFor } from '../../core/src/worker-release';
 import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
@@ -638,6 +639,8 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         process.exit(0);
     }
     const log = agentLog(logFile, process.env[AGENT_LOG_DIRECT] === '1');
+    // Its git and worker children inherit this. At the priority of a logon task a fetch of 7 s runs into its 30 s limit.
+    ensureLiveProcessPriority(log);
     // Windows has no /proc command line, so a start time later than the lease's heartbeat marks a reused id.
     const held = { alive: (pid: number) => agentAlive(pid), reused: pidStartedAfter, ...(procCmdline(process.pid) === undefined ? {} : { staleMs: Infinity }) };
     if (!takeLease(lock, process.pid, held)) { log(`FLEET_AGENT already running pid ${leaseHolder(lock, held)}`); process.exit(0); }
