@@ -2734,8 +2734,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "fix the next ironman run plan to use fire on foot", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["craft fire runes on foot", "skilling-methods"],
         scope: "The Runecraft rows of the Ironman plan.",
-        served: "`packages/workers/src/runecraft/strict-fire.ts`, used by `scripts/ironman-live-run/plan-stages.ts`.",
-        modules: ["packages/workers/src/runecraft/strict-fire.ts", "scripts/ironman-live-run/plan-stages.ts"],
+        served: "`packages/workers/src/runecraft/strict-fire.ts` (47,403 to 48,588 ticks to 99). The plan row uses the faster loop of UF-26 (about 41,000).",
+        modules: ["packages/workers/src/runecraft/strict-fire.ts"],
         places: [
             { place: "none named by the audit", kind: "need-kind", files: ["packages/workers/src/runecraft/strict-fire.ts"] },
         ],
