@@ -45,7 +45,7 @@ describe('the cuts of an account order', () => {
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
         'magic-curse-99': 'c93bcbbedd92',
-        'qp-free-late': '5de6ca2df52c',
+        'qp-free-late': '679d6588fbda',
         'dwarf-cannon': 'cc334770f155',
         'qp-mid-late': 'fe16a11f171e',
         'qp-early-late': '8abe202fe6a0',
