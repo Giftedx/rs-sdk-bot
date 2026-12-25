@@ -4,7 +4,7 @@ import {
     carryStep, errandStep, ERRAND_FORAGE_TICKS, hostErrands, maxShopStock, planErrandRows, planQuest, questerKey, questFolder, shortShopGround, stackErrands, tileGap,
     type PlanQuest, type PlanRow, type PlanStep,
 } from './errand-stack';
-import { planRowInfo, planStages } from './plan-stages';
+import { PLAN_ACCOUNT_ENV, planRowInfo, planStages } from './plan-stages';
 
 const TAR = 1939, PLANK = 960;
 const t = (x: number, z: number, level = 0): Tile => ({ x, z, level });
@@ -221,6 +221,20 @@ describe('carried errands', () => {
     });
 });
 
+test('a step that keeps its item in the pack is no place for another errand', () => {
+    const before = process.env[PLAN_ACCOUNT_ENV];
+    process.env[PLAN_ACCOUNT_ENV] = 'HaggisNew';
+    try {
+        const free = planStages().find(s => planRowInfo(s.id)?.row === 'qp-free-late')!;
+        const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
+        // The berries of Prince Ali Rescue: a log spawn lies 24 tiles from the bushes, and its bank trip took 65 ticks.
+        expect(planErrandRows(free.id, view)[0]!.steps.filter(s => s.gives?.id === 1951)).toEqual([{ anchors: [], gives: { id: 1951, count: 1 } }]);
+    } finally {
+        if (before === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+        else process.env[PLAN_ACCOUNT_ENV] = before;
+    }
+});
+
 test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on the Lost City sweep', () => {
     const at = planStages().find(s => planRowInfo(s.id)?.row === 'qp-mid-skilling')!;
     const view = { skills: {} as Record<string, number>, completeQuests: new Set<string>(), ownedCounts: new Map<number, number>() };
@@ -231,9 +245,6 @@ test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on th
     expect(tar.gather).toBe(2);
     expect(tar.hostTiles).toBeLessThanOrEqual(24);
     expect(planErrandRows('no-such-stage', view)).toEqual([]);
-    // The berries of Prince Ali Rescue stay in the pack: their bushes are no place for another errand.
-    const free = planErrandRows(planStages().find(s => planRowInfo(s.id)?.row === 'qp-free-late')!.id, view)[0]!.steps.filter(s => s.gives?.id === 1951);
-    expect(free).toEqual([{ anchors: [], gives: { id: 1951, count: 1 } }]);
     process.env.PLAN_ROW_ERRANDS = '0';
     try {
         expect(hostErrands(at.id, view)).toEqual([]);
