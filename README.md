@@ -83,7 +83,7 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
 | `bun run check-pin` | Checks that `vendor/rs-sdk` has the commit of `rs-sdk.pin` and of the gitlink, with no local edit |
 | `bun packages/brain/src/shadow-cli.ts` | Full-fleet offline Fleet Brain shadow verification (zero live logins) |
-| `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
+| `schtasks /Run /TN rs-sdk-coordinator-watchdog` | Runs one watchdog pass (status pruning, controller health, standalone session recovery). Started by hand, `bun packages/fleet/src/watchdog.ts` makes each controller that it starts a child of your shell, and the controller ends with it |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
 
 The Fleet Brain (`packages/brain/`) plans each account, the supplies and the live slots of all fleet sides. The controllers in [Fleet operations](#fleet-operations) run the plan with the nine worker engines in `packages/workers/`. See [fleet-brain-architecture.md](docs/plans/fleet-brain-architecture.md) and [script-contract.md](docs/script-contract.md).

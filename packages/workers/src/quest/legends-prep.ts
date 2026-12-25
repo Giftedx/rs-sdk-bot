@@ -773,6 +773,86 @@ export async function pullArdyLever(q: QuestPrepHandle): Promise<void> {
     if (z(q) <= 3800) await q.fail(`pull ardy lever failed at ${x(q)},${z(q)}`);
 }
 
+/** The Mage Arena cellar with Gundai's bank and Lundail's shop (maps/m39_73.jm2). Its only way out is the ladder to the hut behind the webs. */
+export function inLundailCellar(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2528 && p.worldX <= 2559 && p.worldZ >= 4704 && p.worldZ <= 4735;
+}
+/** The Wilderness between that ladder and the Deserted Keep lever. */
+export function onLundailWay(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 3085 && p.worldX <= 3165 && p.worldZ >= 3915 && p.worldZ <= 3965;
+}
+
+const wornIds = (q: QuestPrepHandle): number[] => (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number');
+/** The slash weapon or knife that the player has with him. */
+function carriedSlash(q: QuestPrepHandle): number | undefined {
+    return lundailSlashSource(Object.fromEntries(q.inv().map((i) => [i.id, i.count ?? 1])), wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1)?.id;
+}
+
+async function slashLundailWeb(q: QuestPrepHandle, slashId: number, label: string, wx: number, wz: number, tx: number, tz: number, done: () => boolean): Promise<void> {
+    for (let i = 0; i < 40 && !done(); i++) {
+        await q.guard(label);
+        const web = q.findLoc((l: any) => /web/i.test(l.name ?? '') && Math.abs(l.x - wx) <= 1 && Math.abs(l.z - wz) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /slash/i.test(o.text ?? '')));
+        if (web) {
+            await cutWebOnce(
+                q,
+                async () => (slashId === LUNDAIL_KNIFE && q.has(LUNDAIL_KNIFE) ? q.useOnLoc(LUNDAIL_KNIFE, web) : q.opLoc(web, 1)),
+                () => !q.findLoc((l: any) => l.id === web.id && l.x === web.x && l.z === web.z),
+            );
+        } else {
+            await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
+            await q.waitUntil(done, 8);
+        }
+    }
+    if (!done()) await q.fail(`${label} failed at ${x(q)},${z(q)}`);
+}
+
+/** From the lever, or from the tile on the way where a trip stopped, down to Lundail's cellar. */
+export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise<void> {
+    if (z(q) < 3952) {
+        await q.walk('to wildy web 1 lundail', [{ x: 3158, z: 3950, tol: 1 }]);
+        await slashLundailWeb(q, slashId, 'lundail web 1 in', 3158, 3951, 3158, 3952, () => z(q) >= 3952);
+    }
+    const hut = [{ x: 3129, z: 3957, tol: 2 }, { x: 3111, z: 3955, tol: 2 }, { x: 3096, z: 3957, tol: 1 }].filter((p) => p.x < x(q));
+    if (hut.length) await q.walk('to mage bank hut lundail', hut);
+    await slashLundailWeb(q, slashId, 'lundail web 2 in', 3095, 3957, 3094, 3957, () => x(q) <= 3094);
+    await slashLundailWeb(q, slashId, 'lundail web 3 in', 3093, 3957, 3092, 3957, () => x(q) <= 3092);
+    await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
+}
+
+/** From the cellar, or from the tile on the way where a trip stopped, back to Ardougne. */
+export async function lundailWayOut(q: QuestPrepHandle, slashId: number): Promise<void> {
+    if (inLundailCellar(q.pos())) {
+        await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
+        if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
+        await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
+    }
+    await slashLundailWeb(q, slashId, 'lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
+    await slashLundailWeb(q, slashId, 'lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
+    if (z(q) > 3950) {
+        const gate = [{ x: 3111, z: 3955, tol: 2 }, { x: 3129, z: 3957, tol: 2 }, { x: 3158, z: 3952, tol: 1 }].filter((p) => p.x > x(q));
+        if (gate.length) await q.walk('to wildy web 1 out', gate);
+        await slashLundailWeb(q, slashId, 'lundail web 1 out', 3158, 3951, 3158, 3950, () => z(q) <= 3950);
+    }
+    await q.walk('to wildoutlever lundail', [{ x: 3154, z: 3924, tol: 1 }]);
+    await opUntilLoc(q, 'pull wildoutlever lundail', { id: 1815, x: 3153, z: 3923 }, 1, () => z(q) < 3500);
+}
+
+/**
+ * The bank that a Lundail trip plans from. A trip that stopped goes on where it stands: with its coins in the pack it goes
+ * down to Gundai, whose bank in the cellar is the account's own, and without them back to Ardougne.
+ */
+export async function lundailStartBank(q: QuestPrepHandle): Promise<Record<number, number>> {
+    const slash = onLundailWay(q.pos()) ? carriedSlash(q) : undefined;
+    if (slash !== undefined) await (q.has(LEGENDS_ITEMS.coins) ? lundailWayIn : lundailWayOut)(q, slash);
+    return inLundailCellar(q.pos()) ? openGundaiBank(q) : openBankChecked(q, 'lundail laws start');
+}
+
+/** For a prep that plans at a bank of the surface: a stop on its Lundail trip left the player where no walk leads to one. */
+export async function leaveLundail(q: QuestPrepHandle): Promise<void> {
+    const slash = inLundailCellar(q.pos()) || onLundailWay(q.pos()) ? carriedSlash(q) : undefined;
+    if (slash !== undefined) await lundailWayOut(q, slash);
+}
+
 /** Lundail's runes of a few coins each, plus the few cosmics of a Ring of Forging. */
 const LUNDAIL_CHEAP_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 558, 559, 564]);
 
@@ -792,12 +872,15 @@ export interface AcquireLundailOptions {
     selfFundAlch?: {
         toLevel: number;
         totalNatures: number;
+        /** Natures of a trip that stopped, cast before the first buy. */
+        heldNatures: number;
         seedCoins: number;
         alchPlan: ReadonlyArray<{ id: number; name: string; count: number }>;
     };
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
 }
 
+/** One Lundail trip from an open bank. In the cellar (Gundai's bank open, lundailStartBank) it has no way in left, and always takes the way out. */
 export async function acquireCosmicRunes(
     q: QuestPrepHandle,
     bank: Readonly<Record<number, number>>,
@@ -808,8 +891,10 @@ export async function acquireCosmicRunes(
     opts: AcquireLundailOptions = {},
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
-    if (needCosmic <= 0 && needLaw <= 0 && extraShort.length === 0) return;
-    const slash = lundailSlashSource(bank, (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number'), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
+    const wants = needCosmic > 0 || needLaw > 0 || extraShort.length > 0;
+    const here = inLundailCellar(q.pos());
+    if (!wants && !here) return;
+    const slash = lundailSlashSource(bank, wornIds(q), (k) => q.s.sdk.getSkill?.(k)?.baseLevel ?? 1);
     if (slash === undefined) await q.fail('acquireCosmicRunes: no slash weapon or knife in bank or worn');
     const slashId = slash!.id;
     const wantFood: Array<{ id: number; amount: number }> = [];
@@ -825,12 +910,13 @@ export async function acquireCosmicRunes(
     }
     const maxHp = q.s.sdk.getSkill?.('Hitpoints')?.baseLevel ?? q.hp();
     const topUp = lundailTopUpFood(q.hp(), maxHp, bank, wantFood);
-    const travelLaws = lundailTravelLaws(bank);
+    const travelLaws = here ? 0 : lundailTravelLaws(bank);
     const useArdyTele = travelLaws > 0;
     const selfFund = opts.selfFundAlch;
     // The lines of the buy below: max(needCosmic, 4) cosmics, needLaw laws plus the travel laws they replace, the extras.
+    // In the cellar the self-fund takes all coins: more natures for each buy, and Gundai takes the rest back.
     const coinTake = selfFund
-        ? Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, selfFund.seedCoins)
+        ? Math.min(bank[LEGENDS_ITEMS.coins] ?? 0, here ? Infinity : selfFund.seedCoins)
         : Math.min(opts.maxCoins ?? Infinity, lundailCoinTake(bank[LEGENDS_ITEMS.coins] ?? 0, [
             ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, short: Math.max(needCosmic, 4) }] : []),
             ...(needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, short: needLaw + travelLaws }] : []),
@@ -842,170 +928,129 @@ export async function acquireCosmicRunes(
         ...[...wantFood, ...topUp].reduce((acc, f) => { const a = acc.find(x => x.id === f.id); if (a) a.amount += f.amount; else acc.push({ ...f }); return acc; }, [] as { id: number; amount: number }[]),
         ...(useArdyTele ? [{ id: LEGENDS_ITEMS.law, amount: 2 }, { id: LEGENDS_ITEMS.water, amount: 2 }] : []),
     ]);
-    await closeBankChecked(q);
-    // Eat to the top-up line before the lever: the Wilderness (level 56 at Mage Arena) starts at full HP less one shark.
-    const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
-    if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp} with no food to reach ${hpLine + 1} before the Wilderness`);
     const lawsCarried = q.cnt(LEGENDS_ITEMS.law);
-    if (slashId !== 946) await equipFirstOwned(q, [slashId]);
+    if (!here) {
+        await closeBankChecked(q);
+        // Eat to the top-up line before the lever: the Wilderness (level 56 at Mage Arena) starts at full HP less one shark.
+        const hpLine = maxHp - LUNDAIL_WILD_HP_GAP;
+        if (q.hp() <= hpLine && !(await eatBeforeWalk(q.s as any, hpLine))) await q.fail(`acquireCosmicRunes: hp ${q.hp()} of ${maxHp} with no food to reach ${hpLine + 1} before the Wilderness`);
+        if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
 
-    if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
-        await q.travel('to ardy altar cosmic', { x: 2617, z: 3308, tol: 2 });
-        const basePray = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 43;
-        for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < Math.min(basePray, 40); i++) {
-            await q.guard('pray ardy altar');
-            const altar = q.findLoc((l: any) => l.id === 409 || /altar/i.test(l.name ?? ''));
-            if (altar) await q.opLoc(altar, 1);
-            await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= Math.min(basePray, 40), 8);
-        }
-        await q.walk('to ardy lever', [{ x: 2561, z: 3311, tol: 1 }]);
-    } else {
-        await q.travel('to ardy lever', { x: 2561, z: 3311, tol: 1 });
-    }
-
-    await pullArdyLever(q);
-
-    const slashWeb = async (label: string, wx: number, wz: number, tx: number, tz: number, done: () => boolean): Promise<void> => {
-        for (let i = 0; i < 40 && !done(); i++) {
-            await q.guard(label);
-            const web = q.findLoc((l: any) => /web/i.test(l.name ?? '') && Math.abs(l.x - wx) <= 1 && Math.abs(l.z - wz) <= 1 && (l.optionsWithIndex ?? []).some((o: any) => /slash/i.test(o.text ?? '')));
-            if (web) {
-                await cutWebOnce(
-                    q,
-                    async () => (slashId === 946 && q.has(946) ? q.useOnLoc(946, web) : q.opLoc(web, 1)),
-                    () => !q.findLoc((l: any) => l.id === web.id && l.x === web.x && l.z === web.z),
-                );
-            } else {
-                await q.s.direct({ type: 'walkTo', x: tx, z: tz, running: true, reason: 'SDK' });
-                await q.waitUntil(done, 8);
+        if ((q.st()?.prayers?.prayerPoints ?? 0) < 35) {
+            await q.travel('to ardy altar cosmic', { x: 2617, z: 3308, tol: 2 });
+            const basePray = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 43;
+            for (let i = 0; i < 6 && (q.st()?.prayers?.prayerPoints ?? 0) < Math.min(basePray, 40); i++) {
+                await q.guard('pray ardy altar');
+                const altar = q.findLoc((l: any) => l.id === 409 || /altar/i.test(l.name ?? ''));
+                if (altar) await q.opLoc(altar, 1);
+                await q.waitUntil(() => (q.st()?.prayers?.prayerPoints ?? 0) >= Math.min(basePray, 40), 8);
             }
-        }
-        if (!done()) await q.fail(`${label} failed at ${x(q)},${z(q)}`);
-    };
-
-    await q.walk('to wildy web 1 lundail', [{ x: 3158, z: 3950, tol: 1 }]);
-    await slashWeb('lundail web 1 in', 3158, 3951, 3158, 3952, () => z(q) >= 3952);
-    await q.walk('to mage bank hut lundail', [{ x: 3129, z: 3957, tol: 2 }, { x: 3111, z: 3955, tol: 2 }, { x: 3096, z: 3957, tol: 1 }]);
-    await slashWeb('lundail web 2 in', 3095, 3957, 3094, 3957, () => x(q) <= 3094);
-    await slashWeb('lundail web 3 in', 3093, 3957, 3092, 3957, () => x(q) <= 3092);
-    await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
-    if (selfFund) {
-        const gundaiBank = await openGundaiBank(q);
-        const fireStaffId = SELF_FUND_FIRE_STAVES.find((id) => (gundaiBank[id] ?? 0) > 0);
-        if (fireStaffId !== undefined) {
-            await withdrawIdsChecked(q, [{ id: fireStaffId, amount: 1 }]);
-            const noteReqs = selfFund.alchPlan
-                .map((it) => ({ id: it.id, amount: Math.min(it.count, gundaiBank[it.id] ?? 0) }))
-                .filter((r) => r.amount > 0);
-            if (noteReqs.length) await withdrawManyFast(q.s as any, noteReqs, { asNote: true });
-            await closeBankChecked(q);
-            await equipFirstOwned(q, [fireStaffId]);
-            await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
-            const { heldAlchRecipe, itemMagicRecipe, runItemMagic } = await import('../bank-artisan/magic');
-            const { certId } = await import('../../../core/src/obj-pack');
-            let naturesBought = 0;
-            let alchCasts = 0;
-            const magicLvl = () => q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
-            for (let round = 0; round < 16 && naturesBought < selfFund.totalNatures && magicLvl() < selfFund.toLevel; round++) {
-                for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
-                    await q.guard('open lundail self-fund shop');
-                    const keeper = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^lundail$/i.test(n.name ?? ''));
-                    if (!keeper) { await q.waitTicks(2); continue; }
-                    const tradeOp = q.opIndex(keeper, /^trade$/i);
-                    if (tradeOp > 0) await q.s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'open lundail shop' });
-                    else await q.talkTo(keeper);
-                    await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen) || q.dialogOpen(), 10);
-                    if (q.dialogOpen() && !q.st()?.shop?.isOpen) {
-                        await q.s.direct({ type: 'closeModal', reason: 'close lundail dialog' });
-                        await q.waitTicks(1);
-                    }
-                }
-                if (!q.st()?.shop?.isOpen) break;
-                let boughtNow = 0;
-                try {
-                    const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
-                    const natRow = shopItems.find((si) => si.id === NATURE_RUNE || /^nature rune$/i.test(si.name ?? ''));
-                    const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
-                    if (chunk > 0) {
-                        const before = q.cnt(NATURE_RUNE);
-                        await q.s.bot.buyFromShop(/^nature rune$/i, chunk);
-                        await q.waitUntil(() => q.cnt(NATURE_RUNE) > before, 6);
-                        boughtNow = q.cnt(NATURE_RUNE) - before;
-                    }
-                } finally {
-                    if (q.st()?.shop?.isOpen) {
-                        await q.s.bot.closeShop();
-                        await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
-                    }
-                }
-                if (boughtNow < 1) break;
-                naturesBought += boughtNow;
-                while (q.cnt(NATURE_RUNE) > 0 && magicLvl() < selfFund.toLevel) {
-                    const nextItem = selfFund.alchPlan.find((it) => q.cnt(it.id) > 0 || q.cnt(certId(it.id)) > 0);
-                    if (!nextItem) break;
-                    const carried = [...q.s.sdk.getInventory(), ...(q.s.sdk.getState()?.equipment ?? [])];
-                    const recipe = heldAlchRecipe(itemMagicRecipe('high-alch', nextItem.name), carried);
-                    const avail = q.cnt(nextItem.id) + q.cnt(certId(nextItem.id));
-                    const count = Math.min(q.cnt(NATURE_RUNE), avail);
-                    if (count < 1) break;
-                    const r = await runItemMagic(q.s, recipe, { count, cap: 1500 });
-                    alchCasts += r.casts;
-                    if (q.dialogOpen()) {
-                        await q.s.direct({ type: 'closeModal', reason: 'close alch levelup' });
-                        await q.waitTicks(1);
-                    }
-                    if (r.casts === 0) break;
-                }
-            }
-            console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
-            const remainingNonNatures = extraShort.filter((e) => e.id !== NATURE_RUNE);
-            await buyFromNpcShop(q, /^lundail$/i, [
-                ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-                ...lundailBuyOrder(
-                    needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
-                    remainingNonNatures.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
-                ),
-            ]);
-            // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
-            const isWorn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id);
-            if (slashId !== 946 && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
-            else if (isWorn(fireStaffId)) await unequipAll(q);
-            await openGundaiBank(q);
-            const keepReturn = new Set<number>([slashId, ...wantFood.map((f) => f.id)]);
-            await depositAllExcept(q, keepReturn);
-            const afterGundai = bankCounts(q.s);
-            opts.onGundaiBanked?.({ bank: afterGundai, alchCasts, naturesBought });
-            await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
-            if (slashId !== 946 && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
+            await q.walk('to ardy lever', [{ x: 2561, z: 3311, tol: 1 }]);
         } else {
-            await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
-            await buyFromNpcShop(q, /^lundail$/i, [
-                ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-                ...lundailBuyOrder(
-                    needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
-                    extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
-                ),
-            ]);
-            await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
+            await q.travel('to ardy lever', { x: 2561, z: 3311, tol: 1 });
         }
-    } else {
-        await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
-        await buyFromNpcShop(q, /^lundail$/i, [
-            ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
-            ...lundailBuyOrder(
-                needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
-                extraShort.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
-            ),
-        ]);
-        await q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]);
+
+        await pullArdyLever(q);
+        await lundailWayIn(q, slashId);
     }
-    await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
-    await slashWeb('lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
-    await slashWeb('lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
-    await q.walk('to wildy web 1 out', [{ x: 3111, z: 3955, tol: 2 }, { x: 3129, z: 3957, tol: 2 }, { x: 3158, z: 3952, tol: 1 }]);
-    await slashWeb('lundail web 1 out', 3158, 3951, 3158, 3950, () => z(q) <= 3950);
-    await q.walk('to wildoutlever lundail', [{ x: 3154, z: 3924, tol: 1 }]);
-    await opUntilLoc(q, 'pull wildoutlever lundail', { id: 1815, x: 3153, z: 3923 }, 1, () => z(q) < 3500);
+    const buyRunes = (extras: typeof extraShort) => buyFromNpcShop(q, /^lundail$/i, [
+        ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
+        ...lundailBuyOrder(
+            needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
+            extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+        ),
+    ]);
+    const isWorn = (id: number) => wornIds(q).includes(id);
+    const gundaiBank = selfFund ? await openGundaiBank(q) : {};
+    const fireStaffId = selfFund ? SELF_FUND_FIRE_STAVES.find((id) => isWorn(id) || (gundaiBank[id] ?? 0) > 0) : undefined;
+    if (selfFund && fireStaffId !== undefined) {
+        await withdrawIdsChecked(q, [
+            { id: fireStaffId, amount: isWorn(fireStaffId) ? 0 : 1 },
+            { id: NATURE_RUNE, amount: Math.min(selfFund.heldNatures, gundaiBank[NATURE_RUNE] ?? 0) },
+        ]);
+        const noteReqs = selfFund.alchPlan
+            .map((it) => ({ id: it.id, amount: Math.min(it.count, gundaiBank[it.id] ?? 0) }))
+            .filter((r) => r.amount > 0);
+        if (noteReqs.length) await withdrawManyFast(q.s as any, noteReqs, { asNote: true });
+        await closeBankChecked(q);
+        await equipFirstOwned(q, [fireStaffId]);
+        const { heldAlchRecipe, itemMagicRecipe, runItemMagic } = await import('../bank-artisan/magic');
+        const { certId } = await import('../../../core/src/obj-pack');
+        let naturesBought = 0;
+        let alchCasts = 0;
+        const magicLvl = () => q.s.sdk.getSkill('Magic')?.baseLevel ?? 0;
+        const castNatures = async () => {
+            while (q.cnt(NATURE_RUNE) > 0 && magicLvl() < selfFund.toLevel) {
+                const nextItem = selfFund.alchPlan.find((it) => q.cnt(it.id) > 0 || q.cnt(certId(it.id)) > 0);
+                if (!nextItem) break;
+                const carried = [...q.s.sdk.getInventory(), ...(q.s.sdk.getState()?.equipment ?? [])];
+                const recipe = heldAlchRecipe(itemMagicRecipe('high-alch', nextItem.name), carried);
+                const avail = q.cnt(nextItem.id) + q.cnt(certId(nextItem.id));
+                const count = Math.min(q.cnt(NATURE_RUNE), avail);
+                if (count < 1) break;
+                const r = await runItemMagic(q.s, recipe, { count, cap: 1500 });
+                alchCasts += r.casts;
+                if (q.dialogOpen()) {
+                    await q.s.direct({ type: 'closeModal', reason: 'close alch levelup' });
+                    await q.waitTicks(1);
+                }
+                if (r.casts === 0) break;
+            }
+        };
+        // Cast at the bank, where the account stands still: runItemMagic ends when a step moves it.
+        await castNatures();
+        await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
+        for (let round = 0; round < 16 && naturesBought < selfFund.totalNatures && magicLvl() < selfFund.toLevel; round++) {
+            for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
+                await q.guard('open lundail self-fund shop');
+                const keeper = (q.st()?.nearbyNpcs ?? []).find((n: any) => /^lundail$/i.test(n.name ?? ''));
+                if (!keeper) { await q.waitTicks(2); continue; }
+                const tradeOp = q.opIndex(keeper, /^trade$/i);
+                if (tradeOp > 0) await q.s.direct({ type: 'interactNpc', npcIndex: keeper.index, optionIndex: tradeOp, reason: 'open lundail shop' });
+                else await q.talkTo(keeper);
+                await q.waitUntil(() => Boolean(q.st()?.shop?.isOpen) || q.dialogOpen(), 10);
+                if (q.dialogOpen() && !q.st()?.shop?.isOpen) {
+                    await q.s.direct({ type: 'closeModal', reason: 'close lundail dialog' });
+                    await q.waitTicks(1);
+                }
+            }
+            if (!q.st()?.shop?.isOpen) break;
+            let boughtNow = 0;
+            try {
+                const shopItems = (q.st()?.shop?.shopItems ?? []) as Array<{ id: number; name: string; count: number }>;
+                const natRow = shopItems.find((si) => si.id === NATURE_RUNE || /^nature rune$/i.test(si.name ?? ''));
+                const chunk = natRow ? lundailMaxAffordableNatures(q.cnt(995), natRow.count, selfFund.totalNatures - naturesBought) : 0;
+                if (chunk > 0) {
+                    const before = q.cnt(NATURE_RUNE);
+                    await q.s.bot.buyFromShop(/^nature rune$/i, chunk);
+                    await q.waitUntil(() => q.cnt(NATURE_RUNE) > before, 6);
+                    boughtNow = q.cnt(NATURE_RUNE) - before;
+                }
+            } finally {
+                if (q.st()?.shop?.isOpen) {
+                    await q.s.bot.closeShop();
+                    await q.waitUntil(() => !q.st()?.shop?.isOpen, 6);
+                }
+            }
+            if (boughtNow < 1) break;
+            naturesBought += boughtNow;
+            await castNatures();
+        }
+        console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought, alchCasts, coins: q.cnt(995), magicLevel: magicLvl() })}`);
+        await buyRunes(extraShort.filter((e) => e.id !== NATURE_RUNE));
+        // Swap Staff of fire back into pack (and re-wear slash weapon if applicable) before opening Gundai's bank.
+        if (slashId !== LUNDAIL_KNIFE && !isWorn(slashId) && q.has(slashId)) await equipFirstOwned(q, [slashId]);
+        else if (isWorn(fireStaffId)) await unequipAll(q);
+        await openGundaiBank(q);
+        await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
+        opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts, naturesBought });
+    } else if (wants) {
+        await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
+        await buyRunes(extraShort);
+    } else {
+        opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts: 0, naturesBought: 0 });
+    }
+    await lundailWayOut(q, slashId);
 }
 
 async function acquireRuneAxe(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {
@@ -2052,6 +2097,7 @@ export async function prepSoloSegA(q: QuestPrepHandle): Promise<void> {
     if (inYanilleTownDungeon(q.pos())) await exitYanilleTownDungeon(q);
     if (inYanilleAgilityDungeon(q.pos()) || behindYanilleWeb(q.pos())) await exitYanilleAgilityDungeon(q);
     if (inArdyDruidTower(q.pos())) await exitArdyDruidTower(q);
+    await leaveLundail(q);
     let bank = await openBankChecked(q, 'legends solo start bank');
     await unequipAll(q);
     await depositAllExcept(q, new Set());
