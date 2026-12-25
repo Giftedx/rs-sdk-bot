@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {hookSwitchText,patchNewFiles,patchState,restorePinned,runWorktreeSetup} from './worktree-setup';
 
-test('a failed SDK switch leaves the previous checkout and its local edits alone',()=>{
+test('a failed SDK switch leaves the previous checkout and its local edits alone',async()=>{
     const root=mkdtempSync(join(tmpdir(),'sdk-switch-'));
     const vendor=join(root,'vendor','rs-sdk');
     const git=(cwd:string,...args:string[])=>{
@@ -23,7 +23,7 @@ test('a failed SDK switch leaves the previous checkout and its local edits alone
         // The requested object is missing and there is no remote to fetch it from.
         git(root,'update-index','--add','--cacheinfo','160000,'+'1'.repeat(40)+',vendor/rs-sdk');
         git(root,'commit','--quiet','-m','bot');
-        expect(runWorktreeSetup(['--reset-vendor'],root)).toBe(1);
+        expect(await runWorktreeSetup(['--reset-vendor'],root)).toBe(1);
         expect(readFileSync(file,'utf8')).toBe('{"local":true}');
     }finally{rmSync(root,{recursive:true,force:true});}
 },8000);
