@@ -200,6 +200,7 @@ import {
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
+    morttonExtraCoins,
 } from './sweep-plan';
 import { landmass } from '../../../core/src/spawn-index';
 import {
@@ -2733,6 +2734,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     hauntedExitDepositCoins = exitTele.depositCoins;
                     console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
                 }
+            }
+            if (quest === 'mortton') {
+                const at = p.withdraw.find((w) => w.id === COINS), withdrawn = at?.count ?? 0;
+                const extra = morttonExtraCoins(countItems(pack(), COINS), withdrawn, countItems(rows(), COINS));
+                if (extra && at) at.count += extra;
+                else if (extra) p.withdraw.push({ id: COINS, count: extra });
             }
             if (quest === 'mortton' && process.env.MORYTANIA_EXIT === '1' && !viewRows) {
                 const exit = morytaniaExitRunes({

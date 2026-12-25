@@ -2977,6 +2977,14 @@ export function wydinBeforeBank(at: Tile, pack: readonly Item[], shop: { buys: r
 // the afflicted form has neither shop option. A null option means use serum.
 // The healed form shows to every player, but the NPC talks sense only to a player whose own serum works (`cured`,
 // razmire_keelgan.rs2:71-83). With an own cure, Talk-to works on the afflicted form too and saves the dose.
+// Razmire's builders' store asks for a swamp paste 28 coins at 1,000 in stock and 178 at 875 or less (razmire_keelgan.rs2:243,
+// cost 30, 4 % a paste below the stock, at most 5,000 more in 1,000). Six sets cost 1,500 to 5,500 coins, so the 4,000 of the
+// kit (needs) end in the first trip when other players empty the shelf: live HaggisNew then stood there with 5 coins.
+const MORTTON_KIT_COINS = 12_000;
+/** More coins for the Mort'ton kit from a bank that has them: two store trips at the highest price. */
+export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number): number =>
+    Math.max(0, Math.min(MORTTON_KIT_COINS - pack - withdrawn, bank - withdrawn));
+
 export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
     if (!cured) return null;
     return /^afflicted/i.test(name) ? 1 : requested;

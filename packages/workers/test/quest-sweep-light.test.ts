@@ -447,6 +447,22 @@ test('Shades of Mort\'ton buys no vial of water: a banked one is withdrawn, and 
     expect(script).toContain("await q.useOnLoc(VIAL_EMPTY, sink);");
 });
 
+test("Shades of Mort'ton takes coins for the highest paste price when the bank has them", async () => {
+    const { morttonExtraCoins } = await import('../src/quest/sweep-plan');
+    const { shopUnitPrice } = await import('../src/market/shop-price');
+    const paste = (stock: number) => shopUnitPrice(30, 950, 40, stock, 1000);
+    expect([paste(1000), paste(905), paste(460)]).toEqual([28, 142, 178]);
+    // Two trips of six sets at the highest price fit in the purse.
+    expect(2 * 30 * paste(460)).toBeLessThan(12_000);
+    // Live HaggisNew: 4,000 withdrawn of 23,508. After the stop: 5 in the pack, 3,995 withdrawn of 19,508.
+    expect(morttonExtraCoins(0, 4000, 23_508)).toBe(8000);
+    expect(morttonExtraCoins(5, 3995, 19_508)).toBe(8000);
+    // A small bank gives what it holds, and a full purse takes nothing.
+    expect(morttonExtraCoins(0, 4000, 5000)).toBe(1000);
+    expect(morttonExtraCoins(0, 4000, 4000)).toBe(0);
+    expect(morttonExtraCoins(15_000, 0, 9000)).toBe(0);
+});
+
 test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
     const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
     // Held serums from the preset or the bank left stage 5, and Razmire turned for one tick only: "razmire kept the remains".

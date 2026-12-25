@@ -439,6 +439,8 @@ try {
                 // Out of resources: the next trip to the builders' store.
                 trips++;
                 await buy(`store ${trips}`);
+                // Without a full set each more trip ends the same way: stop here and not after 400 rounds.
+                if (!hasSet()) await q.fail(`store ${trips}: no full temple set, coins=${q.cnt(ITEM.coins)}`);
                 await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
                 continue;
             }
