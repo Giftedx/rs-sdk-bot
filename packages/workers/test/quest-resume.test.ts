@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, fluffsJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailInPlace, grailJournalStage, grailLaws, grailPlace, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, vikingSeerHouse, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -1055,6 +1055,17 @@ describe('tbwt resume', () => {
         expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 2)).toMatchObject({ kind: 'resume', from: 2, spent: [] });
         expect(QUEST_RESUME.viking!.held!(2)).toContain(3709);
         expect(QUEST_RESUME.viking!.held!(0)).toContain(3697);
+    });
+    // Peer banks everything before his trial. A stop in his house left the sweep with no way to a bank.
+    test('a stop in the house of the Seer goes on there, and any other tile takes the bank pass', () => {
+        const start = (x: number, z: number, level = 0) => resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 7, { here: { x, z, level }, held: () => 0 });
+        expect(start(2629, 3661, 2)).toMatchObject({ kind: 'resume', from: 7, inPlace: true });
+        expect([vikingSeerHouse({ x: 2631, z: 3665, level: 0 }), vikingSeerHouse({ x: 2636, z: 3662, level: 0 }), vikingSeerHouse({ x: 2636, z: 3664, level: 2 })])
+            .toEqual(['west', 'east', 'up']);
+        // The step in front of the first door, and the street.
+        expect(vikingSeerHouse({ x: 2631, z: 3667, level: 0 })).toBeUndefined();
+        expect(start(2631, 3667)).not.toHaveProperty('inPlace');
+        expect(resumeStart(QUEST_RESUME.viking!, 'The Fremennik Trials', 6, { here: { x: 2629, z: 3661, level: 2 }, held: () => 0 })).not.toHaveProperty('inPlace');
     });
     test('viking journal: each later trial won moves the stage by one', () => {
         const hunter = '@str@I now have the Hunter\'s vote at the council.|';

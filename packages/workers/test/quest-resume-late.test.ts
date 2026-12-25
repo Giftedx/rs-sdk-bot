@@ -185,7 +185,10 @@ describe("eadgar's ruse resume", () => {
         for (const s of [10, 20, 30, 50, 60, 70, 71, 80, 85, 86, 87, 90, 100, 101]) expect(EADGAR_STAGES[eadgarFrom(s)!] as string).toBe(`j${s}`);
         expect([0, 15, 110].map(eadgarFrom)).toEqual([undefined, undefined, undefined]);
         // At 71 Eadgar still owes part of the grain or the chickens, so the sweep stages them.
-        expect([0, 10, 70, 71, 80].map(eadgarSpent)).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138], [2116, 2015], [2116, 2015, 1947, 2138]]);
+        expect([0, 10, 70, 71, 80].map(s => eadgarSpent(s))).toEqual([[], [2116, 2015], [2116, 2015, 1947, 2138], [2116, 2015], [2116, 2015, 1947, 2138]]);
+        // A death took the parrot: the chunks and the vodka catch a new one, until Eadgar has seen it.
+        expect([10, 20, 30, 50, 60].map(s => eadgarSpent(s, () => 0))).toEqual([[], [], [], [2116, 2015], [2116, 2015]]);
+        expect([10, 20, 30].map(s => eadgarSpent(s, id => id === 3266 ? 1 : 0))).toEqual([[2116, 2015], [2116, 2015], [2116, 2015]]);
         expect(eadgarHeld(71)).toEqual([3264, 3267]);
         expect([10, 60, 80, 86, 87, 90, 100, 101].map(eadgarHeld)).toEqual([[3266, 3264], [3264, 3267], [3264, 3265], [3266], [3268], [3269, 2146], [], [3261]]);
     });

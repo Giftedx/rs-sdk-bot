@@ -19,7 +19,7 @@ import { fletchLogMenuOption } from '../../packages/workers/src/bank-artisan/fle
 import { AL_KHARID_FURNACE, AMULET_MOULD, amuletSpec, BALL_OF_WOOL, buyFromDommik, DOMMIK_SHOP, FAMILY_CREST_EARTH_RESERVE, GOLD_BAR, GOLD_ORE, makeAmuletAtFurnace, mineGoldOre, openShopNpc, planAmulet, SHEARS, smeltGoldOre, spinOneWool, WOOL, type AmuletWalk } from '../../packages/workers/src/bank-artisan/amulet-trip';
 import { jewelleryMenu, jewelleryRecipes } from '../../packages/workers/src/bank-artisan/crafting';
 import { readSkillLevels, reconcileCombatLoadout } from '../../packages/workers/src/combat/gear';
-import { ikovInPlace } from '../../packages/workers/src/quest/resume';
+import { ikovInPlace, vikingSeerHouse } from '../../packages/workers/src/quest/resume';
 import { applyOpenBoardKitStyle, openBoardLoadoutOptions, openBoardLoadoutStyle, rangedAmmoLeft } from '../../packages/workers/src/combat/open-board-kit';
 import { combatTargetFinished, runGenericCombatSession } from '../../packages/workers/src/combat/melee-gather';
 import { createEdgevilleTravel } from '../../packages/workers/src/combat/survivability';
@@ -364,7 +364,10 @@ async function buyFromShopNpc(s: Session, npcRe: RegExp, itemId: number, count: 
     await s.bot.closeInterface();
 }
 
-async function prepSharks(s: Session, deadlineTick: number) {
+export async function prepSharks(s: Session, deadlineTick: number) {
+    // Peer banks everything before his trial, and his house has no way to a bank: the quest goes on there.
+    const at = s.sdk.getState()?.player;
+    if (at && vikingSeerHouse({ x: at.worldX, z: at.worldZ, level: at.level })) return;
     await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
     const vikingState = questFlags((s as { client?: unknown }).client)?.find(q => q.name === 'The Fremennik Trials')?.state;
     const pNow = s.sdk.getState()?.player;

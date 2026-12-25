@@ -42,7 +42,15 @@ export const inUpassUpper = (t: Tile): boolean => inBox(t, 0, 2365, 2500, 9590, 
 // with the step rule of packages/core/src/reach.ts canStepLocal): the obstacle between two areas is a one-way move.
 // A tile of a box set is in one of its boxes.
 type Box = readonly [x0: number, x1: number, z0: number, z1: number];
-const inBoxes = (t: Tile, boxes: readonly Box[]): boolean => boxes.some(([x0, x1, z0, z1]) => inBox(t, 0, x0, x1, z0, z1));
+const inBoxes = (t: Tile, boxes: readonly Box[], level = 0): boolean => boxes.some(([x0, x1, z0, z1]) => inBox(t, level, x0, x1, z0, z1));
+// The rim of the main cavern (level 1), one walk area: the skull door landing (2173,4725), the tunnel down to the dwarves
+// (2150,4546) and the near ends of the bridges to the witch and to the north. No box reaches a far end of a bridge.
+const RIM_BOXES: readonly Box[] = [
+    [2113, 2117, 4545, 4734], [2118, 2175, 4545, 4549], [2166, 2175, 4550, 4552], [2168, 2175, 4553, 4555], [2171, 2175, 4556, 4584],
+    [2169, 2170, 4581, 4584], [2159, 2168, 4582, 4582], [2170, 2175, 4585, 4734], [2167, 2169, 4609, 4617], [2167, 2169, 4624, 4632],
+    [2166, 2169, 4639, 4653], [2168, 2169, 4667, 4676], [2118, 2175, 4730, 4734],
+];
+export const inUpassRim = (t: Tile): boolean => inUpassSkullLanding(t) || inBoxes(t, RIM_BOXES, 1);
 // %upass 2 before the spike grid: the bridge landing and the swing rope stand (2462,9699); east of the swing (2466,9699)
 // before slide 4 (rockslide 2491,9691, z 9691 and up); between slide 4 and slide 5 (rockslide 2482,9679, x 2483 and up).
 const SWING_BOXES: readonly Box[] = [[2429, 2444, 9689, 9726], [2445, 2463, 9689, 9708], [2433, 2441, 9686, 9688], [2464, 2495, 9691, 9707], [2483, 2495, 9670, 9690]];
@@ -133,7 +141,8 @@ export function passStep(t: Tile): PassStep | undefined {
  *   any other tile the bot walks to King Lathas.
  * - The doll (%upass 7 or 8): the area names the block. The script searches the doll and skips the parts done. The
  *   south of the main cavern away from the witch's room has no block that starts there.
- * - No doll in the dwarves' cave or at the skull door landing: %upass 5 or 6, the talk to Nilhoof and on.
+ * - No doll in the dwarves' cave or on the rim of the main cavern: %upass 5 or 6, the talk to Nilhoof and on. At 6 he
+ *   says one page, and the run comes up the same tunnel again.
  * - The unicorn horn in the upper cave: %upass 4, the paladins (from the unicorn's side, tunnel 2 first).
  * - No horn below the well: %upass 3 or 4, the cells block from the step where the account stands. The mud and the
  *   rat pit need the spade.
@@ -153,7 +162,7 @@ export function upassInPlace(stage: number, here: Tile, held: (id: number) => nu
         if (inUpassWitchRoom(here)) return 'demons';
         return undefined;
     }
-    if (inUpassLower(here) || inUpassSkullLanding(here)) return 'main';
+    if (inUpassLower(here) || inUpassRim(here)) return 'main';
     if (held(UPASS_ITEM.horn) > 0) return inUpassUpper(here) ? 'paladins' : undefined;
     const step = upassArea2Step(here);
     if (step !== undefined) return (step === 'cell' || step === 'ledge') && held(UPASS_ITEM.spade) === 0 ? undefined : 'area2';
