@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount,
@@ -183,6 +183,18 @@ describe('the cuts of an account order', () => {
         }
         expect(read([]).fundingBank).toBeUndefined();
         expect(openStepCoins(read([]).steps, none)).toBe(0);
+    });
+
+    test('a started Scorpion Catcher comes before the coin farm, which would bank the filled cage', () => {
+        const { steps } = planRowSpec('qp-mid-late', NEXT, ['horror-scorpion-late', 'trials-late']) as { steps: RowStep[] };
+        const at = (nails: number, started: string) => resumeBeforeFarm(steps, { ...view({}, [[1539, nails]], 8_713), startedQuests: new Set([started]) } as AccountView, () => 8_700);
+        const after = steps.findIndex(s => s.text.includes('frem-ikov-misc-prep.ts misc'));
+        expect(at(8, 'scorpion catcher')).toBe(after);
+        expect(steps[after - 1]!.text).toContain('sweep scorpion');
+        // Without the nails the farm comes first, as at the start of the row.
+        expect(at(7, 'scorpion catcher')).toBe(0);
+        expect(at(8, 'nothing')).toBe(0);
+        expect(steps[0]!.text).toStartWith(`scripts/route/steel-nails.ts ${steps[0]!.skipIfOwnedMin} `);
     });
 
     test('an early Horror from the Deep leaves the lighthouse before the magic log when the Trials wait', () => {

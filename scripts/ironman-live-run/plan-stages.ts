@@ -168,6 +168,7 @@ export const IRON_ARROW_GOAL = 750;
 /** Steel nails and warhammers that rows after smith-superheat-shop-99 use: 8 nails for Horror from the Deep (steel-nails.ts 8),
  *  30 nails and a warhammer for In Search of the Myreque (morytania-prep.ts). Both steps skip their trip for banked goods. */
 export const LATER_STEEL_KIT = '38,1';
+const STEEL_NAILS = 1539, HORROR_NAILS = 8;
 // The bow hunt for the 20 limpwurt roots of qp-frem-ikov-misc fires about 7 arrows a kill and gives 3,290 Ranged XP
 // (live NotHaggis: 420 arrows, 190,700 XP, 58 kills), at the kill speed of the sword. Below 50 arrows it goes back to
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
@@ -1520,7 +1521,11 @@ const lighthouseExit = (spec: StepRow): StepRow => {
  *  (scorpion-poison.ts). The next quest takes 12 salmon at its bank and eats them, and the nail trip carries no food. */
 const nailsFirst = (spec: StepRow): StepRow => {
     const nails = (s: RowStep) => s.text.includes('steel-nails.ts');
-    return { ...spec, steps: [...spec.steps.filter(nails), ...spec.steps.filter(s => !nails(s))] };
+    // Owned nails skip the step. A started Scorpion Catcher is then the first step of a new entry, and a started quest comes
+    // before the coin farm (plan-row-live.ts resumeBeforeFarm). The farm banks the pack, and the sweep takes back only an
+    // empty scorpion cage (stop at 15 % of the row, hosted run 51785226923).
+    const once = (s: RowStep): RowStep => ({ ...s, skipIfOwnedIds: [STEEL_NAILS], skipIfOwnedMin: HORROR_NAILS });
+    return { ...spec, steps: [...spec.steps.filter(nails).map(once), ...spec.steps.filter(s => !nails(s))] };
 };
 /** The Agility potion of Tai Bwo Wannai Trio pays 200 coins for the Brimhaven arena, the ship and the vials: 257 and 342
  *  coins in two runs, and it asks for 260 in the pack. */
