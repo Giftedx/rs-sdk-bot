@@ -60,6 +60,29 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 - The loop of rc-fire-yanille has no cut of 1,000 board ticks left. The Body altar gives the most XP a tick (25.5 against 24.7 for Fire, ESTIMATE).
 - **Gap:** 17 rows have no floor. Their live board ticks in HaggisNew are: herb-druids 30,295, legends-quest 29,634, grand-tree 29,214, heroes-quest 28,270, dig-site 28,238, tourist-trap 26,658, regicide 26,642, qp-morytania-chain 25,878, dragon-slayer 24,869, watchtower 19,000, underground-pass 18,746, holy-grail 18,228, family-crest 14,040, rune-mysteries 13,044, merlins-crystal 10,272, biohazard 9,086 and plague-city 8,616.
 
+## The order of the next account
+
+`HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. Nobody created the account, and no live run played the order. It plays the rows of HaggisNew with three rows in other places: `arrows-own` right before `qp-frem-ikov-misc`, `pray-finish` right after `legends-quest`, and `ranged-30-unlock` after Ranged 99, where the row skips itself. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`). An account without a list plays the plain rows.
+
+On hosted practice the 22 board times of the order sum to 1,759,238 (mean of 17 seeds: 51793494316, 51795641525, 51797490438, 51800106537, 51800909289, 51804245488). The order of HaggisNew sums to 1,854,526 on the same worker code (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 13,000. The table gives the board ticks that each cut saves on the rows that it changes, with the standard error:
+
+| Cut | Board ticks | What it does | Evidence |
+|---|---:|---|---|
+| `horror-scorpion-late`, `no-steel-kit` | 21,601 ± 4,409 | Scorpion Catcher and Horror from the Deep come after Slayer. The steel nails and the warhammer of the late quests are made right before those quests | 14 seeds of the order against 6 without the two cuts (51793500726, 51795647865). The number holds the longer Slayer row and the quests that replace the Quest Points |
+| `trials-late` | 13,942 ± 3,842 | The Fremennik Trials and Throne of Miscellania come after Slayer. Laps of the Wilderness course on the way from Lundail give the Agility XP | 6 seeds of this cut alone against HaggisNew (51788289907, 51795651109) |
+| `two-smithing-picks` | 13,000 | Both picks of The Tourist Trap go to Smithing. Laps of the gnome course give the Agility for The Grand Tree | The Superheat row takes 5,714 and 6,051 ticks without the cut (51776894534) and a mean of 4,291 with it (23 seeds). The laps take 162 ticks (51776904956) on 18 boards |
+| `chompy-late` | 11,687 ± 1,583 | Big Chompy Bird Hunting comes after Slayer, so no row trains Ranged to 30 | 6 seeds alone (51779739343, 51793503700) |
+| `camp-99`, `bone-yard` | 10,866 ± 2,320 | The dragon camp ends at Ranged 99, and bones from the Wilderness Bone Yard give the Prayer XP that is left | 6 seeds (51779742631, 51793506426) against 6 of the same row order without the two cuts (51779745680, 51793509158). `arrows-own` before the root hunt without them loses 4,223 ± 2,484 |
+| `small-reserve` | 9,400 | The Superheat row banks 4 iron bars and 100 arrowtips | The Superheat row takes 6,740 and 6,482 ticks with it (51769042475) and 7,573 and 7,522 without it (51764915080) |
+| `all-strings` | 6,500 | 476 bow strings, spun at the Gnome Stronghold | `flax-bowstrings` takes 663 ticks more, `fletch-willow` 648 less and `craft-flax` 614 less than with 348 strings (51769042475) |
+| `forging-laws` | 2,790 | Two laws stay for the teleports of the Superheat row | 279 ticks (51275484044) |
+
+- `pirate-early`, `sheep-herder-early` and `monks-friend-early` give the Quest Points for Legends' Quest that the late quests leave open.
+- With Horror from the Deep after Slayer, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
+- The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
+- The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.8. Seven of the routes had 0.75 to 0.79. They walked to Varrock for chaos runes and left the mine on foot, about 900 ticks more with one board open.
+- **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
+
 ## Open cuts for the next account, ranked by board ticks
 
 The board ticks are an ESTIMATE of the planner simulator on the rows and the order of HaggisNew. Cuts overlap, so do not add the values. No cut of the table has run live. When a cut is in master and the plan uses it, delete its row here.
@@ -72,23 +95,15 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 |---|---:|---|---|---|---|
 | `slayer-quests-first` | 35,000 | branch | Play the nine late quest rows (`qp-free-late` to `qp-fenkenstrain`) after `pray-finish`, before Runecraft and Slayer. `next` and `orders.realistic` already do this | `questMoves`, `runeHolds` | Overall closes about 21,000 ticks later, near 252,000 (rank 1: 280,859). The gain ends when the nine rows take more than about 34,000 ticks (practice: 20,374 to 22,742). On practice the half step, between Runecraft and Slayer, saves 17,039/9,340/24,422 board ticks (51753172989, 51753199380) |
 | `fish-river-before-shilo` | 27,000 | switch | Give row `fish-3t-shilo` `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`, and play it after `thieve-knights` and `sea-slug` | `fishing.ts`, row `fish-3t-shilo` | 4,143/4,068/4,102 against 4,277/4,246/4,216 at Shilo (51752929176). The row leaves 20 to 23 fish, not 266, so later rows need other food. The gain ends at about 5,600 ticks |
-| `quests-bow-hunt-camp-99` | 21,000 | branch | Play `arrows-own` before `qp-frem-ikov-misc`, so that the limpwurt hunt shoots. End the dragon camp at Ranged 99 | `PRAYER_DRAGON_STEP`, `BONE_YARD_STEP` | Build both parts: the short camp after a melee hunt loses 9,964, and the bow hunt alone gives 1,230. The bone yard or the fourth Legends' Quest pick must give the Prayer |
 | `craft-relog-seaweed` | 18,500 | switch | Give row `craft-flax` `SEAWEED_RELOG=1 SEAWEED_BATCH=18 BUCKETS=9` in place of `TELEGRAB=1` and its law steps | row `craft-flax` | 8,533/8,535/8,533 from Crafting 66 to 99 against 11,319/11,320/11,318 (51750792015). The grabs gave 63,425 Magic XP, which is 39 casts or about 204 ticks |
-| `quests-viking-late` | 16,500 | branch | Play The Fremennik Trials at the end with Throne of Miscellania. Four Wilderness course laps replace its Agility XP | `SKILLS_FIRST_MOVES`, `agility/courses.ts` | Player killers at the course are not measured. Keep 107 Quest Points at Legends' Quest. The gain is 9,070 on `next` |
-| `quests-chompy-ranged30-late` | 15,000 | branch | Play Big Chompy Bird Hunting at the end, and drop row `ranged-30-unlock` | `SKILLS_FIRST_MOVES`, gate of `qp-mid-skilling` | Another quest must give its 2 points before Legends' Quest. `fletch-40-unlock` starts at Fletching 12 and must stay below 530 ticks. Demon Slayer needs 25 bones from another place |
-| `quests-horror-scorpion-late` | 12,000 | branch | Play Scorpion Catcher with the Barcrawl and Horror from the Deep together at the end | `SKILLS_FIRST_MOVES`, `lundailAlchCasts` | The loss of 8,275 Magic XP needs 64 more casts, and Lundail's shelf holds 250 natures |
 | `smith-law-runes-first` | 11,000 | switch | Play `lundail-runes` before `imp-catcher` with the runes and the `PACK_KEEP` of `LUNDAIL_FIRST`. Give `smith-15-unlock` `UNLOCK_TELEPORT=1 UNLOCK_BUCKET=1` and the `PACK_KEEP` of `UNLOCK_SUPERHEAT` | `LUNDAIL_FLOAT_STEP`, `early-order-bench-cases.ts` | The account stands in the deep Wilderness with 44 Hitpoints and Magic 1, and the risk of player killers is not measured. The row gate asks for Magic 25. With `start-ritual-meats`, `smith-unlock-superheat` and `smith-nail-mining` these rows take 3,399/3,192/3,399 against 5,413/5,313/5,217, and a mean of 2,069 less at seeds 7 to 15 (`extra:early-order-all`, 51776481422, 51776835380) |
 | `start-ritual-meats` | 10,000 | switch | Give `fight-arena` and the sweep of `knights-sword` `QUEST_PASSING_STOPS=1`, and give the nail trip the `PACK_KEEP` of `NAILS_KEEP`. Play `druidic-ritual` after `knights-sword` | `PASSING_STOPS`, `DRAGON_NAIL_STEP`, `early-order-bench-cases.ts` | The ritual takes 218/216/218 with the four meats and 725/798/751 without them. The shop and the rat cost 34/39/60 (51776481422), and the bear a mean of 34 at seeds 7 to 15 (51776835380). The move without the meats loses 4,249 |
-| `smith-reserve-bars` | 10,000 | branch | Bank 14 iron bars and 100 arrowtips, not 119 and 750 | `reserveIronBars`, `IRON_ARROW_GOAL` | Change both rows, `smith-superheat-shop-99` and `smith-iron-furnace`. If you change one, the second row makes the tips again |
 | `start-split-beads` | 9,000 | open | Finish Attack 99 on the East Ardougne market guards, and hunt the imp beads after `slayer-99` | `melee-gather.ts`, row `knight-coins` | The guard rate is not measured, and above 450 ticks nothing is left. Witch's House loses Magic 44. It excludes `smith-law-runes-first` and `smith-unlock-superheat` |
 | `smith-unlock-superheat` | 8,500 | switch | Give `smith-15-unlock` `UNLOCK_SUPERHEAT=1`, so that Superheat Item makes the bars in the Dwarven Mine | row `smith-15-unlock` | 306/305/305 against 685/679/691 with the teleport in both (51776481422). The nature runes come from `smith-law-runes-first` |
-| `range-baby-dragons` | 7,000 | open | Shoot the three baby blue dragons at 2896,9766 | `ranged.ts`, `ranged-dragons.ts` | No bench case shoots them. About 2,000 is left after `quests-bow-hunt-camp-99` |
-| `smith-two-picks` | 7,000 | open | Take Smithing for both Tourist Trap picks, and train the Agility on the courses | `TOURIST_TRAP_PICKS` | The Grand Tree needs Agility 25 (about 175 ticks at 18 boards). About seven Wilderness laps have a risk that is not measured |
-| `craft-all-strings` | 5,500 | open | Spin 474 bow strings, not 348 | `PRODUCT_TARGET=348` | About 3,900 is left after `craft-relog-seaweed` |
+| `range-baby-dragons` | 7,000 | open | Shoot the three baby blue dragons at 2896,9766 | `ranged.ts`, `ranged-dragons.ts` | No bench case shoots them. About 2,000 is left with `camp-99` of [the next account](#the-order-of-the-next-account) |
 | `start-wolf-mountain` | 5,500 | switch | Give row `fm-30-unlock` `FM_UNLOCK_WATERFALL=1`: it buys the rope and the runes on the way, and Waterfall Quest starts over White Wolf Mountain with Protect from Melee | `mountainUnwalkable`, `WITCH_CHEESE_STEP`, `errand-stack.ts` | All cuts of the first rows together take 4,191/4,181/4,172 against 4,566/4,693/4,613 with a full shelf at Betty's. In a live stage they take 216 ticks less to the end of Waterfall Quest and 206 less to the end of Fight Arena (seeds 7 to 12, 51786952803). The walk needs Prayer 43 and the six earth runes of the quest. A death costs about 500 ticks. The way by Port Sarim without the errands gives 3,700 |
 | `quests-mid-detours` | 5,200 | open | Mine the coal of Elemental Workshop in the zoo iron row, and pray on Entrana before Lost City | `zoo-iron.ts`, `coalStop`, `prayerWanted` | A coal at the zoo costs 14.5 ticks |
-| `smith-mine-once` | 5,000 | open | Bank the ore of `mine-zoo-iron` that the Smithing row needs (about 376) | `BANK_IRON=last`, `zoo-iron.ts` | First repair the stop `mining pack full` in `mining-rotation.ts`. About 3,500 is left after `smith-two-picks` |
-| `quests-frem-ring-late` | 4,100 | branch | Get the gold ring when Throne of Miscellania starts | ring step of `qp-frem-ikov-misc` | It is a part of `quests-horror-scorpion-late` |
+| `smith-mine-once` | 5,000 | open | Bank the ore of `mine-zoo-iron` that the Smithing row needs (about 376) | `BANK_IRON=last`, `zoo-iron.ts` | First repair the stop `mining pack full` in `mining-rotation.ts`. About 3,500 is left with `two-smithing-picks` of [the next account](#the-order-of-the-next-account) |
 | `wood-fletch10-fold` | 4,100 | switch | Play `scripts/route/fletch-unlock.ts 10` at the end of `wc-3t-draynor`, and drop row `fletch-10-unlock` | `strict-wool.ts` | `start-aemad-in-passing` also brings the wool |
 | `smith-nail-mining` | 4,000 | switch | Give the nail trip `GUILD_COAL=1 STEEL_SUPERHEAT=1` | `DRAGON_NAIL_STEP` | 904/893/877 against 1,066/1,091/1,117 with the guild coal alone (51776481422). Superheat takes a mean of 59 more off at seeds 7 to 15 (51776835380). Iron from the zoo before the trip gives nothing (see below) |
 | `start-aemad-in-passing` | 3,900 | switch | Buy the ropes and the wool at Aemad's shop with `STRICT_IMP_AEMAD=1` in `knight-coins` | `DIG_ROPE_STEP`, `MM_WOOL_STEP`, `passing-stops.ts` | The stop costs 23 to 32 ticks |
@@ -97,10 +112,7 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 | `start-cook-late` | 3,000 | open | Play Cook's Assistant after `family-crest`, and train the Cooking of the pie on Gerrant's sardines | gate of `knights-sword`, `quest-squire.ts` | With 120 more ticks only 1,440 is left. The knife and the Quest Point must come from another place |
 | `quests-mm-glider` | 3,000 | open | Return to the Gnome Stronghold by Lumbridge Teleport and the Al Kharid glider | `returnToAtollViaVarrock` | The gain is 0 when `lundail-runes` comes after `monkey-madness`, as in `next` |
 | `fish-shilo-kit-on-hand` | 2,800 | open | Own the bones, the wire and the light before `shilo-village` | `sources.ts`, `bronze-wire.ts`, `quest-zombiequeen.ts` | About 2,300 is left after `fish-river-before-shilo` |
-| `smith-steel-kit-8` | 2,800 | open | Make only the 8 nails of Horror from the Deep | `LATER_STEEL_KIT` | `next` plays In Search of the Myreque earlier and needs its 30 nails. The kit `38,1` costs 710/306/33 ticks (51735232701) |
 | `fish-river-log-load` | 2,800 | open | Take six fire logs a load at the Shilo river | `RIVER_FIRE_LOAD` | The gain is 0 after `fish-river-before-shilo` |
-| `smith-teleport-hold` | 2,650 | open | Hold 2 law runes for the teleports of the Superheat row | `RUNE_HOLDS`, `LUNDAIL_ROW_BUY` | The two teleports save 279 ticks (51275484044) |
-| `quests-gobdip-late` | 2,500 | open | Play Goblin Diplomacy with Rune Mysteries, and Romeo & Juliet early | `SKILLS_FIRST_MOVES` | Without Romeo & Juliet, Heroes' Quest has 54 of its 55 Quest Points. The gain is 1,198 on `next` |
 | `wood-fm30-in-wc` | 2,300 | open | Drop row `fm-30-unlock`, and light the first logs beside the Draynor willows | `BURN_LOGS` | The list has no normal log. The gain is 0 after `fish-river-before-shilo` |
 | `range-alch-on-walk` | 2,200 | open | Cast High Level Alchemy on the walks of later rows | `lundailSelfFundPlan`, `weaveWhileRunning` | The server refuses a new walk click during a cast. The loss is not measured |
 | `wood-strings-at-trees` | 2,000 | open | String the bows in the chop cycle | `woodcutting.ts`, `fletching.ts` | Only 78 ticks are certain |
@@ -113,7 +125,6 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 
 Cuts below 1,000 board ticks:
 
-- `craft-flax-stronghold` 900: spin the flax at the Gnome Stronghold (`chooseGnomeSite`).
 - `fish-paste-on-arena-walk` 900: the purse holds 2 to 122 coins there, and the paste costs 47 to 71.
 - `rune-hide-bodies` 600: 7 to 9 dragon hides fit in the pack.
 - `slayer-dagannoth-prayer` 500: one wrong tick costs five blocked swings.
@@ -122,9 +133,10 @@ Cuts below 1,000 board ticks:
 Do not build these cuts, because the numbers refute them:
 
 - `craft-guild-cows`: a cow costs 19 to 20 ticks, and the limit is 17.8.
-- `wood-trials-before-glass`: it needs 5,000 coins, loses 906 on `next` and is the opposite of `quests-viking-late`.
+- `wood-trials-before-glass`: it needs 5,000 coins, loses 906 on `next` and is the opposite of `trials-late`.
 - `range-guild-arrows`: it needs a loss of 1 arrow in 5. DeadHaggis lost 567 arrows in 50 kills, and HaggisNew 1,152 in 49.
 - `start-black-scimitar`: the only door to it (`loc_2555` at 2572,3288) needs Thieving 61.
+- `quests-gobdip-late`: the goblins take 975 and 1,013 ticks beside Rune Mysteries and a mean of 790 in `qp-early-xp`. Monk's Friend must then come before Hero's Quest, where it takes 695 ticks on 12 boards and not 274 on 6 (51771321501).
 - Iron at the zoo rocks before the nail trip: 2,872/2,623/2,717 with it and 2,841/2,699/2,678 without it (51761747555).
 
 ## Checked, no gain

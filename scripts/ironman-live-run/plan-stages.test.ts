@@ -126,8 +126,16 @@ describe('the optimized-order stage plan', () => {
         // The gold ring step comes with the quest.
         expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
         // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
-        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=27 ');
+        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=26 ');
+        // Dwarf Cannon casts 2 laws, a teleport before and after it 4, and the walker holds one back.
+        expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:7,555:5,556:13');
+        expect(texts('dwarf-cannon')[1]).toBe('scripts/aio-quester.ts dwarfcannon LEGS_CAST=1');
         expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
+        // A run short of coins robs the knights on the way to Tribal Totem, so the warhammer can be bought.
+        const mid = (planRowSpec('qp-mid-late', order) as { steps: RowStep[] }).steps, rob = mid.findIndex(s => s.text.includes('thieving knights'));
+        expect(mid[rob + 1]!.text).toBe('scripts/aio-quester.ts sweep totem');
+        expect(stepDecision(mid[rob]!, view({ coins: 929 })).run).toBe(true);
+        expect(stepDecision(mid[rob]!, view({ coins: 1_559 })).run).toBe(false);
         // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.
         expect(texts('qp-mid-late').at(-1)).toBe('scripts/route/morytania-prep.ts warhammer');
         expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
@@ -140,7 +148,7 @@ describe('the optimized-order stage plan', () => {
         expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
         // A short stock of laws is filled before the first quest, for the laws of the later visit too.
-        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=41 ');
+        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 KEEP_COINS=900 LAWS=40 ');
         expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedMin: 13, extra: true });
         expect(free.slice(1, 4)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.

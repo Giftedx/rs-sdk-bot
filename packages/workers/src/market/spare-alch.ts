@@ -211,16 +211,26 @@ const KNIGHT_COINS = 20.5;
 export const GUILD_CAST_MIN_GAIN = Math.ceil(5.5 * KNIGHT_COINS);
 
 /** `keepCoins` stay unspent for the row that sends the visit. */
-export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number }
+export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<Record<number, number>>; keepCoins?: number; carry?: Readonly<Record<number, number>> }
 
-/** The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... */
+/**
+ * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
+ * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
+ */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
     if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
     const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
-    return { alch: env.ALCH === '1', laws, held };
+    const keepCoins = Number(env.KEEP_COINS ?? 0);
+    if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
+}
+
+function parseCarry(text: string): Record<number, number> {
+    if (!/^\d+:[1-9]\d{0,3}(?:,\d+:[1-9]\d{0,3})*$/.test(text)) throw Error(`CARRY=${text}: expected <rune id>:<count>,...`);
+    return Object.fromEntries(text.split(',').map(p => p.split(':').map(Number) as [number, number]));
 }
 
 /** The casts that pay more than the knight farm, `gear` first and then the dearest stock, with the owned nature runes and then the shelf. */
@@ -359,12 +369,17 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         try { for (const l of lines) bought[l.id] = await buy(l.id, l.short); } finally { await s.bot.closeShop(); }
     }
     const endCoins = held(COINS);
-    // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts.
+    // Bank it all at the Yanille bank, on the way out: the next steps decide on the bank counts. The carried runes come out again.
     if (!over()) {
         for (const w of s.sdk.getEquipment().filter(e => e.id === staffId)) await s.bot.unequipItem(w);
         await walk(store.bankSpot!, 4);
         if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok) throw Error('Guild runes bank unavailable after the visit');
-        try { await depositPack(s, () => false); } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+        try {
+            await depositPack(s, () => false);
+            const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
+            const carry = Object.entries(o.carry ?? {}).map(([id, n]) => ({ id: Number(id), amount: Math.min(n, countById(rows, Number(id))) })).filter(c => c.amount > 0);
+            if (carry.length && !(await withdrawManyFast(s, carry)).ok) console.log(`GUILD_RUNES_CARRY_SHORT ${JSON.stringify(carry)}`);
+        } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
     }
     const r = { ok: !over(), casts, natures, bought: lines.map(l => ({ id: l.id, short: l.short, got: bought[l.id] ?? 0 })), coins: endCoins, runeCoins: spentFrom - endCoins, ticks: s.tick() - start };
     console.log('GUILD_RUNES ' + JSON.stringify(r));
@@ -372,7 +387,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);

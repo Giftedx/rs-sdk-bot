@@ -7,7 +7,7 @@ import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/ma
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, QUESTS_FIRST_GEAR, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNE_HOLDS, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_GEAR, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNE_HOLDS, lateQuests,
     legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -43,9 +43,9 @@ describe('the cuts of an account order', () => {
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
         'magic-curse-99': 'c93bcbbedd92',
-        'qp-free-late': '3015418c47af',
-        'dwarf-cannon': 'f6f0d815f3e2',
-        'qp-mid-late': '1f3fb583ccf6',
+        'qp-free-late': '5de6ca2df52c',
+        'dwarf-cannon': 'cc334770f155',
+        'qp-mid-late': 'fe16a11f171e',
         'qp-early-late': '8abe202fe6a0',
         'witchs-potion': '34817c11394a',
         'fishing-contest': 'aa803a02759a',
@@ -234,6 +234,23 @@ describe('the cuts of an account order', () => {
         expect(price('HardRockCafe', 60)).toBe(price('HaggisNew', 60));
         expect(price('HardRockCafe', 15)).toBeGreaterThan(price('HardRockCafe', 60));
         expect(price('HaggisNew', 15)).toBe(price('HaggisNew', 60));
+    });
+
+    test('the last quests of the order buy the laws of their teleports at the Magic Guild', () => {
+        const visit = (row: string, cuts: string[]) => (planRowSpec(row, NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('guild-runes.ts'))!;
+        const laws = (row: string, cuts: string[]) => [Number(parseStep(visit(row, cuts).text).env.LAWS), visit(row, cuts).skipIfOwnedMin!];
+        const [cannon, free] = [laws('dwarf-cannon', []), laws('qp-free-late', [])];
+        expect(cannon[0]).toBe(LATE_QUEST_LAWS);
+        // No cut without a quest of its own that casts there changes the visit.
+        expect(laws('dwarf-cannon', ['trials-late', 'camp-99', 'bone-yard'])).toEqual(cannon);
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        // 40 or 41 laws in the runs that had enough. Two missing ones pay for a visit, and a full stock starts none.
+        expect(laws('dwarf-cannon', [...cuts])).toEqual([LATE_QUEST_LAWS + 22, 40]);
+        const at = (owned: number) => stepDecision(visit('dwarf-cannon', [...cuts]), view({ Magic: xpForLevel(99) }, [[563, owned]], 5_000)).run;
+        expect([at(39), at(40)]).toEqual([true, false]);
+        // The visit before the free quests starts from the same short stock and buys for both rows.
+        expect(laws('qp-free-late', [...cuts])).toEqual([free[0]! + 22, free[1]!]);
+        expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {
