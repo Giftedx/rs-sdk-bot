@@ -77,7 +77,7 @@ async function lawBatch(s: Session, account: string, cap: number): Promise<void>
     console.log(`RUNE_LAW_BATCH ${JSON.stringify({ essence, held })}`);
     for (let attempt = 0; attempt < 4 && held < essence; attempt++) {
         const r = await runEssenceGatherer(s, { cap: left(), bankAt: 28, bankTarget: essence, allowShopUpgrade: false, site: 'distentor' });
-        held = countById(s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [], ESSENCE);
+        held += r.totalBanked;
         if (!r.ok) console.log(`RUNE_LAW_BATCH_MINE ${JSON.stringify({ held, failure: r.failure })}`);
     }
     if (held < essence) throw Error(`the law batch has ${held} of ${essence} essence`);
