@@ -44,7 +44,8 @@ export const loopLaws = (xp: number, goal: number): number => LOOP_TRIP_RUNES[LA
 export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99)): number {
     if (xp < xpForLevel(LAW_LEVEL) || laws >= loopLaws(xp, goal)) return 0;
     const perXp = LOOP_TRIP_RUNES[LAW_RUNE]! / (TRIP_ESSENCE * BODY_XP);
-    return 25 * Math.ceil(((goal - xp) * perXp + LOOP_TRIP_RUNES[LAW_RUNE]! - laws) / (24 / 25 + LAW_XP * perXp) / 25);
+    // The way to the altar bank and the way back to the wizard take three laws, and the last trip is a whole one.
+    return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! - laws) / (24 / 25 + LAW_XP * perXp) / 25);
 }
 
 export interface TeleportLoopOptions {

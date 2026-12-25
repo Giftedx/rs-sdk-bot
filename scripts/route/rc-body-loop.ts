@@ -8,7 +8,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { waitUntil } from '../../packages/core/src/ticks';
 import { runEssenceGatherer } from '../../packages/workers/src/gather/mining';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
-import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
 import { castTeleport, FALADOR, inEssenceMine, lawBatchEssence, loopAltar, LOOP_TRIP_RUNES, runTeleportLoop } from '../../packages/workers/src/runecraft/teleport-loop';
@@ -44,11 +44,10 @@ async function takeKit(s: Session, account: string, cap: number): Promise<boolea
         const missing = [...(pick ? [] : ['pickaxe']), ...talismans.filter(id => !owned[id]).map(id => `talisman ${id}`), ...RUNES.filter(id => (owned[id] ?? 0) < LOOP_TRIP_RUNES[id]!).map(id => `rune ${id}`)];
         if (missing.length) await q.fail(`the bank has no ${missing.join(', ')}`);
         await withdrawIdsChecked(q, [{ id: pick!, amount: 1 }, ...talismans.map(id => ({ id, amount: 1 })), ...RUNES.map(id => ({ id, amount: owned[id]! }))]);
-        await fromBank(q, async () => {
-            const item = s.sdk.getInventory().find(i => i.id === pick)!;
-            await s.bot.equipItem(item);
-            await waitUntil(s, () => s.sdk.getEquipment().some(e => e.id === pick), { timeoutTicks: 5 });
-        });
+        await closeBankChecked(q);
+        const worn = () => s.sdk.getEquipment().some(e => e.id === pick);
+        const wield = await s.bot.equipItem(s.sdk.getInventory().find(i => i.id === pick)!);
+        if (!await waitUntil(s, worn, { timeoutTicks: 5 })) await q.fail(`the pickaxe is not worn: ${wield.message}`);
         return true;
     } finally {
         await q0.dispose();
