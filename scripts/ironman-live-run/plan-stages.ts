@@ -1611,6 +1611,19 @@ const paysForQuests = (spec: StepRow): StepRow => ({
     ...spec, fundingBank: 'nearest',
     steps: spec.steps.map(s => (s.text.endsWith('tbwt-agility-potion.ts') ? { ...s, coins: POTION_TRIP_COINS } : s)),
 });
+/**
+ * More law runes in the Magic Guild visit of the last quests. From the dwarf cannon to the end the order of HaggisNew uses 18
+ * to 21 laws. With Horror from the Deep and Scorpion Catcher in the last rows it is 30 to 35, and with Big Chompy Bird Hunting
+ * too 40 or 41 (hosted runs 51797493774, 51795654211 and 51795641525). 12 of 19 runs had none in the last row, and each
+ * missing law took about 90 ticks. A visit of its own takes about 310 ticks, so `least`, the change of the count that skips
+ * the visit, is smaller than `laws`.
+ */
+const lateLaws = (laws: number, least = 0) => (spec: StepRow): StepRow => {
+    const visit = (s: RowStep) => s.text.startsWith('scripts/route/guild-runes.ts ');
+    if (!spec.steps.some(visit)) throw new Error('order cut: no Magic Guild visit before the last quests');
+    return { ...spec, steps: spec.steps.map(s => (visit(s)
+        ? { ...s, text: s.text.replace(/ LAWS=(\d+) /, (_, n) => ` LAWS=${Number(n) + laws} `), skipIfOwnedMin: s.skipIfOwnedMin! + least } : s)) };
+};
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -1629,6 +1642,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
         'qp-free-early': spec => ({ ...spec, steps: spec.steps.filter(s => s !== RANGED_30_ARROW_STEP) }),
         'craft-flax': glassVisit,
+        'qp-free-late': lateLaws(10),
+        'dwarf-cannon': lateLaws(10, 8),
     },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
@@ -1652,6 +1667,8 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
         'craft-flax': glassVisit,
         'slayer-99': spec => ({ ...spec, spareAlch: `${spec.spareAlch},557:${SLAYER_ROW_EARTHS}` }),
+        'qp-free-late': lateLaws(12),
+        'dwarf-cannon': lateLaws(12, 9),
         'qp-mid-late': spec => paysForQuests(lighthouseExit(nailsFirst(spec))),
     },
     'trials-late': {
