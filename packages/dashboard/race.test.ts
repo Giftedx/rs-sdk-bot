@@ -91,7 +91,7 @@ const trackState=(over:any={}):any=>({world:{tickMs:400},splits:{at:10_000,snaps
 /** A stand-in for the dialog: trackFrame reads and writes only these. */
 const fakeView=(m:any)=>{const parts:any={},lanes=m.ids.map((id:string)=>({dataset:{lane:id}}));
  return {parts,lanes,style:{setProperty(k:string,v:string){parts[k]=v;}},querySelectorAll:()=>lanes,querySelector(q:string){const key=q.replace(/^\[data-rt="|"\]$/g,'');return parts[key]??={textContent:'',className:'',style:{}};}};};
-const frame=(m:any,clock:number,live=false)=>{const view=fakeView(m);race.trackFrame(view,m,clock,live);return view;};
+const frame=(m:any,clock:number,live=false,age=0)=>{const view=fakeView(m);race.trackFrame(view,m,clock,live,age);return view;};
 
 test('the lanes run in the order of their finish, and an open board never ends before the clock',()=>{
  const m=race.trackModel(trackState(),'live');
@@ -178,13 +178,35 @@ test('a visitor sees the clock, the closed boards and our best run, and no part 
  expect(html.match(/<li class="rc-split/g)).toHaveLength(22);expect(html.match(/<li class="rc-split done/g)).toHaveLength(2);
  // Closed boards first in the order that they closed, then the open boards by name, each with the ticks left to our best run.
  expect([...html.matchAll(/<li class="rc-split \w+" title="([\w ]+?) is/g)].map(m=>m[1]).slice(0,4)).toEqual(['Attack','Slayer','Agility','Cooking']);
- expect(html).toContain('<em class="ahead">−599</em><b>501</b>');expect(html).toContain('<em class="rc-left">1,800 left</em></li>');
+ expect(html).toContain('<em class="ahead">−599</em><b>501</b>');expect(html).toContain('<em class="rc-left" data-race-to="2700">1,800 left</em></li>');
  expect(html).toContain('<strong data-race-left="4000">3,100</strong><span>ticks left to take Overall</span><span>rank 1 at 4,000</span>');
  expect(html).toContain('Our best run');expect(html).toContain('<span>Best</span><b>45,100</b>');
  // No stage card, no score of an open run, and no list of all runs.
  for(const part of ['rc-stage','rc-sum','All runs','place '])expect(html).not.toContain(part);
  expect(race.has(s)).toBe(true);expect(race.playing(s)).toBe('DeadHaggis');expect(race.lines(s,'DeadHaggis')).toEqual([['Board clock','900',900,''],['Boards','2 / 22']]);
  expect(race.rowText(s,'deadhaggis')).toBe('Racing: 2 of 22 boards · 900 ticks');expect(race.rowText(s,'Other')).toBe('');
+});
+// The hosted page reads a file that can be 10 minutes old. Its clock runs on until the next file.
+const late=(ms:number,over:any={})=>({...visitor(over),now:10_000+ms,hosted:{at:12_000,kind:'public'},hostedAge:ms-2_000});
+const MIN=60_000;
+test('on the hosted page the clock runs on for 15 minutes, and the card says how old the numbers are',()=>{
+ expect(race.html(late(MIN),'x')).toContain('<span>in the world</span>');
+ const some=race.html(late(8*MIN),'x');
+ noHoles(some);expect(some).toContain('<span>data 8 min old</span>');expect(some).not.toContain('rc-note');
+ expect(race.html(late(16*MIN),'x')).toContain('These numbers are 16 min old.');
+ // A late file keeps its own `now`: only the age of the file tells how late it is.
+ expect(race.html({...late(40*MIN),now:12_000},'x')).toContain('These numbers are 40 min old.');
+ expect(race.html(late(8*MIN,{state:'done'}),'x')).toContain('<span>finished</span>');
+ expect(frame(race.trackModel(late(8*MIN),'DeadHaggis'),2100,true,8*MIN).parts.when.textContent).toBe('Clock, data 8 min old');
+ expect(frame(race.trackModel(late(MIN),'DeadHaggis'),1050,true,MIN).parts.when.textContent).toBe('Clock, in the world');
+});
+test('every race number on the hosted page moves with the clock, and a run that stopped gets its true clock at once',()=>{
+ const clock={dataset:{raceTicks:'900'},textContent:'900'},to={dataset:{raceTo:'2700'},textContent:'',className:'rc-left'},row={dataset:{raceRow:'DeadHaggis'},textContent:''},card={dataset:{raceClock:'DeadHaggis'},textContent:''};
+ const at=(s:any,ms:number)=>{race.tick({querySelectorAll:(q:string)=>({'[data-race-ticks]':[clock],'[data-race-to]':[to],'[data-race-row]':[row],'[data-race-clock]':[card]} as any)[q]??[]},s,'x',10_000+ms);return [clock.textContent,to.textContent,to.className,row.textContent,card.textContent];};
+ expect(at(late(8*MIN),8*MIN)).toEqual(['2,100','600 left','rc-left','Racing: 2 of 22 boards · 2,100 ticks','2,100 ticks']);
+ expect(at(late(60*MIN),60*MIN)).toEqual(['3,150','450 late','rc-left behind','Racing: 2 of 22 boards · 3,150 ticks','3,150 ticks']);
+ clock.dataset.raceTicks='1500';
+ expect(at(late(MIN,{state:'offline',clock:1500}),MIN)).toEqual(['1,500','1,200 left','rc-left','Racing: 2 of 22 boards · 1,500 ticks','1,500 ticks']);
 });
 test('the race track of a visitor stops at the clock and names what our best run did',()=>{
  const m=race.trackModel(visitor(),'DeadHaggis'),html=race.trackHtml(m);

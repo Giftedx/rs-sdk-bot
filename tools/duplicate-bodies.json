@@ -33,8 +33,7 @@
   "standardArrowTiers",
   "tryCloseBank",
   "tryOpenBank",
-  "watchProductionLife",
-  "writeJsonAtomic"
+  "watchProductionLife"
  ],
  "near": [
   "acquireAccountLeases",
@@ -161,7 +160,6 @@
   "walkTarget",
   "walkWaypoints",
   "walkWithFerryFallback",
-  "watchProductionLife",
-  "writeJsonAtomic"
+  "watchProductionLife"
  ]
 }

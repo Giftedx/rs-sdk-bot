@@ -1,10 +1,10 @@
 import { expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
     claimLaunch, DEFAULT_RECYCLE_COOLDOWN_MS, DEFAULT_RECYCLE_MIN_REQUESTS, DEFAULT_RECYCLE_RSS_BYTES, DEFAULT_WORKERS,
-    LAUNCH_LOCK_MS, planResponse, readServiceInfo, routeServiceEnv, serveRoutes, usableService, workerPool,
+    LAUNCH_LOCK_MS, launchService, planResponse, readServiceInfo, routeServiceEnv, serveRoutes, usableService, workerPool,
     type ServiceInfo,
 } from '../src/route-service';
 import { serviceWanted } from '../src/route-plan';
@@ -572,6 +572,21 @@ test('routeServiceEnv strips FLEET_VAULT_KEY, FLEET_SEED, and token/secret/key v
     expect(out.CUSTOM_ACCESS_KEY).toBeUndefined();
     expect(out.WORKER_ENTRY).toBe('scripts/foo.ts');
     expect(out.TICKS).toBe('100');
+});
+
+test('the service child gets no secret of the .env in its folder', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'route-service-env-')), src = join(root, 'packages', 'core', 'src'), seen = join(root, 'seen.json');
+    try {
+        mkdirSync(src, { recursive: true });
+        writeFileSync(join(root, '.env'), 'FLEET_VAULT_KEY=dummy-key\nCLAUDE_ROUTINE_TOKEN=dummy-token\n');
+        // The child leaves the folder first: Windows does not delete the working folder of a running program.
+        writeFileSync(join(src, 'route-service.ts'), `process.chdir(${JSON.stringify(tmpdir())}); require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({
+            args: process.argv.slice(2), secrets: ['FLEET_VAULT_KEY', 'CLAUDE_ROUTINE_TOKEN'].filter(k => process.env[k]?.startsWith('dummy')) }));`);
+        launchService(root);
+        let text = '';
+        for (let i = 0; i < 100 && !text; i++) { await Bun.sleep(50); if (existsSync(seen)) text = readFileSync(seen, 'utf8'); }
+        expect(JSON.parse(text)).toEqual({ args: ['--launch'], secrets: [] });
+    } finally { rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 });
 
 test('sessionWalker planAsync and dangerAsync delegate when plan or danger is overridden, without breaking detached calls', async () => {

@@ -1,11 +1,12 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import publicHiscores from '../../planner/src/public-hiscores.json';
 import { loadContentTable } from '../appearance';
 import { folderScan } from '../folder-scan';
 import { scanJsonlTail, tailJsonlFile } from '../jsonl-tail';
 import { type PriceIdentity } from '../item-prices';
 import { isFleetAccountName } from '../../core/src/account-name';
+import { writeAtomicFile } from '../../core/src/atomic-file';
 import { serverFromEnv } from '../../core/src/bot-env-server';
 import { SIDE_NAME } from '../../core/src/fleet';
 import { canonicalSnapshots, type OwnerOf } from '../../core/src/fleet-snapshots';
@@ -113,12 +114,7 @@ function trimJsonlTail(file: string, maxBytes = DEFAULT_JSONL_MAX_BYTES, keepByt
         } finally { closeSync(fd); }
         const firstNl = tail.indexOf('\n');
         const trimmed = firstNl >= 0 ? tail.slice(firstNl + 1) : '';
-        const tmp = `${file}.trim-${process.pid}-${Date.now()}`;
-        writeFileSync(tmp, trimmed, 'utf8');
-        try { renameSync(tmp, file); } catch {
-            try { unlinkSync(tmp); } catch { /* ignore */ }
-            return false;
-        }
+        writeAtomicFile(file, trimmed, { maxRetries: 0 });
         return true;
     } catch {
         return false;
@@ -177,11 +173,9 @@ async function buildMap() {
         try {
             const p = Bun.spawn(
                 [process.execPath, '--smol', join(import.meta.dir, 'build-map.ts'), collisionFile, cacheFile, String(MAP.x0), String(MAP.z0), String(MAP.w), String(MAP.h), String(MAP.scale)],
-                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', windowsHide: true },
+                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', windowsHide: true, timeout: 30_000 },
             );
-            const timer = setTimeout(() => { try { p.kill(); } catch { /* exited */ } }, 30_000);
-            const exitCode = await p.exited.finally(() => clearTimeout(timer));
-            if (exitCode === 0) {
+            if (await p.exited === 0) {
                 const built = readCachedMapBytes(cacheFile, collisionFile, MAP);
                 if (built) {
                     mapBytes = built;
@@ -247,10 +241,7 @@ export function createLiveAccountsScanner(opts: {
         if (sig === lastSavedSig) return;
         lastSavedSig = sig;
         try {
-            mkdirSync(dirname(opts.cacheFile), { recursive: true });
-            const tmp = `${opts.cacheFile}.tmp`;
-            writeFileSync(tmp, JSON.stringify({ version: 1, botsDir: opts.botsDir, live: liveArr, known: [...known] }));
-            renameSync(tmp, opts.cacheFile);
+            writeAtomicFile(opts.cacheFile, JSON.stringify({ version: 1, botsDir: opts.botsDir, live: liveArr, known: [...known] }), { ensureDir: true, maxRetries: 1 });
         } catch { /* cache is optional */ }
     };
 
