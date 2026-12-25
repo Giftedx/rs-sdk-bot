@@ -64,7 +64,7 @@ The next table compares the rows of HaggisNew with a floor. The live ticks inclu
 
 `HardRockCafe` in `accounts` of `packages/planner/src/ironman-seeds.json` is the order of the next fresh account. Nobody created the account, and no live run played the order. It plays the rows of HaggisNew with three rows in other places: `arrows-own` right before `qp-frem-ikov-misc`, `pray-finish` right after `legends-quest`, and `ranged-30-unlock` after Ranged 99, where the row skips itself. Its list in `cuts` names the changes inside the rows (`ORDER_CUTS` in `ironman-schedule.ts`). An account without a list plays the plain rows.
 
-On hosted practice the 22 board times of the order sum to 1,758,659 (mean of 14 seeds: 51793494316, 51795641525, 51797490438, 51800106537, 51800909289). The order of HaggisNew sums to 1,856,204 on the same worker code (13 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551). The standard deviation of one seed is 12,500. The table gives the board ticks that each cut saves on the rows that it changes, with the standard error:
+On hosted practice the 22 board times of the order sum to 1,759,238 (mean of 17 seeds: 51793494316, 51795641525, 51797490438, 51800106537, 51800909289, 51804245488). The order of HaggisNew sums to 1,854,526 on the same worker code (15 seeds: 51793497279, 51795644609, 51797493774, 51800109697, 51800912551, 51804265435). The standard deviation of one seed is 13,000. The table gives the board ticks that each cut saves on the rows that it changes, with the standard error:
 
 | Cut | Board ticks | What it does | Evidence |
 |---|---:|---|---|
@@ -79,7 +79,8 @@ On hosted practice the 22 board times of the order sum to 1,758,659 (mean of 14 
 
 - `pirate-early`, `sheep-herder-early` and `monks-friend-early` give the Quest Points for Legends' Quest that the late quests leave open.
 - With Horror from the Deep after Slayer, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
-- The last row has no law rune left in 14 of 19 runs, so it leaves the Haunted Mine on foot: 402 ticks against 34, with one board open.
+- The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
+- The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.8. Seven of the routes had 0.75 to 0.79. They walked to Varrock for chaos runes and left the mine on foot, about 900 ticks more with one board open.
 - **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
