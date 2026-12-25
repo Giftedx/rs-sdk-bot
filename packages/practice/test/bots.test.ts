@@ -64,6 +64,14 @@ import { isLiteRunning } from '../src/lite';
 import { parsePracticeSave } from '../../../scripts/measure/fleet-player-save';
 import { rsSdkRoot } from '../src/paths';
 
+test('each preset group is in PRESETS, and no preset name is in two groups', async () => {
+    const src = join(import.meta.dir, '../src'), names: string[] = [];
+    for (const file of ['presets-*.ts', 'presets/*.ts'].flatMap(p => [...new Bun.Glob(p).scanSync(src)])) {
+        for (const [name, group] of Object.entries(await import(join(src, file)))) if (name.endsWith('_PRESETS')) names.push(...Object.keys(group as object));
+    }
+    expect(names.toSorted()).toEqual(Object.keys(PRESETS).toSorted());
+});
+
 test('wc_lumbridge preset carries a bronze axe', () => {
     expect(PRESETS.wc_lumbridge!.inventory).toContainEqual({ id: 1351, count: 1 });
 });
