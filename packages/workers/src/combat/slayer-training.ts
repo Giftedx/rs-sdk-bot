@@ -828,10 +828,11 @@ export function dagannothFood(pack: Stock, bank: Stock, left: number, lostHp?: n
 const TASK_KIT: readonly number[] = [ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET];
 /** Task items that a dagannoth task leaves in the bank: each slot carries food, and a food trip out of the cavern costs 345 ticks. */
 export const dagannothSpare = (id: number): boolean => TASK_KIT.includes(id) || DAGANNOTH_BANKED.includes(id) || antidotes.some(d => d.id === id);
-/** The staff for Zanaris and the fire and earth runes. The teleports in and out of the cavern take air, law and water runes. */
-const DAGANNOTH_BANKED: readonly number[] = [DRAMEN_STAFF, 554, 557];
+/** The staff for Zanaris, the gem, the coins and the fire and earth runes: the bank stop before the next task takes them back.
+ *  The teleports in and out of the cavern take air, law and water runes. */
+const DAGANNOTH_BANKED: readonly number[] = [DRAMEN_STAFF, GEM, 995, 554, 557];
 /** Kit that a task put in the bank, for the next bank stop to take back. */
-export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_KIT, DRAMEN_STAFF].some(id => countById(bank, id) > 0 && !countById(carried, id));
+export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_KIT, DRAMEN_STAFF, GEM].some(id => countById(bank, id) > 0 && !countById(carried, id));
 /** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
 export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
     && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;

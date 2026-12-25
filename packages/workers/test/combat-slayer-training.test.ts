@@ -236,17 +236,18 @@ test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, 
     expect(slayerTarget(attacked, spare)?.index).toBe(2);
 });
 
-test('a dagannoth task banks the kit of other tasks for food, and keeps the runes of its teleports, the gem, the key and the boosts', () => {
-    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448, 772, 554, 557]) expect(dagannothSpare(id)).toBe(true);
-    for (const id of [995, 4155, 556, 563, 555, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
+test('a dagannoth task banks the kit of other tasks, the gem and the coins for food, and keeps the runes of its teleports, the key and the boosts', () => {
+    for (const id of [954, 1854, 4166, 4168, 4156, 4158, 295, 175, 2448, 772, 995, 4155, 554, 557]) expect(dagannothSpare(id)).toBe(true);
+    for (const id of [556, 563, 555, 1590, 145, 329, 385]) expect(dagannothSpare(id)).toBe(false);
     const pack = [995, 4155, 954, 1854, 4166, 4168, 4156, 295, 175, 175, 554, 555, 556, 557, 563, 1590, 145, 145].map(id => ({ id, count: 1 }));
     const bank = [{ id: 329, count: 66 }];
     const food = (items: typeof pack) => dagannothFood(items, bank, 45)[0]!.amount;
     expect(food(pack)).toBe(9);
-    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(19);
+    expect(food(pack.filter(i => !dagannothSpare(i.id)))).toBe(21);
     // The staff opens Zanaris for the next task, so its place in the bank forces the next bank stop.
     expect(taskKitBanked([{ id: 772, count: 1 }], [])).toBe(true);
     expect(taskKitBanked([{ id: 772, count: 1 }], [{ id: 772, count: 1 }])).toBe(false);
+    expect(taskKitBanked([{ id: 4155, count: 1 }], [{ id: 772, count: 1 }])).toBe(true);
 });
 
 test('the cavern exit teleports with a law and five air runes, and the last kills need no food trip', () => {
