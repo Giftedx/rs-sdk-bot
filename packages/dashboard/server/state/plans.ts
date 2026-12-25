@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { gateView, requestEvidence } from '../../evidence';
+import { gateView, requestEvidence, stageAt } from '../../evidence';
 import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
 import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
-import type { Race } from '../../../planner/src/race-splits';
+import { rowTitle, type Race } from '../../../planner/src/race-splits';
 import { append, cached, FILES, NL, practice, root, sourceRoot, tailJsonl } from '../config';
 import { leanBunEnv } from '../../../core/src/lean-bun-env';
 import { ALL_BOARDS } from '../world';
@@ -246,6 +246,18 @@ const splitsNews = (): string => {
     try { runs = readdirSync(RUN_DIR).filter(f => /^state-.*\.json$/.test(f)).map(f => join(RUN_DIR, f)); } catch { /* no run yet */ }
     return runs.length ? [join(root, 'swarm.json'), join(practice, 'live', 'specialist-launch', IRONMAN_HISCORES_FILE), ...runs].map(mt).join() : '';
 };
+// The title of the race stage that gave each result, for the page of the owner.
+function resultStages(): (r: { name: string; at: number }) => string | undefined {
+    let files: string[] = [];
+    try { files = readdirSync(RUN_DIR).filter(f => /^state-.*\.json$/.test(f)); } catch { /* no run yet */ }
+    return r => {
+        for (const f of files) if (f.startsWith(`state-${r.name}-`)) {
+            const row = stageAt(cached(join(RUN_DIR, f), t => (JSON.parse(t) as { stages?: Parameters<typeof stageAt>[0] }).stages ?? {}, {}), r.at);
+            if (row) return rowTitle(row, '');
+        }
+        return undefined;
+    };
+}
 let splits: Race | null = null, splitsAt = 0, splitsSeen = '', splitsReading = false;
 async function readSplits(): Promise<void> {
     const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
@@ -290,6 +302,7 @@ export {
     haggisPlan,
     race,
     raceSplits,
+    resultStages,
     requests,
     runGate,
     swarm,

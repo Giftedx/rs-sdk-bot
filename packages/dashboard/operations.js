@@ -14,7 +14,7 @@
  const title=(eyebrow,name,desc,kind='')=>!isOwner()?'':`<div class="op-eyebrow">${E(eyebrow)}<span>${S?E(ago(Math.max(S.now-observedAt(),lateBy())))+' ago':''}</span></div><div class="op-heading ${kind}">${E(name)}</div>${desc?'<p class="op-sub">'+E(desc)+'</p>':''}`;
  // A job in words: who does it, what it does and how far it is. Its id and its chain stand on its own page.
  const JOB_STATE={running:'Runs',pending:'Waits',failed:'Fault',succeeded:'Done'};
- const jobButton=t=>`<button class="op-task" data-op="task" data-value="${E(t.id)}"><div class="op-card-title"><strong>${E(t.account?safeName(t.account):t.capability||t.goal)}</strong>${badge(t.status,JOB_STATE[t.status]||t.status)}</div><p>${E(plain(t.detail||t.why||t.capability||t.id))}</p><small>${E([t.goal&&t.goal!=='fleet'?t.goal:'',t.finishedAt?'ended '+age(t.finishedAt)+' ago':t.startedAt?'for '+age(t.startedAt):''].filter(Boolean).join(' · '))}</small></button>`;
+ const jobButton=t=>`<button class="op-task" data-op="task" data-value="${E(t.id)}"><div class="op-card-title"><strong>${E(t.account?safeName(t.account):t.capability||t.goal)}</strong>${badge(t.status,JOB_STATE[t.status]||t.status)}</div><p>${E(plain(String(t.detail||t.why||t.capability||t.id).replace(/\s*\(\d+\/h\)$/,'')))}</p><small>${E([t.goal&&t.goal!=='fleet'?t.goal:'',t.finishedAt?'ended '+age(t.finishedAt)+' ago':t.startedAt?'for '+age(t.startedAt):''].filter(Boolean).join(' · '))}</small></button>`;
  function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation));}
  function page(html){return '<div class="op-page">'+html+'</div>';}
  // A side that has said nothing for 7 days is retired, not late (the rule of LEASE_RETIRED_MS in server/state/results.ts).
@@ -28,9 +28,9 @@
  // The time without new data, 0 while the data is fresh. A late page keeps the last state that it got.
  function lateBy(){if(!S)return 0;const lag=Date.now()+(S.clockOffset||0)-S.now;return S.stateError||lag<=-5000||lag>=10000||typeof connected!=='undefined'&&!connected?Math.max(1000,lag):0;}
  // The first sentence says what is wrong. The rest says what to do.
- function needCard(x){
+ function needCard(x,here=''){
   const cut=x.text.search(/\.\s(?=[A-Z])/),what=cut<0?x.text:x.text.slice(0,cut+1),act=cut<0?'':x.text.slice(cut+2);
-  return '<div class="op-need"><strong>'+E(what)+'</strong>'+(act?'<p>'+E(act)+'</p>':'')+'<div class="op-actions">'+(pluginNames[x.panel]?button('Open '+pluginNames[x.panel],'open',x.panel):'')+button('Copy the text','copy',x.text)+'</div></div>';
+  return '<div class="op-need"><strong>'+E(what)+'</strong>'+(act?'<p>'+E(act)+'</p>':'')+'<div class="op-actions">'+(pluginNames[x.panel]&&x.panel!==here?button('Open '+pluginNames[x.panel],'open',x.panel):'')+button('Copy the text','copy',x.text)+'</div></div>';
  }
  function needsBlock(){
   const list=needList(),late=lateBy();
@@ -38,7 +38,7 @@
   const unread=S.needs.unread||[];
   return title('What needs me?',late&&!list.length?'This list is old.':S.needs.title,'','op-lead')+
    (late?'<div class="op-notice error" role="status">'+(S.stateError?'The server cannot read its files.':'No new data for '+span(late)+'.')+' The list is from before that.</div>':'')+
-   list.map(needCard).join('')+(unread.length?'<p class="op-sub">Not checked: '+E(unread.join(', '))+'.</p>':'');
+   list.map(x=>needCard(x)).join('')+(unread.length?'<p class="op-sub">Not checked: '+E(unread.join(', '))+'.</p>':'');
  }
  // The runs in play. A stop file lets a run finish its stage.
  function runLines(){
@@ -111,7 +111,7 @@
   const groups=procGroups(s.procs),mb=groups.reduce((n,p)=>n+p.mb,0),who=new Map();
   for(const p of s.procs||[])if(p.accounts?.length)who.set(p.script,[...new Set([...(who.get(p.script)||[]),...p.accounts])]);
   const late=S?.swarm?.at&&S.now-S.swarm.at>30000;
-  return page(title('What does this PC do?',known(s.freeGB)?gb(s.freeGB)+' is free':'No numbers yet','','op-lead')+wrong.map(needCard).join('')+
+  return page(title('What does this PC do?',known(s.freeGB)?gb(s.freeGB)+' is free':'No numbers yet','','op-lead')+wrong.map(x=>needCard(x,'machine')).join('')+
    (known(s.freeGB)&&s.totalGB>0?bar('Memory in use',1-s.freeGB/s.totalGB,gb(s.totalGB-s.freeGB)+' of '+gb(s.totalGB)):'')+(known(s.cpu)?bar('CPU in use',s.cpu/100,Math.round(s.cpu)+'%'):'')+
    '<div>'+(cap.active!=null&&cap.cap!=null?line('Bots',cap.active+' of '+cap.cap+' slots in use'+(cap.fresh===false?' · old data':''),cap.fresh===false?'warn':''):'')+
    (known(cap.headroomGB)?line(cap.headroomGB<0?'A new bot waits for':'New bots can use',gb(Math.abs(cap.headroomGB)),cap.headroomGB<0?'warn':'','Free memory without the part that stays free and the part for bots that start now.'):'')+
@@ -457,7 +457,7 @@
    const link=(op,id,label)=>'<button class="fl-link" data-op="'+op+'" data-value="'+E(b.name)+'" title="'+label+'" aria-label="'+label+'">'+(window.atlasRailIcon?.(id)||label)+'</button>';
    more='<div class="fl-more">'+(facts?'<span>'+facts+'</span>':'')+
     (goal!=null?'<span>'+E(b.goalSkill+' '+b.goalNow+' → '+b.goalLevel+(b.eta?' · '+b.eta:''))+'</span><span class="op-meter fl-goal"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+
-    (last?'<span class="'+(last.ok===false?'op-late':'')+'">'+(last.ok===false?'Stopped':live?'Before this':'Finished')+(last.text?': '+E(window.atlasJobName?.(last.text)??last.text):'')+' · '+age(last.at)+' ago</span>':'')+
+    (last?'<span class="'+(last.ok===false?'op-late':'')+'">'+(last.ok===false?'Stopped':live?'Before this':'Finished')+(last.text?': '+E(window.atlasOutcome?.(last)??last.text):'')+' · '+age(last.at)+' ago</span>':'')+
     '<span class="fl-links">'+(b.remote?'':link('account-xp','xp','XP Tracker'))+link('account-hs','boards','Hiscores')+'</span></div>';
   }
   return '<div class="fl-row '+(live?'on':'')+(open?' sel':'')+'" data-account-row="'+E(b.name)+'"><button class="fl-main" data-op="account" data-value="'+E(b.name)+'" aria-expanded="'+open+'" title="'+E('Watch '+safeName(b.name))+'"><span class="fl-icon"><img src="'+skillIcon(b)+'" alt="">'+hp+'<i title="'+E(state)+'"></i></span><span class="fl-text"><span class="fl-line"><b>'+E(safeName(b.name))+'</b>'+(rank?'<span class="fl-rank" title="'+E(rankTip)+'">#'+nf(rank.rank)+(rank.delta>0?' <u>▲'+nf(rank.delta)+'</u>':rank.delta<0?' <s>▼'+nf(-rank.delta)+'</s>':'')+'</span>':'')+'</span>'+(sub?'<span class="fl-sub"'+(racing&&subText===racing?' data-race-row="'+E(b.name)+'"':'')+' title="'+sub+'">'+sub+'</span>':'')+(goal!=null&&!open?'<span class="op-meter fl-goal" title="'+E(b.goalSkill+' '+b.goalNow+' of '+b.goalLevel+' · '+Math.round(goal)+'% of the XP')+'"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+'</span></button>'+more+'</div>';
@@ -482,35 +482,47 @@
  // Game results, newest first: the live ones or the practice ones. Equal results in a row fold into one line with a count.
  // A worker ends with one line: words, then `name=value` parts, or JSON. `outcome` says it in words: what ran, what it
  // gained, how long it took and why it stopped. The line itself stays one click away.
- const plain=text=>String(text).replace(/([A-Za-z])[-_](?=[A-Za-z])/g,'$1 ').replace(/\s*\(at \{.*$/,'').trim().replace(/^./,c=>c.toUpperCase());
+ const upper=s=>s.replace(/^./,c=>c.toUpperCase());
+ const plain=text=>upper(String(text).replace(/\bxfer-[\d-]+\s*/g,'').replace(/([A-Za-z])[-_](?=[A-Za-z])/g,'$1 ').replace(/\((\d+)\)\s*x(\d+)/g,' ×$2').replace(/\s+/g,' ').trim());
+ const shorten=(s,max)=>s.length>max?s.slice(0,max).replace(/[\s,;:]+\S*$/,'')+'…':s;
+ const ENDED_EARLY='it ended before its goal was met';
  // Status files cut long results, so the JSON is often unfinished: read its "key":value pairs one by one.
- function jsonWords(text){
+ function jsonWords(text,ok){
   const o={};for(const m of text.matchAll(/"([A-Za-z_]\w*)":("(?:[^"\\]|\\.)*"|-?\d+(?:\.\d+)?|true|false|null)/g))try{o[m[1]]=JSON.parse(m[2]);}catch{/* skip */}
-  const told=['error','reason','failure','stop','phase'].map(k=>o[k]).filter(v=>v!=null&&v!==''&&typeof v!=='object');
-  return told.length?told.slice(0,2).join(', '):Object.entries(o).filter(([k,v])=>k!=='ok'&&v).slice(0,4).map(([k,v])=>k.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ').toLowerCase()+' '+(typeof v==='number'?nf(v):v)).join(', ');
+  if(!ok)return ['error','reason','failure','detail','stop'].map(k=>o[k]).filter(v=>typeof v==='string'&&/\w/.test(v)).slice(0,2).map(v=>v.replace(/^Error:\s*/,'')).join(', ')||(o.targetMet===false?ENDED_EARLY:'');
+  return Object.entries(o).filter(([k,v])=>k!=='ok'&&v).slice(0,4).map(([k,v])=>k.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/_/g,' ').toLowerCase()+' '+(typeof v==='number'?nf(v):v)).join(', ');
+ }
+ // Why a run stopped: its first words, and the reason that its parts give.
+ function reasonOf(t,head,json){
+  const words=head.split(/; last log line/)[0].replace(/\bError:\s*/g,'').replace(/[:;\s]+$/,''),blocked=/^stalled: event loop blocked for (\d+) s/.exec(words),step=/^step (.+)$/.exec(words);
+  if(/^stop file\b/.test(words))return 'A stop file ended it';
+  if(blocked)return 'The PC was too busy: the worker stood still for '+blocked[1]+' s';
+  const tail=t.slice(head.length).trim(),part=/(?:^|\s)(?:failure|error|reason)=(?!-)(.+?)(?=\s[A-Za-z]\w*=|\s*\{|\s*$)/.exec(tail)?.[1]||/^\S+=\S*:\s+(.+?)(?=\s[A-Za-z]\w*=|\s*$)/.exec(tail)?.[1],rule=/(?:^|\s)stop=(\S+)/.exec(tail)?.[1];
+  const why=(json||part||'').replace(/^Error:\s*/,'')||(rule?'its stop rule "'+plain(rule).toLowerCase()+'" ended it':/(?:^|\s)targetMet=(?:false|0)\b/.test(tail)?ENDED_EARLY:'');
+  return shorten(plain([step?'The step "'+step[1]+'" failed':words,why].filter(Boolean).join(': ')),140)||'It gave no reason';
  }
  function outcome(r){
-  const raw=String(r?.text??''),ok=typeof r?.ok==='boolean'?r.ok:/^ok\b/.test(raw),t=raw.replace(/^(ok|fail)\b[:\s]*/,'');
-  const num=k=>Number(new RegExp('(?:^|\\s)'+k+'=(\\d+)(?=\\s)').exec(t)?.[1]||0),gains=new Map(),add=(skill,xp)=>{if(xp>0)gains.set(skill.replace(/^./,c=>c.toUpperCase()),xp);};
+  const raw=String(r?.text??''),ok=typeof r?.ok==='boolean'?r.ok:/^ok\b/.test(raw);
+  // A visitor gets the name of the job in place of the line of the worker.
+  if(!/^(ok|fail)\b/.test(raw))return{ok,what:plain(raw),why:'',gains:[],facts:[],rest:[]};
   // The server keeps 240 characters: a last number that the cut touches is not whole.
-  const xp=/(?:^|\s)xp=(\S*)/.exec(t),list=(xp?.[1]||'').split(',').filter(Boolean);if(raw.length>=240&&xp&&xp.index+xp[0].length===t.length)list.pop();
+  const whole=raw.length<240,t=raw.replace(/^(ok|fail)\b[:\s]*/,'').replace(/\s*\(at \{.*$/,'').replace(/\{"x":(\d+),"z":(\d+)[^}]*\}?/g,'$1,$2')+(whole?' ':'');
+  const num=k=>Number(new RegExp('(?:^|\\s)'+k+'=(\\d+)(?=\\s)').exec(t)?.[1]||0),gains=new Map(),add=(skill,xp)=>{if(xp>0)gains.set(upper(skill),xp);};
+  const xp=/(?:^|\s)xp=(\S*)/.exec(t),list=(xp?.[1]||'').split(',').filter(Boolean);if(!whole&&xp&&xp.index+xp[0].length===t.length)list.pop();
   for(const part of list){const [skill,n]=part.split('=');add(skill,Number(n));}
   for(const m of t.matchAll(/(?:^|\s)([a-z]+)Xp=(\d+)(?=\s)/g))add(m[1],Number(m[2]));
-  const json=t.search(/\{\s*"/),first=t.search(/(?:^|\s)[A-Za-z]\w*=/),head=(json>=0?t.slice(0,json):first>=0?t.slice(0,first):t).trim(),told=json>=0?jsonWords(t.slice(json)):'';
-  let words=plain((ok?head.split(/;\s/)[0]:head).replace(/^Error:\s*/,''));
-  if(!ok&&/^stop file\b/i.test(words))words='A stop file ended it';
-  const step=!ok&&/^Step (.+)$/.exec(words);if(step)words='The step "'+step[1]+'" failed';
-  if(told)words=[words,told].filter(Boolean).join(': ');
+  const json=t.search(/\{\s*"/),first=t.search(/(?:^|\s)[A-Za-z]\w*=/),head=t.slice(0,Math.min(...[json,first,t.length].filter(n=>n>=0))),told=json>=0?jsonWords(t.slice(json),ok):'';
+  const words=ok?[plain(head.split(/;\s/)[0]),told].filter(Boolean).join(': '):reasonOf(t,head,told);
   // The long job of a race account says nothing about one stage. The server names the stage.
-  const job=/^Official Iron Man/.test(r?.goal||'')?'':plain(String(r?.goal||'').split(/[:;(]|\s—\s/)[0]).slice(0,80),what=r?.stage||(ok&&words)||job;
-  const qp=num('qp'),ticks=num('ticks'),at=/(?:^|\s)at=(\d+),(\d+)/.exec(t),low=num('hpMin'),again=num('retries');
-  return{ok,what,why:ok?'':words||'It gave no reason',gains:[...gains].sort((a,b)=>b[1]-a[1]),
-   facts:[qp&&count(qp,'quest point'),ticks&&nf(ticks)+' ticks'].filter(Boolean),
-   rest:[ok&&words&&words!==what&&words,/\bdied=true\b/.test(t)&&'It died',at&&'Ended at '+at[1]+', '+at[2],low&&'Lowest health '+low,again&&count(again,'step was done again','steps were done again')].filter(Boolean)};
+  const job=/Iron ?Man .*speedrun/i.test(r?.goal||'')?'':shorten(plain(String(r?.goal||'').replace(/^(?:(?:mission|campaign|goal):)+/,'').split(/[;(]|\s—\s|:\s/)[0].replace(/:/g,' ')),70);
+  const what=r?.stage||(ok&&words)||job,qp=num('qp'),ticks=num('ticks'),at=/(?:^|\s)at=(\d+),(\d+)/.exec(t),low=num('hpMin'),again=num('retries');
+  return{ok,what,why:ok?'':words,gains:[...gains].sort((a,b)=>b[1]-a[1]),
+   facts:[/\bdied=true\b/.test(t)&&'died',qp&&count(qp,'quest point'),ticks&&count(ticks,'tick')].filter(Boolean),
+   rest:[ok&&words&&words!==what&&words,at&&'Ended at '+at[1]+', '+at[2],low&&'Lowest health '+low,again&&count(again,'step was done again','steps were done again')].filter(Boolean)};
  }
  const gained=(gains,max)=>gains.slice(0,max).map(([skill,xp])=>'+'+nf(xp)+' '+skill).join(', ')+(gains.length>max?' and '+count(gains.length-max,'more skill'):'');
  // The same in one line of text, for the chat box and the fleet rows.
- function outcomeLine(r){const o=outcome(r);return[o.what===o.why?'':o.what,o.why,gained(o.gains,3),...o.facts].filter(Boolean).join(' · ');}
+ function outcomeLine(r){const o=outcome(r);return[o.what,o.why,gained(o.gains,3),...o.facts].filter(Boolean).join(' · ');}
  window.atlasOutcome=outcomeLine;
  const resultSummary=text=>E(outcomeLine({text}));
  // One row per cause: repeats of one account's result, and the same result on several accounts within two minutes
@@ -518,7 +530,9 @@
  function activity(){
   // Activity tabs: run outcomes (Live, Practice), and the Loot and Supplies of each account (RuneLite's Loot Tracker and
   // the Supplies Used plugin, from the server's flow.ts: changes of pack and worn gear between status files).
-  const activityTabs=()=>'<div class="op-filter">'+[['live','Live'],['practice','Practice'],['loot','Loot'],['supplies','Supplies'],['shots','Shots']].map(([id,label])=>'<button class="'+((activityFilter||'live')===id?'active':'')+'" data-op="activity-filter" data-value="'+id+'">'+label+'</button>').join('')+'</div>';
+  // A stop file is no fault.
+  const okOf=r=>typeof r.ok==='boolean'?r.ok:/^ok\b/.test(String(r.text)),fault=r=>!okOf(r)&&!/^fail stop file\b/.test(String(r.text)),failed=(S?.results||[]).filter(r=>!r.practice&&fault(r)).length;
+  const activityTabs=()=>'<div class="op-filter">'+[['live','Live'],...(failed||activityFilter==='failed'?[['failed','Failed '+failed]]:[]),['practice','Practice'],['loot','Loot'],['supplies','Supplies'],['shots','Shots']].map(([id,label])=>'<button class="'+((activityFilter||'live')===id?'active':'')+'" data-op="activity-filter" data-value="'+id+'">'+label+'</button>').join('')+'</div>';
   // Shots (the Screenshot gallery, client-shell.js): the newest pictures first, with what took them and when.
   function shotsView(){
    const {shots=[],cfg={}}=window.atlasShots?.()||{};
@@ -536,16 +550,16 @@
     '<div class="loot-grid">'+sum.priced.sort((x,y)=>y.val-x.val).slice(0,40).map(({it:i,p,val})=>'<span class="loot-item" title="'+E(i.name)+' × '+nf(i.count)+(p!=null?' · '+gp(Math.round(val))+' gp':' · unpriced')+'">'+icon(i,32)+(i.count>1?'<span class="qty'+(i.count>=1e7?' qty-m':i.count>=1e5?' qty-k':'')+'">'+(i.count>=1e7?Math.floor(i.count/1e6)+'M':i.count>=1e5?Math.floor(i.count/1e3)+'K':i.count)+'</span>':'')+'</span>').join('')+'</div>'+
     (list.length>40?'<p class="op-sub">'+(list.length-40)+' more item kinds, in the total.</p>':'')+'<p class="op-sub">Since '+age(b.flow.since)+' ago · net '+(net<0?'−':'')+gp(Math.abs(Math.round(net)))+' gp'+(netMissing?' (priced items only; '+netMissing+' unpriced item kinds)':'')+' (loot less supplies) · observed changes, not exact loot</p></div>';}).join('');
  }
-if(activityFilter==='shots')return page(title('Events / screenshots','Activity journal','Pictures of the 3D view on level-ups, deaths and valuable loot of the watched account, kept in this browser.')+(window.atlasRecapHtml?.()??'')+activityTabs()+shotsView());if(activityFilter==='loot'||activityFilter==='supplies')return page(title('Events / '+(activityFilter==='loot'?'loot':'supplies used'),'Activity journal',activityFilter==='loot'?'What each account gained since its session started, by GE value.':'What each account used since its session started: food, runes, ammunition, sales.')+(window.atlasRecapHtml?.()??'')+activityTabs()+flowBoxes(activityFilter));const okOf=r=>typeof r.ok==='boolean'?r.ok:/^ok\b/.test(String(r.text)),causeOf=r=>okOf(r)+'|'+String(r.text??'').split(String(r.name)).join('@').replace(/\d+/g,'#'),practice=activityFilter==='practice',rows=[];for(const r of (S?.results||[]).filter(r=>!!r.practice===practice&&((window.atlasOperator?.()??true)||!window.atlasHousekeeping?.(r.text))).map(r=>(window.atlasOperator?.()??true)?r:{...r,text:window.atlasJobName?.(r.text)??r.text}).sort((a,b)=>b.at-a.at)){const prev=rows[rows.length-1];if(prev&&prev.r.name===r.name&&prev.r.text===r.text){prev.n++;continue;}if(prev&&prev.r.name!==r.name&&!prev.names.includes(r.name)&&prev.at-r.at<120_000&&causeOf(prev.r)===causeOf(r)){prev.names.push(r.name);prev.at=r.at;continue;}rows.push({r,n:1,names:[r.name],at:r.at});if(rows.length>=40)break;}
-  // The whole list counts, not the rows: a row can hold several runs. A stop file is no fault.
-  const all=(S?.results||[]).filter(r=>!!r.practice===practice),bad=all.filter(r=>!okOf(r)&&!/^fail stop file\b/.test(String(r.text))).length,owner=window.atlasOperator?.()??true;
+if(activityFilter==='shots')return page(title('Events / screenshots','Activity journal','Pictures of the 3D view on level-ups, deaths and valuable loot of the watched account, kept in this browser.')+(window.atlasRecapHtml?.()??'')+activityTabs()+shotsView());if(activityFilter==='loot'||activityFilter==='supplies')return page(title('Events / '+(activityFilter==='loot'?'loot':'supplies used'),'Activity journal',activityFilter==='loot'?'What each account gained since its session started, by GE value.':'What each account used since its session started: food, runes, ammunition, sales.')+(window.atlasRecapHtml?.()??'')+activityTabs()+flowBoxes(activityFilter));const causeOf=r=>okOf(r)+'|'+String(r.text??'').split(String(r.name)).join('@').replace(/\d+/g,'#'),practice=activityFilter==='practice',rows=[];for(const r of (S?.results||[]).filter(r=>!!r.practice===practice&&(activityFilter!=='failed'||fault(r))&&((window.atlasOperator?.()??true)||!window.atlasHousekeeping?.(r.text))).map(r=>(window.atlasOperator?.()??true)?r:{...r,text:window.atlasJobName?.(r.text)??r.text}).sort((a,b)=>b.at-a.at)){const prev=rows[rows.length-1];if(prev&&prev.r.name===r.name&&prev.r.text===r.text){prev.n++;continue;}if(prev&&prev.r.name!==r.name&&!prev.names.includes(r.name)&&prev.at-r.at<120_000&&causeOf(prev.r)===causeOf(r)){prev.names.push(r.name);prev.at=r.at;continue;}rows.push({r,n:1,names:[r.name],at:r.at});if(rows.length>=40)break;}
+  // The whole list counts, not the rows: a row can hold several runs.
+  const all=(S?.results||[]).filter(r=>!!r.practice===practice),faults=all.filter(fault),bad=faults.length,owner=window.atlasOperator?.()??true;
   const lead=!all.length?'No run has ended':bad?count(bad,'run','runs')+' failed':all.length===1?'The run went well':'All '+nf(all.length)+' runs went well';
-  return page(title('What ended last?',lead,bad?'Of the last '+nf(all.length)+' runs. Open a run to see its raw line.':all.length?'Open a run to see its raw line.':'','op-lead')+(window.atlasRecapHtml?.()??'')+(owner?activityTabs():'')+rows.map(({r,n,names})=>{
+  return page(title('What ended last?',lead,bad?'Of the last '+nf(all.length)+' runs. The newest failure is '+span(Math.max(0,S.now-Math.max(...faults.map(r=>r.at))))+' old.'+(owner?' Open a run to see its raw line.':''):all.length&&owner?'Open a run to see its raw line.':'','op-lead')+(window.atlasRecapHtml?.()??'')+(owner?activityTabs():'')+rows.map(({r,n,names})=>{
    const o=outcome(r),who=names.length>1?names.length+' accounts · '+names.slice(0,2).map(safeName).join(', ')+(names.length>2?' +'+(names.length-2):''):safeName(r.name);
-   return '<details class="op-result" data-detail-key="run-'+E(r.name+'-'+r.at)+'"><summary><div class="op-card-title"><strong>'+E(who)+'</strong>'+badge(o.ok?'running':'failed',o.ok?'Done':'Stopped')+'</div>'+(o.what&&o.what!==o.why?'<p>'+E(o.what)+'</p>':'')+(o.why?'<p class="op-late">'+E(o.why)+'</p>':'')+
-    (o.gains.length?'<p class="op-gains">'+o.gains.slice(0,4).map(([skill,xp])=>'<span>'+skillIcon(skill)+'+'+nf(xp)+' '+E(skill)+'</span>').join('')+(o.gains.length>4?'<span>and '+count(o.gains.length-4,'more skill')+'</span>':'')+'</p>':'')+
-    '<small>'+[...o.facts,age(r.at)+' ago',n>1?n+' times in a row':''].filter(Boolean).join(' · ')+'</small></summary><div class="op-more-body">'+(o.gains.length>4?'<p>'+E(gained(o.gains,99))+'.</p>':'')+(o.rest.length?'<p>'+E(o.rest.join('. '))+'.</p>':'')+(names.length>1?'<p>'+E(names.map(safeName).join(', '))+'</p>':'')+'<code class="op-raw">'+E(r.text)+'</code><div class="op-actions">'+button('Open '+safeName(r.name),'account',r.name)+button('Copy','copy',r.text)+'</div></div></details>';
-  }).join('')+(!rows.length?'<div class="op-empty">'+(practice?'No practice run is kept.':'The next run shows here when it ends.')+'</div>':''));}
+   return '<details class="op-result" data-detail-key="run-'+E(r.name+'-'+r.at)+'"><summary><div class="op-card-title"><strong>'+E(who)+'</strong>'+badge(o.ok?'running':'failed',o.ok?'Done':'Stopped')+'</div>'+(o.what?'<p>'+E(o.what)+'</p>':'')+(o.why?'<p class="op-late">'+E(o.why)+'</p>':'')+
+    (o.gains.length?'<p class="op-gains">'+o.gains.slice(0,4).map(([skill,xp])=>'<span>'+(globalThis.skillIcon?.(skill)??'')+'+'+nf(xp)+' '+E(skill)+'</span>').join('')+(o.gains.length>4?'<span>and '+count(o.gains.length-4,'more skill')+'</span>':'')+'</p>':'')+
+    '<small>'+[...o.facts,age(r.at)+' ago',n>1?n+' times in a row':''].filter(Boolean).join(' · ')+'</small></summary><div class="op-more-body">'+(o.gains.length>4?'<p>'+E(gained(o.gains,99))+'.</p>':'')+(o.rest.length?'<p>'+E(o.rest.join('. '))+'.</p>':'')+(names.length>1?'<p>'+E(names.map(safeName).join(', '))+'</p>':'')+(owner?'<code class="op-raw">'+E(r.text)+'</code>':'')+'<div class="op-actions">'+button('Open '+safeName(r.name),'account',r.name)+(owner?button('Copy the line','copy',r.text):'')+'</div></div></details>';
+  }).join('')+(!rows.length?'<div class="op-empty">'+(practice?'No practice run is kept.':activityFilter==='failed'?'No run failed.':'The next run shows here when it ends.')+'</div>':''));}
  function recentCommands(){
   return (meta?.requests||[]).slice(0,8).map(r=>{
    const state=String(r.status||'unknown'),tone=['rejected','refused','failed','not-applied'].includes(state)?'failed':state==='submitted'||state==='pending'||state.endsWith('-requested')?'pending':state==='accepted'||/(?:-released|-cleared|-recorded|-enabled|-disabled)$/.test(state)?'good':'',note=String(r.note||'');
