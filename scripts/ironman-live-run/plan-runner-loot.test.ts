@@ -287,10 +287,30 @@ describe('Druidic Ritual combat logout', () => {
         expect(await moves([{ ...spider, targetIndex: -1 }])).toBe(false);
         expect(await moves([spider])).toBe(true);
         expect(await moves([{ ...spider, targetIndex: -1 }], {}, { targetType: 'npc', targetIndex: 77 })).toBe(true);
-        expect(await moves([], { hp: 40 })).toBe(true);
+        expect(await moves([{ ...spider, targetIndex: -1 }], { hp: 40 })).toBe(true);
         expect(await moves([], { hp: 40 }, { inCombat: false, lastDamageTick: -1 })).toBe(false);
         expect(await moves([], { worldX: 3100, worldZ: 3560 })).toBe(true);
         expect(await moves([], {}, { targetType: 'player', targetIndex: 9 })).toBe(true);
+    });
+    // A tripwire of Tirannwn and the poison of the Underground Pass took the Hitpoints below half with no attacker near. The
+    // teleport then cost the whole pass again, about 1,100 ticks.
+    test('a trap or poison that took the Hitpoints below half moves nobody', async () => {
+        const guard = { id: 9, name: 'Guard', x: 2852, z: 2953, index: 77, distance: 5, hp: null, targetIndex: -1, inCombat: true,
+            optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
+        const moves = async (npcs: any[], poisonHit: boolean) => {
+            const inputs: string[] = [];
+            const { session } = makeFakeSession({ onDirect: async (action: any) => { inputs.push(action.type); return { success: true, message: 'sent' }; } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            Object.assign(session, { tick: () => 100, [Symbol.for('rs-sdk.hpFloor')]: { poisonHit: () => poisonHit } });
+            session.sdk.getState = () => ({ player: { ...at, worldX: 2217, worldZ: 3163, hp: 47, maxHp: 99,
+                combat: { inCombat: true, targetType: 'none', targetIndex: -1, lastDamageTick: 96 } }, nearbyNpcs: npcs, skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return true as any; } });
+            return inputs.includes('leave');
+        };
+        expect(await moves([], false)).toBe(false);
+        expect(await moves([{ ...guard, inCombat: false }], false)).toBe(false);
+        expect(await moves([guard], true)).toBe(false);
+        expect(await moves([guard], false)).toBe(true);
     });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];

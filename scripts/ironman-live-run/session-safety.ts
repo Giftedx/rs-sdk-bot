@@ -297,20 +297,17 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const selfSlot = (s as any).client?.selfSlot;
     const inWildy = typeof p.worldX === 'number' && typeof p.worldZ === 'number' && p.worldX >= 2944 && p.worldX < 3392
         && ((p.worldZ >= 3520 && p.worldZ < 6400) || (p.worldZ >= 9920 && p.worldZ < 12800));
-    const attacker = (st.nearbyNpcs ?? []).find(
-        (n: any) =>
-            n
-            && n.hp !== 0
-            && (n.distance ?? 99) <= 12
-            && hasAttackOption(n)
-            && (isNpcTargetingMe(st, n, selfSlot) || (p.combat?.targetType === 'npc' && p.combat.targetIndex === n.index)
-                || (inWildy && (n.distance ?? 99) <= 8)),
-    );
+    const near = (st.nearbyNpcs ?? []).filter((n: any) => n && n.hp !== 0 && (n.distance ?? 99) <= 12 && hasAttackOption(n));
+    const attacker = near.find((n: any) => isNpcTargetingMe(st, n, selfSlot) || (p.combat?.targetType === 'npc' && p.combat.targetIndex === n.index)
+        || (inWildy && (n.distance ?? 99) <= 8));
     const fought = !!p.combat?.inCombat || recentHit;
+    // Poison and a trap take Hitpoints too, and no teleport helps against them. So low Hitpoints count as a danger only
+    // with an NPC near that fights, and not after a poison hit.
+    const lowFight = p.hp * 2 < p.maxHp && near.some((n: any) => n.inCombat) && !hpFloorOf(s)?.poisonHit();
     const why = attacker ? 'attacker near'
         : !fought ? null
         : inWildy || p.combat?.targetType === 'player' ? 'fight with players near'
-        : p.hp * 2 < p.maxHp ? 'hit with low Hitpoints'
+        : lowFight ? 'hit with low Hitpoints'
         : null;
     if (!why) return;
     console.log('ESCAPE_COMBAT ' + JSON.stringify({
