@@ -1654,6 +1654,21 @@ export function demonBankBoneNeeds(
     return out;
 }
 
+const CLAY = 434, SOFT_CLAY = 1761, PINK_SKIRT = 1013;
+
+/**
+ * Prince Ali Rescue's clay and pink skirt with Demon Slayer's kit. The clay rocks south-west of Varrock are 73 tiles from its
+ * west bank and Thessalia stands 13 tiles from Gypsy Aris. After the wool, the clay took a walk of 300 tiles to
+ * Rimmington and the skirt a teleport back to Varrock. With 25 bones in the pack there is no room for them.
+ */
+export function princeKitNeeds(base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], upcoming: readonly string[]): Map<number, number> {
+    const out = new Map(base), owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (base.has(BONES) || countItems(pack, BONES) > 5 || !upcoming.includes('prince')) return out;
+    if (!owned(CLAY) && !owned(SOFT_CLAY)) out.set(CLAY, 1);
+    if (!owned(PINK_SKIRT)) out.set(PINK_SKIRT, 1);
+    return out;
+}
+
 export function eatAtFor(maxHp: number): number {
     return Math.max(10, Math.floor(maxHp * 0.6));
 }
@@ -2689,7 +2704,7 @@ export function withOwnedWeapon(
     return out;
 }
 
-// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
 export function creditSpawnInputs(
@@ -2704,7 +2719,7 @@ export function creditSpawnInputs(
     const keep = new Set<number>();
     const withdraw: Item[] = [];
     const remaining = gathers.flatMap(g => {
-        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        if (!(g.how === 'spawn' || g.how === 'pick' || g.how === 'mine') || need.has(g.id)) return [g];
         const pAvail = packLeft.get(g.id) ?? countItems(pack, g.id);
         const fromPack = Math.min(g.count, pAvail);
         if (fromPack > 0) {

@@ -1425,6 +1425,11 @@ const LATE_QUEST_RUNES_STEP: RowStep = {
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
 
+// Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
+// Sheep Shearer ends. From the Draynor bank the berries and the onions took a walk to Port Sarim and Rimmington.
+const PRINCE_BERRIES_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1951] };
+const PRINCE_ONIONS_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1957, 1765] };
+
 /**
  * The free quests after Slayer, with Sheep Shearer in the wool visit of Prince Ali Rescue. 20 more balls and Fred take about 300
  * ticks there, and a row of its own took 598 to 730 (hosted runs 51783233724 and 51784369973). Prince Ali Rescue ends 35 tiles
@@ -1437,14 +1442,16 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     return [
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
-        ...steps.slice(0, at - 1),
+        ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
         // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
         { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
-        ...steps.slice(at + 1, end + 1),
+        ...steps.slice(at + 1, end),
+        PRINCE_ONIONS_STEP,
+        steps[end]!,
         SICKLE_MOULD_STEP,
         // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
         // then the quest starts its supplies from Al Kharid and not from Lumbridge (120 ticks and a walk back).
