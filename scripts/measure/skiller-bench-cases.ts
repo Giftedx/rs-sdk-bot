@@ -1711,6 +1711,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // Runecraft with no bank: Cromperty to the essence mine, Falador Teleport to the Body ruins, Ardougne Teleport back. Four
+    // trips of 24 essence from the Ardougne landing tile, against 175 ticks a trip on paper.
+    { key: 'extra:rc-body-teleport-loop', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'MAX_TRIPS=4', 'CAP=2000'], timeoutMs: 240_000,
+      presetConfig: {
+        position: { x: 2661, z: 3301, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 29, 281: 1000 },
+        skills: { Runecraft: 54, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        inventory: [{ id: 1446, count: 1 }, { id: 563, count: 12 }, { id: 556, count: 12 }, { id: 555, count: 12 }],
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RESULT ok rc-body-loop (.+)$/m)?.[1];
+        if (!ok(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.trips === 4 && r.essence === 96 && r.xp === 18_000 && r.ticks <= 800;
+      } },
     // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.
     { key: 'extra:bone-yard-prayer', script: 'scripts/route/bone-yard.ts', preset: 'fresh_lumbridge', scriptArgs: ['98', 'CAP=6000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,

@@ -1775,7 +1775,7 @@ export function parseEssenceSite(v: string | undefined): EssenceSite {
     throw Error(`invalid ESSENCE_SITE ${v}: expected aubury or distentor`);
 }
 const SHOP_DOOR = { x: 3253, z: 3399 };
-const ESSENCE_ROCKS = [
+export const ESSENCE_ROCKS = [
     { x: 2891, z: 4847 },
     { x: 2893, z: 4812 },
     { x: 2925, z: 4848 },
