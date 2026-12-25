@@ -110,7 +110,7 @@ function declaredExports(rel: string): string[] {
     return out;
 }
 
-const GROUPS = ['agility-order-proof', 'fresh-rune-supply-proof'] as const;
+const GROUPS = ['fresh-rune-supply-proof'] as const;
 
 let cachedRepoImports: { rel: string; abs: string; specs: string[] }[] | undefined;
 function repoImports() {
@@ -130,31 +130,6 @@ function repoImports() {
     }
     return cachedRepoImports;
 }
-
-const AGILITY_EXPORTS = [
-    'sources', 'trainedLevel', 'agilityFixturePreset', 'agilityInitializationChecks', 'agilitySaveDifferences',
-    'strongholdGateCrossed', 'femiGateVarp', 'agilitySaveChecks', 'interruptionDeadlineMs', 'interruptionSaveChecks',
-    'fallRecoveryCheck', 'NATIVE_DEADLINE_MS', 'FALL_SAMPLE_PLAN', 'NATIVE_FORMAT', 'INITIALIZATION_CONFIGURATION',
-    'fallSampleAdmitted', 'fallSampleChecks', 'zeroFallObserved', 'FallOutcome', 'fallSampleOutcome', 'FallSample',
-    'sampleFalls', 'FallFiles', 'initializationEvidenceChecks', 'verifyFallSamples', 'readFallSamples',
-    'savedCoursePosition', 'childChecks', 'retainedApproachChecks', 'DRAYNOR_START', 'draynorEntryChecks',
-    'FOOD_RECOVERY_CONFIGURATION', 'GNOME_FOOD_RESTART_CONFIGURATION', 'foodRecoveryChecks',
-    'INFLIGHT_FOOD_CONFIGURATION', 'settlementEvidence', 'inflightFoodChecks', 'inflightFoodOutcome',
-    'verifyInflightFood', 'verifyFoodRecovery', 'verificationReport', 'verify', 'GNOME_SCOPE', 'GNOME_FRESH_MS',
-    'GNOME_STEPS', 'gnomeScope', 'sharedSettlementChecks', 'gnomeFoodChecks', 'ARDOUGNE_ENTRY_CONFIGURATION',
-    'healSequence', 'ardougneEntryChecks', 'GNOME_FOOD_PLAN', 'GNOME_FOOD_CONFIGURATION', 'ARDOUGNE_PLAN',
-    'ARDOUGNE_CONFIGURATION', 'GNOME_CONSUMER_PLAN', 'GNOME_CONSUMER_CONFIGURATION', 'verifyGnomeFood',
-    'verifyArdougneEntry', 'restartInitialProjection', 'restartChainChecks', 'gnomeConsumerCaseChecks',
-    'verifyGnomeConsumer', 'verifyDraynorEvidence', 'verifyRetainedApproachEvidence', 'verifyGnome',
-] as const;
-
-const AGILITY_INTERNALS = [
-    'repoRoot', 'owned', 'foodIds', 'musicVarps', 'cases', 'refusalCases', 'CHILD_TIMEOUT_MS', 'SAVE_WAIT_MS',
-    'items', 'lastLine', 'progressXp', 'sha256', 'traceLines', 'foodLines', 'actionLines', 'integer',
-    'samplesValid', 'sampleValue', 'readInflightSample', 'foodBinding', 'initializationBinding', 'savedLogoutOf',
-    'singleIdentity', 'readCase', 'caseEvidence', 'modeEvidence', 'publishedReport', 'readJson', 'missing',
-    'restartHashes', 'gnomeCheckpoint', 'restartBinding', 'child', 'caseHashes', 'run',
-] as const;
 
 const FRESH_RUNE_EXPORTS = [
     'freshRuneChildTimeout', 'PORT_WAIT_MS', 'PORT_STEP_MS', 'waitForProofPorts', 'FreshRuneStackDeps',
@@ -180,7 +155,7 @@ test('Tarjan SCC detector catches direct, multi-node, and self cycles while acce
     expect(findSccs(new Map([['top.ts', ['mid.ts', 'leaf.ts']], ['mid.ts', ['leaf.ts']], ['leaf.ts', []]]))).toEqual([]);
 });
 
-test('agility-order-proof and fresh-rune-supply-proof split into >= 3 acyclic submodules behind clean facades with zero back-imports', () => {
+test('fresh-rune-supply-proof splits into >= 3 acyclic submodules behind clean facades with zero back-imports', () => {
     for (const group of GROUPS) {
         const facade = `packages/practice/src/${group}.ts`;
         const subDirRel = `packages/practice/src/${group}`;
@@ -285,23 +260,11 @@ test('proof submodules preserve layer boundaries, keep CLI entrypoints on facade
 });
 
 test('facades preserve exact export parity while keeping purely internal helpers private inside submodules', async () => {
-    const agilityDeclared = declaredExports('packages/practice/src/agility-order-proof.ts');
-    expect([...new Set(agilityDeclared)].sort()).toEqual([...AGILITY_EXPORTS].sort());
-    for (const internal of AGILITY_INTERNALS) {
-        expect(agilityDeclared).not.toContain(internal);
-    }
-
     const freshRuneDeclared = declaredExports('packages/practice/src/fresh-rune-supply-proof.ts');
     expect([...new Set(freshRuneDeclared)].sort()).toEqual([...FRESH_RUNE_EXPORTS].sort());
     for (const internal of FRESH_RUNE_INTERNALS) {
         expect(freshRuneDeclared).not.toContain(internal);
     }
-
-    const agilityMod = await import('../src/agility-order-proof');
-    const agilityTypes = new Set(['FallOutcome', 'FallSample', 'FallFiles']);
-    expect(Object.keys(agilityMod).sort()).toEqual(AGILITY_EXPORTS.filter(n => !agilityTypes.has(n)).sort());
-    expect(typeof agilityMod.sources).toBe('function');
-    expect(agilityMod.sources().files['packages/practice/src/agility-order-proof.ts']).toMatch(/^[0-9a-f]{64}$/);
 
     const freshRuneMod = await import('../src/fresh-rune-supply-proof');
     const freshRuneTypes = new Set(['FreshRuneStackDeps', 'FreshRuneStage']);

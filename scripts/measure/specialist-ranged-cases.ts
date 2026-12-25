@@ -1,7 +1,7 @@
 // Bench cases for the fresh-clock Ranged 99 specialist route and weapon A/B comparisons.
 import type { BenchCase } from './bench-case-types';
 import { PRESETS } from '../../packages/practice/src/presets';
-import { COOK_JOB_NATIVE_NULL_VARPS } from '../../packages/practice/src/quest-items-order-proof';
+import { NATIVE_NULL_VARPS } from './bench-case-helpers';
 import {
     kitSlotTotal,
     RANGED_PVP_GLORY_KIT,
@@ -18,7 +18,7 @@ import { RANGED_MID_TANK_SKILLS, RANGED_TANK_SKILLS, TANK_SKILLS, tankPostPreset
 
 const FRESH_NATIVE_LUMBRIDGE = {
     ...PRESETS.fresh_lumbridge!,
-    varps: { ...COOK_JOB_NATIVE_NULL_VARPS },
+    varps: { ...NATIVE_NULL_VARPS },
 };
 
 const kitToSaveInventory = (kit: readonly KitSpecItem[], expectedSlots: number) => {
