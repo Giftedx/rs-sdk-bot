@@ -859,6 +859,10 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The same step from upstairs beside the Camelot Castle chapel altar (2749,3497,1): the walk takes the stairs down.
     skiller('prayer', 'bury', 'fresh_lumbridge', ['46', 'BONE_ID=532', 'BURY_HELD=1', 'MAX_BURY=40', 'CAP=1500'], { key: 'extra:prayer-bury-from-camelot-upstairs', timeoutMs: 600_000, presetConfig: { position: { x: 2749, z: 3497, level: 1 }, skills: { Prayer: 42, Hitpoints: 99 }, bank: [{ id: 532, count: 40 }] } }),
     skiller('thieving', 'knights-stable', 'fresh_lumbridge', ['TICKS=600', 'BANK_AT=50000'], { output: /coinsGained=(\d+)/, presetConfig: { position: { x: 2654, z: 3283, level: 0 }, skills: { Thieving: 99, Hitpoints: 10 }, inventory: [{ id: 1265, count: 1 }, { id: 590, count: 1 }, { id: 995, count: 37 }], equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }], bank: [{ id: 995, count: 1000 }, { id: 440, count: 5 }, { id: 333, count: 10 }, { id: 329, count: 4 }, { id: 385, count: 3 }] } }),
+    // The 3 balls of wool of Prince Ali Rescue from the Draynor bank: the ground shears west of Fred's farm, the sheep and the wheel.
+    { key: 'extra:strict-wool-ground-shears', script: 'scripts/route/strict-wool.ts', preset: 'fresh_lumbridge', scriptArgs: ['3'], timeoutMs: 600_000,
+      output: /RESULT ok strict-wool \{"ok":true,"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok strict-wool .*"spun":3,.*"shears":"ground"/m.test(s),
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Agility: 99, Crafting: 99 }, inventory: [] } },
     // Dragon Slayer's 15 cakes stolen from the tucked tile east of the east baker's stall (stealAtBakerTuck).
     { key: 'extra:stall-cakes-tuck-15', script: 'scripts/route/stall-cakes.ts', preset: 'fresh_lumbridge', scriptArgs: ['15'], timeoutMs: 600_000,
       output: /"ticks":(\d+)/, pass: s => ok(s) && /^RESULT ok stall-cakes .*"cakes":(1[5-9]|[2-9]\d)/m.test(s),
