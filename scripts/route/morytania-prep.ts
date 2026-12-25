@@ -29,6 +29,7 @@ import {
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
 import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
@@ -297,19 +298,15 @@ async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boo
     if (!opts.sickle) return;
     if (held(s, SILVER_BAR) === 0) throw Error('failed to smelt silver bar');
 
-    const makeSickleBtn = componentId('skill_multi3:make1_c');
-    for (let t = 0; t < 5 && held(s, SILVER_SICKLE) === 0; t++) {
+    const barOnFurnace = async () => {
         const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
         const bar = s.sdk.getInventory().find(i => i.id === SILVER_BAR);
         if (!furnace || !bar) throw Error('missing furnace or silver bar');
         await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
-        await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 6 });
-        if (s.sdk.getDialog()?.isOpen) {
-            await s.sdk.sendClickComponent(makeSickleBtn);
-            await waitUntil(s, () => held(s, SILVER_SICKLE) > 0, { timeoutTicks: 8 });
-        }
+    };
+    if (!(await makeFromMenu(s, componentId('skill_multi3:make1_c'), barOnFurnace, () => held(s, SILVER_SICKLE) > 0))) {
+        throw Error('failed to craft silver sickle');
     }
-    if (held(s, SILVER_SICKLE) === 0) throw Error('failed to craft silver sickle');
 }
 
 async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number; z: number; level: number }): Promise<boolean> {
