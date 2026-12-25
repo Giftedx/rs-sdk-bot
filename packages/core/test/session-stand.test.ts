@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { BotSDK } from '../../../vendor/rs-sdk/sdk/index';
 import { createShim } from '../src/inprocess';
-import { createStandWatch, STAND_COMMANDS, STAND_TICKS, standTicksNow, standView, startStandWatch, type Stand, type StandView } from '../src/session-stand';
+import { createStandWatch, STAND_COMMANDS, STAND_TICKS, standTicksNow, standView, plannedWait, startStandWatch, type Stand, type StandView } from '../src/session-stand';
 
 type View = { x: number; z: number; level?: number; anim?: number; pack?: number; xp?: number; msgs?: string[]; dialog?: boolean; hits?: number[]; target?: number; unsets?: number };
 const state = (v: View) => ({
@@ -133,6 +133,26 @@ test('startStandWatch fires once from the session hooks, and STAND_TICKS=0 or a 
     const { onCommand: _none, ...bare } = s;
     startStandWatch({ ...bare, onTick: () => { hooked = true; return () => {}; } }, () => {});
     expect(hooked).toBe(false);
+});
+
+test('a planned wait after the commands is no stand, and the watch goes on after it', () => {
+    let tick = 0, onTick: (() => void) | null = null, onCmd: ((sentAt: number, a: unknown, r: unknown) => void) | null = null;
+    const s = {
+        tick: () => tick,
+        sdk: { getState: () => state({ x: 3, z: 3 }) },
+        onTick: (cb: () => void) => { onTick = cb; return () => { onTick = null; }; },
+        onCommand: (cb: (sentAt: number, a: unknown, r: unknown) => void) => { onCmd = cb; return () => {}; },
+    };
+    const stands: number[] = [], play = (until: number, each: () => void) => { for (; tick < until; tick++) { onTick?.(); each(); } };
+    const click = () => onCmd!(tick, { type: 'interactLoc', x: 4, z: 3 }, { success: true });
+    startStandWatch(s, () => stands.push(tick), { limit: 5 });
+    play(3, click);
+    play(40, () => plannedWait(s));
+    expect(stands).toEqual([]);
+    play(60, click);
+    expect(stands).toEqual([45]);
+    // With no watch on the session the call does nothing.
+    plannedWait({});
 });
 
 test('the shim reports each answered command with the tick it was sent on, refused ones included', async () => {

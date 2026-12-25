@@ -15,6 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { establishBarcrawlGate, runBarcrawl } from './quest-barcrawl';
 import { BARCRAWL_CARD, SCORPION_CAGES_WITH_A, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlDoneByCage, castRunes, scorpionTourReady } from '../../packages/workers/src/quest/barcrawl';
 import { scorpionCaveLegs, scorpionPlace } from '../../packages/workers/src/quest/resume';
+import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 // At Hitpoints 90 or more the cure is optional: the sweep takes an owned dose and buys none (scorpionAntipoisonNeeds).
 import { antipoisonRequired } from '../../packages/workers/src/quest/scorpion-poison';
@@ -325,6 +326,7 @@ try {
         const worn = (): any[] => q.s.sdk.getEquipment();
         const jailer = await fightForDrop({
             tick: () => q.s.tick(), worn, pack: () => q.st()?.inventory ?? [], ranged: () => skill('Ranged'), magic: () => skill('Magic'),
+        blade: owned => fireMeleeWeapon(owned, skill),
             target: () => npcId(NPC.jailer), engaged: n => q.engaged(n),
             drop: () => ground(ITEM.jailKey), held: () => q.has(ITEM.jailKey),
             equip: async item => {
