@@ -2,8 +2,10 @@
 // seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed.
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
-//          [--fast-sim] [--run <id>] [--no-wait]
+//          [--account <name>] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
+//   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
+//           account of the run that it hydrates from.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
@@ -23,6 +25,8 @@ function gh(args: string[]): string {
 // The title ci.yml run-name gives a route chain run started with no bench_ref, as this tool starts it. A run with a
 // bench_ref checks out other code than its commit, so its title must differ.
 export const routeRunTitle = (route: string, seeds: string, args = '') => `CI route=${route} seeds=${seeds} args=${args} ref=`;
+/** A run on the order of one account has another title, so a route measurement of the shared order never reads it. */
+export const accountRunTitle = (route: string, seeds: string, args = '') => 'Rehearsal ' + routeRunTitle(route, seeds, args);
 
 // The REST limit (5000 calls an hour) is shared by every agent and tool of one GitHub user. A wait spends one list
 // call a round for all its runs, asks for a run alone only when the list page does not hold it, and polls on an
@@ -314,7 +318,7 @@ if (import.meta.main) {
   const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
-  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim');
+  const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
   const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : ''].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
@@ -322,6 +326,8 @@ if (import.meta.main) {
   let run = runArg;
   if (!run) {
     if (argv.length) throw Error('unexpected arguments: ' + argv.join(' '));
+    if (account !== undefined && (route !== 'ironman-plan-stages' || !/^[A-Za-z0-9]{1,12}$/.test(account)))
+      throw Error('--account needs the name of a live account and the route ironman-plan-stages');
     if (effectiveArgs.includes('--probe')) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
       parseHostedProbe(effectiveArgs);
@@ -338,10 +344,11 @@ if (import.meta.main) {
     const since = Date.now() - 5_000;
     const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${effectiveArgs}`];
     if (parallelCheckpoints) dispatchArgs.push('-f', 'inputs[route_mode]=parallel-checkpoints');
+    if (account) dispatchArgs.push('-f', `inputs[plan_account]=${account}`);
     gh(dispatchArgs);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
     // title (ci.yml run-name) names this route, these seeds and these arguments.
-    const title = routeRunTitle(route, seeds, effectiveArgs).trim();
+    const title = (account ? accountRunTitle : routeRunTitle)(route, seeds, effectiveArgs).trim();
     const discoverDelays = [1_500, 1_500, 2_000, 3_000];
     for (let i = 0; !run && i < 20; i++) {
       await Bun.sleep(discoverDelays[Math.min(i, discoverDelays.length - 1)]!);
