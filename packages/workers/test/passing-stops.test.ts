@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { aemadShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort } from '../src/quest/passing-stops';
+import { aemadShort, aggieCheeseStop, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -201,6 +201,17 @@ describe('the stops of the first rows', () => {
             r.end();
             expect(r.sent).toEqual([]);
             expect(r.ticks()).toBeLessThanOrEqual(4);
+        }
+    });
+
+    test('no walk to the cheese of Aggie with a cheese in the pack, a full pack or the witch served', async () => {
+        const CHEESE = 1985, cheese = [{ id: CHEESE, x: 3084, z: 3261 }];
+        for (const o of [{ ground: cheese, pack: [CHEESE] }, { ground: cheese, pack: Array(28).fill(946) }, { ground: cheese, colour: COMPLETE }]) {
+            const r = roadside(o);
+            await aggieCheeseStop(r.q);
+            r.end();
+            expect(r.sent).toEqual([]);
+            expect(r.ticks()).toBeLessThanOrEqual(1);
         }
     });
 

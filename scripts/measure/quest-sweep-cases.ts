@@ -475,10 +475,10 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
     // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
     // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
-    // 'walk' goes to Almera over White Wolf Mountain.
-    ...(['live', 'kit', 'walk'] as const).map(mode => ({ mode, steps: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`,
+    // 'walk' goes to Almera over White Wolf Mountain. 'cheese' also takes the cheese of Witch's House between Ned and Betty.
+    ...(['live', 'kit', 'walk', 'cheese'] as const).map(mode => ({ mode, steps: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1${mode === 'cheese' ? ' FM_UNLOCK_CHEESE=1' : ''}`,
         'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
-        ...(mode === 'live' ? WATERFALL_ERRANDS : mode === 'walk' ? [ALMERA_WALK] : []),
+        ...(mode === 'live' ? WATERFALL_ERRANDS : mode === 'kit' ? [] : [ALMERA_WALK]),
         `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`] })).map(({ mode, steps }) => ({
       key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
@@ -490,7 +490,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // over White Wolf Mountain and plays Tree Gnome Village too.
     ...(['plan', 'carry'] as const).map(mode => ({ mode, steps: [`scripts/generated/quest-priest.ts GHOST_ROUTE_KNIFE=1${mode === 'carry' ? ' GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1' : ''}`,
         'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1 COOK_ROUTE_KNIFE=1',
-        `scripts/route/fm-unlock.ts 30${mode === 'carry' ? ` ${FM_CARRY} FM_UNLOCK_WATERFALL=1` : ''}`,
+        `scripts/route/fm-unlock.ts 30${mode === 'carry' ? ` ${FM_CARRY} FM_UNLOCK_WATERFALL=1 FM_UNLOCK_CHEESE=1` : ''}`,
         'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
         ...(mode === 'carry' ? [ALMERA_WALK] : WATERFALL_ERRANDS),
         `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'carry' ? '' : ' QUEST_SWEEP_CARRY=1059:1'}`,

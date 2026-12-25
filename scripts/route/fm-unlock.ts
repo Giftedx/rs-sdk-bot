@@ -139,11 +139,13 @@ export interface FmUnlockKit {
     keep: ReadonlyMap<number, number> | null;
     /** The rope and the earth runes of Waterfall Quest after the burn. */
     waterfall: boolean;
+    /** With waterfall: the cheese of Witch's House on the same way. */
+    cheese: boolean;
 }
 export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = process.env): FmUnlockKit {
     const spareLogs = Number(env.FM_UNLOCK_SPARE_LOGS ?? 0);
     if (!Number.isSafeInteger(spareLogs) || spareLogs < 0 || spareLogs > 14) throw Error('invalid FM_UNLOCK_SPARE_LOGS');
-    return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null, waterfall: env.FM_UNLOCK_WATERFALL === '1' };
+    return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null, waterfall: env.FM_UNLOCK_WATERFALL === '1', cheese: env.FM_UNLOCK_CHEESE === '1' };
 }
 
 /** The starter sword and shield: worn, they free two slots for logs. */
@@ -281,7 +283,7 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, kit = fmUnloc
     }
     if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
-    if (kit.waterfall && lvl >= level) await waterfallKitStop(routeHandle(s));
+    if (kit.waterfall && lvl >= level) await waterfallKitStop(routeHandle(s), kit.cheese);
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };
 }
 

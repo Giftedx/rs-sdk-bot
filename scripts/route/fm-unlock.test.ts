@@ -145,10 +145,11 @@ test('the spare logs of a later quest hold the log of the 3-tick mining', () => 
 });
 
 test('the kit settings are off without the environment of the row', () => {
-    expect(fmUnlockKit({})).toEqual({ spareLogs: 0, keep: null, waterfall: false });
+    expect(fmUnlockKit({})).toEqual({ spareLogs: 0, keep: null, waterfall: false, cheese: false });
     const kit = fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '6', FM_UNLOCK_KEEP: '946,1511,995' });
     expect(kit.spareLogs).toBe(6);
-    expect(fmUnlockKit({ FM_UNLOCK_WATERFALL: '1' }).waterfall).toBe(true);
+    expect(fmUnlockKit({ FM_UNLOCK_WATERFALL: '1' })).toMatchObject({ waterfall: true, cheese: false });
+    expect(fmUnlockKit({ FM_UNLOCK_WATERFALL: '1', FM_UNLOCK_CHEESE: '1' }).cheese).toBe(true);
     expect([...kit.keep!.keys()]).toEqual([946, 1511, 995]);
     expect(() => fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '28' })).toThrow('invalid FM_UNLOCK_SPARE_LOGS');
 });

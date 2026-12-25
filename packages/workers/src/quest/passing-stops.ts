@@ -388,6 +388,20 @@ export async function towerLogsStop(q: StopHandle): Promise<void> {
     if (count > 0) await logged('tower-logs', q, LOGS, () => takeInView(q, LOGS, TOWER_LOGS, { count, needed: 0, wait: 0 }));
 }
 
+const CHEESE = 1985, WITCH_CHEESE: Use = { quest: "Witch's House", count: 1 };
+const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3084, z: 3261, level: 0 }];
+/**
+ * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
+ * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The other cheese lies in the Wilderness.
+ */
+export async function aggieCheeseStop(q: StopHandle): Promise<void> {
+    if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, CHEESE), [WITCH_CHEESE])) return;
+    await logged('aggie-cheese', q, CHEESE, async () => {
+        const walked = await goTo(q.s, await getWorld(), CHEESE_STAND, accountOf(q.s), { legTimeoutTicks: 100 });
+        return walked.ok ? takeInView(q, CHEESE, AGGIE_CHEESE, { count: 1, needed: 0, wait: 0 }) : `no walk to ${CHEESE_STAND.x},${CHEESE_STAND.z}`;
+    });
+}
+
 const NED: Tile = { x: 3100, z: 3258, level: 0 }, BETTY: Tile = { x: 3012, z: 3259, level: 0 }, EARTH_RUNE = 557;
 /** Ned's price for a rope (ned.rs2) and Betty's for an earth rune. A new account owns 25 coins. */
 const NED_COINS = 15, EARTH_RUNE_COINS = 4;
@@ -405,9 +419,10 @@ export function waterfallKitShort(flags: Flags, owned: (id: number) => number, c
  * From Doric the walk over White Wolf Mountain is shorter than the two boats (extra:kitchen-to-waterfall-walk), and with
  * Prayer 43 the prayer guard blocks each wolf (extra:walk-wolf-mountain-prayer-47).
  */
-export async function waterfallKitStop(q: StopHandle): Promise<void> {
+export async function waterfallKitStop(q: StopHandle, cheese = false): Promise<void> {
     const short = () => waterfallKitShort(flagsOf(q), id => owned(q, id), q.cnt(COINS));
     if (short().rope && freeSlots(q) > 0) await logged('ned', q, ROPE, () => gatherNear(q, [{ id: ROPE, count: 1, how: 'npc' }], NED, 4));
+    if (cheese) await aggieCheeseStop(q);
     const { earth } = short();
     if (earth > 0) await shopStop(q, 'betty', BETTY, /^betty$/i, [{ id: EARTH_RUNE, name: /^earth rune$/i, count: earth }]);
 }
