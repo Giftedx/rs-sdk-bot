@@ -41,7 +41,6 @@ export const TOADFLAX = 2998;
 export const TOADFLAX_UNF = 3002;
 export const AGILITY_POT_4 = 3032;
 export const AGILITY_POT_3 = 3034;
-export const AGILITY_POT_2 = 3036;
 
 const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
 const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 } as const;
