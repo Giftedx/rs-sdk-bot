@@ -56,8 +56,8 @@ export function driveFact(...folders: string[]): NonNullable<NeedFacts['host']>[
 }
 
 /**
- * The accounts that play live from this PC and have no second copy of their login: a bot.env here, and no entry in the
- * vault (fleet-vault.ts). If the disk fails, such an account is lost. They are the accounts with a live status file, the
+ * The accounts that play live from this PC and have no copy of their login in the vault (fleet-vault.ts): a bot.env here
+ * and no entry there. If the disk fails, that login is lost. They are the accounts with a live status file, the
  * jobs of swarm.json and those of `more`, with the newest play first. The main account is never sealed, so it does not
  * count. Null when this checkout has no vault.
  */

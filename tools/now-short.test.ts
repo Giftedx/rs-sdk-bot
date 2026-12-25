@@ -36,11 +36,11 @@ describe('shortLines', () => {
         expect(lines.join('\n').length).toBeLessThan(1_800);
     });
 
-    test('the live accounts with no second copy of the login have a line, and it is no need', () => {
+    test('the live accounts with no copy of the login in the vault have a line, and it is no need', () => {
         expect(lineOf(input(), 'logins ')).toEqual([]);
         expect(lineOf(input({ unsaved: null }), 'logins ')).toEqual([]);
         const four = input({ unsaved: ['A', 'B', 'C', 'D'] });
-        expect(lineOf(four, 'logins ')).toEqual(['logins  4 live accounts have no copy of the login outside this PC (A, B, C, +1): bun scripts/fleet-vault.ts status']);
+        expect(lineOf(four, 'logins ')).toEqual(['logins  4 live accounts have no copy of the login in the vault (A, B, C, +1): bun scripts/fleet-vault.ts status']);
         expect(shortLines(four, NOW)[0]).toEndWith('Nothing needs you.');
         expect(lineOf(input({ unsaved: ['A'] }), 'logins ')[0]).toStartWith('logins  1 live account has no copy');
     });

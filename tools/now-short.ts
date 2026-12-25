@@ -21,7 +21,7 @@ export interface ShortInput {
     /** The controllers with the age of their process, null when it does not run. The list is null when the process scan failed. */
     control: { name: string; up: number | null }[] | null;
     heavy: [name: string, count: number][] | null;
-    /** The live accounts of this PC with no second copy of their login, null when not known (unsavedLogins of need-facts.ts). */
+    /** The live accounts of this PC with no copy of their login in the vault, null when not known (unsavedLogins of need-facts.ts). */
     unsaved: readonly string[] | null;
     /** How long the PC runs, in ms. */
     up: number;
@@ -44,7 +44,7 @@ const cut = (text: string, max: number) => text.length > max ? `${text.slice(0, 
 
 /** The line on the accounts that a failed disk takes away. It is no need: the owner decides what goes into the public vault. */
 export const unsavedLine = (names: readonly string[] | null | undefined): string | null => names?.length
-    ? `logins  ${names.length} live account${names.length === 1 ? ' has' : 's have'} no copy of the login outside this PC (${some(names, 3)}): bun scripts/fleet-vault.ts status` : null;
+    ? `logins  ${names.length} live account${names.length === 1 ? ' has' : 's have'} no copy of the login in the vault (${some(names, 3)}): bun scripts/fleet-vault.ts status` : null;
 
 /** The commits of master, newest first, and the open pull requests, in one request. gh fills in the owner and the name. */
 export const GITHUB_QUERY = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){owner{login}

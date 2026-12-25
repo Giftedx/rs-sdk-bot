@@ -48,11 +48,11 @@ describe('fleet-vault put', () => {
     });
 });
 
-test('status names each live account with no second copy of its login, also one that is not in the fleet list', () => {
+test('status names each live account whose login is not in the vault, also one that is not in the fleet list', () => {
     expect(unsavedLines(['BestRun', 'Listed'], new Map([['listed', {}]]))).toEqual([
         'not listed     BestRun      bot.env=yes vault=no',
-        'VAULT 2 accounts have no second copy of the login: if this disk fails, they are lost. To seal them for the public fleet-data branch: bun scripts/fleet-vault.ts put BestRun Listed',
+        'VAULT 2 accounts have no copy of the login in the vault. If this disk fails and you have no other copy, they are lost. To seal them for the public fleet-data branch: bun scripts/fleet-vault.ts put BestRun Listed',
     ]);
-    expect(unsavedLines([], new Map())).toEqual(['VAULT each live account of this PC has a second copy of its login']);
-    expect(unsavedLines(null, new Map())).toEqual(['VAULT not known which logins have no second copy: this checkout has no fleet-data folder']);
+    expect(unsavedLines([], new Map())).toEqual(['VAULT each live account of this PC has its login in the vault']);
+    expect(unsavedLines(null, new Map())).toEqual(['VAULT not known which logins are not in it: this checkout has no fleet-data folder']);
 });
