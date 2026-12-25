@@ -1852,7 +1852,33 @@ export function waterfallLedgeKit(held: (id: number) => number): boolean {
     return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
 }
 
+// Tree Gnome Village (quest-tree.ts), maps/m39_49.jm2 and m39_50.jm2.
 export const TREE_MONTAI_START = { x: 2523, z: 3209, level: 0 } as const;
+// Beside Elkoy, outside the maze (^elkoy_entrance_coord 2504,3192).
+export const TREE_ELKOY_START = { x: 2504, z: 3192, level: 0 } as const;
+const TREE_LOGS = 1511, TREE_ORB = 587, TREE_ORBS = 588;
+
+// The places where the script cannot take its usual way. The Khazard stronghold: the room behind the crumbled wall, the
+// room with the ladder and the door, and the loft with the chest. The gnome village: inside the fence, and the pocket
+// outside its loose railing, where Elkoy brings the player (^elkoy_maze_coord 2515,3159). The battlefield: north of
+// Montai's camp to the warlord.
+export type TreePlace = 'wall room' | 'ladder room' | 'loft' | 'pocket' | 'village' | 'battlefield';
+export function treePlace(p: { x: number; z: number; level: number }): TreePlace | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (p.level === 1) return within(2498, 2512, 3248, 3262) ? 'loft' : undefined;
+    if (p.level !== 0) return undefined;
+    if (within(2507, 2512, 3254, 3257)) return 'wall room';
+    if (within(2500, 2506, 3251, 3259)) return 'ladder room';
+    if (within(2514, 2520, 3158, 3160)) return 'pocket';
+    if (within(2514, 2547, 3161, 3175) || within(2522, 2547, 3158, 3160)) return 'village';
+    if (within(2430, 2510, 3227, 3262) || within(2430, 2500, 3263, 3320)) return 'battlefield';
+    return undefined;
+}
+
+// The ground of stages 1-8: the maze, Montai's camp and the places above.
+export function treeGround(p: { x: number; z: number; level: number }): boolean {
+    return treePlace(p) !== undefined || (p.level === 0 && p.x >= 2480 && p.x <= 2560 && p.z >= 3150 && p.z <= 3262);
+}
 
 // tree_journal.rs2 keeps earlier lines struck through, so test the latest stage first.
 export function treeJournalStage(body: string): number | undefined {
@@ -1886,11 +1912,16 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
             : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
+    // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
+    // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb
+    // again at 5 and 6, and the warlord the orbs at 7 and 8, when the pack and the bank hold none (quest_tree.rs2,
+    // khazard_warlord.rs2), so a lost orb needs no refusal.
     tree: {
         key: 'tree', title: /Tree Gnome Village/i, stage: treeJournalStage, complete: 9,
-        from: (stage) => (stage === 1 || stage === 2 || stage === 3 ? stage : undefined),
-        spent: (stage) => (stage >= 3 ? [1511] : []),
-        start: (stage) => (stage === 1 || stage === 2 || stage === 3 ? TREE_MONTAI_START : undefined),
+        spent: (stage) => (stage >= 3 ? [TREE_LOGS] : []),
+        held: (stage) => (stage === 6 ? [TREE_ORB] : stage === 8 ? [TREE_ORBS] : []),
+        start: (stage, held) => ((stage === 6 && held(TREE_ORB) > 0) || (stage === 8 && held(TREE_ORBS) > 0) ? TREE_ELKOY_START : TREE_MONTAI_START),
+        inPlace: (stage, here, held) => (stage >= 1 && treeGround(here) && (stage >= 3 || held(TREE_LOGS) >= 6) ? stage : undefined),
     },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The
