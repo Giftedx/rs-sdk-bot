@@ -242,6 +242,9 @@ describe('talk-plans.json integrity', () => {
         expect(treusReserve(45, remaining, true).leave).toBe(true);
         expect(treusReserve(45, remaining, false).leave).toBe(false);
         expect(treusReserve(60, [{ id: 385, count: 5 }], true).leave).toBe(false);
+        // The fight goes on with one swordfish and one salmon at 55 hitpoints. The walk to the door costs 40 at most.
+        expect(treusReserve(55, [{ id: 373, count: 1 }, { id: 329, count: 1 }], false).leave).toBe(false);
+        expect(treusReserve(50, [{ id: 329, count: 1 }], false).leave).toBe(true);
         expect(beyondTreusDoor(2807, 4453)).toBe(false);
         expect(beyondTreusDoor(2808, 4453)).toBe(true);
     });

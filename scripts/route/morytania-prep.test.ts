@@ -78,7 +78,7 @@ test('a worn staff of fire counts as owned, so the prep buys no second staff at 
 
 test('owned salmon covers the worst Treus fight, so the shark trip fishes only what a smaller stock lacks', () => {
     const stock = (sharks: number, salmon = 167, trout = 306) => (id: number) => id === 329 ? salmon : id === 385 ? sharks : id === 333 ? trout : 0;
-    // 14 salmon heal 126: 99 + 126 - 126 leaves 99, over the 95 exit reserve. 13 leave 90.
+    // 14 salmon heal 126: 99 + 126 - 165 leaves 60, the exit reserve. 13 leave 51.
     expect(treusSharkShortfall(stock(0), 99)).toBe(0);
     expect(treusSharkShortfall(stock(0, 14, 0), 99)).toBe(0);
     expect(treusSharkShortfall(stock(0, 13, 0), 99)).toBe(1);
@@ -94,7 +94,7 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     expect(short).toBeGreaterThan(0);
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(['priest in peril']), true, 30).fallbackMealTarget).toBe(short);
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true, 30).fallbackMealTarget).toBeGreaterThan(short);
-    expect(TREUS_WORST_DAMAGE).toBe(126);
+    expect(TREUS_WORST_DAMAGE).toBe(165);
 });
 
 test('the Shilo route supplies high healing per slot for repeated Treus rounds only while Haunted Mine is open', () => {
