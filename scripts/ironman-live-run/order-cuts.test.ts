@@ -6,7 +6,7 @@ import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { SPARE_ALCH_ITEMS } from '../../packages/workers/src/market/spare-alch';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp,
+    AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp,
     planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -248,6 +248,12 @@ describe('the cuts of an account order', () => {
             expect(runs([[1409, 1], [563, 25]])[0]).toBe(true);
             expect(runs([[563, LATE_QUEST_LAWS]])).toEqual([false, false]);
             expect(runs([[563, 25]])).toEqual([false, true]);
+        });
+
+        test('the bone yard keeps the 25 bones of Demon Slayer when the quests come next', () => {
+            const yard = (order: string[], cuts: string[] = []) => (planRowSpec('pray-finish', order, cuts) as { steps: RowStep[] }).steps.map(s => s.text).filter(t => t.includes('bone-yard.ts'));
+            expect(yard(NEXT, loadIronmanAccountCuts('HardRockCafe'))).toEqual([`${BONE_YARD_STEP} KEEP_BONES=25`]);
+            expect(yard(BASE)).toEqual([BONE_YARD_STEP]);
         });
     });
 

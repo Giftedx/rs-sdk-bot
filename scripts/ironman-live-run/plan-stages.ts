@@ -137,6 +137,8 @@ export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_ar
 export const WATCHTOWER_DRAGON_BONE_STEP = 'scripts/route/ranged-dragons.ts 99 DRAGON_BONES_MIN=1 KILLS_PER_TRIP=2 CAP=6000 TRIP_CAP=6000 HOME_BANK=falador RETURN_BY=walk ARROW=iron_arrow';
 /** The big bones and bones that respawn in the Wilderness bone yard, to Prayer 99. */
 export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
+/** The bones of Traiborn's key in Demon Slayer (qp-free-late). */
+export const DEMON_BONES = 25;
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
  *  still to come. */
 export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow PRAYER_99_BONES=1 PRAYER_PENDING_XP=quests';
@@ -1571,7 +1573,7 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
     return questMoves(order, cuts).filter(m => !tables.some(t => t.quest === m.quest && t.to === m.to) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
 }
 
-/** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes. */
+/** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes and bones. */
 const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
@@ -1579,7 +1581,11 @@ const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
     if (!spec || !('steps' in spec)) return spec;
-    if (row === 'qp-free-late' && questsBeforeRunecraft(order)) spec = { ...spec, steps: [...LATE_QUEST_RUNE_STEPS, ...spec.steps] };
+    if (questsBeforeRunecraft(order)) {
+        if (row === 'qp-free-late') spec = { ...spec, steps: [...LATE_QUEST_RUNE_STEPS, ...spec.steps] };
+        // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
+        if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
+    }
     if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
