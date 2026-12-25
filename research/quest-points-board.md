@@ -1702,7 +1702,7 @@ research/hiscores-live.json --levers`: Quest Points WIN at 103,397 / 121,918 -> 
 died=false` (runs: 1617, 1604, 1624 ticks), each with `Congratulations! Quest complete!`. Preset `quest_desertrescue`:
 beside Irena (spawn 3303,3113, south of the Shantay Pass, so the pass is not crossed); no quest needed. Worn: a rune
 scimitar and the desert shirt, robe and boots (tradeable). Helper items (tradeable): a hammer, 3 bronze bars, 40
-feathers, 2 full waterskins, 6 sharks. Debug presets `quest_desertrescue_shabim`, `_ana` with `TT_FROM`. Varps:
+feathers, 2 full waterskins, 6 sharks. Debug presets `quest_desertrescue_shabim`, `_ana` with `TT_FROM=10`, `17`. Varps:
 `%desertrescue` 197, `%desertrescue_map_mechanisms` 198. Server truth: `quests/quest_desertrescue/scripts/*.rs2`
 (`quest_desertrescue.rs2` unless named).
 

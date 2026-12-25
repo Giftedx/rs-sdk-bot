@@ -6,6 +6,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { logout } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
 import { installHpFloor } from '../../packages/core/src/hp-floor';
+import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { scriptStopHolds } from '../../packages/core/src/stop-hold';
 import { workerExecution } from '../../packages/core/src/worker-execution';
 import { borrowSession } from './plan-row-live';
@@ -21,9 +22,10 @@ function server() {
     const ended = new Promise<{ reason: string }>(r => { end = r; });
     const player = { worldX: 2531, worldZ: 4717, level: 0, hp: 50, maxHp: 50, combat: { inCombat: false, lastDamageTick: -1 } };
     const inventory = [{ slot: 0, id: 379, count: 1, name: 'Lobster', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }];
+    const prayers = { prayerPoints: 0, activePrayers: Array(15).fill(false) as boolean[] };
     const real = {
         name: 'HaggisNew', ended, tick: () => tick, bot: {}, client: {}, close: async () => {},
-        sdk: { getState: () => ({ tick, inGame: true, player, inventory, nearbyNpcs: [], gameMessages: [] }) },
+        sdk: { getState: () => ({ tick, inGame: true, player, inventory, prayers, nearbyNpcs: [], gameMessages: [] }) },
         onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
         direct: async (a: { type: string; componentId?: number }) => { inbox.push(a); return { success: true }; },
     } as unknown as Session;
@@ -37,7 +39,7 @@ function server() {
         for (const l of [...listeners]) l();
         await flush();
     };
-    return { real, step, casts, player, inventory, tick: () => tick };
+    return { real, step, casts, player, inventory, prayers, tick: () => tick };
 }
 type World = ReturnType<typeof server>;
 
@@ -69,8 +71,10 @@ test('an abort ends the cast loop of the step first, so the first free tick take
 
 describe('a step that holds the stop for its fight', () => {
     /** A step on a loan casts four times in its fight, and gives way to a stop after it. */
-    async function fight(reason: string) {
-        const world = server(), loan = borrowSession(world.real, { logoutComponentId: LOGOUT }), step = workerExecution(() => {});
+    async function fight(reason: string, before: (w: World) => void = () => {}) {
+        const world = server();
+        before(world);
+        const loan = borrowSession(world.real, { logoutComponentId: LOGOUT }), step = workerExecution(() => {});
         installHpFloor(world.real);
         step.bind(loan.session);
         const events: string[] = [];
@@ -120,11 +124,23 @@ describe('a step that holds the stop for its fight', () => {
         later.end();
     });
 
+    /** Protect from Melee stands in for the food. */
+    const prays = (w: World): void => { w.inventory.length = 0; w.prayers.prayerPoints = 20; w.prayers.activePrayers[PROTECT.melee] = true; };
+
+    test('goes on to its end without food under a protection prayer', async () => {
+        const f = await fight('stop file', prays);
+        await f.run();
+        expect(f.events).toEqual(['fight over 21', 'step ends 21', 'logout 21']);
+        f.end();
+    });
+
     test.each([
-        ['the Hitpoints fall to half', (w: World) => { w.player.hp = 25; }],
-        ['the last food is gone', (w: World) => { w.inventory.length = 0; }],
-    ] as const)('ends on the tick on which %s', async (_, change) => {
-        const f = await fight('stop file');
+        ['the Hitpoints fall to half', undefined, (w: World) => { w.player.hp = 25; }],
+        ['the last food is gone', undefined, (w: World) => { w.inventory.length = 0; }],
+        ['a hit lands without food', prays, (w: World) => { w.player.hp--; }],
+        ['the prayer points run out without food', prays, (w: World) => { w.prayers.prayerPoints = 0; }],
+    ] as const)('ends on the tick on which %s', async (_, before, change) => {
+        const f = await fight('stop file', before);
         await f.run(8);
         change(f.world);
         await f.run(9);

@@ -8,8 +8,8 @@ import { classify as classifyHost, keptHostLine, superviseHost } from '../../pra
 import { isHpFloorLine, isHpFloorStop, supervise } from '../../practice/src/supervise';
 import { startEatGuard } from '../src/eat-guard';
 import { FLEE_HP } from '../src/death-recovery';
-import { CALM_TICKS, ESCAPE_BUDGET, FREEZE_RUN_TICKS, anyPlannedLowHp, floorLine, freezeLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
-import { startPrayerGuard } from '../src/prayer-guard';
+import { CALM_TICKS, COVERED_TICKS, ESCAPE_BUDGET, FREEZE_RUN_TICKS, anyPlannedLowHp, floorLine, freezeLine, hpFloorOf, hpFloorOff, playerMaxHitEstimate, startHpFloor, type HpFloorConfig } from '../src/hp-floor';
+import { PROTECT, startPrayerGuard } from '../src/prayer-guard';
 import { startInProcessSession } from '../src/inprocess';
 import { questFoodDefinitions } from '../src/sustain';
 
@@ -1027,6 +1027,41 @@ test('safe: Hitpoints above half of the maximum and above two of the largest hit
     w.inventory.length = 0;
     advance();
     expect(floor.safe()).toBe(false);
+});
+
+test('safe without food: only under a protection prayer that lets no hit through', () => {
+    const { w, s, advance, hit } = world({ hp: 40, max: 40 });
+    const state = s.sdk.getState;
+    let prayer: number = PROTECT.melee, points = 5;
+    s.sdk.getState = () => ({ ...state(), prayers: { prayerPoints: points, activePrayers: Array.from({ length: 15 }, (_, i) => i === prayer) } });
+    // This check runs before the floor reads the tick.
+    const first: boolean[] = [];
+    s.onTick(() => { first.push(floor.safe()); });
+    const { floor } = start(s);
+    advance();
+    expect(floor.safe()).toBe(true);
+    prayer = PROTECT.missiles;
+    expect(floor.safe()).toBe(true);
+    points = 0;
+    expect(floor.safe()).toBe(false);
+    points = 5;
+    prayer = 10;
+    expect(floor.safe()).toBe(false);
+    prayer = PROTECT.melee;
+
+    hit(1);
+    advance();
+    expect([first.at(-1), floor.safe()]).toEqual([false, false]);
+    advance(COVERED_TICKS - 1);
+    expect(floor.safe()).toBe(false);
+    advance();
+    expect(floor.safe()).toBe(true);
+    // Food carries the account over a hit.
+    hit(1);
+    w.inventory.push(food(SHARK, 0));
+    advance();
+    expect(floor.safe()).toBe(true);
+    floor.stop();
 });
 
 test('safe: half of the maximum Hitpoints is not enough, and a floor that stopped vouches for nothing', () => {

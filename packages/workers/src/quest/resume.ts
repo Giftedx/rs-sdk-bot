@@ -8,6 +8,7 @@
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
 import { onKaramja } from '../../../core/src/spawn-index';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
@@ -735,7 +736,27 @@ export function dragonInPlace(
     return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
 }
 
-const SQUIRE_PIE = 2325;
+const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668;
+// What quest-squire.ts bakes the pie from: the uncooked pie, or the shell, the dish or a burnt pie with the coins for the
+// redberries (3) and the flour (10) of Wydin's shop.
+const SQUIRE_RAW_PIE = 2321, SQUIRE_SHELLS = [2315, 2313, 2329], SQUIRE_SHOP_COINS = 20;
+// The ways of the quest: Varrock, Falador and Port Sarim with the peninsula of Thurgo, but not Karamja, the ice dungeon
+// under his cliff (maps/m46_149.jm2, m47_149.jm2), and the two floors of the castle on the way to Sir Vyvin's cupboard.
+function squireGround(p: { x: number; z: number; level: number }): boolean {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (p.level > 0) return p.level <= 2 && within(2978, 2999, 3330, 3348);
+    return within(2930, 3235, 3185, 3510) || within(2980, 3060, 3120, 3184) || within(2985, 3075, 9540, 9600);
+}
+// In place when the pack holds all that the rest of the quest takes: the pie up to stage 2, and for the sword (6) two iron
+// bars and the blurite ore or a pickaxe to mine it (quest_squire.rs2). With the sword in the pack nothing is left to take.
+export function squireInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage < 1 || !squireGround(here)) return undefined;
+    if (stage === 6 && held(SQUIRE_SWORD) > 0) return stage;
+    if (held(SQUIRE_BAR) < 2 || !(held(SQUIRE_BLURITE) > 0 || MINING_PICKAXES_DESC.some(id => held(id) > 0))) return undefined;
+    const pie = held(SQUIRE_PIE) > 0 || held(SQUIRE_RAW_PIE) > 0
+        || (SQUIRE_SHELLS.some(id => held(id) > 0) && held(995) >= SQUIRE_SHOP_COINS);
+    return stage >= 3 || pie ? stage : undefined;
+}
 // The Knight's Sword after the squire talk (1) goes to Reldo in the Varrock palace (quest-squire.ts 'to reldo' walks
 // through 3211,3470). The sweep stages there: the pie's prep ends in Varrock (the range at 3221,3497).
 export const SQUIRE_RELDO_ROAD = { x: 3211, z: 3470, level: 0 } as const;
@@ -2212,6 +2233,77 @@ export function treeJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+// The Tourist Trap: %desertrescue (varp 197), quests/quest_desertrescue/configs/desertrescue.constant. The active lines of
+// desertrescue_journal.rs2, from the highest stage down. One text covers Ana in the barrel (19-26) and one Irena's
+// reward (27-29): the lowest stage stands for each, and quest-desertrescue.ts reads the rest from the place and the pack.
+export function desertrescueJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 30;
+    if (/I should talk to Irena at the shantay pass/i.test(text)) return 27;
+    if (/I need to get Ana \(and her barrel\) out/i.test(text)) return 19;
+    if (/I have to find some way of getting Ana out/i.test(text)) return 18;
+    if (/I am sure Ana is down here somewhere/i.test(text)) return 17;
+    if (/Now I have a pineapple|gave me a Tenti pineapple, but I seem to have misplaced it/i.test(text)) return 16;
+    if (/I've made a prototype dart/i.test(text)) return 15;
+    if (/I've made the prototype dart tip/i.test(text)) return 14;
+    if (/if I make him a prototype/i.test(text)) return 13;
+    if (/I managed to distract captain Siad/i.test(text)) return 12;
+    if (/if I can steal the plans/i.test(text)) return 11;
+    if (/I need to get the mine guard a 'Tenti' pineapple/i.test(text)) return 10;
+    if (/I should head deeper into the mine/i.test(text)) return 9;
+    if (/I should head into the mine and look for Ana/i.test(text)) return 8;
+    if (/I need to trade my desert robes/i.test(text)) return 7;
+    if (/I should try to undo the locks on the slave/i.test(text)) return 6;
+    if (/I should look around this desert mining camp/i.test(text)) return 5;
+    if (/I believe that Ana may be inside a desert mining camp/i.test(text)) return 4;
+    if (/I have a feeling Ana must be around here/i.test(text)) return 3;
+    if (/I need to head into the desert and search for Ana/i.test(text)) return 1;
+    if (/I can start this quest by speaking to Irena/i.test(text)) return 0;
+    return undefined;
+}
+
+// The slave swaps his clothes for the desert clothes at 8 (mining_slave.rs2). The anvil takes the bar at 14 and the dart
+// ten feathers at 15 (quest_desertrescue.rs2).
+const DR_DESERT_CLOTHES = [1833, 1835, 1837], DR_SLAVE_CLOTHES = [1844, 1845, 1846];
+const DR_HAMMER = 2347, DR_BAR = 2349, DR_FEATHER = 314, DR_GATE_KEY = 1839, DR_PINEAPPLE = 1851, DR_ANA = 1842;
+// The key of Captain Siad's chest, the plans in it, the dart tip and the dart: each until the step that uses it.
+const DR_STAGE_ITEM: Readonly<Record<number, number>> = { 11: 1852, 12: 1850, 13: 1850, 14: 1853, 15: 1849 };
+const desertrescueStageItem = (stage: number): readonly number[] => (DR_STAGE_ITEM[stage] === undefined ? [] : [DR_STAGE_ITEM[stage]!]);
+
+export function desertrescueSpent(stage: number): readonly number[] {
+    return [...(stage >= 8 ? DR_DESERT_CLOTHES : []), ...(stage >= 14 ? [DR_HAMMER, DR_BAR] : []), ...(stage >= 15 ? [DR_FEATHER] : [])];
+}
+export function desertrescueHeld(stage: number): readonly number[] {
+    if (stage >= 27) return [];
+    return [...(stage >= 8 ? DR_SLAVE_CLOTHES : []), ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage),
+        ...(stage === 16 ? [DR_PINEAPPLE] : stage === 19 ? [DR_ANA] : [])];
+}
+
+// Where quest-desertrescue.ts can go on: the desert south of the Shantay Pass with the Bedabin camp and the mining camp
+// (maps/m49_47.jm2 to m51_48.jm2), Captain Siad's office, the mine (m51_147.jm2), and from 13 to 15 the way from the pass
+// to the chickens of Lumbridge, because a failed roll takes the bar or the feathers.
+function desertrescueGround(stage: number, p: { x: number; z: number; level: number }): 'desert' | 'camp' | 'north' | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (p.level === 1) return (stage === 11 || stage === 12) && within(3284, 3293, 3031, 3037) ? 'camp' : undefined;
+    if (p.level !== 0) return undefined;
+    if (within(3264, 3327, 9408, 9471)) return stage === 9 || stage === 10 || stage >= 16 ? 'camp' : undefined;
+    if (within(3274, 3306, 3011, 3043)) return 'camp';
+    if (within(3130, 3330, 2990, 3116)) return 'desert';
+    return stage >= 13 && stage <= 15 && within(3200, 3330, 3117, 3320) ? 'north' : undefined;
+}
+// In place when the pack and the worn slots hold what the rest of the quest takes. Al Shabim gives a lost pineapple again.
+export function desertrescueInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const ground = stage >= 1 ? desertrescueGround(stage, here) : undefined;
+    if (!ground) return undefined;
+    if (stage >= 27 || (stage === 19 && held(DR_ANA) > 0)) return stage;
+    if (stage === 19 && ground !== 'camp') return undefined;
+    const has = (ids: readonly number[]) => ids.every(id => held(id) >= (id === DR_FEATHER ? 10 : 1));
+    // At 8 the page on which the slave takes the clothes may still be open.
+    const clothes = stage < 8 || (stage === 8 && !has(DR_SLAVE_CLOTHES)) ? DR_DESERT_CLOTHES : DR_SLAVE_CLOTHES;
+    const forge = stage <= 12 ? [DR_HAMMER, DR_BAR, DR_FEATHER] : stage === 13 ? [DR_HAMMER] : [];
+    return has([...clothes, ...forge, ...(stage >= 4 ? [DR_GATE_KEY] : []), ...desertrescueStageItem(stage)]) ? stage : undefined;
+}
+
 export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     murder: { key: 'murder', title: /Murder Mystery/i, stage: murderJournalStage, complete: 2, held: () => MURDER_HELD },
     // quest-scorpion.ts goes on after the Seer (FROM 2): the three catches have no stage check
@@ -2241,6 +2333,10 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         start: (stage, held) => ((stage === 6 && held(TREE_ORB) > 0) || (stage === 8 && held(TREE_ORBS) > 0) ? TREE_ELKOY_START : TREE_MONTAI_START),
         inPlace: (stage, here, held) => (stage >= 1 && treeGround(here) && (stage >= 3 || held(TREE_LOGS) >= 6) ? stage : undefined),
     },
+    desertrescue: {
+        key: 'desertrescue', title: /Tourist Trap/i, stage: desertrescueJournalStage, complete: 30,
+        spent: desertrescueSpent, held: desertrescueHeld, inPlace: desertrescueInPlace,
+    },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The
     // live MoreHaggis run left the falls at 2527,3413 at stage 5, and its next login failed with "waterfall stage
@@ -2263,10 +2359,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
-    // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
+    // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151), and the sword takes the bars at 6.
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
-        spent: (stage) => (stage >= 3 ? [SQUIRE_PIE] : []), start: squireStart, opener: SQUIRE_OPENER,
+        spent: (stage, count) => (stage < 3 ? [] : stage === 6 && count?.(SQUIRE_SWORD) ? [SQUIRE_PIE, SQUIRE_BAR] : [SQUIRE_PIE]),
+        start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
