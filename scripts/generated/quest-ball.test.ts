@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backTileWatched, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchRange, witchXAfter } from './quest-ball';
+import { backTileWatched, ballShouldAttack, planSneak, SNEAK_LATE_TICKS, sneakTarget, witchExposed, witchNeverSees, witchRange, witchXAfter } from './quest-ball';
 import { canUseMeleeProtectFlick, meleeFlickDue, meleeProtectPrayerOps } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 
@@ -92,6 +92,24 @@ test('with the late margin, a walk that lands a tick late still keeps every tile
     expect([caught(late, 0), caught(late, 1)]).toEqual([0, 0]);
     // It waits on the hedge at 2909 for her to pass: 11 ticks more than the plan without the margin.
     expect([tight.length - 1, late.length - 1]).toEqual([36, 47]);
+});
+
+test('a stop in the garden goes to the next tile that the witch never sees', () => {
+    // Behind a hedge on both sides of her pen, on her own row, and in the court of the fountain.
+    const hidden: [number, number][] = [[2901, 3463], [2903, 3460], [2908, 3460], [2916, 3460], [2924, 3460], [2930, 3460], [2933, 3463], [2927, 3466], [2920, 3466], [2912, 3466], [2912, 3467]];
+    const seen: [number, number][] = [[2901, 3465], [2901, 3460], [2905, 3460], [2912, 3460], [2920, 3460], [2927, 3460], [2933, 3460], [2933, 3466], [2930, 3466], [2924, 3466], [2917, 3466]];
+    expect(hidden.filter(t => !witchNeverSees(t))).toEqual([]);
+    expect(seen.filter(t => witchNeverSees(t))).toEqual([]);
+    // From 2911,3460 with the witch on 2920 going west, the run reaches the hedge at 2915 before she is within 3 tiles.
+    const path: [number, number][] = [];
+    for (let x = 2901; x <= 2933; x++) path.push([x, 3460]);
+    const from = path.findIndex(([x]) => x === 2911), rest = path.findIndex((t, i) => i >= from && witchNeverSees(t));
+    expect(path[rest]).toEqual([2915, 3460]);
+    const plan = planSneak(path.slice(0, rest + 1), from, k => witchRange(2920, -1, k), 120, SNEAK_LATE_TICKS)!;
+    expect(plan.at(-1)).toBe(rest);
+    expect(plan.filter((i, k) => witchExposed(path[i]!, witchXAfter(2920, -1, k)))).toEqual([]);
+    // On the tile the plan is over: the run stands still there.
+    expect(planSneak(path.slice(0, rest + 1), rest, k => witchRange(2920, -1, k))).toEqual([rest]);
 });
 
 test('the back door click waits while the witch can be on 2904 when the player stands inside the back door', () => {

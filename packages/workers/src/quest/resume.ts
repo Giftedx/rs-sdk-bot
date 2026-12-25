@@ -348,7 +348,28 @@ export function ballJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-const BALL_CHEESE = 1985, BALL_MAGNET = 2410, BALL_SHED_KEY = 2411;
+const BALL_CHEESE = 1985, BALL_MAGNET = 2410, BALL_SHED_KEY = 2411, BALL_BALL = 2407;
+
+// The places behind the witch's front door (maps/m45_54.jm2, m45_154.jm2). The hedges and the railing close the garden,
+// and the front door opens from outside with its key only, so the route service has no way out of them.
+export type BallPlace = 'basement' | 'house' | 'garden' | 'shed';
+export function ballPlace(p?: { x: number; z: number; level: number } | null): BallPlace | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2897, 2909, 9869, 9878)) return 'basement';
+    if (within(2934, 2937, 3459, 3467)) return 'shed';
+    if (within(2901, 2907, 3468, 3476) || within(2901, 2903, 3466, 3467)) return 'house';
+    if (within(2901, 2933, 3460, 3466) || within(2909, 2912, 3467, 3475)) return 'garden';
+    return undefined;
+}
+
+// In place behind the front door at each stage: quest-ball.ts goes on from the room where the account stands. The boy
+// takes the ball from the pack (boy.rs2:27-33), so beside the garden the ball needs no bank pass.
+export function ballInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage >= 1 && ballPlace(here)) return stage;
+    const beside = here.level === 0 && here.x >= 2890 && here.x <= 2945 && here.z >= 3448 && here.z <= 3480;
+    return stage === 6 && beside && held(BALL_BALL) > 0 ? stage : undefined;
+}
 
 // Holy Grail: %grail (varp 5), quests/quest_grail/configs/quest_grail.constant (2, 3, 4, 7, 8, 9) and quest.constant:27
 // (complete 10). Each stage's own line of grail_journal.rs2, from the highest stage down. No server script sets 5 or 6;
@@ -2008,9 +2029,6 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: fenkResumeInPlace,
     },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
-    // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
-    // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),
-    // so the sweep withdraws a banked one.
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax
@@ -2029,8 +2047,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld,
         start: () => GOBDIP_GENERALS,
     },
+    // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
+    // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),
+    // so the sweep withdraws a banked one.
     ball: {
-        key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
+        key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7, inPlace: ballInPlace,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },

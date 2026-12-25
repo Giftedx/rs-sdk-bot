@@ -62,6 +62,8 @@ export interface ScriptStopHold {
      * more and ends. With no stop asked, the script goes on and keeps the hold.
      */
     safePoint(): Promise<void>;
+    /** True when a stop waits: the script can turn to a nearer safe place. */
+    asked(): boolean;
     release(): void;
 }
 
@@ -83,7 +85,7 @@ export function scriptStopHolds(s: HoldSession, ended: () => Promise<unknown>): 
             await giveWay();
             const hold = holdSessionStop(s.sdk);
             open.add(hold);
-            return { safePoint: () => giveWay(hold), release: () => free(hold, false) };
+            return { safePoint: () => giveWay(hold), asked: () => stopAsked(s.sdk), release: () => free(hold, false) };
         },
         releaseAll() { for (const hold of [...open]) free(hold, false); },
     };
