@@ -2,7 +2,7 @@ import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {expect, test} from 'bun:test';
-import {autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, mergeHostedBenchArgs, parseBoundedIntFlag, parseRunId, patternError, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
+import {afterFailedPoll, autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, mergeHostedBenchArgs, parseBoundedIntFlag, parseRunId, patternError, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
 
 test('the plan gives one runner to each pattern and seed', () => {
     expect(benchPlan('^pvp:squad$  ^quester:quest:crest$', '7,8')).toEqual([
@@ -249,4 +249,13 @@ test('run id and bounded flag validation reject malformed inputs and evaluatePol
     });
     expect(missingVal.exitCode).toBe(2);
     expect(missingVal.stderr.toString()).toContain('--run requires a value');
+});
+
+test('an exhausted GitHub limit waits for its reset, and three other failures in a row end the wait', () => {
+    const limit = 'gh: API rate limit exceeded for user ID 1. (HTTP 403)';
+    expect(afterFailedPoll(limit, 2, () => 400_000)).toEqual({failures: 2, waitMs: 400_000});
+    expect(afterFailedPoll(limit, 0, () => -5_000)).toEqual({failures: 0, waitMs: INITIAL_POLL_WAIT_MS});
+    expect(afterFailedPoll('HTTP 502', 0)).toEqual({failures: 1, waitMs: 0});
+    expect(afterFailedPoll('HTTP 502', 1)).toEqual({failures: 2, waitMs: 0});
+    expect(afterFailedPoll('HTTP 502', 2)).toBeNull();
 });
