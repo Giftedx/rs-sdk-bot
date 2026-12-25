@@ -570,8 +570,7 @@ describe('the optimized-order stage plan', () => {
                 }
             }
         }
-        // Thieving runs only in the knight-coins stint, thieve-knights (99) and the shop coins of herb-druids after its rune
-        // buy (HERB_COINS_STEP); other rows farm coins through coinFarmStep.
+        // Thieving runs only in the knight-coins stint and thieve-knights (99); other rows farm coins through coinFarmStep.
         const thieving = planStages().filter(s => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
