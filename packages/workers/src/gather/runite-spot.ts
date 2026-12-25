@@ -179,12 +179,12 @@ export function primeAction(tick: number, base: number): 'knife' | 'close' | 'id
 /**
  * True when a logged-out runite miner must log in now: the spotter record is fresh and a rock is up or due back within
  * SNIPE_LEAD_TICKS. The offline wait of a contested runite stage polls it each second, so a respawn that the spotter
- * sees is not missed while the miner waits on a longer timer.
+ * sees is not missed while the miner waits on a longer timer. `earlyMs` asks for the same that much earlier.
  */
-export function spotterWake(nowMs: number, path = RUNITE_SPOT_PATH): boolean {
+export function spotterWake(nowMs: number, path = RUNITE_SPOT_PATH, earlyMs = 0): boolean {
     const spot = readRuniteSpot(nowMs, path);
     const next = spot ? nextSnipe(spot, nowMs) : null;
-    return next !== null && next.dueTicks <= SNIPE_LEAD_TICKS;
+    return next !== null && next.dueTicks <= SNIPE_LEAD_TICKS + Math.ceil(earlyMs / spot!.tickMs);
 }
 
 /** The write time of the done file, or null when there is none. */

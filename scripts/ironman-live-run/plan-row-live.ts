@@ -45,6 +45,7 @@ import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
+import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -855,6 +856,22 @@ export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, s
 export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 1000): Promise<void> {
     const end = Date.now() + ms;
     while (Date.now() < end && !aborted()) await Bun.sleep(Math.min(stepMs, end - Date.now()));
+}
+
+/** The fleet claim before a login runs several Git calls to GitHub: 78 s live on a busy PC, with one timeout. */
+export const CLAIM_LEAD_MS = 90_000;
+
+/**
+ * Waits logged out for a resource that comes back at a known time. It ends CLAIM_LEAD_MS early, and the login that follows
+ * holds the rest of the wait between its claim and its dial (relog-chain.ts loginWaitOf). A slow claim then costs no part
+ * of the respawn: live HaggisNew logged in 62 s after a runite rock came back, and the ore was gone. `due(earlyMs)` says
+ * that the resource is up, or due back within `earlyMs` of the login lead. Call the result after the step.
+ */
+export async function restBeforeClaim(o: { account: string; ms: number; due: (earlyMs: number) => boolean; aborted: () => boolean }): Promise<() => void> {
+    const end = Date.now() + o.ms;
+    await sleepOffline(o.ms - CLAIM_LEAD_MS, () => o.aborted() || o.due(CLAIM_LEAD_MS));
+    setLoginWait(o.account, () => sleepOffline(end - Date.now(), () => o.aborted() || o.due(0)));
+    return () => setLoginWait(o.account, null);
 }
 
 /**
@@ -1968,17 +1985,22 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const restOffline = async (result: string, ms: number) => {
         // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
         const runite = isContestedWait(result) && /\brunite\b/.test(result);
-        const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
-        await sleepOffline(ms, stop);
-        if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
+        const aborted = () => existsSync(ABORT_FLAG);
+        const due = (earlyMs: number) => runite && spotterWake(Date.now(), undefined, earlyMs);
+        const stop = () => aborted() || due(CLAIM_LEAD_MS);
+        let endHold = () => {};
+        if (runite) endHold = await restBeforeClaim({ account: ctx.account, ms, due, aborted });
+        else await sleepOffline(ms, stop);
+        if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: due(CLAIM_LEAD_MS) })}`);
         // A site that another player still stands at keeps the rerun logged out (core/src/site-census.ts).
         const gate = await gateRerunLogin({
             result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
         });
         if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
-        await holdIfOfflineReleaseMoved(runite && spotterWake(Date.now()));
+        await holdIfOfflineReleaseMoved(due(CLAIM_LEAD_MS));
         abortIfFlagged();
         clearSiteWait(ctx.account);
+        return endHold;
     };
     const runStep = async (text: string, step: RowStep | null = null) => {
         markRecords(row, text.slice(0, 120));
@@ -1997,6 +2019,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             const lostSite = isContestedWait(result) ? parseSiteToken(result) : null;
             if (lostSite && process.env[DEFER_SITE_ENV] === lostSite) throw rowContestedError(stage.id, lostSite);
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
+            let endHold = () => {};
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
                 const { start, tick } = await practiceOfflineWait(port, wait);
@@ -2005,10 +2028,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                await restOffline(result, offlineWaitMs(wait));
+                endHold = await restOffline(result, offlineWaitMs(wait));
             }
             previous = result;
-            result = await execute();
+            try { result = await execute(); }
+            finally { endHold(); }
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();

@@ -2,7 +2,30 @@ import { describe, expect, test } from 'bun:test';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, lendRelog, releaseSpentBait } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+
+test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
+    let near = false, up = false;
+    const due = (earlyMs: number) => up || (near && earlyMs > 0);
+    const at = Date.now();
+    // Due within the claim lead: the wait ends at once and the claim can start.
+    near = true;
+    const done = await restBeforeClaim({ account: 'Sniper', ms: CLAIM_LEAD_MS + 60_000, due, aborted: () => false });
+    expect(Date.now() - at).toBeLessThan(900);
+    // The login stays off the server until the rock is due.
+    let dialled = false;
+    const login = loginWaitOf('sniper')!().then(() => { dialled = true; });
+    await Bun.sleep(30);
+    expect(dialled).toBe(false);
+    up = true;
+    await login;
+    done();
+    expect(loginWaitOf('sniper')).toBeUndefined();
+    // A wait that is over holds nothing.
+    const late = await restBeforeClaim({ account: 'Sniper', ms: 0, due: () => false, aborted: () => false });
+    await loginWaitOf('sniper')!();
+    late();
+});
 
 test('release all three unbankable toads once, only after the quest is complete', async () => {
     let inventory = [18, 21, 22].map(slot => ({ slot, id: 2875 }));
