@@ -1361,15 +1361,27 @@ export function itwatchtowerFrom(stage: number): number | undefined {
 export function itwatchtowerDirectFrom(stage: number): number | undefined {
     return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
 }
+// Whether the potion for the shamans needs no more parts: the wizard's magic potion (2395) or the crystal that it won
+// (2382) is there. The wizard makes a lost potion again at 10 (watchtower_wizard.rs2:298-307, 403-406).
+export function itwatchtowerBrewed(stage: number, count?: (id: number) => number): boolean {
+    return stage >= 11 || (stage === 10 && [2395, 2382].some((id) => (count?.(id) ?? 0) > 0));
+}
 // Toban takes the dragon bone for a relic part (toban.rs2:39) before 3, the city guard the death rune before 6
 // (city_guard.rs2:50-52), the east gate the gold bar before the mad skavid's crystal, 7 (ogre_guard.rs2:11), and the
-// wizard the potion of the guam, the water, the bat bones and the berries before 10 (watchtower_wizard.rs2:404-406).
-// Each crossing to Grew's island takes a rope (quest_itwatchtower.rs2:301): after the relic the script crosses only for
-// berries that the account does not hold.
+// potion the guam, the water, the bat bones and the berries. Each crossing to Grew's island takes a rope
+// (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
 export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
-    const crossed = stage >= 10 || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    const brewed = itwatchtowerBrewed(stage, count);
+    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
     return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
-        ...(stage >= 10 ? [249, 227, 2391, 247] : [])];
+        ...(brewed ? [249, 227, 2391, 247] : [])];
+}
+// The fingernails for the wizard (1), Grew's crystal from the relic on, the relic itself (3), the city guard's map (6),
+// the mad skavid's crystal (7) and the four crystals for the lever (11, quest_itwatchtower.rs2:518).
+export function itwatchtowerHeld(stage: number): readonly number[] {
+    if (stage === 1) return [2384];
+    if (stage === 11) return [2380, 2381, 2382, 2383];
+    return stage < 3 || stage > 11 ? [] : [2380, ...(stage === 3 ? [2372] : []), ...(stage >= 6 ? [2376] : []), ...(stage >= 7 ? [2381] : [])];
 }
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
@@ -2018,7 +2030,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
     itwatchtower: {
         key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
-        held: (stage) => (stage === 1 ? [2384] : []),
+        held: itwatchtowerHeld,
     },
     horror: {
         key: 'horror',

@@ -50,12 +50,22 @@ describe('watchtower-prep planners', () => {
         expect(fetches(miss(3))).toEqual([false, true, true, true, true, true]);
         expect(fetches(miss(6))).toEqual([false, false, true, true, true, true]);
         expect(fetches(miss(7))).toEqual([false, false, false, true, true, true]);
-        expect(fetches(miss(10))).toEqual([false, false, false, false, false, false]);
-        expect(miss(10, { [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1, [WATCHTOWER_PREP_ITEMS.batBones]: 1 })).toMatchObject({ hasGrimyGuam: false, hasBatBones: false, needPestle: false });
+        // At 10 the wizard has the parts only while the potion (2395) or the crystal that it won (2382) is there.
+        const potion = { 2395: 1 };
+        expect([miss(10, potion), miss(10, { 2382: 1 }), miss(11)].map(fetches)).toEqual(Array(3).fill(Array(6).fill(false)));
+        expect(fetches(miss(10))).toEqual([false, false, false, true, true, true]);
+        expect(miss(10, { ...potion, [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1, [WATCHTOWER_PREP_ITEMS.batBones]: 1 })).toMatchObject({ hasGrimyGuam: false, hasBatBones: false, needPestle: false });
         // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries.
-        expect([miss(2), miss(3), miss(3, { 247: 1 }), miss(10)].map((m) => m.needRopes)).toEqual([2, 2, 0, 0]);
+        expect([miss(2), miss(3), miss(3, { 247: 1 }), miss(10, potion), miss(10), miss(10, { 247: 1 })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
         // The last enclave visit still needs a light for the nightshade cave and a pickaxe for the rock.
-        expect(miss(10)).toMatchObject({ needCandle: true, needPickaxe: true });
+        expect(miss(10, potion)).toMatchObject({ needCandle: true, needPickaxe: true });
+    });
+
+    test('a started quest names the quest items that a stopped run holds', () => {
+        const held = (stage: number) => QUEST_RESUME.itwatchtower!.held?.(stage);
+        expect([1, 2, 3, 5, 6, 7, 10].map(held)).toEqual([[2384], [], [2380, 2372], [2380], [2380, 2376], [2380, 2376, 2381], [2380, 2376, 2381]]);
+        // The lever asks for the four crystals in the pack (quest_itwatchtower.rs2:518, 548-552).
+        expect(held(11)).toEqual([2380, 2381, 2382, 2383]);
     });
 
     test('a stop with the rest of the kit in the pack needs no bank pass', () => {
@@ -67,6 +77,8 @@ describe('watchtower-prep planners', () => {
         const shamans = { ...kit, ...pack(2376, 2380, 2381, 2395) };
         expect(watchtowerKitHeld(10, shamans)).toBe(true);
         for (const lost of [1265, 594, 1540, 2376, 2381, 2395]) expect(watchtowerKitHeld(10, { ...shamans, [lost]: 0 })).toBe(false);
+        // The potion is lost, and the pack holds the parts of a new one.
+        expect(watchtowerKitHeld(10, { ...shamans, 2395: 0, ...pack(249, 227, 2391, 247) })).toBe(true);
         expect(watchtowerKitHeld(10, { ...shamans, 329: 4 })).toBe(false);
         // The potion's parts at 7, the ogre tasks open at 2.
         const caves = { ...kit, ...pack(2376, 2380, 2381, 249, 227, 2391, 247) };

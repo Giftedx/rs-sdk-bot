@@ -9,7 +9,7 @@ import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
-import { itwatchtowerJournalStage, itwatchtowerSpent } from './resume';
+import { itwatchtowerHeld, itwatchtowerJournalStage, itwatchtowerSpent } from './resume';
 import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
@@ -143,8 +143,6 @@ export function watchtowerFastLocalOnly(miss: WatchtowerMissingSupplies): boolea
         && !miss.needDeathRune && !(miss.hasBatBones && miss.needPestle);
 }
 
-/** Powering crystals 1-4: the wizard and the lever ask for all four in the pack (quest_itwatchtower.rs2:548-552). */
-export const WATCHTOWER_CRYSTALS = [2380, 2381, 2382, 2383] as const;
 // A rerun with the kit in the pack goes on with half of the 10 meals that the prep stages; below that it goes to a bank.
 const RESUME_MEALS = 5;
 
@@ -154,15 +152,14 @@ const RESUME_MEALS = 5;
  */
 export function watchtowerKitHeld(stage: number, held: Readonly<Record<number, number>>): boolean {
     const has = (id: number) => (held[id] ?? 0) > 0;
-    if (stage >= 10 && WATCHTOWER_CRYSTALS.every(has)) return true;
+    // The wizard (10) and the lever (11) ask for the four crystals alone.
+    if (stage >= 10 && itwatchtowerHeld(11).every(has)) return true;
     // Before the relic (3) the journal does not split the ogre tasks, and at 11 a crystal is in the bank.
     if (stage < 3 || stage > 10) return false;
-    const [grew, skavid, shaman, rock] = WATCHTOWER_CRYSTALS;
-    const relic = 2372, map = 2376, magicPotion = 2395;
-    const quest = [grew, ...(stage === 3 ? [relic] : []), ...(stage >= 6 ? [map] : []), ...(stage >= 7 ? [skavid] : []), ...(stage === 10 && !has(shaman) ? [magicPotion] : [])];
     const miss = missingWatchtowerSupplies(held, itwatchtowerSpent(stage, (id) => held[id] ?? 0));
-    return quest.every(has) && watchtowerFastLocalOnly(miss) && !miss.hasGrimyGuam && !miss.hasBatBones && miss.needRopes === 0
-        && WATCHTOWER_LIT_LIGHTS.some(has) && (!miss.needPickaxe || has(rock)) && !miss.needShield && miss.foodCount >= RESUME_MEALS
+    const rockCrystal = 2383;
+    return itwatchtowerHeld(stage).every(has) && watchtowerFastLocalOnly(miss) && !miss.hasGrimyGuam && !miss.hasBatBones && miss.needRopes === 0
+        && WATCHTOWER_LIT_LIGHTS.some(has) && (!miss.needPickaxe || has(rockCrystal)) && !miss.needShield && miss.foodCount >= RESUME_MEALS
         && (stage >= 6 || (held[WATCHTOWER_PREP_ITEMS.coins] ?? 0) >= 20);
 }
 
@@ -947,7 +944,7 @@ export function watchtowerGoesOn(p: { worldX: number; worldZ: number; level: num
 /**
  * Acquires any missing Watch Tower supplies strictly, equips gear, and stages the start pack at 2549,3120. A started
  * quest needs only what its journal stage has not taken. True when the kit was in the pack and no step ran.
- * Benches: extra:watchtower-row-crystals and extra:watchtower-row-banked.
+ * Benches: extra:watchtower-row-crystals, extra:watchtower-row-banked and extra:watchtower-row-potion-lost.
  */
 export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean> {
     const stage = await watchtowerStage(q);
@@ -968,6 +965,10 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean>
 
     const owned: Record<number, number> = { ...bank };
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
+    // The ogres, the city guard and the mad skavid give a lost quest item again, but the quest script does not ask: it
+    // would brew and win the other crystals, and end at the wizard.
+    const lost = stage < 3 ? [] : itwatchtowerHeld(stage).filter((id) => !((owned[id] ?? 0) > 0));
+    if (lost.length) await q.fail(`Watch Tower journal stage ${stage}: quest items ${lost.join(',')} are not in the pack or the bank`);
     const spent = itwatchtowerSpent(stage, (id) => owned[id] ?? 0);
     const short = (id: number) => !spent.includes(id) && (bank[id] ?? 0) === 0;
     const miss = missingWatchtowerSupplies(owned, spent);

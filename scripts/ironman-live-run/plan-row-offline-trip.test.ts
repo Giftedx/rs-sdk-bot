@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
+import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -81,6 +81,18 @@ test('a prep step does not run again when the journal shows that the quest took 
     // At stage 2 Toban's relic part shows that he has the bone.
     expect(runs({ ...at(2), ownedIds: new Set([2375]) })).toEqual([false, false, false, false]);
     expect(steps.slice(4).map(s => stepDecision(s, at(10)).run)).toEqual([true, true]);
+});
+
+test('the journal is read only for a started quest that takes the item of the step', () => {
+    const quest = (name: string, state: string) => parseStatusView({ name: 'Iron', bank: [], quests: [{ name, state }] }, 'Iron')!;
+    const arrows = rowSteps('watchtower')[0]!;
+    expect(journalAsked(arrows, quest('Watch Tower', 'started'))?.key).toBe('itwatchtower');
+    expect(journalAsked(arrows, quest('Watch Tower', 'notstarted'))).toBeUndefined();
+    expect(journalAsked(arrows, null)).toBeUndefined();
+    // Dragon Slayer takes nails and planks, not the food of this step: the read would only cost ticks.
+    const cakes = rowSteps('dragon-slayer').find(s => s.text.includes('stall-cakes'))!;
+    expect(cakes.skipIfOwnedIds?.length).toBeGreaterThan(0);
+    expect(journalAsked(cakes, quest('Dragon Slayer', 'started'))).toBeUndefined();
 });
 
 test('a kit step runs again until the journal shows that the quest took each of its items', () => {

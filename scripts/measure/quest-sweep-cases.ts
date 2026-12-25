@@ -1689,17 +1689,22 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The row again after a stop in mid-quest: the journal, and not the bank, says which prep steps still make an item.
     // crystals: the live stop of NotHaggis plan-51 beside the wizard, with the four crystals in the pack and no dragon
     // bone (Toban has it). banked: stage 7 with the rest of the kit in the bank, so the prep only stages it.
+    // potion-lost: stage 10 with no magic potion, so the prep stages its parts and the script brews again.
+    // The wizard takes the crystals only after 6 shaman kills (%itwatchtower_bits 213, bits 17-19; the ogre tasks, the
+    // market and the skavid words below them are 130,038). The quests before Legends pay the row's 78 Quest Points.
     ...([
-      ['crystals', 10, { x: 2548, z: 3117, level: 1 }, [[995, 1_500], [1265, 1], [2376, 1], [2380, 1], [2381, 1], [2382, 1], [2383, 1], [229, 1], [594, 1]], [],
+      ['crystals', 10, 6, { x: 2548, z: 3117, level: 1 }, [[995, 1_500], [1265, 1], [2376, 1], [2380, 1], [2381, 1], [2382, 1], [2383, 1], [229, 1], [594, 1]], [],
         (s: string) => /^RESULT ok watchtower-prep resume: quest started, kit held/m.test(s)],
-      ['banked', 7, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [2398, 1], [1891, 10]],
+      ['banked', 7, 0, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [2398, 1], [1891, 10]],
         (s: string) => /^RESULT ok watchtower-prep /m.test(s) && s.includes('MILESTONE 8 ')],
-    ] as const).map(([name, stage, position, pack, bank, prep]) => ({
+      ['potion-lost', 10, 0, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [1891, 10]],
+        (s: string) => /^RESULT ok watchtower-prep /m.test(s) && s.includes('MILESTONE 10 ') && s.includes('MILESTONE 11 ')],
+    ] as const).map(([name, stage, kills, position, pack, bank, prep]) => ({
       key: `extra:watchtower-row-${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_itwatchtower', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'watchtower'],
       presetConfig: { ...PRESETS.quest_itwatchtower!, position, coins: 0,
         skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Magic: 87, Herblore: 28, Agility: 82, Prayer: 81 },
-        varps: { ...PRESETS.quest_itwatchtower!.varps, 212: stage, 214: 2 },
+        varps: { ...PRESETS.quest_legends!.varps, 212: stage, 213: 130_038 + (kills << 17), 214: 2 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...pack.map(([id, count]) => ({ id, count })), ...Array.from({ length: pack.length ? 10 : 0 }, () => ({ id: 329, count: 1 }))],
         bank: [...bank, [861, 1], [563, 32], [556, 300], [555, 100], [557, 100], [554, 100]].map(([id, count]) => ({ id: id!, count: count! })) },

@@ -419,12 +419,12 @@ const CAMP_ARROW_IDS = [884, 886, 888, 890, 892];
 /** The journal reader and the spent list of the quest that the quest list names `quest`. */
 const questResumeOf = (quest: string): QuestResume | undefined => Object.values(QUEST_RESUME).find(r => r.title.test(quest));
 
-/** The journal to read before the step runs: its quest is started and has a list of the items that each stage took. */
+/** The journal to read before the step runs: its quest is started and has taken an item of the step by its last stage. */
 export function journalAsked(step: RowStep, view: AccountView | null): QuestResume | undefined {
     const quest = step.quest?.toLowerCase();
-    if (!quest || !step.skipIfOwnedIds?.length || !view?.startedQuests?.has(quest)) return undefined;
+    if (!quest || !view?.startedQuests?.has(quest)) return undefined;
     const resume = questResumeOf(quest);
-    return resume?.spent ? resume : undefined;
+    return resume?.spent?.(resume.complete - 1, () => 1).some(id => step.skipIfOwnedIds?.includes(id)) ? resume : undefined;
 }
 
 /**
