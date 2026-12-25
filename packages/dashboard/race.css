@@ -28,6 +28,7 @@
 .rc-head span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rc-head .rc-time, .rc-head strong { font: 32px/33px RSBold, var(--fin-font); color: #fff; text-shadow: 2px 2px #000; }
 .rc-head .rc-cost { color: #ff0; }
+.rc-head .rc-goal { grid-column: 1 / -1; margin: 4px 0 0; }
 .rc-head:is(.offline, .held, .waiting) .rc-time { color: #a5a5a5; }
 .rc-note { margin: 0; padding: 7px 9px; background: #3a2f1c; color: #ffd9a0; overflow-wrap: anywhere; }
 
@@ -46,7 +47,7 @@
 /* The table is the chart: each row is the lane of its board, and one clock line runs down through all rows. */
 .rc-page .rc-open { flex: none; min-height: 24px; padding: 0 10px; border: 1px solid #000; border-radius: 0; background: #3a3a3a; color: var(--rc-fire); font: 16px/1 RS, var(--fin-font); text-shadow: inherit; cursor: pointer; }
 .rc-page .rc-open:hover { background: #484848; color: #ffc46b; }
-.rc-splits, .rc-sum { --row: clamp(20px, calc((100dvh - 400px) / 23), 24px); background: #1b1b1b; }
+.rc-splits, .rc-sum { --row: clamp(20px, calc((100dvh - 440px) / 23), 24px); background: #1b1b1b; }
 .rc-splits { position: relative; }
 .rc-split { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 58px; align-items: center; gap: 6px; box-sizing: border-box; height: var(--row); padding: 0 6px 0 3px; overflow: hidden; border-bottom: 1px solid #101010; }
 .rc-split > :not(.rc-lane) { position: relative; z-index: 2; }
@@ -54,8 +55,8 @@
 .rc-split span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #fff; }
 .rc-split em, .rc-split b { font-style: normal; text-align: right; white-space: nowrap; }
 .rc-split .rc-left { grid-column: 3 / -1; }
-/* The finish marks run behind the numbers of an open board, so each letter has a dark edge. */
-.rc-split:not(.done) :is(em, b) { text-shadow: 1px 0 #1b1b1b, 2px 0 #1b1b1b, -1px 0 #1b1b1b, -2px 0 #1b1b1b, 0 -1px #1b1b1b, 0 1px #1b1b1b, 1px 1px #000; }
+/* A number stands on a plate, so a finish mark or the clock line shows above and below it and never crosses a digit. */
+.rc-split :is(em, b):not(:empty) { padding: 0 2px; background: #1b1b1b; line-height: 13px; }
 .rc-split.done b { font-family: RSBold, var(--fin-font); color: #fff; }
 .rc-split.next > span:not(.rc-lane) { color: var(--rc-fire); }
 .rc-lane { position: absolute; inset: 0; }

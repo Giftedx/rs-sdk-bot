@@ -69,7 +69,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const toBrowserAt=at=>{const off=typeof S!=='undefined'&&S&&Number.isFinite(S.clockOffset)?S.clockOffset:0;return Number.isFinite(at)?at-off:Date.now();};
   const pushChat=(...items)=>{let pushed=false;for(const item of items){if(!item)continue;chat.push({...item,at:Number.isFinite(item.at)?item.at:Date.now(),_seq:++chatSeq});pushed=true;}if(!pushed)return;chat.sort((a,b)=>(a.at-b.at)||(a._seq-b._seq));while(chat.length>200)chat.shift();renderChat();};
   const notify=text=>pushChat({kind:'Game',text,at:Date.now()});
-  const stamp=at=>at?`<span class="chat-time">[${new Date(at).toTimeString().slice(0,5)}]</span> `:'';
+  // A published line can be days old: a line that is not from today shows its day.
+  const stamp=at=>{if(!at)return '';const t=new Date(at),day=t.toDateString()===new Date().toDateString()?'':t.toLocaleDateString('en-GB',{day:'numeric',month:'short'})+' ';return `<span class="chat-time">[${day}${t.toTimeString().slice(0,5)}]</span> `;};
   const KV=/(^|\s)([A-Za-z][A-Za-z0-9]*)=(\S+)/g;const kvWord=k=>k==='t'?'tick':k.replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase();const kvValue=v=>/^\d{4,}$/.test(v)?Number(v).toLocaleString():v;
   function pretty(text){const t=String(text??'');const pairs=[...t.matchAll(KV)];if(pairs.length<2)return E(t);const head=t.slice(0,pairs[0].index).trim(),tail=t.slice(pairs[pairs.length-1].index+pairs[pairs.length-1][0].length).trim();const body=pairs.map((p,i)=>{const next=pairs[i+1],mid=next?t.slice(p.index+p[0].length,next.index).trim():'';return E(kvWord(p[2]))+' '+E(kvValue(p[3]))+(mid?' '+E(mid):'');}).join(' · ');return `<span title="${E(t)}">${head?E(head)+' ':''}${body}${tail?' '+E(tail):''}</span>`;}
   // Chat notifications (RuneLite): the name of one of our accounts in a public line is marked. The text is escaped before the mark, and a name is letters and digits, so the mark cannot change the markup. The four names that are also HTML entity words are left out.
@@ -3238,7 +3239,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const WELCOME_KEY='atlas-welcomed',tourAsked=new URLSearchParams(location.search).get('tour')==='1';
   let welcomeDone=false;
   function welcomeCard(){
-    if(welcomeDone||mode!=='3d'||VIEWER.state!=='ready')return;welcomeDone=true;
+    // The card needs only the data: a slow 3D view must not leave a visitor with no word about this page. A tour needs the view.
+    if(welcomeDone||!S||tourAsked&&(mode!=='3d'||VIEWER.state!=='ready'))return;welcomeDone=true;
     if(tourAsked){tourSet(true);return;}
     if(window.atlasOperator())return;
     try{if(localStorage.getItem(WELCOME_KEY))return;localStorage.setItem(WELCOME_KEY,'1');}catch{/* private window: the card shows on each visit */}

@@ -12,24 +12,91 @@
     const ICON = { overall: 'skill-overall.png', questpoints: 'tab-quests.png' };
     const icon = id => '/client-assets/' + (ICON[id] || 'skill-' + String(id).replace(/[^a-z]/g, '') + '.png');
     const STATE = { playing: 'in the world', offline: 'offline', held: 'held', waiting: 'waiting', done: 'finished' };
-    // The clock runs on between two reads of the race, and stops this long after the last one. The local server reads the
-    // race files every 15 s. The hosted page (its state has `hosted`) lives on a file of about 10 minutes when it has no live stream.
+    // The clock runs on after the last sign that the account is in the world (a read of the race, or a roster), and stops this
+    // long after it. The local server reads the race files every 15 s. The hosted page (its state has `hosted`) lives on a file
+    // of about 10 minutes.
     const RUN_ON_MS = 60_000, RUN_ON_HOSTED_MS = 900_000;
     const runOn = state => state?.hosted ? RUN_ON_HOSTED_MS : RUN_ON_MS;
     // Older numbers show their age.
     const STALE_MS = 90_000;
     const BOARDS = 22;
 
-    /** The ticks of `base` (a count at `at`) by now, for a run in the world. */
-    const running = (base, run, at, now, tickMs, most = RUN_ON_MS) =>
-        run.state === 'playing' && tickMs > 0 ? base + Math.max(0, Math.min(most, now - at)) / tickMs : base;
+    /** The ticks of `base` (a count at `at`, the time of the read) by now. `run.seen` has what follow() counted since the read. */
+    const running = (base, run, at, now, tickMs, most = RUN_ON_MS) => {
+        const seen = run.seen ?? { ticks: 0, at };
+        return base + seen.ticks + (run.state === 'playing' && tickMs > 0 && seen.at != null ? Math.max(0, Math.min(most, now - seen.at)) / tickMs : 0);
+    };
+
+    // ---- The clock follows the world ----
+    // A read can be 10 minutes old, and an account can log out and in again before the next one. The feed of the 3D view sends
+    // the players of the world every 4 s. What the page saw last stays true until it sees something else: the clock counts from
+    // a read that says "playing", stands from the first roster without the account, and counts again from the next one with it.
+    // The next read corrects what no roster showed.
+
+    /** A relog adds this to each open board (packages/core/src/relog-cost.ts). */
+    const RELOG_TICKS = 6;
+    /** The spells of an account that the page keeps: more than an account makes between two reads. */
+    const SPELLS_KEPT = 120;
+    const nameKey = name => String(name ?? '').toLowerCase().replace(/[ \u00a0]/g, '_');
+    /** What this page saw: for each account of the race its spells [here, from, to], with the first and the last roster of each. */
+    const saw = { accounts: new Map() };
+
+    /** The spells of one account after one more roster at `at`. Two rosters with it make one spell when at most `most` is between them. */
+    function sight(spells, here, at, most) {
+        const last = spells.at(-1);
+        if (last && at <= last[2]) return spells;
+        if (last && last[0] === here && (!here || at - last[2] <= most)) return [...spells.slice(0, -1), [here, last[1], at]];
+        return [...spells, [here, at, at]].slice(-SPELLS_KEPT);
+    }
+
+    /** A run of the read at `read`, as the world stands `now`. `away` is the word for a run that has left since the read. */
+    function followRun(run, spells, read, now, tickMs, most, away) {
+        if (run.state === 'done') return run;
+        // `at` is the newest time at which the account was in the world, and null while it is out.
+        let ticks = 0, at = run.state === 'playing' ? read : null;
+        for (const [here, from, to] of spells) {
+            if (to <= read) continue;
+            if (at != null) ticks += Math.max(0, Math.min(most, from - at)) / tickMs;
+            // The read has not counted this login.
+            else if (here && from > read && run.clock > 0) ticks += RELOG_TICKS;
+            if (here) ticks += (to - Math.max(from, read)) / tickMs;
+            at = here ? to : null;
+        }
+        const late = at != null && now - at > most;
+        if (late) { ticks += most / tickMs; at = null; }
+        const last = spells.at(-1);
+        return { ...run, state: at != null ? 'playing' : run.state === 'playing' && !late ? away : run.state, seen: { ticks, at, live: !!last && last[2] > read && now - last[2] <= RUN_ON_MS } };
+    }
+
+    const raceKey = state => state?.splits ? 'splits' : 'race';
+    /** Keeps one roster, {at, players: [[name, …]]}, for each account of the race. The same roster again changes nothing. */
+    function look(state, roster, memory = saw) {
+        const accounts = state?.[raceKey(state)]?.runs;
+        if (!Array.isArray(accounts) || !Array.isArray(roster?.players)) return;
+        const names = new Set(roster.players.map(p => nameKey(p[0])));
+        for (const { account } of accounts) { const key = nameKey(account); memory.accounts.set(key, sight(memory.accounts.get(key) ?? [], names.has(key), roster.at, runOn(state))); }
+    }
+    /** The state with each run of its race as this page sees the world. `roster.at` and `now` are in the time of this browser. */
+    function follow(state, roster, now, memory = saw) {
+        const key = raceKey(state), race = state?.[key];
+        if (!Array.isArray(race?.runs) || !Number.isFinite(race.at)) return state;
+        look(state, roster, memory);
+        const offset = Number.isFinite(state.clockOffset) ? state.clockOffset : 0;
+        const runs = race.runs.map(r => {
+            const run = followRun(r, memory.accounts.get(nameKey(r.account)) ?? [], race.at - offset, now, state.world?.tickMs || 400, runOn(state), key === 'splits' ? 'offline' : 'waiting');
+            // tick() counts in the time of the server.
+            return run.seen?.at == null ? run : { ...run, seen: { ...run.seen, at: run.seen.at + offset } };
+        });
+        return { ...state, [key]: { ...race, runs } };
+    }
+
     /** The age of the race numbers. A late file of the hosted page keeps its own `now`, and `hostedAge` tells how late it is. */
     const ageOf = (state, race) => (Number.isFinite(state.hosted?.at) && Number.isFinite(state.hostedAge) ? state.hosted.at + state.hostedAge : state.now ?? race.at) - race.at;
     const old = age => age < 7_200_000 ? Math.round(age / 60_000) + ' min' : Math.round(age / 3_600_000) + ' h';
 
     const label = id => id === 'questpoints' ? 'Quest Points' : id.charAt(0).toUpperCase() + id.slice(1);
     const visitors = new WeakMap();
-    /** The race of a state. A visitor's race gets the shape of the owner's, and `visitor` says what to leave out: no stage, no forecast, not all runs. */
+    /** The race of a state. A visitor's race gets the shape of the owner's, and `visitor` says what to leave out: no stage, no forecast of a board other than Overall, not all runs. */
     function raceOf(state) {
         if (state?.splits) return state.splits;
         const seen = state?.race;
@@ -37,20 +104,20 @@
         if (!visitors.has(seen)) visitors.set(seen, visitorRace(seen));
         return visitors.get(seen);
     }
-    function visitorRace(seen) {
-        const sum = times => Object.values(times).reduce((all, t) => all + t, 0), best = seen.best && { ...seen.best, score: sum(seen.best.times) };
-        const run = ({ account, state, clock, times }) => {
+    function visitorRace(sent) {
+        const sum = times => Object.values(times).reduce((all, t) => all + t, 0), best = sent.best && { ...sent.best, score: sum(sent.best.times) };
+        const run = ({ account, state, clock, times, forecast, seen }) => {
             const splits = Object.entries(times).map(([id, ticks]) => ({ id, label: label(id), state: ticks == null ? 'open' : 'done', ticks, delta: ticks == null || best?.times[id] == null ? null : ticks - best.times[id], rank: null, leader: null }))
                 .sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity) || a.label.localeCompare(b.label));
-            const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times);
-            return { account, state, clock, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: times.overall == null || seen.target == null ? null : times.overall - seen.target };
+            const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times), finish = times.overall ?? forecast?.ticks;
+            return { account, state, clock, seen, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: finish == null || sent.target == null ? null : finish - sent.target, forecast: forecast?.ticks, miss: forecast?.miss };
         };
-        return { visitor: true, at: seen.at, target: seen.target == null ? null : { name: '', ticks: seen.target }, best, finished: best ? [best] : [], faults: [], runs: seen.runs.map(run) };
+        return { visitor: true, at: sent.at, target: sent.target == null ? null : { name: '', ticks: sent.target }, best, finished: best ? [best] : [], faults: [], runs: sent.runs.map(run) };
     }
     const runs = state => raceOf(state)?.runs || [];
     const find = (state, name) => runs(state).find(r => r.account.toLowerCase() === String(name ?? '').toLowerCase()) || null;
     /** An account of the race, also after its run has ended. */
-    const isRunner = (state, name) => !!find(state, name) || (raceOf(state)?.finished || []).some(f => f.account.toLowerCase() === String(name ?? '').toLowerCase());
+    const isRunner = (state, name) => !!find(state, name) || (raceOf(state)?.finished || []).some(f => nameKey(f.account) === nameKey(name));
     /** The run to show: the chosen account's run, else the first run (the runs in play come first). */
     const shown = (state, name) => find(state, name) || runs(state)[0] || null;
 
@@ -66,28 +133,33 @@
     const tooClose = r => r.miss != null && r.toBeat != null && overall(r)?.state !== 'done' && Math.abs(r.toBeat) < r.miss;
 
     /** The right end of the lanes: a little after the last time that the run, the best run or rank 1 has. */
-    const laneEnd = (race, r) => 1.01 * Math.max(1, r.clock, race.target?.ticks ?? 0, ...r.splits.map(s => s.ticks ?? 0), ...Object.values(race.best?.times ?? {}));
+    const laneEnd = (race, r) => 1.01 * Math.max(1, r.clock, r.forecast ?? 0, race.target?.ticks ?? 0, ...r.splits.map(s => s.ticks ?? 0), ...Object.values(race.best?.times ?? {}));
     const share = (v, end) => percent(v, end).toFixed(2) + '%';
     const boards = n => `${n} board${n === 1 ? '' : 's'}`;
     /** Rank 1 on Overall and its ticks. A visitor's race does not name it. */
     const rankOne = target => `rank 1 ${target.name || 'at'} ${num(target.ticks)}`;
 
-    /**
-     * The race in two numbers. Left: the clock, and what one more tick costs: one tick on each open board.
-     * Right: does this run take Overall from rank 1, and how sure is the forecast?
-     */
-    function headCard(state, race, r) {
-        const o = overall(r), target = race.target, goal = target && r.toBeat != null && o?.ticks != null, final = o?.state === 'done';
-        const cost = r.state === 'playing' ? `+${r.open} a tick, ${boards(r.open)} open` : r.state === 'done' ? `all ${boards(r.splits.length)} done` : `clock stands, ${r.open} open`;
-        const sure = final ? 'on Overall, final' : tooClose(r) ? 'too close to call' : r.miss != null ? `give or take ${num(r.miss)}` : 'on Overall, forecast';
-        const say = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(o.ticks)} ticks, ${margin(r.toBeat)}, ${rankOne(target)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
-        const right = goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead' : 'behind'}, ${sure}</span><span>${esc(rankOne(target))}</span>`
-            : target ? `<strong data-race-left="${target.ticks}">${num(Math.abs(target.ticks - r.clock))}</strong><span>ticks ${target.ticks >= r.clock ? 'left' : 'too late'} to take Overall</span><span>${esc(rankOne(target))}</span>` : '';
-        return `<div class="rc-head ${r.state}"><div>${live(r.clock, 'rc-time')}<span class="rc-cost">${cost}</span><span>${beside(state, race, r) || STATE[r.state] || esc(r.state)}</span></div><div title="${esc(say)}">${right}</div></div>`;
+    /** The words of the head card that move with the clock. tick() and the first markup take them from here. */
+    function clockWords(race, clock, tickMs) {
+        const left = race.target ? race.target.ticks - clock : 0, take = left < 0 ? 'too late to take' : 'left to take';
+        return { played: `ticks played, ${span(clock, tickMs)}`, ...(race.target && { left: num(Math.abs(left)), take: take + ' rank 1', goal: `${num(Math.abs(left))} ${take} ${rankOne(race.target)}` }) };
     }
 
-    /** The clock runs on after the last read, so old numbers name their age beside it. */
-    const beside = (state, race, r) => { const age = ageOf(state, race); return r.state !== 'done' && age > STALE_MS ? `data ${old(age)} old` : ''; };
+    /**
+     * The race in two numbers. Left: the clock, and what one more tick costs: one tick on each open board.
+     * Right: does this run take Overall from rank 1, and how sure is the forecast? With no forecast: how long can it still take?
+     */
+    function headCard(state, race, r) {
+        const o = overall(r), target = race.target, finish = o?.ticks ?? r.forecast, goal = target && r.toBeat != null && finish != null, final = o?.state === 'done';
+        const cost = r.state === 'playing' ? `+${r.open} a tick, ${boards(r.open)} open` : r.state === 'done' ? `all ${boards(r.splits.length)} done` : `clock stands, ${r.open} open`;
+        const words = clockWords(race, r.clock, state.world?.tickMs), say = (key, tag = 'span', more = '') => `<${tag}${more} data-race-say="${key}">${esc(words[key])}</${tag}>`;
+        const sure = final ? rankOne(target) : tooClose(r) ? 'too close to call' : r.miss == null ? '' : `give or take ${num(r.miss)}`;
+        const about = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(finish)} ticks, ${margin(r.toBeat)}, ${rankOne(target)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
+        const right = goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead of' : 'behind'} rank 1${final ? '' : ', forecast'}</span>${sure && `<span>${esc(sure)}</span>`}`
+            : target ? `${say('left', 'strong')}${say('take')}<span>${esc(rankOne(target))}</span>` : '';
+        const age = r.state !== 'done' && ageOf(state, race) > STALE_MS ? `<span>data ${old(ageOf(state, race))} old</span>` : '';
+        return `<div class="rc-head ${r.state}"><div>${live(r.clock, 'rc-time')}${say('played')}<span class="rc-cost">${cost}</span><span>${STATE[r.state] || esc(r.state)}</span></div><div title="${esc(about)}">${right}${age}</div>${goal && !final ? say('goal', 'p', ' class="rc-goal"') : ''}</div>`;
+    }
 
     function runCard(r, on) {
         const goal = r.toBeat != null;
@@ -120,7 +192,8 @@
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 
-    const leftWords = left => `${num(Math.abs(left))} ${left < 0 ? 'late' : 'left'}`, leftClass = left => 'rc-left' + (left < 0 ? ' behind' : '');
+    /** The ticks of an open board to the finish of our best run: "155,557 to MoreHaggis". */
+    const leftWords = (left, who) => `${num(Math.abs(left))} ${left < 0 ? 'behind' : 'to'} ${who}`, leftClass = left => 'rc-left' + (left < 0 ? ' behind' : '');
 
     /**
      * One board: its row is its lane. The burnt part grows with the clock until the board is done. The strip at the foot of
@@ -133,13 +206,14 @@
         const about = [
             s.state === 'done' ? `${s.label} is complete at ${value} ticks` : t == null ? `${s.label} is open` : `${s.label}: forecast finish at ${value} ticks`,
             left != null ? `${best} finished it at ${num(was)}` : '',
+            t == null && s.id === 'overall' && r.forecast != null ? `forecast finish at ${num(r.forecast)} ticks` : '',
             best && s.delta != null ? `${signed(s.delta)} ticks against ${best}` : '',
             s.rank ? `rank ${s.rank} on the Iron Man board` : '',
             s.leader ? `board leader ${s.leader.name}${s.leader.done ? ` at ${num(s.leader.ticks)}` : ', not complete'}` : '',
         ].filter(Boolean).join('\n');
         const mark = (cls, v) => v == null ? '' : `<i class="${cls}" style="left:${share(v, end)}"></i>`;
         const gap = was != null && t != null && was !== t ? `<i class="rc-gap ${pace(t - was)}" style="left:${share(Math.min(was, t), end)};right:${(100 - percent(Math.max(was, t), end)).toFixed(2)}%"></i>` : '';
-        const numbers = left == null ? `<em class="${pace(s.delta)}">${signed(s.delta)}</em><b>${value}</b>` : `<em class="${leftClass(left)}" data-race-to="${was}">${leftWords(left)}</em>`;
+        const numbers = left == null ? `<em class="${pace(s.delta)}">${signed(s.delta)}</em><b>${value}</b>` : `<em class="${leftClass(left)}" data-race-to="${was}">${esc(leftWords(left, best))}</em>`;
         return `<li class="rc-split ${s.state}${justClosed(r.account, s.id) ? ' fresh' : ''}" title="${esc(about)}" style="--t:${share(s.state === 'done' ? t : r.clock, end)}"><span class="rc-lane" aria-hidden="true"><i class="rc-burn"></i>${gap || mark('rc-ghost', was)}${s.id === 'overall' ? mark('rc-flag', race.target?.ticks) : ''}</span><img src="${icon(s.id)}" alt=""><span>${esc(s.label)}</span>${numbers}</li>`;
     }
 
@@ -198,13 +272,13 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
 
     /** Moves the clocks, the stage ticks and the clock line on the page. `root` holds them, `now` is the server's time. */
     function tick(root, state, name, now) {
-        const r = shown(state, name);
+        const r = shown(state, name), race = raceOf(state);
         if (!r) return;
         const all = q => root?.querySelectorAll?.(q) || [], put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
-        const at = base => ticksAt(state, r, now, base), clock = at(r.clock);
+        const at = base => ticksAt(state, r, now, base), clock = at(r.clock), words = clockWords(race, clock, state.world?.tickMs);
         for (const el of all('[data-race-ticks]')) put(el, num(at(Number(el.dataset.raceTicks))) + (el.dataset.raceOf ?? ''));
-        for (const el of all('[data-race-left]')) put(el, num(Math.abs(Number(el.dataset.raceLeft) - clock)));
-        for (const el of all('[data-race-to]')) { const left = Number(el.dataset.raceTo) - clock; put(el, leftWords(left)); if (el.className !== leftClass(left)) el.className = leftClass(left); }
+        for (const el of all('[data-race-say]')) put(el, words[el.dataset.raceSay] ?? '');
+        for (const el of all('[data-race-to]')) { const left = Number(el.dataset.raceTo) - clock; put(el, leftWords(left, race.best?.account)); if (el.className !== leftClass(left)) el.className = leftClass(left); }
         for (const el of all('[data-race-end]')) el.style.setProperty('--now', share(clock, Number(el.dataset.raceEnd)));
         for (const el of all('[data-race-clock]')) { const run = find(state, el.dataset.raceClock); if (run) put(el, num(ticksAt(state, run, now)) + ' ticks'); }
         for (const el of all('[data-race-row]')) { const text = rowText(state, el.dataset.raceRow, now); if (text) put(el, text); }
@@ -285,7 +359,7 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         const live = race.runs.map(r => ({
             name: r.account, live: r, clock: r.clock, done: new Set(r.splits.filter(s => s.state === 'done').map(s => s.id)),
             // A board that is open now cannot end before the clock.
-            times: Object.fromEntries(r.splits.map(s => [s.id, s.ticks == null || s.state === 'done' ? s.ticks : Math.max(s.ticks, r.clock)])),
+            times: Object.fromEntries(r.splits.map(s => [s, s.ticks ?? (s.id === 'overall' ? r.forecast : null) ?? null]).map(([s, t]) => [s.id, t == null || s.state === 'done' ? t : Math.max(t, r.clock)])),
         }));
         const past = race.finished.filter(f => !live.some(r => r.name === f.account) && Object.keys(f.times).length)
             .map(f => ({ name: f.account, live: null, clock: Math.max(...Object.values(f.times)), done: new Set(Object.keys(f.times)), times: f.times }));
@@ -416,11 +490,11 @@ ${total(m)}</div>`;
             const id = el.dataset.lane, state = !isDone(m.run, id, clock) ? 'open' : m.run.done.has(id) ? 'done' : 'will';
             if (el.dataset.state !== state) el.dataset.state = state;
         }
-        put('when', !m.run.live ? 'Clock, finished run' : live ? `Clock, ${m.run.live.state !== 'done' && age > STALE_MS ? `data ${old(age)} old` : STATE[m.run.live.state] || 'now'}` : clock > m.run.clock ? 'Clock, forecast' : 'Clock, back then');
+        put('when', !m.run.live ? 'Clock, finished run' : live ? `Clock, ${m.run.live.state !== 'done' && !m.run.live.seen?.live && age > STALE_MS ? `data ${old(age)} old` : STATE[m.run.live.state] || 'now'}` : clock > m.run.clock ? 'Clock, forecast' : 'Clock, back then');
         put('flag', num(Math.floor(clock)));
         put('clock', num(Math.floor(clock))); put('time', span(clock, m.tickMs) + ' in the world');
         put('score', num(scoreAt(m.run, clock)));
-        if (m.target) { put('left', num(Math.abs(m.target.ticks - clock))); put('left-say', `ticks ${m.target.ticks >= clock ? 'left' : 'too late'} to take it`); }
+        if (m.target) { const words = clockWords(m, clock, m.tickMs); put('left', words.left); put('left-say', words.take); }
         put('open', open.length ? `+${open.length} a tick: ${boards(open.length)} burn${open.length === 1 ? 's' : ''}` : 'all boards done');
         if (!m.rival) return;
         const gap = Math.round(scoreAt(m.run, clock) - scoreAt(m.rival, clock)), last = m.curve.at(-1)[1];
@@ -449,6 +523,8 @@ ${total(m)}</div>`;
 <div class="rt-pick"><span class="rt-choice"></span><button data-rt-do="now" hidden>Back to now</button><button data-rt-do="replay" title="Run the clock from the first login again">Replay</button></div><div class="rt-body"></div>`;
         const liveClock = () => model.run.live ? running(model.run.clock, model.run.live, seen, now(), model.tickMs, runOn(getState())) : model.run.clock;
         const draw = () => {
+            // The state of the run changes between two reads: the page follows the world.
+            if (model.run.live) model.run.live = find(getState(), model.run.name) ?? model.run.live;
             const clock = held ?? liveClock(), slider = $('input[type=range]');
             trackFrame(view, model, clock, held == null, now() - seen);
             $('[data-rt-do=now]').hidden = held == null;
@@ -525,5 +601,5 @@ ${total(m)}</div>`;
 
     const has = state => { const race = raceOf(state); return !!race && (race.runs.length > 0 || race.finished.length > 0 || race.faults?.length > 0); };
 
-    global.atlasRace = { race: raceOf, html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, rowText, news, newsText, flash, icon, find, isRunner, shown, running, has, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null };
+    global.atlasRace = { race: raceOf, html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, rowText, news, newsText, flash, icon, find, isRunner, shown, running, look, follow, has, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null };
 })(globalThis);

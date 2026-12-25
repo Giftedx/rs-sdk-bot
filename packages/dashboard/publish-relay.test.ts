@@ -135,6 +135,11 @@ describe('hosted views',()=>{
   const p=publicView({coordination:{available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',tasks:['chain:A:campaign:Haggis:item:1519','chain:B:goal:pk_army:B'],planning:true,fresh:true,paused:false}],tasks:[{id:'t'}]}});
   expect(p.coordination).toEqual({available:true,fresh:true,paused:false,counts:{running:2},agents:[{name:'brain',planning:true,fresh:true,paused:false,running:2}],tasks:[]});
  });
+ test('the end of one session of an Iron Man run is no finished speedrun, for the run account and for its partner',()=>{
+  const goal='Official Iron Man multi-hiscore speedrun, fresh run alongside NotHaggis',row=(name:string,ok:boolean,goal:string,at=1)=>({at,name,ok,goal,text:'ok done'});
+  const p=publicView({bots:[],results:[row('HaggisNew',true,goal+' [task-1a2b]'),row('ThirdLeg',true,goal),row('haggisbtw',true,'another goal'),row('ThirdLeg',true,'sharks for the bank',2),row('HaggisNew',false,goal,3),row('ThirdLeg',true,'',4),row('HaggisAgain',true,'',5)]});
+  expect(p.results).toEqual([{at:2,name:'ThirdLeg',ok:true,text:'sharks for the bank'},{at:3,name:'HaggisNew',ok:false,text:goal},{at:4,name:'ThirdLeg',ok:true,text:''}]);
+ });
  test('a specialist run id reads as the skill specialist, not as the account name',()=>{
   const p=publicView({bots:[{name:'NockAndLoad'},{name:'Mineshafted'}],results:[{at:1,name:'NockAndLoad',ok:true,goal:'run-nockandload-fletching-specialist-1795166115412 [task-1a2b]'},{at:2,name:'Mineshafted',ok:true,goal:'run-mineshafted-mining-specialist-1795166115999'}]});
   expect(p.results.map((r:any)=>r.text)).toEqual(['Fletching specialist','Mining specialist']);
@@ -144,28 +149,37 @@ describe('hosted views',()=>{
 describe('the public race',()=>{
  const BOARDS=['overall','attack','defence','strength','hitpoints','ranged','prayer','magic','cooking','woodcutting','fletching','fishing','firemaking','crafting','smithing','mining','herblore','agility','thieving','slayer','runecraft','questpoints'];
  // Every field that a private race holds (packages/planner/src/race-splits.ts), and one unknown field at each level.
- // The forecasts are 9,0xx, the current ticks of a stage 8,0xx: no such number may travel.
+ // The forecasts of the skills are 9,0xx, the current ticks of a stage 8,0xx, the owner's numbers 7,0xx: no such number may travel.
  const split=(id:string,state:string,ticks:number|null)=>({id,label:'Secret label',state,ticks,delta:-7001,rank:3,leader:{name:'SecretLeader',ticks:7002,done:true},extra:'SecretSplit'});
  const run=(state:string,splits:any[])=>({account:'Racer',state,note:'SecretNote',clock:5000,stage:{row:'secret-row',title:'SecretStage',detail:'SecretDetail',place:73,of:79,ticks:8001,planned:8002,idlePct:4},next:['SecretNext'],
-  splits,done:2,open:20,toBeat:-7003,score:7004,delta:7005,miss:7006,source:'SecretSource',waiting:['SecretWait'],extra:'SecretRun'});
+  splits,done:2,open:20,toBeat:-7003,score:7004,delta:7005,miss:5300,source:'SecretSource',waiting:['SecretWait'],extra:'SecretRun'});
  // The owner's list stands in the order of the forecast: the last board of the hiscores is the next to close here.
- const open=(ids:string[])=>ids.map((id,i)=>split(id,i?'open':'next',9000+i));
+ const open=(ids:string[])=>ids.map((id,i)=>split(id,i?'open':'next',id==='overall'?238_070:9000+i));
  const race=(state='playing'):any=>({at:1000,snapshotAt:7007,target:{name:'SecretTarget',ticks:280_859,extra:'SecretTarget2'},
   best:{account:'BestRun',score:7008,times:{...Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i])),secret:7009},extra:'SecretBest'},
   finished:[{account:'SecretOther',score:7010,times:{overall:7011}}],faults:['SecretFault'],extra:'SecretRace',
   runs:[run(state,[split('attack','done',900),split('questpoints','done',1200),...open(BOARDS.filter(id=>!['attack','questpoints'].includes(id)).reverse())])]});
- test('it holds the account, its state, the clock, the closed boards, our best run and the ticks of rank 1, and nothing else',()=>{
+ test('it holds the account, its state, the clock, the closed boards, the Overall forecast, our best run and the ticks of rank 1, and nothing else',()=>{
   const p=publicView({...state(),splits:race()});
   expect(p.race).toEqual({at:1000,target:280_859,best:{account:'BestRun',times:Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i]))},
-   runs:[{account:'Racer',state:'playing',clock:5000,times:{...Object.fromEntries(BOARDS.map(id=>[id,null])),attack:900,questpoints:1200}}]});
+   runs:[{account:'Racer',state:'playing',clock:5000,times:{...Object.fromEntries(BOARDS.map(id=>[id,null])),attack:900,questpoints:1200},forecast:{ticks:238_070,miss:5300}}]});
   // toEqual passes over a key with no value, so the keys are read from the text that travels.
   const keys=new Set<string>();JSON.parse(JSON.stringify(p.race),(k,v)=>{if(k&&!/^\d+$/.test(k))keys.add(k);return v;});
-  expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','runs','state','target','times'].sort());
+  expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','forecast','miss','runs','state','target','ticks','times'].sort());
   expect('splits' in p).toBe(false);expect(JSON.stringify(p)).not.toMatch(/secret|\b[789]0\d\d\b/i);
  });
  test('the boards stand in one fixed order, so the order of the plan does not travel',()=>{
   const [r]=publicRace(race()).runs;
   expect(Object.keys(r!.times)).toEqual(BOARDS);expect(ironmanBoards().map(b=>boardIdOf(b.category))).toEqual(BOARDS);
+ });
+ test('the one forecast that travels is the Overall finish of a run that still has it to do, with its usual miss',()=>{
+  const forecasts=(r:any)=>publicRace(r).runs.map(x=>x.forecast);
+  for(const state of ['playing','offline','held'])expect(forecasts(race(state))).toEqual([{ticks:238_070,miss:5300}]);
+  expect(forecasts(race('done'))).toEqual([null]);
+  const closed=race();closed.runs[0].splits.find((s:any)=>s.id==='overall').state='done';
+  expect(forecasts(closed)).toEqual([null]);expect(publicRace(closed).runs[0]!.times.overall).toBe(238_070);
+  const early=race();early.runs[0].miss=null;expect(forecasts(early)).toEqual([{ticks:238_070,miss:null}]);
+  early.runs[0].splits.find((s:any)=>s.id==='overall').ticks=null;expect(forecasts(early)).toEqual([null]);
  });
  test('a held run and a run that is offline are both waiting, and a run with no best run and no target still travels',()=>{
   expect(['playing','offline','held','done'].map(s=>publicRace(race(s)).runs[0]!.state)).toEqual(['playing','waiting','waiting','done']);

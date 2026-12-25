@@ -1,6 +1,7 @@
 import {expect,test} from 'bun:test';
 import './race.js';
 import {publicRace} from './publish-relay';
+import {RELOG_PENALTY_TICKS} from '../core/src/relog-cost';
 const race=(globalThis as any).atlasRace;
 const run=(over={})=>({account:'DeadHaggis',state:'playing',note:null,clock:1000,stage:{row:'x',title:'Runecraft: fire Yanille',detail:'long label',place:73,of:79,ticks:50,planned:200,idlePct:4},next:['Slayer to 99'],
  splits:[{id:'attack',label:'Attack',state:'done',ticks:900,delta:-40,rank:1,leader:{name:'a',ticks:900,done:true}},{id:'runecraft',label:'Runecraft',state:'next',ticks:1150,delta:30,rank:null,leader:null},{id:'slayer',label:'Slayer',state:'open',ticks:null,delta:null,rank:null,leader:null}],
@@ -50,7 +51,7 @@ test('the panel says if the run takes Overall from rank 1, and the finish and th
  const splits=[{id:'overall',label:'Overall',state:'open',ticks:276503,delta:null,rank:null,leader:null}];
  const s:any=state(run({toBeat:-4356,splits}));s.splits.target={name:'<b>rival',ticks:280859};
  const html=race.html(s);
- expect(html).toContain('<strong class="ahead">4,356</strong><span>ahead, on Overall, forecast</span><span>rank 1 &lt;b&gt;rival 280,859</span>');expect(html).toContain('<b>276,503</b>');
+ expect(html).toContain('<strong class="ahead">4,356</strong><span>ahead of rank 1, forecast</span></div><p class="rc-goal" data-race-say="goal">279,859 left to take rank 1 &lt;b&gt;rival 280,859</p>');expect(html).toContain('<b>276,503</b>');
  // The flag of rank 1 stands on the Overall lane, on the same axis as the clock.
  expect(html).toContain('<i class="rc-flag" style="left:99.01%">');
  s.splits.runs.push(run({account:'NotHaggis',toBeat:9}));expect(race.html(s)).toContain('<em class="behind">9 behind</em>');
@@ -60,9 +61,9 @@ test('the panel says if the run takes Overall from rank 1, and the finish and th
 test('a lead that is smaller than the usual miss of the forecast is too close to call, until Overall is done',()=>{
  const overall=(state:string)=>[{id:'overall',label:'Overall',state,ticks:276503,delta:null,rank:null,leader:null}];
  const of=(over:any)=>{const s:any=state(run({toBeat:-4356,splits:overall('open'),...over}));s.splits.target={name:'rival',ticks:280859};return s;};
- expect(race.html(of({miss:5300}))).toContain('<strong class="">4,356</strong><span>ahead, too close to call</span>');expect(race.lines(of({miss:5300}),'DeadHaggis')).toContainEqual(['Overall','too close to call']);
- expect(race.html(of({miss:900}))).toContain('<strong class="ahead">4,356</strong><span>ahead, give or take 900</span>');
- expect(race.html(of({miss:5300,splits:overall('done')}))).toContain('<strong class="ahead">4,356</strong><span>ahead, on Overall, final</span>');
+ expect(race.html(of({miss:5300}))).toContain('<strong class="">4,356</strong><span>ahead of rank 1, forecast</span><span>too close to call</span>');expect(race.lines(of({miss:5300}),'DeadHaggis')).toContainEqual(['Overall','too close to call']);
+ expect(race.html(of({miss:900}))).toContain('<strong class="ahead">4,356</strong><span>ahead of rank 1, forecast</span><span>give or take 900</span>');
+ expect(race.html(of({miss:5300,splits:overall('done')}))).toContain('<strong class="ahead">4,356</strong><span>ahead of rank 1</span><span>rank 1 rival 280,859</span></div></div>');
  const track=(over:any)=>race.trackHtml(race.trackModel(of(over),'DeadHaggis'));
  expect(track({miss:5300})).toContain('too close to call: forecast 276,503, give or take 5,300');expect(track({miss:900})).not.toContain('too close to call');
 });
@@ -88,10 +89,113 @@ test('the clock runs on in the world only, and stops a minute after the last rea
  expect(race.running(1000,{...r,state:'offline'},10_000,14_000,400)).toBe(1000);
  const el={dataset:{raceTicks:'1000'},textContent:''};
  const line:any={dataset:{raceEnd:'2020'},style:{setProperty(k:string,v:string){line[k]=v;}}},of={dataset:{raceTicks:'50',raceOf:' / 200'},textContent:''};
- const left={dataset:{raceLeft:'1500'},textContent:''};
- race.tick({querySelectorAll:(q:string)=>({'[data-race-ticks]':[el,of],'[data-race-end]':[line],'[data-race-left]':[left]})[q]},state(r),'DeadHaggis',14_000);
- expect(el.textContent).toBe('1,010');expect(left.textContent).toBe('490');expect(of.textContent).toBe('60 / 200');expect(line['--now']).toBe('50.00%');
+ const words=['left','take','goal','played'].map(raceSay=>({dataset:{raceSay},textContent:''})),s:any=state(r);s.splits.target={name:'rival',ticks:1500};
+ const tick=(now:number)=>race.tick({querySelectorAll:(q:string)=>({'[data-race-ticks]':[el,of],'[data-race-end]':[line],'[data-race-say]':words})[q]},s,'DeadHaggis',now);
+ tick(14_000);
+ expect(el.textContent).toBe('1,010');expect(of.textContent).toBe('60 / 200');expect(line['--now']).toBe('50.00%');
+ expect(words.map(w=>w.textContent)).toEqual(['490','left to take rank 1','490 left to take rank 1 rival 1,500','ticks played, 7 min']);
+ s.splits.target.ticks=1005;tick(14_000);
+ expect(words.map(w=>w.textContent).slice(0,3)).toEqual(['5','too late to take rank 1','5 too late to take rank 1 rival 1,005']);
 });
+
+// ---- the clock follows the world ----
+const SEC=1000,memory=()=>({accounts:new Map()});
+const roster=(at:number,...names:string[])=>({at,players:[...names,'Other'].map(n=>[n,3200,3200,0,50])});
+/** The state that the server read at `at`, for the owner or, through the publisher, for a visitor. */
+const read=(at:number,over:any,owner=true):any=>{const s:any=state(run(over));s.splits.at=at;return owner?s:{world:s.world,race:publicRace(s.splits),hosted:{at,kind:'public'}};};
+/** The board clock on the page at `now`. */
+const shown=(s:any,now:number)=>{const el={dataset:{raceClock:'DeadHaggis'},textContent:''};race.tick({querySelectorAll:(q:string)=>q==='[data-race-clock]'?[el]:[]},s,'DeadHaggis',now+(s.clockOffset||0));return Number(el.textContent.replace(/\D/g,''));};
+
+test('a roster decides who plays: the four cases of a file and a roster, for the owner and for a visitor',()=>{
+ for(const [file,here,owner,visitor]of[['playing',true,'playing','playing'],['playing',false,'offline','waiting'],['offline',true,'playing','playing'],['offline',false,'offline','waiting'],
+  ['held',true,'playing','playing'],['held',false,'held','waiting'],['done',true,'done','done'],['done',false,'done','done']]as const)for(const who of[true,false]){
+  const s=read(10*SEC,{state:file},who),out=race.follow(s,here?roster(20*SEC,'deadhaggis'):roster(20*SEC),21*SEC,memory());
+  expect([file,here,who,race.find(out,'DeadHaggis').state]).toEqual([file,here,who,who?owner:visitor]);
+  // The state that came in stays as it is: the next roster starts from it again.
+  expect(race.find(s,'DeadHaggis').state).toBe(who?file:publicRace(state(run({state:file})).splits as any).runs[0]!.state);
+ }
+});
+test('with an old roster the newer word of the file stands, and with none too',()=>{
+ for(const here of[true,false])for(const file of['playing','offline'])expect(race.find(race.follow(read(100*SEC,{state:file}),here?roster(10*SEC,'DeadHaggis'):roster(10*SEC),110*SEC,memory()),'DeadHaggis').state).toBe(file);
+ expect(race.find(race.follow(read(100*SEC,{state:'playing'}),null,110*SEC,memory()),'DeadHaggis').state).toBe('playing');
+ // An account that left after the read is still gone when the feed breaks off.
+ const m=memory(),s=read(10*SEC,{state:'playing'});race.follow(s,roster(20*SEC),20*SEC,m);
+ expect(race.find(race.follow(s,null,300*SEC,m),'DeadHaggis').state).toBe('offline');
+ const none={bots:[]};expect(race.follow(none,roster(1),1)).toBe(none);expect(race.follow(null,null,1)).toBe(null);
+});
+test('an account that plays the whole time has its true clock, however old the file is when the page opens',()=>{
+ for(const age of[20,60,300,590]){
+  // The first roster comes 10 s after the page opens, then one each 4 s.
+  const T=1000*SEC,s=read(T-age*SEC,{clock:145_000},false),m=memory(),real=(t:number)=>Math.floor(145_000+(t-T+age*SEC)/400);
+  expect([age,shown(race.follow(s,null,T,m),T)]).toEqual([age,real(T)]);
+  for(let t=T+10*SEC;t<=T+90*SEC;t+=4*SEC)expect([age,shown(race.follow(s,roster(t,'DeadHaggis'),t,m),t+SEC)]).toEqual([age,real(t+SEC)]);
+ }
+});
+test('the clock stops at the first roster without the account, and a login costs six ticks',()=>{
+ const T=1000*SEC,s=read(T-8*MIN,{clock:135_000},false),m=memory(),word=(x:any)=>race.find(x,'DeadHaggis').state;
+ const first=race.follow(s,roster(T,'DeadHaggis'),T,m);
+ expect(word(first)).toBe('playing');expect(shown(first,T)).toBe(136_200);expect(shown(first,T+4*SEC)).toBe(136_210);
+ const gone=race.follow(s,roster(T+4*SEC),T+4*SEC,m);
+ expect(word(gone)).toBe('waiting');expect(shown(gone,T+4*SEC)).toBe(136_210);
+ // It stands for as long as no roster holds the account, and also when the feed breaks off then.
+ expect(shown(race.follow(s,roster(T+60*SEC),T+60*SEC,m),T+63*SEC)).toBe(136_210);expect(word(race.follow(s,null,T+200*SEC,m))).toBe('waiting');
+ const back=race.follow(s,roster(T+204*SEC,'DeadHaggis'),T+204*SEC,m);
+ expect(word(back)).toBe('playing');expect(shown(back,T+204*SEC)).toBe(136_210+RELOG_PENALTY_TICKS);expect(shown(back,T+208*SEC)).toBe(136_220+RELOG_PENALTY_TICKS);
+ // The first roster of a page can lack the account: the number that the page showed stands.
+ const n=memory(),late=race.follow(s,roster(T),T,n);
+ expect(word(late)).toBe('waiting');expect(shown(late,T+30*SEC)).toBe(136_200);
+ expect(shown(race.follow(s,roster(T+30*SEC,'DeadHaggis'),T+30*SEC,n),T+30*SEC)).toBe(136_200+RELOG_PENALTY_TICKS);
+});
+test('with no roster the clock of a file runs on: 15 minutes for a visitor, a minute for the owner',()=>{
+ for(const [owner,most]of[[true,150],[false,2250]]as const)for(const [ms,ticks]of[[30*SEC,75],[60*SEC,150],[14*MIN,2100],[40*MIN,6000]]as const){
+  const s=read(0,{clock:1000},owner),out=race.follow(s,null,ms,memory());
+  expect(shown(out,ms)).toBe(1000+Math.min(ticks,most));expect(race.find(out,'DeadHaggis').state).toBe('playing');
+  // The state that came in, before a roster could say something, shows the same.
+  expect(shown(s,ms)).toBe(1000+Math.min(ticks,most));
+ }
+});
+test('a file that waits and a roster that holds the account show one login, and none for a clock that has not started',()=>{
+ for(const [clock,login]of[[900,RELOG_PENALTY_TICKS],[0,0]]as const)
+  expect(shown(race.follow(read(10*SEC,{state:'offline',clock}),roster(200*SEC,'DeadHaggis'),200*SEC,memory()),204*SEC)).toBe(clock+login+10);
+});
+test('a new file counts from its own read, so what the page saw before it is not counted twice',()=>{
+ const m=memory(),old=read(0,{clock:1000},false);
+ for(let t=0;t<=120*SEC;t+=4*SEC)race.follow(old,roster(t,'DeadHaggis'),t,m);
+ expect(shown(race.follow(old,null,120*SEC,m),120*SEC)).toBe(1300);
+ // The read of a file that arrives a minute later.
+ expect(shown(race.follow(read(60*SEC,{clock:1150},false),null,120*SEC,m),120*SEC)).toBe(1300);
+ expect(shown(race.follow(read(60*SEC,{clock:1120},false),null,120*SEC,m),120*SEC)).toBe(1270);
+});
+test('when the feed breaks off the clock runs on for its time, stands there, and goes on with the feed',()=>{
+ const m=memory(),s=read(100*SEC,{clock:1000});
+ expect(shown(race.follow(s,null,101*SEC,m),101*SEC)).toBe(1002);
+ const seen=race.follow(s,roster(110*SEC,'DeadHaggis'),110*SEC,m);expect(shown(seen,110*SEC)).toBe(1025);
+ expect(shown(race.follow(s,null,140*SEC,m),140*SEC)).toBe(1100);expect(shown(race.follow(s,null,300*SEC,m),300*SEC)).toBe(1175);
+ expect(shown(race.follow(s,roster(302*SEC,'DeadHaggis'),302*SEC,m),302*SEC)).toBe(1175);
+ // A roster alone holds the clock as long as a file does, and no number steps back when that time is over.
+ const n=memory(),file=read(100*SEC,{clock:1000,state:'offline'});race.follow(file,roster(110*SEC,'DeadHaggis'),110*SEC,n);
+ for(const [t,ticks]of[[110,1006],[150,1106],[170,1156],[300,1156]]as const)expect(shown(race.follow(file,null,t*SEC,n),t*SEC)).toBe(ticks);
+});
+test('many short sessions leave the clock of the page at the clock of the account',()=>{
+ // Ten sessions of 50 s with 14 s between them, and a roster each 4 s. The account pays its ticks and 6 for each relog.
+ const m=memory(),s=read(0,{clock:5000},false),inWorld=(t:number)=>t%(64*SEC)<50*SEC;let last=0;
+ for(let t=0;t<=640*SEC;t+=4*SEC){
+  const clock=shown(race.follow(s,inWorld(t)?roster(t,'DeadHaggis'):roster(t),t,m),t),stays=Math.floor(t/(64*SEC)),real=5000+stays*(125+RELOG_PENALTY_TICKS)+Math.min(125,t%(64*SEC)/400);
+  expect(clock).toBeGreaterThanOrEqual(last);last=clock;
+  // A roster can be 10 ticks late for a login and for a logout.
+  expect(Math.abs(clock-real)).toBeLessThanOrEqual(10*(stays+1));
+ }
+ // Each logout here is 2 s before the roster that shows it.
+ expect(last).toBe(5000+10*(125+5+RELOG_PENALTY_TICKS));
+});
+test('a clock of this computer that is wrong changes no count',()=>{
+ const off=3_600_000,m=memory(),s={...read(1000*SEC+off,{clock:1000}),clockOffset:off};
+ race.follow(s,roster(1010*SEC,'DeadHaggis'),1010*SEC,m);expect(shown(race.follow(s,roster(1020*SEC,'DeadHaggis'),1020*SEC,m),1022*SEC)).toBe(1055);
+});
+test('a display space in a roster matches the separator of the account',()=>{
+ expect(race.find(race.follow(read(10*SEC,{account:'Dead_Haggis',state:'offline'}),{at:11*SEC,players:[['dead\u00a0haggis',1,2,0,3]]},11*SEC,memory()),'Dead_Haggis').state).toBe('playing');
+});
+
 test('the overlay lines are for a run account only',()=>{
  expect(race.lines(state(run()),'deadhaggis')).toEqual([['Stage','Runecraft: fire Yanille'],['Stage ticks','50 / 200',50,' / 200'],['Board clock','1,000',1000,''],['Boards','1 / 3']]);
  expect(race.lines(state(run()),'Other')).toEqual([]);
@@ -192,7 +296,7 @@ test('the lane of a board flashes after its news, in the panel and on the race t
 // The private race of a run with 22 boards goes through the publisher, so the page draws exactly what travels.
 const IDS=Object.keys(publicRace(state().splits as any).best!.times),bestTimes=Object.fromEntries(IDS.map((id,i)=>[id,1000+i*100]));
 const visitor=(over:any={},closed=['attack','slayer'],race:any={})=>({now:10_000,world:{tickMs:400},race:publicRace({at:10_000,snapshotAt:null,target:{name:'SecretRival',ticks:4000},best:{account:'Best',score:1,times:bestTimes},finished:[],faults:['SecretFault'],
- runs:[{...run(over),clock:900,...over,splits:IDS.map((id,i)=>split(id,closed.includes(id)?500+i:9000+i,closed.includes(id)?'done':'open'))}],...race} as any)});
+ runs:[{...run(over),clock:900,...over,splits:IDS.map((id,i)=>split(id,closed.includes(id)?500+i:id==='overall'?over.finish??null:9000+i,closed.includes(id)?'done':'open'))}],...race} as any)});
 const noHoles=(html:string)=>expect(html).not.toMatch(/undefined|NaN|null|Infinity|\[object|—|Secret|forecast/);
 
 test('a visitor sees the clock, the closed boards and our best run, and no part that needs private data',()=>{
@@ -203,35 +307,40 @@ test('a visitor sees the clock, the closed boards and our best run, and no part 
  expect(html.match(/<li class="rc-split/g)).toHaveLength(22);expect(html.match(/<li class="rc-split done/g)).toHaveLength(2);
  // Closed boards first in the order that they closed, then the open boards by name, each with the ticks left to our best run.
  expect([...html.matchAll(/<li class="rc-split \w+" title="([\w ]+?) is/g)].map(m=>m[1]).slice(0,4)).toEqual(['Attack','Slayer','Agility','Cooking']);
- expect(html).toContain('<em class="ahead">−599</em><b>501</b>');expect(html).toContain('<em class="rc-left" data-race-to="2700">1,800 left</em></li>');
- expect(html).toContain('<strong data-race-left="4000">3,100</strong><span>ticks left to take Overall</span><span>rank 1 at 4,000</span>');
+ expect(html).toContain('<em class="ahead">−599</em><b>501</b>');expect(html).toContain('<em class="rc-left" data-race-to="2700">1,800 to Best</em></li>');
+ expect(html).toContain('<strong data-race-say="left">3,100</strong><span data-race-say="take">left to take rank 1</span><span>rank 1 at 4,000</span>');
  expect(html).toContain('Our best run');expect(html).toContain('<span>Best</span><b>45,100</b>');
  // No stage card, no score of an open run, and no list of all runs.
  for(const part of ['rc-stage','rc-sum','All runs','place '])expect(html).not.toContain(part);
  expect(race.has(s)).toBe(true);expect(race.playing(s)).toBe('DeadHaggis');expect(race.lines(s,'DeadHaggis')).toEqual([['Board clock','900',900,''],['Boards','2 / 22']]);
  expect(race.rowText(s,'deadhaggis')).toBe('Racing: 2 of 22 boards · 900 ticks');expect(race.rowText(s,'Other')).toBe('');
 });
-// The hosted page reads a file that can be 10 minutes old. Its clock runs on until the next file.
+// The hosted page reads a file that can be 10 minutes old.
 const late=(ms:number,over:any={})=>({...visitor(over),now:10_000+ms,hosted:{at:12_000,kind:'public'},hostedAge:ms-2_000});
 const MIN=60_000;
-test('on the hosted page the clock runs on for 15 minutes, and the card says how old the numbers are',()=>{
- expect(race.html(late(MIN),'x')).toContain('<span>in the world</span>');
+test('the card says where the account is and how old the numbers are, and after 15 minutes the panel says it first',()=>{
+ expect(race.html(late(MIN),'x')).toContain('<span>in the world</span></div>');expect(race.html(late(MIN),'x')).not.toContain('min old');
  const some=race.html(late(8*MIN),'x');
- noHoles(some);expect(some).toContain('<span>data 8 min old</span>');expect(some).not.toContain('rc-note');
+ noHoles(some);expect(some).toContain('<span>in the world</span></div>');expect(some).toContain('<span>data 8 min old</span></div>');expect(some).not.toContain('rc-note');
  expect(race.html(late(16*MIN),'x')).toContain('These numbers are 16 min old.');
  // A late file keeps its own `now`: only the age of the file tells how late it is.
  expect(race.html({...late(40*MIN),now:12_000},'x')).toContain('These numbers are 40 min old.');
- expect(race.html(late(8*MIN,{state:'done'}),'x')).toContain('<span>finished</span>');
+ expect(race.html(late(8*MIN,{state:'done'}),'x')).toContain('<span>finished</span>');expect(race.html(late(8*MIN,{state:'done'}),'x')).not.toContain('min old');
  expect(frame(race.trackModel(late(8*MIN),'DeadHaggis'),2100,true,8*MIN).parts.when.textContent).toBe('Clock, data 8 min old');
  expect(frame(race.trackModel(late(MIN),'DeadHaggis'),1050,true,MIN).parts.when.textContent).toBe('Clock, in the world');
+ // The clock is live while the page sees the world, however old the file is.
+ const seen=race.follow(late(8*MIN),{at:10_000+8*MIN,players:[['DeadHaggis']]},10_000+8*MIN,memory());
+ expect(frame(race.trackModel(seen,'DeadHaggis'),2100,true,8*MIN).parts.when.textContent).toBe('Clock, in the world');
 });
-test('every race number on the hosted page moves with the clock, and a run that stopped gets its true clock at once',()=>{
+test('every race number on the page moves with the clock, and a run that stopped gets its true clock at once',()=>{
  const clock={dataset:{raceTicks:'900'},textContent:'900'},to={dataset:{raceTo:'2700'},textContent:'',className:'rc-left'},row={dataset:{raceRow:'DeadHaggis'},textContent:''},card={dataset:{raceClock:'DeadHaggis'},textContent:''};
  const at=(s:any,ms:number)=>{race.tick({querySelectorAll:(q:string)=>({'[data-race-ticks]':[clock],'[data-race-to]':[to],'[data-race-row]':[row],'[data-race-clock]':[card]} as any)[q]??[]},s,'x',10_000+ms);return [clock.textContent,to.textContent,to.className,row.textContent,card.textContent];};
- expect(at(late(8*MIN),8*MIN)).toEqual(['2,100','600 left','rc-left','Racing: 2 of 22 boards · 2,100 ticks','2,100 ticks']);
- expect(at(late(60*MIN),60*MIN)).toEqual(['3,150','450 late','rc-left behind','Racing: 2 of 22 boards · 3,150 ticks','3,150 ticks']);
+ expect(at(late(MIN),MIN)).toEqual(['1,050','1,650 to Best','rc-left','Racing: 2 of 22 boards · 1,050 ticks','1,050 ticks']);
+ expect(at(late(60*MIN),60*MIN)).toEqual(['3,150','450 behind Best','rc-left behind','Racing: 2 of 22 boards · 3,150 ticks','3,150 ticks']);
+ clock.dataset.raceTicks='3100';
+ expect(at(late(MIN,{clock:3100}),MIN)).toEqual(['3,250','550 behind Best','rc-left behind','Racing: 2 of 22 boards · 3,250 ticks','3,250 ticks']);
  clock.dataset.raceTicks='1500';
- expect(at(late(MIN,{state:'offline',clock:1500}),MIN)).toEqual(['1,500','1,200 left','rc-left','Racing: 2 of 22 boards · 1,500 ticks','1,500 ticks']);
+ expect(at(late(MIN,{state:'offline',clock:1500}),MIN)).toEqual(['1,500','1,200 to Best','rc-left','Racing: 2 of 22 boards · 1,500 ticks','1,500 ticks']);
 });
 test('the race track of a visitor stops at the clock and names what our best run did',()=>{
  const m=race.trackModel(visitor(),'DeadHaggis'),html=race.trackHtml(m);
@@ -240,7 +349,7 @@ test('the race track of a visitor stops at the clock and names what our best run
  for(const lane of html.split('<li ').slice(3))expect(lane).not.toContain('rt-rope');
  expect(html).toContain('Best, our best run');expect(html).toContain('aria-label="Agility is open · Best finished it at 2,700"');
  const now=frame(m,900,true);
- expect(now.parts['gap-end'].textContent).toBe('at this clock');expect(now.parts.left.textContent).toBe('3,100');expect(now.parts['left-say'].textContent).toBe('ticks left to take it');
+ expect(now.parts['gap-end'].textContent).toBe('at this clock');expect(now.parts.left.textContent).toBe('3,100');expect(now.parts['left-say'].textContent).toBe('left to take rank 1');
  expect(Object.entries(now.parts).filter(([,v]:any)=>typeof v==='object').every(([,v]:any)=>!/NaN|undefined/.test(v.textContent))).toBe(true);
  // Our best run is complete, so it has no rival here and still draws.
  const alone=race.trackModel(visitor(),'Best');expect(alone.rival).toBe(null);noHoles(race.trackHtml(alone));
@@ -250,7 +359,7 @@ test('the race track of a visitor stops at the clock and names what our best run
 test('a visitor sees a run that waits, a run that is done, and no run at all, in plain words',()=>{
  for(const state of ['held','offline']){const html=race.html(visitor({state,note:'SecretNote'}),'x');noHoles(html);expect(html).toContain('clock stands, 20 open');expect(html).toContain('<span>waiting</span>');}
  const over=visitor({state:'done'},IDS),html=race.html(over,'x');
- noHoles(html);expect(html).toContain('All 22 boards done');expect(html).toContain('ahead of Best');expect(html).toContain('rc-sum');expect(html).toContain('ahead, on Overall, final');
+ noHoles(html);expect(html).toContain('All 22 boards done');expect(html).toContain('ahead of Best');expect(html).toContain('rc-sum');expect(html).toContain('ahead of rank 1</span><span>rank 1 at 4,000</span>');
  expect(race.rowText(over,'DeadHaggis')).toBe('Race done: 22 of 22 boards · 900 ticks');
  const none=race.html(visitor({},[],{runs:[]}),'x');noHoles(none);expect(none).toContain('No run is in play');expect(none).toContain('Our best run');
  const bare=visitor({},['attack'],{best:null,target:null});noHoles(race.html(bare,'x'));expect(race.html(bare,'x')).toContain('<b>open</b>');
