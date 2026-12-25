@@ -136,6 +136,11 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
+const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
+const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
+/** Rommik's sickle mould beside Hetty: the Morytania prep then needs no trip to Al Kharid. */
+const SICKLE_MOULD_STEP: RowStep = { text: `${MORYTANIA_PREP} mould`, skipIfQuest: 'Nature Spirit', skipIfOwnedIds: [2961, 2976] };
 /** Toban's dragon bone, or the relic part that he gives for it. */
 const TOBAN_BONE = [DRAGON_BONES, 2375];
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
@@ -1044,7 +1049,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-dragons-97, extra:ranged-dragons-prayer-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
-        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
+        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }, SICKLE_MOULD_STEP],
         evidence: 'route ironman-strict 02-hetty',
     },
     'family-crest': {
@@ -1445,6 +1450,18 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
     return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * perTick;
 }
 
+/**
+ * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the Clock Tower to the last
+ * quest the sweeps cast 18 to 21 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56 laws and
+ * 51782529436 with 19). The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * dragon dagger of the Slayer row.
+ */
+export const LATE_QUEST_LAWS = 24;
+const LATE_QUEST_RUNES_STEP: RowStep = {
+    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 16,
+};
+
 export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
 export const STAGED_HELPER: Readonly<Record<string, string>> = {
@@ -1647,7 +1664,6 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
     return questMoves(order, cuts).filter(m => !tables.some(t => t.quest === m.quest && t.to === m.to) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
 }
 
-const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
@@ -1664,6 +1680,7 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
     if (!spec || !('steps' in spec)) return spec;
     const moves = questMoves(order, cuts);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
+    if (moves.length && row === 'dwarf-cannon') return { ...spec, steps: [LATE_QUEST_RUNES_STEP, ...spec.steps] };
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
         const from = PLAN_ROWS[m.from]!;
@@ -1677,7 +1694,9 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
         : gone.has('Haunted Mine') && s.quest === 'Shades of Mortton' ? { ...s, text: `${s.text} MORYTANIA_EXIT=1` } : s);
     // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
     const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
-    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };
+    const closing = added(false);
+    const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
+    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
 
 export interface PlanRowInfo {

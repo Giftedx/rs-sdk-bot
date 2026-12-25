@@ -730,7 +730,9 @@ Findings:
   out of the corner at once; a ghost at 0 hitpoints for 8 ticks: out of the door, past the door zone (x 2799-2807,
   `:101-105,117-123`) to 2809,4453 and back, so the timer deletes the ghost and the key wakes a new one (up to 4
   rounds); from the corner the walk to the key waits for the cart to leave the z 4456 track; 21 sharks (heal 20),
-  eat at 55. The 6 final runs: hpMin 41-54, eats 1-11, 0-1 stuck-ghost rounds each.
+  eat at 55. The 6 final runs: hpMin 41-54, eats 1-11, 0-1 stuck-ghost rounds each. With salmon alone (heal 9) the fight won
+  at 12 of 12 seeds: hpMin 45-56, eats 0-8 (`extra:sweep-hauntedmine-resume-8-boss`, hosted run 51783663433). So 14 owned salmon need
+  no shark trip (`TREUS_WORST_DAMAGE` in `scripts/route/morytania-prep.ts`).
 - Agility 15 and Crafting 35 are journal text only; no script checks them (`hauntedmine_journal.rs2:77-81`; no
   `stat` check in the quest scripts). The quest XP is 22,000 Strength (`hauntedmine_crystals.rs2:54`); the RESULT
   `xp=` field did not show a Strength gain (not explained).
