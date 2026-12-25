@@ -43,8 +43,6 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '2705,10028': [75, 3.0], // jellies
     '3417,3565': [120, 6.0], // bloodveld
     '3440,3565': [60, 3.3], // infernal mages
-    '3425,3546': [90, 4.3], // aberrant specters
-    '3440,3566': [105, 6.0], // nechryael
     '2862,9776': [157, 15.0], // black demons
     '2701,9775': [67, 5.5], // shadow warriors
     '2848,3678': [90, 12.5], // trolls

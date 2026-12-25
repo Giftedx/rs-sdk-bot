@@ -2,15 +2,16 @@
 // The master and gem dialogues expose the assignment. The two permanent Slayer varps do not transmit.
 import { accountOf, finish, getWorld, isRelogEnded, openBot, relogAllowed, relogSession, sessionDied } from '../../../core/src/bot';
 import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
-import { XP_RATE } from '../../../core/src/content-facts';
 import { inWilderness } from '../../../core/src/danger';
 import { depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
+import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
@@ -23,9 +24,8 @@ import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
-import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
-import { npcThreat } from '../../../knowledge/src/npc-threat';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
@@ -59,7 +59,7 @@ const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
 /** Coins that the pack carries between tasks: fares, the mirror shield, the nose peg and the Aubury runes. */
 const SLAYER_PACK_COINS = 15_000;
-const DRAGON_DAGGER_COINS = 30_500;
+export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601;
@@ -135,16 +135,6 @@ export const VANNAKA_CAMPS = {
     'jellies': camp(2705, 10028, [1637, 1638, 1639, 1640, 1641, 1642]),
     // Slayer Tower level 1 NW room (7 spawns, 120 HP, 30 def, magic_style accuracy / Protect from Melee; Nose peg worn past L1 Spectres).
     'bloodveld': camp(3417, 3565, [1618, 1619], 1),
-    // Slayer Tower level 1 NE room (9 spawns, 60 HP). They cast from up to 8 tiles, and Protect from Magic stops all of it.
-    // The way from the stairs passes no specter. Case extra:slayer-site-infernal-mages.
-    'infernal mages': camp(3440, 3565, [1643, 1644, 1645, 1646, 1647], 1),
-    // Slayer Tower level 1 south rooms (7 spawns, 90 HP, Protect from Magic). With no nose peg a hit passes the prayer and
-    // drains the levels. Case extra:slayer-site-aberrant-specters.
-    'aberrant specters': camp(3425, 3546, [1604, 1605, 1606, 1607], 1),
-    // Slayer Tower level 2 NE room (5 spawns, 105 HP, melee), past the specters and the gargoyles. Case extra:slayer-site-nechryael.
-    'nechryael': camp(3440, 3566, [1613], 2),
-    // Taverley Dungeon behind the dusty gate, west of the baby dragons (4 spawns, 157 HP, melee). Case extra:slayer-site-black-demons.
-    'black demons': camp(2862, 9776, [84]),
     // Legends' Guild basement (11 spawns, 67 HP, 36 def, pure melee, zero hostile bystanders; requires Legends' Quest).
     'shadow warriors': camp(2701, 9775, [158]),
     // Trollheim plateau (8 Mountain Troll spawns on m44_57, 90 HP, 40 def, pure melee, zero Thrower Trolls; entered by Trollheim teleport or on foot from Burthorpe).
@@ -164,6 +154,11 @@ export const VANNAKA_CAMPS = {
     // Lighthouse cavern (22 spawns on m39_156, multi-combat; needs Horror from the Deep). Three or more ranged ones (70 HP)
     // shoot at once, so this camp uses Protect from Missiles and kills the melee ones (120 HP) first.
     'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
+    // Slayer Tower level 1 NE room (9 spawns, 60 HP). They cast from up to 8 tiles, and Protect from Magic stops all of it.
+    // The way from the stairs passes no specter. Case extra:slayer-site-infernal-mages.
+    'infernal mages': camp(3440, 3565, [1643, 1644, 1645, 1646, 1647], 1),
+    // Taverley Dungeon behind the dusty gate, west of the baby dragons (4 spawns, 157 HP, melee). Case extra:slayer-site-black-demons.
+    'black demons': camp(2862, 9776, [84]),
 };
 /**
  * The three blue dragons (105 HP, dragon bones) behind the dusty gate. A kill takes about 73 ticks and pays twice the
@@ -201,24 +196,22 @@ export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => 
 // gives 10,776 XP in 1,090 ticks, and the row makes the other 62,335 XP at its mean of 16.4 XP a tick: 4,900 ticks in all.
 // The whole row takes 61,808 ticks with elves and 61,121 without (standard error 1,251 and 1,062). Elves pay when the mean of
 // the row is below 15.1 XP a tick, or when a kill takes less than 58 ticks.
+// Aberrant specters hit through Protect from Magic (aberrant_specter.rs2 has no prayer check): with the nose peg on, 189 to 207
+// ticks took 80 HP. Nechryael and their death spawns took 80 HP in 49 to 53 kills (practice, 3 seeds each).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
-    'greater demons', 'vampires', 'abyssal demons', 'gargoyles', 'dust devils',
-    'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
+    'greater demons', 'vampires', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
+    'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
 const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds', 'black demons']);
-/** The tower tasks whose way or camp is within reach of the specters: Slayer 60 for the nose peg. */
-const NOSE_PEG_TASKS: ReadonlySet<string> = new Set(['bloodveld', 'aberrant specters', 'nechryael']);
-/** Monsters that cast only. */
-const MAGIC_TASKS: ReadonlySet<string> = new Set(['infernal mages', 'aberrant specters']);
-/** Slayer level below which a hit deals no damage (slayer_req.enum). */
-const TOWER_SLAYER_LEVEL: Readonly<Record<string, number>> = { 'infernal mages': 45, bloodveld: 60, 'aberrant specters': 60, nechryael: 80 };
+/** Slayer Tower level 1. Below this Slayer level a hit deals no damage (slayer_req.enum). */
+const TOWER_SLAYER_LEVEL: Readonly<Record<string, number>> = { 'infernal mages': 45, bloodveld: 60 };
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
+    'infernal mages', 'black demons',
     'fire giants', 'blue dragons', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
-    'infernal mages', 'aberrant specters', 'nechryael', 'black demons',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
     ...HIGH_HP_TASKS, 'blue dragons', 'kalphite', 'pyrefiends', 'cockatrice',
@@ -275,7 +268,7 @@ export function shouldSkipSlayerTask(
     if (name === 'basilisks' && !opts.atCamp) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
     if ((opts.slayerLevel ?? 1) < (TOWER_SLAYER_LEVEL[name] ?? 0)) return true;
-    if (NOSE_PEG_TASKS.has(name)) return !opts.hasNosePeg && opts.coins < 300;
+    if (name === 'bloodveld') return !opts.hasNosePeg && opts.coins < 300;
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollAccess;
@@ -558,7 +551,7 @@ export async function readSlayerDialogue(
 export function slayerStallBudget(name: string, grown = false): { minTicks: number; maxTicks: number } {
     // A black demon has 157 HP and Defence 152: about 91 ticks a kill.
     if (grown || name === 'black demons') return { minTicks: 260, maxTicks: 380 };
-    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth' || name === 'aberrant specters' || name === 'nechryael') return { minTicks: 180, maxTicks: 260 };
+    if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
 }
@@ -661,16 +654,6 @@ export function shouldDropStalledSlayerTarget(opts: {
     return opts.now - opts.lastProgressTick >= (opts.stallTicks ?? 12);
 }
 
-/** The last swing kills the victim, one tick before its hitpoints show 0: `gained` is the melee XP of that swing. */
-export const slayerKillSure = (hp: number | null | undefined, gained: number): boolean =>
-    hp === 0 || (hp != null && gained >= hp * 4 * XP_RATE);
-
-/** Steps to a next target that the credit wait can cover. The credit comes 2 ticks after the killing swing, and before it the
- *  dying monster still holds the fight ("I'm already under attack!"). A nearer target gains nothing from an early click.
- *  extra:slayer-site-monkeys, extra:slayer-site-cockatrice, extra:slayer-site-lesser-demons and extra:slayer-site-hellhounds. */
-const EARLY_PULL_STEPS = 3;
-export const slayerEarlyPullPays = (n: { distance: number; size?: number }): boolean => n.distance - (n.size ?? 1) >= EARLY_PULL_STEPS;
-
 export function nextSlayerPatrolPoint(taskName: SlayerTaskName, currentSite: Point): Point | null {
     const rooms = CAMP_ROOMS[taskName];
     if (!rooms) return null;
@@ -687,8 +670,7 @@ export function slayerTarget(
     site: Camp,
     victim?: number,
     plan?: PathDeps['plan'],
-    /** `dying`: the last victim, whose credit is still on its way. */
-    opts?: { maxSteps?: number; excluded?: ReadonlyMap<number, number>; now?: number; dying?: number },
+    opts?: { maxSteps?: number; excluded?: ReadonlyMap<number, number>; now?: number },
 ): NearbyNpc | undefined {
     const st = s.sdk.getState();
     if (!st || st.player?.level !== site.level) return;
@@ -699,7 +681,7 @@ export function slayerTarget(
     const now = opts?.now ?? (typeof s.tick === 'function' ? s.tick() : 0);
     const candidates = st.nearbyNpcs.flatMap(n => {
         const defending = isNpcTargetingMe(st, n, self);
-        if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || n.index === opts?.dying || findAttackOp(n) === undefined ||
+        if (n.reachable === false || !site.ids.includes(n.id) || n.hp === 0 || findAttackOp(n) === undefined ||
             isNpcTargetingOtherPlayer(st, n, self) || (n.inCombat && !defending) ||
             (!defending && excluded && (excluded.get(n.index) ?? -Infinity) > now)) return [];
         const to = { x: n.tileX ?? n.x, z: n.tileZ ?? n.z };
@@ -755,9 +737,6 @@ const WF_TOMB_STAND = { x: 2557, z: 3444, level: 0 }, WF_TOMBSTONE = { id: 1992,
 const WF_CHEST = { x: 2530, z: 9844, closed: 1994, open: 1995 };
 const SLAYER_TOWER_L0_STAIRS = { x: 3438, z: 3538, level: 0 }, SLAYER_TOWER_L1_STAIRS = { x: 3433, z: 3538, level: 1 };
 const SLAYER_TOWER_UP = { id: 4493, x: 3434, z: 3537 }, SLAYER_TOWER_DOWN = { id: 4494, x: 3434, z: 3537 };
-// The west stairs between level 1 and level 2 (slayer_tower.rs2 loc_4495 and loc_4496).
-const SLAYER_TOWER_L1_TOP_STAIRS = { x: 3412, z: 3540, level: 1 }, SLAYER_TOWER_L2_STAIRS = { x: 3417, z: 3540, level: 2 };
-const SLAYER_TOWER_TOP_UP = { id: 4495, x: 3413, z: 3540 }, SLAYER_TOWER_TOP_DOWN = { id: 4496, x: 3415, z: 3540 };
 // The two ladders and the strange wall below the lighthouse (quest_horror.rs2:168-177,308-321,471-477).
 const LIGHTHOUSE_STEP = { x: 2509, z: 3635, level: 0 }, LIGHTHOUSE_DOOR = { id: 4577, x: 2509, z: 3636 };
 const LIGHTHOUSE_LADDER = { id: 4383, x: 2509, z: 3644 }, LIGHTHOUSE_WALL = { id: 4545, x: 2516, z: 10003 };
@@ -777,7 +756,6 @@ const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
 export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1);
-export const inSlayerTowerTop = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 2);
 /** The black demons' room. It opens east to the baby dragons, and north to the poison spiders of the hellhound way. */
 export const inBlackDemonRoom = (p: Pos) => inBox(p, 2845, 9758, 2880, 9789);
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
@@ -826,6 +804,23 @@ export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_
 /** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
 export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
     && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
+/** Ticks in which a missile from the cavern still lands after the teleport. */
+const DAGANNOTH_MISSILE_TICKS = 4;
+/** True on the way from the cavern to the bank, until the Hitpoints fall again. The HP floor counts a hit for 300 ticks: two
+ *  hits of one tick (21 HP) in the cavern put its line at 42 HP, and at Seers' Village, with 40 HP, no food and no monster near,
+ *  it teleported away and ended the row (extra:slayer-row-before-runecraft seed 8). */
+export function dagannothExitWatch(): (p: (NonNullable<Pos> & { hp?: number }) | null | undefined, tick: number) => boolean {
+    let inside = false, out: { hp: number; at: number } | undefined;
+    return (p, tick) => {
+        if (!p) return false;
+        if (inLighthouseCavern(p) || inLighthouseBasement(p)) { inside = true; out = undefined; return false; }
+        if (!inside) return false;
+        const hp = p.hp ?? 0;
+        if (out && hp < out.hp && tick - out.at > DAGANNOTH_MISSILE_TICKS) inside = false;
+        out = { hp, at: out?.at ?? tick };
+        return inside;
+    };
+}
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -888,7 +883,7 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
             await walkLocal(s, dest, radius, stop, 180);
             return;
         }
-        if ([inSlayerTowerUpper, inSlayerTowerTop].some(floor => floor(p) && floor({ worldX: dest.x, worldZ: dest.z, level: dest.level }))) {
+        if (inSlayerTowerUpper(p) && inSlayerTowerUpper({ worldX: dest.x, worldZ: dest.z, level: dest.level })) {
             await walkLocal(s, dest, radius, stop, 120);
             return;
         }
@@ -1153,20 +1148,8 @@ async function enterSlayerTowerUpper(s: Session, walk: Walk, stop: () => boolean
     await clickLocUntil(s, SLAYER_TOWER_UP, () => inSlayerTowerUpper(p()), stop, 'Slayer Tower stairs up');
 }
 
-async function enterSlayerTowerTop(s: Session, walk: Walk, stop: () => boolean) {
-    const p = () => s.sdk.getState()?.player;
-    if (inSlayerTowerTop(p())) return;
-    await enterSlayerTowerUpper(s, walk, stop);
-    await walkLocal(s, SLAYER_TOWER_L1_TOP_STAIRS, 1, stop, 160);
-    await clickLocUntil(s, SLAYER_TOWER_TOP_UP, () => inSlayerTowerTop(p()), stop, 'Slayer Tower top stairs up');
-}
-
 async function leaveSlayerTowerUpper(s: Session, stop: () => boolean) {
     const p = () => s.sdk.getState()?.player;
-    if (inSlayerTowerTop(p())) {
-        await walkLocal(s, SLAYER_TOWER_L2_STAIRS, 1, stop, 120);
-        await clickLocUntil(s, SLAYER_TOWER_TOP_DOWN, () => !inSlayerTowerTop(p()), stop, 'Slayer Tower top stairs down');
-    }
     if (!inSlayerTowerUpper(p())) return;
     await walkLocal(s, SLAYER_TOWER_L1_STAIRS, 2, stop, 120);
     await clickLocUntil(s, SLAYER_TOWER_DOWN, () => !inSlayerTowerUpper(p()), stop, 'Slayer Tower stairs down');
@@ -1242,7 +1225,7 @@ async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     if (!out.ok) throw Error(out.detail ?? 'Slayer lighthouse exit failed');
 }
 
-type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number };
+type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number; splat?: number };
 
 export function sawPoisonMessage(
     messages: readonly { tick?: number; text?: string }[] | undefined,
@@ -1425,7 +1408,7 @@ async function leaveCamp(s: Session, walk: Walk, stop: () => boolean = () => fal
     if (!canTele && inAsgarnianIce(s.sdk.getState()?.player)) await passage(s, walk, ICE_CAVE, ICE_SURFACE, 1755);
     if (!canTele && inKaramjaVolcano(s.sdk.getState()?.player)) await passage(s, walk, VOLCANO_CAVE, VOLCANO_SURFACE, 1764);
     if (!canTele && inTaverleyDungeon(s.sdk.getState()?.player)) await leaveTaverleyDungeon(s, stop);
-    if (!canTele && (inSlayerTowerUpper(s.sdk.getState()?.player) || inSlayerTowerTop(s.sdk.getState()?.player))) await leaveSlayerTowerUpper(s, stop);
+    if (!canTele && inSlayerTowerUpper(s.sdk.getState()?.player)) await leaveSlayerTowerUpper(s, stop);
     if (!canTele && (inLighthouseCavern(s.sdk.getState()?.player) || inLighthouseBasement(s.sdk.getState()?.player))) await leaveLighthouseCavern(s, stop);
     if (!canTele && (inLegendsBasement(s.sdk.getState()?.player) || inLegendsHall(s.sdk.getState()?.player) || inLegendsYard(s.sdk.getState()?.player))) {
         await leaveLegendsBasement(s, stop);
@@ -1552,7 +1535,7 @@ async function bankAntidotes(s: Session, walk: Walk, stop: () => boolean, budget
 
 
 const KIT_OF_TASK: Partial<Record<SlayerTaskName, readonly number[]>> = {
-    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], 'aberrant specters': [NOSE_PEG], nechryael: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
+    banshees: [EARMUFFS], bloodveld: [NOSE_PEG], basilisks: [MIRROR_SHIELD], cockatrice: [MIRROR_SHIELD], turoth: [LEAF_BLADED_SPEAR],
     kurask: [LEAF_BLADED_SPEAR], kalphite: [ROPE, PASS], 'fire giants': [ROPE, GLARIAL_AMULET],
 };
 /** A pack item that task `name` does not need: the kit of other tasks, a boost or an empty vial. */
@@ -1581,7 +1564,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const fromMaster = name === 'banshees' && !worn(EARMUFFS) && !held(EARMUFFS);
-    const needNosePeg = NOSE_PEG_TASKS.has(name) && !worn(NOSE_PEG) && !held(NOSE_PEG);
+    const needNosePeg = name === 'bloodveld' && !worn(NOSE_PEG) && !held(NOSE_PEG);
     const needMirror = MIRROR_TASKS.has(name) && !worn(MIRROR_SHIELD) && !held(MIRROR_SHIELD);
     const needLeafBlade = LEAF_BLADE_TASKS.has(name) && !worn(LEAF_BLADED_SPEAR) && !held(LEAF_BLADED_SPEAR);
     // Every master sells slayershop.inv. Buy from the one that gave the task when the account still stands beside it.
@@ -1761,10 +1744,13 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
 }
 
-async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
+export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
     const hitTick = sawPoisonMessage(s.sdk.getState()?.gameMessages, poison.seenTick);
-    if (hitTick > poison.seenTick) {
-        poison.seenTick = hitTick;
+    // The message comes only when the poison starts. A poison hit stays on the screen for 3 ticks: its end cycle counts it once.
+    const splat = poisonSplat(s.client);
+    if (hitTick > poison.seenTick || splat > (poison.splat ?? 0)) {
+        poison.seenTick = Math.max(poison.seenTick, hitTick);
+        poison.splat = Math.max(poison.splat ?? 0, splat);
         poison.poisoned = true;
     }
     if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0) return false;
@@ -1809,6 +1795,31 @@ async function withdrawFromNearestBank(
     try {
         return (await withdrawFastOrBot(s, [...reqs])).ok;
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
+
+/** The Hitpoints that the next row starts with, at the least. */
+const HAND_OVER_HP = 60;
+/** Ends the run outside the camp, with no poison and HAND_OVER_HP. On foot the way out of the Taverley chambers passes the poison
+ *  spiders after the last dose: a run ended poisoned at 31 HP with no food, and the quest after it failed (hosted run
+ *  51706275123 seed 8). A teleport passes no spider. Else one bank stop gives the antidote and the food. */
+export async function slayerHandOver(s: Session, walk: Walk, stop: () => boolean, poison: PoisonState,
+    deps: { leave?: typeof leaveCamp; withdraw?: typeof withdrawFromNearestBank; eat?: typeof eatBeforeWalk } = {}): Promise<void> {
+    const player = () => s.sdk.getState()?.player, hp = () => player()?.hp ?? 0, pack = () => s.sdk.getInventory();
+    const fit = async () => {
+        await maybeCurePoison(s, poison);
+        return !poison.poisoned && (hp() >= HAND_OVER_HP || await (deps.eat ?? eatBeforeWalk)(s, HAND_OVER_HP - 1, stop));
+    };
+    const p = player();
+    const inside = !!p && (p.worldZ > 6400 || inSlayerTowerUpper(p));
+    if (inside && canCastCamelot(pack(), s.sdk.getSkill('Magic')?.level ?? 1)) await walk(SEERS_BANK, 4);
+    else await (deps.leave ?? leaveCamp)(s, walk, stop);
+    if (stop() || await fit()) return;
+    const bank = s.bankView?.() ?? [];
+    const antidote = poison.poisoned ? antidoteWithdrawals(pack(), bank, 1, 1) : [];
+    const food = dagannothFood([...pack(), ...antidote.map(r => ({ id: r.id, count: r.amount }))], bank, 0, Math.max(0, 99 - hp()));
+    const from = hp(), got = await (deps.withdraw ?? withdrawFromNearestBank)(s, walk, stop, [...antidote, ...food], 'Slayer hand-over');
+    const ok = await fit();
+    console.log('SLAYER_HAND_OVER ' + JSON.stringify({ ok, got, hp: [from, hp()], poisoned: poison.poisoned, antidote: antidote.length, food }));
 }
 
 const LOST_VICTIM_SKIP_TICKS = 50;
@@ -2106,13 +2117,13 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const waterfall = task.name === 'fire giants';
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
-    const nosePeg = NOSE_PEG_TASKS.has(task.name);
+    const bloodveld = task.name === 'bloodveld';
     const tower = Object.hasOwn(TOWER_SLAYER_LEVEL, task.name);
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
     const deferProtect = tower || trolls || waterfall;
-    const protection = task.name === 'dagannoth' ? PROTECT.missiles : MAGIC_TASKS.has(task.name) ? PROTECT.magic : PROTECT.melee;
+    const protection = task.name === 'dagannoth' ? PROTECT.missiles : task.name === 'infernal mages' ? PROTECT.magic : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
@@ -2124,8 +2135,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     if (task.name === 'banshees' && !muffs()) {
         if (!(await equipBatchFastOrBot(s, [EARMUFFS], { stop })).ok || !muffs()) throw Error('equip earmuffs before banshees');
     }
-    if (nosePeg && !nosePegWorn()) {
-        if (!(await equipBatchFastOrBot(s, [NOSE_PEG], { stop })).ok || !nosePegWorn()) throw Error('equip nose peg before ' + task.name);
+    if (bloodveld && !nosePegWorn()) {
+        if (!(await equipBatchFastOrBot(s, [NOSE_PEG], { stop })).ok || !nosePegWorn()) throw Error('equip nose peg before bloodveld');
     }
     if (mirror && !mirrorWorn()) {
         if (!(await equipBatchFastOrBot(s, [MIRROR_SHIELD], { stop })).ok || !mirrorWorn()) throw Error('equip mirror shield before ' + task.name);
@@ -2172,7 +2183,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await passage(s, walk, VOLCANO_SURFACE, VOLCANO_CAVE, 492);
             }
         } else if (tower) {
-            await (site.level === 2 ? enterSlayerTowerTop : enterSlayerTowerUpper)(s, walk, stop);
+            if (!inSlayerTowerUpper(s.sdk.getState()?.player)) {
+                await enterSlayerTowerUpper(s, walk, stop);
+            }
         } else if (shadowWarriors) {
             if (!inLegendsBasement(s.sdk.getState()?.player)) {
                 await enterLegendsBasement(s, walk, stop);
@@ -2205,8 +2218,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     // on cave crawlers. It holds the guard, so each trip, walk and drink releases it first.
     let offence: ReturnType<typeof createMeleeBossFlick> | undefined;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
-    const early = { pulls: 0, refused: 0, alive: 0 };
     let others: number | undefined;
+    const exit = task.name === 'dagannoth' ? dagannothExitWatch() : undefined;
+    hpFloorOf(s)?.configure({ plannedLowHp: exit && (() => exit(s.sdk.getState()?.player, s.tick())) });
     try {
         await enterSite();
         if (stop()) return 0;
@@ -2235,18 +2249,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         let lastLevelClick = -99;
         let crowdBox = slayerSiteBox(site);
         let campFrom = s.tick(), ownDamage = 0, damageAt = s.tick(), victimHit = false;
-        // The kill whose credit is on its way while the hunt already runs to the next target.
-        let dying: number | undefined, dyingSince = -1;
-        const meleeXp = () => ['Attack', 'Strength', 'Defence'].reduce((n, k) => n + (s.sdk.getSkill(k)?.experience ?? 0), 0);
-        let meleeSeen = { tick: s.tick(), xp: meleeXp() };
         const skipNpcUntil = new Map<number, number>();
-        let earlyAt = -99;
         while (!stop()) {
             observeSpecialAttackInputDelay(s);
             const state = s.sdk.getState();
             const player = state?.player;
             if (!state || !player || xp() < last) throw Error('Slayer state lost');
-            let credit = false;
             if (task.name === 'dagannoth') eater.eatAtHp = dagannothEatAt(s.sdk.getInventory());
             if (xp() > last) {
                 last = xp();
@@ -2255,15 +2263,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 emptySince = undefined;
                 ownDamage = 0;
                 credited++;
-                credit = true;
-                if (dying === undefined) {
-                    victim = undefined;
-                    lostAt = undefined;
-                    victimSince = -1;
-                    victimLastProgress = -1;
-                    victimLastHp = undefined;
-                }
-                dying = undefined;
+                victim = undefined;
+                lostAt = undefined;
+                victimSince = -1;
+                victimLastProgress = -1;
+                victimLastHp = undefined;
                 // Free Rune scimitar upgrade from own Fire Giant kill.
                 if (waterfall && wantsDroppedScimitar(weaponNow()?.id) && s.sdk.getInventory().length < 28) {
                     const scim = (state.groundItems ?? []).find(g => g.id === RUNE_SCIMITAR && g.reachable !== false && g.distance <= 8 && canSessionLootGroundItem(s, g));
@@ -2294,7 +2298,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                     offence.release();
                     await slayerSupplies(s, task.name, walk, stop, task.left - credited);
                     await enterSite();
-                    victim = lostAt = undefined;
                     since = campFrom = s.tick();
                     continue;
                 }
@@ -2337,7 +2340,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             others = meanOthers(others, inBoxNow);
             const { minTicks: minStall, maxTicks: maxStall } = slayerStallBudget(task.name, site === GROWN_DRAGON_CAMP);
             const stalled = slayerCreditStalled(s.tick(), since, victim, state.combatEvents, maxStall, minStall);
-            if ((victim === undefined || credit) && s.tick() - campFrom >= 50) {
+            if (victim === undefined && s.tick() - campFrom >= 50) {
                 const left = task.left - credited, gap = s.tick() - since;
                 if (turaelReplaces(task.name) && crowdLeaves(site, left, others, gap >= minStall ? gap : 0)) {
                     console.log('SLAYER_CROWD ' + JSON.stringify({ task: task.name, left, others: Math.round(others * 10) / 10, killTicks: Math.round(slayerKillTicks(site, others)), gap, act: 'skip' }));
@@ -2354,8 +2357,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 throw Error('no Slayer credit after ' + (s.tick() - since) + ' ticks on ' + task.name);
             }
             if (task.name === 'banshees' && !muffs()) throw Error('earmuffs missing');
+            if (bloodveld && !nosePegWorn()) throw Error('nose peg missing');
             if (mirror && !mirrorWorn()) throw Error('mirror shield missing');
-            if (nosePeg && !nosePegWorn()) throw Error('nose peg missing');
             if (taverleyTask && !antiDragonWorn()) throw Error('anti-dragon shield missing');
             if (s.tick() >= safeUntil) {
                 offence.release();
@@ -2399,15 +2402,6 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
             lastPosX = player.worldX;
             lastPosZ = player.worldZ;
             const self = resolveSelfSlot(state, s.client);
-            if (dying !== undefined && now - dyingSince >= 2) {
-                // It lives: back to it. Another player's kill gives no credit.
-                if (state.nearbyNpcs.some(n => n.index === dying && (n.hp ?? 0) > 0)) {
-                    early.alive++;
-                    victim = dying;
-                    victimSince = victimLastProgress = now;
-                    victimLastHp = lostAt = dying = undefined;
-                } else if (now - dyingSince > 6) dying = undefined;
-            }
             let active = state.nearbyNpcs.find(n => n.index === victim && n.hp !== 0 && site.ids.includes(n.id));
             if (victim !== undefined) {
                 const dealtDamage = (state.combatEvents ?? []).some(
@@ -2426,9 +2420,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 const targetedByOther = !!active && isNpcTargetingOtherPlayer(state, active, self);
                 if (shouldDropStalledSlayerTarget({ now, victimSince, lastProgressTick: victimLastProgress, refusalTick, targetedByOther, hit: victimHit })) {
                     if (refusalTick > lastRefusalTick) lastRefusalTick = refusalTick;
-                    // A death can take 2 ticks more. Then the early click arrives before it, and the same target is right.
-                    if (refusalTick > victimSince && now - earlyAt <= 8) early.refused++;
-                    else skipNpcUntil.set(victim, now + 20);
+                    skipNpcUntil.set(victim, now + 20);
                     victim = undefined;
                     lostAt = undefined;
                     victimSince = -1;
@@ -2448,29 +2440,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 continue;
             }
             const levelUp = isLevelUpDialog(state);
-            // The victim is dead and its credit comes in up to 2 ticks: click a next target that is a few steps away now.
-            const meleeNow = meleeXp();
-            const gained = now - meleeSeen.tick === 1 ? meleeNow - meleeSeen.xp : 0;
-            meleeSeen = { tick: now, xp: meleeNow };
-            const slain = victim === undefined || dying !== undefined ? undefined : state.nearbyNpcs.find(n => n.index === victim && site.ids.includes(n.id));
-            const next = slain && slayerKillSure(slain.hp ?? npcThreat(slain.id)?.hitpoints, gained) && task.left - credited > 1
-                && (state.prayers?.prayerPoints ?? 0) >= 9 && !bones.pay() && !isInputDelayed(s, now) && !state.dialog?.isOpen
-                && !pickSlayerBoostPotion(task.name, s.sdk.getSkill('Attack'), s.sdk.getSkill('Strength'), s.sdk.getInventory())
-                ? slayerTarget(s, activeSite, undefined, plan, { maxSteps, excluded: skipNpcUntil, now, dying: slain.index }) : undefined;
-            if (slain && next && slayerEarlyPullPays(next)) {
-                const hit = await attackNpcNonBlocking(s, next, { xp, stop });
-                if (hit.success) {
-                    early.pulls++;
-                    dying = slain.index;
-                    dyingSince = earlyAt = now;
-                    victim = next.index;
-                    victimHit = false;
-                    victimSince = victimLastProgress = now;
-                    victimLastHp = next.hp ?? undefined;
-                    lostAt = undefined;
-                }
-                if (s.tick() !== now) continue;
-            } else if (levelUp && active) {
+            if (levelUp && active) {
                 const sentAt = s.tick();
                 await attackNpcNonBlocking(s, active, { xp, stop });
                 if (s.tick() !== sentAt) continue;
@@ -2479,7 +2449,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
-                const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now, ...(dying === undefined ? {} : { dying }) }) : undefined;
+                // The click waits for the credit. An attack click on the killing swing, for a target 3 or more steps away, lost ticks:
+                // the server refuses it while the dying monster holds the fight (player_in_combat_check). Ticks between kills with and
+                // without it, 3 seeds each: extra:slayer-site-cockatrice 0.9 and 0.6, extra:slayer-site-lesser-demons 1.2 and 0.8,
+                // extra:slayer-site-hellhounds 3.7 and 1.8, extra:slayer-site-monkeys 7.1 and 4.9.
+                const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
                 // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
                 if (victim !== undefined && lostUnhitVictim({ canPull: !!canPull, active: !!active, target: !!target, hit: victimHit })) {
@@ -2569,7 +2543,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         if (bones.buried()) console.log('SLAYER_BONES ' + JSON.stringify({ buried: bones.buried(), prayer: s.sdk.getSkill('Prayer')?.experience }));
         if (fightTicks) {
             fightTicks.dispose();
-            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget) + ' early=' + JSON.stringify(early));
+            console.log(fightTicks.line() + ' task=' + task.name + ' weapon=' + (weaponNow()?.id ?? 0) + ' others=' + (others ?? 0).toFixed(1) + ' noTarget=' + JSON.stringify(noTarget));
         }
         if (leafBlade && !stop() && prevWeaponId !== undefined && prevWeaponId !== LEAF_BLADED_SPEAR) {
             const restoreIds = [prevWeaponId, ...(prevShieldId ? [prevShieldId] : [])].filter(id => countById(s.sdk.getInventory(), id) > 0);
@@ -2720,7 +2694,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
     const stop = () => {
         const state = s.sdk.getState(), p = state?.player;
-        return !p || !born || sessionDied(born, p) || p.isDead || slayerHpSpent(p.hp, s.sdk.getInventory()) || inWilderness(p.worldX, p.worldZ) ||
+        return !p || !born || sessionDied(born, p) || p.isDead || (slayerHpSpent(p.hp, s.sdk.getInventory()) && !hpFloorOf(s)?.isPlannedLowHp()) || inWilderness(p.worldX, p.worldZ) ||
             now() - start >= cap || interrupted();
     };
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
@@ -2881,7 +2855,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
         taskFrom = now();
     }
-    await leaveCamp(s, walk, stop);
+    await slayerHandOver(s, walk, stop, poison);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];
