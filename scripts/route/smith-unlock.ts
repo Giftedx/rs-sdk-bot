@@ -7,7 +7,9 @@
 //   [UNLOCK_TELEPORT=1: a pack with the runes of a Falador Teleport casts it where the row starts (lundail-laws.ts PACK_KEEP)]
 //   Practice: extra:smith-15-tower starts where Imp Catcher ends, extra:squire-east-bank is the quest after it.
 //   [UNLOCK_SUPERHEAT=1: Superheat Item makes the bars (superheatUnlock); without its level or runes the furnace does]
-import { withdrawManyFast } from '../../packages/core/src/bank-fast';
+//   [UNLOCK_BUCKET=1: buys the bucket for the pie of The Knight's Sword where the teleport lands]
+//   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for the casts of the quest sweep]
+import { parsePackKeep, withdrawManyFast, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import { bankShut, ensureBankOpen, leaveBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -155,6 +157,24 @@ async function castFalador(s: Session): Promise<boolean> {
     return false;
 }
 
+const BUCKET = 1925, BUCKET_OF_WATER = 1929, FALADOR_GENERAL_STORE = { x: 2957, z: 3386, level: 0 };
+/**
+ * A bucket from the general store, 11 tiles from the landing of the teleport. The Knight's Sword needs one for its pie, and
+ * the quest's sweep walks to the spawn at 3020,3291 for it. An empty shelf leaves the bucket to that sweep.
+ */
+async function buyBucket(s: Session): Promise<void> {
+    const owned = (id: number) => held(s, id) + countById(s.bankView?.() ?? [], id) > 0;
+    if (owned(BUCKET) || owned(BUCKET_OF_WATER) || held(s, COINS) < 10) return;
+    const at = s.tick();
+    await walk(s, FALADOR_GENERAL_STORE, 'Falador general store');
+    if ((await s.bot.openShop(/^shop (?:keeper|assistant)$/i)).success) {
+        const row = s.sdk.getState()?.shop?.shopItems.find(i => i.id === BUCKET && i.count > 0);
+        if (row) await s.bot.buyFromShop(row, 1);
+        await s.bot.closeShop();
+    }
+    console.log(`SMITH_BUCKET ${JSON.stringify({ held: held(s, BUCKET), ticks: s.tick() - at })}`);
+}
+
 /**
  * The unlock with Superheat Item (superheat.rs2: one nature and four fire runes a bar, no fail roll): the bronze bars to
  * Smithing 15 and two iron bars from two ores, with no furnace. The ores come from the north chamber of the Dwarven Mine, 71
@@ -162,7 +182,7 @@ async function castFalador(s: Session): Promise<boolean> {
  * back for iron when its smelts fail. Null when the level or the runes are short: the furnace path then runs. A second
  * start goes on with the ores and the bars of the pack.
  */
-async function superheatUnlock(s: Session) {
+async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep>) {
     const start = s.tick();
     const bankItems = () => (s.sdk.getState()?.bank?.isOpen ? s.sdk.getState()?.bank?.items : s.bankView?.()) ?? [];
     const banked = (id: number) => countById(bankItems(), id);
@@ -262,12 +282,13 @@ async function superheatUnlock(s: Session) {
     } finally { off(); }
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_EAST_BANK, boundsRadius: 4 })).ok) throw Error('Falador east bank did not open');
     await depositPack(s);
+    await withdrawPackKeep(s as any, keep);
     await s.bot.closeBank();
     return receipt(made);
 }
 
-/** `teleport`: UNLOCK_TELEPORT=1. `superheat`: UNLOCK_SUPERHEAT=1. */
-export async function smithUnlock(s: Session, opts: { teleport?: boolean; superheat?: boolean } = {}) {
+/** `teleport`: UNLOCK_TELEPORT=1. `superheat`: UNLOCK_SUPERHEAT=1. `bucket`: UNLOCK_BUCKET=1. `keep`: PACK_KEEP. */
+export async function smithUnlock(s: Session, opts: { teleport?: boolean; superheat?: boolean; bucket?: boolean; keep?: ReturnType<typeof parsePackKeep> } = {}) {
     const start = s.tick();
     const pos = () => s.sdk.getState()?.player;
     const near = (to: { x: number; z: number; level: number }, tol: number) => {
@@ -284,7 +305,8 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     if (!startAtVarrock) {
         const p = pos();
         if (opts.teleport && p && !inFalador(p)) await castFalador(s);
-        const cast = opts.superheat ? await superheatUnlock(s) : null;
+        if (opts.bucket && near(FALADOR_TELEPORT_TILE, 25)) await buyBucket(s).catch(err => console.log(`SMITH_BUCKET ${JSON.stringify({ err: String(err) })}`));
+        const cast = opts.superheat ? await superheatUnlock(s, opts.keep ?? []) : null;
         if (cast) return { ...cast, ticks: s.tick() - start };
     }
     const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
@@ -379,6 +401,7 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean; superh
     await walk(s, FALADOR_WEST_BANK, 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_WEST_BANK, boundsRadius: 4 })).ok) throw Error('Falador bank did not open');
     await depositPack(s);
+    await withdrawPackKeep(s as any, opts.keep ?? []);
     await s.bot.closeBank();
     return { smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, bronzeBars: bronzeMade, ironOres: ores, ironBars: iron, ticks: s.tick() - start };
 }
@@ -389,9 +412,10 @@ if (import.meta.main) {
         console.error('RESULT fail smith-unlock usage: smith-unlock <account>');
         process.exit(1);
     }
+    const keep = parsePackKeep(process.env.PACK_KEEP);
     const s = await openBot(name);
     try {
-        const receipt = await smithUnlock(s, { teleport: process.env.UNLOCK_TELEPORT === '1', superheat: process.env.UNLOCK_SUPERHEAT === '1' });
+        const receipt = await smithUnlock(s, { teleport: process.env.UNLOCK_TELEPORT === '1', superheat: process.env.UNLOCK_SUPERHEAT === '1', bucket: process.env.UNLOCK_BUCKET === '1', keep });
         const ok = await settle([s], true, `smith-unlock ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} smith-unlock ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;
