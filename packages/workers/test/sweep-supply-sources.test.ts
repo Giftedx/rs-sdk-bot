@@ -390,6 +390,24 @@ test('Tai Bwo Wannai Trio brings the Camelot runes for Throne of Miscellania, an
     expect(wornStacksToPack(need, [], worn, 'tbwt')).toEqual([]);
 });
 
+test('Demon Slayer leaves its bones in the bank when the runes of both teleports are owned', async () => {
+    const { demonBankBoneNeeds } = await sweep();
+    const base = new Map([[526, 25], [995, 1]]);
+    const bank = (bones: number, laws = 9) => [{ id: 526, count: bones }, { id: 563, count: laws }, { id: 556, count: 50 }, { id: 554, count: 9 }, { id: 557, count: 9 }];
+    expect([...demonBankBoneNeeds(base, [], bank(23), 99, 9)]).toEqual([[995, 1], [563, 2], [556, 6], [554, 1], [557, 1]]);
+    // Too few bones, one law to spend, a low Magic level, no runes, or the bones in the pack: the bones stay in the kit.
+    expect(demonBankBoneNeeds(base, [], bank(19), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], bank(25), 99, 1)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], bank(25), 30, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [], [{ id: 526, count: 25 }, { id: 563, count: 9 }], 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, [{ id: 526, count: 25 }], bank(0), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(new Map([[995, 1]]), [], bank(25), 99, 9)).toEqual(new Map([[995, 1]]));
+    // Four rune stacks and two bones of the men need six free slots.
+    const other = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 }));
+    expect(demonBankBoneNeeds(base, other(22), bank(23), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(23), bank(23), 99, 9)).toEqual(base);
+});
+
 test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {
     const { prestageBankHubItems } = await sweep();
     const bank = [{ id: 2357, count: 4 }, { id: 1759, count: 1 }];

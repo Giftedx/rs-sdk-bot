@@ -280,6 +280,15 @@ board sum with Waterfall +519 ticks and 122 coins and Fight Arena -45 is 2,169,8
 detour is a planner estimate, not a measured walk; Tree Gnome Village's gain is not measured, and a free fight there
 (-200 ticks) still leaves +5,814.
 
+**Claim:** the black scimitar on the floor of Ardougne Castle (2572,3284,1) saves 63 ticks of Fight Arena against the bronze
+sword, but no new account can take it before the arena. **Conditions:** as in the claim above. The only door into its tower,
+2572,3288,1, is a lock of Thieving 61 (`loc_2555` in `locked_door.dbrow`), and the ladders beside the door end on its outer side.
+**Evidence:** hosted run 51764673858, seeds 7 to 18: `extra:arena-melee-weapon-bronze-sword`
+531/539/620/662/603/639/648/706/539/687/584/603 (mean 613), `extra:arena-melee-weapon-black-scimitar`
+559/572/541/562/511/565/533/568/582/588/492/536 (mean 551). In hosted run 51765165053 the walk to the spawn failed on each of the
+same seeds and cost 46 ticks up to the arena. In that run the scimitar saved 19 ticks of Witch's House (521 against 502). **Gap:** a trip with
+Thieving 99 is not priced; the lock then opens on 40 of 256 rolls.
+
 **Claim:** with no law rune, The Grand Tree walks its stage 100 Varrock Teleport from the Karamja shipyard, which costs
 a 60-coin boat fare and Hitpoints 37. **Conditions:** `teleportWalkFare` (`sweep-plan.ts`); the walker's danger rule
 prices the Shaikahan on the Karamja route at 20.4 expected damage. **Evidence:** at 0 coins the walk found no route (run

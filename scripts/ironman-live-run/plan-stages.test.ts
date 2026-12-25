@@ -32,6 +32,7 @@ import {
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
+import { fireKitSlots } from '../../packages/workers/src/gather/foraging';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
@@ -135,6 +136,8 @@ describe('the optimized-order stage plan', () => {
         expect(free.slice(wool + 1, wool + 6)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
             'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
         expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
+        // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
         expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
