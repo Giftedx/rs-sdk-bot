@@ -45,6 +45,17 @@ test('the same prices, texts and fleet sides in another order are not sent again
     expect(next.data.fields.economy).toBeUndefined();expect(next.data.fields.fleetSides).toBeUndefined();
 });
 
+test('a stream that gets no state says the cause once, and keeps trying', async () => {
+    const ws:any={readyState:1,bufferedAmount:0,send(){},close(){}},lines:string[]=[];
+    let reads=0;
+    const stop=startLiveStream('test',()=>{reads++;return Promise.reject(Error('No fresh dashboard'));},()=>ws,undefined,line=>lines.push(line));
+    try {
+        for(const data of ['sync','idle','sync']){ws.onmessage({data});await Bun.sleep(0);}
+        expect(reads).toBe(2);
+        expect(lines).toEqual(['PUBLISH live stream: No fresh dashboard']);
+    } finally {stop();}
+});
+
 test('viewer demand gates reads, coalesces updates and drops results after stop', async () => {
     const sent:unknown[]=[];
     const ws:any={readyState:1,bufferedAmount:0,send:(d:unknown)=>sent.push(d),close(){}};
