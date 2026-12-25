@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -1312,6 +1312,11 @@ export function planOrderFor(account: string | undefined): string[] {
     return rehearsalOrder(order);
 }
 
+/** The cuts of planOrder: the changes of rows that the order of IRONMAN_PLAN_ACCOUNT names (ironman-schedule.ts ORDER_CUTS). */
+export function planCuts(): string[] {
+    return process.env.IRONMAN_PUBLIC_PLAN ? [] : loadIronmanAccountCuts(process.env[PLAN_ACCOUNT_ENV]);
+}
+
 /** Make this process and the stage processes it starts play `account`'s own order. Call it before the first stage read. */
 export function usePlanAccount(account: string): void {
     process.env[PLAN_ACCOUNT_ENV] = account;
@@ -1332,12 +1337,13 @@ function checkPlanCache(): void {
 /** True when each row of `order` has what it requires (rows, levels, quest points) at its place, for a run from the
  *  start. A stage that is no planner row (the `start` stage) does not count. `speedOnly` names the required rows that a row
  *  can play without (contested-defer.ts). */
-export function orderPlays(order: readonly string[], speedOnly: Readonly<Record<string, readonly string[]>> = {}): boolean {
+export function orderPlays(order: readonly string[], speedOnly: Readonly<Record<string, readonly string[]>> = {}, cuts: readonly string[] = planCuts()): boolean {
     const activities = loadIronmanActivities().map(a => speedOnly[a.id]
         ? { ...a, requires: a.requires?.filter(r => !speedOnly[a.id]!.includes(r)) } : a);
     const ids = new Set(activities.map(a => a.id));
+    const rows = order.filter(id => ids.has(id));
     try {
-        simulateIronmanSchedule(order.filter(id => ids.has(id)), activities, { takenAt: 'none', boards: new Map() }, 'realistic');
+        simulateIronmanSchedule(rows, activities, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
         return true;
     } catch {
         return false;
@@ -1353,7 +1359,8 @@ function scheduleFor(account: string | undefined) {
     const order = measured?.order ?? (isTrial
         ? planOrderFor(account).filter(id => id !== 'slayer-99' && id !== 'qp-fenkenstrain')
         : planOrderFor(account));
-    const result = simulateIronmanSchedule(order, activities, { takenAt: 'none', boards: new Map() }, 'realistic');
+    const cuts = measured ? [] : loadIronmanAccountCuts(account);
+    const result = simulateIronmanSchedule(order, activities, { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
     if (measured && (result.unfinishedBoards || result.boards.length !== 22)) throw Error('Incomplete public schedule');
     return result;
 }
@@ -1464,13 +1471,24 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
+type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
+/** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
+const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
+};
+
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
-/** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
- *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
-export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
+/** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
+export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
+    const spec = movedRowSpec(row, order, cuts);
+    return spec && 'steps' in spec ? cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec) : spec;
+}
+
+/** The spec of `row` with the quest moves alone: the steps of a moved quest leave `from` and close `to`, or open it (`first`).
+ *  The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
+function movedRowSpec(row: string, order: readonly string[], cuts: readonly string[]): RowSpec | undefined {
     const spec = PLAN_ROWS[row];
     if (!spec || !('steps' in spec)) return spec;
-    const moves = questMoves(order);
+    const moves = questMoves(order, cuts);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
@@ -1510,14 +1528,14 @@ export function planStages(): readonly StageDef[] {
     checkPlanCache();
     if (cachedStages) return cachedStages;
     const schedule = planSchedule();
-    const byId = new Map((practicePlan()?.activities ?? loadIronmanActivities()).map(a => [a.id, a]));
-    const order = planOrder();
+    const order = planOrder(), cuts = planCuts();
+    const byId = new Map(withQuestMoves(order, practicePlan()?.activities ?? loadIronmanActivities(), cuts).map(a => [a.id, a]));
     const hasFenk = order.includes('qp-fenkenstrain');
     const batchWire = hasFenk && order.indexOf('shilo-village') < order.indexOf('qp-fenkenstrain');
     const stages: StageDef[] = [];
     const info = new Map<string, PlanRowInfo>();
     const add = (index: number, row: string, outputs: StageDef['outputs'], train?: PlanRowInfo['train'], coinCost = 0) => {
-        let spec = planRowSpec(row, order);
+        let spec = planRowSpec(row, order, cuts);
         if (!spec) throw new Error(`plan row ${row} has no entry in PLAN_ROWS`);
         if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
@@ -1546,7 +1564,7 @@ export function planStages(): readonly StageDef[] {
         if (!step) throw Error(`No placement for ${id}`);
         const act = byId.get(step.id);
         qp += step.qpGained;
-        const spec = planRowSpec(step.id, order);
+        const spec = planRowSpec(step.id, order, cuts);
         const train = act?.train ? { skill: gameSkill(act.train.skill), level: act.train.toLevel }
             : id === 'slayer-99' ? { skill: 'Slayer', level: 99 } : undefined;
         for (const s of step.skillsCompletedHere) {

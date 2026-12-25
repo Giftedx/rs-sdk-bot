@@ -803,6 +803,13 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
     return order ? [...order] : undefined;
 }
 
+/** The cuts of `account`'s order (the seeds file's `cuts`, keys of ORDER_CUTS); none for an account that names none. */
+export function loadIronmanAccountCuts(account: string | undefined, path = IRONMAN_SEEDS_FILE): string[] {
+    if (!account || !existsSync(path)) return [];
+    const raw = JSON.parse(pinnedSource(path)) as { cuts?: Record<string, string[]> };
+    return [...raw.cuts?.[account] ?? []];
+}
+
 /** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */
 export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;
@@ -810,17 +817,18 @@ export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | unde
     return raw.next ? [...raw.next] : undefined;
 }
 
-export const IRONMAN_SEEDS_ABOUT = 'orders: the best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search. accounts: the realistic order of one live account (scripts/ironman-live-run/plan-stages.ts planOrder, chosen by live-runner.ts --account), with the rows the account played at the same index as in orders.realistic. next: the best realistic order for a fresh account.';
+export const IRONMAN_SEEDS_ABOUT = 'orders: the best order each mode of the Ironman optimizer found (bun packages/planner/src/ironman-cli.ts --write-seed). optimizeIronmanSchedule searches it as an extra seed, so a data change cannot leave the plan worse than this order. Unknown ids are dropped and new rows go last in guide order before the search. accounts: the realistic order of one live account (scripts/ironman-live-run/plan-stages.ts planOrder, chosen by live-runner.ts --account), with the rows the account played at the same index as in orders.realistic. cuts: the changes of rows that one account order plays (ORDER_CUTS in ironman-schedule.ts). next: the best realistic order for a fresh account.';
 
 /** Store `order` as the mode's seed in the seeds file; the other mode's seed, the account orders and the next order stay. */
 export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
     const raw = existsSync(path)
-        ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] }
+        ? JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; cuts?: Record<string, string[]>; next?: string[] }
         : {};
     const out = {
         about: IRONMAN_SEEDS_ABOUT,
         orders: { ...raw.orders, [mode]: [...order] },
         ...(raw.accounts ? { accounts: raw.accounts } : {}),
+        ...(raw.cuts ? { cuts: raw.cuts } : {}),
         ...(raw.next ? { next: raw.next } : {}),
     };
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
@@ -829,11 +837,12 @@ export function writeIronmanSeed(mode: Mode, order: readonly string[], path = IR
 /** Store `order` as one live account's order (`ironman-cli.ts --account <name> --keep <n> --write-account`), or as the
  *  next order when `account` is undefined; everything else in the seeds file stays. */
 export function writeIronmanAccountOrder(account: string | undefined, order: readonly string[], path = IRONMAN_SEEDS_FILE): void {
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; next?: string[] };
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>>; accounts?: Record<string, string[]>; cuts?: Record<string, string[]>; next?: string[] };
     const out = {
         about: IRONMAN_SEEDS_ABOUT,
         orders: raw.orders ?? {},
         accounts: account === undefined ? raw.accounts : { ...raw.accounts, [account]: [...order] },
+        ...(raw.cuts ? { cuts: raw.cuts } : {}),
         next: account === undefined ? [...order] : raw.next,
     };
     writeFileSync(path, JSON.stringify(out, null, 2) + '\n');
@@ -1595,7 +1604,7 @@ export function trySimulate(
  * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
  * 3,600 ticks with their kit and meals. Ernest the Chicken and Black Knight's Fortress give 7 in about 1,000. `first`: the quest opens its new row.
  */
-export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true }
+export interface QuestMove { quest: string; qp: number; ticks: number; from: string; to: string; first?: true; /** The XP that moves with the quest. */ xp?: Partial<Record<Skill, number>> }
 export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     // Family Crest ends in Varrock and Priest in Peril starts there.
     { quest: 'Romeo & Juliet', qp: 5, ticks: 360, from: 'qp-free-late', to: 'family-crest' },
@@ -1608,25 +1617,57 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
 ];
 
-/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, else none. */
-export function questMoves(order: readonly string[]): readonly QuestMove[] {
+/**
+ * A change of rows that one account's order plays (ironman-seeds.json `cuts`). An order without cuts keeps every row, so a
+ * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
+ */
+export interface OrderCut {
+    /** Quests that another row plays. They stand before the SKILLS_FIRST_MOVES of the same row and replace a move of the same quest. */
+    moves?: readonly QuestMove[];
+    /** The planner rows that the cut changes, after the moves. */
+    rows?: Readonly<Record<string, (row: IronmanActivity) => IronmanActivity>>;
+}
+export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+};
+
+function orderCuts(cuts: readonly string[]): OrderCut[] {
+    return cuts.map(id => {
+        const cut = Object.hasOwn(ORDER_CUTS, id) ? ORDER_CUTS[id] : undefined;
+        if (!cut) throw new Error(`unknown order cut ${id}; cuts: ${Object.keys(ORDER_CUTS).join(', ')}`);
+        return cut;
+    });
+}
+
+/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, and the moves of its cuts. */
+export function questMoves(order: readonly string[], cuts: readonly string[] = []): readonly QuestMove[] {
     const late = order.indexOf('qp-free-late');
-    return ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+    const skillsFirst = ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+    const own = orderCuts(cuts).flatMap(c => c.moves ?? []);
+    if (!own.length) return skillsFirst;
+    return [...own, ...skillsFirst.filter(m => !own.some(o => o.quest === m.quest))];
 }
 
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
-/** `activities` with the points and ticks of each moved quest in the row that plays it in `order`. A second call changes nothing. */
-export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[]): readonly IronmanActivity[] {
-    const moves = questMoves(order);
-    if (!moves.length || movedLists.has(activities)) return activities;
+/** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
+export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
+    const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => c.rows ?? []);
+    if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
     const out = activities.map(a => {
-        const share = (key: 'qp' | 'ticks') => moves.reduce((n, m) => n + (m.to === a.id ? m[key] : m.from === a.id ? -m[key] : 0), 0);
-        if (!moves.some(m => m.to === a.id || m.from === a.id)) return a;
-        const ticks = share('ticks');
-        return {
-            ...a, qp: (a.qp ?? 0) + share('qp'),
+        const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
+        const here = moves.filter(m => m.to === a.id || m.from === a.id);
+        if (!here.length) return own(a);
+        const share = (of: (m: QuestMove) => number) => here.reduce((n, m) => n + (m.to === a.id ? of(m) : -of(m)), 0);
+        const ticks = share(m => m.ticks);
+        const xp = { ...a.xp };
+        for (const skill of new Set(here.flatMap(m => Object.keys(m.xp ?? {}) as Skill[]))) {
+            const left = (xp[skill] ?? 0) + share(m => m.xp?.[skill] ?? 0);
+            if (left > 0) xp[skill] = left; else delete xp[skill];
+        }
+        return own({
+            ...a, qp: (a.qp ?? 0) + share(m => m.qp),
             ...(a.ticks ? { ticks: { ...a.ticks, floor: a.ticks.floor + ticks, realistic: a.ticks.realistic + ticks } } : {}),
-        };
+            ...(here.some(m => m.xp) ? { xp } : {}),
+        });
     });
     movedLists.add(out);
     return out;
@@ -1639,9 +1680,10 @@ export function simulateIronmanSchedule(
     snapshot: FullHiscoreSnapshot,
     mode: Mode,
     live?: LiveStart,
+    cuts: readonly string[] = [],
 ): IronmanScheduleResult {
     validateIronmanActivities(activities);
-    const byId = new Map(withQuestMoves(orderedIds, activities).map(a => [a.id, a]));
+    const byId = new Map(withQuestMoves(orderedIds, activities, cuts).map(a => [a.id, a]));
     const sim = trySimulate(orderedIds, byId, snapshot, mode, true, undefined, undefined, live);
     if (!sim.ok) throw new Error(sim.reason);
     return sim.result;

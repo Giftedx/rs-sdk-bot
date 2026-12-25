@@ -85,7 +85,7 @@ describe('the optimized-order stage plan', () => {
             expect([...own].sort()).toEqual(rows);
             expect(own.slice(0, played)).toEqual(shared.slice(0, played));
         }
-        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
+        for (const account of ['FastHaggis', 'HaggisAgain', 'HaggisNew', 'HardRockCafe']) expect([...loadIronmanAccountOrder(account)!].sort()).toEqual(rows);
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
