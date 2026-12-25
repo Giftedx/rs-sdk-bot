@@ -8,7 +8,8 @@ export interface OwnerQuote {
 
 export interface ScopePlace {
     place: string;
-    kind: 'stage-row' | 'worker' | 'need-kind' | 'account' | 'tool';
+    // `account` is a fact of the live fleet, and `owner` an act of the owner. Each other kind stands in a file.
+    kind: 'stage-row' | 'worker' | 'need-kind' | 'account' | 'owner' | 'tool';
     // The code that handles the place. The place is served when every file uses a module of `via` (default: the
     // entry's modules), or holds `match` when the place is a config or document line.
     files: readonly string[];

@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { brief } from './brief';
+import { brief, BRIEF_MAX } from './brief';
 import { CAPABILITIES, type Capability } from './capability-registry';
 import {
     duplicateBodies, entryStatus, functionBodies, generatedBlocks, ideaLines, parallelCopies, referencesIn, regenerate, REPO, repoReader, search, searchDocs, sourceFiles, stem, terms,
@@ -33,6 +33,13 @@ test('each registry entry names paths that exist, a unique ID, owner words or a 
         if (words[1] === 'test') for (const w of words.slice(2)) if (read(w) === null && !w.startsWith('-')) problems.push(`${e.id}: missing test file ${w}`);
     }
     expect(problems).toEqual([]);
+});
+
+// No code can say when such a place is served, so its text stays in each brief after the gap is closed. Never raise the number.
+const PLACES_WITHOUT_FILE = 339;
+test('a new place names its file, or it is an account or an act of the owner', () => {
+    const open = CAPABILITIES.flatMap(e => e.places.filter(p => !p.files.length && p.kind !== 'account' && p.kind !== 'owner').map(p => `${e.id}: ${p.place}`));
+    expect(open.length, `a place without a file. The last ones:\n${open.slice(-3).join('\n')}`).toBeLessThanOrEqual(PLACES_WITHOUT_FILE);
 });
 
 test('the generated tables are current (bun tools/capabilities.ts --write)', () => {
@@ -121,6 +128,18 @@ test('the brief of an owner phrase carries the entry, its places not served yet,
     expect(text).toContain('packages/workers/src/combat/npc-spot.ts');
     expect(text).toContain('Cheapest check: bun test');
     expect(brief('PC-8')).toContain('Parallel copies');
+});
+
+test('the brief of a common phrase stays short: the files first, three entries in full, one line for each of the next twelve', () => {
+    const text = brief('new ironman account live run'), lines = text.split('\n');
+    expect(text.length).toBeLessThan(BRIEF_MAX);
+    expect(lines.filter(l => l.startsWith('### ')).length).toBe(3);
+    expect(lines.filter(l => /^- [A-Z]+-\d+ .* not served$/.test(l)).length).toBe(12);
+    expect(text).toMatch(/^- and \d+ more\. Use more exact words/m);
+    expect(lines.findIndex(l => l.startsWith('Nearest source files'))).toBeLessThan(lines.findIndex(l => l.startsWith('### ')));
+    const shown = lines.flatMap(l => /^(?:###|-) ([A-Z]+-\d+) /.exec(l)?.[1] ?? []);
+    expect(new Set(shown).size).toBe(shown.length);
+    expect(brief('OI-1').length).toBeGreaterThan(5_000);
 });
 
 test('the duplicate body scan finds a function copied into another file, identical or near', () => {
