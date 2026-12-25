@@ -1838,20 +1838,6 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       {id:1359,name:'Rune axe',slot:3,skills:{},wield:{Attack:40},quest:null}
     ]}
   ];
-  function skillBaseOf(b,name){
-    const s=b?.skills?.find(x=>String(x?.name||'').toLowerCase()===name.toLowerCase());
-    if(!s)return null;
-    return Number.isFinite(s.level)?s.level:Number.isFinite(s.currentLevel)?s.currentLevel:null;
-  }
-  function questStatusOf(b,qName){
-    if(!qName)return true;
-    if(!Array.isArray(b?.quests))return null;
-    const row=b.quests.find(q=>String(q?.name||'').toLowerCase()===qName.toLowerCase());
-    if(!row)return null;
-    if(row.state==='complete'||row.state==='completed')return true;
-    if(row.state==='not started'||row.state==='started')return false;
-    return null;
-  }
   function mergedTierSkills(tier,cat,isTool){
     const out={...(tier.skills||{})};
     if(!isTool&&cat?.requires?.skills){
@@ -1862,31 +1848,6 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
       }
     }
     return out;
-  }
-  function tierRequirements(b,tier,isTool=false){
-    const cat=Array.isArray(gearCatalogData)?gearCatalogData.find(g=>g.id===tier.id):null;
-    const reqSkills=mergedTierSkills(tier,cat,isTool);
-    const reqQuest=cat?.requires?.quest||tier.quest||null;
-    const unmet=[];let unknown=false;
-    for(const [sk,req] of Object.entries(reqSkills)){
-      const lv=skillBaseOf(b,sk);
-      if(lv==null)unknown=true;
-      else if(lv<req)unmet.push(sk+' '+req);
-    }
-    const qState=questStatusOf(b,reqQuest);
-    if(reqQuest){
-      if(qState===false)unmet.push(reqQuest);
-      else if(qState===null)unknown=true;
-    }
-    return {ok:!unmet.length&&!unknown,unknown:!unmet.length&&unknown,unmet,quest:reqQuest,skills:reqSkills};
-  }
-  function matchesTier(item,tier){
-    if(!item)return false;
-    const id=Number.isSafeInteger(item.baseId)?item.baseId:Number.isSafeInteger(item.id)?item.id:null;
-    const ids=[tier.id,...(tier.also||[])];
-    if(id!==null)return ids.includes(id);
-    const bare=String(tier.name||'').replace(/\s+\((?:Green|Blue|Red|Black)\)$/i,'').toLowerCase();
-    return String(item.name||'').toLowerCase()===bare;
   }
   function gearAdvisorFor(b){
     if(!b)return null;
@@ -2153,7 +2114,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const priorPlugin=selectedPlugin;window.atlasBeforePluginChange?.(priorPlugin,id);selectedPlugin=id;app.classList.remove('client-collapsed');app.classList.add('mobile-plugin');for(const el of [fleet,inspect,boards,allocation,journal])parked.append(el);body.replaceChildren();body._h=null;if(priorPlugin!==id)enter(body);$('#client-plugin-name').textContent=window.atlasPlugins?.[id]?.label||window.atlasPluginNames?.[id]||plugins.find(p=>p[0]===id)?.[1]||({raw:'Raw evidence'}[id]||'Settings');
     // Activity opens with the death recap of the watched account when it died.
     if(id==='activity'){const da=account();if(recapStale(da))loadRecap(da.name);}
-    body.dataset.plugin=id;plugin.dataset.plugin=id;if(id==='world')loadResources();if(window.atlasPlugins?.[id]){window.atlasPlugins[id].render(body);}else if(['xp','gear','boards','info'].includes(id))renderSnapshotPlugin(id);else if(id==='ge')body.innerHTML=gePanel();else if(id==='prs')body.innerHTML=prsPanel();else if(id==='fleet')body.append(fleet);else if(id==='world')body.innerHTML=worldPanel();else if(id==='activity'){body.append(journal);journal.style.setProperty('display','block','important');journal.style.position='static';journal.style.width='100%';journal.style.height='auto';}else{body.append(inspect);choose(id==='settings'?'machine':id);if(id==='goals'&&window.atlasOperator()){const form=document.createElement('form');form.className='goal-request';form.innerHTML='<input name="text" maxlength="500" placeholder="Tell the agents what you want next..." aria-label="New owner request"><button>Send</button><small>Goes to research/owner-requests.md as the next numbered row.</small>';body.prepend(form);}}
+    body.dataset.plugin=id;plugin.dataset.plugin=id;if(id==='world')loadResources();if(window.atlasPlugins?.[id]){window.atlasPlugins[id].render(body);}else if(['xp','gear','boards','info'].includes(id))renderSnapshotPlugin(id);else if(id==='ge')body.innerHTML=gePanel();else if(id==='prs')body.innerHTML=prsPanel();else if(id==='fleet')body.append(fleet);else if(id==='world')body.innerHTML=worldPanel();else if(id==='activity'){body.append(journal);journal.style.setProperty('display','block','important');journal.style.position='static';journal.style.width='100%';journal.style.height='auto';}else{body.append(inspect);choose(id);}
     rail.querySelectorAll('[data-client-plugin]').forEach(b=>{b.classList.toggle('on',b.dataset.clientPlugin===id);b.setAttribute('aria-pressed',String(b.dataset.clientPlugin===id));});syncSidebar();if(S&&id==='fleet')roster();if(S&&id==='boards'&&typeof boardGrid==='function')boardGrid();if(S&&id==='activity'&&typeof window.atlasJournal==='function')window.atlasJournal();window.atlasAfterPluginChange?.(priorPlugin,id);
   }
   function openBank(){
@@ -2371,7 +2332,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(other){const l=followLookup(other),ov=l?.rows?.find(r=>r.board==='Overall'),seen=S.roster?.find(r=>String(r[0]).toLowerCase()===other.toLowerCase());
       set('<h4>'+E(other)+'</h4>'+line('Status',seen?'online':'not in the roster')+line('Combat',String(l?.combat??seen?.[4]??'—'))+(l?.wild?.wild?line('Wilderness','Level '+l.wild.wild+(l.wild.minCombat?' · '+l.wild.minCombat+'-'+l.wild.maxCombat:'')+(l.wild.x!=null&&l.wild.z!=null?(inMulti({x:l.wild.x,z:l.wild.z,level:l.wild.plane??0})?' · multi-way':' · single-way'):'')):'')+(ov?line('Overall','#'+nf(ov.rank)+' · '+ov.level):'')+(l?.worn?.length?line('Wears',l.worn.map(w=>w.name).join(', ').slice(0,60)):'')+line('Account','not ours')+race);return;}
     if(!b){const fleet=S.bots.filter(x=>!x.practice&&!x.reserved),live=fleet.filter(x=>x.operation==='observed'),stuck=fleet.filter(x=>['blocked','failed','died','active-stale'].includes(x.operation)),c=S.coordination?.counts;set('<h4>Fleet</h4>'+line('Playing',live.length+' / '+fleet.length)+line('Stopped',String(stuck.length))+(c&&window.atlasOperator()?line('AI jobs',(c.running??0)+' marked running · '+(c.pending??0)+' queued'):'')+(window.atlasOperator()&&(S.vault?.coins||S.vault?.countsComplete===false)?line(S.vault.countsComplete===false?'Known vault coins':'Vault coins',gp(S.vault.coins)+(S.vault.countsComplete===false?' · partial':'')):'')+(S.worldPlayers?line('Online',nf(S.worldPlayers)):'')+race);return;}
-    const [,state]=st(b);
+    // The last job of a held run can have failed. The hold is what the owner must know.
+    const run=window.atlasRace?.find(S,b.name)?.state,state=run==='held'||run==='waiting'?run:st(b)[1];
     // Attack range (RuneLite's combat level plugin): in the Wilderness, the combat levels that can fight the account (pvp_combat.rs2: the difference is at most the Wilderness level).
     // A quest script names its phase by the journal stage and the script's tick (`8 499`), or by a letter for its part.
     const phaseWords=p=>String(p).replace(/^(\d{1,3}|[A-Z]) (\d{1,5})$/,'step $1 · tick $2');
@@ -2406,7 +2368,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   hud.addEventListener('mouseout',e=>{if(e.target.closest('[data-skill]')&&!e.relatedTarget?.closest?.('[data-skill]'))hud.querySelector('.game-tip').hidden=true;});
   let welcomed=false;
   function chatFeed(){
-    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.isRunner(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&window.atlasRace?.isRunner(S,r.name))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?String(r.text??''):window.atlasJobName(r.text)).slice(0,120).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
+    const owner=window.atlasOperator(),rows=[...(S.events||[]).filter(e=>!e.practice&&!window.atlasRace?.isRunner(S,e.name)).map(e=>({at:e.at,name:e.name,text:e.full||e.text,kind:'Game'})),...(S.results||[]).filter(r=>!r.practice&&!(r.ok&&window.atlasRace?.isRunner(S,r.name))&&(owner||!window.atlasHousekeeping(r.text))).map(r=>{const job=(owner?window.atlasOutcome?.(r)??String(r.text??''):window.atlasJobName(r.text)).slice(0,160).trim();return {at:r.at,name:r.name,text:(r.ok?'finished':'stopped')+(job?': '+job:''),kind:r.ok||!owner?'Game':'Private'};})]
       .sort((a,b)=>a.at-b.at).slice(-60);
     const items=[];
     for(const r of rows){const key=r.kind+'|'+r.at+'|'+r.name+'|'+r.text;if(seen.has(key))continue;seen.add(key);if(seen.size>800)seen.delete(seen.values().next().value);items.push({kind:r.kind,name:safeName(r.name),text:r.text,at:toBrowserAt(r.at)});}

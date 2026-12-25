@@ -4,8 +4,7 @@ import { normalizeLegacySkills } from '../../fleet-view';
 import { trackFlow } from '../../flow';
 import { folderScan } from '../../folder-scan';
 import { isLocalServer } from '../../../core/src/localserver';
-import { append, FILES, goalTraining, MAIN, NL, ROLE_SKILL, SCRIPT_ROLE, statusDirs, tailJsonl, type Status } from '../config';
-import { inferRole, NO_ROLE, ranks } from '../world';
+import { append, FILES, NL, statusDirs, tailJsonl, type Status } from '../config';
 import { trackResult } from './results';
 
 // A status file is parsed again only when its mtime changes; track() runs once per new winning version. The scans
@@ -70,7 +69,7 @@ function readStatuses(): Map<string, Status> {
     return out;
 }
 
-// XP rate samples, xp/tick history (sparkline), phase start times.
+// XP rate samples and phase start times.
 // Each sample keeps every skill's XP, so a rate can be taken for one skill (the goal) and not the sum of all.
 type Sample = { at: number; tick: number; xp: number; sk: Record<string, number>; coins: number; food: number; bank: boolean };
 // Food a gold farmer eats: the pack items the thieving scripts eat (lobsters, cakes, bread, chocolate, fish).
@@ -98,7 +97,6 @@ function foodOf(l: any[] | null | undefined): number {
 const runStartCoins = new Map<string, number>();
 const sampleSessions = new Map<string, string>();
 const samples = new Map<string, Sample[]>();
-const spark = new Map<string, number[]>();
 type Ev = { at: number; name: string; text: string };
 const events: Ev[] = tailJsonl<Ev>(FILES.events, 200).reverse();
 const lastPhase = new Map<string, string>();
@@ -109,7 +107,6 @@ function track(s: Status) {
     const session = JSON.stringify([s.server, s.started ?? null]);
     if (sampleSessions.get(s.name) !== session) {
         samples.delete(s.name);
-        spark.delete(s.name);
         sampleSessions.set(s.name, session);
     }
     const xp = (s.skills ?? []).reduce((n: number, k: any) => n + (k.xp ?? 0), 0);
@@ -127,8 +124,6 @@ function track(s: Status) {
             if (runStartCoins.size >= 1024) runStartCoins.delete(runStartCoins.keys().next().value!);
             runStartCoins.set(rk, coins);
         }
-        const r = rate(s.name, goalSkillOf(s), list);
-        if (r != null && Date.now() - s.at < 20_000) { const sp = spark.get(s.name) ?? []; sp.push(Math.round(r * 10) / 10); if (sp.length > 60) sp.shift(); spark.set(s.name, sp); }
     }
     while (list.length > 2 && list[0]!.at < s.at - 120_000) list.shift();
     samples.set(s.name, list);
@@ -166,12 +161,6 @@ function flowRate(name: string, key: 'coins' | 'food') {
     if (a.bank !== b.bank) return null;
     return (b.coins - a.coins) / (b.tick - a.tick);
 }
-function goalSkillOf(s: Status): string | null {
-    const known = SCRIPT_ROLE[String(s.goal ?? '')]?.skill ?? goalTraining(s.goal)?.skill ?? ROLE_SKILL[s.role];
-    if (known) return known;
-    if (NO_ROLE.has(s.role) && s.name.toLowerCase() !== MAIN.toLowerCase()) return inferRole(s, ranks.get(s.name)?.rows ?? []);
-    return null;
-}
 
 // Practice bots: every status file that ever named a localhost server, including ones too old for the roster.
 const practiceNames = (): Set<string> => {
@@ -200,5 +189,4 @@ export {
     rate,
     readStatuses,
     runStartCoins,
-    spark,
 };

@@ -5,9 +5,10 @@
 // SCOREBOARD_MAX_AGE_MS. `bun packages/brain/src/scoreboard.ts [--write]` prints (and writes) it once.
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { handNamed, ruleRoster } from '../../core/src/army-roster';
+import { writeAtomicFile } from '../../core/src/atomic-file';
 import { loadOwners, mySide } from '../../core/src/fleet';
 import { fleetStatusRows, ownerOfIn, readSnapshotFiles } from '../../core/src/fleet-snapshots';
 import { readKillReceipts } from '../../core/src/kill-receipt';
@@ -88,8 +89,10 @@ export type OwnerGoalInputs = { root: string; now: number; statuses: readonly an
 
 export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = scoreboardFleetDir(root) }: OwnerGoalInputs): OwnerGoals {
     const ev = (source: string, at?: unknown, gap?: string) => evidence(source, at, now, gap);
-    const mainSource = 'research/hiscores-live.json', mainSnapshot = read(join(root, mainSource));
     const specialistSource = resolveSpecialistHiscoresRel(root), specialistSnapshot = read(join(root, specialistSource));
+    // The specialist file is the one that the fleet refreshes. A checkout without it has only the committed snapshot.
+    const refreshed = compatibleSnapshot(specialistSnapshot) && !!record(specialistSnapshot, 'Overall');
+    const mainSource = refreshed ? specialistSource : 'research/hiscores-live.json', mainSnapshot = refreshed ? specialistSnapshot : read(join(root, mainSource));
     const mainEvidence = [ev(mainSource, snapshotTime(mainSnapshot), compatibleSnapshot(mainSnapshot) ? !fresh(snapshotTime(mainSnapshot), now) ? 'Record snapshot is stale; refresh before a scored launch' : undefined : 'Live 400 ms record snapshot unavailable')];
     const fleetPath = fleetDir;
     let owners: ReturnType<typeof loadOwners> = new Map();
@@ -104,7 +107,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     for (const s of live) { const prior = byName.get(key(s.name)); if (!prior || s.at > prior.at) byName.set(key(s.name), s); }
     const rows = [...byName.values()];
     const owned = new Set([...rows.map(s => key(s.name)), ...[...owners].filter(([, o]) => o.server === LIVE_SERVER).map(([name]) => name)]);
-    const ranks = observedGoalRanks(rows, [{ source: mainSource, value: mainSnapshot }, { source: specialistSource, value: specialistSnapshot }], owned, now);
+    const ranks = observedGoalRanks(rows, [...(refreshed ? [] : [{ source: mainSource, value: mainSnapshot }]), { source: specialistSource, value: specialistSnapshot }], owned, now);
     const mainRank = ranks.find(r => r.account === 'haggis' && boardKey(r.board) === 'overall');
     let modelTicks: number | null = null, demands: Demand[] = [];
     const mainRecord = record(mainSnapshot, 'Overall');
@@ -118,7 +121,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
         // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
         if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
-        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, 'Overall model lacks public skills. Supplies are provisional.'));
+        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `The plan leaves out ${publicSkills.filter(id => !(SKILLS as readonly string[]).includes(id)).map(id => id[0]!.toUpperCase() + id.slice(1)).join(', ')}. Its supplies can change.`));
         demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
         const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
             const a = activities.find(a => a.id === p.id);
@@ -194,7 +197,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     }
     // The roster rule of packages/core/src/army-roster.ts for this side's own accounts. Another side's rule accounts
     // count when that side publishes them in its plan's `army` (fleet-sync planView).
-    const handJobs = handNamed(Array.isArray(plans[0]?.value?.jobs) ? plans[0]!.value.jobs : [], side);
+    const handJobs = handNamed(Array.isArray(plans[0]?.value?.jobs) ? plans[0]!.value.jobs : []);
     for (const account of ruleRoster(rows.filter((s: any) => owners.get(key(s.name))?.server === LIVE_SERVER), n => owners.get(key(n))?.side === side, handJobs)) roster.add(account);
     const accounts: ArmyAccount[] = [...roster].sort().map(account => {
         const s = byName.get(account), levels = Object.fromEntries(COMBAT_SKILLS.map(name => {
@@ -331,12 +334,8 @@ export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = sc
     };
 }
 
-export function writeScoreboard(board: Scoreboard, file: string): void {
-    mkdirSync(resolve(file, '..'), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(board, null, 1) + '\n');
-    try { renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
-}
+export const writeScoreboard = (board: Scoreboard, file: string): void =>
+    writeAtomicFile(file, JSON.stringify(board, null, 1) + '\n', { ensureDir: true });
 
 /** Rebuilds and writes the scoreboard when the file is missing or older than maxAgeMs; true when it wrote. */
 export function refreshScoreboard(root = repoRoot, now = Date.now(), maxAgeMs = SCOREBOARD_MAX_AGE_MS, file = scoreboardFile(root)): boolean {

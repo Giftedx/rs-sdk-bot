@@ -15,7 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
@@ -123,9 +123,14 @@ try {
         // A temple page ("~ Repairing the temple ~", flamtaer_temple.rs2:254-272) can still be open: close it first,
         // or open() takes it for Razmire's talk.
         // Drop spare logs/remains while modal=0 (OpHeldHandler refuses dropItem while Razmire's shop modal=5 or a modal dialog is open).
-        if (q.cnt(ITEM.logs) > 1 || (label === 'store 2' && q.cnt(ITEM.remains) > 1)) {
+        const vial = () => q.inv().find((it: any) => it.id === VIAL_EMPTY);
+        if (q.cnt(ITEM.logs) > 1 || (STAGE >= 50 && vial()) || (label === 'store 2' && q.cnt(ITEM.remains) > 1)) {
             if (q.st()?.shop?.isOpen) { await q.s.bot.closeShop(); await q.waitTicks(1); }
             await shut();
+            if (STAGE >= 50 && vial()) {
+                await q.s.direct({ type: 'dropItem', slot: vial()!.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
             while (q.cnt(ITEM.logs) > 1) {
                 const extraLog = q.inv().find((it: any) => it.id === ITEM.logs);
                 if (!extraLog) break;
@@ -161,7 +166,7 @@ try {
         }
         const freeNow = 28 - q.inv().length;
         // Swamp paste stacks, so a set takes two slots and the paste one more.
-        const sets = Math.max(1, Math.min(8, Math.floor((freeNow - 1) / 2)));
+        const sets = morttonSets(freeNow, q.cnt(ITEM.plank), q.cnt(ITEM.brick), q.cnt(ITEM.paste));
         for (const [re, id, n] of [[/^plank$/i, ITEM.plank, sets], [/limestone brick/i, ITEM.brick, sets], [/swamp paste/i, ITEM.paste, 5 * sets]] as Array<[RegExp, number, number]>) {
             for (let k = 0; k < 4 && q.cnt(id) < n; k++) {
                 if (!q.st()?.shop?.isOpen) {
@@ -226,6 +231,23 @@ try {
             if (kills <= 12) console.log(`SHADE ${q.T()} t=${t.name}@${t.x},${t.z} reach=${t.reachable} after=${JSON.stringify((q.st()?.nearbyNpcs ?? []).filter((n: any) => n.index === idx).map((n: any) => [n.name, n.hp, n.maxHp]))} ground=${JSON.stringify((q.st()?.groundItems ?? []).filter((g: any) => g.distance <= 6).map((g: any) => [g.id, g.name]))} msg=${(q.st()?.gameMessages ?? []).slice(-1)[0]?.text}`);
         }
     };
+    // A resumed quest with too few doses for the store and the last talk brews once more (sweep-plan.ts morttonBrewKit).
+    if (STAGE >= 10 && morttonDoses(id => q.cnt(id)) < morttonDosesNeeded(STAGE) && q.has(ITEM.ashes) && (q.has(ITEM.tarromin) || q.has(203)) && (q.has(ITEM.vial) || q.has(VIAL_EMPTY))) {
+        const d0 = morttonDoses(id => q.cnt(id));
+        if (!q.has(ITEM.tarromin)) {
+            await q.step('clean tarromin', () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(203)!, optionIndex: 1, reason: 'SDK' }), () => q.has(ITEM.tarromin), 5, 2);
+        }
+        if (!q.has(ITEM.vial)) {
+            await q.walk('sink', [{ x: ULSQUIRE.x, z: ULSQUIRE.z + 1, tol: 3 }]);
+            await q.step('fill vial', () => q.useOnLoc(VIAL_EMPTY, q.locAt(SINK.x, SINK.z) ?? q.findLoc((l: any) => l.id === SINK.id)), () => q.has(ITEM.vial), 8, 4);
+            await q.waitTicks(1);
+        }
+        await q.step('unf', () => q.useOnItem(ITEM.tarromin, ITEM.vial), () => q.has(ITEM.unf), 8, 3);
+        await shut();
+        await q.step('serum', () => q.useOnItem(ITEM.ashes, ITEM.unf), () => morttonDoses(id => q.cnt(id)) > d0, 8, 3);
+        await shut();
+        console.log(`MORTTON_BREW doses=${d0}->${morttonDoses(id => q.cnt(id))} at ${q.T()}`);
+    }
     if (FROM !== 'ulsquire' && STAGE < 47) {
         if (STAGE < 5) {
             // 1. The diary from Herbi Flax's shelf (quest_mortton.rs2:1-11); read to the last page with the forward button book:com_86 (5, serum_book.rs2:3-29, book.rs2:31-48).
@@ -439,6 +461,8 @@ try {
                 // Out of resources: the next trip to the builders' store.
                 trips++;
                 await buy(`store ${trips}`);
+                // Without a full set each more trip ends the same way: stop here and not after 400 rounds.
+                if (!hasSet()) await q.fail(`store ${trips}: no full temple set, coins=${q.cnt(ITEM.coins)}`);
                 await q.walk('to temple', [{ x: 3506, z: 3313, tol: 1 }]);
                 continue;
             }

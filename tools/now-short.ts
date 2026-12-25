@@ -4,6 +4,7 @@
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { age, needs, needsTitle, runsInPlay, type NeedFacts, type NeedRun } from '../packages/core/src/needs';
 import type { Race, RaceRun } from '../packages/planner/src/race-splits';
+import { runWords } from './progress';
 
 /** The whole text stays under this many characters in every state: each agent pays for it on each call. */
 export const SHORT_MAX = 3_500;
@@ -25,7 +26,7 @@ export interface ShortInput {
     swarm: { at: number; running: number; maxBots: number; starting: number; jobs: { account: string; state: string }[] } | null;
     brain: { goals: number; chains: { account: string; step: string }[]; idle: [reason: string, accounts: number][] } | null;
     /** The last 24 h. */
-    progress: { ok: number; failed: number; xp: number; levels: number; quests: number } | null;
+    progress: { ok: number; stopped: number; failed: number; xp: number; levels: number; quests: number } | null;
     prs: { number: number; branch: string; own: boolean; draft: boolean }[] | null;
     /** The main checkout. `github` is true when `behind` counts against GitHub, false when it counts against the last fetch. */
     main: Tree & { github: boolean };
@@ -102,11 +103,11 @@ function subjectLines(i: ShortInput, now: number): string[] {
     const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = raceLines(i), saved = facts.saves?.goodAt;
     out.push(control ? `control ${[...control.map(c => c.up === null ? `${c.name} DOWN` : `${c.name} up ${age(c.up)}`), page ? `dashboard ${page === 'up' ? 'answers' : page === 'slow' ? 'SLOW' : 'DOWN'}` : ''].filter(Boolean).join(', ')}${saved ? `; fleet data saved ${age(now - saved)} ago` : ''}`
         : 'control not known: the process scan failed');
-    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; up ${age(i.up)}`);
+    if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);
     out.push(heavy ? `heavy   ${heavy.map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}` : 'heavy   not known: the process scan failed. Do not start a heavy job.');
     out.push(`stop    ${facts.stops?.map(s => `${s.file}: "${cut(s.text, 120)}"`).join('; ') || 'no stop-swarm'}`);
     out.push(...fleetLines(i, now));
-    if (p) out.push(`progress 24 h: ${n(p.ok)} runs ok, ${n(p.failed)} failed, XP +${n(p.xp)}, levels +${n(p.levels)}, quests +${n(p.quests)}`);
+    if (p) out.push(`progress 24 h: runs ${runWords(p)}, XP +${n(p.xp)}, levels +${n(p.levels)}, quests +${n(p.quests)}`);
     out.push(prs ? `prs     ${prs.length} open${prs.length ? `: ${some(prs.map(x => `#${x.number} ${x.own ? cut(x.branch, 40) : 'of another person'}${x.draft ? ' (draft)' : ''}`), 6)}` : ''}` : 'prs     not known: GitHub did not answer');
     out.push(`main    ${treeText(i.main, i.main.github ? 'GitHub' : 'the last fetch')}`);
     if (i.here) out.push(`here    ${treeText(i.here, 'the last fetch')}`);

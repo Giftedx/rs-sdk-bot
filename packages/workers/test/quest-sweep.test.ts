@@ -2773,7 +2773,7 @@ test('Gertrude\'s Cat without Varrock Teleport climbs the yard fence, and a kitt
  // The quest script skips steps 1-4 on the resume and takes the fence before the teleport's walk; the sweep hands a
  // resumed run over before any bank pass.
  const fluffs=readFileSync(new URL('../../../scripts/generated/quest-fluffs.ts',import.meta.url),'utf8');
- const resume=fluffs.indexOf('if (fluffsKittenGiven('),step1=fluffs.indexOf("q.talk('gertrude 1'"),fence=fluffs.indexOf("=== 'fence'"),teleport=fluffs.indexOf("q.teleport('varrock teleport'");
+ const resume=fluffs.indexOf('fluffsJournalStage) : 0'),step1=fluffs.indexOf("q.talk('gertrude 1'"),fence=fluffs.indexOf("=== 'fence'"),teleport=fluffs.indexOf("q.teleport('varrock teleport'");
  expect(resume).toBeGreaterThan(0);expect(step1).toBeGreaterThan(resume);expect(fence).toBeGreaterThan(step1);expect(teleport).toBeGreaterThan(fence);
  expect(fluffs.slice(fence,teleport)).toMatch(/worldZ \?\? FENCE\.z\) < FENCE\.z/);
  const sweep=readFileSync(new URL('../src/quest/sweep.ts',import.meta.url),'utf8');

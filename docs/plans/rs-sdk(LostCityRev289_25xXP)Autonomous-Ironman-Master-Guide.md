@@ -1,11 +1,11 @@
 # rs-sdk (LostCity Rev 289 / 25x XP) Autonomous Ironman Master Guide
 
 **Target Server:** `rs-sdk.maxbittker.com` (`rs-sdk-demo.fly.dev`)
-**Engine & Revision:** Vendored LostCity RS2 Revision 289 (`vendor/rs-sdk/server/content`) — **19 trainable skills**, **68 quests (145 QP max)** + **2 miniquests** (*Alfred Grimhand's Barcrawl*, *Mage Arena*).
+**Engine & Revision:** Vendored LostCity RS2 Revision 289 (`vendor/rs-sdk/server/content`) — **20 trainable skills**, **69 quests (147 QP max)** + **2 miniquests** (*Alfred Grimhand's Barcrawl*, *Mage Arena*).
 **Server Parameters:** `25x` XP rate on every `stat_advance` call (`vendor/rs-sdk/server/engine/src/util/WorldConfig.ts:102`), `400 ms` tick rate (`NODE_TICKRATE=400`), infinite run energy (`NODE_INFINITE_RUN=true`), random events disabled (`NODE_RANDOM_EVENTS=false`), `576` bank slots (`bank.constant:1`, `bank.inv:3`), single shared bot-crowded world (zero world hopping).
 **Purpose:** Machine-parseable, dependency-verified, zero-backtrack solo Ironman blueprint for autonomous TypeScript scripts (`bots/{username}/` and `scripts/ironman-live-run/`) verified against `vendor/rs-sdk`, `knowledge/*.json`, `tools/gear.ts`, and `scripts/generated/*.ts`.
 
-**Goal: a multi-hiscore speedrun.** One strict solo Ironman account (IronKilt) races all 21 hiscore boards at once: Overall, the 19 skills and Quest Points. Each board has its own time on one clock: the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points, all 99s for Overall). Each logged-in tick adds one tick to every open board, and logged-out time adds none. The score of a plan is the sum of the 21 board times, and the planner minimizes it. Rank is not the objective. The full rules are in [AGENTS.md](../../AGENTS.md#project-working-guide).
+**Goal: a multi-hiscore speedrun.** Each strict solo Ironman account races all 22 hiscore boards at once: Overall, 20 skills and Quest Points. Each board has its own time on one clock: the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points, all 99s for Overall). Each logged-in tick adds one tick to every open board, and logged-out time adds none. The score of a plan is the sum of the 22 board times, and the planner minimizes it. Rank is not the objective. The full rules are in [the board clock](../../AGENTS.md#the-board-clock).
 
 ---
 

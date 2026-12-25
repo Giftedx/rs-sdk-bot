@@ -1,14 +1,24 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
-import { MIN_HEAP_MB, SWARM_FRESH_MS, TEST_SHARD_GB, TOOL_FLOOR_GB, cpuCapacity, cpuQuota, floorGB, heapThatFits, mainCheckout, sizedNote, swarmRuns, unitsThatFit } from './heavy-admission';
+import { SWARM_FRESH_MS, TEST_SHARD_GB, TOOL_FLOOR_GB, cpuCapacity, cpuQuota, floorGB, mainCheckout, swarmRuns, unitsThatFit } from './heavy-admission';
 
 test('nested worktree tools see the same fleet checkout as their parent', () => {
     const repo = join(import.meta.dir, '..');
     const git = Bun.spawnSync(['git', '-C', repo, 'rev-parse', '--git-common-dir'], { windowsHide: true });
     expect(mainCheckout(import.meta.dir)).toBe(git.exitCode === 0 ? mainCheckout(repo) : import.meta.dir);
+});
+
+test('a folder with a .git folder is its own main checkout, and Git is not asked', () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'heavy-main-')));
+    try {
+        // Git refuses an empty .git folder, so an answer that came from Git would be the folder of the call.
+        mkdirSync(join(root, '.git'));
+        mkdirSync(join(root, 'a', 'b'), { recursive: true });
+        expect(mainCheckout(join(root, 'a', 'b'))).toBe(root);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('CPU time quotas round down to whole capacity while permitting one process under a fractional quota', () => {
@@ -79,19 +89,6 @@ test('a job takes the memory above the floor, the wanted size at most and one un
     expect(unitsThatFit(12, 0.75, 10, TOOL_FLOOR_GB)).toBe(12);
 });
 
-test('the compiler heap is the wanted size, less when memory is short, and never under the least heap of use', () => {
-    expect(heapThatFits(2560, 16, 4)).toBe(2560);
-    expect(heapThatFits(2560, 6.5, 4)).toBe(2560);
-    expect(heapThatFits(2560, 6, 4)).toBe(2048);
-    expect(heapThatFits(2560, 5, 4)).toBe(1024);
-    expect(heapThatFits(2560, 4.5, 4)).toBe(MIN_HEAP_MB);
-    expect(heapThatFits(2560, 2.8, 4)).toBe(MIN_HEAP_MB);
-    expect(heapThatFits(2560, NaN, 4)).toBe(MIN_HEAP_MB);
-    // A wanted heap under the least heap stays as the caller gave it.
-    expect(heapThatFits(512, 16, 4)).toBe(512);
-    expect(heapThatFits(512, 2.8, 4)).toBe(512);
-});
-
 test('the floor is the fleet floor only while a swarm on this machine writes its state', () => {
     const root = mkdtempSync(join(tmpdir(), 'heavy-admission-')), now = 1_800_000_000_000;
     try {
@@ -107,8 +104,4 @@ test('the floor is the fleet floor only while a swarm on this machine writes its
             state(old); expect(swarmRuns(root, now), old).toBe(false); expect(floorGB(root, now), old).toBe(TOOL_FLOOR_GB);
         }
     } finally { rmSync(root, { recursive: true, force: true }); }
-});
-
-test('the note for a smaller job names the free memory and the floor', () => {
-    expect(sizedNote('test-shards', '8 shards', '12', 6.42, 4)).toBe('test-shards: 8 shards in place of 12: 6.4 GiB is free and the floor is 4 GiB (tools/heavy-admission.ts)');
 });

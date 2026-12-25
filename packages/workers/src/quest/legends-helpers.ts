@@ -634,11 +634,26 @@ function addPrayerPot(out: ItemAmount[], counts: Readonly<Record<number, number>
     }
 }
 
+/** The runes of one element that a charge of an orb takes, next to 3 cosmic runes. */
+export const LEGENDS_ORB_RUNES = 30;
+/** The spells that open the magic gate of the caves. The kit brings water runes, and the teleports need the air runes. */
+const LEGENDS_ORB_SPELLS = [
+    { spell: 'magic:water_orb', rune: LEGENDS_ITEMS.water, level: 56 },
+    { spell: 'magic:earth_orb', rune: LEGENDS_ITEMS.earth, level: 60 },
+    { spell: 'magic:fire_orb', rune: LEGENDS_ITEMS.fire, level: 63 },
+    { spell: 'magic:air_orb', rune: LEGENDS_ITEMS.air, level: 66 },
+] as const;
+
+/** The first orb spell that the runes and the Magic level pay for. */
+export const legendsOrbSpell = (count: (id: number) => number, magicLevel: number) =>
+    LEGENDS_ORB_SPELLS.find(s => magicLevel >= s.level && count(s.rune) >= LEGENDS_ORB_RUNES);
+
 /** Picks the solo Shilo/pre-quest bank withdrawal loadout for a Legends segment so total slots stay within 28. */
 export function shiloSwapLoadout(
     seg: 'A' | 'B' | 'B_BOWL' | 'B_SOLO' | 'B_FIGHT' | 'C' | 'E',
     bank: Readonly<Record<number, number>>,
     altarTrip = false,
+    magicLevel = 56,
 ): ItemAmount[] {
     const out: ItemAmount[] = [];
     const pickId = MINING_PICKAXES_DESC.find((id) => (bank[id] ?? 0) > 0) ?? LEGENDS_ITEMS.pick;
@@ -711,13 +726,21 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.rope, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.orb, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.water, 40);
+        // On a second way in, the first orb has taken the water runes.
+        const orbRune = legendsOrbSpell(id => bank[id] ?? 0, magicLevel)?.rune;
+        if (orbRune === LEGENDS_ITEMS.earth || orbRune === LEGENDS_ITEMS.fire) addIfAvail(out, bank, orbRune, LEGENDS_ORB_RUNES);
         addIfAvail(out, bank, LEGENDS_ITEMS.cosmic, 6);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
+        // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
+        // bank (obj_gettotal).
+        const pieces = [LEGENDS_ITEMS.crystalA, LEGENDS_ITEMS.crystalB, LEGENDS_ITEMS.crystalC, LEGENDS_ITEMS.heart, LEGENDS_ITEMS.heartGlow,
+            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone].filter(id => (bank[id] ?? 0) > 0);
+        for (const id of pieces) addIfAvail(out, bank, id, 1);
         // Leave the last potion at Shilo for the final summon.
         if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);
-        addFood(out, bank, 8);
+        addFood(out, bank, 8 - pieces.length);
         return out;
     }
     // Seg B fight (LEG_B2=1): carry the altar fare only if the bank cannot cover the fire summon.

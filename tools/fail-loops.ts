@@ -11,7 +11,7 @@ export * from '../packages/core/src/fail-loops';
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: bun tools/fail-loops.ts [hours]');
+        console.log('Prints the faults that repeat: runs that fail fast in a loop, and one error on three or more accounts.\nUsage: bun tools/fail-loops.ts [hours]   (default 2)');
         process.exit(0);
     }
     const hours = Number(argv[0] ?? 2);

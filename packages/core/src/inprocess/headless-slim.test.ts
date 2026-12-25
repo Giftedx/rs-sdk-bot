@@ -249,6 +249,37 @@ test('createShim delivers state and action results directly to BotSDK without JS
     }
 });
 
+// A target pick, a trade and the prayer guard read the refusals and results of the server from state.gameMessages.
+test('a line that a player typed never reaches the messages of the state, and sdk.getChat still gives it', async () => {
+    const { BotSDK } = await import(vendor('sdk/index.ts'));
+    const refusal = 'Someone else is fighting that.';
+    const heard = (showChat?: boolean) => {
+        const sdk = new BotSDK({ botUsername: 'direct', password: 'pw', autoLaunchBrowser: false, autoReconnect: false, showChat });
+        const typed = [1, 2, 3, 6, 7].map((type, i) => ({ type, text: refusal, sender: `Stranger ${type}`, tick: 1, observationId: i + 2, fromSelf: false }));
+        const client: any = {
+            collectBotState: (tick: number) => ({
+                tick, inGame: true, player: { name: 'direct', worldX: 3200, worldZ: 3200, level: 0 }, skills: [], inventory: [],
+                gameMessages: [{ type: 0, text: 'Welcome', sender: '', tick: 1, observationId: 1, fromSelf: false }, ...typed,
+                    { type: 4, text: 'wishes to trade with you.', sender: 'ally', tick: 1, observationId: 9, fromSelf: false }],
+            }),
+            executeBotAction: () => ({ success: true, message: 'dispatched' }),
+            setOnGameTickCallback(cb: (() => void) | null) { this._cb = cb; },
+        };
+        const shim = createShim(client, sdk);
+        shim.start();
+        client._cb();
+        const out = {
+            state: sdk.getState()!.gameMessages.map((m: { text: string }) => m.text),
+            chat: sdk.getChat({ limit: 0 }).map((m: { sender: string; text: string }) => `${m.sender}: ${m.text}`),
+        };
+        shim.stop('stopped');
+        return out;
+    };
+    expect(heard().state).toEqual(['Welcome', 'wishes to trade with you.']);
+    expect(heard().chat).toEqual([1, 2, 3, 6, 7].map(type => `Stranger ${type}: ${refusal}`));
+    expect(heard(false)).toEqual({ state: ['Welcome', 'wishes to trade with you.'], chat: [] });
+});
+
 test('releaseSessionClient clears heavy arrays while preserving status-readable fields', () => {
     const client: any = {
         ingame: false,

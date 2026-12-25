@@ -1,6 +1,5 @@
-// Direct Fleet dispatch bridging pure Brain worker routes onto the 9 unified WorkerModule engines.
-// Worker family modules are loaded lazily on first use so importing dispatch helpers does not pay
-// startup cost for unused worker families while preserving full static import-closure tracking.
+// Direct Fleet dispatch bridging pure Brain worker routes onto the 9 unified worker families.
+// The import of the workers registry loads no family module, and it keeps each family in the static import closure.
 import {
     preflightWorkerModuleStep,
     resolveAccountWorkerPlan,
@@ -15,11 +14,8 @@ import { formatStep, type Step } from '../../core/src/chain-step';
 import type { AccountPlan, PlannedStep } from '../../brain/src/contracts';
 import {
     type PreflightResult,
-    type RunOutcome,
-    type SessionCore,
     type WorkerAccountView,
     type WorkerFamily,
-    type WorkerModule,
     type WorkerWorldView,
 } from '../../workers/src/contracts';
 import { SUPPORTED_AGILITY_COURSES } from '../../workers/src/agility/courses';
@@ -33,25 +29,9 @@ import { PVP_MODES, resolvePvpStep } from '../../workers/src/pvp/route-spec';
 import { QUESTER_MODES, resolveQuesterStep, type QuesterModeSpec } from '../../workers/src/quest/modes';
 import { normalizeRunecraftConfig, RUNECRAFT_MODES, type RunecraftMode } from '../../workers/src/runecraft/types';
 // The workers registry owns the family -> WorkerModule map and its lazy loaders (one source for ids and modules).
-import { resolveWorkerModule as resolveRegisteredWorkerModule, UNIFIED_WORKER_IDS } from '../../workers/src/registry';
+import { UNIFIED_WORKER_IDS } from '../../workers/src/registry';
 
 const WORKER_FAMILY_IDS: Readonly<Record<WorkerFamily, string>> = UNIFIED_WORKER_IDS;
-
-const FAMILY_MODULE_LOADERS: Readonly<Record<WorkerFamily, () => WorkerModule<any, any, any, any>>> = Object.fromEntries(
-    (Object.keys(UNIFIED_WORKER_IDS) as WorkerFamily[]).map(family => [family, () => resolveRegisteredWorkerModule(family)]),
-) as Record<WorkerFamily, () => WorkerModule<any, any, any, any>>;
-
-const lazyUnifiedModules = {} as Record<WorkerFamily, WorkerModule<any, any, any, any>>;
-for (const family of Object.keys(FAMILY_MODULE_LOADERS) as WorkerFamily[]) {
-    const loader = FAMILY_MODULE_LOADERS[family];
-    Object.defineProperty(lazyUnifiedModules, family, {
-        enumerable: true,
-        configurable: false,
-        get: loader,
-    });
-}
-
-export const UNIFIED_WORKER_MODULES: Readonly<Record<WorkerFamily, WorkerModule<any, any, any, any>>> = lazyUnifiedModules;
 
 export interface DispatchedStepInvocation {
     readonly account: string;
@@ -105,15 +85,6 @@ const getPvpModeSet = (): ReadonlySet<string> => {
     }
     return pvpModeSetCache;
 };
-
-export function resolveWorkerModule(family: WorkerFamily): WorkerModule<any, any, any, any> {
-    const loader = FAMILY_MODULE_LOADERS[family];
-    const mod = loader ? loader() : undefined;
-    if (!mod || mod.family !== family) {
-        throw new Error(`Missing unified WorkerModule for family "${family}"`);
-    }
-    return mod;
-}
 
 function workerIdForFamily(family: WorkerFamily): string {
     const id = WORKER_FAMILY_IDS[family];
@@ -401,76 +372,6 @@ export interface DispatchPlanContext extends WorkerRoutingContext {
 }
 
 export { preflightWorkerModuleStep, resolveWorkerModuleConfig };
-
-export function preflightAccountDispatch(
-    acct: WorkerAccountView,
-    dispatched: DispatchedAccountPlan,
-    world: WorkerWorldView,
-): PreflightResult {
-    const firstStep = dispatched.steps[0];
-    const firstRoute = dispatched.route.steps[0];
-    if (!firstStep || !firstRoute) return { ok: true, blockers: [] };
-    return preflightWorkerModuleStep(acct, firstRoute, firstStep.step, world);
-}
-
-export async function runWorkerModuleStep<Sess = any>(
-    route: WorkerRouteStep,
-    session: Sess,
-    opts?: { readonly account?: WorkerAccountView; readonly world?: WorkerWorldView },
-): Promise<RunOutcome> {
-    const dispatched = dispatchWorkerStep(route);
-    const cfg = resolveWorkerModuleConfig(route, dispatched.step);
-    const activityId = route.activityId ?? route.routeKey;
-    if (!cfg) {
-        return {
-            kind: 'worker_defect',
-            activityId,
-            account: route.account,
-            ticksElapsed: 0,
-            faultSignature: 'missing_module_config',
-            detail: `step "${route.routeKey}" requires subprocess script ${dispatched.step.script}`,
-        };
-    }
-    const mod = resolveWorkerModule(route.family);
-    if (opts?.account && opts?.world) {
-        const pre = mod.preflight(opts.account, cfg, opts.world);
-        if (!pre.ok) {
-            if (pre.missingItems && pre.missingItems.length > 0) {
-                return {
-                    kind: 'missing_supply',
-                    activityId,
-                    account: route.account,
-                    ticksElapsed: 0,
-                    missing: pre.missingItems.map((m) => ({
-                        itemId: m.itemId,
-                        required: m.count,
-                        available: 0,
-                        ...(m.itemName ? { itemName: m.itemName } : {}),
-                    })),
-                    summary: pre.blockers.map((b) => b.message).join('; '),
-                };
-            }
-            if (pre.blockers.some((b) => b.kind === 'unreachable_tile')) {
-                return {
-                    kind: 'location_stranded',
-                    activityId,
-                    account: route.account,
-                    ticksElapsed: 0,
-                    detail: pre.blockers.map((b) => b.message).join('; '),
-                };
-            }
-            return {
-                kind: 'worker_defect',
-                activityId,
-                account: route.account,
-                ticksElapsed: 0,
-                faultSignature: `preflight_${pre.blockers[0]?.kind ?? 'blocked'}`,
-                detail: pre.blockers.map((b) => b.message).join('; ') || 'worker preflight failed',
-            };
-        }
-    }
-    return await mod.run(session, cfg);
-}
 
 export function dispatchAccountPlan(
     plan: AccountPlan,

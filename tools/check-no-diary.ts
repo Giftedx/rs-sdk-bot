@@ -1,4 +1,4 @@
-// No-diary rule (AGENTS.md "Keep knowledge small"): docs, plans, research and configs state what is true now. Git
+// No-diary rule (AGENTS.md "Knowledge"): docs, plans, research and configs state what is true now. Git
 // commits are the only history. This check flags history in prose: dates, before/after wording, update logs and
 // attempt stories. Text in backticks, quotes and link targets is exempt (paths, game text, file names). TypeScript
 // comments get the date rule only: the wording rules would flag present-tense code words such as "no longer".
@@ -115,8 +115,7 @@ export function check(root: string) {
     const swarm = join(root, 'swarm.json');
     if (existsSync(swarm) && statSync(swarm).isFile()) {
         const plan = JSON.parse(readFileSync(swarm, 'utf8'));
-        // Generated job notes are rewritten on every pass, so only hand-written notes are checked.
-        const notes = (plan.jobs ?? []).filter((j: { note?: string; autopilot?: string }) => j.note && !j.autopilot).map((j: { note: string; account?: string }, i: number) => ({ line: i + 1, id: 'job-note', text: `${j.account ?? '?'}: ${j.note.slice(0, 120)}` }));
+        const notes = (plan.jobs ?? []).filter((j: { note?: string }) => j.note).map((j: { note: string; account?: string }, i: number) => ({ line: i + 1, id: 'job-note', text: `${j.account ?? '?'}: ${j.note.slice(0, 120)}` }));
         results.push({ file: 'swarm.json', flags: notes });
     }
     return results.filter(r => r.flags.length);
@@ -142,7 +141,7 @@ export async function checkAsync(root: string) {
     }
     if (swarmText !== null) {
         const plan = JSON.parse(swarmText);
-        const notes = (plan.jobs ?? []).filter((j: { note?: string; autopilot?: string }) => j.note && !j.autopilot).map((j: { note: string; account?: string }, i: number) => ({ line: i + 1, id: 'job-note', text: `${j.account ?? '?'}: ${j.note.slice(0, 120)}` }));
+        const notes = (plan.jobs ?? []).filter((j: { note?: string }) => j.note).map((j: { note: string; account?: string }, i: number) => ({ line: i + 1, id: 'job-note', text: `${j.account ?? '?'}: ${j.note.slice(0, 120)}` }));
         if (notes.length) results.push({ file: 'swarm.json', flags: notes });
     }
     return results;

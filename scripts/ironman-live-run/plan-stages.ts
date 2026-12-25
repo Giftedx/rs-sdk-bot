@@ -271,6 +271,11 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
+/** One weapon poison for the dragon dagger of the Slayer row: extra, so the row passes without it. */
+export const WEAPON_POISON_STEP: RowStep = {
+    text: 'scripts/route/weapon-poison.ts', extra: true, skipIfOwnedIds: [187, 1231, 5698],
+    needsLevel: { skill: 'Herblore', level: 60 }, skipAtLevel: { skill: 'Slayer', level: 99 },
+};
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
@@ -1094,7 +1099,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank, and
         // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
         spareAlch: SLAYER_SALE_RUNES,
-        steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
+        steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
         evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
@@ -1115,7 +1120,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             sweep('routequest', 'In Search of the Myreque'), sweep('hauntedmine', 'Haunted Mine'),
             { text: 'scripts/route/morytania-prep.ts exit' },
         ],
-        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:ironman-mortton-exit (one store trip and the teleport out), extra:ironman-hauntedmine-exit-last-law (the last law pays the way out), extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
+        evidence: 'research/quest-points-board.md (the 5 quests of the row; morytania-prep + 50 banked essence supply them); extra:ironman-mortton-exit (one store trip and the teleport out), extra:sweep-mortton-coins-again (the repair after an empty purse), extra:ironman-hauntedmine-exit-last-law (the last law pays the way out), extra:sweep-mortton-nature-later and extra:sweep-hauntedmine-nature-later (both before Nature Spirit)',
     },
     'cooks-assistant': {
         steps: [
@@ -1227,7 +1232,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: 'nearest',
         // In an order with Slayer 99 before this row the dragon dagger pays 14,400 coins, about 700 ticks of the knight farm.
         spareAlch: '',
-        steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }],
+        steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }, WEAPON_POISON_STEP],
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },
@@ -1398,8 +1403,7 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
     return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * GIANT_PRAYER_XP_PER_TICK;
 }
 
-const RUN = 'scripts/ironman-live-run';
-export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
+export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
 export const STAGED_HELPER: Readonly<Record<string, string>> = {
     'qp-free-early': 'quest_arrav_staged',

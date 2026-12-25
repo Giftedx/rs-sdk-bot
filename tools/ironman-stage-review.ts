@@ -39,9 +39,9 @@
 // causes that the stage logs and the route-chain segment logs name: route-service timeouts, no route, quest step
 // retries, shops at stock 0, depleted spawns, contested spots and waits offline.
 //
-// Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>]
+// Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]
 //          [--measure] [--trace <dir>]...
-//        bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...
+//        bun tools/ironman-stage-review.ts --shared [--accounts A,B] [--root <checkout>] [--trace <dir>]...
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { constants as zlibConstants, createGunzip, gunzipSync } from 'node:zlib';
@@ -664,7 +664,7 @@ async function shared(root: string, traceDirs: readonly string[], accounts?: rea
     const schedule = planSchedule();
     const order = schedule.order.map(st => ({ row: st.id, openBoards: schedule.boards.filter(b => b.finish === null || b.finish > st.start).length }));
     const want = new Set((accounts ?? [...PROTECTED_IRONMAN_ACCOUNTS]).map(a => a.toLowerCase()));
-    console.log(`SHARED order: the default plan order (${order.length} rows; MoreHaggis has no order of its own in ironman-seeds.json); accounts ${[...want].join(',')}`);
+    console.log(`SHARED order: the default plan order (${order.length} rows); accounts ${[...want].join(',')}`);
 
     // Live: each record of an account, cut at its row marks, or all of it as the one row whose stage overlaps it. A stage
     // runs from its START header in the stage logs to the next START header of the account (a running stage has no
@@ -759,8 +759,8 @@ async function shared(root: string, traceDirs: readonly string[], accounts?: rea
 
 if (import.meta.main) {
     if (process.argv.includes('--help')) {
-        console.log('Usage: bun tools/ironman-stage-review.ts <row> [--accounts HaggisIron,IronKilt] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...');
-        console.log('       bun tools/ironman-stage-review.ts --shared [--accounts HaggisIron,IronKilt] [--root <checkout>] [--trace <dir>]...');
+        console.log('Shows where the ticks of one plan row went, in each run that passed it. --shared adds up the waste of all rows.\nUsage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...');
+        console.log('       bun tools/ironman-stage-review.ts --shared [--accounts A,B] [--root <checkout>] [--trace <dir>]...');
         process.exit(0);
     }
     await main(process.argv.slice(2));

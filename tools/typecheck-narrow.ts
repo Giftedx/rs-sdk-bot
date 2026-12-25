@@ -1,19 +1,18 @@
-// Type-checks the named files and their reverse importers (following re-exporting barrels transitively), not the
-// whole project. Imported files are loaded for types, but their own diagnostics are reported only when they are
-// targets; the full CI type check covers the rest. Uses a warm local TypeScript LanguageService daemon (`tools/tsc-daemon.mjs`)
-// for sub-second checks across edits, with automatic fallback to `tools/fast-tsc.mjs`.
-// Usage: bun tools/typecheck-narrow.ts [--native] [--heap MB] [--no-cache] [--no-daemon] [file ...]
-// --native runs TypeScript 7 on the selected files and their imports, without the JS diagnostic cache.
+// Type-checks the named files and their reverse importers (following re-exporting barrels transitively), not the whole
+// project. The compiler also checks each file that these import, so an error there fails the check too. The full type
+// check in CI covers the rest. The compiler is native TypeScript 7 (tools/fast-tsc.mjs).
+// A pass is kept: the same files with the same content pass again with no compiler.
+// Usage: bun tools/typecheck-narrow.ts [--no-cache] [file ...]
 //   No file: the changed and untracked files relative to the merge base with origin/master.
-//   --heap  memory cap hint in MB (default 2560), bounded by available memory above the floor (tools/heavy-admission.ts).
-// The whole-project check stays `bun run typecheck`. Run it on GitHub Actions CI.
+// Exit code 0: pass. 1 or 2: fail. 3: not run, because too little memory is free beside the live fleet.
+// The whole-project check is `bun run typecheck`. Run it on GitHub Actions CI.
 import {createHash,randomBytes} from 'node:crypto';
-import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,renameSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,posix,resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {COLLISION_DATA_SUFFIX,runTypecheck} from './fast-tsc.mjs';
-import {DAEMON_PROTOCOL_VERSION,daemonScriptHash} from './tsc-daemon.mjs';
-import {floorGB,freeGB,heapThatFits,sizedNote} from './heavy-admission';
+import {releaseLease,takeLease} from '../packages/core/src/controllers';
+import {FREE_FLOOR_GB} from '../packages/core/src/memory';
+import {collisionStub,runNative} from './fast-tsc.mjs';
+import {freeGB,mainCheckout,swarmRuns} from './heavy-admission';
 
 const slash=(p:string)=>p.replace(/\\/g,'/');
 
@@ -36,8 +35,6 @@ const FULL_PROJECT_FILES=new Set([
     'bun.lock',
     'tools/fast-tsc.mjs',
     'tools/fast-tsc.d.mts',
-    'tools/tsc-daemon.mjs',
-    'tools/tsc-daemon.d.mts',
 ]);
 
 export function isFullProjectTrigger(relPath:string):boolean{
@@ -192,25 +189,6 @@ function readImportSpecs(
     return result;
 }
 
-/** Finds project TypeScript files that directly import any file in `targetFiles` (1-hop reverse dependents). */
-export function reverseImporters(
-    targetFiles:readonly string[],
-    root:string,
-    candidateFiles?:readonly string[],
-    graphCachePath?:string,
-):string[]{
-    const targets=new Set(targetFiles.map(slash));
-    if(!targets.size)return [];
-    const candidates=candidateFiles??projectTsFiles(root);
-    const specMap=readImportSpecs(root,candidates,graphCachePath);
-    const out:string[]=[];
-    for(const [rel,{specs}] of specMap){
-        if(targets.has(rel))continue;
-        if(specs.some(s=>resolveRelImport(rel,s).some(c=>targets.has(c))))out.push(rel);
-    }
-    return out.sort();
-}
-
 /**
  * Expands changed/named files with their reverse importers, following re-exporting barrel modules transitively
  * so breaking an exported type behind a barrel (`leaf -> barrel -> caller`) checks every downstream caller.
@@ -308,23 +286,21 @@ export function narrowTargets(
 
 // A project file that takes the compiler options of the root project and checks only `files`. The paths are absolute,
 // because `.practice` can be a link to the folder of a different checkout.
-export function narrowConfig(root:string,files:string[],typeRoot:string,buildInfoFile?:string){
+export function narrowConfig(root:string,files:string[],typeRoot:string){
     return {
         extends:slash(join(root,'tsconfig.json')),
-        compilerOptions:{
-            typeRoots:[slash(typeRoot)],
-            ...(buildInfoFile?{incremental:true,tsBuildInfoFile:slash(buildInfoFile)}:{}),
-        },
+        compilerOptions:{typeRoots:[slash(typeRoot)]},
         include:[] as string[],
         files:files.map(f=>slash(resolve(root,f))),
     };
 }
 
 export async function compilerModules(root:string,mainRoot:()=>string|Promise<string>):Promise<string|undefined>{
+    const installed=(modules:string)=>existsSync(join(modules,'typescript-native','package.json'));
     const local=join(root,'node_modules');
-    if(existsSync(join(local,'typescript','lib','tsc.js')))return local;
+    if(installed(local))return local;
     const main=join(await mainRoot(),'node_modules');
-    return existsSync(join(main,'typescript','lib','tsc.js'))?main:undefined;
+    return installed(main)?main:undefined;
 }
 
 type PassCacheEntry={files:string[];deps:string[];digest:string;at:number};
@@ -368,13 +344,13 @@ export function computeNarrowDigest(
     h.update('|candidates|\0');
     for(const f of candidateFiles){h.update(slash(f));h.update('\0');}
     h.update('|meta|\0');
-    for(const meta of ['tsconfig.json','package.json','bun.lock','tools/fast-tsc.mjs','tools/fast-tsc.d.mts','tools/tsc-daemon.mjs','tools/tsc-daemon.d.mts']){
+    for(const meta of FULL_PROJECT_FILES){
         const p=join(root,meta);
         if(existsSync(p)){if(!hashBytes(h,p))return null;}
         else{h.update(meta);h.update(':missing\0');}
     }
     h.update('|deps|\0');
-    const sortedDeps=[...new Set(deps.map(d=>slash(resolve(root,d))))].filter(d=>!d.endsWith(COLLISION_DATA_SUFFIX)).sort();
+    const sortedDeps=[...new Set(deps.map(d=>slash(resolve(root,d))))].sort();
     for(const dep of sortedDeps){
         if(!hashBytes(h,dep))return null;
     }
@@ -394,349 +370,78 @@ function writePassCache(cachePath:string,cache:PassCacheFile):void{
     writeAtomicJson(cachePath,{version:1,entries:Object.fromEntries(sorted)});
 }
 
-type DaemonState={version:number;scriptHash?:string;pid:number;port:number;token:string;root:string;tsconfigPath:string;modulesDir:string};
-
-function readDaemonState(statePath:string,root:string,modules:string,expectedScriptHash:string):{state:DaemonState|null;stale:DaemonState|null}{
-    try{
-        const s=JSON.parse(readFileSync(statePath,'utf8')) as DaemonState;
-        if(!s||!Number.isInteger(s.port)||s.port<=0||typeof s.token!=='string')return {state:null,stale:null};
-        if(
-            s.version===DAEMON_PROTOCOL_VERSION
-            &&s.scriptHash===expectedScriptHash
-            &&s.root===slash(resolve(root))
-            &&s.modulesDir===slash(resolve(modules))
-        )return {state:s,stale:null};
-        return {state:null,stale:s};
-    }catch{/* no daemon */}
-    return {state:null,stale:null};
-}
-
-async function queryWarmDaemon(opts:{
-    root:string;
-    modules:string;
-    cacheDir:string;
-    heapLimit:number;
-    targetFiles:string[];
-    allFiles:string[];
-    spawnIfMissing:boolean;
-}):Promise<{exitCode:number;diagnosticsText:string;loadedFiles:string[];warm:boolean}|null>{
-    const statePath=join(opts.cacheDir,'daemon.json');
-    const expectedScriptHash=daemonScriptHash();
-    const postCheck=async (state:DaemonState)=>{
-        const res=await fetch(`http://127.0.0.1:${state.port}/check`,{
-            method:'POST',
-            headers:{'content-type':'application/json','x-tsc-token':state.token},
-            body:JSON.stringify({targetFiles:opts.targetFiles,allFiles:opts.allFiles,pretty:false}),
-            signal:AbortSignal.timeout(120_000),
-        });
-        if(!res.ok)return null;
-        return (await res.json()) as {exitCode:number;diagnosticsText:string;loadedFiles:string[]};
-    };
-
-    const {state:existing,stale}=readDaemonState(statePath,opts.root,opts.modules,expectedScriptHash);
-    if(existing){
-        try{
-            const hit=await postCheck(existing);
-            if(hit)return {...hit,warm:true};
-        }catch{/* dead daemon, respawn below */}
-    }else if(stale){
-        // Script hash or protocol version changed: stop stale daemon before starting a fresh one.
-        await fetch(`http://127.0.0.1:${stale.port}/shutdown`,{
-            method:'POST',
-            headers:{'x-tsc-token':stale.token},
-            signal:AbortSignal.timeout(1_500),
-        }).catch(()=>{});
-    }
-    if(!opts.spawnIfMissing)return null;
-
-    mkdirSync(opts.cacheDir,{recursive:true});
-    try{rmSync(statePath,{force:true});}catch{/* ignore */}
-    try{
-        const child=Bun.spawn(
-            [
-                'node',
-                join(import.meta.dir,'tsc-daemon.mjs'),
-                '--root',opts.root,
-                '--tsconfig',join(opts.root,'tsconfig.json'),
-                '--modules',opts.modules,
-                '--state',statePath,
-            ],
-            {
-                env:{...process.env,NODE_OPTIONS:`--max-old-space-size=${opts.heapLimit}`},
-                stdout:'ignore',
-                stderr:'ignore',
-                stdin:'ignore',
-                windowsHide:true,
-            },
-        );
-        child.unref();
-    }catch{
-        return null;
-    }
-
-    const deadline=Date.now()+4_000;
-    while(Date.now()<deadline){
-        const {state:started}=readDaemonState(statePath,opts.root,opts.modules,expectedScriptHash);
-        if(started){
-            try{
-                const hit=await postCheck(started);
-                if(hit)return {...hit,warm:false};
-            }catch{/* retry until listening */}
-        }
-        await Bun.sleep(40);
-    }
-    return null;
-}
-
-export async function shutdownWarmDaemon(cacheDir:string):Promise<void>{
-    const statePath=join(cacheDir,'daemon.json');
-    try{
-        const s=JSON.parse(readFileSync(statePath,'utf8')) as DaemonState;
-        if(s?.port&&s?.token){
-            await fetch(`http://127.0.0.1:${s.port}/shutdown`,{
-                method:'POST',
-                headers:{'x-tsc-token':s.token},
-                signal:AbortSignal.timeout(2_000),
-            }).catch(()=>{});
-        }
-    }catch{/* already stopped */}
-}
-
-function runColdFastTsc(opts:{
-    inProcess?:boolean;
-    root:string;
-    dir:string;
-    files:string[];
-    modules:string;
-    limit:number;
-}):{exitCode:number;diagText:string;loadedFiles:string[]}{
-    mkdirSync(opts.dir,{recursive:true});
-    const nonce=`${process.pid}-${randomBytes(4).toString('hex')}`;
-    const config=join(opts.dir,`tsconfig-${nonce}.json`);
-    const targetsPath=join(opts.dir,`targets-${nonce}.json`);
-    const loadedPath=join(opts.dir,`loaded-${nonce}.json`);
-    const targetFiles=opts.files.map(f=>resolve(opts.root,f));
-
-    try{
-        writeFileSync(config,JSON.stringify(narrowConfig(opts.root,opts.files,join(opts.modules,'@types'),join(opts.dir,'tsconfig.tsbuildinfo')),null,1));
-        if(opts.inProcess){
-            const res=runTypecheck({tsconfigPath:config,targetFiles,modulesDir:opts.modules});
-            return {exitCode:res.exitCode,diagText:res.diagnosticsText,loadedFiles:res.loadedFiles};
-        }
-        writeFileSync(targetsPath,JSON.stringify(targetFiles));
-
-        let exitCode:number|null=null;
-        let diagText='';
-        let loadedFiles:string[]=[];
-        try{
-            const run=Bun.spawnSync(
-                ['node',join(import.meta.dir,'fast-tsc.mjs'),'-p',config,'--modules',opts.modules,'--targets',targetsPath,'--loaded-out',loadedPath,'--pretty','false'],
-                {env:{...process.env,NODE_OPTIONS:`--max-old-space-size=${opts.limit}`},stdout:'pipe',stderr:'pipe',windowsHide:true},
-            );
-            if(run.exitCode!==null&&run.exitCode!==undefined){
-                exitCode=run.exitCode;
-                const out=run.stdout?.toString()??'';
-                const err=run.stderr?.toString()??'';
-                diagText=out&&err?`${out}\n${err}`:out||err;
-                if(exitCode===0){
-                    try{
-                        const parsed=JSON.parse(readFileSync(loadedPath,'utf8'));
-                        if(Array.isArray(parsed))loadedFiles=parsed.map(String);
-                    }catch{/* missing loaded-out skips cache */}
-                }
-            }
-        }catch{/* node spawn unavailable, fall back to in-process runTypecheck */}
-
-        if(exitCode===null){
-            const res=runTypecheck({tsconfigPath:config,targetFiles,modulesDir:opts.modules});
-            exitCode=res.exitCode;
-            diagText=res.diagnosticsText;
-            loadedFiles=res.loadedFiles;
-        }
-        return {exitCode,diagText,loadedFiles};
-    }finally{
-        for(const p of [config,targetsPath,loadedPath])try{rmSync(p,{force:true});}catch{/* ignore */}
+// The memory that the compiler holds for some seconds: for a list of files, and for the whole project.
+const CHECK_GB=1.5,PROJECT_GB=4;
+// On the PC of the fleet one check runs at a time, and it leaves free what the live run needs at a stage edge
+// (FREE_FLOOR_GB + 0.5, scripts/ironman-live-run/live-runner.ts). Returns the end of the turn, or why there is no turn.
+export async function takeTurn(root:string,gb:number,deps:{swarm?:boolean;free?:()=>number;waitMs?:number}={}):Promise<(()=>void)|string>{
+    const main=mainCheckout(root);
+    if(!(deps.swarm??swarmRuns(main)))return ()=>{};
+    const lock=join(main,'.practice','typecheck-narrow.lock'),until=Date.now()+(deps.waitMs??60_000);
+    for(const need=FREE_FLOOR_GB+0.5+gb;;await Bun.sleep(500)){
+        const free=(deps.free??freeGB)();
+        if(free>=need&&takeLease(lock,process.pid,{staleMs:120_000}))return ()=>releaseLease(lock);
+        if(Date.now()>=until)return free<need?`${free.toFixed(1)} GiB is free, and beside the live fleet the check needs ${need} GiB`:'a different check runs';
     }
 }
 
 export type NarrowCheckResult={
     exitCode:number;
     cached:boolean;
-    daemon?:boolean;
+    refused?:string;
     changed:string[];
     deleted:string[];
     files:string[];
-    elapsedMs:number;
-    admissionNote?:string;
 };
 
-export function runNarrowCheck(opts:{
-    /** For bounded fixtures. The CLI keeps its heap-limited compiler process. */
-    inProcess?:boolean;
+export async function runNarrowCheck(opts:{
     root:string;
     listed:readonly string[];
     modules:string;
     cacheDir?:string;
-    heap?:number;
     noCache?:boolean;
-    onDiagnosticText?:(text:string)=>void;
-}):NarrowCheckResult{
-    const t0=performance.now();
-    const dir=opts.cacheDir??join(opts.root,'.practice','typecheck-narrow');
-    const graphCachePath=opts.noCache?undefined:join(dir,'import-graph.json');
-    const candidates=projectTsFiles(opts.root);
-    const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates,graphCachePath);
-    if(!files.length){
-        return {exitCode:0,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0};
-    }
-    const passCachePath=join(dir,'pass-cache.json');
-    const targetKey=createHash('sha256').update(files.join('\0')).digest('hex').slice(0,24);
-
-    if(!opts.noCache){
-        const cache=readPassCache(passCachePath);
-        const hit=cache.entries[targetKey];
-        if(hit){
-            const digest=computeNarrowDigest(opts.root,files,hit.deps,opts.modules,candidates);
-            if(digest!==null&&digest===hit.digest){
-                hit.at=Date.now();
-                try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
-                return {exitCode:0,cached:true,changed,deleted,files,elapsedMs:performance.now()-t0};
-            }
-        }
-    }
-
-    const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
-    const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
-    const {exitCode,diagText,loadedFiles}=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit,inProcess:opts.inProcess});
-
-    if(diagText)opts.onDiagnosticText?.(diagText);
-    if(exitCode===0&&!opts.noCache&&loadedFiles.length){
-        const deps=loadedFiles.filter(f=>!f.endsWith(COLLISION_DATA_SUFFIX));
-        const digest=computeNarrowDigest(opts.root,files,deps,opts.modules,candidates);
-        if(digest!==null){
-            const cache=readPassCache(passCachePath);
-            cache.entries[targetKey]={files,deps,digest,at:Date.now()};
-            try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
-        }
-    }
-    return {exitCode,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
-}
-
-/** Async narrow check that uses the warm persistent TypeScript daemon when available, falling back cleanly to fast-tsc. */
-export async function runNarrowCheckAsync(opts:{
-    root:string;
-    listed:readonly string[];
-    modules:string;
-    native?:boolean;
-    cacheDir?:string;
-    heap?:number;
-    noCache?:boolean;
-    daemon?:boolean;
     onDiagnosticText?:(text:string)=>void;
 }):Promise<NarrowCheckResult>{
-    const t0=performance.now();
     const dir=opts.cacheDir??join(opts.root,'.practice','typecheck-narrow');
-    const graphCachePath=opts.noCache?undefined:join(dir,'import-graph.json');
     const candidates=projectTsFiles(opts.root);
-    const {changed,deleted,files}=narrowTargets(opts.listed,opts.root,candidates,graphCachePath);
-    if(!files.length){
-        return {exitCode:0,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0};
-    }
-    const heap=opts.heap??2560,free=freeGB(),floor=floorGB(opts.root),limit=heapThatFits(heap,free,floor);
-    const admissionNote=limit<heap?sizedNote('typecheck-narrow',`a ${limit} MB heap`,`${heap} MB`,free,floor):undefined;
-    if(opts.native){
-        const config=join(dir,`native-${randomBytes(8).toString('hex')}.json`);
-        mkdirSync(dir,{recursive:true});
-        try{
-            const project=narrowConfig(opts.root,files,join(opts.modules,'@types'));
-            writeFileSync(config,JSON.stringify(project));
-            // Resolve the same binary as the package launcher without a second runtime.
-            const pkg=join(opts.modules,'typescript-native');
-            let compiler=['node',join(pkg,'bin','tsc')];
-            try{
-                const {default:getExePath}=await import(pathToFileURL(join(pkg,'lib','getExePath.js')).href);
-                compiler=[getExePath()];
-            }catch{/* Fall back to the package launcher for other layouts. */}
-            const result=Bun.spawnSync([...compiler,'-p',config,'--pretty','false'],{
-                cwd:opts.root,windowsHide:true,stdout:'pipe',stderr:'pipe',
-                env:{...process.env,GOMEMLIMIT:`${limit}MiB`},
-            });
-            opts.onDiagnosticText?.(result.stdout.toString()+result.stderr.toString());
-            return {exitCode:result.exitCode??1,cached:false,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
-        }finally{rmSync(config,{force:true});}
-    }
+    const {changed,deleted,files,fullProject}=narrowTargets(opts.listed,opts.root,candidates,opts.noCache?undefined:join(dir,'import-graph.json'));
+    const result=(exitCode:number,more:{cached?:boolean;refused?:string}={})=>({cached:false,...more,exitCode,changed,deleted,files});
+    if(!files.length)return result(0);
+
     const passCachePath=join(dir,'pass-cache.json');
     const targetKey=createHash('sha256').update(files.join('\0')).digest('hex').slice(0,24);
-
-    if(!opts.noCache){
+    const keep=(entry:PassCacheEntry)=>{
         const cache=readPassCache(passCachePath);
-        const hit=cache.entries[targetKey];
-        if(hit){
-            const digest=computeNarrowDigest(opts.root,files,hit.deps,opts.modules,candidates);
-            if(digest!==null&&digest===hit.digest){
-                hit.at=Date.now();
-                try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
-                return {exitCode:0,cached:true,changed,deleted,files,elapsedMs:performance.now()-t0};
-            }
+        cache.entries[targetKey]=entry;
+        try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
+    };
+    const digestOf=(deps:readonly string[])=>computeNarrowDigest(opts.root,files,deps,opts.modules,candidates);
+    if(!opts.noCache){
+        const hit=readPassCache(passCachePath).entries[targetKey];
+        if(hit&&digestOf(hit.deps)===hit.digest){
+            keep({...hit,at:Date.now()});
+            return result(0,{cached:true});
         }
     }
 
-    let exitCode:number;
-    let diagText:string;
-    let loadedFiles:string[];
-    let usedDaemon=false;
-
-    const wantDaemon=opts.daemon??(process.env.TSC_DAEMON!=='0'&&!process.env.CI);
-    const daemonRes=wantDaemon
-        ?await queryWarmDaemon({
-            root:opts.root,
-            modules:opts.modules,
-            cacheDir:dir,
-            heapLimit:limit,
-            targetFiles:files,
-            allFiles:candidates,
-            spawnIfMissing:true,
-        })
-        :null;
-
-    if(daemonRes){
-        exitCode=daemonRes.exitCode;
-        diagText=daemonRes.diagnosticsText;
-        loadedFiles=daemonRes.loadedFiles;
-        usedDaemon=true;
-    }else{
-        const cold=runColdFastTsc({root:opts.root,dir,files,modules:opts.modules,limit});
-        exitCode=cold.exitCode;
-        diagText=cold.diagText;
-        loadedFiles=cold.loadedFiles;
+    const turn=await takeTurn(opts.root,fullProject?PROJECT_GB:CHECK_GB);
+    if(typeof turn==='string')return result(3,{refused:turn});
+    const run=await runNative({root:opts.root,project:narrowConfig(opts.root,files,join(opts.modules,'@types')),modulesDir:opts.modules,listFiles:!opts.noCache}).finally(turn);
+    if(run.diagnosticsText)opts.onDiagnosticText?.(run.diagnosticsText);
+    if(run.exitCode===0&&run.files.length){
+        const stub=slash(collisionStub(resolve(opts.root))),deps=run.files.filter(f=>f!==stub),digest=digestOf(deps);
+        if(digest!==null)keep({files,deps,digest,at:Date.now()});
     }
-
-    if(diagText)opts.onDiagnosticText?.(diagText);
-    if(exitCode===0&&!opts.noCache&&loadedFiles.length){
-        const deps=loadedFiles.filter(f=>!f.endsWith(COLLISION_DATA_SUFFIX));
-        const digest=computeNarrowDigest(opts.root,files,deps,opts.modules,candidates);
-        if(digest!==null){
-            const cache=readPassCache(passCachePath);
-            cache.entries[targetKey]={files,deps,digest,at:Date.now()};
-            try{writePassCache(passCachePath,cache);}catch{/* cache write is optional */}
-        }
-    }
-    return {exitCode,cached:false,daemon:usedDaemon,changed,deleted,files,elapsedMs:performance.now()-t0,admissionNote};
+    return result(run.exitCode);
 }
 
 if(import.meta.main){
-    const started=performance.now();
+    const started=performance.now(),usage='Usage: bun tools/typecheck-narrow.ts [--no-cache] [file ...]';
     const root=join(import.meta.dir,'..'),argv=process.argv.slice(2);
-    if(argv.includes('--help')||argv.includes('-h')){console.log('Usage: bun tools/typecheck-narrow.ts [--native] [--heap MB] [--no-cache] [--no-daemon] [file ...]');process.exit(0);}
-    const nativeIdx=argv.indexOf('--native');
-    const native=nativeIdx>=0?(argv.splice(nativeIdx,1),true):false;
-    const h=argv.indexOf('--heap');
-    const heap=h>=0?Number(argv.splice(h,2)[1]):2560;
-    if(!Number.isInteger(heap)||heap<256){console.error('typecheck-narrow: --heap needs a number of MB, 256 or more');process.exit(2);}
-    const noCacheIdx=argv.indexOf('--no-cache');
-    const noCache=noCacheIdx>=0?(argv.splice(noCacheIdx,1),true):false;
-    const noDaemonIdx=argv.indexOf('--no-daemon');
-    const noDaemon=noDaemonIdx>=0?(argv.splice(noDaemonIdx,1),true):false;
+    if(argv.includes('--help')||argv.includes('-h')){console.log(usage);process.exit(0);}
+    const noCache=argv.includes('--no-cache'),named=argv.filter(a=>a!=='--no-cache'),unknown=named.find(a=>a.startsWith('-'));
+    // An unknown option must stop the check: as a file name it would read as "nothing to check".
+    if(unknown){console.error(`typecheck-narrow: unknown option ${unknown}\n${usage}`);process.exit(2);}
     // A git command that fails must stop the check. An empty file list from a failed command reads as "nothing to check".
     const git=async(...a:string[])=>{
         const r=Bun.spawn(['git','-C',root,...a],{stdout:'pipe',stderr:'pipe',windowsHide:true});
@@ -745,29 +450,16 @@ if(import.meta.main){
         return stdout;
     };
     // --no-renames lists a rename as the deleted old path and the added new path, so importers of the old path are checked.
-    const listed=argv.length?argv:(await Promise.all([
-        git('diff','-z','--name-only','--no-renames','--merge-base','origin/master'),
+    const listed=named.length?named:(await Promise.all([
+        git('diff','-z','--name-only','--no-renames','--ignore-submodules=all','--merge-base','origin/master'),
         git('ls-files','-z','--others','--exclude-standard'),
     ])).flatMap(paths=>paths.split('\0'));
     // A worktree with no install uses the compiler of the main checkout.
     const modules=await compilerModules(root,async()=>dirname(resolve(root,(await git('rev-parse','--git-common-dir')).trim())));
-    if(!modules){console.error(`typecheck-narrow: node_modules/typescript is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
-    const out=await runNarrowCheckAsync({
-        root,
-        listed,
-        modules,
-        native,
-        heap,
-        noCache,
-        daemon:noDaemon?false:undefined,
-        onDiagnosticText:text=>process.stdout.write(text),
-    });
+    if(!modules){console.error(`typecheck-narrow: node_modules/typescript-native is missing in ${root} and its main checkout. Run bun install.`);process.exit(2);}
+    const out=await runNarrowCheck({root,listed,modules,noCache,onDiagnosticText:text=>process.stdout.write(text)});
     if(!out.files.length){console.log(`typecheck-narrow: no changed .ts file${out.deleted.length?` and no importer of ${out.deleted.length} deleted`:''}, nothing to check`);process.exit(0);}
-    if(out.admissionNote)console.log(out.admissionNote);
-    const elapsed=performance.now()-started;
-    const secs=elapsed<1000?`${Math.round(elapsed)} ms`:`${(elapsed/1000).toFixed(2)} s`;
-    const tag=out.cached?', cached':out.daemon?', warm-daemon':'';
-    console.log(`typecheck-narrow: ${out.changed.length} changed + ${out.deleted.length?`${out.deleted.length} deleted + `:''}${out.files.length-out.changed.length} reverse importers (${out.files.length} total${tag}), exit ${out.exitCode}, ${secs}`);
+    if(out.refused){console.error(`typecheck-narrow: not run: ${out.refused}. Push the branch: the type check of CI covers it.`);process.exit(out.exitCode);}
+    console.log(`typecheck-narrow: ${out.changed.length} changed + ${out.deleted.length?`${out.deleted.length} deleted + `:''}${out.files.length-out.changed.length} reverse importers (${out.files.length} total${out.cached?', cached':''}), exit ${out.exitCode}, ${((performance.now()-started)/1000).toFixed(2)} s`);
     process.exit(out.exitCode);
 }
-

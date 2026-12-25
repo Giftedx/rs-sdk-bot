@@ -11,7 +11,7 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 | Food, funding, transfers and refill | [food-chain](food-chain.md), [supply-logistics](supply-logistics.md), [supply-costs](supply-costs.md) | `bun packages/planner/src/supply-bill.ts` | `bun test packages/planner/test/supply-bill.test.ts` |
 | Strict solo Ironman Smithing and Magic: methods, rune shops and prices; quest fights in melee with no shop runes | [smith-magic-strict](smith-magic-strict.md) | — | — |
 | Strict solo Ironman quest rows: route chains from a new account, what each quest's items cost | [quest-strict](quest-strict.md) | `bun tools/hosted-route.ts ironman-plan-stages --seeds 7,8,9` | `bun tools/route-impact.ts` |
-| Strict Ironman live runs (IrnBru, IronHaggis): board-ticks lost by cause, and the ranked fixes for the next run | [ironman-run-lessons](ironman-run-lessons.md) | — | — |
+| Strict Ironman live runs: board-ticks lost by cause, and the ranked fixes for the next run | [ironman-run-lessons](ironman-run-lessons.md) | — | — |
 | What does each account of the dagger gang (Goondelf, Ligma, Sugma) do, and how sure is each value? | [gang-clones](gang-clones.md): the behaviour record `scripts/pk-gang-record/*.json`, its sources, its builder and the world feed collector | — | — |
 | Where do the ticks of a knight thief go, and which knight spot pays? | [goldfarm](goldfarm.md): live coins a tick by spot, the players that kill the market knights, the refuge rule of the worker | — | `bun test packages/workers/test/gather-thieving.test.ts` |
 | Run the gang squad for hours: which account is ready, what to stage, the job, the watcher, the supplies | [gang-hunt-ops](gang-hunt-ops.md): `scripts/squad-ready.ts`, `scripts/squad-watch.ts` and the runbook; the fight and the gang are in [pvp-fight-loop](pvp-fight-loop.md) | `bun scripts/squad-ready.ts` | — |
@@ -26,6 +26,7 @@ Use the [current plan](../docs/plans/joined-plan.md) for priorities and the [loo
 | Which external work should we use? | [Project use map](project-use-map.md#find-and-port-a-solution) — exact source entry points, local consumers, saved commits and porting recipe; grouped inventory below; [ecosystem evidence](botting-ecosystem-2026-10-23.md), [local upstream review](community-and-upstream.md) | `bun tools/script-index.ts <word>` | `bun tools/check-doc-links.ts` |
 | How does the user catalogue map to our workers? | [55-row catalogue coverage](project-use-map.md#user-catalogue-coverage): existing consumers, registered checks, integration gaps and proof limits | — | `bun tools/check-doc-links.ts` |
 | How fast is an AIO route, and does a change make it faster? | [AIO bench findings](aio-bench.md) — the lockstep engine, the tick counts that repeat, the routes that pass, the quests that fail on a random roll, and the rival comparison; command in the [script contract](../docs/script-contract.md#the-aio-bench) | `bun run bench <case> --parallel 1` | `bun run bench --coverage` |
+| Which methods did the owner give, and which places still lack them? | [Capability tables](capability-tables.md) (generated from the capability registry) | `bun tools/brief.ts "<owner words>"` | `bun tools/capabilities.ts --check` |
 | Measured waste and open owner requests | [learning-report](learning-report.md) (generated), [owner-requests](owner-requests.md) (generated from the capability registry) | `bun tools/learn.ts` | — |
 
 Find narrower topics with `rg --files research`. Preserve paths cited by code and dashboards.
@@ -48,7 +49,7 @@ Task context: acceptance check, consumer path, relevant evidence, unresolved dep
 
 | Lesson | Use it this way | Evidence |
 |---|---|---|
-| XP caps hide productive work | Four thieves have200m XP: use carried stock for live visibility and matched bank receipts for output; zero XP/t alone is not a stall | Dashboard work metric; `.practice/combat-expansion/live-proof.json` keeps level gains separate |
+| XP caps hide productive work | Four thieves have 200m XP: use carried stock for live visibility and matched bank receipts for output; zero XP/t alone is not a stall | Dashboard work metric; `.practice/combat-expansion/live-proof.json` keeps level gains separate |
 | Short proofs overstated readiness | Require the claimed path: loot, bank, refill, return, recovery and logout | Antigravity `aa053d24`: ore proof banked 0; combat proof looted 0; [food-chain](food-chain.md) |
 | Empty practice worlds hide shared-resource failures | Add depletion and competing actors; measure a bounded live segment | [live-thieving](live-thieving-2026-10-23.md), [grape-gold](grape-gold.md), paused mining evidence |
 | Only the main account’s logged-in ticks consume its clock | Helper preparation while the main is offline is separate; count the main’s login, handoffs and travel. Quest Points also has a clock | [boards-special](boards-special.md), [haggis-run](haggis-run.md) |

@@ -28,8 +28,8 @@ test('account and activity preparation populate Brain operator override fields c
 
 test('the activity journal badges a public result by its ok flag, not its text',()=>{
  const code=source.slice(source.indexOf(' function activity(){'),source.indexOf(' function dispatch(){'));
- const run=new Function('S','window',`const activityFilter='live',page=x=>x,title=()=>'',E=String,safeName=String,age=()=>'1m',resultSummary=String,badge=(_c,t)=>'['+t+']';${code};return activity();`);
+ const run=new Function('S','window',`const activityFilter='live',page=x=>x,title=()=>'',E=String,safeName=String,age=()=>'1m',nf=String,button=()=>'',count=String,span=String,gained=String,outcome=r=>({ok:r.ok??/^ok/.test(r.text),what:r.text,why:'',gains:[],facts:[],rest:[]}),badge=(_c,t)=>'['+t+']';${code};return activity();`);
  const html=run({results:[{at:1,name:'A',ok:true,text:'Train Mining'},{at:2,name:'B',ok:false,text:'Train Fishing'}]},{atlasOperator:()=>false});
- expect(html).toContain('[finished]');expect(html).toContain('[stopped]');
- expect(run({results:[{at:1,name:'A',text:'ok mode=x'}]},{})).toContain('[finished]');
+ expect(html).toContain('[Done]');expect(html).toContain('[Stopped]');
+ expect(run({results:[{at:1,name:'A',text:'ok mode=x'}]},{})).toContain('[Done]');
 });

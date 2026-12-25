@@ -30,7 +30,7 @@ Escalate from the cheapest tier that reaches the changed behavior so edits get f
 
 `.github/workflows/ci.yml` exposes two Ironman rehearsal inputs for `workflow_dispatch`:
 
-- `plan_account=<MoreHaggis|HaggisIron|IronKilt>` runs `ironman-plan-stages` on that account's order in `packages/planner/src/ironman-seeds.json` (`IRONMAN_PLAN_ACCOUNT`).
+- `plan_account=<name>` runs `ironman-plan-stages` on that account's order in `packages/planner/src/ironman-seeds.json` (`IRONMAN_PLAN_ACCOUNT`).
 - `public_plan=trial` (or a planner `publicPlan` JSON string) adds rev-289 Slayer and Creature of Fenkenstrain practice rows (`IRONMAN_PUBLIC_PLAN`).
 
 Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do not serve as default-order hydration baselines or automatic base runs for `tools/route-impact.ts`. Pass their explicit run IDs when comparing or hydrating.
@@ -42,7 +42,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 - **One-pass packet-stream frame audit.** `tools/ironman-frames.ts` (`compareFrames`) scans engine `.actions` frames once and keeps only the first unmatched frame per session without resynchronizing the tail. Pair it with `BENCH_PACKET_COUNTS=1` captures summed via `tools/ironman-stage-review.ts <row> --packets <dir>`.
 - **Relog cost and carried sessions.** `RELOG_PENALTY_TICKS = 6` (`vendor/rs-sdk/server/engine/src/util/Playtime.ts`) adds 6 ticks per relog to every open board; takeovers and reconnects are not relogs. `scripts/ironman-live-run/session-plan.ts` (`sessionGroups`, `liveSessionGroups`, `canShareLiveSession`, `carriesSessionInto`, `keepsSessionAfter`, `partnerWaitLogsOut`) and `scripts/measure/ironman-plan-route.ts` share the exact session-edge rules between live runs and `IRONMAN_SESSION_CHAIN=1` practice chains.
 - **`RANDOM_EVENTS` parity.** Live server random events are off, so practice chains and `aio-practice-bench.ts` run with `RANDOM_EVENTS=0`. `STAGE_GUARDS` (`scripts/ironman-live-run/plan-stages.ts`) keeps `RANDOM_EVENTS=1` in live-runner profiles so worker random-event handlers remain exercised and verified.
-- **3-account review-then-play flow.** `HaggisIron` and `IronKilt` (unofficial strict runs, all-players boards) feed stage reviews, fixes, and `READY_ROW` proofs. `MoreHaggis` (official Iron Man, Iron Man hiscores) runs with `live-runner.ts --ready-only` (`scripts/ironman-live-run/ready-gate.ts`, `packages/core/src/ironman-ready-rows.ts`) and stops logged out at the first stage whose row is absent from `scripts/ironman-live-run/ready-rows.json`. Every entry carries `reviews` (`#<PR>`), `practice` (`READY_ROW` proof), `method` (why the method beats rivals for uncuttable ticks), and optional `note`.
+- **Review, then play.** The finished runs feed the stage reviews, the fixes and the `READY_ROW` proofs. A run with `live-runner.ts --ready-only` (`scripts/ironman-live-run/ready-gate.ts`, `packages/core/src/ironman-ready-rows.ts`) plays only the rows with a proof and stops logged out at the first stage whose row is absent from `scripts/ironman-live-run/ready-rows.json`. Every entry carries `reviews` (`#<PR>`), `practice` (`READY_ROW` proof), `method` (why the method beats rivals for uncuttable ticks), and optional `note`.
 
 ## Cache, hydration, parallel batch hygiene, and CI rules
 
@@ -55,8 +55,8 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 - **Warm engine and speculation.** `scripts/measure/route-chain.ts` resets one engine process between segments (`POST /reset`). Pass `--set ROUTE_CHAIN_WARM_REUSE=0` or `--trace` to isolate segments in child processes. `ROUTE_CHAIN_SPECULATE=n` runs parallel engines locally and can shift wall-clock-budgeted plans; pass `--args "--no-speculate"` for matched single-segment comparisons.
 - **Exact segment IDs.** The single canonical route in `scripts/measure/route-cases.ts` is `ironman-plan-stages` (derived from `scripts/ironman-live-run/plan-stages.ts`). `--from` and `--to` accept bare row/segment IDs without `NN-` prefixes; `tools/hosted-route.ts` validates them against the route table at `--ref` before dispatch.
 - **API budget and local logs.** Agents sharing a GitHub token share 5,000 REST calls/hour. `tools/hosted-route.ts` polls with `--no-wait` and `--run <id>` (one list call per round). Check quota with `gh api rate_limit` (free). `tools/route-ledger.ts --run` and `tools/route-impact.ts --compare` cache artifacts via `tools/route-runs.ts` under `.practice/route-runs/<run id>/`.
-- **Fast local tools and route warming.** `tools/typecheck-narrow.ts` keeps a warm TypeScript daemon. Warm route searches via `bun tools/route-prewarm.ts --ironman` and monitor restarts and plan-cache hit share via `bun tools/route-service-report.ts`.
-- **`route-impact.ts` `--full-chain` guard.** `tools/route-impact.ts --run` reuses matching runs via `route-manifest.json` (`pickContentAddressedRun`). `staticFullChainRefusal` blocks accidental 71-stage static replays unless `--full-chain` is explicit. Reserve `--full-chain` for route-table or optimizer PRs; use `--hydrate-run` probes and `--compare` for leaf worker edits.
+- **Fast local tools and route warming.** `tools/typecheck-narrow.ts` runs native TypeScript 7 on the changed files and their importers, and keeps each pass. Warm route searches via `bun tools/route-prewarm.ts --ironman` and monitor restarts and plan-cache hit share via `bun tools/route-service-report.ts`.
+- **`route-impact.ts` `--full-chain` guard.** `tools/route-impact.ts --run` reuses matching runs via `route-manifest.json` (`pickContentAddressedRun`). `staticFullChainRefusal` blocks accidental full-route static replays unless `--full-chain` is explicit. Reserve `--full-chain` for route-table or optimizer PRs; use `--hydrate-run` probes and `--compare` for leaf worker edits.
 
 ## Stage-review checklist (OI-4 / OI-20 / OI-21)
 
@@ -66,7 +66,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 | 2 | Actions / tick | `bun tools/ironman-stage-review.ts <row> --measure` | Commands, repeats, and refusals show no progress-less retry loop. |
 | 3 | Packet counts & framing | `bun tools/ironman-stage-review.ts <row> --packets <dir>` / `bun tools/ironman-frames.ts <seed-dir>` | Observed frames match encoded opcodes with zero gaps or socket errors. |
 | 4 | Strict item sources | `bun tools/ironman-stage-audit.ts --account <name>` / `bun tools/item-sources.ts` | Every item comes from shops, spawns, kills, or own skills (no market or owned helper). |
-| 5 | Own kills & pickups | `tools/ironman-stage-audit.ts` (`pickup`) / `packages/core/src/ironman-ground-gate.ts` | Drops belong to the account; 0 refused ground pickups on MoreHaggis. |
+| 5 | Own kills & pickups | `tools/ironman-stage-audit.ts` (`pickup`) / `packages/core/src/ironman-ground-gate.ts` | Drops belong to the account; 0 refused ground pickups on the run in play. |
 | 6 | Worn vs owned kit | `tools/ironman-stage-audit.ts` (`kit`) / `bun tools/gear.ts best <slot>` | Best owned tool/gear is worn; no better no-detour upgrade skipped. |
 | 7 | Bench parity | `tools/ironman-stage-review.ts <row> --measure` / `tools/ironman-stage-audit.ts` (`bench`) | Live state, guards, and ticks match practice with no missing preset gap. |
 | 8 | `<5%` luck check | `tools/ironman-stage-review.ts <row> --measure` (`READY_ROW` spread) | Outliers past 5% tail RNG odds are separated from code waste. |
@@ -83,7 +83,7 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 | 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `bun tools/now.ts --all` (ranks and projected rival finishes of each run in play, from the forecast of `tools/race.ts`). |
 | 1, 7 | `tools/ironman-now.ts` | Builds the `ironman` lines for `bun tools/now.ts --all`: stage, ticks vs plan, idle share, owner hold and race splits of each run in play, and one line for a finished run. |
 | 2 | `bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <n>] [--no-write]` | Offline audit of unpassed plan stages (`source`, `pickup`, `kit`, `ticks`, `bench`, `deadxp`). |
-| 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (78 stages including `start`, 0 gaps). |
+| 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (0 gaps). |
 | 2 | `bun scripts/ironman-live-run/stage-table.ts [--account <name>] [--logs <dir>]` | Per-stage logged-in ticks, XP, and board-ticks across receipts and `scripts/ironman-live-run/stage-logs.ts`. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]` | Computes and writes per-row `calibration` factors in `packages/planner/src/ironman-boards.json`. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>` | Stores the row ticks and the closing row of each board from a practice run of the account's own order, for the forecast of `tools/race.ts`. |

@@ -236,7 +236,13 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
  .op-button,.client-plugin-body .op-button,.op-filter button,.client-plugin-body .game-control,.game-hud .visitor-card button{min-height:var(--tap)}
  .client-plugin-body :is(select,input:where(:not([type=checkbox],[type=radio]))){height:var(--tap);font-size:16px!important}
  .client-plugin .board-grid{grid-auto-rows:var(--tap)}
- .spot-names{gap:var(--sp-1)}.spot-names button{min-height:30px;padding:var(--sp-1) var(--sp-2);font-size:12px}
+ .spot-names{gap:var(--sp-1)}.spot-names button{min-height:var(--tap);padding:var(--sp-1) var(--sp-2);font-size:12px}
+ .client-plugin-body :is(.xp-reset,.pr-row,.fl-acts .op-button,.op-dependency>button){min-height:var(--tap)}
+ .op-dependency:has(>button){padding-block:0}
+ .client-plugin-body :is(.fl-tools,.op-card details)>summary{padding-block:11px}
+ .client-plugin-body :is(.spot-row,.farm-row)>summary{min-height:var(--tap)}.spot-row,.farm-row{padding-block:0}
+ .xp-meta:has(.spot-names){align-items:center}
+ .hl-grid{gap:0}.hl-row{min-height:var(--tap)}
  .rl-plugin{min-height:var(--tap)}
  .tab-row button::after,.infobox::after{content:'';position:absolute;inset:-3px}
  .game-xp::after,.game-logout::after{content:'';position:absolute;inset:-7px}
@@ -358,3 +364,32 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
 .client-rail button[data-needs]{position:relative}
 .client-rail button[data-needs]::after{content:attr(data-needs);position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#d23b2f;color:#fff;font:700 10.5px/16px var(--fin-font);text-align:center}
 @media(max-width:740px){.op-more>summary,.op-run{min-height:var(--tap)}.op-more-body .op-dependency>div>button,.op-names button{min-height:var(--tap);padding-inline:8px}.op-names{gap:6px}}
+/* Project goals: one part for each goal, the race first. */
+.op-goal{display:grid;gap:6px;padding-top:14px;border-top:1px solid var(--fin-line);overflow-wrap:anywhere}
+.op-goal:first-child{padding-top:0;border-top:0}
+.op-goal h3{margin:0;font:600 12px var(--fin-font);color:var(--fin-tx-2)}
+.op-goal>strong{font:16px RSBold,var(--fin-font);color:#fff;text-shadow:1px 1px #000}
+.op-goal p{margin:0;font-size:12.5px;line-height:1.45;color:var(--fin-tx)}
+.op-goal p b{font-weight:600;color:var(--fin-gold)}
+.op-share{display:block;height:6px;background:#000}
+.op-share::after{content:'';display:block;width:var(--share);height:100%;background:#dc8a00}
+.op-fact{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--fin-line);font-size:12px}
+.op-fact span{flex:0 1 auto;color:var(--fin-tx-2)}
+.op-fact b{flex:none;max-width:65%;font-weight:500;text-align:right;color:var(--fin-tx)}
+.op-fact b.good{color:var(--fin-good)}.op-fact b.warn{color:var(--fin-gold)}
+.op-goal>.op-more{margin-bottom:-6px;border-top:0}
+.op-page>.goal-request{margin:0;padding-top:14px;border-top:1px solid var(--fin-line)}.op-page>.goal-request small{font-size:11.5px;color:var(--fin-tx-3)}
+/* One ended run: what it was, what it gained, how long it took. A click shows the line of the worker. */
+.op-result{border:1px solid #444;border-radius:2px;background:#292929;color:#ccc}
+.op-result>summary{display:block;padding:10px;cursor:pointer;list-style:none}
+.op-result>summary::-webkit-details-marker{display:none}
+.op-result>summary:hover{background:#353535}
+.op-result p{margin:5px 0 0;font-size:12px;line-height:1.45;color:var(--fin-tx);overflow-wrap:anywhere}
+.op-result small{display:block;margin-top:5px;font-size:11px;color:var(--fin-tx-3)}
+.op-gains{display:flex;flex-wrap:wrap;gap:2px 12px}
+.op-gains span{display:inline-flex;align-items:center;gap:4px;min-height:22px}
+.op-result>.op-more-body{padding:0 10px 10px;border-top:1px solid #444}
+.op-raw{display:block;margin-top:8px;padding:8px;background:#1b1b1b;font:11px/16px Consolas,monospace;color:#aaa;overflow-wrap:anywhere;user-select:text}
+.op-result .op-actions{margin-top:8px}
+.op-gauge .op-fact{border-top:0;padding-bottom:4px}
+.op-page>div:empty{display:none}

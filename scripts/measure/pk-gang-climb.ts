@@ -86,6 +86,8 @@ export function richRow(batch: string, condition: string, runs: readonly RichRun
         suppliesPerKill: hasMetrics && base.kills > 0 ? Math.round(((sharksEaten + karamEaten) / base.kills) * 10) / 10 : null,
     };
 }
+// The runs in the artifact of a hosted bench run (`gh run download <id> --dir <dir>`): `aio-bench/output/<case>.log`
+// and `bench-cases/bench.log`, whose table has one seed (the `lockstep seed=` of its start line).
 function readHostedEntries(dir: string): { condition: string; run: RichRun }[] {
     const find = (d: string, want: string): string | null => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) { if (p.replace(/\\/g, '/').endsWith(want)) return p; const deep = find(p, want); if (deep) return deep; } } return null; };
     const output = find(dir, 'aio-bench/output'), cases = find(dir, 'bench-cases'), bench = cases && existsSync(join(cases, 'bench.log')) ? readFileSync(join(cases, 'bench.log'), 'utf8') : '';
@@ -119,24 +121,12 @@ function readBatchEntries(dir: string): Map<string, RichRun[]> {
     }
     return byCase;
 }
+// The runs of a hosted bench batch (.practice/hosted-bench/<run id>): one folder a pattern and a seed, each as the
+// artifact of readHostedEntries. The runs of one case at its seeds are one row.
 function readHostedRunEntries(dir: string): Map<string, RichRun[]> {
     const byCase = new Map<string, RichRun[]>();
     for (const sub of readdirSync(dir).filter(d => /^bench-p\d+-s\d+/.test(d)).sort()) for (const { condition, run } of readHostedEntries(join(dir, sub))) (byCase.get(condition) ?? byCase.set(condition, []).get(condition)!).push(run);
     return byCase;
-}
-// The rows of the artifact of a hosted bench run (`gh run download <id> --dir <dir>`): `aio-bench/output/<case>.log`
-// and `bench-cases/bench.log`, whose table has one seed (the `lockstep seed=` of its start line).
-export function hostedRows(dir: string, name = basename(dir)): Row[] {
-    return readHostedEntries(dir).map(({ condition, run }) => row(name, condition, [run], returnTicks()));
-}
-export function batchRows(dir: string): Row[] {
-    return [...readBatchEntries(dir)].sort((a, b) => a[0].localeCompare(b[0])).map(([key, runs]) => row(basename(dir), key, runs, returnTicks()));
-}
-
-// The rows of a run of scripts/hosted-bench.ts (.practice/hosted-bench/<run id>): one folder a pattern and a seed,
-// each as the artifact of hostedRows. The runs of one case at its seeds are one row.
-export function hostedRunRows(dir: string): Row[] {
-    return [...readHostedRunEntries(dir)].sort((a, b) => a[0].localeCompare(b[0])).map(([key, runs]) => row(basename(dir), key, runs.sort((a, b) => a.seed - b.seed), returnTicks()));
 }
 /** Reads any batch or hosted-bench directory into RichRows (including SQUAD_METRICS summaries). */
 export function readRichRows(dir: string, gangSize = 3): RichRow[] {

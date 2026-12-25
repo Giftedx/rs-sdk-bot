@@ -70,14 +70,6 @@ export function endedForGood(end: { reason: string } | undefined, repeat: boolea
     return !!end && (!repeat || !successfulEnd(end.reason));
 }
 
-export function setEndedCaseInsensitive(ended: Map<string, EndRecord>, account: string, record: EndRecord): Map<string, EndRecord> {
-    const lower = account.toLowerCase();
-    for (const existing of [...ended.keys()]) {
-        if (existing !== account && existing.toLowerCase() === lower) ended.delete(existing);
-    }
-    return ended.set(account, record);
-}
-
 export function dedupeEnded(ended: ReadonlyMap<string, EndRecord>): Map<string, EndRecord> {
     const out = new Map<string, EndRecord>();
     const byLower = new Map<string, { key: string; at: number }>();

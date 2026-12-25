@@ -3,12 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeFence } from '../../core/src/fleet-lease';
+import { acquireAsyncFleetLease, FLEET_LEASE_GIT_BUDGET_MS, writeFence } from '../../core/src/fleet-lease';
 import { DRAIN_STOP_MS } from '../../core/src/live-update-pending';
 import {
-    acquireAsyncFleetLease,
     createTickProfiler,
-    FLEET_LEASE_GIT_BUDGET_MS,
     FLEET_LEASE_RETRY_MAX_MS,
     hostPoolEnv,
     leaseRetryDelayMs,
@@ -22,7 +20,7 @@ import {
     requestLeaseStops,
     startable,
 } from '../src/swarm';
-import { dedupeEnded, setEndedCaseInsensitive, type EndRecord } from '../src/swarm-stop';
+import { dedupeEnded, type EndRecord } from '../src/swarm-stop';
 
 const never = () => Infinity;
 
@@ -140,7 +138,7 @@ test('tick profiler tracks p50/p95/max and flags ticks over 2000ms; lease retry 
     expect(dMax).toBeLessThanOrEqual(FLEET_LEASE_RETRY_MAX_MS);
 });
 
-test('the lease start and each renewal get the long Git budget, and a renewal that does not land names the Git error', async () => {
+test('the lease start and each renewal get the long Git budget, the ref is read before and after a renewal that does not land, and its error names the Git error', async () => {
     const root = mkdtempSync(join(tmpdir(), 'lease-budget-'));
     try {
         const at = Date.now(), budgets: number[] = [];
@@ -151,10 +149,10 @@ test('the lease start and each renewal get the long Git budget, and a renewal th
             now: () => at,
             acquireInitial: ((_root: string, _side: string, _now: unknown, start: unknown) => {
                 startWindow = start;
-                return { holder, allows: () => true, renew() {} };
+                return { holder, at, commit: sha, allows: () => true };
             }) as never,
-            window: ((_root: string, authority?: string, budgetMs?: number) => {
-                if (authority) budgets.push(budgetMs!);
+            window: ((_root: string, _authority?: string, budgetMs?: number) => {
+                budgets.push(budgetMs!);
                 return async (args: string[]) => {
                     if (args[0] === 'ls-remote') return sha + '\trefs/heads/fleet-lease/local';
                     if (args.includes('push')) throw Error('fleet controller lease authority timed out');
@@ -163,8 +161,9 @@ test('the lease start and each renewal get the long Git budget, and a renewal th
             }) as never,
         });
         for (let i = 0; i < 4; i++) await expect(lease.renewAsync()).rejects.toThrow(/did not land; .*: fleet controller lease authority timed out/);
-        // The first window is the ref read of the acquisition.
-        expect(budgets).toEqual([60_000, 60_000, 60_000, 60_000, 60_000]);
+        // The first window is the tree of the records. A look at the ref has 30 s.
+        const [tree, renewal, look] = [60_000, 60_000, 30_000];
+        expect(budgets).toEqual([tree, renewal, look, look, renewal, look, look, renewal, look, look, renewal, look]);
         expect(startWindow).toBeFunction();
         expect(lease.consecutiveFailures).toBe(4);
         expect(lease.allows()).toBe(true);
@@ -173,11 +172,7 @@ test('the lease start and each renewal get the long Git budget, and a renewal th
     }
 });
 
-test('setEndedCaseInsensitive and dedupeEnded prevent duplicate-case account keys in ended maps', () => {
-    const ended = new Map<string, EndRecord>([['Spitroaster', { at: 100, reason: 'blocked' }]]);
-    setEndedCaseInsensitive(ended, 'spitroaster', { at: 200, reason: 'done' });
-    expect([...ended.entries()]).toEqual([['spitroaster', { at: 200, reason: 'done' }]]);
-
+test('dedupeEnded keeps the newest record of an account that is saved in two spellings', () => {
     const legacy = new Map<string, EndRecord>([
         ['Spitroaster', { at: 300, reason: 'died' }],
         ['spitroaster', { at: 200, reason: 'done' }],

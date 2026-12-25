@@ -27,6 +27,7 @@ import {
     spotSitePath,
     type SpotSiteKey,
 } from '../../../core/src/spot-hold';
+import type { KnifeAction } from './knife-reset';
 import { HEROES_RUNITE_ROCKS, RUNITE_ROCK_IDS, type RuniteRockLoc } from './mining';
 
 export const RUNITE_SPOT_PATH = spotSitePath('heroes-runite');
@@ -177,14 +178,33 @@ export function primeAction(tick: number, base: number): 'knife' | 'close' | 'id
 }
 
 /**
+ * Sends the priming step of this tick (primeAction) and returns it. The close goes out on its tick with no look at the
+ * client: "Make 1" shuts the menu itself, so no dialog is open then, but the queued cut still runs a tick later and uses
+ * the log. A CLOSE_MODAL with nothing open clears that queue (engine Player.ts closeModal).
+ */
+export async function sendPrime(
+    send: (action: KnifeAction & { reason: string }) => Promise<unknown>,
+    tick: number,
+    base: number,
+    cut: readonly KnifeAction[] | undefined,
+): Promise<ReturnType<typeof primeAction>> {
+    const act = primeAction(tick, base);
+    if (act === 'knife') {
+        if (!cut) return 'idle';
+        await Promise.all(cut.map(c => send({ ...c, reason: 'SDK' })));
+    } else if (act === 'close') await send({ type: 'closeModal', reason: 'SDK' });
+    return act;
+}
+
+/**
  * True when a logged-out runite miner must log in now: the spotter record is fresh and a rock is up or due back within
  * SNIPE_LEAD_TICKS. The offline wait of a contested runite stage polls it each second, so a respawn that the spotter
- * sees is not missed while the miner waits on a longer timer.
+ * sees is not missed while the miner waits on a longer timer. `earlyMs` asks for the same that much earlier.
  */
-export function spotterWake(nowMs: number, path = RUNITE_SPOT_PATH): boolean {
+export function spotterWake(nowMs: number, path = RUNITE_SPOT_PATH, earlyMs = 0): boolean {
     const spot = readRuniteSpot(nowMs, path);
     const next = spot ? nextSnipe(spot, nowMs) : null;
-    return next !== null && next.dueTicks <= SNIPE_LEAD_TICKS;
+    return next !== null && next.dueTicks <= SNIPE_LEAD_TICKS + Math.ceil(earlyMs / spot!.tickMs);
 }
 
 /** The write time of the done file, or null when there is none. */

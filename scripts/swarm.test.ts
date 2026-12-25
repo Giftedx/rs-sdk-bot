@@ -1,5 +1,5 @@
 import { test, expect, describe, afterEach } from 'bun:test';
-import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB } from '../packages/fleet/src/swarm';
+import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB,guardTick,MAX_FAILED_TICKS,endRecordWriter } from '../packages/fleet/src/swarm';
 import { assertWorkerRelease } from '../packages/core/src/worker-release';
 
 test('a controller restarted with no pin, or respawned with a stale one, pins the source it starts on',()=>{
@@ -859,6 +859,15 @@ test('reclaimable protected Iron Man sessions skip orphan ends and clear matchin
         { account: 'MoreHaggis', reason: `exit orphaned: attempt ${attempt} owner 19656 gone`, confirmed: attempt, dropped: true },
     ]);
     expect(resolvedOrphanEnds(ended, ['morehaggis'], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([]);
+
+    // A restart of the PC ends the run's supervisor too, so its end reads `exit unknown`. The next start takes the
+    // session over, so the scan names no orphan and the end must not hold the job.
+    const rebooted = new Map([...ended.keys()].map(a => [a, { at, reason: 'exit unknown' }] as const));
+    expect(orphanedSessionEnds(['MoreHaggis'], rebooted, [], proof, producer, () => false, () => null, retriesDropped, () => null, reclaimable)).toEqual([]);
+    expect(resolvedOrphanEnds(rebooted, [], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([
+        { account: 'MoreHaggis', reason: 'exit unknown', confirmed: attempt, dropped: true },
+    ]);
+    expect(resolvedOrphanEnds(new Map([['MoreHaggis', { at, reason: 'gave-up after 1 runs' }]]), [], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([]);
 });
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
     const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');
@@ -999,7 +1008,7 @@ test('a run another job of the account started is foreign to a job that is off o
     expect(foreignRun(planned, planned[0]!, { revision: 'changed-mission' })).toBe(false);
 });
 
-import { SWARM_STOP, clearSwarmStop, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState } from '../packages/fleet/src/swarm';
+import { SWARM_STOP, clearSwarmStop, controllerStoppedEnd, swarmWroteStop, standingEndRetryable, standingRetryable, standingRetryDue, supplyExhaustedResult, writeSwarmStop, runningJobState } from '../packages/fleet/src/swarm';
 
 for(const [enabled,stopAll,label] of [[false,false,'disabled job'],[true,true,'global stop']] as const){
     test(`a running ${label} preserves the owner's pause through automatic resume`,()=>{
@@ -1077,6 +1086,23 @@ test('the controller knows its own stop files, and a standing job retries the en
     expect(standingRetryable('stopped after 1 runs', prayerTruncated, true, { BONE_RESERVE: '6' })).toBe(false);
     expect(standingRetryable('blocked after 1 runs', 'fail no progress: target unreachable')).toBe(true);
     expect(standingRetryable('blocked after 1 runs', prayerNotExhausted, true, { BONE_RESERVE: '6' })).toBe(true);
+});
+
+test('a standing job starts again after a controller stop that its worker answered with RESULT ok', () => {
+    // The last lines of the rune rock watcher when the controller gave its lease back for a reload.
+    const status = 'ok runite-spotter changes=4 end=stop';
+    const result = 'RESULT ok runite-spotter site=heroes-runite ahead=2 changes=4 end=stop stopped=fleet controller lease unavailable';
+    const own = supervisorEndLine('SUPERVISE end done after 3 runs')!;
+    expect(standingRetryable(own, status)).toBe(false);
+    const end = controllerStoppedEnd(own, result);
+    expect(end).toBe('stopped after 3 runs');
+    expect(standingRetryable(end, status)).toBe(true);
+    for (const text of Object.values(SWARM_STOP)) expect(controllerStoppedEnd('done after 1 runs', `RESULT ok watch end=stop stopped=${text}`)).toBe('stopped after 1 runs');
+    // A finished job, an owner's stop text and each other end keep the reason of the supervisor.
+    expect(controllerStoppedEnd('done after 1 runs', 'RESULT ok runite-spotter site=heroes-runite ahead=2 changes=4 end=done')).toBe('done after 1 runs');
+    expect(controllerStoppedEnd('done after 1 runs', 'RESULT ok watch end=stop stopped=hold offline until the GE pilot')).toBe('done after 1 runs');
+    expect(controllerStoppedEnd('gave-up after 4 runs', result)).toBe('gave-up after 4 runs');
+    expect(controllerStoppedEnd('exit unknown', undefined)).toBe('exit unknown');
 });
 
 test('a finite standing job opts out of standing retries', () => {
@@ -1316,6 +1342,41 @@ test('the swarm state file is replaced whole: a failed write leaves the previous
   expect(seen).toBe('{"at":1}');
   expect(readFileSync(file, 'utf8')).toBe('{"at":4}');
  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failed controller tick ends no run, and only a controller whose ticks all fail starts again', () => {
+    const lines: string[] = [], exits: number[] = [];
+    let broken = true, ticks = 0;
+    const tick = guardTick(() => { ticks++; if (broken) throw Object.assign(Error('EPERM: rename swarm-state.json'), { code: 'EPERM' }); },
+        { log: line => lines.push(line), exit: code => { exits.push(code); } });
+    for (let i = 1; i < MAX_FAILED_TICKS; i++) tick();
+    expect(ticks).toBe(MAX_FAILED_TICKS - 1);
+    expect(exits).toEqual([]);
+    expect(lines.length).toBe(5);
+    expect(lines[0]).toMatch(/^SWARM tick failed 1 in a row, the runs go on: Error: EPERM: rename swarm-state\.json/);
+    // One good tick starts the count again.
+    broken = false; tick(); broken = true;
+    for (let i = 1; i < MAX_FAILED_TICKS; i++) tick();
+    expect(exits).toEqual([]);
+    tick();
+    expect(exits).toEqual([3]);
+});
+
+test('an end record that the disk refused does not throw and is written by a later tick', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swarm-ends-')), folder = join(dir, 'gone'), file = join(folder, 'swarm-deaths.json');
+    try {
+        const ended = new Map([['Miner', { at: 1, reason: 'died after 1 runs' }]]), writer = endRecordWriter(file, ended);
+        writer.save();
+        writer.retry();
+        expect(existsSync(file)).toBe(false);
+        mkdirSync(folder);
+        writer.retry();
+        expect(loadEnded(file).get('Miner')?.reason).toBe('died after 1 runs');
+        // Nothing is lost now, so a tick writes nothing.
+        rmSync(file);
+        writer.retry();
+        expect(existsSync(file)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an unregistered specialist failure clears with a fresh 404 snapshot, never with status or producer proof', async () => {

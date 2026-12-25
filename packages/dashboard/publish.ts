@@ -4,18 +4,23 @@
 // Env: FLEET_COMMAND_REPO  owner/name of the dashboard repository (unset: write the files only, publish nothing)
 //      CYCLE_S  seconds between cycles (60)   PUBLIC_EVERY_S  least seconds between public pushes (600)
 //      FLEET_COMMAND_DIR  clone folder (.practice/fleet-command)   DASH_PORT  the local dashboard's port (3100)
+//      FLEET_COPY_REPO  owner/name of the public copy of the page (empty: none)
 // Each cycle: make sure the local dashboard server (packages/dashboard/server.ts) runs, read its /api/state,
 // /api/control and, once, /api/map; write <dir>/out/control.json and public.json (packages/dashboard/publish-relay.ts).
-// With a repository: force-push control.json to its `data` branch (one commit, no history); copy site/ from its main
+// With a repository: force-push control.json to its `data` branch (one commit, no history); take a changed page of this
+// folder into its main branch and into the public copy (page-import.ts); copy site/ from its main
 // branch plus public.json and map.bin to its `site` branch (GitHub Pages) at most every PUBLIC_EVERY_S, when that folder
 // passes verifyStaticBundle, and read the Pages build of each push PAGES_CHECK_MS later (checkPages); apply the
 // commands the owner committed under commands/ on main (packages/dashboard/publish-commands.ts): the local
 // console's own actions replay into the dashboard's /api/control, the fleet actions go through the stop files.
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
 import {syncSiteFiles} from './site-files';
+import {followPage} from './page-import';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
+import {writeAtomicFile} from '../core/src/atomic-file';
+import {rotateLog} from '../core/src/log-rotate';
 import {pidStartedAfter} from '../core/src/proc';
 import {ensureLiveProcessPriority} from '../core/src/process-priority';
 import {expandQuests} from './quest-pack';
@@ -31,24 +36,30 @@ const root=resolve(import.meta.dir,'..','..'),prac=join(root,'.practice'),starte
 let expectedDropsCache: ReturnType<typeof expectedLootPrices> | undefined;
 const getExpectedDrops = () => (expectedDropsCache ??= expectedLootPrices(JSON.parse(readFileSync(join(import.meta.dir,'client-assets','npc-loot.json'),'utf8'))));
 const REPO=process.env.FLEET_COMMAND_REPO??'';
+const COPY_REPO=process.env.FLEET_COPY_REPO??(REPO.toLowerCase()==='giftedx/rs-fleet-command'?'Giftedx/rs-fleet-dashboard':'');
 const DIR=resolve(process.env.FLEET_COMMAND_DIR??join(prac,'fleet-command'));
 const CYCLE_MS=Math.max(15,Number(process.env.CYCLE_S)||60)*1000,PUBLIC_MS=Math.max(60,Number(process.env.PUBLIC_EVERY_S)||600)*1000;
 const DASH=`http://127.0.0.1:${Number(process.env.DASH_PORT??3100)}`;
 
 // The daemon writes each line to its log file itself: output inherited through a detached child's stdout can stop
 // reaching the file when a watchdog pass started the daemon.
-const LOG=join(prac,'dashboard-publish.log'),LOG_DIRECT=process.env.PUBLISH_LOG_DIRECT==='1';
+const LOG=join(prac,'dashboard-publish.log'),LOG_MAX_BYTES=2*1024*1024,LOG_DIRECT=process.env.PUBLISH_LOG_DIRECT==='1';
 const log=(line:string)=>{if(LOG_DIRECT){try{appendFileSync(LOG,line+'\n');return;}catch{/* stdout below */}}console.log(line);};
 const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
-const writeAtomic=(f:string,data:string|Uint8Array)=>{mkdirSync(resolve(f,'..'),{recursive:true});writeFileSync(f+'.tmp',data);renameSync(f+'.tmp',f);};
+const writeAtomic=(f:string,data:string|Uint8Array)=>writeAtomicFile(f,data,{ensureDir:true});
 // A git push on a dead socket can hold for ten minutes or more, and every later publication waits behind it. A normal
 // push takes about 15 s. The kill takes the whole tree: git's transport helpers hold the output pipes open.
 const RUN_LIMIT_MS=120_000,CLONE_LIMIT_MS=600_000;
 const killTree=(pid:number)=>{if(process.platform==='win32')Bun.spawnSync(['taskkill','/PID',String(pid),'/T','/F'],{stdout:'ignore',stderr:'ignore',windowsHide:true});else{try{process.kill(-pid,'SIGKILL');}catch{/* gone */}}};
+// After a commit, a fetch or a pull, git cleans the whole clone: it drops old log entries, deletes old states and packs the
+// rest. On Windows the command waits for that. A cleaning that the time limit stops leaves its lock file, and the lock stops
+// each later one. So no command of the publisher starts it, and packLooseObjects packs instead. The scripts of the page call
+// git too, so the setting goes to each child.
+const NO_GIT_CLEANING={GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'maintenance.auto',GIT_CONFIG_VALUE_0:'false'};
 export async function run(cmd:string[],cwd=root,limitMs=RUN_LIMIT_MS):Promise<{ok:boolean;out:string}>{
  // Off Windows the child leads its own process group, so one signal reaches its descendants.
  // A background publish must report an expired login without opening a credential dialog on every retry.
- const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GH_PROMPT_DISABLED:'1'};
+ const env={...process.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',GH_PROMPT_DISABLED:'1',...NO_GIT_CLEANING};
  const p=Bun.spawn(cmd,{cwd,env,stdout:'pipe',stderr:'pipe',windowsHide:true,detached:process.platform!=='win32'});
  let timer:ReturnType<typeof setTimeout>|undefined;
  const deadline=new Promise<null>(done=>{timer=setTimeout(()=>{killTree(p.pid);done(null);},limitMs);});
@@ -160,6 +171,36 @@ export function clearStaleGitIndexLock(
  return true;
 }
 const git=(cwd:string,...args:string[])=>run(['git',...args],cwd);
+
+// `git maintenance run` ends with exit code 0 and packs nothing while this empty file exists. A run that was killed leaves
+// the file. Windows refuses to delete it while a live run holds it open.
+export const MAINTENANCE_LOCK_MS=3600_000;
+export function clearDeadMaintenanceLock(repoDir:string,opts?:{now?:number;maxAgeMs?:number;log?:(line:string)=>void}):boolean{
+ const gitDir=resolveGitDir(repoDir);
+ if(!gitDir)return true;
+ const lockPath=join(gitDir,'objects','maintenance.lock');
+ const st=statSync(lockPath,{throwIfNoEntry:false});
+ if(!st)return true;
+ const ageMs=Math.max(0,(opts?.now??Date.now())-st.mtimeMs);
+ if(ageMs<(opts?.maxAgeMs??MAINTENANCE_LOCK_MS))return false;
+ try{rmSync(lockPath,{force:true});}catch{return false;}
+ (opts?.log??log)(`PUBLISH removed a dead git maintenance.lock (${lockPath}, ageMs=${Math.round(ageMs)})`);
+ return true;
+}
+
+// Each amended private snapshot leaves loose objects in the shared clone. One call drops the loose copies of packed objects
+// and packs one batch, with no history expiry. The batch ends well inside the limit on a loaded PC.
+// Returns why nothing was packed: `blocked` by a lock, or `stopped` by an error or the limit. An empty text is success.
+export const PACK_BATCH=256,PACK_LIMIT_MS=30_000;
+export async function packLooseObjects(main:string,limitMs=PACK_LIMIT_MS,start=run):Promise<''|'blocked'|'stopped'>{
+ if(!clearDeadMaintenanceLock(main))return 'blocked';
+ const pack=await start(['git','-c',`maintenance.loose-objects.auto=${PACK_BATCH}`,'-c',`maintenance.loose-objects.batchSize=${PACK_BATCH}`,
+  '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,limitMs);
+ if(pack.ok)return '';
+ // The run is dead now, and so is its lock. Windows needs a moment to close the file.
+ for(let i=0;i<4&&!clearDeadMaintenanceLock(main,{maxAgeMs:0,log:()=>{}});i++)await Bun.sleep(500);
+ return 'stopped';
+}
 async function ensureClone(){
  const main=join(DIR,'repo');
  if(!existsSync(join(main,'.git'))){mkdirSync(DIR,{recursive:true});const c=await run(['gh','repo','clone',REPO,main,'--','--branch','main'],root,CLONE_LIMIT_MS);if(!c.ok)throw Error(`clone: ${c.out}`);}
@@ -298,7 +339,8 @@ let pagesWatch:PagesWatch|null=null;
 export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
 const ASSET_PREFIX_PLACEHOLDERS=new Set(['rl-','skill-','spell-','prayer-']);
-const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt'];
+/** The files that scripts/import-page.ts of the hosted repositories copies out of this folder, with client-assets/. */
+export const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','race.js','race.css','items.json','RUNELITE-LICENSE.txt'];
 
 export function verifyStaticBundle(
  dir:string,
@@ -473,6 +515,29 @@ export function hostedPageExpandsQuests(main:string):boolean{
  try{return readFileSync(join(main,'site','index.html'),'utf8').includes('function expandQuests(');}catch{return false;}
 }
 
+/** Runs the parts of a cycle and joins their notes. A part that fails does not hold back the next one: `fault` has the
+ *  cause of each, for the caller to throw at the end. */
+export async function eachPart(parts:Record<string,()=>Promise<string>>):Promise<{note:string;fault:string}>{
+ let note='';const faults:string[]=[];
+ for(const [name,part] of Object.entries(parts))
+  try{note+=await part();}
+  catch(e){note+=` ${name}=failed`;faults.push(`${name}: ${e instanceof Error?e.message:String(e)}`);}
+ return {note,fault:faults.join('; ')};
+}
+
+async function sendControl(state:any,meta:any,now:number):Promise<string>{
+ const view:any=controlView(state,meta),control=JSON.stringify(view),size=` control=${Math.round(control.length/1024)}K`;
+ writeAtomic(join(DIR,'out','control.json'),control);
+ if(!REPO)return size;
+ const stable=withoutClocksHashValue(view);
+ if(!pushDue(control,lastControl,now,stable))return ' data=unchanged'+size;
+ writeAtomic(join(DIR,'data','control.json'),control);
+ // This push asks GitHub first whether the repository is private.
+ const result=await pushSingleCommit(join(DIR,'data'),'data','fleet control state',{repo:REPO});
+ lastControl={stable,at:now};
+ return ` data=${result}`+size;
+}
+
 async function cycle(){
  const now=Date.now();
  let {state,meta,map}=await collect();
@@ -489,23 +554,19 @@ async function cycle(){
  // A hosted tab reloads when pageVersion changes. The local server's value is the mtime of this PC's page files, which
  // change at every checkout update; the hosted tab runs the page deployed on the site branch, so that page's hash goes out.
  if(REPO){deployedPage??=pageHash(join(DIR,'site'));state={...state,pageVersion:deployedPage};}
- // The public view refuses a state that still names the main account. The owner's control view must still go out.
- // Serialize, write, hash, and push control.json before building public.json so both multi-MB views are not pinned together.
- let controlObj:any=controlView(state,meta);
- let control:string|null=JSON.stringify(controlObj);
- const controlLen=control.length;
- writeAtomic(join(DIR,'out','control.json'),control);
- if(REPO){
-  const controlStable=withoutClocksHashValue(controlObj);
-  if(pushDue(control,lastControl,now,controlStable)){
-   if(!(await isRepoPrivate(REPO)))throw Error(`refusing to write or push control.json: ${REPO} is not verified private`);
-   writeAtomic(join(DIR,'data','control.json'),control);
-   note+=` data=${await pushSingleCommit(join(DIR,'data'),'data','fleet control state',{repo:REPO})}`;
-   lastControl={stable:controlStable,at:now};
-  }else note+=' data=unchanged';
- }
- controlObj=null;control=null;
+ // One after the other, so that both multi-MB views are not pinned together.
+ const sent=await eachPart({data:()=>sendControl(state,meta,now),page:()=>takePage(now),site:()=>sendPublic(state,now)});
+ log(`PUBLISH ${sent.fault?'part':'ok'} ${new Date(now).toISOString()} ${note}${sent.note}`);
+ if(sent.fault)throw Error(sent.fault);
+}
+
+const takePage=async(now:number)=>REPO?followPage({run,root,page:[...IMPORT_PAGE_FILES,'client-assets'].map(f=>'packages/dashboard/'+f),
+ repo:join(DIR,'repo'),copy:join(DIR,'copy'),copyRepo:COPY_REPO,stateFile:join(DIR,'page-import.json'),now}):'';
+
+async function sendPublic(state:any,now:number):Promise<string>{
+ let note='';
  Bun.gc(true);
+ // The public view refuses a state that still names the main account.
  let pubObj:any=null,pub:string|null=null,pubError:unknown=null;
  try{pubObj=publicView(state,getExpectedDrops());pub=JSON.stringify(pubObj);}catch(e){pubError=e;}
  const pubLen=pub?.length??0;
@@ -535,23 +596,20 @@ async function cycle(){
     const head=await git(site,'rev-parse','HEAD');
     const publicHash=REPO.toLowerCase()==='giftedx/rs-fleet-command'?createHash('sha256').update(pub).digest('hex'):undefined;
     if(head.ok)pagesWatch=watchPush(pagesWatch,head.out,now,publicHash);
-    // Amending the private snapshot creates loose objects in the shared publisher clone.
-    // Git packs a bounded batch and removes only duplicates already in packs. No history expiry.
-    const pack=await run(['git','-c','maintenance.loose-objects.auto=512','-c','maintenance.loose-objects.batchSize=512',
-     '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,30_000);
-    if(!pack.ok)note+=' packing=deferred';
+    const packing=await packLooseObjects(main);
+    if(packing)note+=` packing=${packing}`;
    }
   }
  }
- pubObj=null;pub=null;
  if(pubError!==null)throw pubError;
- log(`PUBLISH ok ${new Date(now).toISOString()} ${note} control=${Math.round(controlLen/1024)}K public=${Math.round(pubLen/1024)}K`);
+ return `${note} public=${Math.round(pubLen/1024)}K`;
 }
 
 if(import.meta.main){
  const lock=join(prac,'dashboard-publish.lock');
  if(process.argv.includes('--daemon')){
-  const out=openSync(join(prac,'dashboard-publish.log'),'a');
+  rotateLog(LOG,LOG_MAX_BYTES);
+  const out=openSync(LOG,'a');
   const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','publish.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,out],env:leanBunEnv({...process.env,PUBLISH_LOG_DIRECT:'1'})});
   closeSync(out);child.unref();console.log(`PUBLISH started pid ${child.pid} (log .practice/dashboard-publish.log)`);process.exit(0);
  }
@@ -573,7 +631,7 @@ if(import.meta.main){
     deployedPage??=pageHash(join(DIR,'site'));
     if(!deployedPage||Date.now()-state.now>10_000)throw Error('No fresh dashboard');
     return {...state,pageVersion:deployedPage};
-   },undefined,getExpectedDrops);
+   },undefined,getExpectedDrops,log);
   }catch{log('PUBLISH live stream configuration unavailable');}
  }
  for(;;){
@@ -581,7 +639,8 @@ if(import.meta.main){
    release();
    // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
    process.env.PUBLISH_LOG_DIRECT='1';
-   const pid=respawnDaemon(root,[join(root,'packages/dashboard/publish.ts'),...process.argv.slice(2)],join(prac,'dashboard-publish.log'));
+   rotateLog(LOG,LOG_MAX_BYTES);
+   const pid=respawnDaemon(root,[join(root,'packages/dashboard/publish.ts'),...process.argv.slice(2)],LOG);
    log(`PUBLISH reload after a live update: successor pid ${pid}`);
    process.exit(0);
   }

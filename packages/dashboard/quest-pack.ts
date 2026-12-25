@@ -1,18 +1,18 @@
 // Quest journals travel as one shared list plus, for each bot, the ids of its finished and started quests. A bot row
 // that held all 68 quest objects (about 4 KB) now holds two short id lists. The page expands them back in `receive`
-// (index.html expandQuests, the same rule as expandQuests below; quest-pack.test.ts compares the two).
-// A bot whose journal does not match the shared list keeps its full `quests` array.
+// (index.html expandQuests, the same rule as expandQuests below; dashboard-trim.test.ts compares the two).
+// The longest journal gives the list. A quest of the list that a journal leaves out is unknown for that bot. A bot with a
+// quest that is not in the list keeps its full `quests` array.
 export type QuestRow={id:number;name:string;state:string};
-const sig=(rows:QuestRow[])=>rows.map(q=>q.id+':'+q.name).join('|');
 
 export function packQuests<T extends {quests?:unknown}>(bots:T[]):{bots:any[];questList:{id:number;name:string}[]}{
- const first=bots.find(b=>Array.isArray(b.quests)&&(b.quests as QuestRow[]).length>0);
- const list=first?(first.quests as QuestRow[]).map(q=>({id:q.id,name:q.name})):[];
- const key=sig(list as QuestRow[]);
+ const longest=bots.reduce<QuestRow[]>((best,b)=>Array.isArray(b.quests)&&b.quests.length>best.length?b.quests:best,[]);
+ const list=longest.map(q=>({id:q.id,name:q.name})),names=new Map(list.map(q=>[q.id,q.name]));
  const out=bots.map((b:any)=>{
-  if(!Array.isArray(b.quests)||!b.quests.length||sig(b.quests)!==key)return b;
+  if(!Array.isArray(b.quests)||!b.quests.length||!b.quests.every((q:QuestRow)=>names.get(q.id)===q.name))return b;
   const {quests,...rest}=b,pick=(state:string)=>quests.filter((q:QuestRow)=>q.state===state).map((q:QuestRow)=>q.id);
-  const done=pick('complete'),started=pick('started'),unknown=pick('unknown');
+  const listed=new Set(quests.map((q:QuestRow)=>q.id)),missing=list.filter(q=>!listed.has(q.id)).map(q=>q.id);
+  const done=pick('complete'),started=pick('started'),unknown=[...pick('unknown'),...missing];
   return {...rest,questsDone:done,...(started.length?{questsStarted:started}:{}),...(unknown.length?{questsUnknown:unknown}:{})};
  });
  return {bots:out,questList:list};

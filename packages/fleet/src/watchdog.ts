@@ -3,49 +3,19 @@
 // Usage: bun packages/fleet/src/watchdog.ts
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONTROLLERS, controllerState, readLaunch, type Controller, type Launch } from '../../core/src/controllers';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
+import { appendLog } from '../../core/src/log-rotate';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
 import { ensureHostedQualification, type QualifyDeps } from './recovery-qualify';
 import { QUALIFICATION_MISSING, runStandaloneRecoveryPass, type StandaloneRecoveryPassResult } from './session-recovery';
 import { pruneStatus } from './status-prune';
 
-export const STALL_MS = 6 * 3600_000;
 const root = resolve(import.meta.dir, '../../..');
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
-
-export interface WatchdogProgress {
-    goalVersion?: 1;
-    goalMetrics?: Record<string, number>;
-    [key: string]: unknown;
-}
-
-function progressImproved(before: WatchdogProgress, after: WatchdogProgress): boolean {
-    if (before.goalVersion !== 1 || after.goalVersion !== 1) return false;
-    return Object.entries(after.goalMetrics ?? {}).some(([key, value]) => Number.isFinite(value)
-        && Number.isFinite(before.goalMetrics?.[key]) && value > before.goalMetrics![key]!);
-}
-
-export function stalled(history: readonly { at: number; progress: WatchdogProgress }[], now: number, stallMs = STALL_MS): { since: number; last: WatchdogProgress } | null {
-    history = history.filter(row => row.progress.goalVersion === 1);
-    if (!history.length || now - history[0]!.at < stallMs) return null;
-    let lastGain = history[0]!.at;
-    const high: WatchdogProgress = { ...history[0]!.progress, goalMetrics: { ...history[0]!.progress.goalMetrics } };
-    for (let i = 1; i < history.length; i++) {
-        const current = history[i]!.progress;
-        if (progressImproved(high, current)) lastGain = history[i]!.at;
-        for (const [key, value] of Object.entries(current.goalMetrics ?? {})) {
-            if (Number.isFinite(value)) {
-                const prior = high.goalMetrics![key];
-                high.goalMetrics![key] = Number.isFinite(prior) ? Math.max(prior!, value) : value;
-            }
-        }
-    }
-    return now - lastGain >= stallMs ? { since: lastGain, last: history.at(-1)!.progress } : null;
-}
 
 function spawnDetached(args: string[], cwd: string, stdout: string, stderr: string, env: NodeJS.ProcessEnv = process.env): number {
     const out = openSync(stdout, 'w'), err = openSync(stderr, 'w');
@@ -65,17 +35,6 @@ export function restartCommand(name: Controller['name'], launch: Launch, exists:
     const plan = launch.args[0];
     if (launch.args.length !== 1 || plan === undefined || plan.startsWith('--') || !exists(plan)) return `its recorded plan is not a file: ${launch.args.join(' ').slice(0, 160)}`;
     return ['scripts/swarm.ts', plan];
-}
-
-export function recoveryLog(stdout: string, stderr: string, exitCode: number | null): string[] {
-    const lines = stdout.split(/\r?\n/)
-        .filter(l => l.startsWith('CLOUD_RECOVER ') || l.startsWith('FLEET_RECOVERY '))
-        .map(l => {
-            const payload = l.startsWith('CLOUD_RECOVER ') ? l.slice('CLOUD_RECOVER '.length, 400) : l.slice('FLEET_RECOVERY '.length, 400);
-            return `session recovery: ${payload}`;
-        });
-    if (exitCode !== 0) lines.push(`session recovery call ${exitCode === null ? 'did not end in time' : `exit ${exitCode}`}: ${stderr.trim().slice(-200)}`);
-    return lines;
 }
 
 /** The publisher writes its lock once, at its start, so a process that started later only got the same id. */
@@ -113,7 +72,7 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
     const now = (deps.now ?? Date.now)();
     const baseLogDir = join(base, '.practice', 'fleet');
     mkdirSync(baseLogDir, { recursive: true });
-    const log = deps.log ?? ((line: string) => appendFileSync(join(baseLogDir, 'watchdog.log'), `${new Date(now).toISOString()} ${line}\n`));
+    const log = deps.log ?? ((line: string) => { appendLog(join(baseLogDir, 'watchdog.log'), `${new Date(now).toISOString()} ${line}\n`); });
     const stopped = deps.hasStop ?? (flag => hasStopFile(flag, base));
     const prac = join(base, '.practice'), clone = join(prac, 'fleet-command', 'repo'), pubLock = join(prac, 'dashboard-publish.lock');
 

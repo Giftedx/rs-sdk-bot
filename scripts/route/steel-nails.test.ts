@@ -28,6 +28,9 @@ import {
     wantsMithrilAxe,
     wantedAxe,
     trainMiningOnIron,
+    ADAMANTITE_ORE,
+    goesOnInMine,
+    takeAdamantite,
 } from './steel-nails';
 import {
     SMITHING_INTERFACE,
@@ -314,4 +317,97 @@ test('the iron pass for Mining 70 keeps the nail ore, drops the rest with the ge
         expect(pack.filter(id => id === IRON_ORE)).toHaveLength(6);
         expect(pack).not.toContain(1623);
     }
+});
+
+/** A bot at Mining 70 in the north chamber, whose three adamantite rocks are bare until `back`. */
+function chamber(back: number, pack: number[]) {
+    let tick = 0;
+    const subs = new Set<() => void>();
+    const step = (n: number) => { for (let i = 0; i < n; i++) { tick++; for (const f of subs) f(); } };
+    const s = {
+        name: 'Miner',
+        tick: () => tick,
+        onTick: (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; },
+        direct: async (a: { slot: number }) => { pack.splice(a.slot, 1); setTimeout(() => step(1), 1); return { success: true }; },
+        sdk: {
+            getState: () => ({
+                tick,
+                nearbyLocs: [[3035, 9764], [3042, 9772], [3042, 9774]].map(([x, z]) => ({
+                    id: tick >= back ? 2104 : 450, x, z, level: 0, optionsWithIndex: [{ text: 'Mine', opIndex: 1 }],
+                })),
+            }),
+            getSkill: () => ({ baseLevel: 70, experience: 737_627 }),
+            getInventory: () => pack.map((id, slot) => ({ id, slot, count: 1 })),
+        },
+    };
+    const asked: number[] = [];
+    const dig = async (_s: unknown, [g]: { id: number; count: number }[]) => {
+        asked.push(g!.id);
+        if (g!.id === ADAMANTITE_ORE) {
+            if (tick < back) throw Error('mining: gathered 0 of 1 item 449 (mine)');
+            if (pack.length >= 28) throw Error('mining: inventory full mining adamantite rock');
+            step(40);
+            pack.push(g!.id);
+            return;
+        }
+        for (let i = 0; i < g!.count; i++) { step(12); pack.push(g!.id); }
+    };
+    const count = (id: number) => pack.filter(i => i === id).length;
+    return { s: s as unknown as Parameters<typeof takeAdamantite>[0], dig: dig as never, asked, count, tick: () => tick, pack };
+}
+
+test('bare adamantite rocks: the trip mines its other ore, asks to wait logged out until a rock is due, and takes mithril after three waits', async () => {
+    const c = chamber(Infinity, [1265, 946, 1511, 995]);
+    const run = () => takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 540);
+    await expect(run()).rejects.toThrow(/^adamantite rocks bare, wait 1 of 3 wait_offline=\d+$/);
+    // One slot stays free for the ore.
+    expect(c.count(IRON_ORE)).toBe(6);
+    expect(c.count(COAL)).toBe(17);
+    expect(c.pack).toHaveLength(27);
+    // No swing at rocks that are seen bare.
+    expect(c.asked).not.toContain(ADAMANTITE_ORE);
+    await expect(run()).rejects.toThrow(/wait 2 of 3 wait_offline=542$/);
+    await expect(run()).rejects.toThrow(/wait 3 of 3 wait_offline=542$/);
+    expect(await run()).toBe(false);
+    await expect(run()).rejects.toThrow(/wait 1 of 3/);
+});
+
+test('the first wait counts from the first look at the bare rocks, so the ore mined meanwhile shortens it', async () => {
+    const c = chamber(Infinity, [1265, 946, 1511, 995]);
+    c.s = Object.assign(c.s, { name: 'Counter' });
+    const error = await takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 540).then(() => '', String);
+    expect(Number(/wait_offline=(\d+)/.exec(error)![1])).toBe(540 - 23 * 12 + 2);
+});
+
+test('a rock that comes back during the coal is taken at once', async () => {
+    const c = chamber(100, [1265, 946, 1511, 995]);
+    expect(await takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 540)).toBe(true);
+    expect(c.count(ADAMANTITE_ORE)).toBe(1);
+    expect(c.count(COAL)).toBeLessThan(6);
+    expect(c.tick()).toBeLessThan(200);
+});
+
+test('a gem that fills the slot kept for the ore is dropped before the swing', async () => {
+    const c = chamber(0, [1265, 946, 1511, 995, ...Array(6).fill(IRON_ORE), ...Array(17).fill(COAL), 1623]);
+    expect(c.pack).toHaveLength(28);
+    expect(await takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 540)).toBe(true);
+    expect(c.count(1623)).toBe(0);
+    expect(c.pack).toHaveLength(28);
+});
+
+test('a rock due back within the price of a relog is waited for in game', async () => {
+    const c = chamber(290, [1265, 946, 1511, 995]);
+    expect(await takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 288)).toBe(true);
+    expect(c.count(ADAMANTITE_ORE)).toBe(1);
+});
+
+test('a trip that stopped in the mine goes on there when the pack holds its tools', () => {
+    const mine = { x: 3041, z: 9761 }, falador = { x: 2946, z: 3368 };
+    expect(goesOnInMine(mine, [1265, 995], [])).toBe(true);
+    expect(goesOnInMine(mine, [1265, 2347], [1511])).toBe(true);
+    // No pickaxe, no hammer and no coin for one, nails in the bank, another place.
+    expect(goesOnInMine(mine, [995], [])).toBe(false);
+    expect(goesOnInMine(mine, [1265], [])).toBe(false);
+    expect(goesOnInMine(mine, [1265, 995], [1539])).toBe(false);
+    expect(goesOnInMine(falador, [1265, 995], [])).toBe(false);
 });

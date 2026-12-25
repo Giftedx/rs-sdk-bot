@@ -3,29 +3,32 @@
 // watches each stage for anomalies, and records a stage receipt (stage-receipt.ts) for each stage.
 
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
-import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
+import { ironmanShopLedgerPath, writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { IRONMAN_RUN_ACCOUNT_ENV, retryRepeatMark } from '../../packages/core/src/ironman-accounts';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerOf, setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
 import { EMPTY_LEDGER_READING, readLedger, stageLedgerLine } from '../../packages/core/src/ledger';
+import { writeAtomicFile } from '../../packages/core/src/atomic-file';
+import { createBufferedLogWriter } from '../../packages/core/src/host';
+import { appendLog, optionalWrite } from '../../packages/core/src/log-rotate';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
-import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
+import { FREE_FLOOR_GB, waitFreeMemory } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
-    checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
+    checkoutRev, launchService, NO_ENV_FILE, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
-import { createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
+import { activePin, createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
 import { STAGE_GUARDS, stageGameplay, assertStageGuards, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
-import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, installLiveStepArgvGetter } from './session-plan';
+import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsPinnedRelease, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, stepReleaseHold, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
 import { runStageModule } from './run-module';
@@ -33,7 +36,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor, writeFileAtomic,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -200,7 +203,7 @@ export async function ensureLiveRouteServiceAndPrewarm(
         ...(opts.account ? ['--bot', opts.account] : []), ...(opts.rows?.length ? ['--rows', opts.rows.join(',')] : [])];
     const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
     const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
-        const proc = Bun.spawn(['bun', ...args], {
+        const proc = Bun.spawn(['bun', NO_ENV_FILE, ...args], {
             cwd: root,
             env: procEnv,
             stdout: 'inherit',
@@ -221,6 +224,33 @@ export async function ensureLiveRouteServiceAndPrewarm(
     // The last walk may start just before the budget ends and run to its client timeout (route-plan.ts planClientTimeoutMs).
     const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 45_000).catch(() => 1);
     return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
+}
+
+const STAGE_FREE_GB = FREE_FLOOR_GB + 0.5;
+const LOW_MEMORY_WAIT_MS = 10 * 60_000;
+const LOW_MEMORY_READ_MS = 5_000;
+
+/**
+ * The free memory in GiB before a stage. Under the floor the account logs out and this process waits for the memory: a
+ * short dip (a type check, a browser) then costs the relog, and not a new process with its own start. Logged-out time
+ * costs no board tick. It throws when the memory stays low, or when a hold comes.
+ */
+export async function freeMemoryForStage(
+    stage: string, logOut: () => Promise<void>, held: () => string | null,
+    read: () => number = () => freemem() / 2 ** 30, pause: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms),
+): Promise<number> {
+    const first = read();
+    if (first >= STAGE_FREE_GB) return first;
+    await logOut();
+    const say = (event: string, freeGB: number) =>
+        console.log(`[live-runner] ${event} ${JSON.stringify({ stage, freeGB: Number(freeGB.toFixed(2)), needGB: STAGE_FREE_GB, maxWaitSec: LOW_MEMORY_WAIT_MS / 1000 })}`);
+    say('LOW_MEMORY_WAIT', first);
+    const freeGB = await waitFreeMemory(STAGE_FREE_GB, read, pause, LOW_MEMORY_WAIT_MS, LOW_MEMORY_READ_MS, () => !!held());
+    say('LOW_MEMORY_WAIT_END', freeGB);
+    const hold = held();
+    if (hold) throw new Error(`Aborted before ${stage}: ${hold}`);
+    if (freeGB < STAGE_FREE_GB) throw new Error(`Aborted before ${stage}: free RAM ${freeGB.toFixed(2)} GiB < ${STAGE_FREE_GB.toFixed(2)} GiB`);
+    return freeGB;
 }
 
 // A healthy HTTP listener can still have a cold route worker. Exercise the first
@@ -255,6 +285,8 @@ interface StageRecord {
     status: 'pending' | 'running' | 'passed' | 'failed';
     startedAt?: string;
     finishedAt?: string;
+    /** Logged-in ticks of every entry of the stage. */
+    ticks?: number;
     exitCode?: number | null;
     wallSec?: number;
     logPath?: string;
@@ -291,17 +323,19 @@ function loadState(account: string, alt: string, acceptLegacy: boolean): RunnerS
     return state as RunnerState;
 }
 
-function saveState(state: RunnerState): void {
+// Each save writes the whole state, with the receipts in it, so the next save repairs one that a full disk refused.
+// main() makes one more save at the run end when the last one was lost.
+let stateLost = false;
+export function saveState(state: RunnerState, dir = LIVE_DIR): void {
     state.updatedAt = new Date().toISOString();
-    writeFileAtomic(stateFileFor(LIVE_DIR, state.account, state.alt), JSON.stringify(state, null, 2) + '\n');
+    const file = stateFileFor(dir, state.account, state.alt);
+    stateLost = !optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(state, null, 2) + '\n'));
 }
 
-function writeReceipt(receipt: StageReceipt): string {
-    const dir = join(RECEIPTS_DIR, receipt.account);
-    mkdirSync(dir, { recursive: true });
-    const file = join(dir, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
-    writeFileAtomic(file, JSON.stringify(receipt, null, 2) + '\n');
-    appendFileSync(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
+export function writeReceipt(receipt: StageReceipt, dir = RECEIPTS_DIR): string {
+    const file = join(dir, receipt.account, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
+    optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(receipt, null, 2) + '\n', { ensureDir: true }));
+    appendLog(join(dir, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
     return file;
 }
 
@@ -381,22 +415,21 @@ async function runPartnerPrestage(
 ): Promise<{ code: number; text: string }> {
     const line = `PARTNER_PRESTAGE start ${JSON.stringify(pre)}`;
     console.log(`[live-runner] ${line}`);
-    appendFileSync(logPath, `\n=== [${new Date().toISOString()}] ${line} ===\n`);
+    appendLog(logPath, `\n=== [${new Date().toISOString()}] ${line} ===\n`);
     try {
         const proc = Bun.spawn(['bun', resolve(ROOT, pre.argv[0]!), ...pre.argv.slice(1)], {
             cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
         const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-        appendFileSync(logPath, out + err);
+        appendLog(logPath, out + err);
         return { code, text: out + err };
     } catch (e) {
-        appendFileSync(logPath, `PARTNER_PRESTAGE error ${String(e)}\n`);
+        appendLog(logPath, `PARTNER_PRESTAGE error ${String(e)}\n`);
         return { code: -1, text: String(e) };
     }
 }
 
-async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: string): Promise<{ code: number; text: string }> {
-    const stream = createWriteStream(logPath, { flags: 'a' });
+export async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: string): Promise<{ code: number; text: string }> {
     const chunks: string[] = [];
     const pump = async (readable: ReadableStream<Uint8Array> | null, prefix: string, target: NodeJS.WriteStream) => {
         if (!readable) return;
@@ -408,13 +441,13 @@ async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: s
                 if (done) break;
                 const text = dec.decode(value, { stream: true });
                 chunks.push(text);
-                stream.write(text);
+                appendLog(logPath, text);
                 target.write(prefix ? text : text);
             }
             const tail = dec.decode();
             if (tail) {
                 chunks.push(tail);
-                stream.write(tail);
+                appendLog(logPath, tail);
                 target.write(tail);
             }
         } finally {
@@ -426,7 +459,6 @@ async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: s
         pump(proc.stderr as ReadableStream<Uint8Array> | null, '', process.stderr),
         proc.exited,
     ]);
-    await new Promise<void>(r => stream.end(r));
     return { code, text: chunks.join('') };
 }
 
@@ -471,9 +503,12 @@ function selectStages(args: readonly string[], state: RunnerState, stages: reado
 // 2750 logged-in ticks against a benched 1264, and only a person reading LIVE_HEALTH lines could see it.
 export const STAGE_OVERRUN_FACTOR = 2;
 
-/** Adds up a stage's logged-in ticks from status ticks; a lower tick is a new session, which counts from 0. */
-export function stageTickCounter(): (tick: number) => number {
-    let last: number | undefined, total = 0;
+/**
+ * Adds up a stage's logged-in ticks from status ticks; a lower tick is a new session, which counts from 0. `total` holds
+ * the ticks of the stage's earlier entries: a row that a stop ends is entered again.
+ */
+export function stageTickCounter(total = 0): (tick: number) => number {
+    let last: number | undefined;
     return tick => {
         if (last !== undefined) total += tick >= last ? tick - last : tick;
         last = tick;
@@ -492,6 +527,7 @@ function startAnomalyWatch(
     account: string,
     logPath: string,
     startMs: number,
+    record: StageRecord,
 ): ReturnType<typeof setInterval> {
     const statusPath = join(ROOT, '.practice', 'live', 'status', `${account}.json`);
     const abortEnabled = process.env.ANOMALY_ABORT !== '0';
@@ -499,7 +535,7 @@ function startAnomalyWatch(
     let consecutiveAnomalies = 0;
     let pollCount = 0;
     let abortWritten = false;
-    const stageTicks = stageTickCounter();
+    const stageTicks = stageTickCounter(record.ticks);
     const planned = planRowTicks(stageId.replace(/^plan-\d+-/, ''));
     let overrunWritten = false;
     return setInterval(() => {
@@ -509,12 +545,13 @@ function startAnomalyWatch(
             if (!raw || typeof raw.tick !== 'number') return;
             const role = stageStatusRole(raw, startMs);
             if (role === 'stale') return;
-            const overrun = role === 'carried' ? null : stageOverrunLine(stageId, stageTicks(raw.tick), planned);
+            if (role !== 'carried') record.ticks = stageTicks(raw.tick);
+            const overrun = role === 'carried' ? null : stageOverrunLine(stageId, record.ticks ?? 0, planned);
             if (overrun && !overrunWritten) {
                 overrunWritten = true;
                 const line = `[live-runner][${stageId}] WARN ${overrun}`;
                 process.stdout.write(line + '\n');
-                appendFileSync(logPath, line + '\n');
+                appendLog(logPath, line + '\n');
             }
             if (role === 'carried' && !prevWatch) {
                 prevWatch = analyzeLiveStatus(raw, null).snapshot;
@@ -528,8 +565,9 @@ function startAnomalyWatch(
                 consecutiveAnomalies++;
                 const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                 process.stdout.write(line + '\n');
-                appendFileSync(logPath, line + '\n');
+                appendLog(logPath, line + '\n');
                 if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(plannedLowHpPath(account)) || anyPlannedLowHp() })) {
+                    writeFileSync(abortFlagPath(account), report.summaryLine + '\n');
                     abortWritten = true;
                     const snap = report.snapshot;
                     const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
@@ -541,18 +579,17 @@ function startAnomalyWatch(
                     const anomaliesStr = report.anomalies.map(a => `${a.code}(${a.detail})`).join(' | ');
                     const detailLine = `[live-runner][${stageId}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
                     process.stdout.write(detailLine + '\n');
-                    appendFileSync(logPath, detailLine + '\n');
-                    writeFileSync(abortFlagPath(account), report.summaryLine + '\n');
+                    appendLog(logPath, detailLine + '\n');
                     const msg = `[live-runner][${stageId}] Wrote ${abortFlagPath(account)}: ${report.summaryLine}`;
                     process.stdout.write(msg + '\n');
-                    appendFileSync(logPath, msg + '\n');
+                    appendLog(logPath, msg + '\n');
                 }
             } else {
                 consecutiveAnomalies = 0;
                 if (pollCount % 3 === 0) {
                     const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                     process.stdout.write(line + '\n');
-                    appendFileSync(logPath, line + '\n');
+                    appendLog(logPath, line + '\n');
                 }
             }
         } catch {
@@ -574,7 +611,7 @@ export function restoreInProcessEnv(
     }
 }
 
-async function runInProcessStage(
+export async function runInProcessStage(
     stage: StageDef,
     account: string,
     alt: string,
@@ -586,11 +623,11 @@ async function runInProcessStage(
     source?: Promise<SourceRevision>,
 ): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
     installLiveStepArgvGetter();
-    const stream = createWriteStream(logPath, { flags: 'a' });
+    const log = createBufferedLogWriter(logPath);
     const lines: string[] = [];
     const onLine = (line: string) => {
         lines.push(line);
-        stream.write(line + '\n');
+        log.write(line);
         process.stdout.write(line + '\n');
     };
     // The settlement lines of a carried session (LOGOUT, LEDGER, RESULT) go to the stage that settles it.
@@ -636,10 +673,11 @@ async function runInProcessStage(
         // A session that crosses a stage edge: its LEDGER line at the session end holds more than this stage.
         const endLedger = (nextSession ? ledgerOf(nextSession) : undefined) ?? startLedger;
         if (endLedger) onLine(stageLedgerLine(stage.id, account, endLedger === startLedger ? before : EMPTY_LEDGER_READING, readLedger(endLedger)));
-        await new Promise<void>(r => stream.end(r));
-        // The stage stream is closed now. A session kept open past the stage writes to its log file until the next
+        await log.flush();
+        log.close();
+        // The stage's log writer is closed now. A session kept open past the stage writes to its log file until the next
         // stage takes it, so a settlement between stages (settleCarried) still lands in a stage log.
-        if (nextSession) setSessionLog(nextSession, line => { appendFileSync(logPath, line + '\n'); process.stdout.write(line + '\n'); });
+        if (nextSession) setSessionLog(nextSession, line => { appendLog(logPath, line + '\n'); process.stdout.write(line + '\n'); });
     }
     return { code, text: lines.join('\n'), session: nextSession, usedQuest };
 }
@@ -648,8 +686,9 @@ async function runInProcessStage(
  * Pins this process to the release it loaded (packages/core/src/release-pin.ts): from here on each module that a stage
  * imports comes from the snapshot of that release, and each child process and Worker thread takes the same pin. A pull
  * in the middle of a plan row then stops no step (plan-row-live.ts holdIfReleaseMoved); the runner takes the new release
- * at its next stage edge (main). A release that moved while the snapshot was read ends the run before any login, as
- * release-paused, so that the swarm starts it again on the new code. ready-rows.json is read only before the first login.
+ * at a later stage edge (main, session-plan.ts keepsPinnedRelease). A release that moved while the snapshot was read ends
+ * the run before any login, as release-paused, so that the swarm starts it again on the new code. ready-rows.json is read
+ * only before the first login.
  */
 export async function pinLoadedRelease(
     release: string,
@@ -746,7 +785,8 @@ async function main(): Promise<void> {
     const ironmanNow = async (when: string): Promise<IronmanStatus | null> => {
         const status = ironServer ? await fetchIronmanStatus(ironmanStatusUrl(ironServer, account)) : null;
         console.log(`[live-runner] IRONMAN_STATUS ${when} ${JSON.stringify(status)}`);
-        if (status && status.shopAdvantageGp > 0) writeIronmanShopSaving(account, status.shopAdvantageGp);
+        // The next stage end reads the server's count again. A buy that cannot write its own saving is refused (ironman-shop-guard.ts).
+        if (status && status.shopAdvantageGp > 0) optionalWrite(ironmanShopLedgerPath(account), () => writeIronmanShopSaving(account, status.shopAdvantageGp));
         return status;
     };
     const ironAtStart = await ironmanNow('start');
@@ -776,6 +816,9 @@ async function main(): Promise<void> {
     let sessionUsedQuest = false;
     let initialRelease: string | null = null;
     let prevStage: StageDef | null = null;
+    // Stages played on the pinned release since the checkout moved, and the commit of that release.
+    let stagesKept = 0;
+    let releaseSource: ReturnType<typeof sourceRevisionAsync> | null = null;
     const origWorkerRelease = process.env.WORKER_RELEASE;
     const origWorkerEntry = process.env.WORKER_ENTRY;
     const restoreReleaseEnv = () => {
@@ -848,29 +891,43 @@ async function main(): Promise<void> {
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
-                appendFileSync(stageLogPath(LIVE_DIR, account, stage.id), `${repeatBlock}\n`);
+                appendLog(stageLogPath(LIVE_DIR, account, stage.id), `${repeatBlock}\n`);
                 throw new StageFailure(`Stopped before ${stage.id}: ${repeatBlock}`, false);
             }
 
-            const freeGB = freemem() / 2 ** 30;
-            const requiredGB = FREE_FLOOR_GB + 0.5;
-            if (freeGB < requiredGB) {
-                await settleCarried(true, `low free RAM before ${stage.id}`);
-                throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
-            }
+            const freeGB = await freeMemoryForStage(stage.id,
+                () => settleCarried(true, `low free RAM before ${stage.id}`), () => liveHold(account, altOf(stage)));
 
-            // A pull since the start: the stages so far ran the pinned release, and the next one runs the new release in a new
-            // runner process. The runner logs out here and ends; the supervisor's next start refuses on the moved release
+            const canCarryOn = (release: string) => carriesSessionInto(prevStage, stage, {
+                carried: !!carriedSession,
+                inProcess: runsInProcess(stage, release, initialRelease),
+                releaseMatches: release === initialRelease,
+                sessionUsedQuest,
+                eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
+            });
+            // A pull since the start: the stages so far ran the pinned release, and only a new runner process runs the new
+            // one. The runner logs out here and ends; the supervisor's next start refuses on the moved release
             // (packages/practice/src/supervise.ts, release-paused), and the swarm starts the run again with --resume on the
-            // new code. That costs one relog, at a stage edge, and only when the session was carried.
+            // new code. That costs one relog when the session was carried, so such a session first goes on with the pinned
+            // release (session-plan.ts keepsPinnedRelease).
             let release = await cachedReleaseForAsync([], ROOT);
-            if (releaseMovedSinceStart(release, startRelease)) {
-                await settleCarried(true, `release changed before ${stage.id}`);
-                throw new Error(`Stopped before ${stage.id}: release moved from ${startRelease.slice(0, 12)} to ${release.slice(0, 12)}; `
-                    + 'a new runner process (--resume) loads it');
+            const moved = releaseMovedSinceStart(release, startRelease);
+            if (moved) {
+                const pin = activePin();
+                const keep = pin?.release === startRelease && keepsPinnedRelease(stage, {
+                    carried: canCarryOn(startRelease), stagesKept,
+                    hold: stepReleaseHold(startRelease, release, pin.drift()), changed: of => pin.changed(of),
+                });
+                if (!keep) {
+                    await settleCarried(true, `release changed before ${stage.id}`);
+                    throw new Error(`Stopped before ${stage.id}: release moved from ${startRelease.slice(0, 12)} to ${release.slice(0, 12)}; `
+                        + 'a new runner process (--resume) loads it');
+                }
+                console.log(`[live-runner] RELEASE_KEPT ${JSON.stringify({ stage: stage.id, pinned: startRelease.slice(0, 12), checkout: release.slice(0, 12), stages: stagesKept + 1 })}`);
             }
+            stagesKept = moved ? stagesKept + 1 : 0;
             for (let attempt = 1; ; attempt++) {
-                release = await cachedReleaseForAsync([], ROOT);
+                release = moved ? startRelease : await cachedReleaseForAsync([], ROOT);
                 try {
                     await assertLiveWorkerReleaseAsync(LIVE_SERVER, releaseCheckEnv(process.env, release));
                     break;
@@ -886,14 +943,7 @@ async function main(): Promise<void> {
             initialRelease ??= release;
 
             const useInProcess = runsInProcess(stage, release, initialRelease);
-            const canCarry = carriesSessionInto(prevStage, stage, {
-                carried: !!carriedSession,
-                inProcess: useInProcess,
-                releaseMatches: release === initialRelease,
-                sessionUsedQuest,
-                eatGuardRestorable: !!carriedSession && canRestoreSessionEater(carriedSession.sdk),
-            });
-            if (carriedSession && !canCarry) {
+            if (carriedSession && !canCarryOn(release)) {
                 await settleCarried(true, `session boundary before ${stage.id}`);
             }
 
@@ -903,7 +953,8 @@ async function main(): Promise<void> {
             for (const pre of partnerPrestages(plan, idx, alt, arravAlt)) {
                 if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
                 const target = plan.find(s => s.id === pre.stageId)!;
-                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
+                // Its own program loads the checkout, so it gets the release of the checkout and not a pinned one.
+                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, await cachedReleaseForAsync([], ROOT)),
                     stageLogPath(LIVE_DIR, account, pre.stageId, '.partner-prestage.log'));
                 prestages.set(pre.stageId, run);
                 void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
@@ -937,15 +988,18 @@ async function main(): Promise<void> {
             if (launchHold) throw new Error(`Aborted before ${stage.id}: ${launchHold}`);
             const logPath = stageLogPath(LIVE_DIR, account, stage.id);
             const startMs = Date.now();
-            // The revision of the code this stage loads, read now without blocking a carried session's event loop.
-            const sourceAtStart = sourceRevisionAsync(ROOT);
-            appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
+            // The revision of the code this stage loads, read now without blocking a carried session's event loop. A stage on
+            // the pinned release after a pull keeps the revision of the stage before.
+            const sourceAtStart: ReturnType<typeof sourceRevisionAsync> = (moved ? releaseSource : null) ?? sourceRevisionAsync(ROOT);
+            releaseSource = sourceAtStart;
+            appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 
-            state.stages[stage.id] = {
+            const record: StageRecord = state.stages[stage.id] = {
                 status: 'running',
                 startedAt: new Date(startMs).toISOString(),
                 logPath,
                 release: release.slice(0, 12),
+                ticks: state.stages[stage.id]?.ticks,
             };
             saveState(state);
 
@@ -954,7 +1008,7 @@ async function main(): Promise<void> {
             const nextStage = idx + 1 < plan.length ? plan[idx + 1] : undefined;
             const nextStop = nextStage ? liveHold(account, altOf(nextStage)) : null;
             const nextGap = nextStage ? gaps.has(nextStage.id) : false;
-            // The session to keep is checked again at the next stage edge (canCarry), once it exists.
+            // The session to keep is checked again at the next stage edge (canCarryOn), once it exists.
             const keepOpenAfter: boolean = keepsSessionAfter(stage, nextStage, {
                 inProcess: useInProcess,
                 releaseMatches: release === initialRelease,
@@ -966,7 +1020,7 @@ async function main(): Promise<void> {
             rmSync(abortFlagPath(account), { force: true });
             rmSync(plannedLowHpPath(account), { force: true });
 
-            const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs);
+            const watchTimer = startAnomalyWatch(stage.id, account, logPath, startMs, record);
             let code: number;
             let text: string;
             try {
@@ -1023,12 +1077,12 @@ async function main(): Promise<void> {
             if (ironmanVerdict(ironAtStart, ironNow) === 'lost') {
                 const line = `IRONMAN_LOST ${JSON.stringify({ stage: stage.id, reason: ironNow!.reason, pvpXp: ironNow!.pvpXp, shopAdvantageGp: ironNow!.shopAdvantageGp })}`;
                 console.log(line);
-                appendFileSync(logPath, `${line}\n`);
+                appendLog(logPath, `${line}\n`);
                 await settleCarried(false, `stage ${stage.id} lost Iron Man status`);
                 throw new StageFailure(`Stage ${stage.id}: ${line}`, false);
             }
 
-            appendFileSync(
+            appendLog(
                 TELEMETRY_PATH,
                 JSON.stringify({
                     timestamp: finishedAt,
@@ -1074,7 +1128,7 @@ async function main(): Promise<void> {
                     saveState(state);
                     const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall, a dropped session or a session stand, not a stage fault`;
                     console.log(line);
-                    appendFileSync(logPath, `${line}\n`);
+                    appendLog(logPath, `${line}\n`);
                     idx--;
                     continue;
                 }
@@ -1091,7 +1145,7 @@ async function main(): Promise<void> {
                 if (!transient && isRepeatFailure(streak)) {
                     const line = repeatFailureResult(stage.id, streak!);
                     console.log(line);
-                    appendFileSync(logPath, `${line}\n`);
+                    appendLog(logPath, `${line}\n`);
                     throw new StageFailure(`Stage ${stage.id} failed (${why}); ${line}`, false);
                 }
                 throw new StageFailure(
@@ -1115,6 +1169,7 @@ async function main(): Promise<void> {
             console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
         }
     } finally {
+        if (stateLost) saveState(state);
         await settleCarried(true, 'live-runner complete');
     }
 

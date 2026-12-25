@@ -25,6 +25,15 @@ test('packed quests expand to the same journal and shrink the bot row',()=>{
  expect(JSON.stringify(bots)).toBe(before);                       // the input is not changed
 });
 
+test('a journal with fewer quests travels packed too, and the quest that it leaves out is unknown',()=>{
+ const short=journal([2]).slice(0,3),packed=packQuests([{name:'A',quests:short},{name:'B',quests:journal([1])}]);
+ expect(packed.questList).toHaveLength(4);
+ expect(packed.bots[0]).toEqual({name:'A',questsDone:[2],questsUnknown:[4]});
+ expect(expandQuests({bots:structuredClone(packed.bots),questList:packed.questList}).bots[0].quests).toEqual([...short,{id:4,name:'Q4',state:'unknown'}]);
+ // The same id with another name is another list.
+ expect(packQuests([{quests:journal([])},{quests:[{id:1,name:'Renamed',state:'complete'}]}]).bots[1].quests).toHaveLength(1);
+});
+
 test('the page expands quests with the same rule as quest-pack.ts',()=>{
  const html=readFileSync(join(import.meta.dir,'index.html'),'utf8'),m=/function expandQuests\(state\)\{[\s\S]*?\n\}\n/.exec(html);
  expect(m).not.toBeNull();
@@ -80,7 +89,7 @@ test('a push waits while only clocks change, and goes after the heartbeat',()=>{
  expect(pushDue(doc(1,1),null,1)).toBe(true);
 });
 
-test("the collector reads logs from their tail, keeps 5000 results, caches the vault tail and the proof scan",()=>{
+test("the collector reads logs from their tail, keeps 5000 results and caches the vault tail",()=>{
  const stateFiles=readdirSync(join(import.meta.dir,'server','state')).filter(f=>f.endsWith('.ts')).sort().map(f=>join('server','state',f));
  const server=['server.ts','server/config.ts','server/market.ts','server/world.ts','server/state.ts','server/routes.ts',...stateFiles].map(f=>readFileSync(join(import.meta.dir,f),'utf8')).join('\n');
  expect(server).toContain("tailJsonlFile<T>(file, n)");
@@ -88,7 +97,6 @@ test("the collector reads logs from their tail, keeps 5000 results, caches the v
  expect(server).toContain("cached<Transfer[]>(FILES.vault, parseVaultLog, [])");
  expect(server).toContain("readVaultLog()");
  expect(server).not.toContain("tailJsonl<any>(FILES.vault");
- expect(server).toContain("proofStamp");
  expect(server).toContain("await bindRetry(");
  expect(readFileSync(join(import.meta.dir,"publish.ts"),"utf8")).not.toContain("'pr','list'");
 });

@@ -4,7 +4,6 @@
 import { SPECIALIST_BOARDS } from '../../core/src/specialist-boards';
 import { levelForXp, xpForLevel } from './curve';
 import {
-    boardsFromSnapshot,
     FIREMAKING_TIERS,
     haggisActivities,
     haggisTravel,
@@ -521,10 +520,6 @@ export const SPECIALIST_SPECS: readonly SpecialistSpec[] = [
 
 export const SPECIALIST_SPECS_BY_ACCOUNT: ReadonlyMap<string, SpecialistSpec> = new Map(
     SPECIALIST_SPECS.map(spec => [spec.account, spec]),
-);
-
-export const SPECIALIST_SPECS_BY_BOARD: ReadonlyMap<string, SpecialistSpec> = new Map(
-    SPECIALIST_SPECS.map(spec => [spec.skill, spec]),
 );
 
 export interface SpecialistVariantComparison {

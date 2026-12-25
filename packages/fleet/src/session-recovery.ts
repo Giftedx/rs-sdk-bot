@@ -23,7 +23,7 @@ import {
 } from '../../core/src/practice-paths';
 import { processMatchesRecent, processStartTimes } from '../../core/src/proc';
 import { BOOTSTRAP_STATUS_AGE_MS } from '../../core/src/session-admission';
-import { attemptOutcome, lifecycleServerDir, listAttempts, localSwarmObservation, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../../core/src/session-lifecycle';
+import { lifecycleServerDir, localSwarmObservation, readLogoutProof, resolveLifecycleRoot, type LogoutProof } from '../../core/src/session-lifecycle';
 import { isFleetAccountName } from '../../core/src/account-name';
 import { savedProcessAlive, type ProcessStarts } from '../../core/src/session-takeover';
 import {
@@ -1274,29 +1274,6 @@ export async function executeControlledLiveRecovery(
             });
         });
     });
-}
-
-export async function runLocalRecoveryDirect(
-    account: string,
-    server: string,
-    deps: Parameters<typeof recoverSession>[1],
-    root = resolve(import.meta.dir, '../../..'),
-    source?: string,
-): Promise<ReturnType<typeof recoverSession>> {
-    if (!isLocalServer(server)) {
-        throw new Error('live authenticated recovery requires explicit authorized live transport');
-    }
-    const request: RecoveryRequest = {
-        schema: RECOVERY_SCHEMA,
-        account,
-        server,
-        runId: `fleet-recovery-${Date.now()}`,
-        nonce: crypto.randomUUID(),
-        endedAt: Date.now(),
-        source: source ?? cachedLaunchRevision(root),
-    };
-    validateRecoveryRequest(request);
-    return recoverSession(request, deps);
 }
 
 if (import.meta.main) {

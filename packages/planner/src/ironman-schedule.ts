@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pinnedSource } from '../../core/src/release-pin-load';
 import { levelForXp, xpForLevel } from './curve';
 import { defaultHiscoresPath } from './haggis/boards';
 import {
@@ -695,7 +696,7 @@ export function validateIronmanActivities(list: readonly IronmanActivity[], sour
 
 /** Load and validate the solo Ironman activity table from JSON. */
 export function loadIronmanActivities(path = IRONMAN_BOARDS_FILE): IronmanActivity[] {
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { activities?: IronmanActivity[] };
+    const raw = JSON.parse(pinnedSource(path)) as { activities?: IronmanActivity[] };
     const list = raw.activities ?? [];
     validateIronmanActivities(list, path);
     return list;
@@ -785,20 +786,19 @@ export const IRONMAN_SEEDS_FILE = join(import.meta.dir, 'ironman-seeds.json');
  *  Empty when the file or the mode is missing. */
 export function loadIronmanSeeds(mode: Mode, path = IRONMAN_SEEDS_FILE): string[][] {
     if (!existsSync(path)) return [];
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { orders?: Partial<Record<Mode, string[]>> };
+    const raw = JSON.parse(pinnedSource(path)) as { orders?: Partial<Record<Mode, string[]>> };
     const order = raw.orders?.[mode];
     return order ? [order] : [];
 }
 
-/** New runs that play the stored order of an older run. The seeds file is a data file of the release pin: a new entry there
- *  stops each live run at its next step edge, for one relog on every open board. An entry of the account's own wins. */
+/** New runs that play the stored order of an older run. An entry of the account's own wins. */
 export const IRONMAN_ORDER_OF: Readonly<Record<string, string>> = { HaggisBTW: 'HaggisAgain', HaggisNew: 'HaggisAgain' };
 
 /** The realistic order one live account plays (the seeds file's `accounts`): the shared order with the rows it has
  *  played kept in place and the rest ordered from its own state. Undefined when the account has none. */
 export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { accounts?: Record<string, string[]> };
+    const raw = JSON.parse(pinnedSource(path)) as { accounts?: Record<string, string[]> };
     const order = raw.accounts?.[account] ?? raw.accounts?.[IRONMAN_ORDER_OF[account] ?? ''];
     return order ? [...order] : undefined;
 }
@@ -806,7 +806,7 @@ export function loadIronmanAccountOrder(account: string, path = IRONMAN_SEEDS_FI
 /** The best realistic order for a fresh account (the seeds file's `next`); undefined when the file has none. */
 export function loadIronmanNextOrder(path = IRONMAN_SEEDS_FILE): string[] | undefined {
     if (!existsSync(path)) return undefined;
-    const raw = JSON.parse(readFileSync(path, 'utf8')) as { next?: string[] };
+    const raw = JSON.parse(pinnedSource(path)) as { next?: string[] };
     return raw.next ? [...raw.next] : undefined;
 }
 

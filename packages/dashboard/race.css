@@ -81,6 +81,11 @@
 .rc-finished li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 3px 8px; background: #1b1b1b; border-left: 2px solid #0000; }
 .rc-finished i { font-style: normal; color: #a5a5a5; text-align: right; }
 .rc-finished small { font-size: 16px; color: #a5a5a5; }
+.rc-lost li { position: relative; grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 6px; }
+.rc-lost span, .rc-lost small { display: block; min-width: 0; }
+.rc-lost b { color: var(--rc-behind); }
+.rc-lost i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--rc-lost); }
+.rc-gold { margin: 0; color: #a5a5a5; }
 .rc-finished .self { border-left-color: var(--rc-fire); color: #fff; }
 .rc-empty { display: grid; gap: 6px; justify-items: start; padding: 14px 10px; background: #1b1b1b; }
 .rc-empty strong { font: 16px/17px RSBold, var(--fin-font); color: #fff; }
@@ -191,11 +196,13 @@
 @media (max-width: 740px) {
     .rt { --name: 100px; --end: 0px; --gap: 66px; --bar: 8px; width: 100vw; height: 100dvh; padding: 0 6px max(6px, env(safe-area-inset-bottom)); gap: 6px; border-width: 5px; }
     .rt header { margin: 0 -6px; }
-    .rt .rt-close { min-width: 40px; min-height: 28px; }
+    /* A finger needs 40 px. */
+    .rc-page .rc-open { min-height: 40px; }
+    .rt .rt-close { min-width: 40px; min-height: 40px; }
     .rt-pick, .rt-choice { flex-wrap: nowrap; gap: 6px; }
     .rt-body { gap: 6px; }
     .rt-pick label { min-width: 0; font-size: 0; }
-    .rt-pick select, .rt-pick button { min-height: 34px; max-width: 100%; }
+    .rt-pick select, .rt-pick button { min-height: 40px; max-width: 100%; }
     .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rt-facts > div { padding: 5px 7px 5px; }
     .rt-facts strong { margin: 2px 0; font-size: 16px; text-shadow: 1px 1px #000; }
@@ -211,6 +218,18 @@
     .rt-key { gap: 1px 10px; }
     .rt-hint { display: none !important; }
     .rt-line { min-height: 32px; }
+}
+
+/* A low window, such as that of a laptop, holds the 22 lanes, the score and the key without a scroll. */
+@media (min-width: 741px) and (max-height: 800px) {
+    .rt { --bar: 9px; height: calc(100dvh - 12px); gap: 4px; padding-bottom: 4px; }
+    .rt-body { gap: 4px; }
+    .rt-facts > div { padding: 3px 10px 2px; }
+    .rt-facts strong { margin: 1px 0 2px; }
+    .rt-lane { line-height: 15px; }
+    .rt-name img { width: 15px; height: 15px; }
+    .rt-graph { height: 40px; }
+    .rt-flame { top: calc(50% - 10px); height: 15px; }
 }
 
 /* The news of the race floats over the game: a board that closes, or a run that ends. */

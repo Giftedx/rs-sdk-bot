@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { sleepSync } from '../atomic-file';
 import { isLocalServer } from '../localserver';
 import { lifecycleRootForRead, liveRoot, statusReadDirs } from '../practice-paths';
-import { commandLine, laterProcessHolds, pidAlive, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
+import { beforeBoot, commandLine, laterProcessHolds, pidAlive, processInfoBatchAsync, processStartTimes, type ProcessTableInfo } from '../proc';
 import {
     listAttemptsSince, listAttemptsSinceAsync, readAttemptReceiptById, readLogoutProof, readLogoutProofAsync,
     resolveLifecycleRoot, type AttemptReceipt, type LogoutProof,
@@ -87,7 +87,7 @@ export function standingPeer(row: any, standingAccounts: ReadonlySet<string>): b
 }
 // An Ironman run is solo: it trades with no account, takes no fleet order and holds no trade claim. Its stages run the
 // launch release that the runner checked before the stage (ironman-live-run/live-runner.ts liveStageEnv), and the
-// runner stops at the next stage boundary when the release moved. A login on another release shares no protocol with
+// runner stops at a later stage edge when the release moved. A login on another release shares no protocol with
 // such a session, so the session is exempt from release equality, and the two Ironman runs do not hold each other
 // offline for a stage after a merge. It must be the --account of a swarm.json job that runs the Ironman live runner,
 // carry a revision, and have no run id. A partner account of the run (--alt) is not exempt: other jobs can use it.
@@ -175,8 +175,10 @@ export function isWorkerReleaseHold(result: string): boolean {
 // A status file of only null bytes (or none) is what a power cut leaves of a write whose data never reached the disk:
 // the rename was kept, the bytes were not. Only a crash makes it, and the crash ended its writer. The writer's session
 // can still be open on the server until the lost-session window ends, so the file names no peer only once its last
-// write is LOST_SESSION_DROP_MS old; before that it stays unknown evidence.
-export const crashResidue = (raw: Uint8Array, writtenAt: number, now = Date.now()) => raw.every(b => b === 0) && Number.isFinite(writtenAt) && now - writtenAt >= LOST_SESSION_DROP_MS;
+// write is LOST_SESSION_DROP_MS old; before that it stays unknown evidence. A write from before the start of this PC
+// needs no wait: its writer ended with the PC, and nothing plays its session.
+export const crashResidue = (raw: Uint8Array, writtenAt: number, now = Date.now(), boot?: number) => raw.every(b => b === 0) && Number.isFinite(writtenAt)
+    && (now - writtenAt >= LOST_SESSION_DROP_MS || beforeBoot(writtenAt, boot));
 export function assertLiveWorkerRelease(server: string, env: Record<string, string | undefined> = process.env, base = root): void {
     if (isLocalServer(server)) return;
     // A standing owner job (swarm STANDING=1) runs the current source, so neither a publish lock nor release pin holds it.

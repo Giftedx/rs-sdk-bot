@@ -200,6 +200,8 @@ import {
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
+    morttonBrewKit,
+    morttonExtraCoins,
 } from './sweep-plan';
 import { landmass } from '../../../core/src/spawn-index';
 import {
@@ -2733,6 +2735,18 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     hauntedExitDepositCoins = exitTele.depositCoins;
                     console.log(`QUEST_SWEEP_HAUNTED_EXIT_TELE ${JSON.stringify(exitTele)}`);
                 }
+            }
+            if (quest === 'mortton') {
+                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id)) : [];
+                for (const { id, count } of brew) {
+                    need.set(id, Math.max(need.get(id) ?? 0, count));
+                    if (!countItems(pack(), id) && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count });
+                }
+                if (brew.length) console.log(`QUEST_SWEEP_MORTTON_BREW ${JSON.stringify(brew)}`);
+                const at = p.withdraw.find((w) => w.id === COINS), withdrawn = at?.count ?? 0;
+                const extra = morttonExtraCoins(countItems(pack(), COINS), withdrawn, countItems(rows(), COINS));
+                if (extra && at) at.count += extra;
+                else if (extra) p.withdraw.push({ id: COINS, count: extra });
             }
             if (quest === 'mortton' && process.env.MORYTANIA_EXIT === '1' && !viewRows) {
                 const exit = morytaniaExitRunes({

@@ -1,17 +1,20 @@
 // Prints the Iron Man runs as speedrun splits (tools/race-read.ts).
-// Usage: bun tools/race.ts [account] [--json] [--root=<checkout with the live files>]
+// Usage: bun tools/race.ts [account] [--lost] [--json] [--root=<checkout with the live files>]
 // The dashboard server runs it with --json (packages/dashboard/server/state/plans.ts). tools/now.ts prints the same text.
+import { join } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { repoRoot } from '../packages/core/src/practice-paths';
 import { type FinishedRun, finishedSplits, type Race } from '../packages/planner/src/race-splits';
+import { withKeptCounts } from './live-rows';
 import { readRace } from './race-read';
 
 const n = (v: number) => v.toLocaleString('en-US');
 const signed = (v: number | null) => v === null ? '' : v === 0 ? '0' : `${v > 0 ? '+' : '-'}${n(Math.abs(v))}`;
 
-const USAGE = `Usage: bun tools/race.ts [account] [--json]
+const USAGE = `Usage: bun tools/race.ts [account] [--lost] [--json]
   no account  every live run: Overall forecast against rank 1, clock, stage, next boards
   account     all 22 splits of one run, live or finished
+  --lost      the rows that cost each live run, or the named run, the most board ticks against our best clean passes
   --json      the data that the dashboard reads`;
 
 /** An Overall time against rank 1. A forecast is level with rank 1 while the difference is smaller than its usual miss. */
@@ -32,13 +35,31 @@ function finishedText(race: Race, f: FinishedRun): string {
     ].join('\n');
 }
 
+const named = <T extends { account: string }>(runs: readonly T[], name: string): T[] => runs.filter(r => r.account.toLowerCase() === name.toLowerCase());
+const noRun = (race: Race, name: string) =>
+    [`No run has the name ${name}. Live: ${race.runs.map(r => r.account).join(', ') || 'none'}. Finished: ${race.finished.map(f => f.account).join(', ') || 'none'}.`, ...race.faults].join('\n');
+
+/** The rows that cost a run the most board ticks, the most expensive first. `only` names one run, live or finished; else it is each live run. */
+export function lostText(race: Race, only?: string): string {
+    const runs = only ? named([...race.runs, ...race.finished], only) : race.runs;
+    if (only && !runs.length) return noRun(race, only);
+    const out = race.faults.map(f => `WARN ${f}`);
+    if (!runs.length) out.push('No run is in play.');
+    for (const { account, lost = [] } of runs) {
+        out.push(`${account}  ${lost.length ? 'the rows that cost the most board ticks (ticks over our best clean pass x open boards)' : 'no row took more ticks than our best clean pass'}`);
+        out.push(...lost.map(l => `  ${n(l.cost).padStart(9)}  ${l.title.padEnd(36)} ${n(l.ticks).padStart(6)} ticks, ${n(l.ticks - l.best)} over ${l.bestBy} (${n(l.best)}), ${l.open} boards open`));
+    }
+    if (race.gold) out.push(`The best clean pass of each row, all together: ${n(race.gold.ticks)} ticks`);
+    return out.join('\n');
+}
+
 /** The runs as text. `only` names one account and prints all of its boards; else each run prints its next boards. */
 export function raceText(race: Race, only?: string): string {
     const out: string[] = [];
-    const over = only && race.finished.find(f => f.account.toLowerCase() === only.toLowerCase());
+    const over = only && named(race.finished, only)[0];
     if (over) return finishedText(race, over);
-    const runs = only ? race.runs.filter(r => r.account.toLowerCase() === only.toLowerCase()) : race.runs;
-    if (only && !runs.length) return [`No run has the name ${only}. Live: ${race.runs.map(r => r.account).join(', ') || 'none'}. Finished: ${race.finished.map(f => f.account).join(', ') || 'none'}.`, ...race.faults].join('\n');
+    const runs = only ? named(race.runs, only) : race.runs;
+    if (only && !runs.length) return noRun(race, only);
     out.push(...race.faults.map(f => `WARN ${f}`));
     if (!runs.length) out.push('No run is in play.');
     for (const r of runs) {
@@ -67,6 +88,7 @@ if (import.meta.main) {
     const args = process.argv.slice(2);
     if (args.some(a => a === '--help' || a === '-h')) { console.log(USAGE); process.exit(0); }
     const root = args.find(a => a.startsWith('--root='))?.slice('--root='.length) || mainCheckout(repoRoot);
-    const race = readRace(root, Date.now());
-    console.log(args.includes('--json') ? JSON.stringify(race) : raceText(race, args.find(a => !a.startsWith('--'))));
+    const now = Date.now(), account = args.find(a => !a.startsWith('--'));
+    const race = withKeptCounts(join(repoRoot, '.practice', 'cache', 'stage-log-counts.json'), now, () => readRace(root, now));
+    console.log(args.includes('--json') ? JSON.stringify(race) : args.includes('--lost') ? lostText(race, account) : raceText(race, account));
 }

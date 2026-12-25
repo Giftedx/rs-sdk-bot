@@ -18,10 +18,11 @@ import { coldTripScope, planTripOffThread, planTripOffThreadOutcome, type ColdTr
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { descendTrapdoor, eastTrapdoor, northTrapdoor } from './paterdomus';
 import { isMorytaniaSurfaceTile, planTripOutcome, type TripPlan } from '../../../core/src/trip';
-import { loadTravel } from '../../../core/src/travel';
+import { loadTravel, travelAllowed } from '../../../core/src/travel';
 import { offlineWaitMs, waitOfflineText } from '../../../core/src/wait-offline';
 import { relogBeatsWait } from '../../../core/src/relog-cost';
-import { EARLY_WALK_GRACE_MS, goTo, nearPlanStart, sessionWalker, settle, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
+import { EARLY_WALK_GRACE_MS, expandPath, goTo, nearPlanStart, sessionWalker, settle, spliceWorth, unwrap, walkPath, walkRoute, walkWhilePlanning, type PathDeps } from '../../../core/src/walk';
+import { walkReserves, withoutReserveCounts } from '../../../core/src/walk-leg';
 import { loadTransports, type Account, type Tile, type World } from '../../../core/src/world';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
@@ -1744,29 +1745,60 @@ async function exitTreeFor(s: Session, world: World, to: Tile, reserve?: Readonl
     return leaveStronghold(s);
 }
 
+/** Whether only the ground path can say if this spell plan pays: on a walk with no hub it costs at least the straight line. */
+const spellNeedsGround = (plan: Pick<TripPlan, 'cost' | 'legs'>, from: Tile, to: Tile, hops: readonly Tile[]): boolean =>
+    hops.length === 0 &&
+    plan.cost >= hopRouteLength(from, to, hops) &&
+    plan.legs.some((l) => l.kind === 'travel' && l.travel.run?.how === 'spell');
+
 /**
  * Whether a long surface walk should commit to its route plan instead of walking directly.
- * Skips spell teleports whose total plan cost does not beat the straight-line hop length on a direct
- * ground walk (`hops.length === 0`, e.g. Catherby `(2807,3451)` -> Beehive `(2762,3440)` where Camelot
- * Teleport costs `47` vs `45` straight tiles and burns a Law rune needed inside the quest).
+ * The straight line is a lower bound of the ground walk, so a spell plan that does not beat it is compared with
+ * `ground`, the tiles of the ground path less those walked to `here`. It must save more than SPLICE_MARGIN tiles, the
+ * price of a Law rune (travel.ts EXTRA_LAW_COST): the plan counts no price for the first one. Falador Teleport from
+ * Varrock (3185,3383) to Port Sarim (3014,3225) costs 192 tiles, against 171 straight and 379 on the ground. Camelot
+ * Teleport from Catherby (2807,3451) to the Beehive (2762,3440) costs 47 against 49 on the ground, and burns a Law rune
+ * that the quest needs. With no ground path the walk keeps its runes.
  */
 export function sweepPlanShortcut(
     plan: Pick<TripPlan, 'cost' | 'legs'> | null,
     from: Tile,
     to: Tile,
     hops: readonly Tile[],
+    ground: number | null = null,
+    here: Tile = from,
 ): boolean {
     if (!plan) return false;
-    const hasTravel = plan.legs.some((l) => l.kind === 'travel');
-    if (
-        hasTravel &&
-        hops.length === 0 &&
-        plan.legs.some((l) => l.kind === 'travel' && l.travel.run?.how === 'spell') &&
-        plan.cost >= hopRouteLength(from, to, hops)
-    ) {
-        return false;
+    if (spellNeedsGround(plan, from, to, hops)) return ground !== null && spliceWorth(plan, ground, from, here);
+    return plannedWalkFirst(plan.cost, plan.legs.some((l) => l.kind === 'travel'), from, to, hops);
+}
+
+/** The tiles of the path that the ground walk takes (its own planner, one search), or null when it ends short of `to`. */
+export async function groundTiles(walker: Pick<PathDeps, 'plan' | 'planAsync'>, from: Tile, to: Tile): Promise<number | null> {
+    const corners = walker.planAsync ? await walker.planAsync(from.level, from, to) : walker.plan(from.level, from, to);
+    const tiles = expandPath(from, corners);
+    const end = tiles[tiles.length - 1];
+    return end && cheb({ ...end, level: to.level }, to) <= 3 ? tiles.length : null;
+}
+
+/**
+ * Whether the casts of `plan` leave the runes of a later row (WALK_RESERVE_COUNTS). That hold is bank stock, so the
+ * pack owes only the part of it that the last seen bank lacks; with no bank seen, all of it.
+ */
+export function castsLeaveHold(
+    plan: Pick<TripPlan, 'legs'>,
+    acct: Account,
+    bank: readonly Item[] = [],
+    env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+    const banked = reserveCountMap(new Map(bank.map((i) => [i.id, i.count]))) ?? {};
+    let left = withoutReserveCounts(acct, walkReserves({ bankedAfterStaging: banked }, env).pack);
+    for (const l of plan.legs) {
+        if (l.kind !== 'travel' || l.travel.run?.how !== 'spell') continue;
+        if (!travelAllowed(l.travel, left)) return false;
+        left = withoutReserveCounts(left, Object.fromEntries(l.travel.runes.map((r) => [r.item, r.count])));
     }
-    return plannedWalkFirst(plan.cost, hasTravel, from, to, hops);
+    return true;
 }
 
 /** A walk that stopped at the live route-plan time limit: the runner plans its leg offline (plan-row-live.ts). */
@@ -1929,9 +1961,15 @@ async function walkFarLegs(
         const planStraight = cheb(curPos, planTo);
         if (planTo.level === 0 && planTo.z < UNDERGROUND && planStraight > 30 && (!crossesWilderness(curPos, planTo) || passesOverWilderness(curPos, planTo))) {
             const hops = hopsTo(curPos, planTo);
-            const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null }) =>
-                sweepPlanShortcut(o.plan, curPos, planTo, hops);
-            const planning = settle(sweepPlanOutcome(world, curPos, planTo, acct));
+            const shortcut = (o: { plan: Pick<TripPlan, 'cost' | 'legs'> | null; ground: number | null }) =>
+                sweepPlanShortcut(o.plan, curPos, planTo, hops, o.ground, atTile(s));
+            // The ground path is searched only for a spell that the straight line refuses, in the route worker.
+            const planning = settle(sweepPlanOutcome(world, curPos, planTo, acct).then(async (o) => {
+                if (!o.plan || !spellNeedsGround(o.plan, curPos, planTo, hops) || !castsLeaveHold(o.plan, acct, s.bankView?.() ?? [])) return { ...o, ground: null };
+                const asked = performance.now();
+                const ground = await sessionWalker(s).then((w) => groundTiles(w, curPos, planTo)).catch(() => null);
+                return { ...o, ground, groundMs: Math.round(performance.now() - asked) };
+            }));
             // A plan that does not come in the grace: the ground walk below starts while the search goes on, and a plan
             // that proves no route or takes a shortcut stops it (early-walk.ts). The Ardougne gate and the east boats
             // keep their own walks.
@@ -1954,10 +1992,11 @@ async function walkFarLegs(
                 console.log(`QUEST_SWEEP_EARLY_END ${JSON.stringify({ from: curPos, to, at: atTile(s), ok: early.walked.ok })}`);
                 return early.walked;
             }
-            const { plan, noRoute } = early.kind === 'splice' ? early.plan : unwrap(early.plan);
+            const { plan, noRoute, ground, groundMs }: { ground: number | null; groundMs?: number } & Awaited<ReturnType<typeof sweepPlanOutcome>> =
+                early.kind === 'splice' ? early.plan : unwrap(early.plan);
             const fastEdge = plan?.legs.find((l) => l.kind === 'travel');
-            const significantShortcut = !!plan && shortcut({ plan });
-            console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to: planTo, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, planTo, hops) } : {}), ...(noRoute ? { noRoute } : {}), ...(early.kind === 'splice' ? { spliced: atTile(s) } : {}) })}`);
+            const significantShortcut = !!plan && shortcut({ plan, ground });
+            console.log(`QUEST_SWEEP_SPELL ${JSON.stringify({ from: curPos, to: planTo, planned: !!plan, travel: fastEdge?.kind === 'travel' ? (fastEdge.travel as { kind?: string; name?: string }).name ?? fastEdge.travel.kind : false, ...(plan ? { cost: plan.cost, hopLength: hopRouteLength(curPos, planTo, hops) } : {}), ...(groundMs === undefined ? {} : { ground, groundMs, taken: significantShortcut }), ...(noRoute ? { noRoute } : {}), ...(early.kind === 'splice' ? { spliced: atTile(s) } : {}) })}`);
             if (stopped()) return STOPPED;
             if (significantShortcut && plan) {
                 const approached = await router(planTo, { from: curPos, to: planTo, plan, near: true });

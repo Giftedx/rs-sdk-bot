@@ -9,14 +9,13 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {aioCatalog,AIO_CATEGORIES,type AioCategory} from '../scripts/aio';
 import {listGeneratedQuestScripts} from '../scripts/aio-quester';
 import {SCRIPT_DESCRIPTIONS} from './script-descriptions';
-import {entryById,entryStatus,expand,OWNER_WORDS_FILE,OWNER_WORDS_HEADING,rank,search,tableRows,TASK_MAP_FILE,TASK_MAP_HEADING,terms,type SearchDoc} from './capabilities';
+import {entryById,entryStatus,expand,OWNER_WORDS_FILE,OWNER_WORDS_HEADING,rank,repoReader,search,tableRows,TASK_MAP_FILE,TASK_MAP_HEADING,terms,type SearchDoc} from './capabilities';
 
 const repo = resolve(import.meta.dir, '..');
 
 // Scripts that are not game work a route can start. Each entry gives the cause. A new game script gets a route in
 // its aio-<category>.ts file and not an entry here.
 export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
- 'scripts/gear-wants.ts': 'fleet control helper: computes the gear upgrade wants of an owned account from its observed stock and skills',
  'scripts/claim-account.ts': 'fleet control: registers a new account name',
  'scripts/cloud-recover.ts': 'fleet control: recovers held live sessions',
  'scripts/cloud-recovery.ts': 'fleet control helper: bounds exact recovery and bank inspection participants',
@@ -322,10 +321,8 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
 }
 
 // The table readers, the search and the registry live in tools/capabilities.ts; these names stay for their callers.
-export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
+export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, TABLES_FILE as OWNER_IDEAS_FILE, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
 
-// The owner ideas table: generated from tools/capability-registry.ts by bun tools/capabilities.ts --write.
-export const OWNER_IDEAS_FILE = 'docs/plans/joined-plan.md';
 export const OWNER_IDEAS_HEADING = 'Owner ideas';
 
 // The rows of the table under the heading (the task map by default) that hold a query word, a plural or stem of it,
@@ -335,31 +332,35 @@ export function capabilityRows(markdown: string, words: readonly string[], headi
  return rank(docs, terms(words.join(' '))).map(h => h.doc.text);
 }
 
+// A phrase of common words matches a hundred entries. The search puts the best first, so a longer list costs tokens and helps nobody.
+const CAPABILITY_ENTRIES = 40, CAPABILITY_SCRIPTS = 20;
+
 if (import.meta.main) {
  const args = process.argv.slice(2);
  if (args.includes('--help') || args.includes('-h')) {
-  console.log('Usage: bun tools/script-index.ts [word ...]\n       bun tools/script-index.ts --json\n       bun tools/script-index.ts --capability <word ...>');
+  console.log('Lists the scripts of the repository, or what already covers a task.\nUsage: bun tools/script-index.ts [word ...]\n       bun tools/script-index.ts --json\n       bun tools/script-index.ts --capability <word ...>');
   process.exit(0);
  }
  if (args[0] === '--capability') {
-  const query = args.slice(1).join(' ');
-  const r = search(query);
-  console.log(`# capability registry entries (tools/capability-registry.ts): ${r.entries.length}; the whole block: bun tools/brief.ts "${query}"`);
-  for (const h of r.entries) {
-   const e = entryById(h.doc.key)!;
-   const st = entryStatus(e);
-   const places = e.places.length ? ` places served ${st.served.length}, not served ${st.unserved.length}: ${st.unserved.map(u => u.place.place).join('; ') || 'none'}` : '';
-   console.log(`${e.id} ${e.title}: modules ${e.modules.join(', ')};${places}`);
+  const query = args.slice(1).join(' '), r = search(query), read = repoReader();
+  const more = (n: number, max: number) => { if (n > max) console.log(`and ${n - max} more. Use more exact words.`); };
+  console.log(`# capability registry entries: ${r.entries.length}. bun tools/brief.ts "${query}" prints the best 3 with their modules and places, bun tools/brief.ts <ID> prints one.`);
+  for (const h of r.entries.slice(0, CAPABILITY_ENTRIES)) {
+   const e = entryById(h.doc.key)!, st = entryStatus(e, read);
+   console.log(`${e.id} ${e.title}: ${st.served.length} places served, ${st.unserved.length} not served`);
   }
+  more(r.entries.length, CAPABILITY_ENTRIES);
   console.log(`# owner words rows in ${OWNER_WORDS_FILE} (${OWNER_WORDS_HEADING}): ${r.ownerWords.length}`);
   for (const h of r.ownerWords) console.log(h.doc.text);
   console.log(`# task map rows in ${TASK_MAP_FILE} (${TASK_MAP_HEADING}): ${r.taskMap.length}`);
   for (const h of r.taskMap) console.log(h.doc.text);
   console.log(`# nearest source files (name, exports, header comment): ${r.files.length}`);
   for (const h of r.files) console.log(h.doc.key);
-  const q = terms(query);
-  const scripts = scriptIndex().filter(l => { const t = new Set(terms(`${l.group} ${l.path} ${l.description}`)); return q.some(w => [...expand(w)].some(s => t.has(s))); });
-  console.log(formatScriptIndex(scripts));
+  const q = terms(query), hits = (l: ScriptLine) => { const t = new Set(terms(`${l.group} ${l.path} ${l.description}`)); return q.filter(w => [...expand(w)].some(s => t.has(s))).length; };
+  const scripts = scriptIndex().map(l => ({ l, n: hits(l) })).filter(x => x.n).sort((a, b) => b.n - a.n);
+  console.log(`# scripts, the most matched words first: ${scripts.length}`);
+  console.log(formatScriptIndex(scripts.slice(0, CAPABILITY_SCRIPTS).map(x => x.l)));
+  more(scripts.length, CAPABILITY_SCRIPTS);
   process.exit(0);
  }
  const all = scriptIndex();

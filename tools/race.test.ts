@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { countedTicks, countLog, emptyCount, RUNNER_SCRIPT } from './live-rows';
+import { countedTicks, countFile, countLog, emptyCount, RUNNER_SCRIPT, withKeptCounts } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
-import type { Race, RaceRun } from '../packages/planner/src/race-splits';
+import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
-    closedBoards, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, usualTicks, withPracticeRows,
+    closedBoards, confirmedRows, joinLogs, loggedAt, missedTicks, orderOfPlay, ownOrderTicks, PRACTICE_CLOSES_FILE, PRACTICE_TICKS_FILE, practiceFault, readRace, stageLogNames, usualTicks, withPracticeRows,
     type PracticeCloses, type PracticeTicks,
 } from './race-read';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
-import { raceText } from './race';
+import { lostText, raceText } from './race';
 
 const read = (text: string) => { const c = emptyCount(); countLog(c, text); return c; };
 const head = (time: string, stage: string) => `=== [2026-12-17T${time}.000Z] START ${stage} account=Runner release=abc ===`;
@@ -60,6 +60,24 @@ test('a board that a later row completed adds no missed ticks to the clock', () 
     expect(missedTicks(boards)).toEqual([1_000, 1_100]);
 });
 
+test('a hiscore time that is later than the logs shows which rows miss ticks', () => {
+    const rows: { end: number; times: number[]; confirmed: boolean }[] = [
+        { end: 1_000, times: [1_010], confirmed: true },
+        { end: 2_000, times: [], confirmed: true },
+        // The row went on long after its board, so its time tells nothing.
+        { end: 3_000, times: [2_100], confirmed: true },
+        { end: 4_000, times: [2_500, 3_990], confirmed: true },
+        // The logs miss 400 ticks in one of these two rows, and none after them.
+        { end: 5_000, times: [], confirmed: false },
+        { end: 6_000, times: [6_400], confirmed: false },
+        { end: 7_000, times: [7_390], confirmed: true },
+        // No board closed since then. A row with no log has no end.
+        { end: 8_000, times: [], confirmed: false },
+        { end: NaN, times: [8_000], confirmed: false },
+    ];
+    expect(confirmedRows(rows)).toEqual(rows.map(r => r.confirmed));
+});
+
 test('a passed row closes the boards that its receipt shows complete, whatever the plan says', () => {
     const order = [
         { id: 'legends', label: '', ticks: 1, boards: [], quests: true },
@@ -72,10 +90,10 @@ test('a passed row closes the boards that its receipt shows complete, whatever t
     const full = xpForLevel(99);
     // Herblore closes at Legends' Quest, the first receipt with 99. Magic is under 99 after its own row, so it stays open.
     expect(closed({
-        druids: row(2, { qp: 100, skills: { Herblore: full + 9, Magic: full - 1 } }),
-        legends: row(1, { qp: 100, skills: { Herblore: full, Magic: 5 } }),
+        druids: row(2, { qp: 100, skills: { herblore: full + 9, magic: full - 1 } }),
+        legends: row(1, { qp: 100, skills: { herblore: full, magic: 5 } }),
     })).toEqual({ herblore: 'plan-legends' });
-    expect(closed({ last: row(3, { qp: LIVE_MAX_QP, skills: { Agility: full } }) })).toEqual({ agility: 'plan-last', questpoints: 'plan-last' });
+    expect(closed({ last: row(3, { qp: LIVE_MAX_QP, skills: { agility: full } }) })).toEqual({ agility: 'plan-last', questpoints: 'plan-last' });
     // With no receipt the plan says it, and Quest Points stay open while a quest row is left.
     expect(closed({ last: row(3, null) })).toEqual({ agility: 'plan-last' });
     expect(closed({ last: row(3, null), legends: row(1, null) })).toEqual({ agility: 'plan-last', questpoints: 'plan-last' });
@@ -125,11 +143,11 @@ test('a helper bot in the same log starts no session of the account', () => {
 
 test('the clock at an earlier time is never above the ticks that can have passed', () => {
     const starts = [{ at: 1000, clock: 0 }, { at: 101_000, clock: 200 }];
-    expect(loggedAt(starts, 500, 400, 900)).toBe(0);
-    expect(loggedAt(starts, 41_000, 400, 900)).toBe(100);
-    expect(loggedAt(starts, 99_000, 400, 900)).toBe(200);
-    expect(loggedAt(starts, 141_000, 400, 900)).toBe(300);
-    expect(loggedAt(starts, 9_000_000, 400, 900)).toBe(900);
+    expect(loggedAt(starts, 500, 900)).toBe(0);
+    expect(loggedAt(starts, 41_000, 900)).toBe(100);
+    expect(loggedAt(starts, 99_000, 900)).toBe(200);
+    expect(loggedAt(starts, 141_000, 900)).toBe(300);
+    expect(loggedAt(starts, 9_000_000, 900)).toBe(900);
 });
 
 test('stages that share a session lose no ticks between their logs, in the order they were played', () => {
@@ -139,25 +157,65 @@ test('stages that share a session lose no ticks between their logs, in the order
         { stage: 'plan-04', count: read([head('03:00:00', 'plan-04'), 'START 1 1 0', health(90), ''].join('\n')) },
         { stage: 'plan-09', count: read([head('01:00:00', 'plan-09'), 'START 1 1 0', health(400), ''].join('\n')) },
     ]);
-    expect(joined.stages.get('plan-09')).toEqual({ ticks: 400, relogs: 0, end: 400 });
-    expect(joined.stages.get('plan-03')).toEqual({ ticks: 300, relogs: 0, end: 700 });
+    expect(joined.stages.get('plan-09')).toMatchObject({ ticks: 400, relogs: 0, end: 400 });
+    expect(joined.stages.get('plan-03')).toMatchObject({ ticks: 300, relogs: 0, end: 700 });
     // The second login costs 6.
-    expect(joined.stages.get('plan-04')).toEqual({ ticks: 90, relogs: 1, end: 796 });
+    expect(joined.stages.get('plan-04')).toMatchObject({ ticks: 90, relogs: 1, end: 796 });
     expect(joined).toMatchObject({ clock: 796, last: 90 });
 });
 
+const total = (stage: string, ticks: number, bot = 'Runner') => `STAGE_LEDGER {"stage":"${stage}","bot":"${bot}","ticks":${ticks},"idle":3}`;
+/** The stages of some logs, each with its log lines after the header. The logs start one hour after each other. */
+const joinedStages = (...logs: [string, string[]][]) => {
+    const { clock, stages } = joinLogs(logs.map(([stage, lines], i) => ({ stage, count: read([head(`0${i}:00:00`, stage), ...lines, ''].join('\n')) })));
+    return { clock, of: (stage: string) => stages.get(stage)! };
+};
+
+test('the total of a stage tells the tick at which it hands its session on', () => {
+    const { clock, of } = joinedStages(
+        ['plan-01', ['START 1 1 0', health(150), total('plan-01', 270)]],
+        ['plan-02', [health(301), health(451), total('plan-02', 330), health(599)]],
+        ['plan-03', [health(601), health(751), 'LEDGER ticks=800 xp=1', total('plan-03', 200)]],
+        // This stage never wrote a health line. Its session is a new one, because the session before it has ended.
+        ['plan-04', [total('plan-04', 11)]],
+    );
+    expect(of('plan-01')).toMatchObject({ ticks: 270, end: 270, sure: true });
+    expect(of('plan-02')).toMatchObject({ ticks: 330, end: 600, sure: true });
+    // The session had 800 ticks. The total of the last stage comes after its end and adds nothing.
+    expect(of('plan-03')).toMatchObject({ ticks: 200, end: 800, sure: true });
+    expect(of('plan-04')).toMatchObject({ ticks: 11, relogs: 1, end: 817, sure: true });
+    expect(clock).toBe(817);
+    // The total of a helper is not of this run.
+    expect(joinedStages(['plan-01', ['START 1 1 0', health(150), total('plan-01', 270, 'Helper')]]).clock).toBe(150);
+});
+
+test('the ticks of a stage are not sure when a session broke off, or when only a health line shows its end', () => {
+    const end = 'LEDGER ticks=400 xp=1', login = 'START 1 1 0';
+    // The first session of plan-01 has no end line, so its ticks after the last health line are lost.
+    const broken = joinedStages(['plan-01', [login, health(150), head('00:30:00', 'plan-01'), login, health(90), end]], ['plan-02', [login, health(150), end]]);
+    expect([broken.of('plan-01').sure, broken.of('plan-02').sure]).toEqual([false, true]);
+    // plan-02 goes on with the session of plan-01, and no line tells the tick between them.
+    const shared = joinedStages(['plan-01', [login, health(150)]], ['plan-02', [health(301), end]], ['plan-03', [login, health(20), end]]);
+    expect([shared.of('plan-01').sure, shared.of('plan-02').sure, shared.of('plan-03').sure]).toEqual([false, false, true]);
+    // An attempt with no login takes no ticks: a start that failed, or a row that passed at once.
+    const idle = joinedStages(['plan-01', ['ERROR no login', head('00:30:00', 'plan-01'), login, health(150), end]], ['plan-02', ['PLAN_ROW_IDLE {}']], ['plan-03', [login, end]], ['plan-04', ['PLAN_ROW_IDLE {}']]);
+    expect(['plan-01', 'plan-02', 'plan-03', 'plan-04'].map(stage => [idle.of(stage).ticks, idle.of(stage).sure])).toEqual([[400, true], [0, true], [400, true], [0, true]]);
+    // The run ends in a session with no end line.
+    expect(joinedStages(['plan-01', [login, health(150)]]).of('plan-01').sure).toBe(false);
+});
+
 test('the text names each run, and says so when there is none', () => {
-    const race: Race = { at: 0, snapshotAt: null, target: null, best: null, finished: [], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No run has the name Nobody. Live: none. Finished: none.');
 });
 
 test('the forecast comes with its usual miss, and a lead inside the miss is level with rank 1', () => {
     const run = (overall: number, miss: number | null, state: 'open' | 'done' = 'open'): RaceRun => ({
-        account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [],
+        account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [], lost: [],
         splits: [{ id: 'overall', label: 'Overall', state, ticks: overall, delta: null, rank: null, leader: null }],
     });
-    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
+    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
     expect(say(run(700, 200))).toBe('  Overall forecast at 700, give or take 200: 300 ticks ahead of rank 1 rival (1,000)');
     expect(say(run(801, 200))).toBe('  Overall forecast at 801, give or take 200: level with rank 1 rival (1,000)');
     expect(say(run(1_150, 200))).toBe('  Overall forecast at 1,150, give or take 200: level with rank 1 rival (1,000)');
@@ -169,7 +227,7 @@ test('the forecast comes with its usual miss, and a lead inside the miss is leve
 test('a finished run shows its board times in the order it completed them, against our best run and rank 1', () => {
     const run = (account: string, overall: number) => ({ account, score: overall + 21 * 100, times: Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? overall : 100])) });
     const best = run('Best', 900), slow = run('Slow', 1_200);
-    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best, finished: [best, slow], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best, gold: null, finished: [best, slow], runs: [], faults: [] };
     const lines = raceText(race, 'slow').split('\n');
     expect(lines.slice(0, 2)).toEqual(['Slow  finished  score 3,300 (+300 against Best)', '  Overall at 1,200: 200 ticks behind rank 1 rival (1,000)']);
     expect(lines).toHaveLength(2 + 22);
@@ -216,33 +274,62 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
     } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-/** A checkout with one live run. `stages` are its stages in the order played, 300 ticks each; the last one runs when `running` is set. */
-function withRun<T>(account: string, stages: { row: string; state?: object }[], o: { running?: boolean; swarmLog?: string[]; level?: Record<string, number> }, use: (race: Race) => T): T {
+/**
+ * A run of a fake checkout. `stages` are its stages in the order played, one each hour; the last one runs when `running`
+ * is set. A stage has its own log lines, or no log at all (null), else it takes 300 ticks of one session. `boards` are
+ * its hiscore rows: a level and a time. `session` is the last session of its status file: its ticks and its milliseconds.
+ * `rest` is the number of minutes that its last stage still waits logged out for runite.
+ */
+interface FakeRun { account: string; stages: { row: string; state?: object; log?: string[] | null; failed?: boolean }[]; running?: boolean; swarmLog?: string[]; session?: [ticks: number, ms: number]; rest?: number; boards?: Record<string, [level: number, ticks: number]> }
+function withRuns<T>(runs: FakeRun[], use: (race: Race) => T): T {
     const root = mkdtempSync(join(tmpdir(), 'race-'));
     try {
-        const live = join(root, '.practice', 'ironman-live-run'), logs = join(live, 'logs', account), hiscores = join(root, '.practice', 'live', 'specialist-launch'), swarmLogs = join(root, '.practice', 'swarm-logs');
-        for (const d of [logs, hiscores, swarmLogs]) mkdirSync(d, { recursive: true });
-        const now = 1_800_000_000_000, time = (i: number, minutes = 0) => new Date(now - (stages.length - i) * 3_600_000 + minutes * 60_000).toISOString();
-        const id = (i: number) => `plan-${String(i + 1).padStart(2, '0')}-${stages[i]!.row}`;
-        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [{ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] }] }));
-        writeFileSync(join(live, `state-${account}-Mightyrod.json`), JSON.stringify({ stages: Object.fromEntries(stages.map((s, i) => [id(i), o.running && i === stages.length - 1
-            ? { status: 'running', startedAt: time(i) } : { status: 'passed', startedAt: time(i), finishedAt: time(i, 10), ...(s.state ? { receipt: { state: s.state } } : {}) }])) }));
-        stages.forEach((_, i) => writeFileSync(join(logs, `${id(i)}.log`), `=== [${time(i)}] START ${id(i)} account=${account} ===\n${i ? '' : 'START 1 1 0\n'}${health(300 * i + 1)}\n${health(300 * (i + 1))}\n`));
-        writeFileSync(join(swarmLogs, `${account}.log`), (o.swarmLog ?? []).join('\n'));
-        const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: o.level?.[b.board] === undefined ? [] : [{ name: account.toLowerCase(), rank: 1, level: o.level[b.board], ticks: 100 }] }));
-        writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: time(stages.length), boards }));
+        const live = join(root, '.practice', 'ironman-live-run'), hiscores = join(root, '.practice', 'live', 'specialist-launch'), swarmLogs = join(root, '.practice', 'swarm-logs'), sessions = join(root, '.practice', 'live', 'status'), rests = join(root, '.practice', 'live', 'site-wait');
+        const now = 1_800_000_000_000;
+        for (const d of [hiscores, swarmLogs, sessions, rests]) mkdirSync(d, { recursive: true });
+        writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: runs.map(({ account }) => ({ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] })) }));
+        for (const { account, stages, running, swarmLog, session, rest } of runs) {
+            const logs = join(live, 'logs', account), time = (i: number, minutes = 0) => new Date(now - (stages.length - i) * 3_600_000 + minutes * 60_000).toISOString();
+            const id = (i: number) => `plan-${String(i + 1).padStart(2, '0')}-${stages[i]!.row}`;
+            mkdirSync(logs, { recursive: true });
+            writeFileSync(join(live, `state-${account}-Mightyrod.json`), JSON.stringify({ stages: Object.fromEntries(stages.map((s, i) => [id(i), s.failed || running && i === stages.length - 1
+                ? { status: s.failed ? 'failed' : 'running', startedAt: time(i) } : { status: 'passed', startedAt: time(i), finishedAt: time(i, 10), ...(s.state ? { receipt: { state: s.state } } : {}) }])) }));
+            for (const [i, s] of stages.entries()) if (s.log !== null) writeFileSync(join(logs, `${id(i)}.log`), [`=== [${time(i)}] START ${id(i)} account=${account} ===`, ...s.log ?? [...i ? [] : ['START 1 1 0'], health(300 * i + 1), health(300 * (i + 1))], ''].join('\n'));
+            writeFileSync(join(swarmLogs, `${account}.log`), (swarmLog ?? []).join('\n'));
+            if (rest) writeFileSync(join(rests, `${account.toLowerCase()}.json`), JSON.stringify({ stage: id(stages.length - 1), result: 'RESULT fail runite: depleted after 0t wait_offline=1557 contested site=heroes-runite', untilMs: now + rest * 60_000 }));
+            if (session) writeFileSync(join(sessions, `${account}.json`), JSON.stringify({ at: now, started: now - session[1], tick: session[0], result: '' }));
+        }
+        const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: runs.flatMap(r => r.boards?.[b.board] ? [{ name: r.account.toLowerCase(), rank: 1, level: r.boards[b.board]![0], ticks: r.boards[b.board]![1] }] : []) }));
+        writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: new Date(now).toISOString(), boards }));
         return use(readRace(root, now));
     } finally { rmSync(root, { recursive: true, force: true }); }
 }
+const withRun = <T>(account: string, stages: FakeRun['stages'], o: Omit<FakeRun, 'account' | 'stages'>, use: (race: Race) => T): T => withRuns([{ account, stages, ...o }], use);
 const splitOf = (race: Race, id: string) => race.runs[0]!.splits.find(s => s.id === id)!;
 
 test('Herblore 99 on the receipt of Legends\' Quest is a finished board there, also when the plan names another row and the hiscores are behind', () => {
     const full = xpForLevel(99), plan = accountPlanSchedule('RaceTest').order.find(r => r.skillsCompletedHere.includes('herblore'))!.id;
     expect(plan).not.toBe('legends-quest');
     const state = (herblore: number) => ({ qp: 100, skills: { Herblore: herblore } });
-    withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: 'legends-quest', state: state(full) }, { row: plan, state: state(full + 5) }], { level: { Herblore: 97 } },
+    withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: 'legends-quest', state: state(full) }, { row: plan, state: state(full + 5) }], { boards: { Herblore: [97, 100] } },
         race => expect(splitOf(race, 'herblore')).toMatchObject({ state: 'done', ticks: 600 }));
     withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: plan, state: state(full - 1) }], {}, race => expect(splitOf(race, 'herblore').state).not.toBe('done'));
+});
+
+test('a run that rests logged out for a contested place says why and until when', () => {
+    const stages = [{ row: 'cooks-assistant' }, { row: 'rune-axe' }], now = new Date(1_800_000_000_000 + 9 * 60_000).toISOString().slice(11, 16);
+    withRun('RaceTest', stages, { running: true, rest: 9 }, race => {
+        expect(race.runs[0]!.waiting).toEqual([`Logged out on purpose until ${now} UTC. It waits for runite ore, and the clock stands.`]);
+        expect(raceText(race)).toContain('It waits for runite ore');
+    });
+    // The rest is over, or it belongs to another stage: the record says nothing.
+    withRun('RaceTest', stages, { running: true, rest: -1 }, race => expect(race.runs[0]!.waiting).toEqual([]));
+});
+
+test('a session of one tick took 21 s to log in, and that time adds no tick to the clock', () => {
+    const stages = ['cooks-assistant', 'witchs-house', 'druidic-ritual', 'family-crest'].map(row => ({ row }));
+    // The newest hiscore time is 1,150, and the logs hold 1,200 ticks: none is missing.
+    withRun('RaceTest', stages, { session: [1, 21_420], boards: { Cooking: [50, 1_150] } }, race => expect(race.runs[0]!.clock).toBe(1_200));
 });
 
 test('the rune axe is not the next row while the runner holds it, and it waits in words when other players hold the rocks', () => {
@@ -321,5 +408,81 @@ test('a damaged file hides only its own run and is named; damaged hiscores hide 
         rmSync(join(hiscores, IRONMAN_HISCORES_FILE));
         writeFileSync(join(root, 'swarm.json'), '{"jobs":[{"acc');
         expect(readRace(root, 1_800_000_000_000)).toMatchObject({ runs: [], faults: [expect.stringMatching(/^No run is shown: the jobs in swarm\.json /)] });
+    } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the race has the best clean pass of each row, and the rows that cost a run the most board ticks', () => {
+    const full = xpForLevel(99), session = (ticks: number) => ['START 1 1 0', health(50), health(ticks - 10), `LEDGER ticks=${ticks} xp=1`];
+    const cook = { row: 'cooks-assistant', state: { qp: 1, skills: {} } }, waterfall = { row: 'waterfall', state: { qp: 2, skills: {} } }, monkey = { row: 'monkey-madness', state: { qp: 5, skills: { Strength: full } } };
+    // Each stage after the first one logs in again, so it takes 6 board ticks more. Strength 99 comes at the end of the last one.
+    const best = (stages: FakeRun['stages'], strength: number): FakeRun => ({ account: 'Best', stages, boards: { Strength: [99, strength] } });
+    const clean = [{ ...cook, log: session(300) }, { ...waterfall, log: session(500) }, { ...monkey, log: session(200) }];
+    const mine: FakeRun = { account: 'RaceTest', running: true, stages: [{ ...cook, log: session(340) }, { ...waterfall, log: ['START 1 1 0', health(50), health(620)] }] };
+    withRuns([best(clean, 1_012), mine], race => {
+        expect(race.gold).toEqual({ ticks: 1_012, rows: { 'cooks-assistant': { ticks: 300, account: 'Best' }, waterfall: { ticks: 506, account: 'Best' }, 'monkey-madness': { ticks: 206, account: 'Best' } } });
+        // The row that runs is over the best too.
+        const cost = [
+            { row: 'waterfall', title: 'Waterfall Quest', ticks: 626, best: 506, bestBy: 'Best', open: 22, cost: 120 * 22 },
+            { row: 'cooks-assistant', title: "Cook's Assistant", ticks: 340, best: 300, bestBy: 'Best', open: 22, cost: 40 * 22 },
+        ];
+        expect(race.runs.map(r => [r.account, r.lost])).toEqual(expect.arrayContaining([['RaceTest', cost], ['Best', []]]));
+        expect(lostText(race, 'racetest').split('\n')).toEqual([
+            'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass x open boards)',
+            '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open',
+            "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open",
+            'The best clean pass of each row, all together: 1,012 ticks',
+        ]);
+        expect(lostText(race)).toContain('Best  no row took more ticks than our best clean pass\n');
+        expect(lostText(race, 'Nobody')).toBe(raceText(race, 'Nobody'));
+    });
+    const rows = (run: FakeRun) => withRuns([run], race => Object.fromEntries(Object.entries(race.gold?.rows ?? {}).map(([row, g]) => [row, g.ticks])));
+    // The hiscores show 400 ticks more than the logs, so no row is sure to have all of its ticks.
+    expect(rows(best(clean, 1_412))).toEqual({});
+    // The log of the second row starts long after the first receipt, inside a session: its first part is somewhere else.
+    expect(rows(best([{ ...cook, log: ['START 1 1 0', health(290), total('plan-01-cooks-assistant', 300, 'Best')] }, { ...waterfall, log: [health(301), 'LEDGER ticks=800 xp=1'] }, clean[2]!], 1_006))).toEqual({ 'cooks-assistant': 300, 'monkey-madness': 206 });
+    // A row with no log has no ticks, not zero ticks. Nothing shows that the first log of a folder is whole.
+    expect(rows(best([{ ...cook, log: null }, ...clean.slice(1)], 706))).toEqual({ 'monkey-madness': 206 });
+    // A row counts under each number that it had in the plan.
+    expect(rows(best([clean[0]!, { ...waterfall, failed: true, log: session(90) }, ...clean.slice(1)], 1_108))).toEqual({ 'cooks-assistant': 300, waterfall: 602, 'monkey-madness': 206 });
+});
+
+test('each block of rows that share work has only rows of the plan', () => {
+    for (const account of ['Runner', 'HaggisNew']) {
+        const plan = accountPlanSchedule(account).order.map(row => row.id);
+        const passes = plan.map(row => ({ account, row, ticks: 1, at: 0, open: 1, clean: true, work: { qp: 0, xp: {} } }));
+        const rows = [...goldPasses(plan, blockPasses(passes)).keys()];
+        expect(rows.flatMap(row => row.split('+')).sort()).toEqual(plan.sort());
+        expect(rows.length).toBeLessThan(plan.length);
+    }
+});
+
+test('the count of a finished log stays for the next run of the tool, until the log changes', () => {
+    const root = mkdtempSync(join(tmpdir(), 'race-counts-'));
+    try {
+        const now = 1_800_000_000_000, kept = join(root, 'cache', 'counts.json'), log = join(root, 'plan-01-cooks-assistant.log');
+        const write = (ticks: number, minutesAgo: number) => { writeFileSync(log, `START 1 1 0\nLEDGER ticks=${ticks} xp=1\n`); utimesSync(log, new Date(now), new Date(now - minutesAgo * 60_000)); };
+        const run = () => withKeptCounts(kept, now, () => countedTicks(countFile(log)));
+        write(300, 60);
+        expect(run()).toBe(300);
+        // The next run takes the size and the time of the log for the same log, and does not read it.
+        write(340, 60);
+        expect(run()).toBe(300);
+        write(340, 50);
+        expect(run()).toBe(340);
+        // The stage that runs still writes its log, so each run counts it again.
+        write(350, 1);
+        expect(run()).toBe(350);
+        write(360, 1);
+        expect(run()).toBe(360);
+        // A damaged file, or a file of another version of the reader, costs one full count.
+        write(370, 60);
+        expect(run()).toBe(370);
+        for (const text of ['{', JSON.stringify({ ...JSON.parse(readFileSync(kept, 'utf8')), source: 'other' })]) {
+            writeFileSync(kept, text);
+            write(380, 60);
+            expect(run()).toBe(380);
+            write(370, 60);
+            expect(run()).toBe(380);
+        }
     } finally { rmSync(root, { recursive: true, force: true }); }
 });

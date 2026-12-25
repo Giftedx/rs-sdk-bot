@@ -83,6 +83,8 @@ test('stageTail with no header for the account counts the whole tail as partial'
     const s = 'plan-26-y';
     expect(stageTail([health(s, 10, 1), health(s, 60, 2), planRow(s, 'y')].join('\n'), 'A'))
         .toEqual({ stage: null, row: 'y', ticks: 50, partial: true, idlePct: 2, session: null });
+    // The idle ticks of a fight are mostly the weapon's own cooldown, so the share of ticks in which nothing ran comes first.
+    expect(stageTail(health(s, 10, 40.2).replace('% combos', '% still=1.8% combos'), 'A').idlePct).toBe(1.8);
     expect(stageTail('', 'A')).toEqual({ stage: null, row: null, ticks: 0, partial: true, idlePct: null, session: null });
     // A cut PLAN_ROW_START line keeps the row before it.
     expect(stageTail([header(s, 'A'), planRow(s, 'y'), 'PLAN_ROW_START {"stage":'].join('\n'), 'A').row).toBe('y');
@@ -130,7 +132,7 @@ test('ironmanLines alerts for an account offline with no runner and no hold', ()
 
 test('a finished run is one line with its Overall time and rank, and it raises no alert', () => {
     const times = Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? 290_610 : 100]));
-    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [], faults: [], ...over });
+    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [], faults: [], ...over });
     // The same row alerts twice without the race: offline with no hold, and a stage over its plan.
     const over = row({ online: false, runner: false, tail: { ...row().tail!, ticks: 3 * 7603 } });
     expect(ironmanLines([over]).alerts).toHaveLength(2);
@@ -166,9 +168,9 @@ test('the receipts finish a run before the hiscores show it, and a run in play b
 
 test('ironmanLines takes the usual ticks of the race for the stage in play, not the budget of the planner', () => {
     const stage = { row: 'wc', title: 'Woodcutting', detail: '', place: 25, of: 79, ticks: 4171, planned: 2854, idlePct: null };
-    const run = { account: 'HaggisIron', state: 'playing' as const, note: null, clock: 1, stage, next: [], splits: [{ id: 'overall', label: 'Overall', state: 'open' as const, ticks: null, delta: null, rank: null, leader: null }], done: 0, open: 22, toBeat: null, miss: null, source: null, waiting: [], score: null, delta: null };
-    const race: Race = { at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [run], faults: [] };
-    expect(ironmanLines([row()], race).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 2854 usual ticks (1.5x), idle 27.4%');
+    const run = { account: 'HaggisIron', state: 'playing' as const, note: null, clock: 1, stage, next: [], splits: [{ id: 'overall', label: 'Overall', state: 'open' as const, ticks: null, delta: null, rank: null, leader: null }], done: 0, open: 22, toBeat: null, miss: null, source: null, waiting: [], lost: [], score: null, delta: null };
+    const race: Race = { at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [run], faults: [] };
+    expect(ironmanLines([row()], race).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 2854 expected ticks (1.5x), idle 27.4%');
 });
 
 test('ironmanLines alerts for a stage past twice its plan ticks, and not at twice', () => {

@@ -43,9 +43,9 @@ export function runsInProcess(stage: StageDef, release: string, initialRelease: 
 }
 
 /**
- * True when the release moved after the runner process started. The runner then logs out at the stage edge and stops,
- * so that a new process (--resume) loads the whole new release with one relog. A child process for each later stage
- * would log in once for each stage.
+ * True when the release moved after the runner process started. The runner then stops at the stage edge (at once, or
+ * later with a carried session: keepsPinnedRelease), so that a new process (--resume) loads the whole new release with
+ * at most one relog. A child process for each later stage would log in once for each stage.
  */
 export function releaseMovedSinceStart(release: string, startRelease: string | null): boolean {
     return startRelease !== null && release !== startRelease;
@@ -79,6 +79,39 @@ export const STEP_RELEASE_HOLD = 'no worker progress: release source changed; li
 export function stepReleaseHold(stageRelease: string, release: string, drift: readonly string[] | null = null): string | null {
     if (!releaseMovedSinceStart(release, stageRelease)) return null;
     return drift !== null && drift.length === 0 ? null : STEP_RELEASE_HOLD;
+}
+
+/** The most stages that a carried session plays on the pinned release after the checkout moved. */
+export const PINNED_STAGES_MAX = 4;
+const PLAN_STAGES_FILE = 'scripts/ironman-live-run/plan-stages.ts';
+const QUEST_CODE = /^(?:packages\/workers\/src\/quest|scripts\/generated)\//;
+const WORKER_CODE = /^packages\/(?:workers\/src|core\/src\/gather)\//;
+
+/**
+ * Picks the code files that belong to a stage: its step scripts, the row table, the row runner, the quest code for a row
+ * with a quest, and every other worker file for a row with none. A change there can be the repair of that row. A row that
+ * the table does not name owns every file.
+ */
+export function ownsCode(stage: StageDef): (file: string) => boolean {
+    const info = planRowInfo(stage.id);
+    if (!info || !('steps' in info.spec)) return () => true;
+    const own = new Set([PLAN_ROW_SCRIPT, PLAN_STAGES_FILE, ...info.spec.steps.map(s => s.text.trimStart().split(/\s+/, 1)[0]!)]);
+    const quest = stageUsesQuest(stage);
+    return file => own.has(file) || (quest ? QUEST_CODE.test(file) : WORKER_CODE.test(file) && !QUEST_CODE.test(file));
+}
+
+/**
+ * The stage edge after the checkout moved: true when the carried session goes into `stage` on the pinned release. The
+ * runner loads a new release only in a new process, so a reload logs a carried session out: one relog on every open
+ * board. A session that waits for the next logout of its own reloads for nothing. It does not wait when a file that
+ * stays on disk changed (`hold`, stepReleaseHold), when a file of `stage` itself changed (ownsCode), or after
+ * PINNED_STAGES_MAX stages.
+ */
+export function keepsPinnedRelease(
+    stage: StageDef,
+    opts: { carried: boolean; stagesKept: number; hold: string | null; changed: (of: (file: string) => boolean) => readonly string[] },
+): boolean {
+    return opts.carried && opts.hold === null && opts.stagesKept < PINNED_STAGES_MAX && opts.changed(ownsCode(stage)).length === 0;
 }
 
 export const stepSpawnsChild = (text: string) => text.trimStart().split(/\s+/, 1)[0] === 'scripts/route/retry-safe-stop.ts';

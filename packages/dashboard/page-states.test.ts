@@ -7,7 +7,7 @@ const html=read('index.html'),shell=read('client-shell.js'),ops=read('operations
 const counted=()=>{let value='',writes=0;return {get innerHTML(){return value;},set innerHTML(v:string){value=v;writes++;},writes:()=>writes};};
 
 test('the overlay box is written once while its text stays the same',()=>{
- const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    const [,state]=st(b);'));
+ const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    // The last job of a held run can have failed.'));
  const el=counted(),state:any={bots:[{name:'Worker',fresh:true,operation:'observed'}]};
  const overlay=new Function('S','account','hud','E','window','nf',`${code}};return overlay;`)(state,()=>null,{querySelector:()=>el},String,{atlasOperator:()=>false},String);
  overlay();overlay();
@@ -55,7 +55,7 @@ test('the Fleet page shows a waiting state, not zero counts, until the first sna
 });
 
 test('the connection label reads CONNECTING only before the first state and in the first 15 seconds',()=>{
- const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
+ const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#latest-gain').onclick"));
  const label=(state:unknown,lastReceived:number,now:number)=>{
   const hidden={textContent:'',className:'',title:''},visible={textContent:'',className:'connection',title:''};
   new Function('connected','lastReceived','S','document','$','performance',code+';connectionState();')(false,lastReceived,state,{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden,{now:()=>now});
