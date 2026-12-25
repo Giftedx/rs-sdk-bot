@@ -14,7 +14,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castUntilLanded } from '../../packages/workers/src/runecraft/teleport-loop';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';

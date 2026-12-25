@@ -9,7 +9,7 @@ import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
-import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { stoodIdle, waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runBankedRotationMining, runMiningSession } from '../../packages/workers/src/gather/mining';
 import { MINING_SITES } from '../../packages/workers/src/gather/mining-rotation';
@@ -100,7 +100,8 @@ async function cutLog(s: Session) {
         const sendTick = s.tick();
         const sent = await s.sdk.sendInteractLoc(tree.x, tree.z, tree.id, op);
         if (!sent.success) throw Error(`chop refused at ${tree.x},${tree.z}: ${sent.message}`);
-        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)), { timeoutTicks: 40 });
+        const idle = stoodIdle(s);
+        await waitUntil(s, st => held(s, NORMAL_LOG) > 0 || (Boolean(st.dialog?.isOpen) && (!hadDlg || s.tick() > sendTick)) || idle(), { timeoutTicks: 40 });
         console.log(`ZOO_IRON_LOG ${JSON.stringify({ tree: `${tree.x},${tree.z}`, logs: held(s, NORMAL_LOG) })}`);
     }
     if (held(s, NORMAL_LOG) === 0) throw Error('8 chops gave no normal log');

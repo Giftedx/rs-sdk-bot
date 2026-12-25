@@ -6,7 +6,7 @@
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
 import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
-import { componentId } from '../../packages/core/src/logout';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { rearmLoginTrigger } from '../../packages/core/src/login-triggers';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
@@ -314,15 +314,12 @@ async function tryRegicideDirectTeleport(q: QuestPrepHandle, spell: keyof typeof
     await drainDialogs(q);
     if (q.st()?.player?.delayed) await q.waitTicks(1);
     const beforeMsgs = (q.st()?.gameMessages ?? []).length;
-    await q.s.direct({ type: 'clickComponent', componentId: componentId(dest.comp), reason: `regicide-prep ${spell} teleport` });
-    const landed = await q.waitUntil(() => {
+    const landed = () => {
         const p = q.pos();
-        if (p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14) return true;
-        const msgs = (q.st()?.gameMessages ?? []).slice(beforeMsgs);
-        return msgs.some((m: any) => /haven't learnt how to cast/i.test(m.text ?? ''));
-    }, 8);
-    const p = q.pos();
-    return landed && !!p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14;
+        return !!p && p.level === 0 && p.worldZ < 6400 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 14;
+    };
+    const unlearnt = () => (q.st()?.gameMessages ?? []).slice(beforeMsgs).some((m: any) => /haven't learnt how to cast/i.test(m.text ?? ''));
+    return castUntilLanded(q.s, dest.comp, landed, unlearnt);
 }
 
 /** The knife and log that make a slow pickaxe swing every 3 ticks (gather/knife-reset.ts), when the bank holds both. */
