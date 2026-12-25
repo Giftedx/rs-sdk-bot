@@ -194,7 +194,7 @@
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 
-    /** The ticks of an open board to the finish of our best run: "155,557 to MoreHaggis". */
+    /** The ticks of an open board to the finish of our best run: "155,557 to <account>". */
     const leftWords = (left, who) => `${num(Math.abs(left))} ${left < 0 ? 'behind' : 'to'} ${who}`, leftClass = left => 'rc-left' + (left < 0 ? ' behind' : '');
 
     /**
