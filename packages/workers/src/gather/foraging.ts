@@ -1035,7 +1035,52 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
 export const FEATHER_SWEEP_AGE = 90;
 /** The ticks the Gerrant buyer waits to see a burst of feather buys land before it takes the shelf as done. */
 export const FEATHER_BUY_SEEN_TICKS = 4;
+/** Gerrant's Fishy Business at Port Sarim: the fly fishing rod, and 1,000 feathers of which one comes back each tick (port_sarim.inv fishingshop). */
+export const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 } as const;
 
+/**
+ * Buys an item at the open shop until the pack holds `target`: at most 5 buys of 10, 5 or 1 units a tick. It ends when
+ * the shelf or the coins are out, or when a burst changes nothing in the time a live server takes to show it. A shelf
+ * that gets a unit back each tick never shows 0, so the buyer then stands there for one unit a tick. `leave` ends the
+ * buy before a burst: it gets the units that the shelf shows.
+ */
+export async function burstShopBuy(s: Session, item: RegExp, target: number, over: () => boolean, leave: (shown: number) => boolean = () => false): Promise<void> {
+    const st = () => s.sdk.getState() as any;
+    while (!over() && st()?.shop?.isOpen) {
+        const row = (st()?.shop?.shopItems ?? []).find((i: any) => item.test(i.name) && i.count > 0);
+        const coins = countItems(s, /^coins$/i);
+        const price = Math.max(1, row?.buyPrice ?? 2);
+        const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
+        if (!row || coins < price || (freeSlots <= 0 && countItems(s, item) === 0)) break;
+        let want = Math.min(target - countItems(s, item), row.count, Math.floor(coins / price));
+        if (want <= 0 || leave(row.count)) break;
+        if (typeof s.direct === 'function') {
+            let sent = 0;
+            const before = countItems(s, item);
+            for (const chunk of [10, 5, 1]) {
+                while (want >= chunk && sent < 5) {
+                    await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' });
+                    want -= chunk;
+                    sent++;
+                }
+            }
+            if (sent > 0) {
+                // A live server shows the buys a tick or more after the clicks: a one-tick look ended live
+                // HaggisIron plan-46 at 50 of Gerrant's 1,000 feathers (FEATHER_SHOP bought 50), and the
+                // chickens gave the rest at about 3.3 ticks a feather.
+                await waitUntil(s, () => over() || countItems(s, item) > before || countItems(s, /^coins$/i) < coins, { timeoutTicks: FEATHER_BUY_SEEN_TICKS });
+                if (countItems(s, item) <= before && countItems(s, /^coins$/i) >= coins) break;
+            } else {
+                break;
+            }
+        } else if (typeof s.bot?.buyFromShop === 'function') {
+            const res = await s.bot.buyFromShop(row, Math.min(50, want));
+            if (!res.success) break;
+        } else {
+            break;
+        }
+    }
+}
 
 export async function runFeathers(
     s: Session,
@@ -1046,7 +1091,6 @@ export async function runFeathers(
     const TICKS = opts.ticks ?? 3000;
     const TARGET = opts.target ?? 2000;
     const FEATHER = /^feather$/i;
-    const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 };
     const st = () => s.sdk.getState() as any;
     const start = s.tick();
     const over = () => !!opts.stop?.() || s.tick() - start >= TICKS || countItems(s, FEATHER) >= TARGET;
@@ -1076,40 +1120,7 @@ export async function runFeathers(
             const shopRes = await s.bot.openShop(/^gerrant$/i);
             if (shopRes.success) {
                 await waitUntil(s, () => over() || !!st()?.shop?.isOpen, { timeoutTicks: 6 });
-                while (!over() && st()?.shop?.isOpen) {
-                    const row = (st()?.shop?.shopItems ?? []).find((i: any) => FEATHER.test(i.name) && i.count > 0);
-                    const coins = countItems(s, /^coins$/i);
-                    const price = Math.max(1, row?.buyPrice ?? 2);
-                    const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
-                    if (!row || coins < price || (freeSlots <= 0 && countItems(s, FEATHER) === 0)) break;
-                    let want = Math.min(TARGET - countItems(s, FEATHER), row.count, Math.floor(coins / price));
-                    if (want <= 0) break;
-                    if (typeof s.direct === 'function') {
-                        let sent = 0;
-                        const before = countItems(s, FEATHER);
-                        for (const chunk of [10, 5, 1]) {
-                            while (want >= chunk && sent < 5) {
-                                await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' });
-                                want -= chunk;
-                                sent++;
-                            }
-                        }
-                        if (sent > 0) {
-                            // A live server shows the buys a tick or more after the clicks: a one-tick look ended live
-                            // HaggisIron plan-46 at 50 of Gerrant's 1,000 feathers (FEATHER_SHOP bought 50), and the
-                            // chickens gave the rest at about 3.3 ticks a feather.
-                            await waitUntil(s, () => over() || countItems(s, FEATHER) > before || countItems(s, /^coins$/i) < coins, { timeoutTicks: FEATHER_BUY_SEEN_TICKS });
-                            if (countItems(s, FEATHER) <= before && countItems(s, /^coins$/i) >= coins) break;
-                        } else {
-                            break;
-                        }
-                    } else if (typeof s.bot?.buyFromShop === 'function') {
-                        const res = await s.bot.buyFromShop(row, Math.min(50, want));
-                        if (!res.success) break;
-                    } else {
-                        break;
-                    }
-                }
+                await burstShopBuy(s, FEATHER, TARGET, over);
                 await s.bot.closeShop().catch(() => undefined);
                 const heldAfterShop = countItems(s, FEATHER);
                 const gotShop = heldAfterShop - f0;
