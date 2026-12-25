@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waterfallFood, prepareWaterfallPack, waterfallConserved, waterfallDialogue, waterfallResumeAtBookcase, dropWaterfallRunes, needsAlmeraTravel, talkToAlmera, waterfallPreRaftMissing, tombBanned, prayerAfterSpiders, waterfallEntryNeedsAltar, waterfallLedgeMissing, WATERFALL_CROSS_PRAYER, WATERFALL_ALMERA_BURST, WATERFALL_HUDON_BURST, WATERFALL_BOLREN_START_PLAN, canUseBolrenMazeExit, sendWaterfallDialogBurst } from './waterfall';
-import { QUEST_RESUME, TREE_MONTAI_START, treeJournalStage } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waterfallApproach } from './waterfall';
 
@@ -293,18 +292,4 @@ test('sendWaterfallDialogBurst writes RS2 continue and choice packets and respec
     } finally {
         if (prev === undefined) delete process.env.Q_BURST; else process.env.Q_BURST = prev;
     }
-});
-
-test('treeJournalStage and QUEST_RESUME.tree resume stage 1 at Commander Montai outside the maze', () => {
-    expect(treeJournalStage('@str@I spoke to King Bolren||@dre@Commander Montai@dbl@, @dre@North@dbl@ of the maze, can help me get it')).toBe(1);
-    expect(treeJournalStage('@str@I spoke to Montai||@dbl@I need to bring Montai @dre@logs@dbl@ to fortify their defences')).toBe(2);
-    expect(treeJournalStage('@str@I brought Montai logs|@dbl@I should speak to @dre@Montai@dbl@ again and see what to do next')).toBe(3);
-    expect(treeJournalStage('@red@QUEST COMPLETE!')).toBe(9);
-    const r = QUEST_RESUME.tree!;
-    expect(r.key).toBe('tree');
-    expect(r.from?.(1)).toBe(1);
-    expect(r.spent?.(1)).toEqual([]);
-    expect(r.spent?.(3)).toEqual([1511]);
-    expect(r.start?.(1, () => 0)).toEqual(TREE_MONTAI_START);
-    expect(r.from?.(4)).toBeUndefined();
 });

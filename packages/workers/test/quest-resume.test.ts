@@ -120,13 +120,12 @@ describe('arena journal stage', () => {
         expect(arenaJournalStage('Fight Arena')).toBeUndefined();
     });
 
-    test('the script goes on from the start tile before the ogre and after Bouncer, and refuses in the arena', () => {
-        expect([0, 1, 2, 3, 5].map(arenaFrom)).toEqual([0, 1, 2, 3, 5]);
-        expect([6, 8, 9, 10, 11].map(arenaFrom)).toEqual([undefined, undefined, undefined, undefined, undefined]);
-        expect([12, 13].map(arenaFrom)).toEqual([12, 12]);
-        const arena = QUEST_RESUME.arena!;
+    test('the script goes on from the start tile at each stage, and refuses a bank pass from the arena floor', () => {
+        expect([0, 1, 2, 3, 5, 6, 8, 9, 10, 11].map(stage => arenaFrom(stage))).toEqual([0, 1, 2, 3, 5, 6, 8, 9, 10, 11]);
+        expect([12, 13].map(stage => arenaFrom(stage))).toEqual([12, 12]);
+        const arena = QUEST_RESUME.arena!, floor = { here: { x: 2598, z: 3160, level: 0 }, held: () => 0 };
         expect(resumeStart(arena, 'Fight Arena', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [], extra: [] });
-        expect(resumeStart(arena, 'Fight Arena', 6)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 6 has no resume from the start tile' });
+        expect(resumeStart(arena, 'Fight Arena', 6, floor)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 6 has no resume from the start tile or from 2598,3160,0' });
         expect(resumeStart(arena, 'Fight Arena', 14)).toEqual({ kind: 'refuse', reason: 'refused: Fight Arena journal stage 14 is complete' });
     });
 });

@@ -25,7 +25,7 @@ export type QuestResume = {
     readonly spent?: (stage: number, count?: (id: number) => number) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
-    readonly from?: (stage: number) => number | undefined;
+    readonly from?: (stage: number, here?: { x: number; z: number; level: number }) => number | undefined;
     // Quest items that the account got before a stage and that the script needs: the sweep withdraws them when the
     // pack and the worn slots do not hold them. An id that stands twice asks for two.
     readonly held?: (stage: number, count?: (id: number) => number) => readonly number[];
@@ -54,8 +54,8 @@ export type QuestOpener = {
 };
 
 // The script's FROM value for a journal stage, or undefined for a stage with no resume from the start tile.
-export function resumeFrom(resume: QuestResume, stage: number): number | undefined {
-    return resume.from ? resume.from(stage) : stage;
+export function resumeFrom(resume: QuestResume, stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    return resume.from ? resume.from(stage, here) : stage;
 }
 
 // Murder Mystery: %murderquest (varp 192) is 1 for the whole quest and 2 when complete (quest.constant). The proofs are
@@ -198,20 +198,44 @@ export function arenaJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-// quest-arena.ts goes on from the start tile beside Lady Servil before the ogre fight (1-5: the chest gives the Khazard
-// armour again and the drunk guard spare keys, quest_arena.rs2:5-28, khazard_guard.rs2:78-83) and after it (12-13: Lady
-// Servil queues the completion, lady_servil.rs2:8-13). At 6-11 the account stands in the arena or the cells: the arena
-// door from the inside starts the ogre fight again at 6 (quest_arena.rs2:118-123), and the cells hold it at 9.
-export function arenaFrom(stage: number): number | undefined {
-    if (stage <= 5) return stage;
-    if (stage === 12 || stage === 13) return 12;
+// The places of the Khazard building (maps/m40_49.jm2). The floor of the arena. The cells and the hall south of them,
+// where Khazard sends the player at 9 (general_khazard.rs2 general_khazard_belong_nobody). The rest inside: the hall, the
+// guard's room, the corridor to the north door, and the ground outside the arena door, which has no way north.
+export type ArenaPlace = 'floor' | 'cells' | 'inside';
+export function arenaPlace(p?: { x: number; z: number; level: number } | null): ArenaPlace | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2581, 2606, 3151, 3171)) return 'floor';
+    if (within(2586, 2604, 3139, 3144)) return 'cells';
+    if (within(2585, 2606, 3139, 3144) || within(2607, 2620, 3139, 3167) || within(2614, 2620, 3168, 3171)) return 'inside';
     return undefined;
 }
 
-// The arena floor has its own resume. The key and both pieces of the disguise
-// prove the entry kit. A start beside Lady Servil still refuses the ogre stage.
+// quest-arena.ts goes on from the start tile beside Lady Servil. At 1-5 the chest gives the Khazard armour again and the
+// drunk guard spare keys (quest_arena.rs2:5-28, khazard_guard.rs2:78-83). At 6 and 8 the disguise opens the north door,
+// and the arena door lets the player in; at 9-11 the guard at the north door puts him in the arena
+// (quest_arena.rs2:33-57, 88-99). At 12-13 Lady Servil queues the completion (lady_servil.rs2:8-13).
+// On the floor nothing lets the player out before Bouncer is dead, so a bank pass cannot start there.
+export function arenaFrom(stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    if (stage >= 12) return 12;
+    return stage >= 6 && arenaPlace(here) === 'floor' ? undefined : stage;
+}
+
+// In place at each stage where the account stands on the ground of its next step. The barman's Khali brew costs 5 coins
+// until the pack holds the brew or the keys. The ogre fight on the floor has its own rule (canResumeArenaOgre).
+const ARENA_KEYS = 76, ARENA_BREW = 77, ARENA_COINS = 995;
+export function arenaInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = arenaPlace(here);
+    if (stage >= 6 && stage <= 11) return (place === 'floor' && stage >= 8) || (place === 'cells' && stage === 9) ? stage : undefined;
+    const ground = place !== undefined || (here.level === 0 && here.x >= 2555 && here.x <= 2625 && here.z >= 3128 && here.z <= 3205);
+    if (stage < 1 || !ground) return undefined;
+    if (stage < 5 && held(ARENA_COINS) < 5 && !held(ARENA_BREW) && !held(ARENA_KEYS)) return undefined;
+    return stage >= 12 ? 12 : stage;
+}
+
+// The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
-    return !!p && p.level === 0 && p.worldX >= 2581 && p.worldX <= 2606 && p.worldZ >= 3151 && p.worldZ <= 3171;
+    return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
 }
 
 export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[], prayerReady: boolean): boolean {
@@ -324,7 +348,28 @@ export function ballJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-const BALL_CHEESE = 1985, BALL_MAGNET = 2410, BALL_SHED_KEY = 2411;
+const BALL_CHEESE = 1985, BALL_MAGNET = 2410, BALL_SHED_KEY = 2411, BALL_BALL = 2407;
+
+// The places behind the witch's front door (maps/m45_54.jm2, m45_154.jm2). The hedges and the railing close the garden,
+// and the front door opens from outside with its key only, so the route service has no way out of them.
+export type BallPlace = 'basement' | 'house' | 'garden' | 'shed';
+export function ballPlace(p?: { x: number; z: number; level: number } | null): BallPlace | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2897, 2909, 9869, 9878)) return 'basement';
+    if (within(2934, 2937, 3459, 3467)) return 'shed';
+    if (within(2901, 2907, 3468, 3476) || within(2901, 2903, 3466, 3467)) return 'house';
+    if (within(2901, 2933, 3460, 3466) || within(2909, 2912, 3467, 3475)) return 'garden';
+    return undefined;
+}
+
+// In place behind the front door at each stage: quest-ball.ts goes on from the room where the account stands. The boy
+// takes the ball from the pack (boy.rs2:27-33), so beside the garden the ball needs no bank pass.
+export function ballInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage >= 1 && ballPlace(here)) return stage;
+    const beside = here.level === 0 && here.x >= 2890 && here.x <= 2945 && here.z >= 3448 && here.z <= 3480;
+    return stage === 6 && beside && held(BALL_BALL) > 0 ? stage : undefined;
+}
 
 // Holy Grail: %grail (varp 5), quests/quest_grail/configs/quest_grail.constant (2, 3, 4, 7, 8, 9) and quest.constant:27
 // (complete 10). Each stage's own line of grail_journal.rs2, from the highest stage down. No server script sets 5 or 6;
@@ -2053,7 +2098,33 @@ export function waterfallLedgeKit(held: (id: number) => number): boolean {
     return WATERFALL_LEDGE_KIT.every(([id, n]) => held(id) >= n);
 }
 
+// Tree Gnome Village (quest-tree.ts), maps/m39_49.jm2 and m39_50.jm2.
 export const TREE_MONTAI_START = { x: 2523, z: 3209, level: 0 } as const;
+// Beside Elkoy, outside the maze (^elkoy_entrance_coord 2504,3192).
+export const TREE_ELKOY_START = { x: 2504, z: 3192, level: 0 } as const;
+const TREE_LOGS = 1511, TREE_ORB = 587, TREE_ORBS = 588;
+
+// The places where the script cannot take its usual way. The Khazard stronghold: the room behind the crumbled wall, the
+// room with the ladder and the door, and the loft with the chest. The gnome village: inside the fence, and the pocket
+// outside its loose railing, where Elkoy brings the player (^elkoy_maze_coord 2515,3159). The battlefield: north of
+// Montai's camp to the warlord.
+export type TreePlace = 'wall room' | 'ladder room' | 'loft' | 'pocket' | 'village' | 'battlefield';
+export function treePlace(p: { x: number; z: number; level: number }): TreePlace | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (p.level === 1) return within(2498, 2512, 3248, 3262) ? 'loft' : undefined;
+    if (p.level !== 0) return undefined;
+    if (within(2507, 2512, 3254, 3257)) return 'wall room';
+    if (within(2500, 2506, 3251, 3259)) return 'ladder room';
+    if (within(2514, 2520, 3158, 3160)) return 'pocket';
+    if (within(2514, 2547, 3161, 3175) || within(2522, 2547, 3158, 3160)) return 'village';
+    if (within(2430, 2510, 3227, 3262) || within(2430, 2500, 3263, 3320)) return 'battlefield';
+    return undefined;
+}
+
+// The ground of stages 1-8: the maze, Montai's camp and the places above.
+export function treeGround(p: { x: number; z: number; level: number }): boolean {
+    return treePlace(p) !== undefined || (p.level === 0 && p.x >= 2480 && p.x <= 2560 && p.z >= 3150 && p.z <= 3262);
+}
 
 // tree_journal.rs2 keeps earlier lines struck through, so test the latest stage first.
 export function treeJournalStage(body: string): number | undefined {
@@ -2087,11 +2158,16 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         start: (stage, held, here) => (here && (held(BARCRAWL_CARD) > 0 || (stage > 1 && barcrawlDoneByCage(held))) ? here
             : stage === 1 ? SCORPION_SEERS : SCORPION_OUTPOST_WEST),
     },
+    // On the quest ground the script goes on where the account stands: the prep has its kit, and the way to a bank is
+    // longer than the rest of most stages. Montai takes the six logs at 2 (commander_montai.rs2). The chest gives the orb
+    // again at 5 and 6, and the warlord the orbs at 7 and 8, when the pack and the bank hold none (quest_tree.rs2,
+    // khazard_warlord.rs2), so a lost orb needs no refusal.
     tree: {
         key: 'tree', title: /Tree Gnome Village/i, stage: treeJournalStage, complete: 9,
-        from: (stage) => (stage === 1 || stage === 2 || stage === 3 ? stage : undefined),
-        spent: (stage) => (stage >= 3 ? [1511] : []),
-        start: (stage) => (stage === 1 || stage === 2 || stage === 3 ? TREE_MONTAI_START : undefined),
+        spent: (stage) => (stage >= 3 ? [TREE_LOGS] : []),
+        held: (stage) => (stage === 6 ? [TREE_ORB] : stage === 8 ? [TREE_ORBS] : []),
+        start: (stage, held) => ((stage === 6 && held(TREE_ORB) > 0) || (stage === 8 && held(TREE_ORBS) > 0) ? TREE_ELKOY_START : TREE_MONTAI_START),
+        inPlace: (stage, here, held) => (stage >= 1 && treeGround(here) && (stage >= 3 || held(TREE_LOGS) >= 6) ? stage : undefined),
     },
     // waterfall_journal.rs2 keeps the lines of the earlier stages struck through, so the latest stage is tested first.
     // Stage 5 (entered the falls) goes on in place with the ledge kit: waterfall.ts goes back in by the ledge door. The
@@ -2131,7 +2207,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 2 ? DRUID_ENCHANTED_MEATS : []),
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.
-    arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom },
+    arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom, inPlace: arenaInPlace },
     demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
@@ -2154,9 +2230,6 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         inPlace: fenkResumeInPlace,
     },
     hauntedmine: { key: 'hauntedmine', title: /Haunted Mine/i, stage: hauntedmineJournalStage, complete: 11, held: hauntedmineHeld },
-    // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
-    // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),
-    // so the sweep withdraws a banked one.
     // The candles and Excalibur are tradeable=no (quest_arthur.obj:16,63,94): an earlier run at stage 4 can have made
     // the candle (candle_maker.rs2:11) or got Excalibur (beggar.rs2:122), and the sweep withdraws a banked one. A banked
     // Excalibur also hides the Lady's offer (lady_of_the_lake.rs2:4). The candle maker takes the wax before Thrantax
@@ -2179,8 +2252,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld,
         start: () => GOBDIP_GENERALS,
     },
+    // The mouse hole takes the cheese before the magnet unlocks the back door (quest_ball.rs2:80-86, 111-112). The
+    // cupboard gives a magnet and the fountain a shed key only when the pack and the bank hold none (:67-70, :163-165),
+    // so the sweep withdraws a banked one.
     ball: {
-        key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7,
+        key: 'ball', title: /Witch's House/i, stage: ballJournalStage, complete: 7, inPlace: ballInPlace,
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
@@ -2333,7 +2409,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
     if (stage >= resume.complete) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} is complete` };
     const here = at && resume.inPlace?.(stage, at.here, at.held);
     if (here !== undefined) return { kind: 'resume', from: here, spent: [], held: [], extra: [], inPlace: true };
-    const from = resumeFrom(resume, stage);
+    const from = resumeFrom(resume, stage, at?.here);
     if (from === undefined) {
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };

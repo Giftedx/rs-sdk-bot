@@ -1000,3 +1000,45 @@ test('unshielded dragonfire raises maxHit to 50 even with Protect from Melee, re
     expect(floor.line()).toEqual({ floor: 100, maxHit: 50 });
     floor.stop();
 });
+
+test('safe: Hitpoints above half of the maximum and above two of the largest hit, food above its reserve, and no escape', () => {
+    const { w, s, advance, hit } = world({ hp: 40, max: 40, inventory: [food(SHARK, 0, 2)] });
+    let reserve = 0, planned = false;
+    const { floor } = start(s, { reserved: () => ({ [SHARK]: reserve }), plannedLowHp: () => planned });
+    advance();
+    expect(floor.safe()).toBe(true);
+    reserve = 2;
+    expect(floor.safe()).toBe(false);
+    reserve = 0;
+    planned = true;
+    expect(floor.safe()).toBe(false);
+    planned = false;
+
+    hit(12);
+    advance();
+    expect([w.hp, floor.safe()]).toEqual([28, true]);
+    hit(4);
+    advance();
+    // 24 is two hits of 12.
+    expect([w.hp, floor.safe()]).toEqual([24, false]);
+    w.hp = 25;
+    advance();
+    expect(floor.safe()).toBe(true);
+    w.inventory.length = 0;
+    advance();
+    expect(floor.safe()).toBe(false);
+});
+
+test('safe: half of the maximum Hitpoints is not enough, and a floor that stopped vouches for nothing', () => {
+    const { w, s, advance } = world({ hp: 21, max: 40, inventory: [food(SHARK, 0)] });
+    const { floor } = start(s);
+    advance();
+    expect(floor.safe()).toBe(true);
+    w.hp = 20;
+    advance();
+    expect(floor.safe()).toBe(false);
+    w.hp = 40;
+    advance();
+    floor.stop();
+    expect(floor.safe()).toBe(false);
+});

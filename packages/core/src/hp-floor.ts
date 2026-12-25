@@ -217,6 +217,11 @@ export interface HpFloor {
     // The current floor line and the largest hit in reach, for tests and reports.
     line(): { floor: number; maxHit: number };
     escaping(): boolean;
+    /**
+     * True while the account is in no danger, for a part of a script that a stop waits for (stop-hold.ts): Hitpoints above
+     * half of the maximum and above FLOOR_HITS of the largest hit that landed, food above its reserve in the pack, and no escape.
+     */
+    safe(): boolean;
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
@@ -794,6 +799,12 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         stats: () => ({ ...stats }),
         line: () => ({ floor: curFloor, maxHit: curMaxHit }),
         escaping: () => escape !== null,
+        safe: () => {
+            const st = s.sdk.getState(), h = hpOf(st);
+            const biggest = drops.reduce((most, d) => Math.max(most, d.damage), 0);
+            return !stopped && !cfg.plannedLowHp?.() && !escape && !!h && !st.player.isDead && holdsFood(st)
+                && h.hp > Math.max(floorLine(biggest), h.max / 2);
+        },
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
         stop,
