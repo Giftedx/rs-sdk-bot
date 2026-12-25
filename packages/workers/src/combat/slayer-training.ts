@@ -42,7 +42,8 @@ import { watchFightTicks } from './swing-gaps';
 import { attackNpcNonBlocking, equipBatchFastOrBot, findAttackOp, isNpcTargetingMe, isNpcTargetingOtherPlayer, noTargetReason, rechargeCombatAltarIfLow, resolveSelfSlot, withdrawFastOrBot, type NoTargetReason } from './tick-combat';
 
 type Point = { x: number; z: number; level: number };
-type Camp = Point & { ids: readonly number[]; first?: readonly number[] };
+/** `first` goes before the others of the camp. `spare` is not pulled while others stand, but it is killed once it attacks. */
+type Camp = Point & { ids: readonly number[]; first?: readonly number[]; spare?: readonly number[] };
 type MasterKey = 'turael' | 'vannaka' | 'chaeldar';
 const camp = (x: number, z: number, ids: number[], level = 0): Camp => ({ x, z, ids, level });
 const TURAEL = { x: 2931, z: 3536, level: 0 };
@@ -723,6 +724,7 @@ export function slayerTarget(
         return [{ n, defending, pursuing, to }];
     }).sort((a,b) => Number(b.defending) - Number(a.defending) ||
         Number(b.pursuing) - Number(a.pursuing) ||
+        Number(!a.defending && !!site.spare?.includes(a.n.id)) - Number(!b.defending && !!site.spare?.includes(b.n.id)) ||
         Number(site.first?.includes(b.n.id) ?? false) - Number(site.first?.includes(a.n.id) ?? false) || a.n.distance - b.n.distance);
     if (!plan) return candidates[0]?.n;
     // The client's reachable flag includes long paths across walls/tunnels (e.g. 153-tile Kalphite tunnels
@@ -834,6 +836,10 @@ export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_
 /** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
 export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
     && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
+/** True while the food does not cover the kills that are left. Then the large dagannoths are not pulled: they give 120 XP
+ *  against 70, but only they hit through the prayer. One that attacks is still killed first. */
+export const dagannothFoodShort = (hp: number, pack: Stock, left: number): boolean =>
+    hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
 /** Ticks in which a missile from the cavern still lands after the teleport. */
 const DAGANNOTH_MISSILE_TICKS = 4;
 /** True on the way from the cavern to the bank, until the Hitpoints fall again. The HP floor counts a hit for 300 ticks: two
@@ -2593,7 +2599,9 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // the server refuses it while the dying monster holds the fight (player_in_combat_check). Ticks between kills with and
                 // without it, 3 seeds each: extra:slayer-site-cockatrice 0.9 and 0.6, extra:slayer-site-lesser-demons 1.2 and 0.8,
                 // extra:slayer-site-hellhounds 3.7 and 1.8, extra:slayer-site-monkeys 7.1 and 4.9.
-                const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
+                const hunted = task.name === 'dagannoth' && dagannothFoodShort(player.hp ?? 99, s.sdk.getInventory(), task.left - credited)
+                    ? { ...activeSite, spare: activeSite.first } : activeSite;
+                const target = canPull ? slayerTarget(s, hunted, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
                 // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
                 if (victim !== undefined && lostUnhitVictim({ canPull: !!canPull, active: !!active, target: !!target, hit: victimHit })) {
