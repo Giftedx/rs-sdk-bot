@@ -7,7 +7,7 @@
 // areas/area_port_sarim/scripts/monk_of_entrana.rs2, areas/area_entrana/scripts/cave_monk.rs2 and entrana_dungeon.rs2,
 // drop tables/scripts/zombie.rs2:102-111 (the Entrana zombie drops a bronze axe 50/128).
 import { componentId } from '../../packages/core/src/logout';
-import { callSpiritAgain, ENTRANA_VIAL, VIAL_IDS, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, VIAL_IDS, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from '../quest-zanaris-plan';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { openQuest, readQuestJournalStage, type JournalQuestReader } from './quest-lib';
 import { walkTargetPersist, ZANARIS_SHED } from '../../packages/workers/src/logistics';
@@ -155,6 +155,15 @@ try {
         console.log(`ENTRANA_VIAL hero=${hero ?? 'unknown'} held=${q.cnt(VIAL_IDS[0])}`);
     };
 
+    const prayAtEntrana = async () => {
+        const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 0;
+        if (windBolt || !inEntranaIsland() || base < ZANARIS_PRAYER_MIN || !entranaAltarWanted(points(), base)) return;
+        const before = points();
+        await q.walk('to entrana altar', [{ x: ENTRANA_ALTAR.x, z: ENTRANA_ALTAR.z - 1, tol: 1 }]);
+        await q.step('entrana altar', () => q.opLoc(ENTRANA_ALTAR, 1), () => points() >= base, 6, 3);
+        console.log(`ENTRANA_ALTAR ${JSON.stringify({ before, after: points(), base })}`);
+    };
+
     if (!await q.waitUntil(() => (q.s.client as any)?.ingame === true && !!q.pos(), 20))
         await q.fail('zanaris entry state unobserved');
     const stage = await readZanarisStage(q);
@@ -195,6 +204,7 @@ try {
 
         // 4. Hard survival gate before cave monk drains Prayer by 95% (cave_monk.rs2:3-15).
         if (!inEntranaDungeon()) {
+            await prayAtEntrana();
             await takeEntranaVial();
             const unsafe = validateEntranaDungeonEntry({
                 foodCount: q.cnt(385) + q.cnt(373) + q.cnt(379),
