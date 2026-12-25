@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { agentWords, driveFact, idleNow, ownerHold } from '../src/need-facts';
 
 const at = (iso: string) => Date.parse(iso);
@@ -44,6 +47,18 @@ test('driveFact names the drive of a folder and its free space', () => {
     expect(drive.name).toMatch(/^([A-Z]:|\/)$/i);
     expect(drive.freeGB).toBeGreaterThan(0);
     expect(driveFact(`${import.meta.dir}/no-such-folder`)).toBeNull();
+});
+
+test('driveFact follows a link to its drive, and a folder that is not there hides no other one', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'drive-fact-')), cache = join(scratch, 'cache'), here = driveFact(import.meta.dir)!.name;
+    try {
+        // On the Windows runner of CI the checkout and the temp folder are on two drives.
+        symlinkSync(import.meta.dir, cache, 'junction');
+        expect(driveFact(cache)!.name).toBe(here);
+        expect(driveFact(join(scratch, 'none'), cache)!.name).toBe(here);
+        const [own, linked] = [driveFact(scratch)!, driveFact(cache)!];
+        expect(driveFact(scratch, cache)!.name).toBe(own.freeGB < linked.freeGB ? own.name : linked.name);
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
 test('ownerHold tells a pause from a stop of a controller and from a fault', () => {
