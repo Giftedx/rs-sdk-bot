@@ -13,6 +13,7 @@ The other accounts hunt specialist rank 1s, supply the main account, and fight i
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
 bun tools/race.ts DeadHaggis      # all 22 splits of one run, live or finished
+bun tools/race.ts --lost          # the plan rows that cost each live run the most board ticks
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```
 
@@ -69,8 +70,8 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | Command | What it does |
 |---|---|
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
-| `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run |
-| `bun tools/typecheck-narrow.ts` | Narrow `< 3 min` TypeScript check on changed files and 1-hop reverse importers (full `bun run typecheck` runs on CI) |
+| `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
+| `bun tools/typecheck-narrow.ts` | TypeScript check of the changed files, their importers and all that these import: about 8 s and 1.4 GB (full `bun run typecheck` runs on CI) |
 | `bun test <changed-files>` | Focused `< 3 min` unit tests (full `bun test ./scripts ./packages ./tools` runs via `gh workflow run CI --ref <branch>`) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |

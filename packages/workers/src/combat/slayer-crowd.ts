@@ -42,6 +42,8 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
     '2761,10005': [45, 2.3], // pyrefiends
     '2705,10028': [75, 3.0], // jellies
     '3417,3565': [120, 6.0], // bloodveld
+    '3440,3565': [60, 3.3], // infernal mages
+    '2862,9776': [157, 15.0], // black demons
     '2701,9775': [67, 5.5], // shadow warriors
     '2848,3678': [90, 12.5], // trolls
     '2896,9766': [50, 20.0], // blue dragons
@@ -60,8 +62,9 @@ export const SLAYER_SITE_STOCK: Readonly<Record<string, readonly [hp: number, in
 export const CROWD_SHARE = 0.8;
 /** Slayer XP for each tick of a whole 1-99 row (998,458 XP in about 61,500 ticks). */
 export const SLAYER_XP_PER_TICK = 16;
-/** Ticks that one skipped task loses against the mean row: Turael's own task gives 9,035 XP in 1,030 ticks with its trip. */
-export const SLAYER_SKIP_LOSS = 505;
+/** Ticks that one skipped task loses against the mean row: the ticks of Turael's own task with its trip, less its XP at the
+ *  row's rate. Five live runs give 398 to 433. */
+export const SLAYER_SKIP_LOSS = 415;
 /** The least mean player count that is a crowd: one other player for half of the time. */
 const COMPANY = 0.5;
 /** The skip must win by this factor, because it cannot be undone and the player count moves. */

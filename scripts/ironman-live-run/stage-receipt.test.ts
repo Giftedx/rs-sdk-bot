@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
 import {
     EXIT_TRANSIENT, XP_99, buildReceipt, evaluateStage, isDroppedSession, isReleaseHoldStageEnd, isServerLogout, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, passedFor, resumeIndex, resumeStages, sourceRevision, sourceRevisionAsync,
-    stageForScript, stateFileFor, writeFileAtomic, type KeyedState, type StageDef, type StageState,
+    stageForScript, stateFileFor, type KeyedState, type StageDef, type StageState,
 } from './stage-receipt';
 import { borrowSession } from './plan-row-live';
 import { planStages } from './plan-stages';
@@ -291,6 +291,16 @@ test('a logout by the server in play is safe to retry; an own logout and a later
     for (const own of ['stop file', 'died', 'session ended: disconnected']) expect(isServerLogout(1, `RESULT fail ${own}`)).toBe(false);
 });
 
+// Live HaggisBTW plan-13 (.practice/swarm-logs/HaggisBTW.log) played 5,233 ticks before the lease of the controller ended.
+test('a lost lease of the fleet controller in play is no fault of the stage', () => {
+    const lost = 'LOOP_LAG {"ms":120}\nLOGOUT logged-out\nRESULT fail fleet controller lease unavailable\n'
+        + 'PLAN_ROW_STEP {"stage":"plan-13-wc-3t-draynor","result":"RESULT fail fleet controller lease unavailable"}\n'
+        + '[run-module] Stage failed: PLAN_ROW_STEP_FAILED plan-13-wc-3t-draynor: RESULT fail fleet controller lease unavailable';
+    expect(isTransientStageFailure(1, lost)).toBe(true);
+    expect(isTransientStageFailure(0, lost)).toBe(false);
+    expect(isTransientStageFailure(1, `${lost}\nRESULT fail step water on cog`)).toBe(false);
+});
+
 // Live IronKilt, plan-61 (.practice/swarm-logs/IronKilt.log): `ERROR script threw: WebSocket {}` and
 // `RESULT fail script threw: [object WebSocket]` before any session; the swarm held it as a stage failure.
 test('a game socket that failed before the session opened is a transient launch failure', () => {
@@ -322,7 +332,7 @@ describe('row items after the supply level', () => {
     test('a curse supply row that skips at Magic 99 needs none of its items there', () => {
         // Bench extra:curse-kit-row (run 50322741171): both steps skipped at Magic 99, then the receipt failed with
         // "item Staff of earth not held; item Thread not held".
-        for (const id of ['curse-kit', 'water-talisman', 'body-talisman']) {
+        for (const id of ['curse-kit', 'water-talisman']) {
             const stage = planStages().find(st => st.id.endsWith(`-${id}`))!;
             expect(stage.outputs.itemsUnlessLevel).toEqual({ skill: 'Magic', level: 99 });
             expect(evaluateStage(stage, maxedMagic({})).missing.filter(m => m.startsWith('item '))).toEqual([]);
@@ -330,9 +340,9 @@ describe('row items after the supply level', () => {
         }
     });
     test('a row with a step that always runs still needs its items', () => {
-        const stage = planStages().find(st => st.id.endsWith('-fire-talisman'))!;
+        const stage = planStages().find(st => st.id.endsWith('-rune-pickaxe'))!;
         expect(stage.outputs.itemsUnlessLevel).toBeUndefined();
-        expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Fire talisman not held');
+        expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Rune pickaxe not held');
     });
 });
 
@@ -346,43 +356,4 @@ test('a session that the stand watch ended is a rerun at once, not a stage fault
     expect(isSessionStand(0, stand)).toBe(false);
     expect(isSessionStand(1, 'RESULT fail session ended: disconnected')).toBe(false);
     expect(isSessionStand(1, 'RESULT fail Error: worker finished: stand still at the bank')).toBe(false);
-});
-
-describe('writeFileAtomic', () => {
-    test('overwrites target atomically and leaves no temp file behind', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'atomic-ok-'));
-        const target = join(dir, 'state.json');
-        writeFileSync(target, '{"v":1}\n');
-        writeFileAtomic(target, '{"v":2}\n');
-        expect(readFileSync(target, 'utf8')).toBe('{"v":2}\n');
-        expect(readdirSync(dir)).toEqual(['state.json']);
-    });
-
-    test('preserves prior file contents and removes temp file on ENOSPC write failure', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'atomic-fail-'));
-        const target = join(dir, 'state.json');
-        writeFileSync(target, '{"v":1}\n');
-        expect(() => writeFileAtomic(target, '{"v":2}\n', {
-            writeFileSync: (tmp) => {
-                writeFileSync(tmp, '');
-                const err = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
-                throw err;
-            },
-        })).toThrow(/ENOSPC/);
-        expect(readFileSync(target, 'utf8')).toBe('{"v":1}\n');
-        expect(readdirSync(dir)).toEqual(['state.json']);
-    });
-
-    test('leaves no 0-byte receipt file when writing a new file fails with ENOSPC', () => {
-        const dir = mkdtempSync(join(tmpdir(), 'atomic-new-'));
-        const target = join(dir, 'receipt.json');
-        expect(() => writeFileAtomic(target, '{"pass":true}\n', {
-            writeFileSync: (tmp) => {
-                writeFileSync(tmp, '');
-                throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
-            },
-        })).toThrow(/ENOSPC/);
-        expect(existsSync(target)).toBe(false);
-        expect(readdirSync(dir)).toEqual([]);
-    });
 });

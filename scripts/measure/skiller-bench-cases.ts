@@ -1012,8 +1012,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // varp 351 deephorror (quest_horror.varbit), so the case sets it to 10. From Yanille the walk takes the
     // runes at the bank and casts Falador Teleport, then goes down the Ice Mountain trapdoor (planner cost 255). From
     // Edgeville it walks to the trapdoor (cost 231): the teleport route costs 245 before its bank stop. The pickaxe ends
-    // in the Falador east bank, the best end bank for fire-talisman (to the dark wizards: 145 from there, 204 from
-    // Falador west bank).
+    // in the Falador east bank, one Ardougne Teleport from the guards of body-talisman, as is the
+    // Falador west bank.
     // The pass checks the law runes held after the row: 22 from Yanille (a Falador Teleport each way), 23 from Edgeville.
     ...([['extra:rune-pickaxe-row-edgeville', { x: 3094, z: 3491 }, 23], ['extra:rune-pickaxe-row-yanille', { x: 2612, z: 3092 }, 22]] as const).map(([key, at, laws]) => ({
       key,
@@ -1048,7 +1048,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       const done = (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s);
       const yanille = { position: { x: 2612, z: 3092, level: 0 }, varps: { ...questPointVarps(145), 351: 10 }, skills: maxed(),
         equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 20000 }, { id: 1275, count: 1 }, { id: 563, count: 23 }] };
-      // Rows 73-76 (body-talisman, curse-kit, water-talisman, magic-66-curse) supply or train Magic, which is 99 by
+      // The rows curse-kit, water-talisman and magic-66-curse supply or train Magic, which is 99 by
       // then: each step skips (plan-stages.ts CURSE_SUPPLY_DONE, trains Magic 66), the receipt asks for none of the row's
       // items (itemsUnlessLevel), and the row costs no tick of play. A row decides from the account's status row, which
       // a fresh bench account lacks, so a bank-all at the Yanille bank writes it first, as the route's last row did live.
@@ -1068,15 +1068,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           position: { x: 2946, z: 3368, level: 0 }, varps: { ...questPointVarps(145), 351: 10, 11: 0 }, skills: maxed({ Herblore: 34 }),
           equipment: [{ id: 1287, count: 1, slot: 3 }], bank: [{ id: 995, count: 60000 }, { id: 563, count: 24 }, { id: 556, count: 390 }, { id: 555, count: 22 }, { id: 1265, count: 1 }],
         }),
-        // Row 70: the dark wizards until a Fire talisman, from the Falador east bank where rune-pickaxe (row 69) ends. The
-        // food is the Shilo fish left after Cooking 99 (fish-3t-shilo, cook-catherby): HaggisIron's live bank at row 66
-        // held 289 trout and 182 salmon.
-        row('extra:fire-talisman-row', 'fire-talisman', s => done(s) && /^PLAN_ROW_STEP .*dark_wizard.*"result":"RESULT ok/m.test(s), {
+        // The market guards until a Body talisman, from the Falador east bank where rune-pickaxe ends.
+        row('extra:body-talisman-row', 'body-talisman', s => done(s) && /^PLAN_ROW_STEP .*ardougne_guard.*"result":"RESULT ok/m.test(s), {
           position: { x: 3013, z: 3355, level: 0 }, varps: { ...questPointVarps(145), 351: 10 }, skills: maxed(),
           equipment: [{ id: 1287, count: 1, slot: 3 }],
           bank: [{ id: 995, count: 22146 }, { id: 1275, count: 1 }, { id: 563, count: 23 }, { id: 556, count: 387 }, { id: 555, count: 21 }, { id: 333, count: 289 }, { id: 329, count: 182 }],
         }),
-        ...(['body-talisman', 'curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
+        ...(['curse-kit', 'water-talisman', 'magic-66-curse'] as const).map(skipRow),
       ];
     })(),
     { ...skiller('mining', 'at-site', 'fresh_lumbridge', ['iron_rock_table', '66', '1500', 'MINING_ROTATE=1', 'MINING_DROP=1', 'MINING_SITE=ardougne-zoo-iron', 'MINING_KNIFE=1'], {
@@ -1295,7 +1293,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'fighter:dark_wizard', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman', 'RECONCILE_LOADOUT=1'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 60, Hitpoints: 60 }, equipment: [{ id: 1385, count: 1, slot: 3 }], bank: [{ id: 1333, count: 1 }, { id: 1113, count: 1 }, { id: 1079, count: 1 }, { id: 379, count: 160 }] } },
-    // The fire-talisman row of the Ironman route for an account with maxed melee: HaggisIron's levels and kit at that
+    // The dark wizards for an account with maxed melee: HaggisIron's levels and kit at that
     // row (Prayer 81, Magic 65, Excalibur, Dragonfire shield, Beads of the dead) and its trout and salmon.
     { key: 'extra:dark_wizard-maxed-melee', script: 'scripts/aio-fighter.ts', preset: 'fresh_lumbridge', scriptArgs: ['dark_wizard', '10000', 'dark_wizard', 'MAX_KILLS=300', 'UNTIL_ITEM=fire talisman'], output: /kills=(\d+)/, timeoutMs: 900_000,
       pass: s => ok(s) && /held=true/.test(s) && /targetMet=true/.test(s),
@@ -1703,6 +1701,32 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // The last kill of a hellhound task with a poison that runs since before the login, so the client shows no onset message.
+    // The run must leave the chambers by teleport, take a dose and food at the bank, and end with no poison (slayerHandOver).
+    { key: 'extra:slayer-hand-over-poison', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['10', 'CAP=1200'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && /^SLAYER_HAND_OVER \{"ok":true,.*"poisoned":false,"antidote":1/m.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2860, z: 9845, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 1 },
+        varps: { 43: 1, 102: 40, 394: 5, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 1200 }, { id: 563, count: 3 }, { id: 556, count: 15 }, { id: 554, count: 5 }],
+        bank: [{ id: 179, count: 2 }, { id: 329, count: 30 }] } },
+    // One roll of 60 kills from Chaeldar at the Slayer level that the monster needs, one camp each.
+    // The first SLAYER_TASK_TICKS line prices the camp against a skip (SLAYER_SKIP_LOSS). Monkeys come from Turael. The goal is
+    // a little above the XP of the task, so the way back to a master is played too. `FIGHT_TICKS` gives the ticks between kills.
+    ...([['infernal mages', 40, 60, 48, 60], ['black demons', 30, 60, 63, 74],
+      ['cockatrice', 44, 60, 40, 53], ['lesser demons', 28, 60, 45, 62], ['hellhounds', 31, 60, 60, 71], ['monkeys', 1, 40, 1, 18]] as const).map(([name, task, left, from, target]): BenchCase => ({
+      key: 'extra:slayer-site-' + name.replace(' ', '-'), script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=12000'], timeoutMs: 300_000,
+      pass: (s: string) => ok(s) && s.includes('MILESTONE slayer task=' + name + ' credited=' + left + ' ') && !/HP_FLOOR escape/.test(s),
+      output: /SLAYER_TASK_TICKS \{"task":"[a-z ]+","ticks":(\d+)/,
+      presetConfig: { position: { x: task === 1 ? 2931 : 3212, z: task === 1 ? 3536 : 9550, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: from },
+        varps: { 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 335: 110, 394: left, 395: task },
+        equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }, { id: 3105, count: 1, slot: 10 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 15_000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }, { id: 554, count: 40 }],
+        bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }, { id: 333, count: 60 }] },
+    })),
     // The same with Legends' Quest complete and Prayer 90: the hunt buries the bones (slayer-bones.ts). Blue dragons start at
     // the grown ones and go on at the babies. A grown one gives 1,050 Slayer XP and a baby 500, so the count of grown ones
     // decides whether level 50 comes 1 to 5 kills before the end of the task.
@@ -1716,6 +1740,35 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
+    // Runecraft with no bank: Cromperty to the essence mine, Falador Teleport to the Body ruins, Ardougne Teleport back. Four
+    // trips of 24 essence from the Ardougne landing tile, against 175 ticks a trip on paper.
+    { key: 'extra:rc-body-teleport-loop', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'MAX_TRIPS=4', 'CAP=2000'], timeoutMs: 240_000,
+      presetConfig: {
+        position: { x: 2661, z: 3301, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 54, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        inventory: [{ id: 1446, count: 1 }, { id: 563, count: 12 }, { id: 556, count: 12 }, { id: 555, count: 12 }],
+        equipment: [{ id: 1275, count: 1, slot: 3 }],
+      },
+      pass: s => {
+        const receipt = s.match(/^RESULT ok rc-body-loop (.+)$/m)?.[1];
+        if (!ok(s) || !receipt) return false;
+        const r = JSON.parse(receipt);
+        return r.trips === 4 && r.essence === 96 && r.xp === 18_000 && r.ticks <= 800;
+      } },
+    // The same loop as the whole Runecraft row, with the runes of one Magic Guild visit: 36 laws reach level 54, and one
+    // batch at the Law altar pays the rest. The second case starts with no law, as a run that stopped at the end of its laws.
+    ...([['', 1, 36, 46_000, 1], ['-law-batch', 95, 0, 12_000, 1], ['-no-laws', 20, 0, 46_000, 2]] as const).map(([name, runecraft, laws, cap, batches]): BenchCase => ({
+      key: 'extra:rc-body-loop-99' + name, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', `CAP=${cap}`, 'KEEP_LAWS=100'], timeoutMs: 900_000,
+      output: /"totalTicks":(\d+)/,
+      pass: s => ok(s) && s.includes(`"batches":${batches}`),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: runecraft, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 660 }, { id: 555, count: 40 }, { id: 1383, count: 1 },
+          ...(laws ? [{ id: 563, count: laws }] : [])],
+      } })),
     // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.
     { key: 'extra:bone-yard-prayer', script: 'scripts/route/bone-yard.ts', preset: 'fresh_lumbridge', scriptArgs: ['98', 'CAP=6000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
@@ -1766,8 +1819,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Dagannoths below the lighthouse from Vannaka with a live-sized 47 kills left, after Horror from the Deep. The bank holds
     // salmon as DeadHaggis's does. -trout has the weakest food, so the pack runs out and refills at Seers Bank. -resume logs
     // in inside the cavern. -next takes the last kill and then a new task. -ladders does that with no teleport runes.
-    ...([['', 47, 50, 329], ['-trout', 47, 50, 333], ['-resume', 8, 30, 329], ['-next', 1, 33, 329], ['-ladders', 1, 33, 329]] as const)
-      .map(([name, left, target, food]): BenchCase => ({
+    // -lean has the least food that keeps the task (dagannothFoodEnough): 37 trout for 47 kills.
+    ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
+      .map(([name, left, target, food, fish]): BenchCase => ({
       key: 'extra:slayer-dagannoth' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 120_000,
       pass: (s: string) => ok(s) && !/MILESTONE slayer skip=dagannoth|HP_FLOOR escape/.test(s) && /MILESTONE slayer task=dagannoth credited=[1-9]\d* xp=[1-9]\d*/.test(s) &&
@@ -1778,7 +1832,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: left, 395: 35 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
         inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 },
           ...(name === '-ladders' ? [] : [{ id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }])],
-        bank: [{ id: food, count: 137 }, { id: 995, count: 20_000 }] },
+        bank: [{ id: food, count: fish }, { id: 995, count: 20_000 }] },
     })),
     // Turael's maximum roll. No antidotes in the bank. 55 to 58 needs 10,972 XP at 220 per kill.
     ...(['extra:slayer-crawlers-full', 'extra:slayer-crawlers-low-prayer'] as const).map((key): BenchCase => ({
@@ -1860,6 +1914,22 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
           { id: 1409, count: 1 }, { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }] },
     })),
+    // The row right after Legends' Quest and the Rogue's Purse wall, before Runecraft: Prayer and Herblore 99, few fire runes and
+    // coins, no rune pickaxe, a poisoned dragon dagger and the fish of the quests.
+    { key: 'extra:slayer-row-before-runecraft', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
+      // The receipt fails: the stored order has Runecraft 99 before this row.
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && !/^(PLAN_ROW_FARM|HP_FLOOR escape)/m.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2965, z: 3380, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 1, Slayer: 1 },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 3105, count: 1, slot: 10 }], inventory: [],
+        bank: [{ id: 995, count: 5_000 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+          { id: 563, count: 46 }, { id: 556, count: 56 }, { id: 555, count: 67 }, { id: 557, count: 102 }, { id: 554, count: 96 },
+          { id: 329, count: 114 }, { id: 333, count: 139 }, { id: 1231, count: 1 }, { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 },
+          { id: 1495, count: 1 }, { id: 1409, count: 1 }, { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }, { id: 2351, count: 117 },
+          { id: 564, count: 13 }, { id: 1619, count: 1 }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 1595, count: 1 }] } },
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({
       key: 'extra:slayer-salve-' + key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
@@ -2352,7 +2422,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       // A one-trip fire loop from Yanille essence: the walk out to the fire altar (the walk back is
       // extra:watchtower-tele-to-yanille-bank, or extra:walk-fire-altar-to-yanille-bank below).
       ['walk-yanille-bank-to-fire-altar', { x: 2613, z: 3092 }, { x: 3310, z: 3252 }],
-      // The start of the ironman rc-fire-yanille row with no law runes (row fire-talisman banks at Falador West); with 2
+      // The start of the ironman runecraft fire-yanille worker with no law runes, from Falador West; with 2
       // laws and 2 earths the row casts Watchtower Teleport instead (extra:watchtower-tele-to-yanille-bank).
       ['walk-falador-west-bank-to-yanille-bank', { x: 2946, z: 3368 }, { x: 2613, z: 3092 }],
       // Falador east bank to Nurmof's pickaxe shop in the Dwarven Mine and back (the ironman rune-pickaxe row buys there).

@@ -134,6 +134,10 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     const o = guildRunesOrder({ ALCH: '1', LAWS: '107', RUNES_HELD: '554:70,556:200' });
     expect(o).toEqual({ alch: true, laws: 107, held: { 554: 70, 556: 200 } });
     expect(guildRunesShort(owned({ 563: 7, 556: 200 }), o)).toEqual([{ id: 563, short: 100 }, { id: 554, short: 70 }]);
+    // The Runecraft loop cannot start without the staff and the air runes, and it makes its own laws.
+    const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
+    expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
+    expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
 });

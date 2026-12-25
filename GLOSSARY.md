@@ -251,14 +251,9 @@ _Avoid_: daemon, background task
 _Source_: `packages/fleet/src/swarm.ts` (`Job.standing`, `standingEndRetryable`)
 
 **Hand job**:
-A `swarm.json` job that is not an autopilot job of this side and is enabled or has no script. Its accounts are held from Brain planning.
+A `swarm.json` job that is enabled or has no script. Its accounts are held from Brain planning.
 _Avoid_: manual job
 _Source_: `packages/core/src/army-roster.ts` (`handNamed`)
-
-**Autopilot job**:
-A `swarm.json` job that the Brain runtime writes, with `autopilot` set to the side name.
-_Avoid_: Brain job
-_Source_: `packages/fleet/src/swarm.ts` (`Job.autopilot`)
 
 **Reservation**:
 An account hold that keeps recovery, trades and provisioning away from an account. Three predicates make it: a job with no script (`!job.script`), a job goal that matches `fresh.clock`, `24 boards` or `main simultaneous`, and a name list (`haggis` and the specialist boards, in provisioning only). The `Haggis` and `Shaftshooter` jobs have an empty script, so a goal text edit removes no hold from them; a goal text edit can remove the hold of a job that has a script.
@@ -441,6 +436,11 @@ _Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
 The mean difference between the Overall forecast and the later finish, over our finished runs at the same part of the run. The forecast shows it as "give or take". A run is level with rank 1 while the difference is smaller than the usual miss.
 _Avoid_: error bar, confidence
 _Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
+
+**Best clean pass**:
+The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
+_Avoid_: gold split, sum of best segments
+_Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
 
 **Board-ticks**:
 The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.

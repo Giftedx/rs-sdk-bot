@@ -1,5 +1,5 @@
 // Trade logistics execution: coin courier, fan-out, item fan-in, note courier, food courier, food chain, and fleet trades.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LIVE_TICK_MS } from '../../../core/src/websocket-proxy';
 import { COOKED_FOOD, cookedFoodRestock, selectCookedFoodSource } from '../../../core/src/bank-demand';
@@ -15,6 +15,7 @@ export type { OrderLine };
 import type { Outcome } from '../../../core/src/act';
 import type { Session } from '../../../core/src/inprocess';
 import { isLocalServer } from '../../../core/src/localserver';
+import { appendLog } from '../../../core/src/log-rotate';
 import { resolveBotEnvPath, statusRowFile } from '../../../core/src/practice-paths';
 import { readLogoutProof } from '../../../core/src/session-lifecycle';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
@@ -891,7 +892,7 @@ export async function runFoodChain(args: readonly string[], env: Record<string, 
     type Status = { name: string; at: number; result?: string; phase?: string; inventory?: any[]; bank?: any[] | null; pos?: { x: number; z: number } };
     const status = (a: string): Status | null => { try { return JSON.parse(readFileSync(join(prac, 'status', `${a}.json`), 'utf8')); } catch { return null; } };
     const count = (l: any[] | null | undefined, re: RegExp) => countWhere((l ?? []), i => re.test(i?.name ?? ''), { missing: 0 });
-    const say = (t: string) => { const l = `${new Date().toISOString().slice(11, 19)} ${t}`; console.log(l); appendFileSync(join(prac, 'foodchain.log'), l + '\n'); };
+    const say = (t: string) => { const l = `${new Date().toISOString().slice(11, 19)} ${t}`; console.log(l); appendLog(join(prac, 'foodchain.log'), l + '\n'); };
     const readConf = () => { try { const f = JSON.parse(readFileSync(CONF, 'utf8')).farmers; if (Array.isArray(f) && f.every(x => typeof x === 'string' && /^[A-Za-z0-9 _-]{1,12}$/.test(x) && !/^haggis$/i.test(x))) { if (f.join() !== FARMERS.join()) say(`farmers ${f.join(',')}`); FARMERS = f; } } catch { /* keep */ } };
     const running = new Map<string, { proc: ReturnType<typeof Bun.spawn>; log: string; started: number }>(), dead = new Set<string>();
     let courierBusy = false;

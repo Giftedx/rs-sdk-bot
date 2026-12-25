@@ -273,22 +273,22 @@ export function createShim(client: ClientLike, sdk: BotSDK, guard?: (action: unk
         if (!st) return;
         const msgs = st.gameMessages;
         if (msgs) {
-            if (s.config.showChat === false) {
-                let hasChat = false;
-                for (let i = 0; i < msgs.length; i++) {
-                    if (isPlayerChat(msgs[i].type)) { hasChat = true; break; }
-                }
-                if (hasChat) st.gameMessages = msgs.filter((m: { type: number }) => !isPlayerChat(m.type));
+            // Public chat reaches every player in the world, so anyone can type the words of a server message. The state
+            // that decisions read holds no line of a player; sdk.getChat() reads those lines from the history.
+            let hasChat = false;
+            for (let i = 0; i < msgs.length; i++) {
+                if (isPlayerChat(msgs[i].type)) { hasChat = true; break; }
             }
-            const filtered = st.gameMessages;
-            const len = filtered.length;
-            const head = len > 0 ? filtered[0] : null;
-            const tail = len > 0 ? filtered[len - 1] : null;
+            if (hasChat) st.gameMessages = msgs.filter((m: { type: number }) => !isPlayerChat(m.type));
+            const heard = s.config.showChat === false ? st.gameMessages : msgs;
+            const len = heard.length;
+            const head = len > 0 ? heard[0] : null;
+            const tail = len > 0 ? heard[len - 1] : null;
             if (len !== lastChatLen || head !== lastChatHead || tail !== lastChatTail) {
                 lastChatLen = len;
                 lastChatHead = head;
                 lastChatTail = tail;
-                s.chatHistory.record(filtered);
+                s.chatHistory.record(heard);
             }
         }
         if ((st as Record<symbol, unknown>)[SC_NORM_SYM] !== true) {
