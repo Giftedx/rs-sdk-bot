@@ -494,7 +494,8 @@ const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
     'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
 };
 /** RUNE_HOLDS and the holds of `cuts`. */
-export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] => [...RUNE_HOLDS, ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])];
+export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] =>
+    [...RUNE_HOLDS.filter(h => h.until !== 'craft-flax' || !cuts.includes('glass-relog')), ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
 export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
@@ -1758,6 +1759,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The quests after it eat about 28 fish, and Dragon Slayer steals cakes for 363 to 407 ticks when the bank holds fewer
         // than 22 (DRAGON_STALL_SKIP_MIN). The last load in the pack is about 21, so one more load goes to the bank.
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
+    },
+    // The glass row waits logged out while the seaweed of Entrana grows, with 9 buckets and 18 glass a cycle. It casts no
+    // Telekinetic Grab, so it visits no rune shop, and the laws of the Lundail trip cast teleports instead.
+    'glass-relog': {
+        'craft-flax': spec => ({ ...spec, steps: stepReplace(spec, ' TELEGRAB=1', ' SEAWEED_RELOG=1 SEAWEED_BATCH=18 BUCKETS=9').steps.filter(s => s.trains) }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,

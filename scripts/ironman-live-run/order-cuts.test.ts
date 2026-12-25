@@ -10,7 +10,7 @@ import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStr
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
-    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
+    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -218,9 +218,7 @@ describe('the cuts of an account order', () => {
             expect(stepDecision(visit([cut]), at(48, 39, 1000)).run).toBe(false);
         }
         expect(stepDecision(visit([]), at(43, 39, 1000)).run).toBe(false);
-        // The row's coins pay for that visit.
         const price = (account: string) => asAccount(account, () => purchaseCost('craft-flax', 99_999, at(43, 39, 1000)));
-        expect(price('HardRockCafe')).toBeGreaterThan(900);
         expect(price('HaggisNew')).toBe(0);
     });
 
@@ -341,6 +339,22 @@ describe('the cuts of an account order', () => {
         expect(readFileSync('scripts/route/frem-ikov-misc-prep.ts', 'utf8')).toContain("process.env.IKOV_BIG_BONES === '0' ? 0 :");
     });
 
+    test('glass-relog waits logged out for the seaweed, visits no rune shop and holds no law for the Grab', () => {
+        const cuts = ['glass-relog'];
+        const [glass, ...more] = texts('craft-flax', cuts).map(parseStep);
+        expect(more).toEqual([]);
+        expect(glass!.env).toMatchObject({ ENTRANA: '1', TARGET_LEVEL: '99', SEAWEED_RELOG: '1', SEAWEED_BATCH: '18', BUCKETS: '9' });
+        expect(glass!.env.TELEGRAB).toBeUndefined();
+        const held = (own: string[]) => runeHolds('monkey-madness', NEXT, planHolds(own)).lawrune ?? 0;
+        expect(held([]) - held(cuts)).toBe(TELEGRAB_GLASS.law);
+        const bank = { ...view({ Crafting: xpForLevel(66), Magic: xpForLevel(60) }), bankObserved: true, ownedCounts: new Map<number, number>() };
+        expect(asAccount('HardRockCafe', () => purchaseCost('craft-flax', 400, bank))).toBe(0);
+        const row = (own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === 'craft-flax')!;
+        expect(row(cuts)).toMatchObject({ relogs: { xpPerRelog: 18_393 }, train: { toLevel: 99, xpPerTick: { realistic: 104.91 } } });
+        expect([row(cuts).coins, row(cuts).minLevel, row(cuts).tools]).toEqual([undefined, undefined, undefined]);
+        expect(row([]).train!.xpPerTick.realistic).toBeLessThan(60);
+    });
+
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
         const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
         expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:10,561:21,564:4']);
@@ -391,7 +405,8 @@ describe('the cuts of an account order', () => {
         expect(shortBankHolds(runeHolds('qp-mid-skilling', NEXT, planHolds(['forging-laws'])), 'qp-mid-skilling', NEXT, 20).lawrune)
             .toBe(shortBankHolds(runeHolds('qp-mid-skilling', NEXT), 'qp-mid-skilling', NEXT, 20).lawrune! + 2);
         expect(asAccount('HaggisNew', () => planHolds())).toEqual([...RUNE_HOLDS]);
-        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length + 1);
+        // `forging-laws` adds one hold, and `glass-relog` takes the hold of the Telekinetic Grab away.
+        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length);
     });
 
     test('no-steel-kit leaves the steel of two quests to the steps before them, after Herblore 99', () => {

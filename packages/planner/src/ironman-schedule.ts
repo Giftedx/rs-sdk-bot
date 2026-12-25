@@ -1769,6 +1769,16 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The fish row plays at the Lumbridge river, with the cooks on the fire beside it: it needs no Shilo Village and ends
     // Cooking 99 too. Gerrant sells its rod and feathers on the way from the boat to the Wizards' Tower.
     'river-fish': { rows: { 'fish-3t-shilo': riverFish } },
+    // The glass row waits logged out for the seaweed: no Telekinetic Grab and no rune shop.
+    'glass-relog': {
+        rows: {
+            'craft-flax': ({ minLevel: _minLevel, coins: _coins, tools: _tools, ...row }) => ({
+                ...row,
+                relogs: { xpPerRelog: 18_393, evidence: 'MEASURED', source: 'hosted run 51747257194 (extra:probe-live-new-88): 29 relogs for 533,375 Crafting XP at seeds 7, 8 and 9' },
+                train: { ...row.train!, xpPerTick: { floor: 104.95, realistic: 104.91, evidence: 'MEASURED', source: 'hosted run 51747257194 (extra:probe-live-new-88): 533,375 Crafting XP in 5,082, 5,088 and 5,082 ticks at seeds 7, 8 and 9, without the relogs' } },
+            }),
+        },
+    },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.

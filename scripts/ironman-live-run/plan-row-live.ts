@@ -752,6 +752,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // (fishing.ts lumbridgeKitLack). With both owned nothing is left to pay.
     if (row === 'fish-3t-shilo' && view?.ownedCounts?.get(309) && (view.ownedCounts.get(314) ?? 0) * 1440 >= XP_99 - (view.skills.Fishing ?? 0)) return 0;
     // The glass row's coins only pay Betty's air runes (TELEGRAB_AIR_STEP), at 4.9 each for all 68 from a full shelf.
+    if (row === 'craft-flax' && planCuts().includes('glass-relog')) return 0;
     if (row === 'craft-flax' && view?.bankObserved) {
         const airs = view.ownedCounts?.get(556) ?? 0;
         // The Guild visit (GLASS_RUNES_STEP) buys the laws and the airs.
