@@ -798,7 +798,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let closedAt = -1;
     // The box "Congratulations, you just advanced a magic level." belongs to no script, and the next command closes it on
     // the server. Inside a step it counts as closed: a step that waits for an NPC's page would end on the box of the
-    // teleport before it, with nothing sent (the Rising Sun barmaid after the Falador Teleport).
+    // teleport before it, with nothing sent (the Rising Sun barmaid after the Falador Teleport, bench case
+    // extra:sweep-scorpion-level-up-box).
     let steps = 0;
     const levelUpBox = (): boolean => levelUpDialog({ dialog: { isOpen: true }, recentDialogs: st()?.recentDialogs }, -Infinity, lite);
     const dialogOpen = (): boolean => {
