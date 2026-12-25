@@ -1,8 +1,9 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='BD5183ACCBC2842ACB41DC9B93938060E3DCB40B626AC6CEC32E4C092225634E';
+export const VIEWER_MANIFEST_SHA256='11672C9DE919813E979434CC789FA471154E3B365958E6BDCC240B786D3E9C71';
 // Keep the reviewed local installation usable until its owner replaces it. Exports require the current build.
 export function reviewedLocalViewer(hash: string): boolean {
     return hash === VIEWER_MANIFEST_SHA256
+        || hash === 'BD5183ACCBC2842ACB41DC9B93938060E3DCB40B626AC6CEC32E4C092225634E'
         || hash === '190852C21BF43EDCBA157B46B03F331365A987C06E95341BCC0D387AEA78DFAE'
         || hash === '88A59EDE3C3FEB2C2DCF9EC732FAAC6D7CA9DEF13C9E579C7D8EC2FAC3D03896'
         || hash === '2BE97CBB9CE138AA87F0740BB4B4ECE719AC58223A8611AD006BEF7C185A93B5'
@@ -66,6 +67,7 @@ export const VIEWER_FEATURES: [what: string, text: string][] = [
     ['still names drawn once', 'drawnKey'],                                 // a view whose names did not change keeps its canvas
     ['far players by square', 'addFarSquare('],                             // a wall view walks only the far players near it
     ['stale square loads dropped', 'finishLoad('],                          // a square load from before clearMaps() adds nothing
+    ['content that the cache lacks', 'which this game cache does not hold'], // an unknown id draws nothing and logs one line
 ];
 export function checkViewerBundle(text: string) {
     for (const [what, feature] of VIEWER_FEATURES) if (!text.includes(feature)) throw Error(`${what}: the rs-world build lacks ${feature}`);
@@ -83,6 +85,7 @@ export function viewerEntry(manifestText: string) {
 // A geometry draw followed by a screen present is not a promise that every tile loaded.
 export function installViewerBridge(host:any) {
     let renderReady=false,feedConnected:boolean|null=null,failed=false,announced=false;
+    let watch:object|null=null;   // the wait for a new frame after an error, see watchFrames
     // The feed sends the roster every 10 ticks: one that arrives while the scene loads waits here for the ready state.
     // The page takes a roster as new, so one older than the page's 30 s limit is dropped.
     let heldRoster:(()=>void)|null=null,heldRosterAt=0;
@@ -94,7 +97,7 @@ export function installViewerBridge(host:any) {
         const state=failed?'error':renderReady?'ready':'loading';
         if(state==='ready'&&heldRoster){const send=heldRoster;heldRoster=null;if(Date.now()-heldRosterAt<30_000)send();}
         host.parent.postMessage({viewerState:{state,renderReady,feedConnected,detail}},host.location.origin);
-        if(state==='ready'&&!announced){announced=true;for(const restore of undo.splice(0))restore();}
+        if(state==='ready'&&!announced){announced=true;if(!watch)unpatchDraws();}
     };
     const fail=(detail:string)=>{failed=true;emit(detail);};
     const url=new host.URL(host.location.href),cacheRoot=new host.URL('caches/',host.location.href).pathname;
@@ -116,36 +119,64 @@ export function installViewerBridge(host:any) {
         }
         return response;
     };
-    const context=new WeakMap<object,{geometry:boolean}>(),extensions=new WeakSet<object>();
+    const context=new WeakMap<object,{geometry:boolean}>(),extensions=new Map<any,any>();
     const mainCanvas=(gl:any)=>gl.canvas?.tagName==='CANVAS'&&gl.canvas.isConnected===true&&gl.canvas.tabIndex===0&&gl.canvas.width>=32&&gl.canvas.height>=32;
     const record=(gl:any,count:number,instances:number)=>{
-        if(failed||announced||!mainCanvas(gl)||!(count>0&&instances>0))return;
+        if(failed||announced&&!watch||!mainCanvas(gl)||!(count>0&&instances>0))return;
+        const screen=gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)===null;
+        if(screen&&watch)endWatch();
+        if(announced)return;
         let state=context.get(gl);if(!state){state={geometry:false};context.set(gl,state);}
-        if(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)!==null){if(count>6)state.geometry=true;}
+        if(!screen){if(count>6)state.geometry=true;}
         else if(state.geometry){state.geometry=false;host.requestAnimationFrame(()=>{if(!failed){renderReady=true;emit();}});}
     };
     const patch=(object:any,key:string,wrap:(original:any)=>any)=>{
         const original=object[key];if(typeof original!=='function')return;
         object[key]=wrap(original);undo.push(()=>{object[key]=original;});
     };
-    const proto=glType.prototype;
-    for(const [key,countIndex,instanceIndex] of [['drawElements',1,-1],['drawArrays',2,-1],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3]] as const)
-        patch(proto,key,original=>function(this:any,...args:any[]){const result=original.apply(this,args);record(this,Number(args[countIndex]),instanceIndex<0?1:Number(args[instanceIndex]));return result;});
-    patch(proto,'clear',original=>function(this:any,...args:any[]){const result=original.apply(this,args);if(this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)!==null){const state=context.get(this);if(state)state.geometry=false;}return result;});
-    patch(proto,'getExtension',original=>function(this:any,name:string){
-        const ext=original.call(this,name),gl=this;
-        if(ext&&/multi_draw/i.test(name)&&!extensions.has(ext)){
-            extensions.add(ext);
-            for(const key of ['multiDrawElementsInstancedWEBGL','multiDrawArraysInstancedWEBGL'])patch(ext,key,draw=>function(this:any,...args:any[]){
-                const result=draw.apply(this,args),arrays=key.includes('Arrays');
-                const counts=args[arrays?3:1],instances=args[arrays?5:6],countOffset=args[arrays?4:2],instanceOffset=args[arrays?6:7],draws=args[arrays?7:8];
-                // The viewer's PicoGL adapter supplies offset 0 for both arrays.
-                if(countOffset===0&&instanceOffset===0&&counts&&instances)for(let i=0;i<Math.min(Number(draws),counts.length);i++)record(gl,Number(counts[i]),Number(instances[i]));
-                return result;
-            });
-        }
-        return ext;
-    });
+    const patchMultiDraw=(ext:any,gl:any)=>{
+        for(const key of ['multiDrawElementsInstancedWEBGL','multiDrawArraysInstancedWEBGL'])patch(ext,key,draw=>function(this:any,...args:any[]){
+            const result=draw.apply(this,args),arrays=key.includes('Arrays');
+            const counts=args[arrays?3:1],instances=args[arrays?5:6],countOffset=args[arrays?4:2],instanceOffset=args[arrays?6:7],draws=args[arrays?7:8];
+            // The viewer's PicoGL adapter supplies offset 0 for both arrays.
+            if(countOffset===0&&instanceOffset===0&&counts&&instances)for(let i=0;i<Math.min(Number(draws),counts.length);i++)record(gl,Number(counts[i]),Number(instances[i]));
+            return result;
+        });
+    };
+    // The draw calls are patched only while the bridge waits for a frame: until the view is ready, and in a watch.
+    const patchDraws=()=>{
+        const proto=glType.prototype;
+        for(const [key,countIndex,instanceIndex] of [['drawElements',1,-1],['drawArrays',2,-1],['drawElementsInstanced',1,4],['drawArraysInstanced',2,3]] as const)
+            patch(proto,key,original=>function(this:any,...args:any[]){const result=original.apply(this,args);record(this,Number(args[countIndex]),instanceIndex<0?1:Number(args[instanceIndex]));return result;});
+        patch(proto,'clear',original=>function(this:any,...args:any[]){const result=original.apply(this,args);if(this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)!==null){const state=context.get(this);if(state)state.geometry=false;}return result;});
+        patch(proto,'getExtension',original=>function(this:any,name:string){
+            const ext=original.call(this,name);
+            if(ext&&/multi_draw/i.test(name)&&!extensions.has(ext)){extensions.set(ext,this);patchMultiDraw(ext,this);}
+            return ext;
+        });
+        for(const [ext,gl] of extensions)patchMultiDraw(ext,gl);
+    };
+    const unpatchDraws=()=>{for(const restore of undo.splice(0))restore();};
+    patchDraws();
+    // One entity, one request or one frame of the viewer can fail while the rest goes on. So an error starts a watch, and
+    // the view fails only if it draws nothing to the screen in FRAME_WAIT_MS. The first new frame ends the watch. An error
+    // in a watch does not make it longer. The watch adds up the time between animation frames, at most 250 ms for each: a
+    // hidden page has none, and a page that a long load blocks still gets its next frames.
+    const FRAME_WAIT_MS=3000;
+    const endWatch=()=>{watch=null;if(announced)unpatchDraws();};
+    const watchFrames=()=>{
+        if(failed||watch)return;
+        const own=watch={};if(announced)patchDraws();
+        let last=0,waited=0;
+        const step=(now:number)=>{
+            if(failed||watch!==own)return;
+            if(last)waited+=Math.min(250,now-last);
+            last=now;
+            if(waited<FRAME_WAIT_MS){host.requestAnimationFrame(step);return;}
+            endWatch();fail(renderReady?'The 3D view stopped after an error.':'The 3D view could not load.');
+        };
+        host.requestAnimationFrame(step);
+    };
     // Ground items (RuneLite ground items). The live feed sends no obj, and no feed sends a private drop such as the loot
     // of an npc that one of our accounts killed. The page sends what our accounts see on the floor:
     // {botGround:[[x,z,level,id,count],...]}, at most 1000 rows. Each feed socket adds the change since its last tick to
@@ -420,10 +451,10 @@ export function installViewerBridge(host:any) {
         else host.parent.postMessage({atlasStep:event.key===']'?1:-1},host.location.origin);
     },true);
     // A ResizeObserver that skips a frame reports "ResizeObserver loop ..." as a window error: the view still works.
-    host.addEventListener('error',(event:any)=>{if(/^ResizeObserver loop/.test(String(event?.message??'')))return;fail('The 3D viewer reported an error; use the 2D map.');});
+    host.addEventListener('error',(event:any)=>{if(!/^ResizeObserver loop/.test(String(event?.message??'')))watchFrames();});
+    host.addEventListener('unhandledrejection',(event:any)=>{if(event.reason?.name!=='AbortError')watchFrames();});
     // A graphics reset leaves a black canvas. The page reloads the viewer after this failure. The event does not bubble.
     host.document?.addEventListener?.('webglcontextlost',()=>fail('The 3D view lost its graphics context.'),true);
-    host.addEventListener('unhandledrejection',(event:any)=>{if(event.reason?.name!=='AbortError')fail('The 3D viewer could not finish loading; use the 2D map.');});
     // The viewer publishes its current follow target in its URL. Relay
     // that documented state; do not depend on unbuilt debug globals.
     host.setInterval?.(()=>{

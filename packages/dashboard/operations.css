@@ -156,6 +156,10 @@ button.op-kpi:hover{filter:brightness(1.15)}
 #viewer-status::after{content:'';position:absolute;left:0;right:0;bottom:0;height:20px;border:1px solid #8c1111;background:linear-gradient(90deg,#8c1111 0 40%,transparent 40%) 0 0/200% 100%;animation:fin-load 1.6s linear infinite}
 @keyframes fin-load{from{background-position:100% 0}to{background-position:-60% 0}}
 @media(prefers-reduced-motion:reduce){#viewer-status::after{animation:none;background:#8c1111}}
+/* 3D view down: one line in the game's yellow over the map, below the minimap and clear of the account overlay */
+#viewer-status.down{left:max(50%,340px)!important;top:180px!important;transform:translateX(-50%);width:max-content;padding:0!important;font-size:16px!important;color:#ff0!important}
+#viewer-status.down::after{content:none}
+body:has(.game-hud.hud-narrow) #viewer-status.down{left:160px!important;right:6px!important;top:216px!important;transform:none;width:auto}
 /* One loading screen at a time: while the page waits for its first data, its Welcome box covers the view, and the 3D
    bar would sit on top of that box. */
 body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transition:none}

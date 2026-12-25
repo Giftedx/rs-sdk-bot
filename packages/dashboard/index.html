@@ -337,11 +337,13 @@ function viewerStatusText(v,m){
   if(m==='3d'&&v.state==='ready')return v.feed===true?'3D scene ready · live feed connected':v.feed===false?'3D scene ready · live feed disconnected':'3D scene ready · feed status unknown';
   return '2D collision map · click a dot';
 }
+// The line over the map while the 3D view is down. A practice account has no 3D view, so its map needs no line.
+function viewerDownText(v){return v.state!=='unavailable'||v.practice?'':'3D view is down. Showing the map'+(v.retry?', trying again soon.':'. Reload the page to try again.');}
 function showViewerStatus(){
-  const text=viewerStatusText(VIEWER,mode),notice=$('#viewer-status');
+  const text=viewerStatusText(VIEWER,mode),down=viewerDownText(VIEWER),line=down||(window.atlasOperator?.()===false?'Loading the world…':text),notice=$('#viewer-status');
   $('#map-h').textContent=text;$('#map-h').title=text;
-  // An unavailable viewer is a header note, not a box over the map: the 2D map is the view then.
-  notice.hidden=!['checking','loading'].includes(VIEWER.state);notice.textContent=window.atlasOperator?.()===false?'Loading the world…':text;
+  notice.hidden=!down&&!['checking','loading'].includes(VIEWER.state);notice.classList.toggle('down',!!down);
+  if(notice.textContent!==line)notice.textContent=line;   // a status region: the same text again is not news
   $('#mw').classList.toggle('loading3d',mode==='3d'&&VIEWER.state!=='ready');
   $('#b3').textContent=['checking','loading'].includes(VIEWER.state)?'3D…':'3D';
 }
@@ -360,8 +362,8 @@ const VIEWER_RETRY_MS=[5000,30000,120000],VIEWER_STABLE_MS=120000;let VIEWER_RET
 function retryViewer(){VIEWER_RETRY_DUE=true;if(document.hidden)return;VIEWER_RETRY_DUE=false;if(VIEWER.state==='unavailable'&&mode==='2d')request3D();}
 function viewerUnavailable(reason){
   if(VIEWER_READY_AT&&Date.now()-VIEWER_READY_AT>=VIEWER_STABLE_MS)VIEWER_RETRIES=0;VIEWER_READY_AT=0;
-  const retry=VIEWER_RETRIES<VIEWER_RETRY_MS.length&&!S?.bots?.find(b=>b.name===sel)?.practice;
-  clearTimeout(VIEWER_TIMER);clearTimeout(VIEWER_RETRY_TIMER);VIEWER_RETRY_DUE=false;VIEWER={...VIEWER,state:'unavailable',detail:(String(reason||'viewer did not become ready').slice(0,180))+(retry?' · trying again':''),feed:null};
+  const practice=!!S?.bots?.find(b=>b.name===sel)?.practice,retry=VIEWER_RETRIES<VIEWER_RETRY_MS.length&&!practice;
+  clearTimeout(VIEWER_TIMER);clearTimeout(VIEWER_RETRY_TIMER);VIEWER_RETRY_DUE=false;VIEWER={...VIEWER,state:'unavailable',detail:(String(reason||'viewer did not become ready').slice(0,180))+(retry?' · trying again':''),retry,practice,feed:null};
   $('#rsw').removeAttribute('src');rswFor=null;setMode('2d',true);
   if(retry)VIEWER_RETRY_TIMER=setTimeout(retryViewer,VIEWER_RETRY_MS[VIEWER_RETRIES++]);
 }
