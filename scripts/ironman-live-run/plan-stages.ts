@@ -309,21 +309,6 @@ export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 620, RUNECRAFT_WATERS = 40, W
 /** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
 export const RUNECRAFT_KEEP_LAWS = 100;
 export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;
-/**
- * The Guild visit of an order that plays the late quests before Runecraft (questsBeforeRunecraft). Behind Runecraft and Slayer
- * these quests cast with the laws of the Runecraft loop and the airs of the Slayer row, and they buy the rest on two shop trips
- * (hosted run 51764915080: Yanille 402 and 411 ticks, Port Sarim 525 and 526). Its seed 8 spent 35 laws up to vampire-slayer
- * and played qp-fenkenstrain in 5,719 ticks with 14 left. Seed 7 had 1 left and took 7,171. The other runes are the kit of
- * Horror from the Deep (HORROR_TRIP_RUNES) and the teleports before it. The runes that stay lower the bill of Runecraft.
- */
-export const QUESTS_FIRST_LAWS = 80;
-export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
-/** The gear that pays for it, one High Alchemy cast each (spare-alch.ts SPARE_ALCH_ITEMS): the staff of iban, the rune axe,
- *  the ring of forging, the magic shortbow and the pearls. No row after Legends' Quest needs them. */
-export const QUESTS_FIRST_GEAR = [1409, 1359, 2568, 861, 413] as const;
-const QUESTS_FIRST_RUNE_STEP: RowStep = {
-    text: `scripts/route/spare-alch.ts ${QUESTS_FIRST_GEAR.join(' ')} ${runeOrder(QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES)}`, needsOwnedId: QUESTS_FIRST_GEAR[0],
-};
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -1500,6 +1485,23 @@ const FREE_QUEST_RUNES_STEP: RowStep = {
     ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
 };
 
+/**
+ * The Guild visit of an order that plays the late quests before Runecraft (questsBeforeRunecraft). Behind Runecraft and Slayer
+ * these quests cast with the laws of the Runecraft loop and the airs of the Slayer row, and they buy the rest on two shop trips
+ * (hosted run 51764915080: Yanille 402 and 411 ticks, Port Sarim 525 and 526). The nine rows cast 40 or 41 laws (lateLaws), and
+ * the loop behind them starts with RUNECRAFT_LAWS. The other runes are the kit of Horror from the Deep (HORROR_TRIP_RUNES) and
+ * the teleports before it.
+ * ALCH=1 pays with the gear that no later row needs (spare-alch.ts spareGear): the staff of iban, the rune axe, the ring of
+ * forging, the magic shortbow and the pearls give 36,195 coins for five nature runes. A shelf without nature runes ends the
+ * casts and not the row, and a shelf without laws leaves them to the visit of dwarf-cannon.
+ */
+const QUESTS_FIRST_QUEST_LAWS = 44;
+export const QUESTS_FIRST_LAWS = QUESTS_FIRST_QUEST_LAWS + RUNECRAFT_LAWS;
+export const QUESTS_FIRST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
+const QUESTS_FIRST_RUNE_STEP: RowStep = {
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES), skipIfOwnedMin: QUESTS_FIRST_QUEST_LAWS,
+};
+
 // Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
 // Sheep Shearer ends. From the Draynor bank the berries and the onions took a walk to Port Sarim and Rimmington.
 const PRINCE_BERRIES_STEP: RowStep = { text: 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1', skipIfQuest: 'Prince Ali Rescue', skipIfOwnedIds: [1951] };
@@ -1771,19 +1773,19 @@ const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
     if (!spec || !('steps' in spec)) return spec;
-    if (questsBeforeRunecraft(order)) {
-        // One visit buys the runes of all nine rows. A visit for the laws that Slayer spent would come right behind it.
-        if (row === 'qp-free-late') spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
+    const questsFirst = questsBeforeRunecraft(order);
+    if (questsFirst) {
         // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
         if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
         // The quests end with the staff of fire in the hand, and the fighter changes only an empty hand: 28 ticks a guard, 20 with the
         // scimitar of the bank.
         if (row === 'body-talisman') spec = stepSetting(spec, 'aio-fighter.ts', 'RECONCILE_LOADOUT=1');
     }
-    if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    // One visit buys the runes of all nine rows, those of the moved quests too.
+    if (row === 'qp-free-late' && questsFirst) spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
     // The quests that cast with LATE_TRIALS_AIRS are over when this row sells.
-    if (row === 'slayer-99' && questsBeforeRunecraft(order)) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
+    if (row === 'slayer-99' && questsFirst) spec = { ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`, `556:${SLAYER_ROW_AIRS}`) };
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }
@@ -1794,10 +1796,9 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
     const listed = PLAN_ROWS[row];
     if (!listed || !('steps' in listed)) return listed;
     const moves = questMoves(order, cuts);
-    const at = order.indexOf(row), slayer = order.indexOf('slayer-99');
     const spec = !questsLate(order) ? listed
-        : row === 'qp-free-late' && order.indexOf('sheep-shearer') > at ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
-        : row === 'dwarf-cannon' ? { ...listed, steps: [...(slayer >= 0 && slayer < at ? [LATE_QUEST_RUNES_STEP] : []), ...listed.steps.map(s => ({ ...s, text: `${s.text} LEGS_CAST=1` }))] } : listed;
+        : row === 'qp-free-late' && order.indexOf('sheep-shearer') > order.indexOf(row) ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
+        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps.map(s => ({ ...s, text: `${s.text} LEGS_CAST=1` }))] } : listed;
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {

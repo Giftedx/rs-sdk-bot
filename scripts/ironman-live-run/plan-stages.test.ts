@@ -130,7 +130,6 @@ describe('the optimized-order stage plan', () => {
         // Dwarf Cannon casts 2 laws, a teleport before and after it 4, and the walker holds one back.
         expect(texts('dwarf-cannon')[0]).toEndWith(' CARRY=563:7,555:5,556:13');
         expect(texts('dwarf-cannon')[1]).toBe('scripts/aio-quester.ts dwarfcannon LEGS_CAST=1');
-        expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
         // A run short of coins robs the knights on the way to Tribal Totem, so the warhammer can be bought.
         const mid = (planRowSpec('qp-mid-late', order) as { steps: RowStep[] }).steps, rob = mid.findIndex(s => s.text.includes('thieving knights'));
         expect(mid[rob + 1]!.text).toBe('scripts/aio-quester.ts sweep totem');

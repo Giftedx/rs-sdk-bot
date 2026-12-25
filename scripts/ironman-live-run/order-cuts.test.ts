@@ -3,11 +3,11 @@ import { createHash } from 'node:crypto';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/market/spare-alch';
+import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_GEAR, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNE_HOLDS, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, lateQuests,
     legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -239,7 +239,7 @@ describe('the cuts of an account order', () => {
     test('the last quests of the order buy the laws of their teleports at the Magic Guild', () => {
         const visit = (row: string, cuts: string[]) => (planRowSpec(row, NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.text.includes('guild-runes.ts'))!;
         const laws = (row: string, cuts: string[]) => [Number(parseStep(visit(row, cuts).text).env.LAWS), visit(row, cuts).skipIfOwnedMin!];
-        const [cannon, free] = [laws('dwarf-cannon', []), laws('qp-free-late', [])];
+        const cannon = laws('dwarf-cannon', []);
         expect(cannon[0]).toBe(LATE_QUEST_LAWS);
         // No cut without a quest of its own that casts there changes the visit.
         expect(laws('dwarf-cannon', ['trials-late', 'camp-99', 'bone-yard'])).toEqual(cannon);
@@ -248,8 +248,10 @@ describe('the cuts of an account order', () => {
         expect(laws('dwarf-cannon', [...cuts])).toEqual([LATE_QUEST_LAWS + 22, 40]);
         const at = (owned: number) => stepDecision(visit('dwarf-cannon', [...cuts]), view({ Magic: xpForLevel(99) }, [[563, owned]], 5_000)).run;
         expect([at(39), at(40)]).toEqual([true, false]);
-        // The visit before the free quests starts from the same short stock and buys for both rows.
-        expect(laws('qp-free-late', [...cuts])).toEqual([free[0]! + 22, free[1]!]);
+        // The visit before the free quests buys for all nine rows and for Runecraft, with the cuts and without them.
+        expect(laws('qp-free-late', [...cuts])).toEqual([QUESTS_FIRST_LAWS, 44]);
+        expect(laws('qp-free-late', [])).toEqual([QUESTS_FIRST_LAWS, 44]);
+        expect(QUESTS_FIRST_LAWS - RUNECRAFT_LAWS).toBeGreaterThanOrEqual(41);
         expect(asAccount('HaggisNew', () => laws('dwarf-cannon', []))).toEqual(cannon);
     });
 
@@ -409,25 +411,29 @@ describe('the cuts of an account order', () => {
             for (const row of ['magic-alch-lundail', 'regicide', 'qp-morytania-chain', 'legends-quest', 'herb-druids']) expect(runeHolds(row, NEXT)).toEqual(runeHolds(row, BASE));
         });
 
-        test('one Guild visit buys their runes with spare gear, and a second start does not repeat it', () => {
+        test('one Guild visit buys their runes with spare gear, and a second start repeats it only without the laws', () => {
             const steps = (order: string[]) => (planRowSpec('qp-free-late', order, []) as { steps: RowStep[] }).steps;
             const guildVisit = (s: RowStep) => s.text.includes('guild-runes.ts');
             const [sale, ...rest] = steps(NEXT);
             expect(rest).toEqual(steps(BASE).filter(s => !guildVisit(s)));
-            const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
             const { script, args, env } = parseStep(sale!.text);
-            expect({ script, args }).toEqual({ script: 'scripts/route/spare-alch.ts', args: gear });
-            expect(guildRunesOrder(env)).toMatchObject({ alch: false, laws: QUESTS_FIRST_LAWS, held: QUESTS_FIRST_RUNES });
-            expect(QUESTS_FIRST_GEAR.map(String)).toEqual(gear);
+            expect({ script, args }).toEqual({ script: 'scripts/route/guild-runes.ts', args: [] });
+            expect(guildRunesOrder(env)).toMatchObject({ alch: true, laws: QUESTS_FIRST_LAWS, held: QUESTS_FIRST_RUNES });
+            // Runecraft and Slayer are open, so their pickaxe and dagger stay. The rest of the spare gear pays.
+            const at99 = Object.fromEntries(SPARE_ALCH_ITEMS.flatMap(i => i.skills).map(skill => [skill, xpForLevel(['Runecraft', 'Slayer'].includes(skill) ? 60 : 99)]));
+            const spare = spareGear({ skills: { ...at99, Magic: xpForLevel(99) }, coins: 0, completeQuests: new Set(['underground pass', 'regicide', 'legends quest']), ownedCounts: new Map(SPARE_ALCH_ITEMS.map(i => [i.id, 1])) });
+            expect(spare.map(i => i.id)).toEqual([1409, 1359, 2568, 861, 413]);
             // The runes of Horror from the Deep (sweep.ts resolveHorrorCastRunes) stay after the teleports before it.
             for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(QUESTS_FIRST_RUNES[id]).toBeGreaterThanOrEqual(n);
             const runs = (owned: [number, number][]) => stepDecision(sale!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) }).run;
             expect(runs([[1409, 1], [563, 25]])).toBe(true);
+            // A visit to an empty shelf sold the gear and brought no laws.
+            expect(runs([[563, 25]])).toBe(true);
             expect(runs([[563, QUESTS_FIRST_LAWS]])).toBe(false);
-            // A visit for the laws that Slayer spent (LATE_QUEST_LAWS) comes only in an order that plays Slayer first.
-            const visits = (order: string[]) => LATE_ROWS.flatMap(row => (planRowSpec(row, order, []) as { steps: RowStep[] }).steps).filter(guildVisit).length;
-            expect(visits(NEXT)).toBe(0);
-            expect(visits(BASE)).toBeGreaterThan(0);
+            // The later visit makes up for it, and a full first one leaves it nothing to buy.
+            const cannon = (planRowSpec('dwarf-cannon', NEXT, loadIronmanAccountCuts('HardRockCafe')) as { steps: RowStep[] }).steps.filter(guildVisit);
+            const later = (laws: number) => stepDecision(cannon[0]!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map([[563, laws]]) }).run;
+            expect([cannon.length, later(20), later(QUESTS_FIRST_LAWS - 13)]).toEqual([1, true, false]);
         });
 
         // The 40 rows of this order fought the guards with the staff of fire: 28 ticks a kill. The 37 rows of the other order had the scimitar: 20.
