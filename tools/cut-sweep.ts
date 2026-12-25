@@ -20,6 +20,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { CutCrash } from '../scripts/measure/cut-row';
+import { unsavedSeeds } from '../scripts/measure/route-probe';
 import { accountRunTitle, ghRunWaits, pickDispatchedRun, repoSlug, waitForRuns } from './hosted-route';
 
 const root = resolve(import.meta.dir, '..');
@@ -224,6 +225,8 @@ async function main(): Promise<number> {
         const playable = rows.filter(word => cuts.some(c => c.row === rowOf(word)));
         const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: ['IRONMAN_ELIGIBLE=1'] });
         parseSweepArgs(route_args);
+        const unsaved = unsavedSeeds(hydrate, seeds, JSON.parse(gh(['api', `repos/${repo()}/actions/runs/${hydrate}/artifacts?per_page=100`])).artifacts);
+        if (unsaved) throw Error(unsaved);
         const since = Date.now() - 5_000, title = accountRunTitle(ROUTE, seeds, route_args).trim();
         gh(['api', '-X', 'POST', `repos/${repo()}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${ROUTE}`, '-f', `inputs[bench_seeds]=${seeds}`,
             '-f', `inputs[route_args]=${route_args}`, '-f', `inputs[plan_account]=${account}`]);
