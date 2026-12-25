@@ -516,7 +516,7 @@ describe('the optimized-order stage plan', () => {
             const morySpec = planRowInfo(planStageForRow('qp-morytania-chain')!.id)!.spec;
             expect('steps' in morySpec && morySpec.steps[1]!.text).toBe('scripts/route/morytania-prep.ts fenk');
             const shiloSpec = planRowInfo(planStageForRow('shilo-village')!.id)!.spec;
-            expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4')).toBe(true);
+            expect('steps' in shiloSpec && shiloSpec.steps.some(s => s.text === 'scripts/route/bronze-wire.ts 4' && s.skipIfOwnedMin === 4)).toBe(true);
             // Practice-only live-runner guard stays intact.
             expect(readFileSync(resolve(ROOT, 'scripts/ironman-live-run/live-runner.ts'), 'utf8'))
                 .toContain("if (process.env.IRONMAN_PUBLIC_PLAN) throw Error('Public route rehearsals are practice only')");

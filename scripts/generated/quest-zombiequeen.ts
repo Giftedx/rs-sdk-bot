@@ -8,10 +8,12 @@
 // Agility rolls here are stat_random(agility, 70-170, 250-253) on 256: at level 99 each still fails about 1 time in 100,
 // so every obstacle is retried.
 // Server truth: quests/quest_zombiequeen/scripts/*.rs2, areas/area_karamja/scripts/trufitus.rs2.
-// ZQ_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
+// A started quest goes on from its journal stage (SHILO_STAGE), the tile and the pack. ZQ_FROM=<SHILO_STAGE number> starts
+// at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, type PlanToken } from './quest-lib';
 import { enterShiloVillage } from '../../packages/workers/src/quest/legends-prep';
 import { berviriusTombExited, canAttackNazastarool, createMeleeBossFlick, NAZASTAROOL_SPAWN_DELAY_TICKS } from '../../packages/workers/src/quest/mm-helpers';
+import { SHILO_STAGE, shiloPlace } from '../../packages/workers/src/quest/resume';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { stoneInputLocked } from '../../packages/core/src/walk';
 import { ZQ_FOOD } from '../route/zombiequeen-food';
@@ -36,15 +38,12 @@ const HOLDS = { id: 2236, x: 2765, z: 9376 };            // zqhandholds: out to 
 const SACRED = { x: 2796, z: 3088 };                     // bury zone 2794-2798, 3087-3090 (:951)
 const TREES = { id: 2237, x: 2915, z: 3092 };            // zqquest_hidytree: reveals the doors (:135-146)
 
-const FROM = process.env.ZQ_FROM ?? 'start';
-const STAGES = ['start', 'mound', 'azr', 'cairn', 'bury', 'door', 'tomb', 'final'];
-const from = (s: string) => STAGES.indexOf(FROM) <= STAGES.indexOf(s);
-
 const g = globalThis as { QUEST_SCRIPT_ID?: string };
 const prevScriptId = g.QUEST_SCRIPT_ID;
 g.QUEST_SCRIPT_ID = 'quest-zombiequeen';
 const q = await openQuest({ cap: 9000, eatAt: 45, food: FOOD, burst: true, inputLocked: stoneInputLocked });
 try {
+    const FROM = q.stageFrom('ZQ_FROM');
     let questDone = false;
     let fallsFellAt = -Infinity;
     const off = q.s.onTick(() => {
@@ -164,9 +163,13 @@ try {
         }
     };
     const worn = (id: number) => (q.st()?.equipment ?? []).some((e: any) => e.id === id);
+    const place = () => shiloPlace({ x: x(), z: z(), level: q.lvl() });
+    // Cairn Isle, and the strip between the climbing rocks and the isle that the log bridge crosses.
+    const onIsle = () => x() >= 2752 && x() <= 2772 && z() >= 2966 && z() <= 2992;
+    const onStrip = () => x() >= 2773 && x() <= 2791 && z() >= 2976 && z() <= 2982;
     // Southbound from the waterfall or tomb, cross one stone at a time. A slip lands on the south bank.
     const stonesSouth = async () => {
-        await q.walk('to stones s', [{ x: 2925, z: 2951, tol: 0 }]);
+        if (x() !== 2925 || z() > 2951) await q.walk('to stones s', [{ x: 2925, z: 2951, tol: 0 }]);
         for (let i = 0; i < 16 && z() > 2947; i++) {
             await q.guard('stones');
             if (x() !== 2925 || z() > 2951) {
@@ -183,6 +186,8 @@ try {
         }
         if (z() > 2947) await q.fail('stones');
     };
+    // The falls and the hillside doors lie east of the river, and Cairn Isle west of it.
+    const crossRiver = async () => { if (x() >= 2909 && z() > 2947 && z() < 4000) await stonesSouth(); };
     // Cairn Isle: the climbing rocks from the east (2 columns, x 2794 and 2792), the log bridge west along z 2979
     // (a timer rolls Agility every 20 ticks on it, :561-608), the stacked rocks; "Yes Please" crawls to 2760,9389.
     // A fall (:563-605) drags the bot to the east bank near 2782,2971, on the far side of the climbing rocks, so a walk
@@ -203,9 +208,10 @@ try {
         return true;
     };
     const toBervirius = async () => {
-        for (let crossed = false, k = 0; !crossed; k++) {
+        if (place() === 'bervirius') return;
+        for (let crossed = onIsle(), k = 0; !crossed; k++) {
             if (k >= 5) await q.fail('cairn bridge falls');
-            await q.walk('to cairn rocks', [{ x: CLIMB.x + 2, z: CLIMB.z, tol: 0 }]);
+            if (!onStrip()) await q.walk('to cairn rocks', [{ x: CLIMB.x + 2, z: CLIMB.z, tol: 0 }]);
             for (let i = 0; i < 8 && x() > 2791; i++) {
                 await q.guard('cairn climb');
                 const t0 = q.s.tick();
@@ -234,7 +240,8 @@ try {
 
     // Off Cairn Isle: the bridge east, then the climbing rocks from the west side jump 4 tiles east (:544-558).
     const fromCairn = async () => {
-        await q.walk('cairn bridge back', [{ x: 2770, z: 2979, tol: 1 }]);
+        if (!onIsle() && !onStrip()) return;
+        if (onIsle()) await q.walk('cairn bridge back', [{ x: 2770, z: 2979, tol: 1 }]);
         if (!await crossBridge(2791, 2979, 0)) return;   // the bank is already east of the rocks
         for (let i = 0; i < 6 && x() < 2795; i++) {
             await q.guard('cairn climb back');
@@ -245,7 +252,7 @@ try {
         }
         if (x() < 2795) await q.fail('cairn climb back');
     };
-    if (from('start')) {
+    if (FROM < SHILO_STAGE.started) {
         // 1. Mosol Rei: "Why do I need to run?" > "Rashiliyia? Who is she?" > "What can we do?" > "I'll go to see the
         // Shaman." > "Yes, I'm sure..." gives the Wampum belt (mosol_rei.rs2:21-107).
         await q.walk('to mosol', [{ x: MOSOL.x + 1, z: MOSOL.z, tol: 3 }]);
@@ -261,7 +268,29 @@ try {
             () => !q.has(ITEM.belt), 120, 3);
         q.milestone(1);
     }
-    if (from('mound')) {
+    // What the journal and the pack show of the cave. The gallows give the remains again to a player who owns no remains,
+    // shard or key (:927-948).
+    let tatteredRead = FROM >= SHILO_STAGE.dolmen || (FROM >= SHILO_STAGE.cave && (FROM - SHILO_STAGE.cave) % 2 === 1);
+    let crumpledRead = FROM >= SHILO_STAGE.dolmen || FROM >= SHILO_STAGE.cave + 2;
+    const needsBook = () => !tatteredRead && !q.has(ITEM.tattered);
+    const needsSacks = () => !crumpledRead && !q.has(ITEM.crumpled);
+    const needsRemains = () => FROM < SHILO_STAGE.tombOpen && ![ITEM.zbones, ITEM.shard, ITEM.key].some(id => q.has(id));
+    const caveWork = () => needsBook() || needsSacks() || needsRemains();
+    const readTattered = async () => {
+        if (tatteredRead || !q.has(ITEM.tattered)) return;
+        let yes = false;
+        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        tatteredRead = true;
+    };
+    const readCrumpled = async () => {
+        if (crumpledRead || !q.has(ITEM.crumpled)) return;
+        let yes = false;
+        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => yes && !q.dialogOpen(), 15, 3, () => { yes = true; });
+        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        crumpledRead = true;
+    };
+    if (place() !== 'ahzarhoon' && caveWork()) {
         // 3. The mound: Search sets 3; the spade digs it to the fissure (4); the lit candle into the fissure (5); the
         // rope on the fissure (6); Search > "Yes, I'll give it a go!" lowers the bot into Ah Za Rhoon (7; Agility
         // 32), 2898,9401 (quest_zombiequeen.rs2:329-483).
@@ -269,10 +298,13 @@ try {
         await q.walk('to mound', [{ x: MOUND.x, z: MOUND.z - 2, tol: 2 }]);
         const mound = () => q.findLoc((l: any) => l.id >= 2217 && l.id <= 2219 && Math.abs(l.x - MOUND.x) <= 1 && Math.abs(l.z - MOUND.z) <= 1) ?? { id: 2217, x: MOUND.x, z: MOUND.z };
         let t0 = q.s.tick();
-        await act('search mound', () => q.opLoc(mound(), 2), [], () => q.sawText(/may need some tools/i) || msgSince(/start digging/i, t0), 10, 3);
+        if (FROM < SHILO_STAGE.searchedMound) await act('search mound', () => q.opLoc(mound(), 2), [], () => q.sawText(/may need some tools/i) || msgSince(/start digging/i, t0), 10, 3);
         t0 = q.s.tick();
-        await act('dig', () => q.useOnLoc(ITEM.spade, mound()), [], () => msgSince(/might just be able to crawl/i, t0) || q.sawText(/already excavated/i), 15, 3, undefined, () => msgSince(/you start digging/i, t0));
+        if (FROM < SHILO_STAGE.dugMound) await act('dig', () => q.useOnLoc(ITEM.spade, mound()), [], () => msgSince(/might just be able to crawl/i, t0) || q.sawText(/already excavated/i), 15, 3, undefined, () => msgSince(/you start digging/i, t0));
+        // The hole is a mound again 50 ticks after the last use, and the mound takes no candle and no rope: a look shows it.
+        else if (FROM < SHILO_STAGE.ropedMound) await act('look at mound', () => q.opLoc(mound(), 1), [], () => mound().id !== 2217, 10, 3);
         for (const label of ['candle', 'rope'] as const) {
+            if (FROM >= (label === 'candle' ? SHILO_STAGE.litMound : SHILO_STAGE.ropedMound)) continue;
             const id = ITEM[label], before = q.cnt(id);
             if (!before) await q.fail('missing ' + label + ' at mound');
             await act(label, () => q.useOnLoc(id, mound()), [], () => q.cnt(id) === before - 1, 15, 3);
@@ -282,28 +314,31 @@ try {
         q.milestone(7);
         await drop('spade', [ITEM.spade]);
     }
-    if (from('azr')) {
+    if (place() === 'ahzarhoon') {
         // 4. Ah Za Rhoon: the rubble (2887,9373) to the lower cave; the hidden bookcase gives the tattered scroll, the
         // sacks the crumpled scroll, the gallows Zadimus' remains; both scrolls read (bits 5 and 6); the rubble back
         // up; the waterfall path out to the jungle (8 on leaving, :1057-1064).
-        await q.walk('to rubble', [{ x: RUBBLE_UP.x + 2, z: RUBBLE_UP.z, tol: 1 }]);
+        const upper = () => z() > 9344;
+        if (upper() && caveWork()) await q.walk('to rubble', [{ x: RUBBLE_UP.x + 2, z: RUBBLE_UP.z, tol: 1 }]);
         const rubble = () => q.findLoc((l: any) => l.id === 2220) ?? { id: 2220, ...RUBBLE_UP };
-        await act('rubble down', () => { const r = rubble(); console.log(`DBG rubble ${JSON.stringify({ x: r.x, z: r.z, ops: r.optionsWithIndex })} fb=${JSON.stringify(q.st()?.opFeedback ?? {})}`); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() < 9300, 20, 4);
-        await q.walk('to book', [{ x: BOOK.x + 1, z: BOOK.z, tol: 1 }]);
-        await act('book', () => q.opLoc(loc(BOOK), 2), [/quite sure/i], () => q.has(ITEM.tattered), 25, 6);
-        let tatteredYes = false;
-        await act('read tattered', () => invOp(ITEM.tattered, /read/i), [/yes please/i], () => tatteredYes && !q.dialogOpen(), 15, 3, () => { tatteredYes = true; });
-        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
-        await q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
-        await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4);
-        await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]);
-        await act('sacks', () => q.opLoc(loc(SACKS), 2), [], () => q.has(ITEM.crumpled), 15, 4);
-        let crumpledYes = false;
-        await act('read crumpled', () => invOp(ITEM.crumpled, /read/i), [/yes please/i], () => crumpledYes && !q.dialogOpen(), 15, 3, () => { crumpledYes = true; });
-        await q.s.direct({ type: 'closeModal', reason: 'SDK' });
+        if (upper() && caveWork()) await act('rubble down', () => { const r = rubble(); console.log(`DBG rubble ${JSON.stringify({ x: r.x, z: r.z, ops: r.optionsWithIndex })} fb=${JSON.stringify(q.st()?.opFeedback ?? {})}`); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() < 9300, 20, 4);
+        if (needsBook()) {
+            await q.walk('to book', [{ x: BOOK.x + 1, z: BOOK.z, tol: 1 }]);
+            await act('book', () => q.opLoc(loc(BOOK), 2), [/quite sure/i], () => q.has(ITEM.tattered), 25, 6);
+        }
+        await readTattered();
+        if (needsRemains()) {
+            await q.walk('to gallows', [{ x: GALLOWS.x - 1, z: GALLOWS.z, tol: 2 }]);
+            await act('gallows', () => q.opLoc(loc(GALLOWS), 2), [/yes, i may find something/i], () => q.has(ITEM.zbones), 25, 4);
+        }
+        if (needsSacks()) {
+            await q.walk('to sacks', [{ x: SACKS.x - 1, z: SACKS.z, tol: 2 }]);
+            await act('sacks', () => q.opLoc(loc(SACKS), 2), [], () => q.has(ITEM.crumpled), 15, 4);
+        }
+        await readCrumpled();
         q.milestone('scrolls');
-        await q.walk('to rubble up', [{ x: RUBBLE_DN.x + 1, z: RUBBLE_DN.z, tol: 1 }]);
-        await act('rubble up', () => { const r = rubble(); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() > 9340, 20, 4);
+        if (!upper()) await q.walk('to rubble up', [{ x: RUBBLE_DN.x + 1, z: RUBBLE_DN.z, tol: 1 }]);
+        if (!upper()) await act('rubble up', () => { const r = rubble(); return q.opLoc(r, q.opIndex(r, /search/i)); }, [/wriggle through/i], () => z() > 9340, 20, 4);
         await q.walk('to falls', [{ x: FALLS.x - 2, z: FALLS.z, tol: 2 }]);
         q.planLowHp(true);
         try {
@@ -320,59 +355,78 @@ try {
         }
         q.milestone(8);
     }
-    if (from('cairn')) {
+    await readTattered();
+    await readCrumpled();
+    const beadsMade = () => q.has(ITEM.dbeads) || worn(ITEM.dbeads);
+    const pommel = () => q.has(ITEM.pommel) || q.has(ITEM.ibeads) || beadsMade();
+    const corpse = () => q.has(ITEM.corpse);
+    const toTomb = !corpse() && place() !== 'rashiliyia';
+    if (toTomb && (FROM < SHILO_STAGE.dolmen || !pommel())) {
         // 5. Bervirius' tomb (9): the dolmen gives the ivory pommel, the crystal and the notes (bit 2); the chisel on
         // the pommel makes the beads, the bronze wire on them the Beads of the Dead (crumpled scroll read,
         // :1246-1280); the hand holds out to 2764,2976.
+        await crossRiver();
         await toBervirius();
         q.milestone(9);
         await q.walk('to dolmen', [{ x: DOLMEN.x - 1, z: DOLMEN.z + 2, tol: 2 }]);
-        await act('dolmen', () => q.opLoc(loc(DOLMEN), 2), [], () => q.has(ITEM.pommel) && q.has(ITEM.notes), 25, 3);
+        // The dolmen gives the notes once (:1105-1122), and a lost pommel again.
+        await act('dolmen', () => q.opLoc(loc(DOLMEN), 2), [], () => pommel() && (FROM >= SHILO_STAGE.dolmen || q.has(ITEM.notes)), 25, 3);
+    }
+    if (toTomb && !beadsMade()) {
         await act('ivory beads', () => q.useOnItem(ITEM.chisel, ITEM.pommel), [], () => q.has(ITEM.ibeads), 10, 3);
         await act('dead beads', () => q.useOnItem(ITEM.wire, ITEM.ibeads), [], () => q.has(ITEM.dbeads), 10, 3);
         await drop('tomb leftovers', [ITEM.notes]);
         q.milestone('beads');
-        await exitBerviriusTomb();
     }
-    if (from('bury')) {
+    if (toTomb && place() === 'bervirius') await exitBerviriusTomb();
+    if (toTomb) await fromCairn();
+    if (toTomb && FROM < SHILO_STAGE.tombOpen && !q.has(ITEM.shard) && !q.has(ITEM.key)) {
         // 6. Zadimus' remains buried in Tai Bwo Wannai (2794-2798, 3087-3090) give the bone shard (:948-972).
-        if (from('cairn')) await fromCairn();
         await q.walk('to sacred ground', [{ x: SACRED.x, z: SACRED.z, tol: 1 }]);
         await act('bury', () => invOp(ITEM.zbones, /bury|^drop/i), [], () => q.has(ITEM.shard), 20, 4);
         q.milestone('shard');
     }
-    if (from('door')) {
+    if (toTomb) {
         // 7. The palm trees (2915,3092) reveal the doors; Search on the doors sets bit 4 (:161-166); the chisel on the
         // shard makes the bone key (:1283-1299); the key on the doors sets 10 and opens them (:168-199); Open walks
         // into the tomb, 2929,9525 (:180-192).
         await q.walk('to trees', [{ x: TREES.x + 1, z: TREES.z + 1, tol: 2 }]);
         const door = () => q.findLoc((l: any) => [2240, 2241, 2238, 2239].includes(l.id));
         await act('trees', () => q.opLoc(loc(TREES), 2), [], () => !!door(), 10, 4);
-        await act('search door', () => { const d = door(); return d ? q.opLoc(d, 2) : q.waitTicks(1); }, [], () => q.sawText(/made out of bone/i), 12, 4);
-        await act('bone key', () => q.useOnItem(ITEM.chisel, ITEM.shard), [], () => q.has(ITEM.key), 10, 3);
-        await act('key on door', () => { const d = door(); return d ? q.useOnLoc(ITEM.key, d) : q.opLoc(loc(TREES), 2); }, [], () => !!q.findLoc((l: any) => [2238, 2239].includes(l.id)), 12, 4);
-        await wield('beads', ITEM.dbeads);
+        const opened = () => !!q.findLoc((l: any) => [2238, 2239].includes(l.id));
+        if (FROM < SHILO_STAGE.tombOpen) {
+            if (FROM < SHILO_STAGE.doorFound) await act('search door', () => { const d = door(); return d ? q.opLoc(d, 2) : q.waitTicks(1); }, [], () => q.sawText(/made out of bone/i), 12, 4);
+            await act('bone key', () => q.useOnItem(ITEM.chisel, ITEM.shard), [], () => q.has(ITEM.key), 10, 3);
+            await act('key on door', () => { const d = door(); return d ? q.useOnLoc(ITEM.key, d) : q.opLoc(loc(TREES), 2); }, [], opened, 12, 4);
+        } else {
+            // Unlocked doors open without the key (:160-164).
+            await act('open door', () => q.opLoc(door() ?? loc(TREES), door() ? 1 : 2), [], opened, 12, 4);
+        }
+        if (q.has(ITEM.dbeads)) await wield('beads', ITEM.dbeads);
         await drop('chisel', [ITEM.chisel, ITEM.wire]);
         await act('enter tomb', () => { const d = q.findLoc((l: any) => [2238, 2239].includes(l.id)); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, [], () => z() > 9000, 12, 4);
         q.milestone(10);
     }
-    if (from('tomb')) {
+    const inTomb = place() === 'rashiliyia';
+    // The dolmen's room, north of the tomb door.
+    const inRoom = () => x() <= 2900 && z() > 9480 && z() <= 9495;
+    const gate = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516 && l.reachable !== false).sort((a: any, b: any) => (a.x === x() ? 0 : 1) - (b.x === x() ? 0 : 1) || a.distance - b.distance)[0] ?? q.findLoc((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516);
+    if (inTomb && !corpse()) {
         // 8. Beads worn: the gate (2928,9516) lets the bot by (11) and Rashiliyia stays away (:255-312); the rocks
         // (2928,9512) down; the 3 bones in the tomb door (2892,9480) open it (12, :1399-1447); the dolmen (2892,9487)
         // raises Nazastarool 3 times (level 91, 68, 93, :1526-1577); the remains appear on the dolmen.
         if (!worn(ITEM.dbeads) && q.has(ITEM.dbeads)) await wield('beads', ITEM.dbeads);
-        const gate = () => (q.st()?.nearbyLocs ?? []).filter((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516 && l.reachable !== false).sort((a: any, b: any) => (a.x === x() ? 0 : 1) - (b.x === x() ? 0 : 1) || a.distance - b.distance)[0] ?? q.findLoc((l: any) => (l.id === 2255 || l.id === 2256) && l.z === 9516);
-        await q.walk('to gate', [{ x: 2929, z: 9518, tol: 1 }]);
+        if (z() >= 9517) await q.walk('to gate', [{ x: 2929, z: 9518, tol: 1 }]);
         await act('gate', () => { const g = gate(); return g ? q.opLoc(g, 1) : q.waitTicks(1); }, [], () => z() <= 9515, 12, 4);
         await act('rocks down', () => { const r = q.findLoc((l: any) => l.id === 2257); return r ? q.opLoc(r, 1) : q.waitTicks(1); }, [], () => z() <= 9511, 12, 4);
         q.milestone(11);
-        await q.walk('to tomb door', [{ x: 2892, z: 9479, tol: 1 }]);
+        if (!inRoom()) await q.walk('to tomb door', [{ x: 2892, z: 9479, tol: 1 }]);
         const tdoor = () => q.findLoc((l: any) => l.id >= 2246 && l.id <= 2250 && l.z === 9480);
         // After the third bone the doors move the bot in (:1359-1364); a dialog page can leave it on the door tile
         // (2892,9480, trial t10), where Open walks it in.
         for (let i = 0; i < 8 && z() <= 9480; i++) {
             await q.guard('tomb door');
-            const n0 = q.cnt(ITEM.bones);
+            const n0 = FROM < SHILO_STAGE.tombDoor ? q.cnt(ITEM.bones) : 0;
             const d = tdoor();
             if (d && n0 > 0) await q.useOnLoc(ITEM.bones, d);
             else if (d) await q.opLoc(d, 1);
@@ -390,7 +444,7 @@ try {
             const dol = () => q.findLoc((l: any) => l.id === 2258 && l.z === 9487) ?? { id: 2258, x: 2892, z: 9487 };
             const appeared = () => q.sawText(/something appear on the dolmen/i) || msgSince(/something appear on the dolmen/i, 0);
             const summon = async (label: string) => {
-                await act(label, () => q.opLoc(dol(), 2), [], () => !!q.npc(/^nazastarool$/i) || appeared(), 30, 4);
+                await act(label, () => q.opLoc(dol(), 2), [], () => !!q.npc(/^nazastarool$/i) || appeared() || corpse(), 30, 4);
             };
             await summon('dolmen 0');
             const kill = async (label: string) => {
@@ -437,7 +491,7 @@ try {
                     flick.release();
                 }
             };
-            for (let f = 1; f <= 3 && !appeared(); f++) {
+            for (let f = 1; f <= 3 && !appeared() && !corpse(); f++) {
                 await clearUndead(`nazastarool ${f}`);
                 if (!q.npc(/^nazastarool$/i) && !appeared()) {
                     await q.converse([], () => !!q.npc(/^nazastarool$/i) || appeared(), 25, false);
@@ -474,35 +528,36 @@ try {
         }
         await pfm(false);
         q.milestone(14);
+    }
+    if (inTomb) {
         // 9. Out: the rocks up, the gate from the south, the bone key on the exit doors (2928,9527) to 2916,3093
         // (:201-240).
         // The room has one way out: the tomb door moves the player from inside onto its south tile 2892,9480 (:1359-1364).
         // The planner takes the door for shut and stops at 2896,9489, inside the room.
-        await q.walk('to tomb door inside', [{ x: 2892, z: 9481, tol: 1 }]);
-        await act('tomb door out', () => { const d = q.findLoc((l: any) => l.id >= 2246 && l.id <= 2251 && l.z === 9480); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, [], () => z() <= 9480, 12, 4);
-        await q.walk('to rocks up', [{ x: 2928, z: 9510, tol: 1 }]);
+        if (inRoom()) {
+            await q.walk('to tomb door inside', [{ x: 2892, z: 9481, tol: 1 }]);
+            await act('tomb door out', () => { const d = q.findLoc((l: any) => l.id >= 2246 && l.id <= 2251 && l.z === 9480); return d ? q.opLoc(d, 1) : q.waitTicks(1); }, [], () => z() <= 9480, 12, 4);
+        }
+        if (z() <= 9511) await q.walk('to rocks up', [{ x: 2928, z: 9510, tol: 1 }]);
         // A climb passes 2928,9513, and a fall goes on from there back to 2928,9511 (:1486-1501): only 2929,9515 is the top.
         await act('rocks up', () => { const r = q.findLoc((l: any) => l.id === 2257); return r ? q.opLoc(r, 1) : q.waitTicks(1); }, [], () => z() >= 9515, 12, 6);
         await act('gate out', () => { const g = gate(); return g ? q.opLoc(g, 1) : q.waitTicks(1); }, [], () => z() >= 9517, 12, 4);
         await q.walk('to exit', [{ x: 2929, z: 9525, tol: 1 }]);
-        await act('exit', () => { const d = q.findLoc((l: any) => l.id === 2242 || l.id === 2243); return d ? q.useOnLoc(ITEM.key, d) : q.waitTicks(1); }, [], () => z() < 4000, 12, 4);
+        // Open lets a player out who holds no bone key (:231-245).
+        await act('exit', () => { const d = q.findLoc((l: any) => l.id === 2242 || l.id === 2243); return d ? q.has(ITEM.key) ? q.useOnLoc(ITEM.key, d) : q.opLoc(d, 1) : q.waitTicks(1); }, [], () => z() < 4000, 12, 4);
     }
-    if (from('final')) {
-        // 10. Back in Bervirius' tomb, the remains on the dolmen queue the completion (:1120-1143, 1630-1635).
-        if (from('tomb')) await stonesSouth();
-        await toBervirius();
-        await q.walk('to dolmen 2', [{ x: DOLMEN.x - 1, z: DOLMEN.z + 2, tol: 2 }]);
-        await act('remains on dolmen', () => q.useOnLoc(ITEM.corpse, loc(DOLMEN)), [], () => questDone, 25, 4);
-        await q.converse([], () => !q.dialogOpen(), 10);
-        q.milestone(15);
-        await exitBerviriusTomb();
-        await fromCairn();
-        await enterShiloVillage(q as any);
-        await q.walk('to shilo bank', [{ x: 2852, z: 2955, tol: 1 }]);
-        off();
-        await q.end(questDone, 'qp=2');
-    }
+    // 10. Back in Bervirius' tomb, the remains on the dolmen queue the completion (:1120-1143, 1630-1635).
+    await crossRiver();
+    await toBervirius();
+    await q.walk('to dolmen 2', [{ x: DOLMEN.x - 1, z: DOLMEN.z + 2, tol: 2 }]);
+    await act('remains on dolmen', () => q.useOnLoc(ITEM.corpse, loc(DOLMEN)), [], () => questDone, 25, 4);
+    await q.converse([], () => !q.dialogOpen(), 10);
+    q.milestone(15);
+    await exitBerviriusTomb();
+    await fromCairn();
+    await enterShiloVillage(q as any);
+    await q.walk('to shilo bank', [{ x: 2852, z: 2955, tol: 1 }]);
     off();
-    await q.end(false, 'stage end');
+    await q.end(questDone, 'qp=2');
 } catch (e) { await q.fail(String(e)); }
 finally { if (prevScriptId === undefined) delete g.QUEST_SCRIPT_ID; else g.QUEST_SCRIPT_ID = prevScriptId; }

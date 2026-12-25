@@ -1528,6 +1528,12 @@ export function tbwtStart(stage: number, held: (id: number) => number): typeof T
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
 }
 
+/** Karamja and Cairn Isle, without the box of trip.ts inShiloVillage: the village has a bank, and its way out is the cart. */
+function karamjaOutsideShilo(here: { x: number; z: number; level: number }): boolean {
+    const shilo = here.x >= 2818 && here.x <= 2866 && here.z >= 2948 && here.z <= 3002;
+    return here.level === 0 && here.x >= 2740 && here.x <= 2960 && here.z >= 2890 && here.z <= 3240 && !shilo;
+}
+
 /**
  * From the village fire on the quest stays on Karamja and Cairn Isle, with no bank outside Shilo Village. With the quest
  * items in the pack the run goes on where it stands; any other start takes the bank pass. From Tinsay on the isle no
@@ -1535,10 +1541,7 @@ export function tbwtStart(stage: number, held: (id: number) => number): typeof T
  */
 export function tbwtInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const has = (...ids: readonly number[]) => ids.some(id => held(id) > 0);
-    // The box of trip.ts inShiloVillage: the village has a bank, and its way out is the cart.
-    const shilo = here.x >= 2818 && here.x <= 2866 && here.z >= 2948 && here.z <= 3002;
-    const karamja = here.level === 0 && here.x >= 2740 && here.x <= 2960 && here.z >= 2890 && here.z <= 3240 && !shilo;
-    if (!karamja) return undefined;
+    if (!karamjaOutsideShilo(here)) return undefined;
     if (stage === TBWT_LATE.tiadecheManual) return has(3161) ? stage : undefined;
     const late = stage >= TBWT_LATE.tinsayIntro && stage < TBWT_LATE.tiadecheManual;
     // Tinsay takes the rum, the sandwich and the bones one after the other, then the vessel.
@@ -1552,6 +1555,126 @@ export function tbwtInPlace(stage: number, here: { x: number; z: number; level: 
     }
     if (!sandwich || !(late || isTbwtMid(stage))) return undefined;
     return late || stage === TBWT_MID.tiadecheTalk || has(3159) ? stage : undefined;
+}
+
+// Jungle Potion: %junglepotion (varp 175), quests/quest_junglepotion/configs/quest_junglepotion.constant. An odd stage
+// picks a herb and the next even stage gives it to Trufitus; 11 has all five given, and quest.constant completes it at 12.
+// junglepotion_journal.rs2 says "I need to give" only with the clean herb in the pack. An unidentified herb at its stage
+// reads as the odd stage (at 2 as the two start lines alone): the script looks in the pack before it picks.
+const JUNGLE_HERBS: readonly { readonly name: string; readonly unid: number; readonly clean: number }[] = [
+    { name: 'Snake ?Weed', unid: 1525, clean: 1526 }, { name: 'Ardrigal', unid: 1527, clean: 1528 }, { name: 'Sito Foil', unid: 1529, clean: 1530 },
+    { name: 'Volencia Moss', unid: 1531, clean: 1532 }, { name: 'Rogues? Purse', unid: 1533, clean: 1534 },
+];
+export function junglepotionJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 12;
+    if (/I should speak to Trufitus\./i.test(text)) return 11;
+    for (const [i, { name }] of JUNGLE_HERBS.entries()) {
+        if (new RegExp(`I need to give the ${name} to Trufitus`, 'i').test(text)) return 2 * i + 2;
+        if (new RegExp(`I need to pick some fresh ${name} for Trufitus`, 'i').test(text)) return 2 * i + 1;
+    }
+    if (/he's asked me to help him by collecting herbs/i.test(text)) return 1;
+    return /I can start this quest by speaking to Trufitus Shakaya/i.test(text) ? 0 : undefined;
+}
+export function junglepotionHeld(stage: number): readonly number[] {
+    const herb = JUNGLE_HERBS[Math.ceil(stage / 2) - 1];
+    return herb ? [herb.unid, herb.clean] : [];
+}
+/** The quest takes no kit: the herbs grow on Karamja, and the last one in the jogre cave (quest-junglepotion.ts). */
+export function junglepotionInPlace(stage: number, here: { x: number; z: number; level: number }): number | undefined {
+    const jogreCave = here.level === 0 && here.x >= 2816 && here.x <= 2879 && here.z >= 9472 && here.z <= 9535;
+    return karamjaOutsideShilo(here) || jogreCave ? stage : undefined;
+}
+
+// Shilo Village: ten times %zombiequeen (varp 116, quests/quest_zombiequeen/configs/quest_zombiequeen.constant), and what
+// zombiequeen_journal.rs2 tells beside it. quest-zombiequeen.ts takes the number as its FROM value and finds the rest from
+// the tile and the pack.
+export const SHILO_STAGE = {
+    started: 10, searchedMound: 30, dugMound: 40, litMound: 50, ropedMound: 60,
+    // Below the fissure, or later with Bervirius' dolmen not yet searched: plus 1 with the tattered scroll read, plus 2 with
+    // the crumpled one.
+    cave: 70,
+    dolmen: 90, doorFound: 91,
+    // The hillside doors open without the key. The beads gate and the bones in the tomb door show on the way.
+    tombOpen: 100,
+    tombDoor: 120, remains: 140, complete: 150,
+} as const;
+export function shiloJournalStage(body: string): number | undefined {
+    const text = journalText(body), S = SHILO_STAGE;
+    // The page keeps the earlier lines struck through, so the latest stage comes first.
+    if (/QUEST COMPLETE!/i.test(text)) return S.complete;
+    if (/I have Rashiliyia's remains\. I need to find a way/i.test(text)) return S.remains;
+    if (/I need to find Rashiliya's remains so that I can put her spirit to rest/i.test(text)) return S.tombDoor;
+    if (/better search it thoroughly and see if I can find her remains/i.test(text)) return S.tombOpen;
+    if (/I'll probably need to find a suitable key to get in/i.test(text)) return S.doorFound;
+    if (/I need to look for Rashiliyia's final resting place/i.test(text)) return S.dolmen;
+    if (/if I could identify the cavern it would help/i.test(text)) {
+        return S.cave + Number(/I've read the tattered scroll/i.test(text)) + 2 * Number(/I read the crumpled scroll/i.test(text));
+    }
+    if (/perhaps this rope down this fissure/i.test(text)) return S.ropedMound;
+    if (/perhaps this fissure could be the way in/i.test(text)) return S.litMound;
+    if (/I hit granite and discovered a dark fissure/i.test(text)) return S.dugMound;
+    if (/I've found a mound of earth in the jungle/i.test(text)) return S.searchedMound;
+    if (/I need to find the location of 'Ah Za Rhoon'/i.test(text)) return S.started;
+    return /I can start this quest by speaking to Mosol Rei/i.test(text) ? 0 : undefined;
+}
+
+export type ShiloPlace = 'ahzarhoon' | 'bervirius' | 'rashiliyia';
+/** The cave below the fissure and the two tombs (maps m45_145, m45_146, m43_146, m45_148). */
+export function shiloPlace(here: { x: number; z: number; level: number }): ShiloPlace | undefined {
+    const within = (x: number, z: number, x1: number, z1: number) => here.level === 0 && here.x >= x && here.x <= x1 && here.z >= z && here.z <= z1;
+    if (within(2880, 9280, 2943, 9407)) return 'ahzarhoon';
+    if (within(2752, 9344, 2815, 9407)) return 'bervirius';
+    return within(2880, 9472, 2943, 9535) ? 'rashiliyia' : undefined;
+}
+
+const SHILO_ITEM = {
+    spade: 952, candle: 33, rope: 954, chisel: 1755, wire: 1794, bones: 526, tattered: 607, crumpled: 608, zadimus: 610,
+    shard: 604, key: 605, pommel: 623, ivoryBeads: 618, beads: 616, corpse: 609,
+} as const;
+
+// One dig with the spade opens the fissure (quest_zombiequeen.rs2:420-448), which takes the candle and the rope (:450-488).
+// The ivory beads take the wire (:1268-1286) and the tomb door the 3 bones (:1404-1453). The chisel makes the ivory beads and
+// the key (:1251-1266, 1288-1305).
+export function shiloSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    const S = SHILO_STAGE, I = SHILO_ITEM;
+    const beads = stage >= S.remains || held(I.beads) > 0;
+    const key = stage >= S.tombOpen || held(I.key) > 0;
+    return [
+        ...(stage >= S.dugMound ? [I.spade] : []), ...(stage >= S.litMound ? [I.candle] : []), ...(stage >= S.ropedMound ? [I.rope] : []),
+        ...(beads ? [I.wire] : []), ...(beads && key ? [I.chisel] : []), ...(stage >= S.tombDoor ? [I.bones] : []),
+    ];
+}
+
+export function shiloHeld(stage: number): readonly number[] {
+    const S = SHILO_STAGE, I = SHILO_ITEM;
+    if (stage < S.cave) return [];
+    if (stage >= S.remains) return [I.key, I.corpse];
+    // The journal names the remains only while the pack holds them (zombiequeen_journal.rs2:216-223), and the dolmen gives
+    // nothing while the bank holds them (quest_zombiequeen.rs2:1516-1522).
+    if (stage >= S.tombDoor) return [I.key, I.beads, I.corpse];
+    if (stage >= S.tombOpen) return [I.key, I.beads];
+    return [I.tattered, I.crumpled, I.zadimus, I.shard, I.key, I.pommel, I.ivoryBeads, I.beads];
+}
+
+/**
+ * No walk leaves the cave or the tombs, so the script goes on there with any pack. On Karamja it goes on when the pack
+ * holds what the rest of the quest takes: the bank pass costs the boat both ways. The gallows and the dolmen give the
+ * remains and the pommel again only to a player who owns none, so a missing one can lie in the bank.
+ */
+export function shiloInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (shiloPlace(here)) return stage;
+    if (!karamjaOutsideShilo(here)) return undefined;
+    const S = SHILO_STAGE, I = SHILO_ITEM;
+    const has = (id: number) => held(id) > 0;
+    if (stage >= S.remains) return has(I.corpse) ? stage : undefined;
+    const mound = (stage >= S.dugMound || has(I.spade)) && (stage >= S.litMound || has(I.candle)) && (stage >= S.ropedMound || has(I.rope));
+    const pommel = stage < S.dolmen || has(I.pommel);
+    const beads = has(I.beads) || (stage < S.tombOpen && has(I.wire) && (has(I.ivoryBeads) || (pommel && has(I.chisel))));
+    const shard = stage < S.dolmen || has(I.zadimus) || has(I.shard);
+    const key = stage >= S.tombOpen || has(I.key) || (shard && has(I.chisel));
+    const bones = stage >= S.tombDoor || held(I.bones) >= 3;
+    return mound && beads && key && bones ? stage : undefined;
 }
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
@@ -2075,6 +2198,14 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: tbwtHeld,
         start: tbwtStart,
         inPlace: tbwtInPlace,
+    },
+    junglepotion: {
+        key: 'junglepotion', title: /Jungle Potion/i, stage: junglepotionJournalStage, complete: 12, held: junglepotionHeld,
+        inPlace: (stage, here) => junglepotionInPlace(stage, here),
+    },
+    zombiequeen: {
+        key: 'zombiequeen', title: /Shilo Village/i, stage: shiloJournalStage, complete: SHILO_STAGE.complete, spent: shiloSpent, held: shiloHeld,
+        inPlace: shiloInPlace,
     },
     grandtree: {
         key: 'grandtree', title: /The Grand Tree/i, stage: grandtreeJournalStage, complete: 160, held: grandtreeHeld,

@@ -20,6 +20,8 @@ const HERBS: Array<[string, number, { x: number; z: number }, number, number]> =
 
 const q = await openQuest({ cap: 3000, burst: true });
 try {
+    // A started quest goes on from its journal stage (junglepotionJournalStage in packages/workers/src/quest/resume.ts).
+    const FROM = q.stageFrom('JP_FROM');
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     const z = () => q.pos()?.worldZ ?? 0;
@@ -27,27 +29,34 @@ try {
 
     // 1. Trufitus: "It's a nice village, where is everyone?", "Me? How can I help?", "It sounds like just the challenge"
     // sets 1 (trufitus.rs2:233-309).
-    await q.talk('trufitus start', truf, [/where is everyone/i, /me\? how can i help/i, /just the challenge for me/i],
-        () => q.sawText(/snake weed/i), TRUFITUS, 120);
-    q.milestone(1);
+    if (FROM < 1) {
+        await q.talk('trufitus start', truf, [/where is everyone/i, /me\? how can i help/i, /just the challenge for me/i],
+            () => q.sawText(/snake weed/i), TRUFITUS, 120);
+        q.milestone(1);
+    }
 
     for (const [i, [label, locId, spot, unid, clean]] of HERBS.entries()) {
+        if (FROM > 2 * i + 2) continue;
         const cave = locId === 2583;
-        if (cave) {
+        // A stop can come between the pick and Trufitus: the pack then holds the herb.
+        const picked = FROM > 0 && (q.has(unid) || q.has(clean));
+        if (cave && !picked && z() < 9000) {
             // The caverns to the north: Search the rocks, "Yes, I'll enter the cave." (quest_junglepotion.rs2:43-52).
             await q.walk('to pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
             await q.step('enter cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
             await q.converse([/yes, i'll enter the cave/i], () => z() > 9000, 20);
             if (z() < 9000) await q.fail('enter cave');
         }
-        await q.walk(`to ${label}`, [{ x: spot.x, z: spot.z, tol: 3 }]);
         // Search the nearest full loc (the picked one turns empty for 100 ticks, :67-72).
         const full = () => q.findLoc(l => l.id === locId);
-        await q.step(`search ${label}`, () => { const l = full(); return l ? q.opLoc(l, 2) : q.waitTicks(1); }, () => q.has(unid), 12, 5);
+        if (!picked) {
+            await q.walk(`to ${label}`, [{ x: spot.x, z: spot.z, tol: 3 }]);
+            await q.step(`search ${label}`, () => { const l = full(); return l ? q.opLoc(l, 2) : q.waitTicks(1); }, () => q.has(unid), 12, 5);
+        }
         if (q.dialogOpen()) await q.converse([], () => !q.dialogOpen(), 4);
         const unidSlot = q.slot(unid);
         if (unidSlot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot: unidSlot, optionIndex: 1, reason: 'SDK' });
-        if (cave) await leaveJogreCave(q);
+        if (z() > 9000) await leaveJogreCave(q);
         // identify_herb (herblore.rs2:2-7) has 0 p_delay: walk back on the same tick instead of firing a duplicate same-tick OpHeld.
         else if (!q.near(TRUFITUS.x, TRUFITUS.z, 6)) await q.walk(`back from ${label}`, [{ x: TRUFITUS.x, z: TRUFITUS.z, tol: 5 }]);
         if (!q.has(clean)) await q.step(`identify ${label}`, () => q.s.direct({ type: 'useInventoryItem', slot: q.slot(unid)!, optionIndex: 1, reason: 'SDK' }), () => q.has(clean), 4, 4);

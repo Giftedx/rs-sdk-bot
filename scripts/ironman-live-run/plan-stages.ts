@@ -856,7 +856,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     },
     'shilo-village': {
         steps: [
-            { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village' },
+            // A stop during Jungle Potion starts the row again on Karamja: with the wire owned, no step leaves for a bank.
+            { text: 'scripts/route/bronze-wire.ts', quest: 'Shilo Village', skipIfOwnedIds: [1794], skipIfOwnedMin: 1 },
             sweep('junglepotion', 'Jungle Potion', ['QUEST_LATER_VIALS=1']),
             sweep('zombiequeen', 'Shilo Village'),
         ],
@@ -1519,7 +1520,7 @@ export function planStages(): readonly StageDef[] {
         if (hasFenk && 'steps' in spec && ((row === 'qp-morytania-chain' && order.indexOf('qp-morytania-chain') < order.indexOf('qp-fenkenstrain')) || (row === 'shilo-village' && batchWire))) {
             spec = { ...spec, steps: spec.steps.map(step => {
                 if (step.text === 'scripts/route/morytania-prep.ts') return { ...step, text: step.text + ' fenk' };
-                if (step.text === 'scripts/route/bronze-wire.ts') return { ...step, text: step.text + ' 4' };
+                if (step.text === 'scripts/route/bronze-wire.ts') return { ...step, text: step.text + ' 4', skipIfOwnedMin: 4 };
                 return step;
             }) };
         }
