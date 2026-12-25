@@ -123,7 +123,7 @@ test('Agents & jobs leads with what runs or waits, names faults, and offers only
     expect(waits).not.toMatch(/data-value="(running|failed|succeeded)"/);
     const busy = view([job({ status: 'running' }), job({ id: 'b' }), job({ id: 'c', status: 'failed', account: '', capability: 'bank_deposit' })]);
     expect(busy).toContain('<div class="op-heading op-lead">1 job runs</div><p class="op-sub">1 more waits. 1 job has a fault.</p>');
-    expect(text(busy)).toContain('bank_deposit Fault');
+    expect(text(busy)).toContain('Bank deposit Fault');
     expect(view([])).toContain('<div class="op-heading op-lead">No job now</div>');
 });
 
