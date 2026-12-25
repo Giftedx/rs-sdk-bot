@@ -10,7 +10,7 @@
 import { openQuest } from './quest-lib';
 import { magicKit } from '../../packages/core/src/gather';
 import { componentId } from '../../packages/core/src/logout';
-import { TRAIBORN_KEY_POST_ADD_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, openBankChecked, prepHandle, TRAIBORN_KEY_POST_ADD_DELAY_TICKS, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 
 const ARIS = { x: 3203, z: 3424 };
 const PRYSIN = { x: 3204, z: 3473 };
@@ -83,6 +83,17 @@ try {
         q.milestone(28);
 
         // 4. Varrock Teleport (staff of air); Captain Rovin on level 2 of the palace (captain_rovin.rs2:27-45) gives key 2.
+        // The 25 bones left the runes in the bank. Draynor bank is 102 tiles from the tower and Varrock 340.
+        if (!q.canCast('magic:varrock_teleport') && (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 25) {
+            const banked = (id: number) => (q.s.bankView?.() ?? []).reduce((n, i) => n + (i.id === id ? i.count : 0), 0);
+            const short = [{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }].map(r => ({ id: r.id, amount: r.amount - q.cnt(r.id) })).filter(r => r.amount > 0);
+            if (short.every(r => banked(r.id) >= r.amount)) {
+                const bank = prepHandle(q);
+                await openBankChecked(bank, 'varrock teleport runes', { x: 3092, z: 3243, level: 0 });
+                await withdrawIdsChecked(bank, short);
+                await closeBankChecked(bank);
+            }
+        }
         await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
     }
     if (FROM < 29 && !q.has(ITEM.key2)) {

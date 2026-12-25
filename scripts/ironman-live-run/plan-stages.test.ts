@@ -135,6 +135,8 @@ describe('the optimized-order stage plan', () => {
         expect(free.slice(wool + 1, wool + 5)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
             'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould']);
         expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
+        // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
+        expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
