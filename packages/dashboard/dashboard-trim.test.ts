@@ -25,6 +25,15 @@ test('packed quests expand to the same journal and shrink the bot row',()=>{
  expect(JSON.stringify(bots)).toBe(before);                       // the input is not changed
 });
 
+test('a journal with fewer quests travels packed too, and the quest that it leaves out is unknown',()=>{
+ const short=journal([2]).slice(0,3),packed=packQuests([{name:'A',quests:short},{name:'B',quests:journal([1])}]);
+ expect(packed.questList).toHaveLength(4);
+ expect(packed.bots[0]).toEqual({name:'A',questsDone:[2],questsUnknown:[4]});
+ expect(expandQuests({bots:structuredClone(packed.bots),questList:packed.questList}).bots[0].quests).toEqual([...short,{id:4,name:'Q4',state:'unknown'}]);
+ // The same id with another name is another list.
+ expect(packQuests([{quests:journal([])},{quests:[{id:1,name:'Renamed',state:'complete'}]}]).bots[1].quests).toHaveLength(1);
+});
+
 test('the page expands quests with the same rule as quest-pack.ts',()=>{
  const html=readFileSync(join(import.meta.dir,'index.html'),'utf8'),m=/function expandQuests\(state\)\{[\s\S]*?\n\}\n/.exec(html);
  expect(m).not.toBeNull();

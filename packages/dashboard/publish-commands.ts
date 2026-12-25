@@ -377,7 +377,7 @@ export async function applyCommand(cmd: Command, ctx: ApplyContext): Promise<Out
    const err = enqueueBrainCommand(ctx.root, { schemaVersion: 1, id: cmd.id, issuedAt: now, issuedBy: 'dashboard', kind: 'resume_side', side: mySide(), ...(reason ? { reason } : {}) });
    if (err) return { status: 'refused', note: err };
    for (const f of files) unlinkSync(f);
-   return { status: 'stop-cleared', note: 'start the controller again on the PC: bun scripts/swarm.ts swarm.json' };
+   return { status: 'stop-cleared', note: 'the fleet starts again within 5 minutes; to start it now, run on the PC: schtasks /Run /TN rs-sdk-coordinator-watchdog' };
   }
   case 'request': {
    const { id } = await appendOwnerRequest(ctx.root, cmd.text ?? '', planWrite);
