@@ -6,8 +6,9 @@
 // The next stage is the first one without a passing receipt for the account (stage-receipt.ts) in the planner's
 // stage table (plan-stages.ts: optimized, the default). --account and --alt name the pair (default IrnBru and
 // Mightyrod). Other arguments, such as --accept-legacy-state and --plan, go to live-runner.ts.
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { appendLog } from '../../packages/core/src/log-rotate';
 import { ensureLiveRouteServiceAndPrewarm } from './live-runner';
 import { parseStagePlan, stageTable, usePlanAccount } from './plan-stages';
 import { EXIT_TRANSIENT, loadKeyedState, resumeIndex } from './stage-receipt';
@@ -17,7 +18,7 @@ const ROOT = resolve(import.meta.dir, '..', '..');
 const DIR = join(ROOT, '.practice', 'ironman-live-run');
 const LOG = join(DIR, 'logs', 'chain.log');
 const MAX_TRIES = 6;
-const log = (m: string) => { const l = `[chain ${new Date().toISOString()}] ${m}`; console.log(l); appendFileSync(LOG, l + '\n'); };
+const log = (m: string) => { const l = `[chain ${new Date().toISOString()}] ${m}`; console.log(l); appendLog(LOG, l + '\n'); };
 
 if (import.meta.main) {
     const args = process.argv.slice(2);

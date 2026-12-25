@@ -9,7 +9,7 @@ import {
     readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { spawn as spawnChild } from 'node:child_process';
-import { freemem, hostname } from 'node:os';
+import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, createRateStore, OutcomeClassifier, type AccountActiveJob, type AccountPlan, type PlannedStep } from '../../brain/src/index';
 import { writeActivityView } from '../../brain/src/activity-view';
@@ -18,31 +18,17 @@ import { DEFAULT_MARKET_COOLDOWN_MS, isClaimHeldResult, shopRestockCooldownMs, s
 import { fencedInAt, isStrandedPosition } from '../../brain/src/snapshot';
 import { bankAllReceipt, noOpRunsFile, NoOpRunGuard, statusFingerprint, type RunFingerprint } from '../../core/src/noop-runs';
 import { accountClassLevels, defectBlocksAccount } from '../../brain/src/planner';
+import { writeAtomicFile } from '../../core/src/atomic-file';
 import { COOKED_FOOD_BASE_IDS, COOKED_FOOD_IDS, payoutWaiting, type DemandNear } from '../../core/src/bank-demand';
 import { cargoAccountServer } from '../../core/src/cargo';
 import { hostPoolBunEnv, leanBunEnv, stripHostPoolOverrides } from '../../core/src/lean-bun-env';
 import { parseStep, tokenizeStep, type Step } from '../../core/src/chain-step';
 import { controllerNamed, releaseLease, renewLease, saveLaunch, takeLease } from '../../core/src/controllers';
 import { FLEET_DIR, loadOwners, mySide, sideOf, type Owner } from '../../core/src/fleet';
-import {
-    acquireFleetLease,
-    commitFleetGitRecordAsync,
-    FLEET_LEASE_RENEW_MS,
-    FLEET_LEASE_RETRY_MS,
-    FLEET_LEASE_TTL_MS,
-    fleetCheckoutId,
-    fleetGitRetryable,
-    fleetGitWindow,
-    fleetGitWindowAsync,
-    fleetLeaseAllowsWorker,
-    fleetPushRetryable,
-    pushFleetGitRecordAsync,
-    readFleetGitRefsAsync,
-    writeFence,
-} from '../../core/src/fleet-lease';
+import { acquireAsyncFleetLease, FLEET_LEASE_RENEW_MS, FLEET_LEASE_RETRY_MS, fleetGitRetryable, type AsyncFleetLease } from '../../core/src/fleet-lease';
 import { jobLogStart } from '../../core/src/job-log';
 import { reloadDue, respawnDaemon } from '../../core/src/live-reload';
-import { rotateLog } from '../../core/src/log-rotate';
+import { optionalWrite, rotateLog } from '../../core/src/log-rotate';
 import { FREE_FLOOR_GB } from '../../core/src/memory';
 import { STABLE_CAUSES, unplacedCause, type RefusalCause } from '../../core/src/order-refusal';
 import { atomicJson, ownerPlanPath } from '../../core/src/plan-lock';
@@ -511,10 +497,6 @@ export function hostPoolEnv<T extends Record<string, string | undefined>>(env: T
 }
 
 export const FLEET_LEASE_RETRY_MAX_MS = 60_000;
-// On a full CPU one lease push takes 31 s (gh.exe, which gives Git the credential, starts twice). With a budget of 20 s
-// each renewal of eight minutes failed, the lease ended and all five live Ironman runs logged out. A renewal does not
-// block the swarm loop, and the lease deadline still ends it, so the long budget costs nothing.
-export const FLEET_LEASE_GIT_BUDGET_MS = 60_000;
 export function leaseRetryDelayMs(consecutiveFailures: number, random: () => number = Math.random): number {
     const base = Math.min(FLEET_LEASE_RETRY_MAX_MS, FLEET_LEASE_RETRY_MS * 2 ** Math.min(Math.max(0, consecutiveFailures - 1), 2));
     const jitter = 0.8 + 0.4 * Math.min(1, Math.max(0, random()));
@@ -555,6 +537,28 @@ export type TickStatsSummary = {
     maxMs: number;
     last: TickSample | null;
 };
+
+// 5 minutes of 2 s ticks.
+export const MAX_FAILED_TICKS = 150;
+
+/**
+ * Runs one controller tick after the other. An error in a tick does not end the controller, because without it every live
+ * run logs out when its lease fence ends: the runs go on and the next tick starts again from the top. A controller whose
+ * ticks all fail ends after MAX_FAILED_TICKS, and the watchdog starts a new one.
+ */
+export function guardTick(tick: () => void, o: { log?: (line: string) => void; exit?: (code: number) => void } = {}): () => void {
+    let failed = 0;
+    return () => {
+        try {
+            tick();
+            failed = 0;
+        } catch (error) {
+            failed++;
+            if (failed % 30 === 1) (o.log ?? console.log)(`SWARM tick failed ${failed} in a row, the runs go on: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+            if (failed >= MAX_FAILED_TICKS) (o.exit ?? process.exit)(3);
+        }
+    };
+}
 
 export function createTickProfiler(windowSize = 60, slowThresholdMs = 2000) {
     const samples: TickSample[] = [];
@@ -600,15 +604,6 @@ export async function refreshProcessStartsAsync(pids: readonly number[]): Promis
     return processStartTimesAsync(ids);
 }
 
-const LEASE_DRAIN_MS = 2 * 60_000;
-const LEASE_REF_CHECK_MS = 15_000;
-export type AsyncFleetLease = {
-    readonly holder: string;
-    allows(): boolean;
-    renewAsync(): Promise<void>;
-    readonly consecutiveFailures: number;
-};
-
 /**
  * The lease claim of a controller start. A network fault says nothing about the lease, so the claim is tried again for
  * two minutes: a controller that ends here stays down until the next five-minute turn of the watchdog task. Any other
@@ -625,102 +620,6 @@ export async function claimLeaseAtStart<T>(claim: () => Promise<T>, pause: (ms: 
     }
 }
 const START_CLAIM_PAUSE_MS = 10_000;
-
-// Async lease wrapper using fleet-lease.ts's non-blocking Git primitives so 3-minute renewals never block swarm.ts's
-// 2 s heartbeat loop and transient git/network timeouts retry with bounded jitter instead of losing the lease early.
-export async function acquireAsyncFleetLease(
-    root: string,
-    side: string,
-    opts: {
-        now?: () => number;
-        perfNow?: () => number;
-        window?: typeof fleetGitWindowAsync;
-        acquireInitial?: typeof acquireFleetLease;
-    } = {},
-): Promise<AsyncFleetLease> {
-    const now = opts.now ?? Date.now;
-    const perfNow = opts.perfNow ?? (() => performance.now());
-    const windowFn = opts.window ?? fleetGitWindowAsync;
-    // The default budget of a sync window is 11 s: on a full CPU the first push failed and the controller stayed down.
-    const startWindow: typeof fleetGitWindow = (dir, authority, budgetMs = FLEET_LEASE_GIT_BUDGET_MS, run) => fleetGitWindow(dir, authority, budgetMs, run);
-    const initial = (opts.acquireInitial ?? acquireFleetLease)(root, side, now, startWindow);
-    const workerHolder = initial.holder;
-    const epoch = workerHolder.slice(workerHolder.indexOf(':') + 1);
-    const holder = fleetCheckoutId(root);
-    const host = hostname();
-    const pid = process.pid;
-    const ref = 'refs/heads/fleet-lease/' + side;
-
-    const initGit = windowFn(root, 'fleet controller lease authority', FLEET_LEASE_GIT_BUDGET_MS);
-    let head = (await readFleetGitRefsAsync(initGit, [ref])).get(ref);
-    const tree = await initGit(['hash-object', '-w', '-t', 'tree', '--stdin'], '');
-    let at = now();
-    let deadline = perfNow() + FLEET_LEASE_TTL_MS - LEASE_DRAIN_MS;
-    let lost = false;
-    let failures = 0;
-
-    type Proposal = { at: number; deadline: number; commit: string };
-    const unseen = new Map<string, Proposal>();
-
-    const allows = () =>
-        !lost
-        && perfNow() < deadline
-        && now() < at + FLEET_LEASE_TTL_MS - LEASE_DRAIN_MS
-        && fleetLeaseAllowsWorker(root, workerHolder, now());
-
-    const confirm = (p: Proposal) => {
-        writeFence(root, workerHolder, p.at + FLEET_LEASE_TTL_MS - LEASE_DRAIN_MS);
-        head = p.commit;
-        at = p.at;
-        deadline = p.deadline;
-        failures = 0;
-    };
-
-    const lose = () => {
-        lost = true;
-        try { writeFence(root, workerHolder, 0); } catch { /* expiry remains the fence */ }
-    };
-
-    return {
-        holder: workerHolder,
-        allows,
-        get consecutiveFailures() { return failures; },
-        async renewAsync(): Promise<void> {
-            if (!allows()) { lose(); throw Error('fleet controller lease expired'); }
-            let sent: Proposal | undefined;
-            try {
-                const runGit = windowFn(root, 'fleet controller lease authority', FLEET_LEASE_GIT_BUDGET_MS);
-                const proposed = now();
-                const proposedDeadline = perfNow() + FLEET_LEASE_TTL_MS - LEASE_DRAIN_MS;
-                const record = { side, host, holder, epoch, pid, at: proposed };
-                const commit = await commitFleetGitRecordAsync(runGit, head, tree, JSON.stringify(record));
-                sent = { at: proposed, deadline: proposedDeadline, commit };
-                await pushFleetGitRecordAsync(runGit, ref, sent.commit);
-                confirm(sent);
-                unseen.clear();
-            } catch (error) {
-                let remote: string | undefined | null;
-                try { remote = (await readFleetGitRefsAsync(windowFn(root, undefined, LEASE_REF_CHECK_MS), [ref])).get(ref); } catch { remote = null; }
-                const pending = Error('fleet controller lease renewal did not land; the lease stands until its deadline: ' + String((error as Error)?.message ?? error));
-                if (sent && remote === sent.commit) {
-                    try { confirm(sent); unseen.clear(); return; } catch { /* fence write failed */ }
-                } else if (typeof remote === 'string' && unseen.has(remote)) {
-                    try {
-                        confirm(unseen.get(remote)!);
-                        unseen.clear();
-                        if (allows()) { failures++; throw pending; }
-                    } catch (e) { if (e === pending) throw e; }
-                } else if (allows() && (remote === null || remote === head || fleetPushRetryable(error))) {
-                    if (sent) unseen.set(sent.commit, sent);
-                    failures++;
-                    throw pending;
-                }
-                lose();
-                throw error;
-            }
-        },
-    };
-}
 
 export function activeExternalLive(statuses: readonly any[], managed: readonly string[], now: number): string[] {
     const ours = new Set(managed.map(a => a.toLowerCase()));
@@ -1747,7 +1646,8 @@ export function orphanedSessionEnds(
 // max_bots_limit). The server holds one session for each account, so a logout confirmed after the orphaned attempt
 // started shows that no session is open. ORPHAN_SETTLE_MS leaves the logout time to settle, as a standing retry does.
 // Returns each such end with the attempt whose logout is confirmed, and each end of a dropped session that the swarm
-// retries (droppedSessionRetries) with that attempt.
+// retries (droppedSessionRetries) with that attempt. An `exit unknown` end (the supervisor died too, as in a restart of
+// the PC) of a session that the next start takes over goes the same way: the scan above records no orphan end for it.
 export const ORPHAN_SETTLE_MS = 15_000;
 export function resolvedOrphanEnds(
     ended: ReadonlyMap<string, EndRecord>,
@@ -1761,17 +1661,15 @@ export function resolvedOrphanEnds(
     const out: { account: string; reason: string; confirmed: string; dropped?: true }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
     for (const [account, end] of ended) {
         const named = /^exit orphaned: attempt (\S+) /.exec(end.reason)?.[1], key = account.toLowerCase();
-        if (!named || PROTECTED_ACCOUNTS.includes(key) || busyKeys.has(key)) continue;
+        if ((!named && end.reason !== 'exit unknown') || PROTECTED_ACCOUNTS.includes(key) || busyKeys.has(key)) continue;
         let p: LogoutProof;
         try { p = proof(account); } catch { continue; }
-        if (p.state === 'held' && p.attemptId === named && droppedRetry(p, account, retriesDropped)) {
+        if (p.state === 'held' && p.attemptId === (named ?? p.attemptId) && (droppedRetry(p, account, retriesDropped)
+            || retriesDropped(account) && reclaimableIronman(account) === p.attemptId)) {
             out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
             continue;
         }
-        if (p.state === 'held' && p.attemptId === named && retriesDropped(account) && reclaimableIronman(account) === named) {
-            out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
-            continue;
-        }
+        if (!named) continue;
         // The named attempt is the settled session or one of the dead pre-connect attempts above it.
         const below = p.state === 'held' ? settledRetry(account, retriesDropped, settledBelow) : null;
         if (below && named >= below.attemptId) {
@@ -1970,6 +1868,16 @@ export function persistEnded(file: string, ended: ReadonlyMap<string, EndRecord>
     catch (e) { try { rmSync(temporary, { force: true }); } catch { /* retain the original error */ } throw e; }
 }
 
+/**
+ * Keeps the end records file equal to the map of the controller. A run can end between two ticks, where nothing catches
+ * an error, so a write that a full disk or a reader refused does not throw: `retry`, once a tick, writes the map again.
+ */
+export function endRecordWriter(file: string, ended: ReadonlyMap<string, EndRecord>): { save: () => void; retry: () => void } {
+    let lost = false;
+    const save = () => { lost = !optionalWrite(file, () => persistEnded(file, ended)); };
+    return { save, retry: () => { if (lost) save(); } };
+}
+
 export function enabledByAccount(planned: readonly ParsedJob[]): Map<string, boolean> {
     const out = new Map<string, boolean>();
     for (const p of planned) for (const a of p.accounts) { const k = a.toLowerCase(); out.set(k, (out.get(k) ?? false) || p.job.enabled === true); }
@@ -2079,7 +1987,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     catch (error) { releaseSwarmLock(); observeSwarmInfraFault(infraBreaker, error); console.log('SWARM ' + String(error)); process.exit(2); }
     process.env.SWARM_LEASE_HOLDER = lease.holder;
     let renewAt = performance.now() + FLEET_LEASE_RENEW_MS;
-    let renewInFlight = false;
+    let renewInFlight = false, looking = false;
     const assertLease = () => { if (!lease.allows()) throw Error('fleet controller lease unavailable'); };
 
     if (!skipLock) {
@@ -2183,12 +2091,13 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     const tickProfiler = createTickProfiler();
     let lastSwarmStateDoc: Record<string, unknown> | null = null;
     let lastSwarmStateAt = 0;
+    const swarmStateFile = join(prac, 'swarm-state.json');
     const writeSwarmState = (doc: Record<string, unknown>) => {
         const at = Date.now();
         const next = { ...doc, at };
         lastSwarmStateDoc = next;
         lastSwarmStateAt = at;
-        writeStateFile(join(prac, 'swarm-state.json'), JSON.stringify(next));
+        writeStateFile(swarmStateFile, JSON.stringify(next));
     };
     const refreshSwarmHeartbeat = () => {
         if (!lastSwarmStateDoc || Date.now() - lastSwarmStateAt < 1_500) return;
@@ -2205,6 +2114,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     const holdsFile = join(prac, 'swarm-script-holds.json');
     const holds: ScriptHold[] = [];
     let holdsStamp = syncDeathHolds(holdsFile, holds, { mtimeMs: -1, size: -1 });
+    const { save: saveEnded, retry: retryEnded } = endRecordWriter(deathsFile, ended);
     const setEnded = ended.set.bind(ended);
     ended.set = (a, r) => {
         const lower = a.toLowerCase();
@@ -2212,7 +2122,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             if (existing !== a && existing.toLowerCase() === lower) ended.delete(existing);
         }
         setEnded(a, r);
-        persistEnded(deathsFile, ended);
+        saveEnded();
         return ended;
     };
     // An operator resume_account removes the account's end record here, in the map that each persist writes back
@@ -2221,7 +2131,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const key = account.toLowerCase();
         const gone = [...ended].filter(([name, r]) => name.toLowerCase() === key && (death || !/^died\b/i.test(r.reason.trim())));
         for (const [name] of gone) ended.delete(name);
-        if (gone.length) persistEnded(deathsFile, ended);
+        if (gone.length) saveEnded();
         return gone.length;
     };
     const stopFile = (a: string) => join(prac, `stop-${a}`);
@@ -2273,11 +2183,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     process.on('SIGINT', signalStop.onSignal);
     process.on('SIGTERM', signalStop.onSignal);
     const saveRuns = () => {
-        try {
-            const tmp = `${runsFile}.tmp-${process.pid}`;
-            writeFileSync(tmp, JSON.stringify([...runs].map(([key, r]) => ({ key, ...r })), null, 1));
-            renameRetry(tmp, runsFile);
-        } catch (e) { console.log(`SWARM runs file not saved: ${String(e)}`); }
+        try { writeAtomicFile(runsFile, JSON.stringify([...runs].map(([key, r]) => ({ key, ...r })), null, 1)); }
+        catch (e) { console.log(`SWARM runs file not saved: ${String(e)}`); }
     };
 
     const pools = new Map<string, HostPoolSlot>();
@@ -2346,10 +2253,12 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             if (m) { ended.set(m[1]!, { at: Date.now(), reason: m[2]!, revision: run.revision }); console.log(`SWARM end ${m[1]} ${m[2]} (host)`); }
         };
         const read = () => {
-            let size = 0;
-            try { size = statSync(run.log).size; } catch { return; }
-            if (size <= run.offset) return;
-            const fd = openSync(run.log, 'r');
+            let size = 0, fd: number;
+            try {
+                size = statSync(run.log).size;
+                if (size <= run.offset) return;
+                fd = openSync(run.log, 'r');
+            } catch { return; }
             try {
                 const buf = Buffer.alloc(size - run.offset);
                 run.offset += readSync(fd, buf, 0, buf.length, run.offset);
@@ -2369,13 +2278,14 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const code = exitCode === undefined ? 'unknown' : exitCode;
             if (!run.host) {
                 const reason = currentEnd ?? `exit ${code}`;
+                if (reason === 'exit unknown') orphanScanAt = 0;
                 const ends = endsOfRun(run.accounts, reason, diedNames);
                 const clearTransientEnded = (acctName: string, runStarted: number, runRevision: string) => {
                     releasePauseStreaks.delete(acctName.toLowerCase());
                     const existingEntry = [...ended.entries()].find(([n]) => n.toLowerCase() === acctName.toLowerCase());
                     if (existingEntry && existingEntry[1].revision === runRevision && existingEntry[1].at >= runStarted) {
                         ended.delete(existingEntry[0]);
-                        persistEnded(deathsFile, ended);
+                        saveEnded();
                     }
                 };
                 for (const account of run.accounts) {
@@ -2484,7 +2394,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         const existingKey = [...ended.keys()].find(n => n.toLowerCase() === account.toLowerCase());
                         if (existingKey) {
                             ended.delete(existingKey);
-                            persistEnded(deathsFile, ended);
+                            saveEnded();
                         }
                         console.log(`SWARM ${gateHeld ? 'claim-held' : 'infra-fault'} exit ${account} ${own} (logout clean; retry allowed after backoff)`);
                     }
@@ -2720,8 +2630,17 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                     renewInFlight = false;
                 });
         }
+        const lastLook = looking ? null : lease.lastLook();
+        if (lastLook) {
+            looking = true;
+            void lastLook
+                .then(late => { if (late) console.log('SWARM lease: a late record of this controller is on the ref; the runs go on'); })
+                .catch(error => console.log('SWARM ' + String(error)))
+                .finally(() => { looking = false; });
+        }
         // While a signal waits for the recovery logout, the swarm keeps its leases and starts nothing.
         if (signalStop.stopping) return;
+        retryEnded();
         if (!lease.allows()) {
             const recovery = [...recoveryDispatch.activeList, ...heldRecoveryOwners(root)].map(rec => rec.account);
             const count = requestLeaseStops(runs.values(), recovery, account => {
@@ -3067,9 +2986,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const resolved = resolvedOrphanEnds(ended, busy, proofOf, nowOrphan, retriesDropped, settledBelow, reclaimableIronman);
             for (const r of resolved) {
                 ended.delete(r.account);
-                console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the server dropped' : 'logout confirmed for'} attempt ${r.confirmed}`);
+                console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the next login takes over' : 'logout confirmed for'} attempt ${r.confirmed}`);
             }
-            if (resolved.length) persistEnded(deathsFile, ended);
+            if (resolved.length) saveEnded();
         }
 
         const droppedRuns = new Set<string>();
@@ -3378,7 +3297,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                 if (clearAccountSwarmStops(a, root) && !hasStopFile(a, root)) stopFlagsPresent.delete(a.toLowerCase());
             }, endedByLower)) {
                 endedByLower = endedMapByLower(ended);
-                persistEnded(deathsFile, ended);
+                saveEnded();
             }
             const st: Record<string, string> = {};
             if (r && foreignRun(planned, p, r, jobSignatures) && !stopAll) {
@@ -3405,7 +3324,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         ended.delete(key!);
                         endedByLower.delete(a.toLowerCase());
                         for (let i = holds.length - 1; i >= 0; i--) if (holds[i]!.account.toLowerCase() === a.toLowerCase()) holds.splice(i, 1);
-                        persistEnded(deathsFile, ended); persistHolds(holdsFile, holds);
+                        saveEnded(); persistHolds(holdsFile, holds);
                         console.log(`SWARM standing retry ${a} after ${end.reason}`);
                     }
                 }
@@ -3437,7 +3356,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
                         liveRepairAttempts.set(a.toLowerCase(), step.attempt);
                         ended.delete(key);
                         endedByLower.delete(a.toLowerCase());
-                        persistEnded(deathsFile, ended);
+                        saveEnded();
                         console.log(`SWARM live repair retry ${a} ${end.repair!.kind} ${step.attempt}/${LIVE_REPAIR_MAX_ATTEMPTS} after ${end.reason}`);
                     }
                     for (const a of p.accounts) {
@@ -3546,7 +3465,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const writeT0 = performance.now();
         const pending = pendingStats();
         const infraStatus = infraBreaker.canProceed();
-        writeSwarmState({
+        optionalWrite(swarmStateFile, () => writeSwarmState({
             controllerPid: process.pid, release: process.env.WORKER_RELEASE, freeGB: freemem() / 2 ** 30,
             running: botsRunning(), recovery: recoveryDispatch.active ?? null, activeRecoveries: recoveryDispatch.activeList,
             recoverySlot: heldSlot.until > Date.now() ? heldSlot : null,
@@ -3558,7 +3477,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             infraBreaker: infraStatus,
             tickStats: tickProfiler.summary(),
             jobs: state,
-        });
+        }));
         writeMs = performance.now() - writeT0;
         const totalMs = performance.now() - tickT0;
         const tickSample = tickProfiler.record({ totalMs, brainMs, scanMs, startMs, writeMs });
@@ -3588,8 +3507,9 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         });
     } catch { /* first tick will rewrite */ }
     console.log(`SWARM plan ${planFile}`);
-    tick();
-    setInterval(tick, 2000);
+    const guardedTick = guardTick(tick);
+    guardedTick();
+    setInterval(guardedTick, 2000);
 }
 
 if (import.meta.main) {

@@ -5,8 +5,9 @@
 // 1,000 gp. A unit counts as a saving when its price is at most 90% of the price at default stock; the saving is the
 // difference. This guard checks each buy click against the nearby shopkeeper's default stock and keeps a running
 // total per account below a budget under that limit.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { writeAtomicFile } from '../../../core/src/atomic-file';
 import type { Session } from '../../../core/src/inprocess';
 import { approveShopBuy, clearShopApproval } from '../../../core/src/ironman-loss-gate';
 import { loadItems } from '../../../knowledge/src/runtime-catalog';
@@ -89,9 +90,7 @@ export function readIronmanShopSaving(account: string, root = REPO_ROOT): number
 /** Keep the larger of the ledger and `savingGp`, for example the server's own count from /api/ironman. */
 export function writeIronmanShopSaving(account: string, savingGp: number, root = REPO_ROOT): number {
     const next = Math.max(readIronmanShopSaving(account, root), Math.max(0, Math.floor(savingGp)));
-    const path = ironmanShopLedgerPath(account, root);
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ savingGp: next }) + '\n');
+    writeAtomicFile(ironmanShopLedgerPath(account, root), JSON.stringify({ savingGp: next }) + '\n', { ensureDir: true });
     return next;
 }
 

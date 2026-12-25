@@ -5,7 +5,6 @@
 // with no live service of the same commit and route data it falls back locally.
 // Usage: bun packages/core/src/route-service.ts [--workers N] [--idle-ms N]   (run in the foreground)
 //        bun packages/core/src/route-service.ts --launch                       (start one detached service, then exit)
-import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, getPriority, setPriority } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -20,13 +19,13 @@ import { cachedClosureRevision } from './worker-release';
 import { routeRequestKey } from './route-request-key';
 import type { TripPlan } from './trip';
 import {
-    SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
-    routeServiceRev, usableService, type ServiceInfo,
+    NO_ENV_FILE, SERVICE_FILE, checkoutRev, clearCheckoutRevMemo, launchService, pidAlive, readServiceInfo, routeServiceEnv,
+    routeServiceRev, spawnService, usableService, type ServiceInfo,
 } from './route-service-client';
 import type { PlanRequest, PlanWork, RouteQuery } from './route-worker';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
-export { SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, routeServiceRev, usableService, type ServiceInfo };
+export { NO_ENV_FILE, SERVICE_FILE, checkoutRev, launchService, pidAlive, readServiceInfo, routeServiceEnv, routeServiceRev, usableService, type ServiceInfo };
 export const SERVICE_LOG = join(repoRoot, '.practice', 'route-service', 'service.log');
 // The requests of slow live plans (serveRoutes slowDir), at most SLOW_PLAN_KEEP files.
 export const SLOW_PLAN_DIR = join(repoRoot, '.practice', 'route-service', 'slow');
@@ -175,7 +174,7 @@ export function raiseCpuPriority(
 function launchDetached(): void {
     mkdirSync(dirname(SERVICE_LOG), { recursive: true });
     const out = openSync(SERVICE_LOG, 'a');
-    try { spawn(process.execPath, [import.meta.path], { cwd: repoRoot, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: routeServiceEnv(process.env) }).unref(); }
+    try { spawnService(repoRoot, [], ['ignore', out, out]); }
     finally { closeSync(out); }
 }
 

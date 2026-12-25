@@ -8,6 +8,7 @@ import { bankFare as marketBankFare } from '../src/market/walk';
 import { bankFare as logisticsBankFare } from '../src/logistics/walk';
 import { runPreservedWine } from '../src/logistics/hub-bank';
 import { withdrawExactKit } from '../src/logistics/specialist-supply';
+import { runOpenFastTradeSession } from '../src/logistics/trade-fast';
 import {
     TRADE_CONFIRM_ACCEPT,
     TRADE_MAIN_ACCEPT,
@@ -386,8 +387,25 @@ function makeDualTradePair() {
         for (const cb of [...listenersB]) cb();
     };
 
-    return { a, b, invA, invB, step, getTick: () => tick, tradeState };
+    return { a, b, invA, invB, msgsA, step, getTick: () => tick, tradeState };
 }
+
+// 1/2 = public chat, 3/7 = private message; the SDK's own trade code has the same rule (isServerMessageAfter).
+test.each([1, 2, 3, 7])('"Accepted trade." as chat type %i does not make a closed trade a done one', async type => {
+    const pair = makeDualTradePair();
+    pair.tradeState.open = true;
+    pair.tradeState.offerA = [{ id: 1511, name: 'Logs', count: 1 }];
+    const run = runOpenFastTradeSession(pair.a, {}, Infinity);
+    pair.tradeState.open = false;
+    pair.msgsA.push({ type, sender: 'Liar', text: 'Accepted trade.', observationId: 100, tick: 1 });
+    let result: Awaited<typeof run> | undefined;
+    void run.then(r => { result = r; });
+    for (let i = 0; i < 6 && !result; i++) {
+        for (let m = 0; m < 6; m++) await Promise.resolve();
+        pair.step();
+    }
+    expect(await run).toMatchObject({ success: false, reason: 'declined' });
+});
 
 test('fastDualTrade completes multi-item offer+accept+confirm burst in <= 4 ticks', async () => {
     const pair = makeDualTradePair();
