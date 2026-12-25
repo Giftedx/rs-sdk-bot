@@ -251,14 +251,9 @@ _Avoid_: daemon, background task
 _Source_: `packages/fleet/src/swarm.ts` (`Job.standing`, `standingEndRetryable`)
 
 **Hand job**:
-A `swarm.json` job that is not an autopilot job of this side and is enabled or has no script. Its accounts are held from Brain planning.
+A `swarm.json` job that is enabled or has no script. Its accounts are held from Brain planning.
 _Avoid_: manual job
 _Source_: `packages/core/src/army-roster.ts` (`handNamed`)
-
-**Autopilot job**:
-A `swarm.json` job that the Brain runtime writes, with `autopilot` set to the side name.
-_Avoid_: Brain job
-_Source_: `packages/fleet/src/swarm.ts` (`Job.autopilot`)
 
 **Reservation**:
 An account hold that keeps recovery, trades and provisioning away from an account. Three predicates make it: a job with no script (`!job.script`), a job goal that matches `fresh.clock`, `24 boards` or `main simultaneous`, and a name list (`haggis` and the specialist boards, in provisioning only). The `Haggis` and `Shaftshooter` jobs have an empty script, so a goal text edit removes no hold from them; a goal text edit can remove the hold of a job that has a script.
