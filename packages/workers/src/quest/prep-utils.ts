@@ -429,6 +429,7 @@ export async function buyVialsOfWaterWithFallback(
  * Opens a make menu with `open`, clicks its `button` and waits for the product. True when `made` holds.
  * It waits for the button and not for any box: the kitten of Gertrude's Cat asks for food in a box of its own, and a click
  * before the menu shows is lost. A menu that is still open gets the click with no new `open`, which would close it.
+ * Cases extra:sweep-fenk (the lightning conductor) and extra:legends-prep-orb (the unpowered orb).
  */
 export async function makeFromMenu(s: Session, button: number, open: () => Promise<unknown>, made: () => boolean, tries = 5): Promise<boolean> {
     const shown = () => !!s.sdk.getDialog()?.options?.some(o => o.componentId === button);
