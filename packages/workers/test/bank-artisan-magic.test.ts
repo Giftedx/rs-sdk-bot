@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import * as coreBot from '../../core/src/bot';
 import { setEquipmentObserved } from '../../core/src/container-observation';
 import { waitTicks } from '../../core/src/ticks';
+import { xpForLevel } from '../../core/src/xp-curve';
 import * as walking from '../../core/src/walk';
 import { objId } from '../../practice/src/floor-bands';
 import { installSpellLocBridge, spellOnNativeLoc } from '../../../scripts/microbot-c-spell-loc';
@@ -52,6 +53,8 @@ import {
     runItemMagic,
     runOrbTrips,
     runTeleportMagic,
+    runTeleportStep,
+    teleportCastsTo,
     spellDelay,
     stageOwnedEquipment,
     talismanTarget,
@@ -322,6 +325,43 @@ describe('magic:teleport', () => {
             const r = await runTeleportMagic(s, t, { casts: 1, cap: 100 });
             expect(r.ok).toBe(true);
             expect(r.casts).toBe(1);
+        } finally {
+            clearInterval(timer);
+        }
+    });
+
+    test('a step to a level casts only what the level lacks, and none for a gap above its limit', () => {
+        const t = nativeTeleport('ardougne'), casts = (xp: number, most = 14) => teleportCastsTo(t, xp, 99, most);
+        // Magic after Watch Tower in five practice runs of the route.
+        expect([988_725, 994_037, 982_525, 988_550, 989_062].map(xp => casts(xp))).toEqual([7, 3, 11, 7, 7]);
+        expect([casts(xpForLevel(99)), casts(xpForLevel(99) - 1), casts(982_525, 10)]).toEqual([0, 1, 0]);
+    });
+
+    test('a step to a level ends without a failure at the level, and with no runes in reach', async () => {
+        const t = nativeTeleport('ardougne'), bank = { worldX: 2613, worldZ: 3092, level: 0, lifeId: 1 };
+        let tick = 0, xp = 994_037, player = { ...bank }, stock: Record<number, number> = { 563: 9, 555: 9 };
+        const inventory = () => Object.entries(stock).filter(([, n]) => n > 0).map(([id, count], slot) => ({ id: Number(id), count, slot }));
+        const listeners = new Set<() => void>();
+        const s: any = {
+            tick: () => tick, ended: new Promise(() => {}), onTick: (f: () => void) => { listeners.add(f); return () => listeners.delete(f); },
+            sdk: { getState: () => ({ player, inventory: inventory() }), getInventory: inventory, getEquipment: () => [], getSkillXp: () => xp, getSkill: () => ({ level: 99 }) },
+            bot: { dismissBlockingUI: async () => {} },
+            direct: async () => {
+                stock = { 563: stock[563]! - 2, 555: stock[555]! - 2 };
+                xp += 1_525;
+                player = { ...player, worldX: t.to.x, worldZ: t.to.z };
+                return { success: true };
+            },
+        };
+        const timer = setInterval(() => { tick++; for (const f of listeners) f(); }, 1);
+        const step = () => runTeleportStep(s, t, { casts: 14, cap: 200, members: true, toLevel: 99 });
+        try {
+            expect(await step()).toMatchObject({ ok: true, casts: 3, magicXp: 4_575 });
+            expect(stock).toEqual({ 563: 3, 555: 3 });
+            expect(await step()).toMatchObject({ ok: true, casts: 0, stop: 'level' });
+            xp = 990_000;
+            player = { ...bank };
+            expect(await step()).toMatchObject({ ok: true, casts: 0, stop: 'runes' });
         } finally {
             clearInterval(timer);
         }

@@ -9,7 +9,7 @@ import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/wor
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, MAGIC_99_STEP, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
     legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep, TELEGRAB_GLASS,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -339,6 +339,17 @@ describe('the cuts of an account order', () => {
         expect(row(cuts)).toMatchObject({ relogs: { xpPerRelog: 18_393 }, train: { toLevel: 99, xpPerTick: { realistic: 104.91 } } });
         expect([row(cuts).coins, row(cuts).minLevel, row(cuts).tools]).toEqual([undefined, undefined, undefined]);
         expect(row([]).train!.xpPerTick.realistic).toBeLessThan(60);
+    });
+
+    test('glass-relog closes the Magic gap of the missing Grab casts after Watch Tower, from laws that no later quest needs', () => {
+        const steps = (cuts: string[]) => (planRowSpec('watchtower', NEXT, cuts) as { steps: RowStep[] }).steps;
+        const top = steps(['glass-relog']).at(-1)!;
+        expect(top).toBe(MAGIC_99_STEP);
+        expect(steps(['glass-relog']).slice(0, -1)).toEqual(steps([]));
+        expect(parseStep(top.text)).toMatchObject({ args: ['magic', 'teleport', 'ardougne', '14', '200'], env: { MEMBERS: '1', TELEPORT_TO_LEVEL: '99' } });
+        // 14 casts take 28 laws. The holds and the 4 laws of Biohazard stay.
+        const held = runeHolds('biohazard', NEXT, planHolds(['glass-relog'])).lawrune!;
+        expect(top.needsOwnedMin! - 2 * 14).toBeGreaterThanOrEqual(held);
     });
 
     test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {

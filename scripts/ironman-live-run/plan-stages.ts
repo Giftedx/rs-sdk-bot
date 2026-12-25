@@ -1668,6 +1668,12 @@ export const RIVER_KIT_STEP: RowStep = {
     text: `${RIVER_FISH} FISH_KIT_ONLY=3109/3167 FISH_KIT_ALSO=1470,1472,1474,1476`,
     needsLevel: { skill: 'Fishing', level: 74 }, needsCoins: 4_500, extra: true, skipAtLevel: { skill: 'Fishing', level: 99 },
 };
+/** Without the Grab casts Magic ends Watch Tower 3 to 11 Ardougne Teleports below 99. They start at the Yanille bank, where
+ *  Biohazard takes its kit, and replace its walk to Ardougne. The laws are those beyond the holds of the later quests. */
+export const MAGIC_99_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts magic teleport ardougne 14 200 MEMBERS=1 TELEPORT_TO_LEVEL=99',
+    skipAtLevel: { skill: 'Magic', level: 99 }, needsOwnedId: LAW_RUNE, needsOwnedMin: 75,
+};
 /** Superheat Item for the bars of the nails, with the coal of the Mining Guild from Mining 60. */
 const NAIL_CASTS = 'GUILD_COAL=1 STEEL_SUPERHEAT=1';
 /** Almera's house, over White Wolf Mountain with Protect from Melee and the six earth runes of the quest. Without the runes the
@@ -1754,6 +1760,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     // Telekinetic Grab, so it visits no rune shop, and the laws of the Lundail trip cast teleports instead.
     'glass-relog': {
         'craft-flax': spec => ({ ...spec, steps: stepReplace(spec, ' TELEGRAB=1', ' SEAWEED_RELOG=1 SEAWEED_BATCH=18 BUCKETS=9').steps.filter(s => s.trains) }),
+        watchtower: spec => ({ ...spec, steps: [...spec.steps, MAGIC_99_STEP] }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
     // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,
