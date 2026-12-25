@@ -71,7 +71,7 @@ The board ticks are an ESTIMATE of the planner simulator on the rows and the ord
 | Id | Board ticks | State | What to do | Code place | Trap |
 |---|---:|---|---|---|---|
 | `slayer-quests-first` | 35,000 | branch | Play the nine late quest rows (`qp-free-late` to `qp-fenkenstrain`) after `pray-finish`, before Runecraft and Slayer. `next` and `orders.realistic` already do this | `questMoves`, `runeHolds` | Overall closes about 21,000 ticks later, near 252,000 (rank 1: 280,859). The gain ends when the nine rows take more than about 34,000 ticks (practice: 20,374 to 22,742). On practice the half step, between Runecraft and Slayer, saves 17,039/9,340/24,422 board ticks (51753172989, 51753199380) |
-| `fish-river-before-shilo` | 27,000 | #3616 | Fish and cook to 99 at the Lumbridge river (permanent fire 3245,3246) after `thieve-knights` and `sea-slug` | `fishing.ts`, row `fish-3t-shilo` | The row leaves 20 to 23 fish, not 266, so later rows need other food. The gain ends at about 5,600 ticks |
+| `fish-river-before-shilo` | 27,000 | switch | Give row `fish-3t-shilo` `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`, and play it after `thieve-knights` and `sea-slug` | `fishing.ts`, row `fish-3t-shilo` | 4,143/4,068/4,102 against 4,277/4,246/4,216 at Shilo (51752929176). The row leaves 20 to 23 fish, not 266, so later rows need other food. The gain ends at about 5,600 ticks |
 | `quests-bow-hunt-camp-99` | 21,000 | branch | Play `arrows-own` before `qp-frem-ikov-misc`, so that the limpwurt hunt shoots. End the dragon camp at Ranged 99 | `PRAYER_DRAGON_STEP`, `BONE_YARD_STEP` | Build both parts: the short camp after a melee hunt loses 9,964, and the bow hunt alone gives 1,230. The bone yard or the fourth Legends' Quest pick must give the Prayer |
 | `craft-relog-seaweed` | 18,500 | switch | Give row `craft-flax` `SEAWEED_RELOG=1 SEAWEED_BATCH=18 BUCKETS=9` in place of `TELEGRAB=1` and its law steps | row `craft-flax` | 8,533/8,535/8,533 from Crafting 66 to 99 against 11,319/11,320/11,318 (51750792015). The grabs gave 63,425 Magic XP, which is 39 casts or about 204 ticks |
 | `quests-viking-late` | 16,500 | branch | Play The Fremennik Trials at the end with Throne of Miscellania. Four Wilderness course laps replace its Agility XP | `SKILLS_FIRST_MOVES`, `agility/courses.ts` | Player killers at the course are not measured. Keep 107 Quest Points at Legends' Quest. The gain is 9,070 on `next` |
@@ -147,6 +147,16 @@ A relog costs 6 ticks on each open board (`packages/core/src/relog-cost.ts`) and
 - The planner charges the relogs of `knight-coins` (14), `thieve-knights` (one for each 14,209 XP), `slayer-99` (9) and `monkey-madness` (1). It does not charge the session logins of the runner.
 - A takeover is not a relog, but it costs more. The clock of the old player runs through a gap of 23 ticks or more, and the stun stays.
 - A logged-out wait pays when it is longer than 6 ticks plus the login (`relogBeatsWait`).
+
+## Crash charge
+
+A process that dies leaves the character alone in the world. `bun tools/cut-sweep.ts <row> --hydrate-run <run> --crash` plays such a stop on practice (runs 51764007352, 51764777794, 51771025808 and 51775199885, seeds 7 and 9).
+
+- The server takes the character out 500 ticks after the client is gone (148 of 163 stops). A fight holds it for up to 1,000 ticks (15 stops).
+- 13 of the 163 accounts died in that time, all in `slayer-99`, `monkey-madness` and `qp-troll-chain`. A death empties the pack: the coins, the enchanted gem, the monkey bones.
+- A crash costs a row 534 ticks in the median of 73 stops (302 to 3,190). A planned stop costs -2 to 126 ticks in the median of three sweeps.
+- These stops do not go on: `underground-pass` at 75% (a planned stop fails there too), `qp-troll-chain` at 75% (the way out of Troll Stronghold) and at 50% after a death, `monkey-madness` at 75% with no Prayer points, and `qp-frem-ikov-misc` at 50% on seed 9.
+- **Gap:** no stop has played a restart within the 500 ticks, where the new login takes the standing character over. The watchdog looks each 5 minutes, which is 750 ticks.
 
 ## Contested sites and shop shelves
 
