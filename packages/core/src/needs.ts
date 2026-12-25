@@ -120,6 +120,9 @@ function runNeeds(r: NeedRun): Need[] {
     return out;
 }
 
+/** A pull request of the repository's owner. Each other person can choose its title and its branch name. */
+export const isOwnPr = (p: { author?: string; url?: string }): boolean => !!p.author && p.author === /github\.com\/([^/]+)\//.exec(p.url ?? '')?.[1];
+
 /** What needs a person or an agent now, the costliest first. An empty list means that nothing does. */
 export function needs(f: NeedFacts, now: number): Need[] {
     const out: Need[] = [], add = (id: string, panel: NeedPanel, text: string) => out.push({ id, text, panel });

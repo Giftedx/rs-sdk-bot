@@ -22,6 +22,8 @@ export type LiveRun = { name: string; files: readonly string[]; unknown?: true; 
 // target (see bunfigPreloadOnly below). That change installs nothing.
 // `scriptsOnly`: the incoming package.json files that change only their `scripts` (scriptsOnlyChange). That change
 // installs nothing.
+// `typesOnly`: the incoming package.json files and bun.lock change only type packages (typesOnlyChange). No program loads one,
+// so the new code runs before `bun install`.
 export type UpdateInput = {
     branch: string;
     ahead: number;
@@ -35,6 +37,7 @@ export type UpdateInput = {
     vendorRelease?: readonly string[];
     bunfigPreloadOnly?: boolean;
     scriptsOnly?: readonly string[];
+    typesOnly?: readonly string[];
 };
 // The merged text that an update wrote over a delivery's file, by path: the hash of that text and the delivery task.
 export type RebasedFiles = Record<string, { hash: string; taskId: string }>;
@@ -163,6 +166,13 @@ export function scriptsOnlyChange(before: string, after: string): boolean {
     try { return lf(before) !== lf(after) && rest(before) === rest(after); } catch { return false; }
 }
 
+// A package of types holds declarations for the type check: `@types/...`, and the `...-types` that they need. In package.json
+// and in bun.lock each one stands on a line of its own.
+export function typesOnlyChange(before: string, after: string): boolean {
+    const rest = (s: string) => lf(s).split('\n').filter(l => !/^\s*"(?:@types\/[\w.-]+|[\w.-]+-types)":/.test(l)).join('\n');
+    return lf(before) !== lf(after) && rest(before) === rest(after);
+}
+
 // The preload paths that `after` names and `before` does not, relative to the repository root.
 export function addedPreloads(before: string, after: string): string[] {
     const paths = (s: string) => new Set(lf(s).split('\n').filter(l => /^\s*preload\s*=/.test(l)).flatMap(l => [...l.matchAll(/"([^"]+)"/g)].map(m => m[1]!.replace(/^\.\//, ''))));
@@ -233,7 +243,14 @@ export function readCheckout(git: Git, root: string, target: string): Omit<Updat
         const before = git('show', `HEAD:${f}`), after = git('show', `${target}:${f}`);
         return before.ok && after.ok && scriptsOnlyChange(before.out, after.out);
     });
-    return { ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }), ...(scriptsOnly.length ? { scriptsOnly } : {}) };
+    const typesOnly = incoming.filter(f => /(?:^|\/)(?:package\.json|bun\.lock)$/.test(f)).filter(f => {
+        const before = git('show', `HEAD:${f}`), after = git('show', `${target}:${f}`);
+        return before.ok && after.ok && typesOnlyChange(before.out, after.out);
+    });
+    return {
+        ahead, behind, incoming, dirty, ...(bunfigPreloadOnly === undefined ? {} : { bunfigPreloadOnly }),
+        ...(scriptsOnly.length ? { scriptsOnly } : {}), ...(typesOnly.length ? { typesOnly } : {}),
+    };
 }
 
 export const REBASED_FILE = join('.practice', 'live-update-rebased.json');

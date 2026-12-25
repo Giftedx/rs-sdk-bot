@@ -18,5 +18,11 @@ updates:
       interval: "daily"
     open-pull-requests-limit: 5
     groups:
-      compatible-bun:
+      # No program loads a type package, so merge-dependabot.yml merges this group and it goes live by itself. The compiler
+      # needs `bun install` on the PC, so the person or agent who runs that merges its pull request.
+      types:
+        patterns: ["@types/*"]
+        update-types: ["minor", "patch"]
+      compiler:
+        patterns: ["typescript*"]
         update-types: ["minor", "patch"]

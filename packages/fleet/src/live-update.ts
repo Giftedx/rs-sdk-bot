@@ -33,6 +33,7 @@ export {
     readRebased,
     rebasableDeliveryEdits,
     scriptsOnlyChange,
+    typesOnlyChange,
 } from './live-update/inspect';
 
 export { SDK } from './live-update/vendor';

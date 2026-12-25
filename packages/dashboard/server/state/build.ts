@@ -6,7 +6,7 @@ import { coordinationView } from '../../coordination';
 import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, rowOrder, scoreboardView } from '../../fleet-view';
 import { flowView } from '../../flow';
 import { GEAR_TARGETS } from '../../goal-details';
-import { GOAL_RECEIPTS, goalPlan, goalProgress, questPointObservation, type GoalInputs } from '../../goals';
+import { GOAL_RECEIPTS, goalCards, goalPlan, questPointObservation, type GoalInputs } from '../../goals';
 import { projectItemExamine } from '../../item-examine';
 import { itemPrice, projectItemPrices, type ItemPrices, type PriceIdentity } from '../../item-prices';
 import { CONTROL_STRIP_BOT } from '../../publish-relay';
@@ -288,7 +288,7 @@ function buildState() {
             }
             return out;
         })()};
-    const progress=goalProgress({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard,splits:raceSplits(now)},goalInputs);
+    const progress=goalCards({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard,splits:raceSplits(now)},goalInputs);
     // The quest journals travel as one list and each bot's finished and started ids (quest-pack.ts); the page expands them.
     const packedQuests = packQuests(bots as any[]);
     const rows = packedQuests.bots.map(b => { const row = { ...b }; for (const key of UNREAD_ROW_KEYS) delete row[key]; return row; });

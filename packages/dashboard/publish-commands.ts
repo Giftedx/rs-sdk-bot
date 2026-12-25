@@ -166,7 +166,8 @@ function writeTextAtomic(file: string, content: string): void {
 }
 
 // The owner's request ledger (research/owner-requests.md): one numbered row appended atomically to its first table.
-export function appendOwnerRequestSync(root: string, text: string): { id: number } {
+export type RequestSender = 'the hosted dashboard' | 'the dashboard on this PC, which any program of this PC can use';
+export function appendOwnerRequestSync(root: string, text: string, sender: RequestSender = 'the hosted dashboard'): { id: number } {
  const file = join(root, REQUEST_FILE), lines = readFileSync(file, 'utf8').split(/\r?\n/);
  const row = (l: string) => /^\|\s*\d+\s*\|/.test(l);
  let max = 0, last = -1, header = -1;
@@ -178,7 +179,7 @@ export function appendOwnerRequestSync(root: string, text: string): { id: number
  }
  if (header < 0) throw Error('owner request ledger has no table');
  const id = max + 1, clean = text.replace(/\s+/g, ' ').replace(/\|/g, '/').trim();
- lines.splice((last >= 0 ? last : header + 1) + 1, 0, `| ${id} | "${clean}" | NOT STARTED | Sent from the hosted dashboard | Triage: name the goal, the useful output and its consumer |`);
+ lines.splice((last >= 0 ? last : header + 1) + 1, 0, `| ${id} | "${clean}" | NOT STARTED | Sent from ${sender} | Triage: name the goal, the useful output and its consumer |`);
  writeTextAtomic(file, lines.join('\n'));
  return { id };
 }
@@ -187,8 +188,9 @@ export async function appendOwnerRequest(
  root: string,
  text: string,
  planWrite: <T>(action: () => T | Promise<T>) => Promise<T> = a => withPlanWrite(a, liveRoot(root)),
+ sender?: RequestSender,
 ): Promise<{ id: number }> {
- return planWrite(() => appendOwnerRequestSync(root, text));
+ return planWrite(() => appendOwnerRequestSync(root, text, sender));
 }
 
 function canonicalJson(value: unknown): string {
@@ -292,7 +294,7 @@ function isAccountDeadInFleetState(root: string, account: string): boolean {
  return false;
 }
 
-export type ApplyContext = { root: string; now?: number; planWrite?: <T>(action: () => T | Promise<T>) => Promise<T> };
+export type ApplyContext = { root: string; now?: number; sender?: RequestSender; planWrite?: <T>(action: () => T | Promise<T>) => Promise<T> };
 export type Outcome = { status: string; note: string | null };
 // A reviewed outcome, never a thrown error, so the receipt tells the owner what happened.
 export async function applyCommand(cmd: Command, ctx: ApplyContext): Promise<Outcome> {
@@ -380,7 +382,7 @@ export async function applyCommand(cmd: Command, ctx: ApplyContext): Promise<Out
    return { status: 'stop-cleared', note: 'the fleet starts again within 5 minutes; to start it now, run on the PC: schtasks /Run /TN rs-sdk-coordinator-watchdog' };
   }
   case 'request': {
-   const { id } = await appendOwnerRequest(ctx.root, cmd.text ?? '', planWrite);
+   const { id } = await appendOwnerRequest(ctx.root, cmd.text ?? '', planWrite, ctx.sender);
    return { status: 'request-recorded', note: `row ${id} in ${REQUEST_FILE}` };
   }
   case 'override-account': {
