@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { oneName, Refusal, runTool, toolArgs } from '../packages/core/src/known-name';
 import { repoRoot } from '../packages/core/src/practice-paths';
-import { costWithoutLuck, type FinishedRun, finishedSplits, LOST_ROWS, type Race } from '../packages/planner/src/race-splits';
+import { costWithoutLuck, type FinishedRun, finishedSplits, LOST_ROWS, overallWords, type Race } from '../packages/planner/src/race-splits';
 import { withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
 import { readRace } from './race-read';
 
@@ -19,10 +19,10 @@ const USAGE = `Usage: bun tools/race.ts [account] [--lost] [--json]
               Drop luck does not count. Each line ends with the row id for tools/ironman-stage-review.ts
   --json      the data that the dashboard reads`;
 
-/** An Overall time against rank 1. A forecast is level with rank 1 while the difference is smaller than its usual miss. */
-const against = (ticks: number, target: NonNullable<Race['target']>, miss = 0) => {
-    const diff = ticks - target.ticks;
-    return `${!diff || Math.abs(diff) < miss ? 'level with' : `${n(Math.abs(diff))} ticks ${diff < 0 ? 'ahead of' : 'behind'}`} rank 1 ${target.name} (${n(target.ticks)})`;
+/** An Overall time and what it is set against: `249,136: rank 1, 31,723 ticks ahead of rank 2 rival (280,859)`. */
+const overallText = (race: Race, account: string, ticks: number, miss: number | null = null) => {
+    const words = overallWords(race, account, ticks, miss ?? 0);
+    return `${n(ticks)}${miss === null ? '' : `, give or take ${n(miss)}`}${words && `: ${words}`}`;
 };
 const splitLine = (mark: string, s: { label: string; ticks: number | null; delta: number | null }) =>
     `  ${mark} ${s.label.padEnd(12)} ${(s.ticks === null ? '-' : n(s.ticks)).padStart(9)} ${signed(s.delta).padStart(10)}`;
@@ -32,7 +32,7 @@ function finishedText(race: Race, f: FinishedRun): string {
     const best = race.best!, overall = f.times.overall!;
     return [
         `${f.account}  finished  score ${n(f.score)} (${f.account === best.account ? 'our best' : `${signed(f.score - best.score)} against ${best.account}`})`,
-        ...race.target ? [`  Overall at ${n(overall)}: ${against(overall, race.target)}`] : [],
+        ...race.target ? [`  Overall at ${overallText(race, f.account, overall)}`] : [],
         ...finishedSplits(f, best).map(s => splitLine('x', s)),
     ].join('\n');
 }
@@ -69,7 +69,7 @@ export function raceText(race: Race, only?: string): string {
     for (const r of runs) {
         out.push(`${r.account}  ${r.state}  clock ${n(r.clock)}  boards ${r.done}/${r.splits.length}  score ${r.score === null ? 'not known' : n(r.score)}${r.delta === null ? '' : ` (${signed(r.delta)} against ${race.best!.account})`}`);
         const overall = r.splits.find(s => s.id === 'overall')!;
-        if (overall.ticks !== null) out.push(`  Overall ${overall.state === 'done' ? 'at' : 'forecast at'} ${n(overall.ticks)}${r.miss === null ? '' : `, give or take ${n(r.miss)}`}${race.target ? `: ${against(overall.ticks, race.target, r.miss ?? 0)}` : ''}`);
+        if (overall.ticks !== null) out.push(`  Overall ${overall.state === 'done' ? 'at' : 'forecast at'} ${overallText(race, r.account, overall.ticks, r.miss)}`);
         if (r.source && overall.state !== 'done') out.push(`  row ticks from ${r.source}`);
         if (r.note) out.push(`  held: ${r.note}`);
         if (r.stage) {

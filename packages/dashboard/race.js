@@ -106,13 +106,15 @@
     }
     function visitorRace(sent) {
         const sum = times => Object.values(times).reduce((all, t) => all + t, 0), best = sent.best && { ...sent.best, score: sum(sent.best.times) };
+        const place = ticks => ticks == null ? null : { name: '', ticks }, first = { target: place(sent.target), second: place(sent.second) };
         const run = ({ account, state, clock, times, forecast, seen }) => {
             const splits = Object.entries(times).map(([id, ticks]) => ({ id, label: label(id), state: ticks == null ? 'open' : 'done', ticks, delta: ticks == null || best?.times[id] == null ? null : ticks - best.times[id], rank: null, leader: null }))
                 .sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity) || a.label.localeCompare(b.label));
             const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times), finish = times.overall ?? forecast?.ticks;
-            return { account, state, clock, seen, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: finish == null || sent.target == null ? null : finish - sent.target, forecast: forecast?.ticks, miss: forecast?.miss };
+            const rival = rivalOf(first, account, times.overall)?.ticks;
+            return { account, state, clock, seen, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: finish == null || rival == null ? null : finish - rival, forecast: forecast?.ticks, miss: forecast?.miss };
         };
-        return { visitor: true, at: sent.at, target: sent.target == null ? null : { name: '', ticks: sent.target }, best, finished: best ? [best] : [], faults: [], runs: sent.runs.map(run) };
+        return { visitor: true, at: sent.at, ...first, best, finished: best ? [best] : [], faults: [], runs: sent.runs.map(run) };
     }
     const runs = state => raceOf(state)?.runs || [];
     const find = (state, name) => runs(state).find(r => r.account.toLowerCase() === String(name ?? '').toLowerCase()) || null;
@@ -136,8 +138,17 @@
     const laneEnd = (race, r) => 1.01 * Math.max(1, r.clock, r.forecast ?? 0, race.target?.ticks ?? 0, ...r.splits.map(s => s.ticks ?? 0), ...Object.values(race.best?.times ?? {}));
     const share = (v, end) => percent(v, end).toFixed(2) + '%';
     const boards = n => `${n} board${n === 1 ? '' : 's'}`;
-    /** Rank 1 on Overall and its ticks. A visitor's race does not name it. */
-    const rankOne = target => `rank 1 ${target.name || 'at'} ${num(target.ticks)}`;
+    /**
+     * The Overall time that a run is set against: rank 1, or rank 2 when the run holds rank 1 itself. It has no ticks when no
+     * other account has finished. A visitor's race names no account, so there the finish of the run tells.
+     */
+    function rivalOf({ target, second }, name, finish) {
+        if (!target) return null;
+        const first = target.name ? nameKey(target.name) === nameKey(name) : target.ticks === finish;
+        return first ? { ...second, rank: 2 } : { ...target, rank: 1 };
+    }
+    /** The rival in words: its rank, its name and its ticks. */
+    const rankAt = rival => `rank ${rival.rank} ${rival.name || 'at'} ${num(rival.ticks)}`;
 
     /** The words of the head card that move with the clock. tick() and the first markup take them from here. */
     function clockWords(race, clock, tickMs) {
@@ -152,13 +163,14 @@
      * Right: does this run take Overall from rank 1, and how sure is the forecast? With no forecast: how long can it still take?
      */
     function headCard(state, race, r) {
-        const o = overall(r), target = race.target, finish = o?.ticks ?? r.forecast, goal = target && r.toBeat != null && finish != null, final = o?.state === 'done';
+        const o = overall(r), finish = o?.ticks ?? r.forecast, final = o?.state === 'done', rival = rivalOf(race, r.account, o?.ticks), goal = rival && r.toBeat != null && finish != null;
         const cost = r.state === 'playing' ? `+${r.open} a tick, ${boards(r.open)} open` : r.state === 'done' ? `all ${boards(r.splits.length)} done` : `clock stands, ${r.open} open`;
         const words = clockWords(race, r.clock, state.world?.tickMs), say = (key, tag = 'span', more = '') => `<${tag}${more} data-race-say="${key}">${esc(words[key])}</${tag}>`;
-        const sure = final ? rankOne(target) : tooClose(r) ? 'too close to call' : r.miss == null ? '' : `give or take ${num(r.miss)}`;
-        const about = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(finish)} ticks, ${margin(r.toBeat)}, ${rankOne(target)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
-        const right = goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead of' : 'behind'} rank 1${final ? '' : ', forecast'}</span>${sure && `<span>${esc(sure)}</span>`}`
-            : target ? `${say('left', 'strong')}${say('take')}<span>${esc(rankOne(target))}</span>` : '';
+        const sure = final ? rankAt(rival) : tooClose(r) ? 'too close to call' : r.miss == null ? '' : `give or take ${num(r.miss)}`;
+        const about = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(finish)} ticks, ${margin(r.toBeat)}, ${rankAt(rival)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
+        const right = rival?.rank === 2 ? `<strong class="ahead">Rank 1</strong><span>${goal ? versus(r.toBeat, 'rank 2') : 'on Overall'}</span>${goal ? `<span>${esc(sure)}</span>` : ''}`
+            : goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead of' : 'behind'} rank 1${final ? '' : ', forecast'}</span>${sure && `<span>${esc(sure)}</span>`}`
+            : rival ? `${say('left', 'strong')}${say('take')}<span>${esc(rankAt(rival))}</span>` : '';
         const age = r.state !== 'done' && ageOf(state, race) > STALE_MS ? `<span>data ${old(ageOf(state, race))} old</span>` : '';
         return `<div class="rc-head ${r.state}"><div>${live(r.clock, 'rc-time')}${say('played')}<span class="rc-cost">${cost}</span><span>${STATE[r.state] || esc(r.state)}</span></div><div title="${esc(about)}">${right}${age}</div>${goal && !final ? say('goal', 'p', ' class="rc-goal"') : ''}</div>`;
     }
@@ -211,7 +223,7 @@
             t == null && s.id === 'overall' && r.forecast != null ? `forecast finish at ${num(r.forecast)} ticks` : '',
             best && s.delta != null ? `${signed(s.delta)} ticks against ${best}` : '',
             s.rank ? `rank ${s.rank} on the Iron Man board` : '',
-            s.leader ? `board leader ${s.leader.name}${s.leader.done ? ` at ${num(s.leader.ticks)}` : ', not complete'}` : '',
+            s.leader && s.rank !== 1 ? `board leader ${s.leader.name}${s.leader.done ? ` at ${num(s.leader.ticks)}` : ', not complete'}` : '',
         ].filter(Boolean).join('\n');
         const mark = (cls, v) => v == null ? '' : `<i class="${cls}" style="left:${share(v, end)}"></i>`;
         const gap = was != null && t != null && was !== t ? `<i class="rc-gap ${pace(t - was)}" style="left:${share(Math.min(was, t), end)};right:${(100 - percent(Math.max(was, t), end)).toFixed(2)}%"></i>` : '';
@@ -325,10 +337,10 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
             if (fresh.length) items.push({ account, ...item(fresh) });
         };
         for (const r of race.runs) look(r.account, r.splits.filter(s => s.state === 'done').map(s => s.id), fresh => ({
-            boards: r.splits.filter(s => fresh.includes(s.id)).map(s => ({
-                id: s.id, label: s.label, ticks: s.ticks,
-                delta: s.id === 'overall' && race.target ? r.toBeat : s.delta, against: s.id === 'overall' && race.target ? versus(r.toBeat, 'rank 1') : versus(s.delta, best),
-            })), open: r.open, score: r.score, over: r.state === 'done', place: placeOf(race, r),
+            boards: r.splits.filter(s => fresh.includes(s.id)).map(s => {
+                const rival = s.id === 'overall' ? rivalOf(race, r.account, s.ticks) : null;
+                return { id: s.id, label: s.label, ticks: s.ticks, delta: rival ? r.toBeat : s.delta, against: rival ? versus(r.toBeat, `rank ${rival.rank}`) : versus(s.delta, best) };
+            }), open: r.open, score: r.score, over: r.state === 'done', place: placeOf(race, r),
         }));
         // A run leaves the live list when its job ends: its last boards stand in the list of the finished runs.
         for (const f of race.finished) if (!race.runs.some(r => r.account === f.account)) look(f.account, Object.keys(f.times), fresh => ({
@@ -404,7 +416,7 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         const leaders = Object.fromEntries((race.runs[0]?.splits || []).map(s => [s.id, s.leader]));
         const ids = Object.keys(run.times).sort((a, b) => (run.times[a] ?? Infinity) - (run.times[b] ?? Infinity) || label(a).localeCompare(label(b)));
         // With an unknown finish the run has no numbers after its own clock.
-        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best: race.best?.account, target: race.target, tickMs: state.world?.tickMs || 400,
+        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best: race.best?.account, target: race.target, first: rivalOf(race, run.name, run.times.overall), tickMs: state.world?.tickMs || 400,
             ranks: Object.fromEntries((run.live?.splits || []).map(s => [s.id, s.rank])), curve: rival ? gapCurve(run, rival, known(run) ? end : run.clock) : [] };
     }
 
@@ -416,7 +428,7 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         return [
             t == null ? `${label(id)} is open` : `${label(id)}: ${m.run.done.has(id) ? 'done' : 'forecast'} at ${num(t)}, ${span(t, m.tickMs)}`,
             g == null ? '' : t == null ? `${m.rival.by?.[id] ?? m.rival.name} finished it at ${num(g)}` : `${versus(t - g, m.rival.by?.[id] ?? m.rival.name)} (${num(g)})`,
-            m.ranks[id] ? `rank ${m.ranks[id]}` : '', lead?.done ? `rank 1 is ${lead.name} at ${num(lead.ticks)}` : '',
+            m.ranks[id] ? `rank ${m.ranks[id]}` : '', lead?.done && m.ranks[id] !== 1 ? `rank 1 is ${lead.name} at ${num(lead.ticks)}` : '',
         ].filter(Boolean).join(' · ');
     }
 
@@ -472,12 +484,13 @@ ${total(m)}</div>`;
     const trackButton = (state, r) => trackModel(state, r?.account)?.rival ? `<button class="rc-open" data-op="race-track" aria-label="Open the race track${r ? ` of ${esc(r.account)}` : ''}">Race track</button>` : '';
 
     function overallFact(m) {
-        const t = m.run.times.overall, target = m.target;
-        if (!target) return '';
-        if (t == null) return `<small>Overall, ${esc(rankOne(target))}</small><strong data-rt="left"></strong><small data-rt="left-say"></small>`;
-        const final = m.run.done.has('overall'), miss = m.run.live?.miss, close = !final && miss != null && Math.abs(t - target.ticks) < miss;
+        const t = m.run.times.overall, rival = m.first;
+        if (!rival) return '';
+        if (t == null) return `<small>Overall, ${esc(rankAt(rival))}</small><strong data-rt="left"></strong><small data-rt="left-say"></small>`;
+        const final = m.run.done.has('overall'), miss = m.run.live?.miss, gap = rival.ticks == null ? null : t - rival.ticks, close = !final && miss != null && Math.abs(gap) < miss;
         const left = final ? `finished at ${num(t)}` : `forecast ${num(t)}${miss == null ? '' : `, give or take ${num(miss)}`}`;
-        return `<small>Overall against rank 1${target.name ? ', ' + esc(target.name) : ''}</small><strong class="${close ? '' : pace(t - target.ticks)}">${margin(t - target.ticks)}</strong><small title="${esc(rankOne(target))}">${close ? 'too close to call: ' : ''}${left}</small>`;
+        if (gap == null) return `<small>Overall</small><strong class="ahead">Rank 1</strong><small>${left}</small>`;
+        return `<small>Overall against rank ${rival.rank}${rival.name ? ', ' + esc(rival.name) : ''}</small><strong class="${close ? '' : pace(gap)}">${margin(gap)}</strong><small title="${esc(rankAt(rival))}">${close ? 'too close to call: ' : ''}${left}${rival.rank === 2 ? ', rank 1' : ''}</small>`;
     }
 
     /** Puts the clock line at `clock` and moves every number, lane and mark that follows it. */

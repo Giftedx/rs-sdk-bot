@@ -273,8 +273,8 @@ const RACE_BOARDS=['overall',...publicBoards.categoriesAfterOverall.filter(n=>n!
 export interface PublicRace{
  /** When the server read these numbers. The page counts the ticks since then. */
  at:number;
- /** The Overall ticks of rank 1. */
- target:number|null;
+ /** The Overall ticks of rank 1 and of rank 2: a run that holds rank 1 is set against rank 2. */
+ target:number|null;second:number|null;
  best:{account:string;times:Record<string,number|null>}|null;
  /**
   * `times` holds the finish of each closed board, and null for an open one. `forecast` is the Overall finish of a run that
@@ -294,7 +294,7 @@ export function publicRace(race:Race):PublicRace{
   return finish===null?null:{ticks:finish,miss:ticks(r.miss)};
  };
  const {best}=race;
- return{at:race.at,target:ticks(race.target?.ticks),best:best?{account:best.account,times:times(id=>best.times[id])}:null,
+ return{at:race.at,target:ticks(race.target?.ticks),second:ticks(race.second?.ticks),best:best?{account:best.account,times:times(id=>best.times[id])}:null,
   runs:race.runs.map(r=>({account:r.account,state:r.state==='playing'||r.state==='done'?r.state:'waiting',clock:ticks(r.clock)??0,
    times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;}),forecast:forecast(r)}))};
 }

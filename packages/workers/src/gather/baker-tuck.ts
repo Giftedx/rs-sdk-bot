@@ -17,6 +17,7 @@
 // - A steal sets %marketthief_cake: the Baker's shop calls the guards for 1,500 logged-in ticks (BAKER_LOCK_TICKS).
 import type { Session } from '../../../core/src/inprocess';
 import { countWhere } from '../../../core/src/inventory-count';
+import { plannedWait } from '../../../core/src/session-stand';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
 import { geometricStallSight, ownerSeesTile, stallRecipes, stallSight, tileWatchedNextTick, type BakerNpc, type StallRecipe, type StallSight } from './stall-sight';
@@ -290,6 +291,7 @@ export async function stealAtBakerTuck(s: Session, o: TuckOptions): Promise<Tuck
                 const guard = !halt && !combat.inCombat && !!stall && tileWatchedNextTick(activeTile, npcs, { ...recipe, owners: [] }, sight, 0);
                 const owner = !halt && !combat.inCombat && !!stall && bakerSeesTile(activeTile, npcs, ownerSight);
                 if (guard) guardTicks++;
+                if (guard || owner) plannedWait(s);
                 const step = tuckTick({ pending, tick: s.tick(), loot: loot(), stallUp: !!stall, guard: guard || owner || combat.inCombat || halt });
                 if (step.result === 'stolen') {
                     stolen++;

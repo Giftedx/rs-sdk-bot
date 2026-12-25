@@ -491,7 +491,7 @@ export const SKILLS = ['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', '
 // A fight for a drop the quest needs (Scorpion Catcher's Jailer and its jail key) uses the method the account can use
 // now. The order is: the worn bow with fitting arrows in the ammo slot; the bow and fitting arrows from the pack, wielded
 // first; the strongest strike spell whose runes the pack and a staff cover for one cast (magicKit), one cast every five
-// ticks; then melee: a worn weapon that is not a bow, a melee weapon from the pack (wielded first), or the fists of an
+// ticks; then melee: the best melee weapon of the hand and the pack (wielded first), or the fists of an
 // unarmed account, attacked on the bow's cadence. The fight chooses the method again each tick, so an empty quiver turns
 // it to the strike spell or the blade. With the target in view and no usable method (a worn bow with no arrows, no strike
 // runes and no melee weapon in the pack), the fight returns a refusal. The bows are GIANT_BOWS: the core BOWS list of attackNpc
@@ -519,6 +519,8 @@ export function createQuestEngagement() {
 export type DropFightGround = { x: number; z: number; id: number };
 export type DropFightIO = {
     tick(): number; worn(): DropFightItem[]; pack(): DropFightItem[]; ranged(): number; magic(): number;
+    /** The best of `owned` for melee that the account can wield (sweep-plan.ts fireMeleeWeapon, which this file does not load). */
+    blade?(owned: readonly DropFightItem[]): number | undefined;
     target(): DropFightTarget | undefined; engaged(target: DropFightTarget): boolean;
     drop(): DropFightGround | undefined; held(): boolean;
     equip(item: DropFightItem): Promise<void>; attack(target: DropFightTarget): Promise<void>;
@@ -537,7 +539,7 @@ const objName = (id: number): string => objPack().get(id) ?? '';
 const isRangedWeapon = (id: number): boolean => bowLevel(id) !== undefined || wornWeaponStyle(id) === 'ranged';
 const isMeleeWeapon = (id: number): boolean => !objName(id).startsWith('cert_') && !isRangedWeapon(id) && MELEE_NAME.test(objName(id));
 const bowLevel = (id: number): number | undefined => GIANT_BOWS.find(t => (t.ids as readonly number[]).includes(id))?.level;
-export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number, magic: number): DropFightMethod | null {
+export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number, magic: number, best?: number): DropFightMethod | null {
     const weapon = worn.find(i => i.slot === WEAPON_SLOT);
     const ammo = worn.find(i => i.slot === AMMO_SLOT && i.count > 0);
     const wornLevel = weapon ? bowLevel(weapon.id) : undefined;
@@ -560,10 +562,13 @@ export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly D
         const staff = kit.staff !== undefined && !worn.some(i => i.id === kit.staff) ? pack.find(i => i.id === kit.staff) : undefined;
         return staff ? { kind: 'magic', kit, wield: staff } : { kind: 'magic', kit };
     }
-    // Melee: a worn weapon that is not a bow, else a melee weapon from the pack, else the fists of an unarmed account.
-    // A worn bow with no ammunition cannot hit, so only a pack weapon gives it melee.
-    if (weapon && !isRangedWeapon(weapon.id)) return { kind: 'melee' };
-    const blade = pack.find(i => i.count > 0 && isMeleeWeapon(i.id));
+    // Melee: the `best` weapon when the pack holds it, else a worn weapon that is not a bow, else a melee weapon from the
+    // pack, else the fists of an unarmed account. The first melee weapon of the pack can be a pickaxe for a later quest: the
+    // Jailer took 51 to 216 ticks with it (mean 136) and 51 to 63 with a scimitar. A worn bow with no ammunition cannot hit,
+    // so only a pack weapon gives it melee.
+    const better = weapon?.id === best ? undefined : pack.find(i => i.count > 0 && i.id === best);
+    if (weapon && !isRangedWeapon(weapon.id) && !better) return { kind: 'melee' };
+    const blade = better ?? pack.find(i => i.count > 0 && isMeleeWeapon(i.id));
     if (blade) return { kind: 'melee', wield: blade };
     return weapon ? null : { kind: 'melee' };
 }
@@ -588,7 +593,7 @@ export async function fightForDrop(io: DropFightIO, ticks: number): Promise<Drop
         const g = io.drop(), n = io.target();
         if (g) { if (t % 3 === 0) await io.pickup(g); }
         else if (n) {
-            const m = dropFightMethod(io.worn(), io.pack(), io.ranged(), io.magic());
+            const worn = io.worn(), pack = io.pack(), m = dropFightMethod(worn, pack, io.ranged(), io.magic(), io.blade?.([...worn, ...pack]));
             if (!m) return { ok: false, detail: DROP_FIGHT_REFUSAL, methods, ticks: io.tick() - t0 };
             if (methods[methods.length - 1] !== m.kind) methods.push(m.kind);
             if (m.wield) {

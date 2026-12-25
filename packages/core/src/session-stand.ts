@@ -13,6 +13,10 @@
 // legit stretch reached, with a margin of 2 ticks.
 import { isAnyWindowOpen } from './windows';
 
+const planned = new WeakMap<object, () => void>();
+/** A worker that waits on purpose after its commands (a thief whose stall the owner watches) starts a new stretch with this. */
+export const plannedWait = (session: object): void => planned.get(session)?.();
+
 export const STAND_TICKS = 25;
 /** The accepted commands a stand needs: one command and a wait is a planned wait, not a stand. */
 export const STAND_COMMANDS = 2;
@@ -354,6 +358,7 @@ export function createStandWatch(o: { limit?: number; commands?: number } = {}) 
     };
 
     return {
+        reset,
         command(t: number, action: { type?: unknown; x?: unknown; z?: unknown }, ok: boolean): void {
             const type = String(action?.type ?? '');
             if (!ok || !type || FREE.has(type)) return;
@@ -424,6 +429,7 @@ export function startStandWatch(
     const limit = opts.limit ?? standTicksNow();
     if (limit <= 0 || typeof s.onCommand !== 'function') return { stop() {} };
     const w = createStandWatch({ limit });
+    planned.set(s, w.reset);
     let stopped = false;
     const offCommand = s.onCommand((sentAt, action, result) => {
         w.command(sentAt, (action ?? {}) as { type?: unknown }, (result as { success?: unknown } | null)?.success !== false);
@@ -438,6 +444,7 @@ export function startStandWatch(
     function stop() {
         if (stopped) return;
         stopped = true;
+        planned.delete(s);
         offTick();
         offCommand();
     }
