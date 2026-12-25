@@ -10,7 +10,7 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { Session } from '../../../core/src/inprocess';
 import { readStatusRow } from '../../../core/src/practice-paths';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
-import { canSessionLootGroundItem } from '../../../core/src/loot';
+import { canSessionLootGroundItem, guardGatedSession } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, walkRoute, FAR_WALK_TILES, type PathPoint } from '../../../core/src/walk';
@@ -312,6 +312,8 @@ export const ENTRY_BURN_TICKS = 20;
 export const entryBudget = (o: FiremakingOptions, used: number) => o.cap - used - ENTRY_BANK_TICKS - ENTRY_BURN_TICKS * Math.min(o.maxLogs, PACK_LOGS);
 
 export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSite?: FiremakingSite) {
+    // A light of a log on the ground needs the loot guard on a session with the Iron Man ground gate (relightAction).
+    guardGatedSession(s);
     let L = LOGS[o.log];
     const start = s.tick();
     let ended = false;

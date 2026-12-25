@@ -1471,6 +1471,7 @@ export async function runSpawn(
     if (!Number.isSafeInteger(id) || !Number.isSafeInteger(target) || target < 1) {
         throw Error('usage: gather-spawn <item id> [target]');
     }
+    guardGatedSession(s);
     let start = s.tick();
     const inv = () => s.sdk.getInventory();
     const held = () => countById(inv(), id);

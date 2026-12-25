@@ -1,6 +1,9 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
+import { installIronmanGroundGate, PUBLIC_GROUND_DECODER_FLAG, REVEAL_LEDGER_FLAG } from '../../core/src/ironman-ground-gate';
+import * as ticks from '../../core/src/ticks';
+import * as walking from '../../core/src/walk';
 import { AHEAD_TICKS, BATCH, LOG_XP, assignBatches, batches, mayDrop, pace, planLine, relightAction } from '../src/bank-artisan/firemaking';
-import { LOGS, xpForLevel } from '../src/bank-artisan/firemaking';
+import { DRAYNOR_SITE, firemakingOptions, LOGS, runFiremaking, TINDERBOX, xpForLevel } from '../src/bank-artisan/firemaking';
 
 const total = (plan: number[]) => plan.reduce((n, id) => n + LOG_XP[id]!, 0);
 
@@ -64,4 +67,71 @@ test('a player who stands idle on the dropped log lights it again', () => {
     expect(relightAction(at(733, own), LOGS.normal.id)).toBeNull();
     expect(relightAction(at(-1, { x: 3096, z: 3248 }), LOGS.normal.id)).toBeNull();
     expect(relightAction(at(-1, null), LOGS.normal.id)).toBeNull();
+});
+
+test('an Iron Man session lights the dropped log again through the ground gate', async () => {
+    let tick = 0, lit = -1;
+    const listeners = new Set<() => void>(), lines: string[] = [];
+    const player = { name: 'gatedfixture', worldX: 3085, worldZ: 3244, level: 0, lifeId: 1, respawnCount: 0, isDead: false, animId: -1 };
+    const skill = { name: 'Firemaking', level: 1, baseLevel: 1, experience: 0 };
+    const health = { name: 'Hitpoints', level: 10, baseLevel: 10, experience: 1154 };
+    const inventory = [{ id: TINDERBOX, count: 1, slot: 0, name: 'Tinderbox' }, { id: LOGS.normal.id, count: 1, slot: 1, name: 'Logs' }];
+    const groundItems: { id: number; count: number; x: number; z: number; distance: number; reachable: boolean }[] = [];
+    const client: any = {
+        collectBotState: () => ({}), membersAccount: false, writeOpcode() {}, flush() {}, out: { p2() {} },
+        pickupGroundItem: () => ({ success: true }), spellOnGroundItem: () => ({ success: true }),
+        // firemaking.rs2 light_logs_ground: the fire takes the log.
+        interactGroundItem() { lit = tick + 1; return { success: true }; },
+        executeBotAction(a: any) {
+            if (a.type === 'interactGroundItem') return this.interactGroundItem(a.x, a.z, a.itemId, a.optionIndex);
+            // light_logs_inv: the log goes to the ground, and a prayer click ends the light at once.
+            if (a.type === 'useItemOnItem') groundItems.push(...inventory.splice(1, 1).map(i => ({ id: i.id, count: 1, x: player.worldX, z: player.worldZ, distance: 0, reachable: true })));
+            return { success: true };
+        },
+    };
+    installIronmanGroundGate(client, { account: player.name, log: l => lines.push(l) });
+    const s: any = {
+        name: player.name, client, tick: () => tick, ended: new Promise(() => {}), bankObservation: () => null,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (a: unknown) => client.executeBotAction(a),
+        sdk: {
+            getState: () => ({ player, inventory, groundItems, equipment: [], skills: [skill, health], gameMessages: [], nearbyLocs: [], nearbyNpcs: [], nearbyPlayers: [],
+                bank: { isOpen: false, items: [] }, dialog: { isOpen: false }, interface: { isOpen: false } }),
+            getInventory: () => inventory,
+            getSkill: (n: string) => (n === 'Firemaking' ? skill : health),
+            getSkillXp: (n: string) => (n === 'Firemaking' ? skill.experience : health.experience),
+            sendUseItemOnItem: async (sourceSlot: number, targetSlot: number) => client.executeBotAction({ type: 'useItemOnItem', sourceSlot, targetSlot, reason: 'SDK' }),
+        },
+        bot: { closeBank: async () => ({ success: true }) },
+    };
+    const advance = () => {
+        if (++tick === lit) {
+            groundItems.length = 0;
+            Object.assign(skill, { experience: 1000, level: 10, baseLevel: 10 });
+        }
+        for (const cb of [...listeners]) cb();
+    };
+    const flags = globalThis as Record<string, unknown>, before = [flags[REVEAL_LEDGER_FLAG], flags[PUBLIC_GROUND_DECODER_FLAG]];
+    flags[REVEAL_LEDGER_FLAG] = flags[PUBLIC_GROUND_DECODER_FLAG] = true;
+    const spies = [
+        spyOn(ticks, 'waitTicks').mockImplementation(async () => { advance(); }),
+        spyOn(ticks, 'waitUntil').mockImplementation(async (_s, pred) => {
+            for (let i = 0; i < 4; i++) { if (pred(undefined)) return true; advance(); }
+            return false;
+        }),
+        spyOn(walking, 'sessionWalker').mockResolvedValue({} as any),
+        spyOn(walking, 'walkPath').mockImplementation(async (_d, points) => {
+            Object.assign(player, { worldX: points.at(-1)!.x, worldZ: points.at(-1)!.z });
+            return { ok: true, ticks: 1 } as any;
+        }),
+    ];
+    try {
+        const r = await runFiremaking(s, firemakingOptions({ TARGET_LEVEL: '10', LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1' }), DRAYNOR_SITE);
+        expect(r).toMatchObject({ ok: true, stop: 'target', logsBurnt: 1, failure: '' });
+        expect(lines.filter(l => l.startsWith('IRONMAN_GROUND_OP') && l.includes('"kind":"interact"'))).toHaveLength(1);
+        expect(tick).toBeLessThan(12);
+    } finally {
+        for (const spy of spies) spy.mockRestore();
+        [flags[REVEAL_LEDGER_FLAG], flags[PUBLIC_GROUND_DECODER_FLAG]] = before;
+    }
 });
