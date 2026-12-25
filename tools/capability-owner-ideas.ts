@@ -2137,8 +2137,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "the random events should be turned off btw as all live server runs have them disabled, not our rule but one we must follow", source: "owner, 3 messages on 1 days; owner-ideas audit" }],
         words: ["random events off in practice, handled by workers", "dev-workflow-ci"],
         scope: "Every practice and bench engine, every worker.",
-        served: "Engine default NODE_RANDOM_EVENTS off and the afk_event patch (patches/rs-sdk.md item 12); `packages/core/src/randomevents.ts` (RandomEventWatch in `packages/core/src/bot/monitors.ts`); `research/random-events.md`.",
-        modules: ["packages/core/src/randomevents.ts", "packages/core/src/bot/monitors.ts", "research/random-events.md"],
+        served: "Engine default NODE_RANDOM_EVENTS off and the afk_event patch (patches/rs-sdk.md item 12); `packages/practice/src/drop-actions.ts` (`SIM_DROP_EVERY` plays the actions that the live roll drops); `packages/core/src/randomevents.ts` (RandomEventWatch in `packages/core/src/bot/monitors.ts`); `research/random-events.md`.",
+        modules: ["packages/practice/src/drop-actions.ts", "packages/core/src/randomevents.ts", "packages/core/src/bot/monitors.ts", "research/random-events.md"],
         places: [
             { place: "research/owner-requests.md row 47 records 1 failing test (randomevents.test.ts genie)", kind: "tool", files: [] },
         ],

@@ -6,7 +6,7 @@ import { practiceDir, rsSdkRoot } from './paths';
 import { canBind, portInUse } from './ports';
 import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
-import { DROP_EVERY_ENV } from './drop-actions';
+import { DROP_EVERY_ENV, dropEvery, ENGINE_DROP_ENV } from './drop-actions';
 
 export interface Stack {
     stop(): Promise<void>;
@@ -53,7 +53,7 @@ export function engineCommand(
     platform: string = process.platform,
     fine: string | undefined = process.env.SIM_FINE_TIMERS,
     actionTrace: boolean = process.env.PRACTICE_ACTION_TRACE === '1',
-    dropEvery: string | undefined = process.env[DROP_EVERY_ENV],
+    drops: string | undefined = process.env[DROP_EVERY_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -81,7 +81,10 @@ export function engineCommand(
     // set SIM_FINE_TIMERS=0 to opt out (packages/core/src/timer-resolution.ts).
     const timers = opts.lockstep && platform === 'win32' && fine !== '0' ? ['--preload', FINE_TIMERS] : [];
     // SIM_DROP_EVERY=<ticks>: the lockstep engine drops skill actions as the live server does (drop-actions.ts).
-    if (opts.lockstep && dropEvery) timers.push('--preload', DROP_ACTIONS);
+    if (opts.lockstep && drops) {
+        timers.push('--preload', DROP_ACTIONS);
+        env[ENGINE_DROP_ENV] = String(dropEvery(drops));
+    }
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
