@@ -10,7 +10,7 @@
 // doctors' gown, so the bot collects them itself.
 import { openQuest, retreatTeleportsFor } from './quest-lib';
 import { biohazardMainland } from '../../packages/workers/src/quest/resume';
-import { biohazardMissingGowns } from '../../packages/workers/src/quest/sweep-needs';
+import { biohazardMissingGowns, inGuidorsRoom } from '../../packages/workers/src/quest/sweep-needs';
 
 const ELENA = { x: 2592, z: 3336 };
 const JERICO = { x: 2612, z: 3324 };
@@ -54,9 +54,7 @@ try {
     });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
-    // Guidor's room is 3283-3286,3380-3384 (maps/m51_52.jm2). The counter of the fancy dress shop (3283,3396) is as far
-    // east (extra:biohazard-gown-shop).
-    const inGuidorsRoom = () => x() > GUIDOR_DOOR.x && Math.abs(z() - GUIDOR_DOOR.z) <= 2;
+    const atGuidor = () => inGuidorsRoom({ x: x(), z: z() });
     const sawMsg = (re: RegExp) => q.msgCount(re) > 0;
     const canArdougneTele = (): boolean => !ardyScrollLocked && q.canCast('magic:ardougne_teleport');
     const cross = async (label: string, l: { id: number; x: number; z: number }, op: RegExp, through: () => boolean): Promise<void> => {
@@ -357,7 +355,8 @@ try {
         const needGowns = () => biohazardMissingGowns(q.has, worn);
         if (needGowns().length > 0) {
             // The sweep stages +20 gp instead of a Varrock Thessalia + Spirit Tree pre-quest detour (sweep-needs.ts):
-            // Fancy dress shop owner (3281,3398, 10 tiles NE of Dancing Donkey Inn) sells both 426 and 428 for 5 gp each.
+            // Fancy dress shop owner (3281,3398, 10 tiles NE of Dancing Donkey Inn) sells both 426 and 428 for 5 gp each
+            // (extra:biohazard-gown-shop).
             if (q.shutAt(FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z)) {
                 await q.walk('to fancy dress door', [{ x: FANCY_DRESS_DOOR.x, z: FANCY_DRESS_DOOR.z, tol: 1 }]);
                 await q.openDoor('fancy dress door', FANCY_DRESS_DOOR.x, FANCY_DRESS_DOOR.z);
@@ -384,9 +383,9 @@ try {
         }
         if (!worn(ITEM.gown)) await wear('priest gown', ITEM.gown);
         if (!worn(ITEM.robe)) await wear('priest robe', ITEM.robe);
-        if (!inGuidorsRoom()) {
+        if (!atGuidor()) {
             await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
-            await cross('guidor door', GUIDOR_DOOR, /^open$/i, inGuidorsRoom);
+            await cross('guidor door', GUIDOR_DOOR, /^open$/i, atGuidor);
         }
         await q.talk('guidor', /^guidor$/i, [/assistance in stopping a plague/i, /sent by your old pupil elena/i, /that's why elena wanted you/i], () => q.sawText(/the only question is/i), GUIDOR, 120);
         q.milestone(14);
@@ -398,9 +397,9 @@ try {
             await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
         }
         if (!q.near(2661, 3301, 20)) {
-            if (inGuidorsRoom()) {
+            if (atGuidor()) {
                 await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
-                await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => !inGuidorsRoom());
+                await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => !atGuidor());
             }
             // Travel inside Elena's door (2592,3338, tol 0) so walkPath finishes elenadoor2 (open_and_close_door2 p_delay(0))
             // rather than exiting on the door tile (2592,3339) right before intoElena clicks it.

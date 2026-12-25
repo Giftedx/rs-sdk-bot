@@ -1658,10 +1658,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))], ...(name === 'elena' ? { bank: [{ id: 385, count: 3 }] } : {}) },
       pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
         && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
-    // Biohazard at Rimmington with the vials and no gown. When the bot gets to Varrock, the owner of the fancy dress shop
-    // can stand as far east as Guidor's room.
+    // Biohazard at the inn with the vials and no gown: the script buys the gown and the robe at the fancy dress shop and
+    // goes on to Guidor.
     { key: 'extra:biohazard-gown-shop', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard', 'BH_FROM=12'], timeoutMs: 600_000,
-      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 2933, z: 3216, level: 0 }, varps: { ...PRESETS.quest_biohazard!.varps, 68: 12 },
+      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 3271, z: 3390, level: 0 }, varps: { ...PRESETS.quest_biohazard!.varps, 68: 12 },
         equipment: PRESETS.quest_biohazard!.equipment!.filter(i => i.id !== 426 && i.id !== 428),
         inventory: [...PRESETS.quest_biohazard!.inventory!.filter(i => i.id !== 426 && i.id !== 428), ...[415, 416, 417, 418, 419].map(id => ({ id, count: 1 })), { id: 995, count: 20 }] },
       pass: s => ok(s) && /^SHOP_SEEN \{[^\n]*"fancy-clothes-store"/m.test(s) && /^MILESTONE 14 /m.test(s) },
