@@ -216,6 +216,7 @@ test('the news of a visitor gives no place among runs that the page does not sho
  expect(race.newsText(one,false)).toBe('Slayer is done at 519, 2,381 ahead of Best. 20 boards still run.');
  const [end]=race.news(visitor({state:'done'},IDS),known).items;
  expect(end.place).toBe('');expect(race.newsText(end,false)).toBe('All 22 boards are done. The score is 11,231.');
+});
 
 test('an account of a finished run still belongs to the race, so its step codes stay out of the chat',()=>{
  const s=state(run());

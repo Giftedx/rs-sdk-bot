@@ -278,8 +278,7 @@
 
 .game-hud .game-chat-lines,
 .game-hud .chat-input input {
-    font-size: 14px;
-    line-height: 15px;
+    font: 16px/15px RSSmall, serif;
 }
 
 .game-hud .chat-channels {
