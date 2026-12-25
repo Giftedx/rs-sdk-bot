@@ -90,6 +90,35 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     expect(calls).toEqual([6, 45, 1]);
 });
 
+// Hosted run 51772684753 seed 9, ticks 1014 to 1079: Turael walks along the wall of his house. The first Talk opens no page,
+// the second one ends with "I can't reach that!", and the master stays on the far side of the wall for two more clicks.
+test('a master behind a wall gets one more click for each refusal of the server', async () => {
+    let tick = 0;
+    const clicks: number[] = [], refusals: number[] = [];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) {
+            queueMicrotask(() => {
+                tick++;
+                if ([9, 11, 13].includes(tick)) refusals.push(tick);
+                cb();
+            });
+            return () => {};
+        },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: [{ tick: -3, text: "I can't reach that!" }, ...refusals.map(t => ({ tick: t, text: "I can't reach that!" }))],
+                recentDialogs: tick < 16 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }],
+            }),
+            getDialog: () => null,
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([6, 9, 11, 13]);
+});
+
 test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the six Lumbridge rats on the near side of the wall', () => {
     const site = SLAYER_CAMPS.rats;
     expect(site.ids).toEqual([47]);

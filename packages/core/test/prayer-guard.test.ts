@@ -1354,6 +1354,27 @@ test('prayer inputs sent under a hold leave automatic and forced protection on a
     guard.stop();
 });
 
+test('a holder turns its protection prayer off before the release: the guard flicks one that is left on to the end', () => {
+    for (const left of [true, false]) {
+        const { w, s, client, advance } = world({ level: 45 });
+        const guard = startPrayerGuard(s);
+        advance(2);
+        const held = holdSessionPrayer(s.sdk);
+        const toggle = () => client.executeBotAction({ type: 'togglePrayer', prayerIndex: PROTECT.melee });
+        toggle();
+        advance(3);
+        if (!left) toggle();
+        held.release();
+        advance(40);
+        expect(w.active[PROTECT.melee]).toBe(left);
+        const count = w.toggles;
+        advance(40);
+        expect(w.toggles > count).toBe(left);
+        expect(guard.stats()).toMatchObject({ manual: false, yielded: false });
+        guard.stop();
+    }
+});
+
 test('monkey greegree suppresses Ape Atoll monkey hunter threat in prayer-guard', () => {
     const archerHunters = new Map<number, Hunter>([[1457, { range: 15, wander: 2, level: 86, tooStrong: false }]]);
     const { w, s, advance } = world({ equipment: [{ id: 4024, count: 1, name: 'Monkey greegree' }] });

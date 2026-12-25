@@ -2,6 +2,7 @@
 // the server before the logout click: a High Level Alchemy delays the player, and a delayed player gets no logout.
 import { describe, expect, test } from 'bun:test';
 import { confirmedLogout } from '../../packages/core/src/combat-end';
+import { startEatGuard } from '../../packages/core/src/eat-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { logout } from '../../packages/core/src/logout';
 import { waitTicks } from '../../packages/core/src/ticks';
@@ -160,4 +161,20 @@ test('a step that hands its loan back, and a planned logout, stop no other work'
     await safeSettleSessions([world.real], true, 'wait-offline logout', { settleFn: async () => true });
     expect(step.signal.aborted).toBe(false);
     second.cleanup();
+});
+
+// Hosted run 51775345786 seed 7, row slayer-99: the coin farm ate two bites. In the same login 5 to 6 dagannoths then hit
+// the player down to 9 of 99 Hitpoints, with 11 salmon in the pack, and the hunt stopped.
+test('a step of a row with no quest starts with the eat guard on, also after a step that ate by itself', () => {
+    const world = server(), guard = startEatGuard(world.real as never);
+    const farm = borrowSession(world.real, { restoreEater: true });
+    guard.note({ type: 'useInventoryItem', slot: 0, optionIndex: 1, reason: 'SDK' });
+    farm.cleanup();
+    const quest = borrowSession(world.real);
+    expect(guard.stats().yielded).toBe(true);
+    quest.cleanup();
+    const fight = borrowSession(world.real, { restoreEater: true });
+    expect(guard.stats().yielded).toBe(false);
+    fight.cleanup();
+    guard.stop();
 });
