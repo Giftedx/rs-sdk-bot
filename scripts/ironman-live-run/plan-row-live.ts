@@ -56,7 +56,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_LAWS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_AIRS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -576,12 +576,12 @@ export function alchLundailStep(): { laws: number; toLevel: number; held: Record
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
-const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
-/** The least coins with which slayer-training.ts keeps its best master and every task but the leaf-blade ones: Chaeldar's
- *  antipoison (CHAELDAR_MIN_COINS) and, without one, the mirror shield (shouldSkipSlayerTask). */
-export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
-/** The part of the Slayer cost that buys law and air runes: live, 28 laws at 240 coins from a shelf that others emptied. */
-export const SLAYER_LAW_COINS = 6_500;
+const DRAGON_DAGGERS = [1215, 1231, 5698];
+/** The coins with which slayer-training.ts keeps Chaeldar: the antipoison of one cave crawler task (CHAELDAR_MIN_COINS) and
+ *  500 for the fares. A whole row buys 3,500 coins of antipoison more. Less than that sends the row to Vannaka. */
+export const SLAYER_RESUME_COINS = 3_300, SLAYER_CRAWLER_COINS = 3_500;
+/** Slayer XP a law rune serves (slayer-training.ts SLAYER_XP_PER_LAW). */
+export const SLAYER_LAW_XP = 13_000;
 /** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS). */
 export const SLAYER_DAGGER_COINS = 30_500;
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
@@ -600,13 +600,13 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
     if (row === 'slayer-99' && view) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0, dagger = DRAGON_DAGGERS.some(id => have(id) > 0);
-        // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
-        // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
-        if (dagger && (view.skills.Slayer ?? 0) > 0) return Math.min(cost, SLAYER_RESUME_COINS + (have(MIRROR_SHIELD) > 0 ? 0 : SLAYER_MIRROR_COINS));
-        // With the dagger owned before the first task, its coins farmed 16,005 for 750 to 820 ticks and 11 to 19 relogs, and the
-        // row ended with 40,000 coins (hosted run 51704214176). The visit that sells the spare gear buys the laws.
-        const laws = view.bankObserved && have(LAW_RUNE) >= SLAYER_ROW_LAWS - 6;
-        return Math.max(0, cost - (dagger ? SLAYER_DAGGER_COINS : 0) - (laws ? SLAYER_LAW_COINS : 0));
+        // The dagger gives 1.22 times the Slayer XP a fight tick of an adamant sword (14 matched tasks, hosted run 51714785110):
+        // about 10,000 ticks of a whole row for 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for
+        // 240 coins. The mirror shield gets no farm: its 5,000 coins are 300 ticks and save less.
+        const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), lawsNeeded = Math.ceil(rest / SLAYER_LAW_XP);
+        const airs = Math.max(0, Math.min(SLAYER_ROW_AIRS, lawsNeeded * 5) - have(556));
+        return Math.min(cost, (dagger ? 0 : SLAYER_DAGGER_COINS) + SLAYER_RESUME_COINS + Math.ceil(SLAYER_CRAWLER_COINS * rest / xpForLevel(99))
+            + Math.max(0, lawsNeeded - have(LAW_RUNE)) * EMPTY_SHELF_LAW_COINS + guildRunesCost([{ id: 556, short: airs }]));
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {

@@ -14,8 +14,8 @@ import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, SLAYER_LAW_COINS, SLAYER_DAGGER_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW } from '../../packages/workers/src/combat/slayer-training';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_DAGGER_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -963,23 +963,23 @@ describe('the row runner rules', () => {
         const at = (slayerXp: number, dagger: boolean, coins: number, shield = false) => parseStatusView({ name: 'Solo', skills: [{ name: 'Slayer', xp: slayerXp }, { name: 'Thieving', xp: XP_99 }],
             inventory: [{ id: 995, name: 'Coins', count: coins }], equipment: dagger ? [{ id: 1231, name: 'Dragon dagger(p)', count: 1 }] : [],
             bank: shield ? [{ id: 4156, name: 'Mirror shield', count: 1 }] : [] }, 'Solo')!;
-        // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no shield. The row farmed 34,580 coins.
+        expect([SLAYER_RESUME_COINS, SLAYER_LAW_XP, SLAYER_DAGGER_COINS]).toEqual([CHAELDAR_MIN_COINS + 500, SLAYER_XP_PER_LAW, DRAGON_DAGGER_COINS]);
+        const price = (view: ReturnType<typeof at>) => purchaseCost('slayer-99', 55_000, view), farm = (view: ReturnType<typeof at>) => coinFarmStep(price(view), view);
+        // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no laws. The planner's 55,000 farmed 34,580 coins.
         const live = at(28_300, true, 20_420);
-        expect(purchaseCost('slayer-99', 55_000, live)).toBe(SLAYER_RESUME_COINS + SLAYER_MIRROR_COINS);
-        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, live), live)).toBeNull();
-        expect(purchaseCost('slayer-99', 55_000, at(28_300, true, 0, true))).toBe(SLAYER_RESUME_COINS);
-        expect(SLAYER_RESUME_COINS).toBe(CHAELDAR_MIN_COINS);
-        // A row that stopped before the dagger keeps the planner's cost. One that owns the dagger before its first task buys the rest.
-        expect(purchaseCost('slayer-99', 55_000, at(28_300, false, 20_420))).toBe(55_000);
-        expect(SLAYER_DAGGER_COINS).toBe(DRAGON_DAGGER_COINS);
-        expect(purchaseCost('slayer-99', 55_000, at(0, true, 20_420))).toBe(55_000 - DRAGON_DAGGER_COINS);
-        // The start of extra:slayer-row-before-runecraft: 5,000 coins call the sale of the spare gear, and its 28,435 stop the farm.
-        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, at(0, true, 5_000)), at(0, true, 5_000))).toMatchObject({ short: 19_500 });
-        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, at(0, true, 32_495)), at(0, true, 32_495))).toBeNull();
-        // With the laws of the row owned, the coins for them are spent.
-        const laws = (n: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], inventory: [{ id: 563, name: 'Law rune', count: n }], bank: [{ id: 995, name: 'Coins', count: 40_000 }] }, 'Solo')!;
-        expect(purchaseCost('slayer-99', 55_000, laws(27))).toBe(55_000);
-        expect(purchaseCost('slayer-99', 55_000, laws(SLAYER_ROW_LAWS))).toBe(55_000 - SLAYER_LAW_COINS);
+        expect(price(live)).toBe(3_300 + 3_401 + 75 * 240 + 2_850);
+        expect(farm(live)).toMatchObject({ short: 7_131 });
+        // A row with no dagger prices it, started or not. The shield never adds a farm. A finished row needs no laws.
+        expect(price(at(28_300, false, 20_420))).toBe(Math.min(55_000, price(live) + DRAGON_DAGGER_COINS));
+        expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
+        expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
+        // HaggisNew before the row, with no dagger: the sale of the spare gear buys its laws up to 56, and the rest still needs 21.
+        const owns = (laws: number, airs: number, coins: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }],
+            inventory: [{ id: 563, name: 'Law rune', count: laws }, { id: 556, name: 'Air rune', count: airs }], bank: [{ id: 995, name: 'Coins', count: coins }] }, 'Solo')!;
+        expect(price(owns(28, 43, 17_643))).toBe(30_500 + 6_800 + 49 * 240 + 2_223);
+        expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800 + 21 * 240);
+        expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_773))).toMatchObject({ short: 4_567 });
+        expect(farm(owns(SLAYER_ROW_LAWS, 300, 42_340))).toBeNull();
         expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:300` });
     });
 

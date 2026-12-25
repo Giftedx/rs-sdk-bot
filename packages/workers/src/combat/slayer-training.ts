@@ -232,8 +232,9 @@ const SLAYER_LOOT_LAW_AIR_BUFFER = 20;
 export type SlayerTaskName = keyof typeof ALL_SLAYER_CAMPS;
 type Task = { name: string; left: number };
 
-/** Coins for a Chaeldar task: a cave crawler roll buys eight bottles of antipoison. */
-export const CHAELDAR_MIN_COINS = 4_500;
+/** Coins for a Chaeldar task: a cave crawler roll buys five bottles of antipoison (2,290), and 500 stay for the fares.
+ *  Turael refuses to replace cave crawlers, so below these coins the row takes its tasks from Vannaka. */
+export const CHAELDAR_MIN_COINS = 2_800;
 export function chooseSlayerMaster(remainingXp: number, reachesChaeldar = false, coins = Infinity): MasterKey {
     // Use Turael when <= 3,000 XP remains (<= 300 monster HP, including target=2 smoke tests): zero skip risk.
     if (remainingXp <= 3_000) return 'turael';
@@ -257,6 +258,8 @@ export function shouldSkipSlayerTask(
         hasLeafBladedSpear?: boolean;
         attackLevel?: number;
         totalCoins?: number;
+        /** Coins that a mirror shield must leave (slayerCoinReserve). */
+        keepCoins?: number;
         /** The bot stands at a camp: the trip is paid. */
         atCamp?: boolean;
     },
@@ -274,7 +277,7 @@ export function shouldSkipSlayerTask(
     if (name === 'trolls') return !opts.hasTrollAccess;
     if (TAVERLEY_TASKS.has(name)) return !opts.hasDustyKey || !opts.hasAntiDragonShield;
     // slayer.obj:864 sets slayer_mirror_shield cost=5000 (overrides line 853 cost=1000).
-    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS;
+    if (MIRROR_TASKS.has(name)) return !opts.hasMirrorShield && (opts.totalCoins ?? opts.coins) < MIRROR_SHIELD_MIN_COINS + (opts.keepCoins ?? 0);
     if (LEAF_BLADE_TASKS.has(name)) {
         const reqSlayer = name === 'kurask' ? 70 : 55;
         const cash = opts.totalCoins ?? opts.coins;
@@ -334,16 +337,20 @@ export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number)
 };
 
 /** Slayer XP a law rune serves: live NotHaggis spent 38 laws and its loot on 18 tasks of about 26,000 XP. */
-const SLAYER_XP_PER_LAW = 13_000;
+export const SLAYER_XP_PER_LAW = 13_000;
 /** A task takes about 350 ticks more with no laws (live NotHaggis: blue dragons 393 ticks outside the fights with laws and
  *  891 without, fire giants 629 and 922), and the store visit takes about 400: with less XP left it does not pay. */
 const SLAYER_LAW_MIN_XP = 75_000;
-/** Coins that stay: Chaeldar's antipoison and 500 for the fares (slayerMinCoinReserve), and a mirror shield that is not owned.
+/** Coins that stay: Chaeldar's antipoison and 500 for the fares (slayerMinCoinReserve).
  *  A law costs 240 on the empty live shelf, so the least spend buys 6 laws: three tasks with teleports. */
-const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500;
+const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500, SLAYER_LAW_PRICE = 240;
+/** Coins that a mirror shield must leave: the next Chaeldar task and the laws that the rest of the row lacks. A law saves
+ *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. */
+export const slayerCoinReserve = (remainingXp: number, magic: number, laws: number): number => magic < 66 || remainingXp < SLAYER_LAW_MIN_XP
+    ? 0 : SLAYER_LAW_KEEP_COINS + Math.max(0, Math.ceil(remainingXp / SLAYER_XP_PER_LAW) - laws) * SLAYER_LAW_PRICE;
 /** The Magic Guild store order when the laws run out, else null. Cases extra:slayer-ironman-few-laws and extra:slayer-ironman-late. */
-export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number, ownsMirror: boolean): GuildRunesOrder | null {
-    const keepCoins = SLAYER_LAW_KEEP_COINS + (ownsMirror ? 0 : 5_200);
+export function slayerLawOrder(remainingXp: number, magic: number, laws: number, coins: number): GuildRunesOrder | null {
+    const keepCoins = SLAYER_LAW_KEEP_COINS;
     if (magic < 66 || laws >= 4 || remainingXp < SLAYER_LAW_MIN_XP || coins < keepCoins + SLAYER_LAW_MIN_SPEND) return null;
     const want = Math.ceil(remainingXp / SLAYER_XP_PER_LAW);
     // slayerWithdrawals packs one law per 5 airs (Camelot). Falador takes a water, Lumbridge an earth, Trollheim 2 fires.
@@ -1531,9 +1538,9 @@ const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((i
     }));
 const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
 const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
-// Budget one crawler respawn cycle per credit plus passage in and out. Check again
+// 26 practice tasks took 11.0 to 13.9 ticks a kill in the cave. The passage in and out takes 60. Check again
 // between kills because a contested spawn or slow kill can run past this estimate.
-const crawlerBudget = (left: number) => 30 * left + 60;
+const crawlerBudget = (left: number) => 16 * left + 60;
 // extra:slayer-crawlers-full spends up to 12 points in 50 kills. Keep the four-point
 // stop reserve and the ordinary assignment floor even on a short gem resume.
 export const crawlerPrayer = (left: number) => Math.max(12, 4 + Math.ceil(12 * left / 50));
@@ -1608,7 +1615,7 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         return { shop: new RegExp('^' + MASTERS[key].name + '$', 'i'), pos: MASTERS[key].pos };
     };
     const buyFromMaster = (id: number) => { const m = nearestMaster(); return buy(m.shop, m.pos, id, 1); };
-    // Jiminua holds ten bottles at 432 coins and up. A Chaeldar crawler task needs eight, and the dagger leaves 500 coins in the pack.
+    // Jiminua holds ten bottles at 432 coins and up. A Chaeldar crawler task needs five, and the dagger leaves 500 coins in the pack.
     const buyAntidotes = async (count: number) => {
         const price = ANTIDOTE_MAX_PRICE * count;
         if (held(995) < price + 60 && countById(s.bankView?.() ?? [], 995) > 0) {
@@ -2123,8 +2130,7 @@ async function maybeBuyLaws(s: Session, remainingXp: number, walk: Walk, stop: (
     // With no bank read the laws there are unknown.
     if (!bank.length) return false;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
-    const ownsMirror = owned(MIRROR_SHIELD) > 0 || s.sdk.getEquipment().some(i => i.id === MIRROR_SHIELD);
-    const order = slayerLawOrder(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, owned(563), owned(995), ownsMirror);
+    const order = slayerLawOrder(remainingXp, s.sdk.getSkill('Magic')?.level ?? 1, owned(563), owned(995));
     if (!order || guildShelfTooFew(s.name, order) !== null) return false;
     try {
         await leaveCamp(s, walk, stop);
@@ -2881,6 +2887,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             hasLeafBladedSpear: owned(LEAF_BLADED_SPEAR),
             attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1,
             totalCoins: countById(inv, 995) + countById(bank, 995),
+            keepCoins: slayerCoinReserve(remainingXp, s.sdk.getSkill('Magic')?.baseLevel ?? 1, countById(inv, 563) + countById(bank, 563)),
             atCamp,
         };
         if (shouldSkipSlayerTask(task.name, skipOpts)) {
