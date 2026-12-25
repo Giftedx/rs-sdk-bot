@@ -4,9 +4,10 @@
 // Varp %fluffs: 0 -> 1 Gertrude, 2 Shilop paid, 3 milk, 4 sardine (the kitten crate is set at random), 5 kitten
 // given, 6 Gertrude (queued completion).
 // Server truth: areas/area_varrock/scripts/gertrude.rs2, shilop.rs2, quests/quest_fluffs/scripts/quest_fluffs.rs2.
-import { openQuest } from './quest-lib';
+import { openQuest, readQuestJournalStage } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { FLUFFS_FENCE, fluffsExit, fluffsKittenGiven } from '../../packages/workers/src/quest/sweep';
+import { fluffsJournalStage } from '../../packages/workers/src/quest/resume';
+import { FLUFFS_FENCE, fluffsExit, inLumberYard } from '../../packages/workers/src/quest/sweep';
 import { fluffsTalkSettled } from '../../packages/workers/src/quest/sweep-plan';
 import { guardianLoadedSight } from '../../packages/workers/src/quest/clue-guardian-travel';
 
@@ -80,7 +81,8 @@ try {
     const gert = /^gertrude$/i;
     const cat = () => q.npc(/^gertrudes cat$/i);
     const down = (label: string) => q.climb(label, () => q.findLoc(l => l.x === LADDER.x && l.z === LADDER.z && (l.optionsWithIndex ?? []).some((o: any) => /climb-down/i.test(o.text))) ?? { ...LADDER, id: 1746 }, /climb-down/i, levelIs(0));
-    const up = async (label: string): Promise<void> => {
+    // The way to the ladder that crosses no crate npc.
+    const toLadder = async (label: string): Promise<void> => {
         if (x() <= 3302 && z() >= 3512) {
             await q.walk(`${label} ladder`, [{ x: 3298, z: 3512, tol: 1 }, { x: 3304, z: 3512, tol: 1 }, { x: 3310, z: 3508, tol: 1 }]);
         } else if (z() <= 3506) {
@@ -88,22 +90,28 @@ try {
         } else {
             await q.walk(`${label} ladder`, [{ x: LADDER.x, z: LADDER.z - 1, tol: 1 }]);
         }
+    };
+    const up = async (label: string): Promise<void> => {
+        await toLadder(label);
         await q.climb(`${label} ladder up`, () => q.locAt(LADDER.x, LADDER.z) ?? LADDER, /climb-up/i, levelIs(1));
     };
 
-    // The varp is not sent: a started journal inside the yard with no milk, sardine or kitten held is the kitten given
-    // (5), which leaves only the exit and Gertrude.
+    // The varp is not sent, so a started quest reads its stage from the journal and leaves out the steps below it. The
+    // pack cannot tell the crate search (4) from the kitten given (5): both hold no milk, no sardine and no kitten.
     const journal = () => questFlags((q.s as any).client)?.find(f => /^gertrude's cat$/i.test(f.name))?.state ?? 'unknown';
     await q.waitUntil(() => journal() !== 'unknown', 20);
-    if (fluffsKittenGiven(journal(), q.inv(), q.pos())) {
-        console.log(`NOTE gertrude's cat resumed at 5: ${journal()} at ${q.pos()?.worldX},${q.pos()?.worldZ},${q.pos()?.level}`);
-        q.milestone(5);
-    } else {
+    const stage = journal() === 'started' ? await readQuestJournalStage(q as never, 'fluffs', /gertrude's cat/i, fluffsJournalStage) : 0;
+    if (stage) {
+        console.log(`NOTE gertrude's cat resumed at ${stage}: ${journal()} at ${q.pos()?.worldX},${q.pos()?.worldZ},${q.pos()?.level}`);
+        q.milestone(stage);
+    }
+    if (stage < 1) {
         // 1. Gertrude: "Well, I suppose I could." sets 1 (gertrude.rs2:105-113). Wait for the final page (:113) to close
         // so q.walk('to shilop') does not cast Varrock Teleport while dialog.isOpen is still true on the burst tick.
         await q.talk('gertrude 1', gert, [/i suppose i could/i], () => !q.dialogOpen() && q.sawText(/shilop and wilough/i), GERTRUDE);
         q.milestone(1);
-
+    }
+    if (stage < 2) {
         // 2. Shilop in the market (door loc_1530 at 3150,3412): Wilough must be within 3 tiles in LoS (quest_fluffs.rs2:38).
         await q.openDoor('gertrude door', 3150, 3412);
         await q.walk('to shilop', [{ x: SHILOP.x, z: SHILOP.z, tol: 3 }]);
@@ -137,24 +145,29 @@ try {
         }
         if (!paid()) await q.fail('shilop not paid');
         q.milestone(2);
-
+    }
+    if (stage < 5 && !inLumberYard(q.pos())) {
         // 3. The lumber yard: the broken fence from the south, the ladder, Fluffs on level 1: milk (3), sardine (4).
         await q.walk('to fence', [{ x: FENCE.x, z: FENCE.z - 1, tol: 0 }]);
         const inYard = () => (q.pos()?.worldZ ?? 0) >= FENCE.z;
         await q.step('fence', () => q.opLoc(q.locAt(FENCE.x, FENCE.z) ?? FENCE, 1), inYard, 8, 4);
-        await up('cat 1');
+    }
+    if (stage < 4) {
+        if (q.lvl() !== 1) await up('cat 1');
         const useOnCat = async (label: string, item: number): Promise<void> => {
             await q.step(label, () => { const c = cat(); return c ? q.useOnNpc(item, c) : q.waitTicks(1); }, () => !q.has(item), 12, 4);
         };
         // inv_del(milk) executes after p_delay(0) (quest_fluffs.rs2:208); inv_del(sardine) runs 1t before %fluffs_crate (:216-228).
-        await useOnCat('milk', ITEM.milk);
+        if (stage < 3) await useOnCat('milk', ITEM.milk);
         q.milestone(3);
         await useOnCat('sardine', ITEM.sardine);
         await q.waitTicks(1);
         q.milestone(4);
-
+    }
+    if (stage < 5 && !q.has(ITEM.kitten)) {
         // 4. Down, search the crates (op1 on the kittens_mew npc, p_delay(4) each) until the kitten.
-        await down('ladder down');
+        if (q.lvl() === 1) await down('ladder down');
+        else await toLadder('crates');
         await q.waitUntil(() => (q.st()?.nearbyNpcs ?? []).some((m: any) => /crate/i.test(m.name)), 8);
         for (const c of CRATES) {
             if (q.has(ITEM.kitten)) break;
@@ -169,9 +182,10 @@ try {
         }
         if (!q.has(ITEM.kitten)) await q.fail('no kitten');
         q.milestone('kitten');
-
+    }
+    if (stage < 5) {
         // 5. The kitten on Fluffs (5): %fluffs = ^fluffs_rescued is set before the closing mesbox (quest_fluffs.rs2:246-249).
-        await up('cat 2');
+        if (q.lvl() !== 1) await up('cat 2');
         await q.step('kitten', () => { const c = cat(); return c ? q.useOnNpc(ITEM.kitten, c) : q.waitTicks(1); }, () => !q.has(ITEM.kitten), 12, 4);
         await q.waitUntil(() => !cat(), 15);
         q.milestone(5);
