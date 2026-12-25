@@ -106,7 +106,7 @@ export function rangedStackOptions(bind=canBind):IsolatedOptions{
  }
  throw Error('no bindable isolated ranged-train port set (8 candidates)');
 }
-// The web transport binds 0.0.0.0 only. "localhost" can resolve to ::1, and /crc then fails with ECONNRESET.
+// The web transport binds IPv4 only. "localhost" can resolve to ::1, and /crc then fails with ECONNRESET.
 export const RANGED_BOT_HOST='127.0.0.1';
 export function pointRangedBot(envPath:string,ports:{engine:number;gateway:number}){pointBotAt(envPath,ports.engine,ports.gateway,RANGED_BOT_HOST);}
 async function run(directory:string){

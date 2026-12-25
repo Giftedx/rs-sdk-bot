@@ -1,8 +1,8 @@
-import {expect,test} from 'bun:test';
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {afterAll,expect,spyOn,test} from 'bun:test';
+import {cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {hookSwitchText,patchNewFiles,patchState,restorePinned,runWorktreeSetup} from './worktree-setup';
+import {hookSwitchText,moveSdk,runWorktreeSetup,sdkEdits} from './worktree-setup';
 
 test('a failed SDK switch leaves the previous checkout and its local edits alone',async()=>{
     const root=mkdtempSync(join(tmpdir(),'sdk-switch-'));
@@ -26,7 +26,7 @@ test('a failed SDK switch leaves the previous checkout and its local edits alone
         expect(await runWorktreeSetup(['--reset-vendor'],root)).toBe(1);
         expect(readFileSync(file,'utf8')).toBe('{"local":true}');
     }finally{rmSync(root,{recursive:true,force:true});}
-},8000);
+},20_000);
 
 test('hookSwitchText carries only disableAllHooks from the main checkout and keeps the keys of the worktree',()=>{
     const main=JSON.stringify({disableAllHooks:true,permissions:{allow:['Bash(bun *)']},enabledPlugins:{x:true}});
@@ -45,56 +45,90 @@ test('hookSwitchText carries only disableAllHooks from the main checkout and kee
     expect(()=>hookSwitchText(main,'[1]')).toThrow('not a JSON object');
 });
 
-test('a restore takes the changed files from the pinned commit and touches no file that the commit does not hold',()=>{
-    const dir=mkdtempSync(join(tmpdir(),'worktree-setup-'));
+// Git in a fixture folder. `must` stops the test when git fails.
+function gitOf(cwd:string){
+    const git=(...args:string[])=>{
+        const r=Bun.spawnSync(['git','-c','user.name=t','-c','user.email=t@t','-c','commit.gpgsign=false',...args],{cwd,stdout:'pipe',stderr:'pipe',windowsHide:true});
+        return {ok:r.exitCode===0,out:(r.exitCode===0?r.stdout:r.stderr).toString().trim()};
+    };
+    return {git,must:(...args:string[])=>{const r=git(...args);if(!r.ok)throw Error(args.join(' ')+': '+r.out);return r.out;}};
+}
+// An SDK repository at commit `a`. Commit `b` changes session.ts, removes gone.txt and adds added.ts. Each test gets a
+// copy of one repository.
+const template=mkdtempSync(join(tmpdir(),'sdk-template-'));
+afterAll(()=>rmSync(template,{recursive:true,force:true}));
+let commits:{a:string;b:string}|undefined;
+function sdkRepo(dir:string){
+    if(!commits){
+        const {must}=gitOf(template),write=(name:string,text:string)=>writeFileSync(join(template,name),text);
+        must('init','--quiet','--initial-branch=master');must('config','core.autocrlf','false');
+        write('package.json','{}');write('session.ts','old\n');write('other.ts','other\n');write('gone.txt','gone\n');
+        must('add','.');must('commit','--quiet','-m','a');const a=must('rev-parse','HEAD');
+        write('session.ts','new\n');write('added.ts','added\n');rmSync(join(template,'gone.txt'));
+        must('add','-A');must('commit','--quiet','-m','b');commits={a,b:must('rev-parse','HEAD')};
+        must('checkout','--quiet','--detach',a);
+    }
+    cpSync(template,dir,{recursive:true});
+    return {...gitOf(dir),...commits,write:(name:string,text:string)=>writeFileSync(join(dir,name),text),read:(name:string)=>readFileSync(join(dir,name),'utf8')};
+}
+const scratch=async(name:string,body:(dir:string)=>unknown)=>{const dir=mkdtempSync(join(tmpdir(),name));try{await body(dir);}finally{rmSync(dir,{recursive:true,force:true});}};
+
+test('a move of the SDK takes a file along that already has the new text, and keeps local files',()=>scratch('sdk-move-',dir=>{
+    const {git,must,write,read,b}=sdkRepo(dir);
+    write('session.ts','new\n');write('mine.txt','mine\n');
+    expect(sdkEdits(git,b)).toBeNull();
+    expect(moveSdk(git,b)).toEqual({ok:true,detail:''});
+    expect(must('rev-parse','HEAD')).toBe(b);
+    expect(must('status','--porcelain')).toBe('?? mine.txt');
+    expect([read('session.ts'),read('added.ts'),existsSync(join(dir,'gone.txt'))]).toEqual(['new\n','added\n',false]);
+}),20_000);
+
+test('an edit stops the move of the SDK before anything changes',()=>scratch('sdk-edit-',dir=>{
+    const {git,must,write,read,a,b}=sdkRepo(dir);
+    write('session.ts','new\n');write('other.ts','edit\n');
+    const index=must('ls-files','--stage'),move=moveSdk(git,b);
+    expect(move.ok).toBe(false);
+    expect(move.detail).toBe(`vendor/rs-sdk differs from commit ${b.slice(0,9)} in other.ts. Save the edits that you need. Then run bun tools/worktree-setup.ts --reset-vendor, which discards them`);
+    expect([must('rev-parse','HEAD'),must('ls-files','--stage'),read('session.ts'),read('other.ts')]).toEqual([a,index,'new\n','edit\n']);
+}),20_000);
+
+test('a move that git refuses leaves the old commit and the text of each file',()=>scratch('sdk-refused-',dir=>{
+    const {git,must,write,read,a,b}=sdkRepo(dir);
+    // A local file that git does not track is in the way of the new commit.
+    write('session.ts','new\n');write('added.ts','mine\n');
+    const index=must('ls-files','--stage'),move=moveSdk(git,b);
+    expect(move.ok).toBe(false);
+    expect(move.detail).toStartWith(`git does not move vendor/rs-sdk to ${b.slice(0,9)}: `);
+    expect(move.detail).toContain('added.ts');
+    expect([must('rev-parse','HEAD'),must('ls-files','--stage'),read('session.ts'),read('added.ts')]).toEqual([a,index,'new\n','mine\n']);
+}),20_000);
+
+test('the setup moves an SDK of an older commit, names an edit, and discards it only with --reset-vendor',()=>scratch('sdk-setup-',async root=>{
+    const vendor=join(root,'vendor','rs-sdk');
+    for(const made of ['node_modules/typescript','vendor/rs-sdk/node_modules','vendor/rs-sdk/server/webclient/node_modules'])mkdirSync(join(root,made),{recursive:true});
+    const {must,write,read,a,b}=sdkRepo(vendor),bot=gitOf(root).must;
+    write('server/webclient/package.json','{}');
+    bot('init','--quiet');bot('update-index','--add','--cacheinfo',`160000,${b},vendor/rs-sdk`);bot('commit','--quiet','-m','bot');
+    const said:string[]=[],log=spyOn(console,'log').mockImplementation((line:string)=>{said.push(line);});
+    const setup=async(...flags:string[])=>{said.length=0;const code=await runWorktreeSetup(flags,root);return {code,submodule:said.find(line=>line.startsWith('worktree-setup: submodule: '))?.slice(27)};};
     try{
-        const run=(cwd:string,cmd:string[])=>Bun.spawnSync(cmd,{cwd,stdout:'pipe',stderr:'pipe',windowsHide:true});
-        const git=(...args:string[])=>{const r=run(dir,['git','-c','user.name=t','-c','user.email=t@t','-c','commit.gpgsign=false','-c','core.autocrlf=false',...args]);if(r.exitCode!==0)throw Error(args.join(' ')+': '+r.stderr.toString());return r.stdout.toString().trim();};
-        const file=(name:string)=>readFileSync(join(dir,name),'utf8');
-        git('init','--quiet','--initial-branch=master');git('config','core.autocrlf','false');
-        for(const name of ['a.txt','b.txt','gone.txt','same.txt'])writeFileSync(join(dir,name),name+' pinned\n');
-        git('add','.');git('commit','--quiet','-m','pinned');
-        // An old patch that is staged, an edit that is not staged, and a file of the commit that is gone.
-        writeFileSync(join(dir,'a.txt'),'old patch\n');git('add','--','a.txt');
-        writeFileSync(join(dir,'b.txt'),'edit\n');rmSync(join(dir,'gone.txt'));
-        // A local file that is staged and then edited, and a file that git does not track.
-        writeFileSync(join(dir,'mine.txt'),'staged\n');git('add','--','mine.txt');writeFileSync(join(dir,'mine.txt'),'staged, then edited\n');
-        writeFileSync(join(dir,'data.sqlite'),'data');
-        const index=git('ls-files','--stage');
-        expect(restorePinned(dir,run)).toBe(true);
-        expect([file('a.txt'),file('b.txt'),file('gone.txt'),file('same.txt')]).toEqual(['a.txt pinned\n','b.txt pinned\n','gone.txt pinned\n','same.txt pinned\n']);
-        expect(file('mine.txt')).toBe('staged, then edited\n');expect(file('data.sqlite')).toBe('data');
-        expect(git('ls-files','--stage')).toBe(index);
-        // Nothing differs from the commit: nothing to restore.
-        rmSync(join(dir,'mine.txt'));git('reset','--quiet');
-        expect(restorePinned(dir,run)).toBe(true);
-        expect(existsSync(join(dir,'mine.txt'))).toBe(false);
-        // Not a git folder: the result says that the restore did not run.
-        const plain=mkdtempSync(join(tmpdir(),'worktree-setup-plain-'));
-        try{expect(restorePinned(plain,(cwd,cmd)=>run(cwd,['git','-c','safe.directory=*',...cmd.slice(1)]))).toBe(false);}finally{rmSync(plain,{recursive:true,force:true});}
-    }finally{rmSync(dir,{recursive:true,force:true});}
-},60_000);
-
-test('patchNewFiles lists only the files that a patch creates',()=>{
-    const patch=['diff --git a/a.ts b/a.ts','--- a/a.ts','+++ b/a.ts','@@ -1 +1 @@','-x','+y',
-        'diff --git a/new/b.ts b/new/b.ts','new file mode 100644','--- /dev/null','+++ b/new/b.ts','@@ -0,0 +1 @@','+z'].join('\n');
-    expect(patchNewFiles(patch)).toEqual(['new/b.ts']);
-    expect(patchNewFiles(patch.replace(/\n/g,'\r\n'))).toEqual(['new/b.ts']);
-});
-
-test('the bot overlay only installs the lite session observer and creates no fork files',()=>{
-    const patch=readFileSync(join(import.meta.dir,'..','patches','rs-sdk-working.patch'),'utf8');
-    expect(patchNewFiles(patch)).toEqual([]);
-    expect(patch.match(/^diff --git .+$/gm)).toEqual([
-        'diff --git a/server/webclient/src/lite/session.ts b/server/webclient/src/lite/session.ts',
-    ]);
-});
-
-test('patchState names the patch as applied, clean to apply, or a different edit',()=>{
-    expect(patchState(true,false)).toBe('applied');
-    expect(patchState(false,true)).toBe('clean');
-    expect(patchState(false,false)).toBe('other');
-});
+        // The text of the new commit is no edit, so the move needs no flag.
+        write('session.ts','new\n');
+        expect(await setup('--check')).toEqual({code:0,submodule:`would move from ${a.slice(0,9)} to ${b.slice(0,9)}`});
+        expect(must('rev-parse','HEAD')).toBe(a);
+        expect(await setup()).toEqual({code:0,submodule:`moved from ${a.slice(0,9)} to ${b.slice(0,9)}`});
+        expect(await setup()).toEqual({code:0,submodule:'present'});
+        must('checkout','--quiet','--detach',a);
+        write('other.ts','edit\n');write('mine.txt','staged\n');must('add','--','mine.txt');
+        const named=await setup();
+        expect(named.code).toBe(1);
+        expect(named.submodule).toStartWith(`MISMATCH: vendor/rs-sdk differs from commit ${b.slice(0,9)} in `);
+        expect([must('rev-parse','HEAD'),read('other.ts')]).toEqual([a,'edit\n']);
+        expect(await setup('--reset-vendor')).toEqual({code:0,submodule:`moved from ${a.slice(0,9)} to ${b.slice(0,9)}`});
+        // The edit is gone. A file that no commit holds stays.
+        expect([must('rev-parse','HEAD'),read('other.ts'),read('session.ts'),read('mine.txt')]).toEqual([b,'other\n','new\n','staged\n']);
+    }finally{log.mockRestore();}
+}),60_000);
 
 import {Database} from 'bun:sqlite';
 import {ROUTE_CACHES,seedRouteCaches} from './worktree-setup';

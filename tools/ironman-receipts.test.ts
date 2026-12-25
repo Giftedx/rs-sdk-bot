@@ -198,24 +198,23 @@ test('receipt hashes defer unused SDK roots and still check later engine and con
   expect(() => fail('vendor/rs-sdk/server/content/maps/file')).toThrow('missing Git identity');
 });
 
-test('qualification binds profile, staged helper, seed, checkout, case, patch and saved row identities', () => {
+test('qualification binds profile, staged helper, seed, checkout, case, SDK and saved row identities', () => {
   const deps = { 'scripts/ironman-live-run/run-module.ts': 'a'.repeat(64) };
   const signature = 'quest_arrav_staged';
-  const sdkAndPatches = { 'rs-sdk.pin': 'b'.repeat(64), 'patches/rs-sdk-working.patch': 'f'.repeat(64) };
-  const harness = { 'bun.lock': 'e'.repeat(64) };
-  const digests: Record<string, string> = { ...deps, ...harness, ...sdkAndPatches };
+  const harness = { 'bun.lock': 'e'.repeat(64), 'rs-sdk.pin': 'b'.repeat(64) };
+  const digests: Record<string, string> = { ...deps, ...harness };
   const inputs = { route: 'ironman-plan-stages', seed: 7, vendorTreeDigest: '9'.repeat(64),
     sets: ['IRONMAN_SESSION_CHAIN=1'], env: [['IRONMAN_SESSION_CHAIN', '1']] as [string, string][] };
-  const m = buildRouteManifest({ ...inputs, harness, sdkAndPatches, segments: [{ ...row, signature, deps, depSource: 'loaded' }] });
+  const m = buildRouteManifest({ ...inputs, harness, segments: [{ ...row, signature, deps, depSource: 'loaded' }] });
   const target = { ...inputs, sdk: '1'.repeat(40), caseHashes: [row.caseHash], harnessFiles: Object.keys(harness),
-    sdkPatchFiles: Object.keys(sdkAndPatches), digestOf: (rel: string) => digests[rel] ?? '-',
+    digestOf: (rel: string) => digests[rel] ?? '-',
     segmentSignatures: [{ key: row.key, signature }] };
   checkPracticeManifest(m, target, [row]);
   const seg = m.segments[0]!;
-  for (const change of [{ seed: 8 }, { sets: [] }, { env: [] }, { sdkAndPatches: {} }, { vendorTreeDigest: 'unreadable' },
+  for (const change of [{ seed: 8 }, { sets: [] }, { env: [] }, { harness: {} }, { vendorTreeDigest: 'unreadable' },
     { allDeps: {} }, { inputHash: 'f'.repeat(32) }, { segments: [{ ...seg, signature: 'quest_hero_assist' }] },
     { segments: [{ ...seg, deps: {} }] }, { segments: [{ ...seg, caseHash: 'a'.repeat(32) }] },
-    { sdkAndPatches: { ...sdkAndPatches, 'patches/rs-sdk-working.patch': 'b'.repeat(64) } }]) {
+    { harness: { ...harness, 'rs-sdk.pin': 'f'.repeat(64) } }]) {
     expect(() => checkPracticeManifest({ ...m, ...change }, target, [row])).toThrow();
   }
   for (const change of [{ cached: true }, { startFingerprint: 'other' }, { endFingerprint: null }, { ticks: 7 }]) {
@@ -571,11 +570,10 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
   const { sets, caseEnvironment } = proofSettings(opts.planAccount ? { account: opts.planAccount } : measuredPlan!);
   const envEntries = Object.entries(caseEnvironment).sort(([a], [b]) => a.localeCompare(b)) as [string, string][];
   const plan = { ...IRONMAN_PLAN_STAGES, segments };
-  const harness = { 'bun.lock': 'e'.repeat(64) };
-  const sdkAndPatches = { 'rs-sdk.pin': 'b'.repeat(64), 'patches/rs-sdk-working.patch': 'f'.repeat(64) };
+  const harness = { 'bun.lock': 'e'.repeat(64), 'rs-sdk.pin': 'b'.repeat(64) };
   const vendorTreeDigest = '9'.repeat(64);
   const baseDeps = { 'scripts/ironman-live-run/run-module.ts': 'a'.repeat(64) };
-  const digests: Record<string, string> = { ...harness, ...sdkAndPatches, ...baseDeps };
+  const digests: Record<string, string> = { ...harness, ...baseDeps };
 
   const enabledIndices = publicBoards.categoriesAfterOverall
     .map((name, idx) => (name ? { idx, name } : null))
@@ -719,7 +717,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
       logLines.push('STAGE_STATE ' + JSON.stringify({ stage: stage.id, account, qp: currentQp, completedQuests, skills: skillsRecord }));
       logLines.push('STAGE_RECEIPT ' + JSON.stringify({
         stage: stage.id, account, alt,
-        source: { sha: testedSha, dirty: ['vendor/rs-sdk'] },
+        source: { sha: testedSha, dirty: [] },
         exitCode: 0, pass: true, evaluation: { pass: true, missing: [] },
         state: { qp: currentQp, completedQuests, skills: skillsRecord },
       }));
@@ -790,7 +788,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
 
   const manifest = buildRouteManifest({
     route: 'ironman-plan-stages', seed, args: '', sets, env: envEntries,
-    harness, sdkAndPatches, vendorTreeDigest, segments: segManifests,
+    harness, vendorTreeDigest, segments: segManifests,
   });
   writeFileSync(join(seedDir, ROUTE_MANIFEST_FILE), JSON.stringify(manifest, null, 2));
 
@@ -803,7 +801,6 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
     env: envEntries,
     segmentSignatures,
     harnessFiles: Object.keys(harness),
-    sdkPatchFiles: Object.keys(sdkAndPatches),
     vendorTreeDigest,
     digestOf: (rel: string) => digests[rel] ?? '-',
     caseHashes,
@@ -964,7 +961,7 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     mutateFile(seg0Log, t => t.replace(fx.testedSha, '9'.repeat(40)), /source/);
 
     // 13. Build & state: unexpected dirty tracked file in STAGE_RECEIPT rejected
-    mutateFile(seg0Log, t => t.replace('"dirty":["vendor/rs-sdk"]', '"dirty":["vendor/rs-sdk","scripts/rogue.ts"]'), /source changes/);
+    mutateFile(seg0Log, t => t.replace('"dirty":[]', '"dirty":["scripts/rogue.ts"]'), /source changes/);
 
     // 14. Build & state: SDK working tree digest mismatch rejected
     mutateFile(manifestPath, t => {
@@ -973,10 +970,10 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
       return JSON.stringify(buildRouteManifest(m));
     }, /vendorTreeDigest mismatch/);
 
-    // 15. Build & state: observer patch digest mismatch rejected
+    // 15. Build & state: SDK pin digest mismatch rejected
     mutateFile(manifestPath, t => {
       const m = JSON.parse(t);
-      m.sdkAndPatches['patches/rs-sdk-working.patch'] = '0'.repeat(64);
+      m.harness['rs-sdk.pin'] = '0'.repeat(64);
       return JSON.stringify(buildRouteManifest(m));
     }, /file digest mismatch/);
 

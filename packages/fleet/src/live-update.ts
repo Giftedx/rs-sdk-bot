@@ -36,17 +36,7 @@ export {
     typesOnlyChange,
 } from './live-update/inspect';
 
-export {
-    SDK,
-    SDK_PATCH,
-    patchChangedFiles,
-    patchCollisions,
-    patchSections,
-    resetVendor,
-    vendorExact,
-    vendorReleaseFiles,
-    vendorState,
-} from './live-update/vendor';
+export { SDK } from './live-update/vendor';
 
 export type { LiveRunsOptions, UpdatePlan } from './live-update/plan';
 export {

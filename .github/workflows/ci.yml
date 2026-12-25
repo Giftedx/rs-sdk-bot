@@ -186,7 +186,7 @@ jobs:
             const { GH_TOKEN, REPO, SHA, GITHUB_API_URL, GITHUB_RUN_ATTEMPT } = process.env;
             const repoId = Number(process.env.REPO_ID);
             const sha40 = /^[0-9a-f]{40}$/;
-            const cacheInput = /^(knowledge\/.*\.json|\.gitmodules|patches\/[^/]*\.patch|tsconfig\.json|package\.json|bun\.lock|tools\/fast-tsc\.mjs|tools\/test-shards(\.times\.json|\.ts))$/;
+            const cacheInput = /^(knowledge\/.*\.json|\.gitmodules|rs-sdk\.pin|tsconfig\.json|package\.json|bun\.lock|tools\/fast-tsc\.mjs|tools\/test-shards(\.times\.json|\.ts))$/;
             const get = async path => {
               const r = await fetch(`${GITHUB_API_URL}/repos/${REPO}/${path}`, {
                 headers: { authorization: `Bearer ${GH_TOKEN}`, accept: "application/vnd.github+json" },
@@ -249,7 +249,7 @@ jobs:
         run: |
           mkdir -p .practice/pvp-sweep
           git rev-parse HEAD > .practice/pvp-sweep/source.txt
-          sha256sum scripts/pk.ts packages/workers/src/pvp/pk-spar.ts scripts/measure/pk-escape-proof.ts scripts/measure/pk-spear-proof.ts scripts/measure/aio-bench-cases.ts patches/rs-sdk-working.patch >> .practice/pvp-sweep/source.txt
+          sha256sum scripts/pk.ts packages/workers/src/pvp/pk-spar.ts scripts/measure/pk-escape-proof.ts scripts/measure/pk-spear-proof.ts scripts/measure/aio-bench-cases.ts rs-sdk.pin >> .practice/pvp-sweep/source.txt
       - name: Run this shard of the complete PvP sweep in bounded batches
         timeout-minutes: 45
         run: |
@@ -465,11 +465,11 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+      - name: Checkout vendor/rs-sdk (sparse) and install dependencies
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CI_HEADLESS_TESTS: 'true'
-        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
+        run: bun tools/checkout-sdk.ts --sparse --install
       - name: Restore static route caches
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -652,7 +652,7 @@ jobs:
             bun-cache-${{ runner.os }}-
       - name: Checkout vendor/rs-sdk (sparse) and install root dependencies
         run: |
-          bun tools/checkout-sdk.ts --sparse --apply-patch
+          bun tools/checkout-sdk.ts --sparse
           bun install --frozen-lockfile
       - name: Restore primary seed segment cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -806,10 +806,8 @@ jobs:
           key: bun-cache-${{ runner.os }}-${{ hashFiles('bun.lock', 'vendor/rs-sdk/bun.lock', 'vendor/rs-sdk/server/engine/bun.lock', 'vendor/rs-sdk/server/webclient/bun.lock') }}
           restore-keys: |
             bun-cache-${{ runner.os }}-
-      - name: Apply checked-in SDK setup patch and install root dependencies
-        run: |
-          git -C vendor/rs-sdk apply --check "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" && git -C vendor/rs-sdk apply "$GITHUB_WORKSPACE/patches/rs-sdk-working.patch" || true
-          bun install --frozen-lockfile
+      - name: Install root dependencies
+        run: bun install --frozen-lockfile
       - name: Restore the segment cache
         if: env.USE_SEGMENT_CACHE == 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1054,12 +1052,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
-      # Sparse SDK checkout skips client-only binary media folders, applies the SDK patch, and runs all 3
-      # frozen-lockfile installs concurrently in one step without Bun cache tar extraction.
-      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+      # Sparse SDK checkout skips client-only binary media folders and runs all 3 frozen-lockfile installs
+      # concurrently in one step without Bun cache tar extraction.
+      - name: Checkout vendor/rs-sdk (sparse) and install dependencies
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
+        run: bun tools/checkout-sdk.ts --sparse --install
       - name: Restore incremental tsc buildinfo
         id: tsc-cache
         if: matrix.role == 'typecheck'
@@ -1092,9 +1090,9 @@ jobs:
             !.practice/cache/obj-spawns.json
             !.practice/cache/route-service.json
             !.practice/cache/knowledge/item-sources-static-*.json
-          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-
             practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
@@ -1175,7 +1173,7 @@ jobs:
             !.practice/cache/obj-spawns.json
             !.practice/cache/route-service.json
             !.practice/cache/knowledge/item-sources-static-*.json
-          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Each test file stays inside its time budget (tools/test-budget.json, default 12 s): the slowest file sets the part.
       - run: bun tools/test-budget.ts .practice/test-times
         if: ${{ !cancelled() && matrix.tests != '' }}
@@ -1251,7 +1249,7 @@ jobs:
           - part: 21
             gate: --no-checks --part 20/20
     # Git settings for every git process of the job, with no step.
-    # core.autocrlf false keeps the SDK patch line endings. checkout.workers 0 writes files in parallel across CPUs.
+    # core.autocrlf false keeps the line endings of each commit, as on Linux. checkout.workers 0 writes files in parallel across CPUs.
     env:
       GIT_CONFIG_COUNT: 2
       GIT_CONFIG_KEY_0: core.autocrlf
@@ -1295,11 +1293,11 @@ jobs:
         with:
           bun-version: 1.4.5
       # Only the test shards omit SDK CLI and browser packages. The checks runner verifies the full runtime install.
-      - name: Checkout vendor/rs-sdk (sparse), apply patch, and install dependencies
+      - name: Checkout vendor/rs-sdk (sparse) and install dependencies
         timeout-minutes: 1
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: bun tools/checkout-sdk.ts --sparse --apply-patch --install
+        run: bun tools/checkout-sdk.ts --sparse --install
       - name: Restore the content-keyed caches
         if: contains(matrix.gate, '--part')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1319,9 +1317,9 @@ jobs:
             !.practice/cache/obj-spawns.json
             !.practice/cache/route-service.json
             !.practice/cache/knowledge/item-sources-static-*.json
-          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-
+            practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-
             practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-
             practice-cache-v2-${{ runner.os }}-
       - name: Stamp the restored caches
@@ -1355,7 +1353,7 @@ jobs:
             !.practice/cache/obj-spawns.json
             !.practice/cache/route-service.json
             !.practice/cache/knowledge/item-sources-static-*.json
-          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'patches/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: practice-cache-v2-${{ runner.os }}-part${{ matrix.part }}-${{ hashFiles('knowledge/**/*.json', '.gitmodules', 'rs-sdk.pin') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Test time budget
         if: ${{ !cancelled() && contains(matrix.gate, '--part') }}
         run: bun tools/test-budget.ts .practice/test-times

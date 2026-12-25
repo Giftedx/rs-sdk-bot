@@ -7473,895 +7473,895 @@
   "domain": "minigame/duelarena",
   "trigger": "inv_button1",
   "subject": "duel_side:inv",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:311"
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:314"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "inv_button2",
   "subject": "duel_side:inv",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:312"
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:315"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "inv_button3",
   "subject": "duel_side:inv",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:313"
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:316"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "inv_button4",
   "subject": "duel_side:inv",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:314"
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:317"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "inv_button5",
   "subject": "duel_side:inv",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:315"
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:318"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
   "subject": "0_52_51_0_0",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:584"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_8",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:585"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_16",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:586"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_24",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:587"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_32",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:588"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_40",
-  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:589"
- },
- {
-  "domain": "minigame/duelarena",
-  "trigger": "zone",
-  "subject": "0_52_51_0_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:590"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_0_56",
+  "subject": "0_52_51_0_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:591"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_0",
+  "subject": "0_52_51_0_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:592"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_8",
+  "subject": "0_52_51_0_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:593"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_16",
+  "subject": "0_52_51_0_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:594"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_24",
+  "subject": "0_52_51_0_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:595"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_32",
+  "subject": "0_52_51_0_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:596"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_40",
+  "subject": "0_52_51_0_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:597"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_48",
+  "subject": "0_52_51_8_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:598"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_8_56",
+  "subject": "0_52_51_8_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:599"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_0",
+  "subject": "0_52_51_8_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:600"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_8",
+  "subject": "0_52_51_8_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:601"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_16",
+  "subject": "0_52_51_8_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:602"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_24",
+  "subject": "0_52_51_8_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:603"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_32",
+  "subject": "0_52_51_8_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:604"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_40",
+  "subject": "0_52_51_8_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:605"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_48",
+  "subject": "0_52_51_16_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:606"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_16_56",
+  "subject": "0_52_51_16_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:607"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_0",
+  "subject": "0_52_51_16_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:608"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_8",
+  "subject": "0_52_51_16_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:609"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_16",
+  "subject": "0_52_51_16_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:610"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_24",
+  "subject": "0_52_51_16_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:611"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_32",
+  "subject": "0_52_51_16_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:612"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_40",
+  "subject": "0_52_51_16_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:613"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_48",
+  "subject": "0_52_51_24_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:614"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_24_56",
+  "subject": "0_52_51_24_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:615"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_0",
+  "subject": "0_52_51_24_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:616"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_8",
+  "subject": "0_52_51_24_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:617"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_16",
+  "subject": "0_52_51_24_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:618"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_24",
+  "subject": "0_52_51_24_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:619"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_32",
+  "subject": "0_52_51_24_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:620"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_40",
+  "subject": "0_52_51_24_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:621"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_48",
+  "subject": "0_52_51_32_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:622"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_32_56",
+  "subject": "0_52_51_32_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:623"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_0",
+  "subject": "0_52_51_32_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:624"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_8",
+  "subject": "0_52_51_32_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:625"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_16",
+  "subject": "0_52_51_32_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:626"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_24",
+  "subject": "0_52_51_32_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:627"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_32",
+  "subject": "0_52_51_32_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:628"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_40",
+  "subject": "0_52_51_32_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:629"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_48",
+  "subject": "0_52_51_40_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:630"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_40_56",
+  "subject": "0_52_51_40_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:631"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_0",
+  "subject": "0_52_51_40_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:632"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_8",
+  "subject": "0_52_51_40_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:633"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_16",
+  "subject": "0_52_51_40_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:634"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_24",
+  "subject": "0_52_51_40_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:635"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_32",
+  "subject": "0_52_51_40_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:636"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_40",
+  "subject": "0_52_51_40_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:637"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_48",
+  "subject": "0_52_51_48_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:638"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_48_56",
+  "subject": "0_52_51_48_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:639"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_0",
+  "subject": "0_52_51_48_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:640"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_8",
+  "subject": "0_52_51_48_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:641"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_16",
+  "subject": "0_52_51_48_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:642"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_24",
+  "subject": "0_52_51_48_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:643"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_32",
+  "subject": "0_52_51_48_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:644"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_40",
+  "subject": "0_52_51_48_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:645"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_48",
+  "subject": "0_52_51_56_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:646"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_51_56_56",
+  "subject": "0_52_51_56_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:647"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_0",
+  "subject": "0_52_51_56_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:648"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_8",
+  "subject": "0_52_51_56_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:649"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_16",
+  "subject": "0_52_51_56_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:650"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_24",
+  "subject": "0_52_51_56_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:651"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_32",
+  "subject": "0_52_51_56_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:652"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_40",
+  "subject": "0_52_51_56_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:653"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_48",
+  "subject": "0_52_50_0_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:654"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_0_56",
+  "subject": "0_52_50_0_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:655"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_0",
+  "subject": "0_52_50_0_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:656"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_8",
+  "subject": "0_52_50_0_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:657"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_16",
+  "subject": "0_52_50_0_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:658"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_24",
+  "subject": "0_52_50_0_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:659"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_32",
+  "subject": "0_52_50_0_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:660"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_40",
+  "subject": "0_52_50_0_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:661"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_48",
+  "subject": "0_52_50_8_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:662"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_8_56",
+  "subject": "0_52_50_8_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:663"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_0",
+  "subject": "0_52_50_8_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:664"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_8",
+  "subject": "0_52_50_8_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:665"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_16",
+  "subject": "0_52_50_8_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:666"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_24",
+  "subject": "0_52_50_8_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:667"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_32",
+  "subject": "0_52_50_8_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:668"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_40",
+  "subject": "0_52_50_8_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:669"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_48",
+  "subject": "0_52_50_16_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:670"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_16_56",
+  "subject": "0_52_50_16_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:671"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_0",
+  "subject": "0_52_50_16_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:672"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_8",
+  "subject": "0_52_50_16_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:673"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_16",
+  "subject": "0_52_50_16_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:674"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_24",
+  "subject": "0_52_50_16_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:675"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_32",
+  "subject": "0_52_50_16_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:676"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_40",
+  "subject": "0_52_50_16_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:677"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_48",
+  "subject": "0_52_50_24_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:678"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_24_56",
+  "subject": "0_52_50_24_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:679"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_0",
+  "subject": "0_52_50_24_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:680"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_8",
+  "subject": "0_52_50_24_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:681"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_16",
+  "subject": "0_52_50_24_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:682"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_24",
+  "subject": "0_52_50_24_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:683"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_32",
+  "subject": "0_52_50_24_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:684"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_40",
+  "subject": "0_52_50_24_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:685"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_48",
+  "subject": "0_52_50_32_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:686"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_32_56",
+  "subject": "0_52_50_32_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:687"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_0",
+  "subject": "0_52_50_32_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:688"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_8",
+  "subject": "0_52_50_32_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:689"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_16",
+  "subject": "0_52_50_32_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:690"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_24",
+  "subject": "0_52_50_32_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:691"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_32",
+  "subject": "0_52_50_32_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:692"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_40",
+  "subject": "0_52_50_32_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:693"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_48",
+  "subject": "0_52_50_40_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:694"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_40_56",
+  "subject": "0_52_50_40_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:695"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_0",
+  "subject": "0_52_50_40_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:696"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_8",
+  "subject": "0_52_50_40_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:697"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_16",
+  "subject": "0_52_50_40_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:698"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_24",
+  "subject": "0_52_50_40_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:699"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_32",
+  "subject": "0_52_50_40_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:700"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_40",
+  "subject": "0_52_50_40_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:701"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_48",
+  "subject": "0_52_50_48_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:702"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_48_56",
+  "subject": "0_52_50_48_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:703"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_0",
+  "subject": "0_52_50_48_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:704"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_8",
+  "subject": "0_52_50_48_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:705"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_16",
+  "subject": "0_52_50_48_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:706"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_24",
+  "subject": "0_52_50_48_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:707"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_32",
+  "subject": "0_52_50_48_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:708"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_40",
+  "subject": "0_52_50_48_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:709"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_48",
+  "subject": "0_52_50_56_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:710"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_52_50_56_56",
+  "subject": "0_52_50_56_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:711"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_0",
+  "subject": "0_52_50_56_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:712"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_8",
+  "subject": "0_52_50_56_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:713"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_16",
+  "subject": "0_52_50_56_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:714"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_24",
+  "subject": "0_52_50_56_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:715"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_32",
+  "subject": "0_52_50_56_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:716"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_40",
+  "subject": "0_52_50_56_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:717"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_48",
+  "subject": "0_53_50_0_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:718"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_50_0_56",
+  "subject": "0_53_50_0_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:719"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_0",
+  "subject": "0_53_50_0_16",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:720"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_8",
+  "subject": "0_53_50_0_24",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:721"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_16",
+  "subject": "0_53_50_0_32",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:722"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_24",
+  "subject": "0_53_50_0_40",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:723"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_32",
+  "subject": "0_53_50_0_48",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:724"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_40",
+  "subject": "0_53_50_0_56",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:725"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_48",
+  "subject": "0_53_51_0_0",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:726"
  },
  {
   "domain": "minigame/duelarena",
   "trigger": "zone",
-  "subject": "0_53_51_0_56",
+  "subject": "0_53_51_0_8",
   "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:727"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_16",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:728"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_24",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:729"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_32",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:730"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_40",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:731"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_48",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:732"
+ },
+ {
+  "domain": "minigame/duelarena",
+  "trigger": "zone",
+  "subject": "0_53_51_0_56",
+  "src": "scripts/minigames/game_duelarena/scripts/duel_arena.rs2:733"
  },
  {
   "domain": "minigame/duelarena",
@@ -11934,14 +11934,14 @@
   "trigger": "opheld1",
   "subject": "thanainabarrel",
   "name": "Ana in a barrel",
-  "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:92"
+  "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:96"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "opheld5",
   "subject": "thanainabarrel",
   "name": "Ana in a barrel",
-  "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:95"
+  "src": "scripts/quests/quest_desertrescue/scripts/ana.rs2:99"
  },
  {
   "domain": "quest/desertrescue",
@@ -12091,7 +12091,7 @@
   "domain": "quest/desertrescue",
   "trigger": "oploc2",
   "subject": "cell_escape_window",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:188"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:192"
  },
  {
   "domain": "quest/desertrescue",
@@ -12109,49 +12109,43 @@
   "domain": "quest/desertrescue",
   "trigger": "aploc2",
   "subject": "ttcellclimbrock1",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:231"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:235"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "aploc2",
   "subject": "ttcellclimbrock2",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:244"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:248"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "aploc2",
   "subject": "ttcellclimbrock3",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:245"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:249"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "aploc2",
   "subject": "ttcellclimbrock4",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:247"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:251"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "capt_siad_cell_door",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:276"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oplocu",
   "subject": "capt_siad_cell_door",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:280"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
-  "subject": "loc_2679",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:287"
+  "trigger": "oplocu",
+  "subject": "capt_siad_cell_door",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:284"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "captain_siads_chest_closed",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:308"
+  "trigger": "oploc2",
+  "subject": "loc_2679",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:291"
  },
  {
   "domain": "quest/desertrescue",
@@ -12161,15 +12155,15 @@
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oplocu",
+  "trigger": "oploc1",
   "subject": "captain_siads_chest_closed",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:324"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:312"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "capt_siad_bookcase",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:347"
+  "trigger": "oplocu",
+  "subject": "captain_siads_chest_closed",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:328"
  },
  {
   "domain": "quest/desertrescue",
@@ -12179,27 +12173,33 @@
  },
  {
   "domain": "quest/desertrescue",
+  "trigger": "oploc1",
+  "subject": "capt_siad_bookcase",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:351"
+ },
+ {
+  "domain": "quest/desertrescue",
   "trigger": "oploc2",
   "subject": "capt_siad_bookcase",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:350"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:354"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
   "subject": "loc_2682",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:354"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:358"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc2",
   "subject": "loc_2682",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:358"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:362"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oplocu",
   "subject": "loc_2682",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:392"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:396"
  },
  {
   "domain": "quest/desertrescue",
@@ -12211,55 +12211,55 @@
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
   "subject": "thttmineentrancel",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "thttmineentrancer",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:403"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc2",
-  "subject": "thttmineentrancel",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:405"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc2",
-  "subject": "thttmineentrancer",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "thttmineexitl",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:408"
+  "subject": "thttmineentrancer",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:407"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "thttmineexitr",
+  "trigger": "oploc2",
+  "subject": "thttmineentrancel",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:409"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc2",
-  "subject": "thttmineexitl",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:411"
+  "subject": "thttmineentrancer",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:410"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
-  "subject": "thttmineexitr",
+  "trigger": "oploc1",
+  "subject": "thttmineexitl",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:412"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
+  "subject": "thttmineexitr",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:413"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "thttmineexitl",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:415"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "thttmineexitr",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:416"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc1",
   "subject": "_desertrescue_minecave",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:471"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:475"
  },
  {
   "domain": "quest/desertrescue",
@@ -12272,50 +12272,50 @@
   "trigger": "opheld1",
   "subject": "thcaptplans",
   "name": "Technical plans",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:533"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:537"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
   "subject": "experimental_anvil",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:574"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oplocu",
   "subject": "experimental_anvil",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:577"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:580"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "opheldu",
   "subject": "thprotodarttip",
   "name": "Prototype dart tip",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:643"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:646"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "undergroundcellgatel",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:674"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "undergroundcellgater",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:675"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc2",
   "subject": "undergroundcellgatel",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:677"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
+  "trigger": "oploc1",
   "subject": "undergroundcellgater",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:678"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "undergroundcellgatel",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:680"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "undergroundcellgater",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:681"
  },
  {
   "domain": "quest/desertrescue",
@@ -12327,111 +12327,111 @@
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
   "subject": "thminebarrel_full",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:708"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:711"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc2",
   "subject": "thminebarrel_full",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:715"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:718"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "thminebarrel_empty",
-  "name": "Barrel",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:741"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc2",
   "subject": "thminebarrel_empty",
   "name": "Barrel",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:744"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "ropepullthingy2",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:780"
+  "trigger": "oploc2",
+  "subject": "thminebarrel_empty",
+  "name": "Barrel",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:747"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
+  "trigger": "oploc1",
   "subject": "ropepullthingy2",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:783"
  },
  {
   "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "ropepullthingy2",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:786"
+ },
+ {
+  "domain": "quest/desertrescue",
   "trigger": "oplocu",
   "subject": "ropepullthingy2",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:796"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:799"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "touristtrap_minecart",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:805"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc2",
   "subject": "touristtrap_minecart",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:808"
  },
  {
   "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "touristtrap_minecart",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:811"
+ },
+ {
+  "domain": "quest/desertrescue",
   "trigger": "oplocu",
   "subject": "touristtrap_minecart",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:837"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:840"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc1",
-  "subject": "undergroundniceminel",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:852"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oploc1",
-  "subject": "undergroundniceminer",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:853"
- },
- {
-  "domain": "quest/desertrescue",
-  "trigger": "oplocu",
   "subject": "undergroundniceminel",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:855"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oplocu",
+  "trigger": "oploc1",
   "subject": "undergroundniceminer",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:856"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
+  "trigger": "oplocu",
   "subject": "undergroundniceminel",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:858"
  },
  {
   "domain": "quest/desertrescue",
-  "trigger": "oploc2",
+  "trigger": "oplocu",
   "subject": "undergroundniceminer",
   "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:859"
  },
  {
   "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "undergroundniceminel",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:861"
+ },
+ {
+  "domain": "quest/desertrescue",
+  "trigger": "oploc2",
+  "subject": "undergroundniceminer",
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:862"
+ },
+ {
+  "domain": "quest/desertrescue",
   "trigger": "oploc1",
   "subject": "ropepullthingy",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:880"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:883"
  },
  {
   "domain": "quest/desertrescue",
   "trigger": "oploc2",
   "subject": "ropepullthingy",
-  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:883"
+  "src": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:886"
  },
  {
   "domain": "quest/doric",
@@ -15901,17 +15901,17 @@
  },
  {
   "domain": "quest/horror",
-  "trigger": "opobj3",
-  "subject": "horror_casket",
-  "name": "Rusty casket",
-  "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:499"
- },
- {
-  "domain": "quest/horror",
   "trigger": "oplocu",
   "subject": "horror_lighthouse_doorway",
   "name": "Doorway",
   "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:50"
+ },
+ {
+  "domain": "quest/horror",
+  "trigger": "opobj3",
+  "subject": "horror_casket",
+  "name": "Rusty casket",
+  "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:503"
  },
  {
   "domain": "quest/horror",
@@ -16300,43 +16300,43 @@
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digwinch2",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:637"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:641"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oplocu",
   "subject": "digwinch2",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:652"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:656"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digsignprivate",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:690"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:698"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "winchladder1",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:693"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:701"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "winchladder2",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:702"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:710"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digblastbrick",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:707"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:715"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oplocu",
   "subject": "digblastbrick",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:714"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:722"
  },
  {
   "domain": "quest/itexam",
@@ -16349,19 +16349,13 @@
   "trigger": "opheld2",
   "subject": "zarosstonetablet",
   "name": "Stone tablet",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:769"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:781"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digchestclosed",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:776"
- },
- {
-  "domain": "quest/itexam",
-  "trigger": "oplocu",
-  "subject": "digchestclosed",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:780"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:788"
  },
  {
   "domain": "quest/itexam",
@@ -16371,80 +16365,86 @@
  },
  {
   "domain": "quest/itexam",
-  "trigger": "oploc1",
-  "subject": "digchestopen",
+  "trigger": "oplocu",
+  "subject": "digchestclosed",
   "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:792"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
+  "subject": "digchestopen",
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:804"
+ },
+ {
+  "domain": "quest/itexam",
+  "trigger": "oploc1",
   "subject": "digbarrelclosed",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:801"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:813"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc2",
   "subject": "digbarrelclosed",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:804"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:816"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oplocu",
   "subject": "digbarrelclosed",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:813"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:825"
  },
  {
   "domain": "quest/itexam",
   "trigger": "opheld5",
   "subject": "unidentified_liquid",
   "name": "Unidentified liquid",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:830"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:842"
  },
  {
   "domain": "quest/itexam",
   "trigger": "opheld5",
   "subject": "nitroglycerin",
   "name": "Nitroglycerin",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:843"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:855"
  },
  {
   "domain": "quest/itexam",
   "trigger": "opheld5",
   "subject": "precharcoalmixture",
   "name": "Mixed chemicals",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:856"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:868"
  },
  {
   "domain": "quest/itexam",
   "trigger": "opheld5",
   "subject": "postcharcoalmixture",
   "name": "Mixed chemicals",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:869"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:881"
  },
  {
   "domain": "quest/itexam",
   "trigger": "opheld5",
   "subject": "digcompound",
   "name": "Chemical compound",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:882"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:894"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digcentresign",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:895"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:907"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc1",
   "subject": "digsitesackkey",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:898"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:910"
  },
  {
   "domain": "quest/itexam",
   "trigger": "oploc2",
   "subject": "digchestopen",
-  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:902"
+  "src": "scripts/quests/quest_itexam/scripts/area_digsite.rs2:914"
  },
  {
   "domain": "quest/itexam",
@@ -21136,7 +21136,7 @@
   "trigger": "opnpc1",
   "subject": "route_cyreg_paddlehorn",
   "name": "Cyreg Paddlehorn",
-  "src": "scripts/quests/quest_routequest/scripts/routequest_morton.rs2:57"
+  "src": "scripts/quests/quest_routequest/scripts/routequest_morton.rs2:58"
  },
  {
   "domain": "quest/routequest",
@@ -23470,56 +23470,56 @@
   "trigger": "oploc1",
   "subject": "vt_mazeportal_wrong",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:163"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:167"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_1",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:248"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:252"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_2",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:254"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:258"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_3",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:260"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:264"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_4",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:266"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:270"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_5",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:272"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:276"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_6",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:278"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:282"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "vt_mazeportal_7",
   "name": "Portal",
-  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:284"
+  "src": "scripts/quests/quest_viking/scripts/viking_hallifred.rs2:288"
  },
  {
   "domain": "quest/viking",
@@ -23630,42 +23630,42 @@
   "trigger": "opnpc1",
   "subject": "viking_longhall_bouncer",
   "name": "Longhall Bouncer",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:485"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:489"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "viking_bard_backstage_door",
   "name": "Door",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:492"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:496"
  },
  {
   "domain": "quest/viking",
   "trigger": "opnpc1",
   "subject": "viking_heckler",
   "name": "Ospak",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:544"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:548"
  },
  {
   "domain": "quest/viking",
   "trigger": "opnpc1",
   "subject": "viking_heckler_2",
   "name": "Styrmir",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:545"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:549"
  },
  {
   "domain": "quest/viking",
   "trigger": "opnpc1",
   "subject": "viking_heckler_3",
   "name": "Torbrund",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:546"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:550"
  },
  {
   "domain": "quest/viking",
   "trigger": "opnpc1",
   "subject": "viking_heckler_4",
   "name": "Fridgeir",
-  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:547"
+  "src": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:551"
  },
  {
   "domain": "quest/viking",
@@ -24097,35 +24097,35 @@
   "trigger": "opheldu",
   "subject": "viking_low_alcahol_beerkeg",
   "name": "Low alcohol keg",
-  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:211"
+  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:215"
  },
  {
   "domain": "quest/viking",
   "trigger": "opheldu",
   "subject": "viking_firecracker",
   "name": "Strange object",
-  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:239"
+  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:243"
  },
  {
   "domain": "quest/viking",
   "trigger": "oplocu",
   "subject": "viking_pipe_end_longhall",
   "name": "Pipe",
-  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:265"
+  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:269"
  },
  {
   "domain": "quest/viking",
   "trigger": "oploc1",
   "subject": "viking_pipe_end_longhall",
   "name": "Pipe",
-  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:275"
+  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:279"
  },
  {
   "domain": "quest/viking",
   "trigger": "opobj3",
   "subject": "viking_beerkeg",
   "name": "Keg of beer",
-  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:288"
+  "src": "scripts/quests/quest_viking/scripts/viking_reveller.rs2:292"
  },
  {
   "domain": "quest/viking",
@@ -24588,138 +24588,138 @@
   "trigger": "oploc1",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1071"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1072"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1084"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1085"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1125"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1126"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1156"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1157"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1164"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1165"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1167"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1168"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1171"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1172"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll2",
   "name": "Bervirius notes",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1183"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1184"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1187"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1188"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1198"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1199"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqdeadbeads",
   "name": "Beads of the dead",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1202"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1203"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqcrystal",
   "name": "Locating crystal",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1212"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1213"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbevsword",
   "name": "Sword pommel",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1251"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1252"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqbonebeads",
   "name": "Bone beads",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1268"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1273"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheldu",
   "subject": "zqboneshard",
   "name": "Bone shard",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1288"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1293"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqbonekey",
   "name": "Bone key",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1307"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1312"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqhandholds",
   "name": "Climbing rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1318"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1323"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "fake_coins",
   "name": "Coins",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1339"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1344"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1361"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1381"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1386"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24732,35 +24732,35 @@
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "_zqtombdoor",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1404"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1409"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zq_rashrocks",
   "name": "Rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1462"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1467"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1509"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1514"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqrashdolmen",
   "name": "Tomb dolmen",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1510"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1515"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opobj3",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1584"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1589"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24773,7 +24773,7 @@
   "trigger": "opheld5",
   "subject": "zqcorpse",
   "name": "Rashiliya corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1603"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1608"
  },
  {
   "domain": "quest/zombiequeen",
@@ -24956,161 +24956,161 @@
   "domain": "quest/zombiequeen",
   "trigger": "zone",
   "subject": "0_43_46_24_32",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:566"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:567"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqrocks",
   "name": "Well stacked rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:615"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:616"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqrocks",
   "name": "Well stacked rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:618"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:619"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqtableraft",
   "name": "Smashed table",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:656"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:657"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqtableraft",
   "name": "Smashed table",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:659"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:660"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:774"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:775"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:781"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:782"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oplocu",
   "subject": "zqsecretstone",
   "name": "Strange looking stone",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:788"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:789"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:813"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:814"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqplaque",
   "name": "Stone-plaque",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:820"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:821"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubble",
   "name": "Cave in",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:831"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:832"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "secretrubblebook",
   "name": "Loose rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:842"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:843"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:867"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:868"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqberviriusscroll",
   "name": "Tattered scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:876"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:877"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqsacks",
   "name": "Old sacks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:887"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:888"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:899"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:900"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld5",
   "subject": "zqrashiliyiascroll",
   "name": "Crumpled scroll",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:908"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:909"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:919"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:920"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqgallows",
   "name": "Ancient gallows",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:927"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:928"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "opheld1",
-  "subject": "zqzadimusbones",
-  "name": "Zadimus corpse",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:950"
- },
- {
-  "domain": "quest/zombiequeen",
-  "trigger": "opheld5",
   "subject": "zqzadimusbones",
   "name": "Zadimus corpse",
   "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:951"
  },
  {
   "domain": "quest/zombiequeen",
+  "trigger": "opheld5",
+  "subject": "zqzadimusbones",
+  "name": "Zadimus corpse",
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:952"
+ },
+ {
+  "domain": "quest/zombiequeen",
   "trigger": "oploc1",
   "subject": "zqwaterfallrocks",
   "name": "Waterfall rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:979"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:980"
  },
  {
   "domain": "quest/zombiequeen",
   "trigger": "oploc2",
   "subject": "zqwaterfallrocks",
   "name": "Waterfall rocks",
-  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:982"
+  "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:983"
  },
  {
   "domain": "quest/zombiequeen",
@@ -30785,31 +30785,31 @@
   "domain": "system/interface_trade",
   "trigger": "inv_button1",
   "subject": "tradeside:inv",
-  "src": "scripts/interface_trade/scripts/trade.rs2:323"
+  "src": "scripts/interface_trade/scripts/trade.rs2:326"
  },
  {
   "domain": "system/interface_trade",
   "trigger": "inv_button2",
   "subject": "tradeside:inv",
-  "src": "scripts/interface_trade/scripts/trade.rs2:324"
+  "src": "scripts/interface_trade/scripts/trade.rs2:327"
  },
  {
   "domain": "system/interface_trade",
   "trigger": "inv_button3",
   "subject": "tradeside:inv",
-  "src": "scripts/interface_trade/scripts/trade.rs2:325"
+  "src": "scripts/interface_trade/scripts/trade.rs2:328"
  },
  {
   "domain": "system/interface_trade",
   "trigger": "inv_button4",
   "subject": "tradeside:inv",
-  "src": "scripts/interface_trade/scripts/trade.rs2:326"
+  "src": "scripts/interface_trade/scripts/trade.rs2:329"
  },
  {
   "domain": "system/interface_trade",
   "trigger": "inv_button5",
   "subject": "tradeside:inv",
-  "src": "scripts/interface_trade/scripts/trade.rs2:327"
+  "src": "scripts/interface_trade/scripts/trade.rs2:330"
  },
  {
   "domain": "system/interface_trade",

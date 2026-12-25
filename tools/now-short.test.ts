@@ -10,7 +10,7 @@ const run = (over: Partial<RaceRun & NeedRun> = {}): RaceRun & NeedRun => ({
     stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1 },
     next: ['Rune axe', 'Family Crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
 });
-const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead: 0, patch: 'applied' };
+const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead: 0, sdk: 'at its pin' };
 /** A calm state. `facts.runs` follows `race.runs`, as in tools/now.ts. */
 function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
     const finished = Array.from({ length: 9 }, (_, k) => ({ account: `Done${k}`, score: 2_000_000 + k, times: {} }));

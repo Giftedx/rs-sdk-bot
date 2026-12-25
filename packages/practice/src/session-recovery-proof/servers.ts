@@ -30,7 +30,7 @@ export async function startPrivateEnvironment(o:{
  const observer=join(directory,'observe-auth.ts'),authTrace=join(directory,'auth-observations.log'),sealRequest=join(directory,'auth-seal-request'),sealAck=join(directory,'auth-sealed');
  writeFileSync(authTrace,'',{flag:'wx'});
  writeFileSync(observer,`import{createRequire}from'node:module';import{appendFileSync,existsSync,writeFileSync}from'node:fs';const req=createRequire(${JSON.stringify(join(engine,'package.json'))});const {WebSocketServer}=req('ws');const observer=(${installAuthObserver.toString()})(WebSocketServer,line=>{appendFileSync(${JSON.stringify(authTrace)},line+'\\n');console.log(line);});const timer=setInterval(()=>{if(existsSync(${JSON.stringify(sealRequest)})){observer.seal();writeFileSync(${JSON.stringify(sealAck)},'sealed');clearInterval(timer);}},50);timer.unref();`);
- // 127.0.0.1, not localhost: the login server binds 0.0.0.0 (IPv4 only, LoginServer.ts:379), and on this PC localhost
+ // 127.0.0.1, not localhost: the login server binds IPv4 only (LoginServer.ts), and on this PC localhost
  // can resolve to ::1 first; the world's login client then never connects and every login reads "login server offline".
  const env={...process.env,DB_BACKEND:'sqlite',LOGIN_SERVER:'true',LOGIN_HOST:'127.0.0.1',LOGIN_PORT:String(loginPort),EASY_STARTUP:'false',NODE_ID:'77',NODE_PORT:'43651',NODE_MEMBERS:'true',NODE_TICKRATE:'150',WEB_PORT:'8890',WEB_MANAGEMENT_PORT:'8896',WEBSITE_REGISTRATION:'false',FRIEND_SERVER:'false',LOGGER_SERVER:'false'};
  // GameMap.init refuses to load packed locations without this immutable content/maps root.

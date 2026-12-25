@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -7,19 +7,10 @@ import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { workerLaunchers } from '../../core/src/worker-release';
 import { gitIn } from '../src/git';
 import { LIVE_SERVER } from '../src/live-update/plan';
-import { plannedVendorRelease, runLiveUpdateCli } from '../src/live-update/reload';
-import { SDK, SDK_PATCH } from '../src/live-update/vendor';
+import { runLiveUpdateCli } from '../src/live-update/reload';
+import { SDK } from '../src/live-update/vendor';
 
-const SESSION_REL = 'server/webclient/src/lite/session.ts';
-const SESSION_PATCH = [
-    `diff --git a/${SESSION_REL} b/${SESSION_REL}`,
-    `--- a/${SESSION_REL}`,
-    `+++ b/${SESSION_REL}`,
-    '@@ -1 +1 @@',
-    '-export const v = 1;',
-    '+export const v = 2;',
-    '',
-].join('\n');
+const SESSION = 'server/webclient/src/lite/session.ts', WORLD = 'server/engine/src/World.ts', NEW = 'server/engine/src/New.ts';
 
 function readHead(repoDir: string): string {
     const head = readFileSync(join(repoDir, '.git', 'HEAD'), 'utf8').trim();
@@ -33,163 +24,81 @@ function configureTempRepo(repoDir: string, extra = ''): void {
     );
 }
 
-describe('live-update vendor drain for gitlink bumps and patch resets', () => {
-    test('plannedVendorRelease includes patched runtime-tree files stripped or reapplied by moveVendor and resetVendor', () => {
-        const engineDiff = (n: number) => [
-            'diff --git a/server/engine/src/World.ts b/server/engine/src/World.ts',
-            '--- a/server/engine/src/World.ts',
-            '+++ b/server/engine/src/World.ts',
-            '@@ -1 +1 @@',
-            `-export const w = ${n};`,
-            `+export const w = ${n + 1};`,
-        ].join('\n');
-        const sessionPath = `${SDK}/${SESSION_REL}`;
+function write(dir: string, files: Record<string, string>): void {
+    for (const [file, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, file)), { recursive: true });
+        writeFileSync(join(dir, file), text);
+    }
+}
 
-        // Gitlink bump with 0 runtimeTrees diff but applied SDK patch: moveVendor strips and reapplies session.ts.
-        expect(plannedVendorRelease({
-            resets: false, oldPatch: '', nextPatch: '',
-            link: { ok: true, release: [] }, linkPatch: SESSION_PATCH, linkNextPatch: SESSION_PATCH,
-        })).toEqual([sessionPath]);
+const runGit = (cwd: string, ...args: string[]): string => {
+    const r = gitIn(cwd)(...args);
+    if (!r.ok) throw Error(`git ${args.join(' ')}: ${r.out}`);
+    return r.out;
+};
 
-        // Gitlink bump from clean vendor with an existing SDK patch: moveVendor -> resetVendor applies session.ts.
-        expect(plannedVendorRelease({
-            resets: false, oldPatch: '', nextPatch: '',
-            link: { ok: true, release: [] }, linkPatch: '', linkNextPatch: SESSION_PATCH,
-        })).toEqual([sessionPath]);
+test('vendor/rs-sdk follows its pin: a live run holds a change of its files, and a later pass repairs a failed move', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'live-update-vendor-drain-'));
+    try {
+        const remote = join(base, 'origin.git'), root = join(base, 'checkout'), sdk = join(root, SDK);
+        const text = (file: string) => readFileSync(join(sdk, file), 'utf8');
 
-        // Gitlink bump from clean vendor with no SDK patch and 0 runtimeTrees diff touches no release file.
-        expect(plannedVendorRelease({
-            resets: false, oldPatch: '', nextPatch: '',
-            link: { ok: true, release: [] }, linkPatch: '', linkNextPatch: '',
-        })).toEqual([]);
+        // Three SDK commits. B and C change session.ts, which each worker release holds. C adds a file.
+        write(sdk, { 'package.json': '{}\n', 'sdk/index.ts': 'export {};\n', 'server/vendor/rsmod-pathfinder/index.ts': 'export {};\n', [SESSION]: 'one\n', [WORLD]: 'one\n' });
+        runGit(sdk, 'init', '--template=', '-q');
+        configureTempRepo(sdk);
+        const commitSdk = (files: Record<string, string>) => { write(sdk, files); runGit(sdk, 'add', '.'); runGit(sdk, 'commit', '-q', '-m', 'sdk'); return readHead(sdk); };
+        const pins = [commitSdk({}), commitSdk({ [SESSION]: 'two\n', [WORLD]: 'two\n' }), commitSdk({ [SESSION]: 'three\n', [NEW]: 'three\n' })] as const;
 
-        // Deduplicates and sorts union of link.release + patched files.
-        expect(plannedVendorRelease({
-            resets: false, oldPatch: '', nextPatch: '',
-            link: { ok: true, release: [`${SDK}/sdk/a.ts`, sessionPath] }, linkPatch: SESSION_PATCH, linkNextPatch: SESSION_PATCH,
-        })).toEqual([`${SDK}/sdk/a.ts`, sessionPath]);
+        // One commit of this repository for each pin, with the least files of a launch release.
+        runGit(base, 'init', '--bare', '--template=', '-q', '-b', 'master', remote);
+        runGit(root, 'init', '--template=', '-q', '-b', 'master');
+        configureTempRepo(root, `[remote "origin"]\n\turl = ${remote.replaceAll('\\', '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
+        const launch = ['scripts/swarm.ts', ...workerLaunchers, 'packages/core/src/session-recovery.ts', 'scripts/session-check.ts', RECOVERY_SCRIPT, 'package.json', 'bun.lock', 'tsconfig.json'];
+        write(root, Object.fromEntries(launch.map(file => [file, file.endsWith('.ts') ? 'export {};\n' : '{}\n'])));
+        runGit(root, 'add', 'scripts', 'packages', 'package.json', 'bun.lock', 'tsconfig.json');
+        const commits = pins.map(pin => { runGit(root, 'update-index', '--add', '--cacheinfo', `160000,${pin},${SDK}`); runGit(root, 'commit', '-q', '-m', 'pin'); return readHead(root); });
+        runGit(root, 'push', '-q', 'origin', 'master:next');
+        let head = '';
+        const master = (n: number) => { head = commits[n]!; writeFileSync(join(remote, 'refs', 'heads', 'master'), head + '\n'); };
+        runGit(root, 'reset', '-q', '--hard', commits[0]!);
+        runGit(sdk, 'checkout', '-q', '--detach', pins[0]);
 
-        // Patch reset whose session.ts hunk is unchanged still strips and reapplies session.ts on disk.
-        expect(plannedVendorRelease({
-            resets: true,
-            oldPatch: `${SESSION_PATCH}${engineDiff(1)}\n`,
-            nextPatch: `${SESSION_PATCH}${engineDiff(2)}\n`,
-            link: null, linkPatch: '',
-        })).toEqual([sessionPath]);
+        const status = join(statusReadDirs(root)[0]!, 'MoreHaggis.json'), now = Date.now();
+        const live = (on: boolean) => { mkdirSync(dirname(status), { recursive: true }); writeFileSync(status, JSON.stringify({ name: 'MoreHaggis', server: LIVE_SERVER, at: now, started: now, ...(on ? {} : { result: 'ok' }) })); };
+        const pass = async () => {
+            const lines: string[] = [];
+            const code = await runLiveUpdateCli(root, [`--head=${head}`], { FLEET_DIR: join(root, 'no-fleet'), ROUTE_PREWARM: '0' }, line => lines.push(line));
+            return `${code} ${lines.join(' | ')}`;
+        };
+        const at = () => [commits.indexOf(readHead(root)), pins.indexOf(readHead(sdk))];
 
-        // Non-vendor update touches no vendor release file.
-        expect(plannedVendorRelease({
-            resets: false, oldPatch: '', nextPatch: '', link: null, linkPatch: '',
-        })).toEqual([]);
-    });
+        // session.ts already has the text of the new commit, so no file of the live run changes.
+        live(true);
+        master(1);
+        write(sdk, { [SESSION]: 'two\n' });
+        expect(await pass()).toMatch(new RegExp(`^0 RESULT ok live-update moved .* vendor=moved to ${pins[1].slice(0, 9)}$`));
+        expect([at(), text(SESSION), text(WORLD)]).toEqual([[1, 1], 'two\n', 'two\n']);
 
-    test('a gitlink bump with 0 runtimeTrees diff waits for active live runs before unpatching session.ts', async () => {
-        const base = mkdtempSync(join(tmpdir(), 'live-update-vendor-drain-'));
-        try {
-            const remote = join(base, 'origin.git');
-            const root = join(base, 'checkout');
-            const sdk = join(root, SDK);
-            mkdirSync(join(sdk, 'sdk'), { recursive: true });
-            mkdirSync(join(sdk, 'server', 'webclient', 'src', 'lite'), { recursive: true });
-            mkdirSync(join(sdk, 'server', 'vendor', 'rsmod-pathfinder'), { recursive: true });
-            mkdirSync(join(sdk, 'server', 'engine', 'src'), { recursive: true });
-            mkdirSync(join(root, 'patches'), { recursive: true });
+        master(2);
+        expect(await pass()).toBe(`0 RESULT ok live-update wait: the live run of MoreHaggis loads ${SDK}/${SESSION} (behind 1)`);
+        expect([at(), text(SESSION)]).toEqual([[1, 1], 'two\n']);
 
-            const runGit = (cwd: string, ...args: string[]) => {
-                const r = gitIn(cwd)(...args);
-                if (!r.ok) throw Error(`git ${args.join(' ')}: ${r.out}`);
-                return r.out;
-            };
+        // A local file is in the way of a new file: git moves nothing.
+        live(false);
+        write(sdk, { [NEW]: 'local\n' });
+        expect(await pass()).toMatch(new RegExp(`^1 RESULT fail live-update moved .* vendor=FAILED git does not move ${SDK} to ${pins[2].slice(0, 9)}: .*${NEW}`));
+        expect([at(), text(SESSION), text(NEW)]).toEqual([[2, 1], 'two\n', 'local\n']);
 
-            runGit(base, 'init', '--bare', '--template=', '-q', '-b', 'master', remote);
-            runGit(root, 'init', '--template=', '-q', '-b', 'master');
-            configureTempRepo(root, `[remote "origin"]\n\turl = ${remote.replaceAll('\\', '/')}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`);
+        live(true);
+        expect(await pass()).toBe(`0 RESULT ok live-update wait: the live run of MoreHaggis loads ${SDK}/${SESSION}`);
+        live(false);
+        rmSync(join(sdk, NEW));
+        expect(await pass()).toBe(`0 RESULT ok live-update vendor: moved to ${pins[2].slice(0, 9)}`);
+        expect([at(), text(SESSION), text(NEW)]).toEqual([[2, 2], 'three\n', 'three\n']);
 
-            // SDK commit A: session.ts inside runtimeTrees, World.ts outside runtimeTrees.
-            runGit(sdk, 'init', '--template=', '-q');
-            configureTempRepo(sdk);
-            writeFileSync(join(sdk, 'package.json'), '{}\n');
-            writeFileSync(join(sdk, 'sdk', 'index.ts'), 'export {};\n');
-            writeFileSync(join(sdk, 'server', 'vendor', 'rsmod-pathfinder', 'index.ts'), 'export {};\n');
-            const sessionPath = join(sdk, SESSION_REL);
-            const worldPath = join(sdk, 'server', 'engine', 'src', 'World.ts');
-            writeFileSync(sessionPath, 'export const v = 1;\n');
-            writeFileSync(worldPath, 'export const w = 1;\n');
-            runGit(sdk, 'add', '.');
-            runGit(sdk, 'commit', '-q', '-m', 'sdk A');
-            const sdkA = readHead(sdk);
-
-            // Seed patches/rs-sdk-working.patch + minimal launch-release files for real daemonFiles + moveVendor path.
-            writeFileSync(join(root, SDK_PATCH), SESSION_PATCH);
-            const launchFiles = [
-                'scripts/swarm.ts',
-                ...workerLaunchers,
-                'packages/core/src/session-recovery.ts',
-                'scripts/session-check.ts',
-                RECOVERY_SCRIPT,
-                'package.json',
-                'bun.lock',
-                'tsconfig.json',
-            ];
-            for (const rel of launchFiles) {
-                const full = join(root, rel);
-                mkdirSync(dirname(full), { recursive: true });
-                writeFileSync(full, rel.endsWith('.ts') ? 'export {};\n' : '{}\n');
-            }
-
-            // Checkout commit 1: gitlink at sdkA + SDK patch + launch stubs.
-            runGit(root, 'add', '.');
-            runGit(root, 'commit', '-q', '-m', 'pin sdk A');
-            const commit1 = readHead(root);
-
-            // SDK commit B: touches ONLY server/engine/src/World.ts (0 files in runtimeTrees, like PR #3164).
-            writeFileSync(worldPath, 'export const w = 2;\n');
-            runGit(sdk, 'commit', '-q', '-am', 'sdk B (engine only)');
-            const sdkB = readHead(sdk);
-
-            // Checkout commit 2 on origin/master: bumps ONLY vendor/rs-sdk gitlink A -> B.
-            runGit(root, 'add', SDK);
-            runGit(root, 'commit', '-q', '-m', 'pin sdk B');
-            const commit2 = readHead(root);
-            runGit(root, 'push', '-q', 'origin', 'master');
-
-            // Rewind local checkout to commit 1 with sdkA + applied SDK patch (matches live main checkout).
-            runGit(root, 'reset', '--hard', '-q', commit1);
-            runGit(sdk, 'checkout', '-q', sdkA);
-            runGit(sdk, 'apply', join(root, SDK_PATCH));
-            expect(readFileSync(sessionPath, 'utf8')).toBe('export const v = 2;\n');
-
-            // Simulate an active live Ironman run (no workEntry, fresh heartbeat).
-            const statusDir = statusReadDirs(root)[0]!;
-            mkdirSync(statusDir, { recursive: true });
-            const statusFile = join(statusDir, 'MoreHaggis.json');
-            const now = Date.now();
-            writeFileSync(statusFile, JSON.stringify({ name: 'MoreHaggis', server: LIVE_SERVER, at: now, started: now }));
-
-            const cliEnv = { FLEET_DIR: join(root, 'no-fleet'), ROUTE_PREWARM: '0' };
-
-            // While live run is online, live-update MUST wait instead of unpatching session.ts mid-row.
-            const waitLines: string[] = [];
-            const waitCode = await runLiveUpdateCli(root, [], cliEnv, line => waitLines.push(line));
-            expect(waitLines[0]).toContain('RESULT ok live-update wait:');
-            expect(waitCode).toBe(0);
-            expect(waitLines[0]).toContain('MoreHaggis');
-            expect(waitLines[0]).toContain(`${SDK}/${SESSION_REL}`);
-            expect(readHead(root)).toBe(commit1);
-            expect(readHead(sdk)).toBe(sdkA);
-            expect(readFileSync(sessionPath, 'utf8')).toBe('export const v = 2;\n');
-
-            // Once the live run finishes, live-update fast-forwards, moves vendor/rs-sdk to B, and reapplies the patch.
-            writeFileSync(statusFile, JSON.stringify({ name: 'MoreHaggis', server: LIVE_SERVER, at: now, started: now, result: 'ok' }));
-            const moveLines: string[] = [];
-            const moveCode = await runLiveUpdateCli(root, [], cliEnv, line => moveLines.push(line));
-            expect(moveLines[0]).toContain('RESULT ok live-update moved');
-            expect(moveCode).toBe(0);
-            expect(moveLines[0]).toContain(`vendor=moved to ${sdkB.slice(0, 9)}`);
-            expect(readHead(root)).toBe(commit2);
-            expect(readHead(sdk)).toBe(sdkB);
-            expect(readFileSync(worldPath, 'utf8')).toBe('export const w = 2;\n');
-            expect(readFileSync(sessionPath, 'utf8')).toBe('export const v = 2;\n');
-        } finally { rmSync(base, { recursive: true, force: true }); }
-    }, 30_000);
-});
+        write(sdk, { [WORLD]: 'edit\n' });
+        expect(await pass()).toStartWith(`0 RESULT ok live-update vendor: ${SDK} differs from commit ${pins[2].slice(0, 9)} in ${WORLD}. `);
+        expect(text(WORLD)).toBe('edit\n');
+    } finally { rmSync(base, { recursive: true, force: true }); }
+}, 30_000);

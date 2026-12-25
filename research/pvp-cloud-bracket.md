@@ -6,7 +6,7 @@ Claim: a seeded combat-15 build can withdraw its exact kit at Varrock East, swit
 
 ## Build and bracket price
 
-Pinned source: `70fcbce` master, reservation commit `fac0199`; SDK `db0cc51e` with the checked-in setup patch. `player/scripts/combat_level.rs2` calculates integer base plus the maximum melee/ranged/magic contribution, divided by 40. `skill_combat/scripts/pvp/pvp_combat.rs2` uses the shallower player's Wilderness level for the attackable level difference.
+Pinned source: `70fcbce` master, reservation commit `fac0199`; SDK `db0cc51e` with the setup patch of that master commit. `player/scripts/combat_level.rs2` calculates integer base plus the maximum melee/ranged/magic contribution, divided by 40. `skill_combat/scripts/pvp/pvp_combat.rs2` uses the shallower player's Wilderness level for the attackable level difference.
 
 | Candidate | Attack / Strength / Defence / Prayer | Ranged / Magic | HP interval for combat 15 | Decision |
 |---|---|---|---|---|
