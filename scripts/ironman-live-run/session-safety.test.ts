@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { installHpFloor } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { holdSessionStop } from '../../packages/core/src/stop-hold';
 import { safeSettleSessions } from './session-safety';
@@ -31,53 +32,74 @@ test('a write that a full disk refuses outside every catch does not end the run;
 describe('a stop and a script that holds it', () => {
     const fake = () => {
         let tick = 0;
-        const listeners = new Set<() => void>();
+        const listeners = new Set<() => void>(), events: string[] = [];
         const s = {
             name: 'holder', tick: () => tick,
             onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
-            sdk: { getState: () => ({ tick, player: { worldX: 2595, worldZ: 3160, level: 0 } }) },
+            sdk: { getState: () => ({
+                tick, player: { worldX: 2595, worldZ: 3160, level: 0, hp: 20, maxHp: 20 }, skills: [{ name: 'Hitpoints', level: 20, baseLevel: 20 }],
+                inventory: [{ slot: 0, id: 2309, count: 1, name: 'Bread', optionsWithIndex: [{ text: 'Eat', opIndex: 1 }] }],
+            }) },
+            direct: async () => ({ success: true }),
             ended: new Promise<{ reason: string }>(() => {}),
         } as unknown as Session;
+        installHpFloor(s);
         const run = async (n: number) => {
             for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); await new Promise(r => setTimeout(r, 0)); }
         };
-        return { s, run };
+        const settle = (reason: string, ok = false) => safeSettleSessions([s], ok, reason, {
+            escape: async () => { events.push(`escape ${tick}`); },
+            settleFn: async () => { events.push(`logout ${tick}`); return true; },
+        });
+        return { s, run, settle, events };
     };
-    const settle = (s: Session, events: string[], holdTicks?: number) => safeSettleSessions([s], false, 'stop', {
-        holdTicks,
-        escape: async () => { events.push('escape'); },
-        settleFn: async () => { events.push('logout'); return true; },
-    });
 
     test('the settle waits for the fight, and no escape follows where the script gives way at a safe place', async () => {
-        const { s, run } = fake(), events: string[] = [];
-        const hold = holdSessionStop(s.sdk);
-        const done = settle(s, events);
-        await run(30);
-        expect(events).toEqual([]);
+        const f = fake(), hold = holdSessionStop(f.s.sdk), done = f.settle('stop file');
+        await f.run(30);
+        expect(f.events).toEqual([]);
         hold.release({ stay: true });
-        await run(1);
         expect(await done).toBe(true);
-        expect(events).toEqual(['logout']);
+        expect(f.events).toEqual(['logout 30']);
+        // openBot's stop check waited for the same script, and its settle comes after it.
+        const late = fake();
+        holdSessionStop(late.s.sdk).release({ stay: true });
+        await late.settle('stop file');
+        expect(late.events).toEqual(['logout 0']);
     });
 
-    test('a hold that ends elsewhere, or that passes the limit of a shutdown, gets the escape', async () => {
-        const released = fake(), a: string[] = [];
-        const hold = holdSessionStop(released.s.sdk);
-        const first = settle(released.s, a);
-        await released.run(2);
+    test('a hold that ends elsewhere gets the escape', async () => {
+        const f = fake(), hold = holdSessionStop(f.s.sdk), done = f.settle('fleet controller lease unavailable');
+        await f.run(2);
         hold.release();
-        await released.run(1);
-        await first;
-        expect(a).toEqual(['escape', 'logout']);
+        await done;
+        expect(f.events).toEqual(['escape 2', 'logout 2']);
+    });
 
-        const late = fake(), b: string[] = [];
-        holdSessionStop(late.s.sdk);
-        const second = settle(late.s, b, 60);
-        await late.run(59);
-        expect(b).toEqual([]);
-        await late.run(1);
-        await second;
-        expect(b).toEqual(['escape', 'logout']);
+    test.each([
+        'process shutdown: SIGINT', 'process shutdown: uncaughtException', 'script threw: Error', 'LIVE_ANOMALY_ABORT: [LIVE_ANOMALY] HP_EMERGENCY(hp=4/20)',
+    ])('a stop that is not planned escapes at once: %s', async reason => {
+        const f = fake();
+        holdSessionStop(f.s.sdk);
+        await f.settle(reason);
+        expect(f.events).toEqual(['escape 0', 'logout 0']);
+    });
+
+    test('a planned logout between two steps does not wait', async () => {
+        const f = fake();
+        holdSessionStop(f.s.sdk);
+        await f.settle('session boundary before plan-07-tree-gnome-village', true);
+        expect(f.events).toEqual(['escape 0', 'logout 0']);
+    });
+
+    test('a second stop for a danger ends the wait of the first one', async () => {
+        const f = fake();
+        holdSessionStop(f.s.sdk);
+        const first = f.settle('stop file');
+        await f.run(4);
+        const second = f.settle('stop=hp-floor hp=4/20');
+        expect(await first).toBe(true);
+        expect(await second).toBe(true);
+        expect(f.events).toEqual(['escape 4', 'logout 4']);
     });
 });

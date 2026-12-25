@@ -364,7 +364,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         stopFile: () => localServer ? hasSimStopFile(name, repoRoot) : hasStopFile(name, repoRoot),
         leaseLost: () => !localServer && !fleetLeaseAllowsWorker!(repoRoot),
         stalled: () => stalled(led.rows, stallTicksNow()),
-        held: () => stopWaits(s),
+        held: (reason: string) => stopWaits(s, reason),
     };
     const continueAfterDeath = opts.continueAfterDeath === true;
     // Every shop open prints its whole shelf and joins the shop's open record (shop-seen.ts), stocked or not.

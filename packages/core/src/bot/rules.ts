@@ -75,12 +75,15 @@ export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen
     return { died: false, born: alive ? now : born, seen: !alive, announce: !seen };
 }
 
+/** The planned stops of the tick check. */
+export const STOP_FILE = 'stop file', LEASE_LOST = 'fleet controller lease unavailable';
+
 // The reason that a tick ends the session, or null: a death, a lost fleet lease, a stop file or no progress. The checks of
 // the lease and the stop file run every 25 ticks and the stall check every 50. A controller that loses its lease also
 // writes a stop file for each account, so the lease goes first: its end is no owner stop.
 export function stopReasonOf(o: { died: boolean; stopTicks: number; stopFile: () => boolean; leaseLost: () => boolean; stalled: () => boolean; stallTicks: number }): string | null {
-    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.leaseLost() ? 'fleet controller lease unavailable'
-        : o.stopTicks % 25 === 0 && o.stopFile() ? 'stop file'
+    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.leaseLost() ? LEASE_LOST
+        : o.stopTicks % 25 === 0 && o.stopFile() ? STOP_FILE
         : o.stopTicks % 50 === 0 && o.stalled() ? `no progress: ${o.stallTicks} ticks without xp, items, a new dialog or a journey` : null;
 }
 
@@ -88,9 +91,9 @@ export function stopReasonOf(o: { died: boolean; stopTicks: number; stopFile: ()
  * The stop check of one tick. While the script holds the stop (stop-hold.ts), the tick count stays on this check, so the
  * next tick reads the reason again. A death is no stop that a script can hold.
  */
-export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: () => boolean }): { reason: string | null; stopTicks: number } {
+export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: (reason: string) => boolean }): { reason: string | null; stopTicks: number } {
     const reason = stopReasonOf(o);
-    return reason && !o.died && o.held() ? { reason: null, stopTicks: o.stopTicks - 1 } : { reason, stopTicks: o.stopTicks };
+    return reason && !o.died && o.held(reason) ? { reason: null, stopTicks: o.stopTicks - 1 } : { reason, stopTicks: o.stopTicks };
 }
 
 export function watchUnexpectedEnd(

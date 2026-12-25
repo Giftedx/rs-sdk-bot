@@ -15,8 +15,6 @@
 // pack without the shed key (it looks at the bank too, :162-169). In the shed the form that the experiment left stays
 // 500 ticks, and a hand on the ball brings a new one (:171-196). 6: the shed door opens to op1 (:127-131; the shed key
 // on it spawns the experiment again, :134-157), then the ball; a pack with the ball goes to the boy.
-// A stop waits from the cheese to the way back into the house: until the mouse has the magnet, until the next garden
-// tile that the witch never sees, and until the last form is dead.
 // The gate shocks a hand with no leather gloves worn and the player stays out (:33-38; live "fail step gate in" took
 // floor(hp/10)+1 a try): the gloves are worn from the pack, or the run fails by name before the ladder.
 import { openQuest, fireSpell as resolveFireSpell } from './quest-lib';
@@ -82,12 +80,6 @@ export function witchExposed(t: Tile, wx: number): boolean {
     const [tx, tz] = t;
     if (Math.max(Math.abs(tx - wx), Math.abs(tz - ROW)) > 3 || tz === ROW) return false;
     return !(tz > ROW ? COVER_N.has(`${tx},${tz - 1}`) : COVER_S.has(`${tx},${tz + 1}`));
-}
-
-/** True for a tile that the witch never catches, wherever she is on her row: a stop can leave the account there. */
-export function witchNeverSees(t: Tile): boolean {
-    for (let wx = WITCH_X0; wx <= WITCH_X1; wx++) if (witchExposed(t, wx)) return false;
-    return true;
 }
 
 /**
@@ -225,7 +217,6 @@ try {
         wLast = w.x; wSeen = now;
     });
     // A path starts at its first tile, or at the tile of it where a resumed run stands.
-    let hold: Awaited<ReturnType<typeof q.holdStop>>;
     const sneak = async (label: string, path: Tile[]): Promise<void> => {
         let at = 0;
         let sentIdx = -1;
@@ -239,11 +230,8 @@ try {
                 else if (sentIdx >= 0 && Math.max(Math.abs(cur.worldX - path[sentIdx]![0]), Math.abs(cur.worldZ - path[sentIdx]![1])) === 0) at = sentIdx;
             }
             if (at >= path.length - 1) break;
-            // A stop that waits takes the account off on the next tile that the witch never sees.
-            const rest = hold.asked() ? path.findIndex((t, j) => j >= at && witchNeverSees(t)) : -1;
-            if (rest === at && !cur?.moving) await hold.safePoint();
             const drift = wLast === undefined ? 99 : q.T() - wSeen;
-            const plan = planSneak(rest < 0 ? path : path.slice(0, rest + 1), at, k => witchRange(wLast, wDir, drift + k), 120, SNEAK_LATE_TICKS);
+            const plan = planSneak(path, at, k => witchRange(wLast, wDir, drift + k), 120, SNEAK_LATE_TICKS);
             const go = plan ? sneakTarget(plan) : at;
             // A new target, or a stop on this tile while a walk runs on.
             if (go !== sentIdx && (go > at || sentIdx > at)) {
@@ -329,7 +317,6 @@ try {
         }
     }
 
-    hold = await q.holdStop();
     if (!ballHeld) {
         // 4. The cheese on the mouse hole spawns the mouse; the magnet on the mouse unlocks the back door (3).
         if (FROM < 3) {
@@ -339,7 +326,6 @@ try {
             await q.step('magnet', () => { const m = mouse(); return m ? q.useOnNpc(ITEM.magnet, m) : q.waitTicks(1); }, () => !q.has(ITEM.magnet), 8, 4);
             await shut();
             q.milestone(3);
-            await hold.safePoint();
         }
 
         // 5. The back door, the fountain (shed key), the shed door with the key (spawns the experiment), by the garden
@@ -357,7 +343,6 @@ try {
             await q.step('fountain', () => q.opLoc(FOUNTAIN, 2), () => q.has(ITEM.witchesShedkey), 12, 4);
             await shut();
             q.milestone('shedkey');
-            await hold.safePoint();
         }
         if (place() === 'garden') {
             const north = join([FOUNTAIN_TILE], line(2912, 3466, 2933, 3466), line(2933, 3466, 2933, 3463));
@@ -365,7 +350,6 @@ try {
             if (north.some(([tx, tz]) => tx === x() && tz === z())) await sneak('to shed', north);
             // The way back from the shed, the other way round.
             else await sneak('to shed', join(line(2901, 3465, 2901, 3460), line(2901, 3460, 2933, 3460), line(2933, 3460, 2933, 3463)));
-            await hold.safePoint();
         }
         const resumedInShed = place() === 'shed';
         if (FROM < 6 && wantPfm) await setPfm(true);
@@ -507,9 +491,7 @@ try {
         await sneak('from shed', join(line(2933, 3463, 2933, 3460), line(2933, 3460, 2901, 3460), line(2901, 3460, 2901, 3465)));
         await q.step('back door in', () => q.opLoc(BACK, 1), () => z() >= 3466, 8, 4);
         inGarden = false;
-        await hold.safePoint();
     }
-    hold.release();
     if (place() === 'house') {
         if (z() <= HOLE_TILE.z) await q.openDoor('porch door 2', 2902, 3468);
         await q.walk('to front door out', [{ x: 2901, z: 3473, tol: 0 }]);
