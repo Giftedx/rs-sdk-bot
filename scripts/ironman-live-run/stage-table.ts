@@ -1,18 +1,22 @@
-// The per-stage tick table of a strict Ironman live run: logged-in ticks, XP and board-ticks for each stage, from
-// every output form of the run in .practice/ironman-live-run/logs: the runner's stage logs (<account>/plan-*.log and the shared plan-*.log of earlier runs, a
-// `=== [time] START <stage> ... ===` header for each attempt) and the outputs of manual and resume runs
-// (manual-*.out, resume-*.out, finish-*.out), which have no header; there each PLAN_ROW_START line starts a stage, and
-// a file with none counts for its own name. A LEDGER line closes each logged-in session (packages/core/src/ledger.ts
-// formatLedger) and holds its ticks from login. A session that live-runner.ts carries across stages has one LEDGER
-// line, in the stage that settles it; stageTable divides it among those stages by their RESULT ticks. A session that
-// ends with no LEDGER line counts its RESULT ticks (column "of them RESULT-only"): a lower bound, because a RESULT
-// holds only its worker's ticks.
-// Board-ticks of a stage = its ticks x the boards open before it (AGENTS.md: the multi-hiscore speedrun), from the
-// last STAGE_RECEIPT before the stage. A receipt listing Slayer identifies the expanded public hiscores.
-// The ticks that take a board to 99 count for that board.
-// Usage: bun scripts/ironman-live-run/stage-table.ts [--account IronHaggis] [--logs <dir>]
+// The per-stage tick table of a strict Ironman live run: logged-in ticks, relogs, XP and board-ticks for each stage, from
+// the logs in .practice/ironman-live-run/logs.
+//   - The logs of the account's own folder (<account>/plan-*.log) join into one clock, the clock of the race
+//     (tools/race-read.ts joinLogs): the STAGE_LEDGER and LEDGER lines give each tick to the stage that took it.
+//   - The shared plan-*.log of earlier runs and the outputs of manual and resume runs (manual-*.out, resume-*.out,
+//     finish-*.out) have no such lines. There a LEDGER line closes each logged-in session, and stageTable divides its
+//     ticks among the stages of the session by their RESULT ticks. A session with no LEDGER line counts its RESULT ticks,
+//     a lower bound. The table marks each row that has such ticks as an estimate.
+// In a shared log a `=== [time] START <stage> ... ===` header starts each attempt. An output has no header: there each
+// PLAN_ROW_START line starts a stage, and a file with none counts for its own name.
+// Board-ticks of a stage = its ticks, plus 6 for each relog, x the boards open before it, from the last STAGE_RECEIPT
+// before the stage. A receipt listing Slayer identifies the expanded public hiscores. The ticks that take a board to 99
+// count for that board.
+// Usage: bun scripts/ironman-live-run/stage-table.ts <account> [--logs <dir>]
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
+import { countText, joinLogs, RELOG_TICKS, stageLogNames, sumParts } from '../../tools/race-read';
+import { oneName, Refusal, runTool, toolArgs } from '../../packages/core/src/known-name';
+import { mainCheckout } from '../../packages/core/src/heavy-admission';
 import { listStageLogFiles } from './stage-logs';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { MAX_QP, SKILLS } from '../../packages/planner/src/haggis/model';
@@ -67,6 +71,8 @@ export type SegmentEvent =
     | { kind: 'receipt'; point: StageReceiptPoint };
 
 const LIVE_TICK_MS = 400;
+// A stage plays some ticks before its ledger starts and after its STAGE_LEDGER line.
+const LEDGER_SLACK = 20;
 
 /**
  * The stage segments of one log or output file. A `START <x> <z> <level>` line is a login (packages/core/src/bot/open.ts);
@@ -142,18 +148,69 @@ export interface StageRow {
     /** Logged-in sessions that the stage had a part of. */
     sessions: number;
     ticks: number;
-    xpGain: number;
-    idle: number;
+    /** The logins of the stage after the first login of the run; null for a file that does not show them. */
+    relogs: number | null;
+    /** The XP between the receipt before the stage and its own; null without both. */
+    xpGain: number | null;
+    /** The idle ticks that the ledger lines of the stage tell; null when no line does. */
+    idle: number | null;
+    /** The ticks that these lines cover, when that is less than the ticks of the stage. */
+    idleOf?: number;
     boardTicks: number;
     /** Boards open when the stage first started, using the previous receipt for XP and quest points. */
     openBefore: number;
     /** Ticks from sessions that ended with no LEDGER line, counted from RESULT ticks (a lower bound). */
     resultTicks: number;
     files: string[];
+    /** Why the ticks are an estimate; undefined when the lines of the logs give them. */
+    estimate?: string;
+}
+
+/** The stage of a log in the folder of its account, or null. The sessions of such a log are those of one account. */
+const ownLog = (file: string): { folder: string; stage: string } | null => {
+    const m = /^([^/]+)\/([^/]+)$/.exec(file);
+    return m && stageLogNames([m[2]!]).length ? { folder: m[1]!, stage: fileStage(file) } : null;
+};
+
+/** The rows of one account folder, on the clock of the race. `receipts` are in the order of their time. */
+function joinedRows(files: readonly { file: string; text: string }[], receipts: readonly StageReceiptPoint[], maxQp?: number): (StageRow & { at: number })[] {
+    const log = joinLogs(files.map(f => ({ stage: fileStage(f.file), count: countText(f.text) })));
+    return [...Map.groupBy(log.parts, p => p.stage)].map(([stage, parts]) => {
+        const { ticks, logins, relogs, split } = sumParts(parts), at = Math.min(...parts.map(p => p.at));
+        const mine = receipts.findLastIndex(r => r.stage === stage), own = receipts[mine], before = receipts[mine - 1];
+        const openBefore = openBoards(receipts.findLast(r => r.finishedAt <= at), maxQp, Object.hasOwn((own ?? receipts[0])?.skills ?? { Slayer: 0 }, 'Slayer'));
+        const xp = (r: StageReceiptPoint) => Object.values(r.skills).reduce((n, x) => n + x, 0);
+        return {
+            stage, at, ticks, relogs, openBefore, resultTicks: 0, sessions: logins + parts.filter(p => !p.logins && p.ticks > 0).length,
+            xpGain: own && before ? xp(own) - xp(before) : null, idle: split?.idle ?? null, boardTicks: (ticks + RELOG_TICKS * relogs) * openBefore,
+            files: files.filter(f => fileStage(f.file) === stage).map(f => f.file),
+            ...split && split.ticks < ticks - LEDGER_SLACK ? { idleOf: split.ticks } : {},
+            ...log.stages.get(stage)!.sure ? {} : { estimate: 'a session has no end line' },
+        };
+    });
 }
 
 /**
- * One row a stage, in the order of each stage's first segment. Segments run in time order (a file with no time keeps
+ * One row a stage, in the order played. The logs of an account folder give the ticks of the race clock (joinedRows); each
+ * other file gives an estimate (sharedRows). A stage with files of both kinds has one row with the sum, as an estimate.
+ */
+export function stageTable(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number } = {}): StageRow[] {
+    const mine = (folder: string) => !opts.account || folder.toLowerCase() === opts.account.toLowerCase();
+    const own = files.filter(f => { const log = ownLog(f.file); return log && mine(log.folder); }), rest = files.filter(f => !f.file.includes('/'));
+    const receipts = files.flatMap(f => parseStageFile(f.file, f.text)).flatMap(s => s.events.flatMap(e => e.kind === 'receipt' ? [e.point] : []))
+        .filter(r => !opts.account || r.account === null || r.account === opts.account).sort((a, b) => a.finishedAt - b.finishedAt);
+    const rows: (StageRow & { at: number })[] = [...Map.groupBy(own, f => ownLog(f.file)!.folder).values()].flatMap(list => joinedRows(list, receipts, opts.maxQp));
+    for (const old of sharedRows(rest, opts)) {
+        const row = rows.find(r => r.stage === old.stage);
+        if (!row) { rows.push(old); continue; }
+        for (const k of ['sessions', 'ticks', 'boardTicks', 'resultTicks'] as const) row[k] += old[k];
+        Object.assign(row, { at: Math.min(row.at, old.at), openBefore: old.openBefore, idle: (row.idle ?? 0) + (old.idle ?? 0), estimate: old.estimate, files: [...old.files, ...row.files] });
+    }
+    return rows.sort((a, b) => a.at - b.at).filter(r => r.sessions > 0).map(({ at: _, ...row }) => row);
+}
+
+/**
+ * The rows of the logs that hold no STAGE_LEDGER line. Segments run in time order (a file with no time keeps
  * its place after the file before it). A session's LEDGER ticks, XP and idle ticks go to the stages it ran, by each
  * stage's RESULT ticks in that session (all to the last stage when no RESULT has ticks), so a session carried across
  * stages counts once. A session that ends at a new login with no LEDGER line counts each stage's RESULT ticks.
@@ -161,7 +218,7 @@ export interface StageRow {
  * count for that board. With `account`, only that account's segments and LEDGER lines count. A stage with no counted
  * session has no row.
  */
-export function stageTable(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number } = {}): StageRow[] {
+function sharedRows(files: readonly { file: string; text: string }[], opts: { account?: string; maxQp?: number }): (StageRow & { at: number })[] {
     const segments: StageSegment[] = [];
     let lastTime = Number.NEGATIVE_INFINITY;
     const order: { s: StageSegment; t: number; i: number }[] = [];
@@ -176,7 +233,8 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
     order.sort((a, b) => a.t - b.t || a.i - b.i);
     for (const o of order) segments.push(o.s);
 
-    const rows = new Map<string, StageRow>();
+    type Row = StageRow & { at: number; xpGain: number; idle: number };
+    const rows = new Map<string, Row>();
     let lastReceipt: StageReceiptPoint | undefined;
     const matches = (point: StageReceiptPoint) => !opts.account || point.account === null || point.account === opts.account;
     // A stage's own receipt identifies its board rules, never its starting progress.
@@ -186,17 +244,17 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
     });
     let expanded = sets.find(x => x !== undefined) ?? true;
     const remaining = () => openBoards(lastReceipt, opts.maxQp, expanded);
-    const rowOf = (s: StageSegment) => {
+    const rowOf = (s: StageSegment, at: number) => {
         let row = rows.get(s.stage);
         if (!row) {
-            row = { stage: s.stage, sessions: 0, ticks: 0, xpGain: 0, idle: 0, boardTicks: 0, openBefore: remaining(), resultTicks: 0, files: [] };
+            row = { stage: s.stage, at, sessions: 0, ticks: 0, relogs: null, xpGain: 0, idle: 0, boardTicks: 0, openBefore: remaining(), resultTicks: 0, files: [], estimate: 'the RESULT lines divide its sessions' };
             rows.set(s.stage, row);
         }
         if (!row.files.includes(s.file)) row.files.push(s.file);
         return row;
     };
     // The open session: its parts, one a stage segment, each with its RESULT ticks and the boards open before it.
-    type Part = { row: StageRow; results: number; open: number };
+    type Part = { row: Row; results: number; open: number };
     let parts: Part[] = [];
     const flushResultOnly = () => {
         for (const p of parts) {
@@ -210,7 +268,7 @@ export function stageTable(files: readonly { file: string; text: string }[], opt
     };
     for (const [index, s] of segments.entries()) {
         expanded = sets[index] ?? expanded;
-        const row = rowOf(s);
+        const row = rowOf(s, order[index]!.t);
         let part: Part = { row, results: 0, open: remaining() };
         parts.push(part);
         // After a LEDGER line the session is settled: the RESULT lines that follow it in the segment report that session.
@@ -267,24 +325,27 @@ export function readStageFiles(dir: string, accounts?: readonly string[]): { fil
         .map(f => ({ file: f.name, text: readFileSync(f.path, 'utf8') }));
 }
 
+/** The table, with the clock of the run in its first line. */
 export function formatStageTable(rows: readonly StageRow[]): string {
-    const out = ['| stage | sessions | ticks | of them RESULT-only | xpGain | idle | open boards before | board-ticks | files |', '|---|---:|---:|---:|---:|---:|---:|---:|---|'];
-    let ticks = 0, boardTicks = 0;
-    for (const r of rows) {
-        ticks += r.ticks;
-        boardTicks += r.boardTicks;
-        out.push(`| ${r.stage} | ${r.sessions} | ${r.ticks} | ${r.resultTicks} | ${r.xpGain} | ${r.idle} | ${r.openBefore} | ${r.boardTicks} | ${r.files.join(' ')} |`);
-    }
-    out.push(`| **total** | | ${ticks} | | | | | ${boardTicks} | |`);
-    return out.join('\n');
+    const sum = (of: 'ticks' | 'relogs' | 'boardTicks') => rows.reduce((n, r) => n + (r[of] ?? 0), 0), ticks = sum('ticks'), relogs = sum('relogs'), guess = rows.filter(r => r.estimate).length;
+    return [
+        `${rows.length} stage${rows.length === 1 ? '' : 's'}, ${ticks} ticks + ${RELOG_TICKS} x ${relogs} relog${relogs === 1 ? '' : 's'} = ${ticks + RELOG_TICKS * relogs} on the board clock${guess ? `. ${guess} ${guess === 1 ? 'row is an estimate' : 'rows are estimates'}, so the clock is one too` : ''}`,
+        '',
+        '| stage | ticks | relogs | open boards before | board-ticks | xpGain | idle | estimate |', '|---|---:|---:|---:|---:|---:|---:|---|',
+        ...rows.map(r => `| ${r.stage} | ${r.ticks} | ${r.relogs ?? '-'} | ${r.openBefore} | ${r.boardTicks} | ${r.xpGain ?? '-'} | ${r.idle === null ? '-' : r.idleOf ? `${r.idle} of ${r.idleOf}` : r.idle} | ${r.estimate ? `${r.estimate}: ${r.files.join(' ')}` : ''} |`),
+        `| **total** | ${ticks} | ${relogs} | | ${sum('boardTicks')} | | | |`,
+    ].join('\n');
 }
 
 if (import.meta.main) {
-    const argValue = (flag: string) => {
-        const i = process.argv.indexOf(flag);
-        return i >= 0 ? process.argv[i + 1] : undefined;
-    };
-    const dir = argValue('--logs') ?? resolve(import.meta.dir, '..', '..', '.practice', 'ironman-live-run', 'logs');
-    const account = argValue('--account');
-    console.log(formatStageTable(stageTable(readStageFiles(dir, account ? [account] : undefined), account ? { account } : {})));
+    await runTool(() => {
+        const args = toolArgs({ values: ['--account', '--logs'], switches: ['--help'] });
+        const dir = args.value('--logs') ?? join(mainCheckout(resolve(import.meta.dir, '..', '..')), '.practice', 'ironman-live-run', 'logs');
+        if (args.has('--help')) return console.log('Shows the ticks, the relogs and the board-ticks of each stage of one run.\nUsage: bun scripts/ironman-live-run/stage-table.ts <account> [--logs <dir>]');
+        const files = readStageFiles(dir);
+        const known = [...new Set(files.flatMap(f => ownLog(f.file)?.folder ?? parseStageFile(f.file, f.text).flatMap(s => s.account ?? [])))].sort();
+        const account = oneName('account', [...args.list('--account'), ...args.names], known) ?? (known.length === 1 ? known[0] : undefined);
+        if (!account) throw new Refusal(`Give an account: ${known.join(', ') || `${dir} has no stage log`}`);
+        console.log(`${account}: ${formatStageTable(stageTable(files, { account }))}`);
+    });
 }

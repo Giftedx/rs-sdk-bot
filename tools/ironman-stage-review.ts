@@ -1,14 +1,18 @@
-// The stage review of one plan row: what each Iron Man account that played the row spent on it, beside the planner and
-// practice. It reads the main checkout's run data (a worktree has its own empty .practice folder):
+// The stage review of one plan row: what each Iron Man account that played the row spent on it, beside practice. The first
+// lines have the cost of each run: ticks, open boards, board ticks and what the ticks went to. Then the practice ticks.
+// It reads the main checkout's run data (a worktree has its own empty .practice folder):
+//   - stage logs .practice/ironman-live-run/logs/<account>/<stage>.log and the shared logs/<stage>.log of earlier runs,
+//                joined into the clock of the race (tools/race-read.ts playedStages): ticks, logins and ledger split of
+//                each attempt
 //   - receipts   .practice/ironman-live-run/receipts/<account>/<stage>-<time>.json (live-runner.ts writeReceipt): the
 //                start, finish and pass of each attempt
-//   - stage logs .practice/ironman-live-run/logs/<account>/<stage>.log and the shared logs/<stage>.log of earlier runs
-//                (scripts/ironman-live-run/stage-logs.ts): logged-in ticks, logins and LEDGER lines of each attempt
-//   - planner    the realistic ticks of the row in the account's own order (plan-stages.ts planRowTicks)
-//   - practice   the hosted route-chain reports in .practice/route-runs/ (tools/route-runs.ts) and the local bench
-//                rows of .practice/sim/aio-bench/last.json for extra:route:ironman-plan-stages:<nn>-<row>
-//   - tick records .practice/ticks/<script>/<account>-<startedAt>.ticks.ndjson.gz (packages/core/src/tick-record.ts) that
-//                started inside an attempt: commands, commands per tick, refused commands and the longest waits
+//   - practice   the row in scripts/ironman-live-run/practice-ticks.json, the hosted route-chain reports in
+//                .practice/route-runs/ (tools/route-runs.ts) and the local bench rows of
+//                .practice/sim/aio-bench/last.json for extra:route:ironman-plan-stages:<nn>-<row>
+//   - tick records .practice/ticks/<script>/<account>-<startedAt>.ticks.ndjson.gz (packages/core/src/tick-record.ts) with
+//                ticks of an attempt, cut at their row marks: commands, commands per tick, refused commands and the
+//                longest waits of the row alone
+//   - model      the realistic ticks of the row in the account's own order (plan-stages.ts planRowTicks), an estimate
 // It prints the practice bench command that records the row's packet counts (BENCH_PACKET_COUNTS=1 with --profile) and,
 // with --packets <dir>, sums the packets-*.jsonl files of such a run. A route-chain trace folder holds a whole segment,
 // which can carry several rows in several sessions: the sum then counts only the drains of the row's ticks, cut at the
@@ -28,7 +32,7 @@
 //           with no method.
 // READY_ROW prints the board cost of each attempt and their spread, so luck does not read as waste.
 //
-// Units. Every tick count comes from a tick record, a LEDGER line or a RESULT line, never from wall time (a live tick
+// Units. Every tick count comes from a tick record, a stage log or a practice report, never from wall time (a live tick
 // is 400 ms, LIVE_TICK_MS in packages/core/src/websocket-proxy.ts, and a lockstep bench tick has no fixed length). The
 // one wall time the tool prints is the offline gap between the sessions of an attempt, in seconds, which costs no
 // board tick.
@@ -39,19 +43,19 @@
 // causes that the stage logs and the route-chain segment logs name: route-service timeouts, no route, quest step
 // retries, shops at stock 0, depleted spawns, contested spots and waits offline.
 //
-// Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]
+// Usage: bun tools/ironman-stage-review.ts <row> [<account>...] [--root <checkout>] [--packets <dir>]
 //          [--measure] [--trace <dir>]...
-//        bun tools/ironman-stage-review.ts --shared [--accounts A,B] [--root <checkout>] [--trace <dir>]...
+//        bun tools/ironman-stage-review.ts --shared [<account>...] [--root <checkout>] [--trace <dir>]...
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { constants as zlibConstants, createGunzip, gunzipSync } from 'node:zlib';
+import { constants as zlibConstants, createGunzip } from 'node:zlib';
 import { freeGB, mainCheckout } from '../packages/core/src/heavy-admission';
-import { parseLedgers } from '../scripts/measure/route-chain';
-import { stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
+import { oneName, Refusal, runTool, toolArgs, unknownName, type ToolArgs } from '../packages/core/src/known-name';
 import { stageRowId } from '../scripts/ironman-live-run/ready-gate';
-import { parseStageLog } from './ironman-stage-audit';
 import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-ground-gate';
-import { listStageLogFiles } from '../scripts/ironman-live-run/stage-logs';
+import { listStageLogFiles, stageLogsFor } from '../scripts/ironman-live-run/stage-logs';
+import { ironmanAccounts, type TickSplit } from './live-rows';
+import { openBoardsAt, playedStages, PRACTICE_TICKS_FILE, RELOG_TICKS, sumParts, TICK_MS, type JoinedLogs, type PracticeTicks, type StagePart } from './race-read';
 import { measureReport, measureSpan, opcodeName, rowSpans, sharedReport, stateFolder, type Attempt as MeasureAttempt, type LogCause, type PathSteps, type RowMeasure, type Span } from './ironman-row-measure';
 
 export interface Receipt { stage: string; account: string; startedAt: string; finishedAt: string; pass: boolean; exitCode?: number | null }
@@ -78,37 +82,21 @@ export function logAttempts(text: string, row: string, account: string): Attempt
     return out;
 }
 
-export interface LedgerView {
-    ticks: number; idle: number; move: number; standStill: number;
-    idleBy: Record<string, number>;
-    /** The longest idle stretches of the LEDGER lines: `<ticks>@t<tick>(<x>,<z>)`, longest first. */
-    longestIdles: { ticks: number; at: string }[];
-    /** LEDGER ticks of sessions that logged in before this attempt (carried in): they also count earlier stages. */
-    carriedTicks: number;
-}
-
 /**
- * The LEDGER lines of an account in an attempt's text whose session logged in there (a `START x z level` line before
- * them): their counters summed and their longest idle stretches. A session carried in from an earlier stage ends with a
- * LEDGER line that also counts those stages: it goes to `carriedTicks` only.
+ * The longest idle stretches of the sessions that an account opened and closed in an attempt, longest first:
+ * `<ticks>@t<session tick>(<x>,<z>)`. The LEDGER line of a session from the stage before tells of that stage too.
  */
-export function ledgerView(text: string, account: string): LedgerView | null {
-    const want = account.toLowerCase();
-    const lines: string[] = [];
-    let fresh = false, carriedTicks = 0;
+export function longestIdles(text: string, account: string): string[] {
+    const want = account.toLowerCase(), out: { ticks: number; text: string }[] = [];
+    let fresh = false;
     for (const l of text.split(/\r?\n/)) {
         if (/^START -?\d+ -?\d+ \d+\s*$/.test(l)) { fresh = true; continue; }
         if (!/^LEDGER ticks=\d+/.test(l) || (/ bot=(\S+)/.exec(l)?.[1]?.toLowerCase() ?? want) !== want) continue;
-        if (fresh) lines.push(l);
-        else carriedTicks += Number(/^LEDGER ticks=(\d+)/.exec(l)![1]);
+        // longestIdle=16@t2(3222,3222),1@t1(3094,3106): the commas inside a tile are not separators.
+        if (fresh) out.push(...[...(/ longestIdle=(\S+)/.exec(l)?.[1] ?? '').matchAll(/(\d+)@t\d+(?:\(-?\d+,-?\d+\))?/g)].map(m => ({ ticks: Number(m[1]), text: m[0] })));
         fresh = false;
     }
-    const sum = parseLedgers(lines.join('\n'));
-    if (!sum) return carriedTicks ? { ticks: 0, idle: 0, move: 0, standStill: 0, idleBy: {}, longestIdles: [], carriedTicks } : null;
-    // longestIdle=16@t2(3222,3222),1@t1(3094,3106): the commas inside a tile are not separators.
-    const longestIdles = lines.flatMap(l => [...(/ longestIdle=(\S+)/.exec(l)?.[1] ?? '').matchAll(/(\d+)@(t\d+(?:\(-?\d+,-?\d+\))?)/g)]
-        .map(m => ({ ticks: Number(m[1]), at: m[2]! }))).sort((a, b) => b.ticks - a.ticks);
-    return { ticks: sum.ticks, idle: sum.idle, move: sum.move, standStill: sum.standStill, idleBy: sum.idleBy, longestIdles, carriedTicks };
+    return out.sort((a, b) => b.ticks - a.ticks).map(i => i.text);
 }
 
 export interface RecordView {
@@ -122,21 +110,10 @@ export interface RecordView {
     cut: boolean; complete: boolean;
 }
 
-/** The lines of a tick record. A record still being written has no gzip end: its whole lines are read. */
-export function readRecordLines(bytes: Uint8Array): { lines: any[]; complete: boolean } {
-    const text = gunzipSync(bytes, { finishFlush: zlibConstants.Z_SYNC_FLUSH }).toString('utf8');
-    const lines: any[] = [];
-    for (const l of text.split('\n')) {
-        if (!l) continue;
-        try { lines.push(JSON.parse(l)); } catch { break; }
-    }
-    return { lines, complete: lines.some(l => l.k === 'end') && !lines.some(l => l.k === 'cut') };
-}
-
 /**
  * Calls `fn` with each line of a tick record in order. It reads the gzip file in chunks and holds one partial line, never
  * the whole text: a chain segment's record can hold hundreds of MB of JSON. A record still being written ends at its last
- * whole line, as in readRecordLines.
+ * whole line, and it is not complete.
  */
 export async function forEachRecordLine(file: string, fn: (line: any) => void): Promise<{ complete: boolean }> {
     const decoder = new TextDecoder();
@@ -180,14 +157,14 @@ export function measureMemoryRefusal(free = freeGB()): string | null {
 
 const commandName = (a: any): string => String(a?.type ?? 'unknown');
 
-/** Commands, refusals, repeats and waits of one tick record (tick-record.ts lines: meta, s, p, a, r, cut, end). */
-export function recordView(file: string, lines: readonly any[], complete: boolean, topN = 5): RecordView {
+/** Commands, refusals, repeats and waits of one tick record (tick-record.ts lines: meta, s, p, a, r, cut, end), or of its ticks from `span.from` to `span.to`. */
+export function recordView(file: string, lines: readonly any[], complete: boolean, topN = 5, span?: { from: number; to: number }): RecordView {
     const meta = lines.find(l => l.k === 'meta');
-    const actions = lines.filter(l => l.k === 'a');
+    const actions = lines.filter(l => l.k === 'a' && (!span || l.t >= span.from && l.t < span.to));
     const results = new Map<number, any>(lines.filter(l => l.k === 'r').map(l => [l.i, l.r]));
     const end = lines.find(l => l.k === 'end');
     const lastTick = Math.max(0, ...lines.map(l => (typeof l.t === 'number' ? l.t : 0)));
-    const ticks = typeof end?.ticks === 'number' ? end.ticks : lastTick;
+    const from = span?.from ?? 0, to = span?.to ?? (typeof end?.ticks === 'number' ? end.ticks : lastTick), ticks = to - from;
     const count = (keys: string[]) => {
         const m = new Map<string, number>();
         for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1);
@@ -210,12 +187,12 @@ export function recordView(file: string, lines: readonly any[], complete: boolea
         lastSeen.set(key, a.t);
     }
     const waits: RecordView['waits'] = [];
-    let prevTick = 0;
+    let prevTick = from;
     for (const a of actions) {
         if (a.t - prevTick > 1) waits.push({ ticks: a.t - prevTick, from: prevTick, to: a.t, next: commandName(a.a) });
         prevTick = a.t;
     }
-    if (ticks - prevTick > 1) waits.push({ ticks: ticks - prevTick, from: prevTick, to: ticks, next: end ? `end (${end.reason})` : 'record end' });
+    if (to - prevTick > 1) waits.push({ ticks: to - prevTick, from: prevTick, to, next: to < lastTick ? 'the end of the row' : end ? `end (${end.reason})` : 'record end' });
     waits.sort((a, b) => b.ticks - a.ticks);
     return {
         file, script: String(meta?.script ?? '?'), ticks, commands: actions.length, perTick: ticks > 0 ? actions.length / ticks : 0,
@@ -225,7 +202,26 @@ export function recordView(file: string, lines: readonly any[], complete: boolea
     };
 }
 
-/** The tick records of an account that started from `fromMs` to `toMs` (the record name holds its start, tick-record.ts). */
+const KEPT_LINES = new Set(['meta', 'm', 'a', 'r', 'cut', 'end']);
+
+/**
+ * The stretches of `row` in a tick record, each with its own commands and waits. The marks of the record cut it: a session
+ * goes on over the end of a stage. A record with no row mark is all of the row when `whole`, and else none of it.
+ */
+export async function rowRecordViews(file: string, name: string, row: string, whole: boolean): Promise<{ from: number; to: number; view: RecordView }[]> {
+    const lines: any[] = [];
+    let first: number | undefined, last = 0;
+    const { complete } = await forEachRecordLine(file, l => {
+        if (typeof l.t === 'number') last = Math.max(last, l.t);
+        if (l.k === 's' || l.k === 'p') first ??= l.t;
+        else if (KEPT_LINES.has(l.k)) lines.push(l);
+    });
+    lines.push(...first === undefined ? [] : [{ k: 's', t: first }], { k: 'last', t: last });
+    const spans = rowSpans(lines), marked = spans.some(s => s.row !== null);
+    return spans.filter(s => marked ? s.row === row : whole).map(s => ({ from: s.from, to: s.to, view: recordView(name, lines, complete, 5, s) }));
+}
+
+/** The tick records of an account with ticks from `fromMs` to `toMs`: the name holds the start (tick-record.ts), and the last write is the end. */
 export function recordsIn(ticksRoot: string, account: string, fromMs: number, toMs: number): string[] {
     if (!existsSync(ticksRoot)) return [];
     const prefix = `${account.toLowerCase()}-`;
@@ -236,18 +232,26 @@ export function recordsIn(ticksRoot: string, account: string, fromMs: number, to
         for (const f of readdirSync(full)) {
             if (!f.startsWith(prefix) || !f.endsWith('.ticks.ndjson.gz')) continue;
             const at = Number(f.slice(prefix.length, -'.ticks.ndjson.gz'.length));
-            if (Number.isFinite(at) && at >= fromMs && at <= toMs) out.push({ file: join(full, f), at });
+            if (Number.isFinite(at) && at <= toMs && statSync(join(full, f)).mtimeMs >= fromMs) out.push({ file: join(full, f), at });
         }
     }
     return out.sort((a, b) => a.at - b.at).map(r => r.file);
 }
 
-export interface PracticeRow { source: string; ok: boolean; ticks: number | null; idle?: number; ledgerTicks?: number; cached?: boolean }
+/** A practice time of a row. `at` is when it was played, in epoch ms; null when nothing tells it. */
+export interface PracticeRow { source: string; at: number | null; ok: boolean; ticks: number | null; idle?: number; ledgerTicks?: number; cached?: boolean }
 
-/** The hosted route-chain rows of a plan row in the downloaded runs (route-runs/<run>/<artifact>/seed-<n>/report.json), newest run first. */
-export function hostedPracticeRows(runsDir: string, row: string): PracticeRow[] {
+/** When the segment of a report row was played: the newest session end in its log. A cached row keeps the log of the run that played it. */
+function segmentPlayedAt(seedDir: string, key: string | undefined): number | null {
+    const log = join(seedDir, `${key?.split(':').at(-1)}.log`);
+    const ends = existsSync(log) ? [...readFileSync(log, 'utf8').matchAll(/^LEDGER .*\bat=(\d{12,})/gm)].map(m => Number(m[1])) : [];
+    return ends.length ? Math.max(...ends) : null;
+}
+
+/** The rows of a plan row in the `most` newest of the downloaded hosted route-chain runs (route-runs/<run>/<artifact>/seed-<n>/report.json). */
+export function hostedPracticeRows(runsDir: string, row: string, most = 9): PracticeRow[] {
     if (!existsSync(runsDir)) return [];
-    const out: { run: number; r: PracticeRow }[] = [];
+    const out: { run: number; seedDir: string; key?: string; r: Omit<PracticeRow, 'at'> }[] = [];
     for (const run of readdirSync(runsDir).filter(d => /^\d+$/.test(d))) {
         for (const art of readdirSync(join(runsDir, run)).filter(d => d.startsWith('route-chain-ironman-plan-stages-'))) {
             const sha = /-([0-9a-f]{40})$/.exec(art)?.[1]?.slice(0, 10) ?? '?';
@@ -256,11 +260,11 @@ export function hostedPracticeRows(runsDir: string, row: string): PracticeRow[] 
             for (const seedDir of readdirSync(artDir).filter(d => /^seed-\d+$/.test(d))) {
                 const file = join(artDir, seedDir, 'report.json');
                 if (!existsSync(file)) continue;
-                let report: { rows?: { id: string; ok: boolean; ticks: number | null; cached?: boolean; ledger?: { ticks: number; idle: number } }[] };
+                let report: { rows?: { id: string; key?: string; ok: boolean; ticks: number | null; cached?: boolean; ledger?: { ticks: number; idle: number } }[] };
                 try { report = JSON.parse(readFileSync(file, 'utf8')); } catch { continue; }
                 for (const r of report.rows ?? []) {
                     if (r.id !== row) continue;
-                    out.push({ run: Number(run), r: {
+                    out.push({ run: Number(run), seedDir: join(artDir, seedDir), ...r.key ? { key: r.key } : {}, r: {
                         source: `hosted run ${run} ${seedDir} ${sha}`, ok: r.ok, ticks: r.ticks,
                         ...(r.ledger ? { idle: r.ledger.idle, ledgerTicks: r.ledger.ticks } : {}), ...(r.cached ? { cached: true } : {}),
                     } });
@@ -268,7 +272,7 @@ export function hostedPracticeRows(runsDir: string, row: string): PracticeRow[] 
             }
         }
     }
-    return out.sort((a, b) => b.run - a.run).map(o => o.r);
+    return out.sort((a, b) => b.run - a.run).slice(0, most).map(o => ({ ...o.r, at: segmentPlayedAt(o.seedDir, o.key) }));
 }
 
 /** The local bench rows of the row's route case in a bench output file (aio-bench last.json). */
@@ -278,7 +282,7 @@ export function localBenchRows(lastJson: string, row: string): PracticeRow[] {
     try { doc = JSON.parse(readFileSync(lastJson, 'utf8')); } catch { return []; }
     const re = new RegExp(`^extra:route:ironman-plan-stages:\\d+-${row.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
     return (doc.rows ?? []).filter(r => re.test(r.case ?? '')).map(r => ({
-        source: `local bench ${relative(process.cwd(), lastJson).replace(/\\/g, '/')} ${r.case}`, ok: r.ok, ticks: r.savedTicks ?? null,
+        source: `local bench ${relative(process.cwd(), lastJson).replace(/\\/g, '/')} ${r.case}`, at: statSync(lastJson).mtimeMs, ok: r.ok, ticks: r.savedTicks ?? null,
         ...(r.ledgerTicks ? { ledgerTicks: r.ledgerTicks.reduce((n, t) => n + t, 0) } : {}),
     }));
 }
@@ -386,95 +390,127 @@ export function packetCommand(caseKey: string, outDir: string, seed = 7): string
     return `bun scripts/measure/aio-practice-bench.ts '${pattern}' --seed ${seed} --parallel 1 --profile --set BENCH_PACKET_COUNTS=1 --set BENCH_CACHE=0 --set BENCH_PROFILE_DIR=${outDir}`;
 }
 
-const pct = (n: number, d: number) => (d > 0 ? `${((100 * n) / d).toFixed(1)}%` : '?');
+const pct = (n: number, d: number) => (d > 0 ? `${((100 * n) / d).toFixed(0)}%` : '?');
+const num = (v: number) => v.toLocaleString('en-US');
+const count = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 
-async function main(argv: string[]): Promise<void> {
-    const value = (flag: string) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : undefined; };
-    const root = resolve(value('--root') ?? mainCheckout(resolve(import.meta.dir, '..')));
-    const accountsArg = value('--accounts');
-    const packetsDir = value('--packets');
-    const traceDirs: string[] = [];
-    for (let t = value('--trace'); t; t = value('--trace')) traceDirs.push(resolve(t));
-    const measure = argv.includes('--measure');
-    const measured: MeasureAttempt[] = [];
-    const refusal = measure || argv.includes('--shared') ? measureMemoryRefusal() : null;
-    if (refusal) {
-        console.error(refusal);
-        process.exit(2);
-    }
-    if (argv.includes('--shared')) return shared(root, traceDirs, accountsArg?.split(','));
-    const row = argv.find(a => !a.startsWith('--'));
-    if (!row) throw Error('Usage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>]');
-    const liveDir = join(root, '.practice', 'ironman-live-run');
-    const receiptRoot = join(liveDir, 'receipts');
-    const accountDirs = existsSync(receiptRoot) ? readdirSync(receiptRoot).filter(d => statSync(join(receiptRoot, d)).isDirectory()) : [];
-    const readReceipts = (account: string): Receipt[] => {
-        const dir = join(receiptRoot, account);
-        if (!existsSync(dir)) return [];
-        return readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
-            try { return [JSON.parse(readFileSync(join(dir, f), 'utf8')) as Receipt]; } catch { return []; }
-        }).filter(r => typeof r.stage === 'string' && typeof r.startedAt === 'string');
-    };
-    // The accounts that passed the row, unless named.
-    const accounts = accountsArg ? accountsArg.split(',') : accountDirs.filter(a => readReceipts(a).some(r => r.pass && stageRowId(r.stage) === row));
+/** What some ticks went to, with the ticks that the ledger lines cover when they do not cover them all. */
+export function splitText(split: TickSplit | null, ticks: number): string {
+    if (!split?.ticks) return 'no ledger line tells what they went to';
+    const top = Object.entries(split.idleBy).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([why, n]) => `${why} ${num(n)}`).join(', ');
+    const part = (name: string, n: number) => `${name} ${num(n)} (${pct(n, split.ticks)})`;
+    return `${split.ticks < ticks - 20 ? `of the ${num(split.ticks)} ticks that the ledger covers: ` : ''}${part('idle', split.idle)}, ${part('move', split.move)}${split.standStill === undefined ? '' : `, ${part('standing still', split.standStill)}`}${top ? `; idle by ${top}` : ''}`;
+}
+
+/** The cost of a row in one run: its ticks on the clock of the race, the boards that were open, and the ticks that it put on them all. */
+export function costText(parts: readonly StagePart[], open: number, sure: boolean): string {
+    const { ticks, relogs, split } = sumParts(parts);
+    return `${sure ? '' : 'about '}${num(ticks)} ticks${relogs ? ` + ${RELOG_TICKS} x ${count(relogs, 'relog')}` : ''}, ${open} boards open = ${num((ticks + RELOG_TICKS * relogs) * open)} board ticks; ${splitText(split, ticks)}`;
+}
+
+/** The account names and the one row that the words of the command line give. A row can have its stage number: `plan-34-qp-early-xp`. */
+export function reviewNames(words: readonly string[], accounts: readonly string[], rows: readonly string[]): { row: string | undefined; accounts: string[] } {
+    const isAccount = (w: string) => accounts.some(a => a.toLowerCase() === w.toLowerCase());
+    const rest = words.filter(w => !isAccount(w)).map(stageRowId), unknown = rest.filter(w => !rows.includes(w));
+    if (unknown.length) throw new Refusal(unknownName('row or account', unknown.join(' '), [...rows, ...accounts]));
+    return { row: oneName('row', rest, rows), accounts: words.filter(isAccount).map(w => oneName('account', [w], accounts)!) };
+}
+
+/** Prints the attempts of one account at the row: ticks, ledger split, and the commands and waits of its tick records. */
+async function reviewAccount(root: string, account: string, row: string, log: JoinedLogs, receipts: readonly Receipt[], measured: MeasureAttempt[] | null): Promise<void> {
+    const parts = log.parts.filter(p => stageRowId(p.stage) === row), attempts = [...Map.groupBy(parts, p => p.at)];
+    const stages = [...new Set([...parts, ...receipts].map(p => p.stage))], passes = receipts.filter(r => r.pass).length;
     const { planRowTicks, usePlanAccount } = await import('../scripts/ironman-live-run/plan-stages');
-    console.log(`REVIEW ${row} root=${root} accounts=${accounts.join(',') || 'none'}`);
-
-    for (const account of accounts) {
-        const all = readReceipts(account);
-        const firstLogin = all.map(r => r.startedAt).sort()[0];
-        const receipts = all.filter(r => stageRowId(r.stage) === row).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
-        usePlanAccount(account);
-        let planned: number | undefined;
-        try { planned = planRowTicks(row); } catch { planned = undefined; }
-        const stages = [...new Set(receipts.map(r => r.stage))];
-        const attempts = stages.flatMap(stage => stageLogsFor(liveDir, account, stage).flatMap(f => logAttempts(readFileSync(f, 'utf8'), row, account)));
-        const byStart = new Map(receipts.map(r => [r.startedAt, r]));
-        const failed = receipts.filter(r => !r.pass).length;
-        const passes = receipts.filter(r => r.pass).length;
-        console.log(`\n== ${account}: planner ${planned ?? '?'} t (its own order); receipts ${receipts.length} (passed ${passes}, failed ${failed}); stage ${stages.join(',') || 'none'}`);
-        let total = 0;
-        for (const [n, a] of attempts.entries()) {
-            const r = byStart.get(a.startedAt);
-            const live = parseStageLog(a.stage, a.text, account, { ledgers: parseLedgers });
-            const ticks = live?.ticks ?? 0, logins = live?.logins ?? 0;
-            total += ticks;
-            const relogs = a.startedAt === firstLogin ? Math.max(0, logins - 1) : logins;
-            const end = r ? `${r.pass ? 'pass' : 'FAIL'} ${r.finishedAt}` : 'no receipt';
-            console.log(`ATTEMPT ${n + 1} ${a.startedAt} -> ${end}: logged-in ${ticks} t, logins ${logins}, relogs ${relogs} (${relogs * 6} t on each open board)`);
-            const led = ledgerView(a.text, account);
-            // No login line: the stage ran on a session carried in from the stage before it, whose login and LEDGER line
-            // belong to the stage that opened or settles it (live-runner.ts carriedSession).
-            if (!logins && ticks) console.log('  a session carried in from the stage before: its login and LEDGER line are in another stage log');
-            if (led?.carriedTicks) console.log(`  LEDGER of a session carried in: ${led.carriedTicks} t from its login in an earlier stage (not this stage's share)`);
-            if (led?.ticks) {
-                const top = Object.entries(led.idleBy).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, v]) => `${k}:${v}`).join(',');
-                console.log(`  LEDGER ${led.ticks} t: idle ${led.idle} (${pct(led.idle, led.ticks)}), move ${led.move}, standing still ${led.standStill}; idle by ${top || 'none'}; longest idles ${led.longestIdles.slice(0, 5).map(i => `${i.ticks}@${i.at}`).join(' ') || 'none'}`);
-            }
-            const toMs = Date.parse(r?.finishedAt ?? '') || Date.parse(a.startedAt) + 24 * 3600_000;
-            const files = recordsIn(join(root, '.practice', 'ticks'), account, Date.parse(a.startedAt), toMs);
-            if (!files.length) console.log('  TICK_RECORD none started in this attempt (live records need TICK_RECORD=1; tick-record.ts keeps 3 days)');
-            if (measure && files.length) {
-                const spans: Span[] = [];
-                for (const f of files) spans.push(...await recordRowSpans(f, row, relative(root, f), account, true));
-                measured.push({ label: `live ${account} attempt ${n + 1}`, kind: 'live', spans });
-            }
-            for (const f of files) {
-                let v: RecordView;
-                try { const { lines, complete } = readRecordLines(readFileSync(f)); v = recordView(relative(root, f).replace(/\\/g, '/'), lines, complete); } catch (e) { console.log(`  TICK_RECORD ${f}: unreadable (${String(e)})`); continue; }
-                console.log(`  TICK_RECORD ${v.file} (${v.script}${v.complete ? '' : ', still open'}${v.cut ? ', cut at the size cap' : ''}): ${v.commands} commands in ${v.ticks} t, ${v.perTick.toFixed(2)} a tick; refused ${v.refused.count}${v.refused.top.length ? ` (${v.refused.top.map(([k, c]) => `${c}x ${k}`).join('; ')})` : ''}; no result ${v.noResult}; repeats within 2 t ${v.repeats.count}${v.repeats.top.length ? ` (${v.repeats.top.map(([k, c]) => `${k}:${c}`).join(',')})` : ''}`);
-                console.log(`    longest waits with no command: ${v.waits.map(w => `${w.ticks} t (t${w.from}->t${w.to}, then ${w.next})`).join('; ') || 'none'}`);
-            }
+    usePlanAccount(account);
+    let model: number | undefined;
+    try { model = planRowTicks(row); } catch { /* the order of the account has no such row */ }
+    console.log(`\n== ${account}: ${count(receipts.length, 'receipt')} (passed ${passes}, failed ${receipts.length - passes}); stage ${stages.join(',')}${model ? `; the model of the planner, not a measured time, gives ${num(model)} ticks` : ''}`);
+    const texts = stages.flatMap(stage => stageLogsFor(join(root, '.practice', 'ironman-live-run'), account, stage).flatMap(f => logAttempts(readFileSync(f, 'utf8'), row, account)));
+    const starts = [...new Set(log.parts.map(p => p.at))];
+    const endOf = (at: number) => Date.parse(receipts.find(r => Date.parse(r.startedAt) === at)?.finishedAt ?? '') || starts.find(s => s > at) || Date.now();
+    // The records with ticks of an attempt at the row. A record can go on over the attempts of other rows.
+    const views = new Map<number, string[]>(), measuredSpans = new Map<number, Span[]>();
+    // The attempt that holds the middle of a stretch of a record.
+    const attemptOf = (started: number, s: { from: number; to: number }) => attempts.findLast(([at]) => at <= started + (s.from + s.to) / 2 * TICK_MS)?.[0] ?? attempts[0]![0];
+    const ticksRoot = join(root, '.practice', 'ticks');
+    for (const file of new Set(attempts.flatMap(([at]) => recordsIn(ticksRoot, account, at, endOf(at))))) {
+        const name = relative(root, file).replace(/\\/g, '/'), started = Number(/-(\d+)\.ticks/.exec(file)![1]), ended = statSync(file).mtimeMs;
+        const whole = new Set(log.parts.filter(p => p.at <= ended && endOf(p.at) > started).map(p => stageRowId(p.stage))).size === 1;
+        let spans: Awaited<ReturnType<typeof rowRecordViews>>;
+        try { spans = await rowRecordViews(file, name, row, whole); } catch (e) { console.log(`TICK_RECORD ${name}: unreadable (${String(e)})`); continue; }
+        for (const { from, to, view: v } of spans) {
+            const at = attemptOf(started, { from, to });
+            const top = (list: [string, number][], text: (k: string, n: number) => string) => list.length ? ` (${list.map(([k, n]) => text(k, n)).join('; ')})` : '';
+            views.set(at, [...views.get(at) ?? [],
+                `  TICK_RECORD ${name} t${from} to t${to} (${v.script}${v.complete ? '' : ', still open'}${v.cut ? ', cut at the size cap' : ''}): ${num(v.commands)} commands in ${num(v.ticks)} t, ${v.perTick.toFixed(2)} a tick; refused ${v.refused.count}${top(v.refused.top, (k, n) => `${n}x ${k}`)}; no result ${v.noResult}; repeats within 2 t ${v.repeats.count}${top(v.repeats.top, (k, n) => `${k} ${n}`)}`,
+                `    longest waits with no command: ${v.waits.map(w => `${w.ticks} t (t${w.from} to t${w.to}, then ${w.next})`).join('; ') || 'none'}`]);
         }
-        const unlogged = receipts.filter(r => !attempts.some(a => a.startedAt === r.startedAt));
-        for (const r of unlogged) console.log(`RECEIPT ${r.stage} ${r.startedAt} -> ${r.pass ? 'pass' : 'FAIL'} ${r.finishedAt}: no stage log section (the log was overwritten or removed)`);
-        console.log(`TOTAL ${account} ${row}: ${attempts.length} attempt(s), logged-in ${total} t against planner ${planned ?? '?'} t${planned ? ` (${(total / planned).toFixed(2)}x)` : ''}`);
+        if (measured) for (const span of await recordRowSpans(file, row, name, account, whole)) {
+            const at = attemptOf(started, span);
+            measuredSpans.set(at, [...measuredSpans.get(at) ?? [], span]);
+        }
+    }
+    for (const [n, [at, list]] of attempts.entries()) {
+        const sum = sumParts(list), r = receipts.find(x => Date.parse(x.startedAt) === at), text = texts.find(a => Date.parse(a.startedAt) === at)?.text ?? '';
+        console.log(`ATTEMPT ${n + 1} ${new Date(at).toISOString()} -> ${r ? `${r.pass ? 'pass' : 'FAIL'} ${r.finishedAt}` : 'no receipt'}: ${num(sum.ticks)} t, ${count(sum.logins, 'login')}, ${count(sum.relogs, 'relog')}${sum.logins ? '' : ' (on the session of the stage before)'}`);
+        if (sum.ticks) console.log(`  LEDGER ${splitText(sum.split, sum.ticks)}`);
+        const idles = longestIdles(text, account).slice(0, 5);
+        if (idles.length) console.log(`  longest idles ${idles.join(' ')}`);
+        if (measuredSpans.has(at)) measured!.push({ label: `live ${account} attempt ${n + 1}`, kind: 'live', spans: measuredSpans.get(at)! });
+        for (const line of views.get(at) ?? ['  TICK_RECORD none has ticks of this attempt (live records need TICK_RECORD=1; tick-record.ts keeps 3 days)']) console.log(line);
+    }
+    for (const r of receipts.filter(r => !attempts.some(([at]) => at === Date.parse(r.startedAt)))) {
+        console.log(`RECEIPT ${r.stage} ${r.startedAt} -> ${r.pass ? 'pass' : 'FAIL'} ${r.finishedAt}: no stage log section (the log was overwritten or removed)`);
+    }
+}
+
+async function main(args: ToolArgs): Promise<void> {
+    const root = resolve(args.value('--root') ?? mainCheckout(resolve(import.meta.dir, '..')));
+    const packetsDir = args.value('--packets'), traceDirs = args.list('--trace').map(d => resolve(d)), measure = args.has('--measure');
+    for (const dir of traceDirs) if (!existsSync(dir)) throw new Refusal(`--trace: ${dir} does not exist`);
+    if (packetsDir && !packetFiles(resolve(packetsDir)).length) throw new Refusal(`--packets: ${resolve(packetsDir)} has no packets-*.jsonl file`);
+    const known = ironmanAccounts(root);
+    const flagged = [...args.list('--accounts'), ...args.list('--account')].flatMap(a => a.split(',')).map(a => oneName('account', [a], known)!);
+    if (measure || args.has('--shared')) {
+        const refusal = measureMemoryRefusal();
+        if (refusal) throw new Refusal(refusal);
+    }
+    if (args.has('--shared')) {
+        const named = [...flagged, ...args.names.map(a => oneName('account', [a], known)!)];
+        return shared(root, traceDirs, named.length ? named : undefined);
+    }
+    const receiptsOf = (account: string): Receipt[] => {
+        const dir = join(root, '.practice', 'ironman-live-run', 'receipts', account);
+        return !existsSync(dir) ? [] : readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => {
+            try { return [JSON.parse(readFileSync(join(dir, f), 'utf8')) as Receipt]; } catch { return []; }
+        }).filter(r => typeof r.stage === 'string' && typeof r.startedAt === 'string').sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+    };
+    const receipts = new Map(known.map(a => [a, receiptsOf(a)]));
+    const { planOrder } = await import('../scripts/ironman-live-run/plan-stages');
+    const rows = [...new Set([...planOrder(), ...[...receipts.values()].flat().map(r => stageRowId(r.stage))])];
+    const names = reviewNames(args.names, known, rows), { row } = names;
+    if (!row) throw new Refusal(USAGE);
+    // The accounts that passed the row, unless named.
+    const asked = [...new Set([...flagged, ...names.accounts])], accounts = asked.length ? asked : known.filter(a => receipts.get(a)!.some(r => r.pass && stageRowId(r.stage) === row));
+    const measured: MeasureAttempt[] = [], liveDir = join(root, '.practice', 'ironman-live-run');
+
+    console.log(`REVIEW ${row}${accounts.length ? '' : ': no run has passed it'}`);
+    const played = accounts.map(account => {
+        const log = playedStages(liveDir, account), parts = log.parts.filter(p => stageRowId(p.stage) === row);
+        return { account, log, parts, sure: parts.every(p => log.stages.get(p.stage)!.sure) };
+    });
+    for (const { account, parts, sure } of played) console.log(`${account}: ${parts.length ? costText(parts, openBoardsAt(liveDir, account, row), sure) : `no stage log of ${row}`}`);
+    const practiceTicks = Object.entries(JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as PracticeTicks).flatMap(([order, p]) => p?.ticks[row] === undefined ? [] : [`${num(p.ticks[row])} ticks in the order of ${order} (hosted run ${p.run})`]);
+    console.log(`Practice: ${practiceTicks.join('; ') || 'practice-ticks.json has no such row'}`);
+    for (const { account, log, parts } of played) {
+        const own = receipts.get(account)!.filter(r => stageRowId(r.stage) === row);
+        if (parts.length || own.length) await reviewAccount(root, account, row, log, own, measure ? measured : null);
     }
 
-    console.log('\n== practice');
-    const practice = [...localBenchRows(join(root, '.practice', 'sim', 'aio-bench', 'last.json'), row), ...hostedPracticeRows(join(root, '.practice', 'route-runs'), row).slice(0, 9)];
+    console.log('\n== practice runs, the newest first');
+    const practice = [...localBenchRows(join(root, '.practice', 'sim', 'aio-bench', 'last.json'), row), ...hostedPracticeRows(join(root, '.practice', 'route-runs'), row)].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
     if (!practice.length) console.log(`PRACTICE none: no hosted route-chain report or local bench row names ${row}`);
-    for (const p of practice) console.log(`PRACTICE ${p.source}: ${p.ok ? 'ok' : 'FAIL'} ${p.ticks ?? '?'} t${p.ledgerTicks !== undefined ? `, ledger ${p.ledgerTicks} t` : ''}${p.idle !== undefined ? `, idle ${p.idle} (${pct(p.idle, p.ledgerTicks ?? 0)})` : ''}${p.cached ? ', cached' : ''}`);
+    for (const p of practice) console.log(`PRACTICE ${p.at === null ? 'date not known' : new Date(p.at).toISOString().slice(0, 10)} ${p.source}: ${p.ok ? 'ok' : 'FAIL'} ${p.ticks ?? '?'} t${p.ledgerTicks !== undefined ? `, ledger ${p.ledgerTicks} t` : ''}${p.idle !== undefined ? `, idle ${p.idle} (${pct(p.idle, p.ledgerTicks ?? 0)})` : ''}${p.cached ? ', from the cache' : ''}`);
 
     // The route case of the row in the default order: a row inside a carried session runs in its group's segment.
     const { planRouteSegments } = await import('../scripts/measure/ironman-plan-route');
@@ -485,7 +521,7 @@ async function main(argv: string[]): Promise<void> {
     if (at < 0) console.log(`PACKETS ${row} is in no segment of ironman-plan-stages before its first gap row`);
     else {
         const key = `extra:route:ironman-plan-stages:${String(at).padStart(2, '0')}-${segments[at]!.id}`;
-        console.log(`PACKETS case ${key}${segments[at]!.id === row ? '' : ` (the row runs in the session of ${segments[at]!.rows.join(',')})`}; it starts from its preset, not the chain's save. Record with:`);
+        console.log(`PACKETS case ${key}${segments[at]!.id === row ? '' : ` (the row runs in one session with ${segments[at]!.rows.length - 1} other rows)`}; it starts from its preset, not the chain's save. Record with:`);
         console.log(`  ${packetCommand(key, out)}`);
         console.log(`  then: bun tools/ironman-stage-review.ts ${row} --packets ${out}`);
     }
@@ -757,11 +793,14 @@ async function shared(root: string, traceDirs: readonly string[], accounts?: rea
     sharedReport(rows, causes);
 }
 
+const USAGE = `Shows where the ticks of one plan row went, in each run that passed it. --shared adds up the waste of all rows.
+Usage: bun tools/ironman-stage-review.ts <row> [<account>...] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...
+       bun tools/ironman-stage-review.ts --shared [<account>...] [--root <checkout>] [--trace <dir>]...`;
+
 if (import.meta.main) {
-    if (process.argv.includes('--help')) {
-        console.log('Shows where the ticks of one plan row went, in each run that passed it. --shared adds up the waste of all rows.\nUsage: bun tools/ironman-stage-review.ts <row> [--accounts A,B] [--root <checkout>] [--packets <dir>] [--measure] [--trace <dir>]...');
-        console.log('       bun tools/ironman-stage-review.ts --shared [--accounts A,B] [--root <checkout>] [--trace <dir>]...');
-        process.exit(0);
-    }
-    await main(process.argv.slice(2));
+    await runTool(async () => {
+        const args = toolArgs({ values: ['--accounts', '--account', '--root', '--packets', '--trace'], switches: ['--measure', '--shared', '--help'] });
+        if (args.has('--help')) return console.log(USAGE);
+        await main(args);
+    });
 }

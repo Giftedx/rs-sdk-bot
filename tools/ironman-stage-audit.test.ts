@@ -3,11 +3,12 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    auditBoards, benchFindings, bestOwnedTool, deadXpFindings, defaultRun, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, parseStageLog, readStageAudits,
+    auditBoards, benchFindings, bestOwnedTool, deadXpFindings, defaultRun, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, readStageAudits,
     sourceFindings, stageAuditAlert, stageItems, stepFight, summaryLine, tickFindings,
-    type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type LedgerSum, type Owned, type Sources, type StageLive,
+    type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type Owned, type Sources, type StageLive,
     type QuestReward, type ReceiptLike, type XpAccount, type XpModel, type XpRow,
 } from './ironman-stage-audit';
+import type { TickSplit } from './live-rows';
 
 test('without a name the audit reads the run that plays, else a run with open boards, else our best finished run', () => {
     const run = (account: string, state: 'playing' | 'offline' | 'held' | 'done', note: string | null = null) => ({ account, state, note });
@@ -221,62 +222,20 @@ test('kitFindings flags a kept weapon and armour, a pinned arrow and a tool that
     expect(twoHand.some(l => l.includes('plan-01-guards') && l.includes('waste kit'))).toBe(false);
 });
 
-const LEDGERS = (lines: string): LedgerSum => {
-    const sum: LedgerSum = { ticks: 0, idle: 0, move: 0, standStill: 0, idleBy: {} };
-    for (const l of lines.split('\n')) {
-        const f = (k: string) => Number(new RegExp(` ?${k}=(\\d+)`).exec(l)?.[1] ?? 0);
-        sum.ticks += f('LEDGER ticks'); sum.idle += f('idle'); sum.move += f('move'); sum.standStill += f('standStill');
-    }
-    return sum;
-};
-
-test('parseStageLog counts fresh and carried sessions of one account and skips the others', () => {
-    const log = [
-        '=== [2026-12-16T05:00:00Z] START plan-07-guards account=OtherIron release=x ===',
-        'START 1 2 0',
-        'LEDGER ticks=9999 idle=1 move=1 standStill=1 bot=OtherIron',
-        '=== [2026-12-17T05:00:00Z] START plan-07-guards account=HaggisIron release=x ===',
-        // A session carried in at tick 1000: only its ticks from here count, and its ledger counters are not kept.
-        'DEPOSIT_RECEIPT {"account":"HaggisIron","tick":1000}',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=1100 pos=1,2,0',
-        'LEDGER ticks=1200 idle=500 move=500 standStill=500 bot=HaggisIron',
-        'START 3 4 0',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=150 pos=1,2,0',
-        'LEDGER ticks=400 idle=40 move=100 standStill=20 bot=HaggisIron',
-        'LEDGER ticks=777 idle=7 move=7 standStill=7 bot=SomeAlt',
-        // A ledger with no session before it is carried in and ends at once: it counts nothing.
-        'LEDGER ticks=5000 idle=1 move=1 standStill=1 bot=HaggisIron',
-        'START 5 6 0',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=300 pos=1,2,0',
-        // A lower tick with no login line here: a child process session.
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=50 pos=1,2,0',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=80 pos=1,2,0',
-        'SESSION_HANDOFF deferred=1',
-        '=== [2026-12-17T06:00:00Z] START plan-08-next account=HaggisIron release=x ===',
-        '[live-runner][plan-08-next] [LIVE_HEALTH] tick=900 pos=1,2,0',
-        // A second attempt that carries a session in: it counts from its first tick here.
-        '=== [2026-12-17T07:00:00Z] START plan-07-guards account=HaggisIron release=x ===',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=500 pos=1,2,0',
-        '[live-runner][plan-07-guards] [LIVE_HEALTH] tick=520 pos=1,2,0',
-    ].join('\n');
-    const live = parseStageLog('plan-07-guards', log, 'haggisiron', { ledgers: LEDGERS })!;
-    expect(live).toEqual({ stage: 'plan-07-guards', row: 'guards', ticks: 200 + 400 + 300 + 80 + 20, logins: 2, attempts: 2, ledger: { ticks: 400, idle: 40, move: 100, standStill: 20, idleBy: {} } });
-    expect(parseStageLog('plan-09-none', log, 'HaggisIron', { ledgers: LEDGERS })).toBeNull();
-});
-
 test('tickFindings flags a row past 1.5x its planner ticks with its waste counters, and a row the planner gives no ticks', () => {
-    const live = (stage: string, ticks: number, ledger: LedgerSum | null = null): StageLive => ({ stage, row: stage.replace(/^plan-\d+-/, ''), ticks, logins: 2, attempts: 1, ledger });
+    const live = (stage: string, ticks: number, ledger: TickSplit | null = null, estimate = false): StageLive => ({ stage, row: stage.replace(/^plan-\d+-/, ''), ticks, logins: 2, attempts: 1, ledger, ...estimate ? { estimate } : {} });
     const planned = (row: string) => ({ talisman: 1000, quest: 1000 } as Record<string, number>)[row];
     const lines = tickFindings([
         live('plan-10-talisman', 1200, { ticks: 1000, idle: 300, move: 200, standStill: 100, idleBy: { combat: 90, 'after:walkTo': 50, bank: 10, login: 1 } }),
         live('plan-12-talisman', 400),
         live('plan-11-quest', 1500),
-        live('plan-13-free', 300),
+        // No line tells the standing ticks, and a session has no end line.
+        live('plan-13-free', 300, { ticks: 100, idle: 10, move: 5, idleBy: {} }, true),
         live('plan-14-zero', 0),
     ], planned).map(findingLine);
     expect(lines).toEqual([
         'AUDIT waste ticks plan-10-talisman+plan-12-talisman live 1600 t against planned 1000 t (1.6x, 600 t over); logins 4 in 2 attempts; ledger 1000 t: idle 30%, move 20%, standing still 10%, idle by combat:90,after:walkTo:50,bank:10 [.practice/ironman-live-run/logs/plan-10-talisman.log]',
-        'AUDIT info ticks plan-13-free live 300 t; the planner gives the row no ticks (logins 2 in 1 attempt; ledger 0 t: idle ?, move ?, standing still ?) [.practice/ironman-live-run/logs/plan-13-free.log]',
+        'AUDIT info ticks plan-13-free live about 300 t; the planner gives the row no ticks (logins 2 in 1 attempt; ledger 100 t: idle 10%, move 5%, standing still ?) [.practice/ironman-live-run/logs/plan-13-free.log]',
     ]);
 });
 
@@ -329,50 +288,6 @@ test('readStageAudits reads whole summaries and stageAuditAlert names the accoun
     expect(audits.map(a => a.account)).toEqual(['HaggisIron', 'IronKilt']);
     expect(stageAuditAlert(audits, at + 2 * 3_600_000)).toBe('stage audit HaggisIron waste 4, lever 7 from plan-24-wc (2.0 h old)');
     expect(stageAuditAlert(audits.filter(a => a.waste === 0), at)).toBeNull();
-});
-
-test('a trip clock is not a login, and STAGE_LEDGER gives the ticks of the last session (DeadHaggis plan-49)', () => {
-    const stage = 'plan-49-ranged-dragons';
-    const log = [
-        '=== [test] START ' + stage + ' account=Runner ===',
-        'DEPOSIT_RECEIPT {"tick":350}',
-        'COMBAT_TRIP {"phase":"bank-open","tick":0}',
-        '[LIVE_HEALTH] tick=409',
-        'COMBAT_TRIP {"phase":"fight","tick":5410}',
-        '[LIVE_HEALTH] tick=5653',
-        'COMBAT_TRIP {"phase":"walk 2946,3368","tick":5073}',
-    ];
-    const ticks = () => parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })?.ticks;
-    expect(ticks()).toBe(5653 - 350);
-    log.push('STAGE_LEDGER {"stage":"' + stage + '","bot":"Runner","ticks":5455}');
-    expect(ticks()).toBe(5455);
-    // A stage with a relog: the first session keeps its LEDGER ticks, the last one has both lines.
-    log.splice(1, log.length, 'START 1 2 0', 'LEDGER ticks=100 bot=Runner', 'START 1 2 0', '[LIVE_HEALTH] tick=40',
-        'LEDGER ticks=60 bot=Runner', 'STAGE_LEDGER {"stage":"' + stage + '","bot":"Runner","ticks":60}');
-    expect(ticks()).toBe(160);
-    // A health line after the LEDGER line does not hide the closed session from STAGE_LEDGER (NotHaggis plan-51).
-    log.splice(1, log.length, '[LIVE_HEALTH] tick=5521', 'LEDGER ticks=7751 bot=Runner', '[LIVE_HEALTH] tick=7751',
-        'STAGE_LEDGER {"stage":"' + stage + '","bot":"Runner","ticks":2422}');
-    expect(ticks()).toBe(2422);
-    // A worker START inside the session is no relog: the health clock goes on (DeadHaggis plan-39).
-    log.splice(1, log.length, 'START 1 2 0', '[LIVE_HEALTH] tick=3351', 'START 1 2 0', '[LIVE_HEALTH] tick=3505', '[LIVE_HEALTH] tick=4705');
-    expect(parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })).toMatchObject({ ticks: 4705, logins: 1 });
-});
-
-test('a delayed LIVE_HEALTH snapshot cannot add a second copy of an RC session', () => {
-    const stage = 'plan-77-rc-fire-yanille';
-    const log = [
-        '=== [test] START ' + stage + ' account=Runner ===',
-        'START 3279 3182 0',
-        '[LIVE_HEALTH] tick=22590',
-        'RUNE_BANK_ACTION {"tick":22625,"stage":"altar","phase":"end"}',
-        '[LIVE_HEALTH] tick=22621',
-        'RUNE_BANK_ACTION {"tick":22626,"stage":"altar","phase":"end"}',
-        '[LIVE_HEALTH] tick=22623',
-    ];
-    expect(parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })?.ticks).toBe(22626);
-    log.push('LEDGER ticks=22973 bot=Runner');
-    expect(parseStageLog(stage, log.join('\n'), 'Runner', { ledgers: LEDGERS })?.ticks).toBe(22973);
 });
 
 test('an account with the historical max still has Slayer, Overall and Quest Points open', () => {

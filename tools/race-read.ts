@@ -10,17 +10,17 @@ import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGO
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
-    type PlannedRow, type Race, type RowPass, type RowWork,
+    type DropHunt, type PlannedRow, type Race, type RowPass, type RowWork,
 } from '../packages/planner/src/race-splits';
 import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
-import { stageLogDir } from '../scripts/ironman-live-run/stage-logs';
+import { stageLogDir, stageLogsRoot } from '../scripts/ironman-live-run/stage-logs';
 import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
-import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
+import { countFile, countLog, emptyCount, readIronmanRows, restOfSplit, sumSplits, type IronmanRow, type LogCount, type TickSplit } from './live-rows';
 
-const RELOG_TICKS = 6;
+export const RELOG_TICKS = 6;
 /** The length of a server tick. A status file does not tell it: its session starts before the login, and a login can take 21 s. */
-const TICK_MS = 400;
+export const TICK_MS = 400;
 /** The passes of a row, newest first, that set its usual ticks. */
 const USUAL_PASSES = 3;
 /** A row that ran in more than one attempt starts earlier than its end less its ticks, by about this much. */
@@ -40,12 +40,14 @@ interface Session { started: number; tick: number; at: number }
  * end line, or when only a health line tells where the stage took over its session or handed it on. A health line can be
  * 150 ticks away from that place.
  */
-interface StageCount { ticks: number; relogs: number; end: number; from: number; fresh: boolean; sure: boolean }
+interface StageCount { ticks: number; relogs: number; end: number; from: number; fresh: boolean; sure: boolean; hunts: DropHunt[] }
+/** What one stage attempt did in one login session. `split` tells what the ticks went to; it is null when no line of the logs does. */
+export interface StagePart { stage: string; at: number; ticks: number; logins: number; relogs: number; split: TickSplit | null }
 /** The ticks that some stages add to each open board. */
 const boardTicks = (stages: readonly StageCount[]): number => stages.reduce((n, s) => n + s.ticks + RELOG_TICKS * s.relogs, 0);
 
 /** The logs of one account as one clock. `starts` has the clock at the start of each stage attempt, `loginAt` the attempt of the last login. */
-interface JoinedLogs { clock: number; last: number | undefined; loginAt: number; starts: { at: number; clock: number }[]; stages: Map<string, StageCount> }
+export interface JoinedLogs { clock: number; last: number | undefined; loginAt: number; starts: { at: number; clock: number }[]; stages: Map<string, StageCount>; parts: StagePart[] }
 
 /**
  * Joins the stage logs of one account in time order. A stage that takes over the session of the stage before it goes on
@@ -53,9 +55,11 @@ interface JoinedLogs { clock: number; last: number | undefined; loginAt: number;
  */
 export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): JoinedLogs {
     const spans = logs.flatMap(l => l.count.spans.map(s => ({ ...s, stage: l.stage }))).sort((a, b) => a.at - b.at);
-    const stages = new Map<string, StageCount>();
+    const stages = new Map<string, StageCount>(), parts: StagePart[] = [];
     const starts: JoinedLogs['starts'] = [];
     let ticks = 0, logins = 0, loginAt = 0, last: number | undefined, closed = false;
+    // What the ticks of the open session went to so far; null when a part of it is not known.
+    let told: TickSplit | null = null;
     // The part of the open session before this one: its stage, its attempt, and whether its last tick is the end of its stage.
     let open: { stage: StageCount; at: number; known: boolean } | undefined;
     const clock = () => ticks + RELOG_TICKS * Math.max(0, logins - 1);
@@ -65,23 +69,30 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         // that falls always proves one, and so does a stage total with no session open.
         const login: boolean = last === undefined ? s.login : closed && (s.login || s.first === undefined && !!s.own) || s.first !== undefined && s.first < last;
         let stage = stages.get(s.stage);
-        if (!stage) stages.set(s.stage, stage = { ticks: 0, relogs: 0, end: 0, from: s.at, fresh: closed, sure: true });
+        if (!stage) stages.set(s.stage, stage = { ticks: 0, relogs: 0, end: 0, from: s.at, fresh: closed, sure: true, hunts: [] });
         // The open session broke off: a login follows it, or its stage starts again.
         if (open && (login || open.stage === stage && open.at !== s.at)) open.stage.sure = false;
         else if (open && open.stage !== stage && !open.known) open.stage.sure = stage.sure = false;
+        const part: StagePart = { stage: s.stage, at: s.at, ticks: 0, logins: 0, relogs: 0, split: null };
+        parts.push(part);
         if (login) {
-            stage.relogs += (logins ? 1 : 0) + (s.relogs ?? 0);
-            logins += 1 + (s.relogs ?? 0);
+            part.logins = 1 + (s.relogs ?? 0);
+            part.relogs = part.logins - (logins ? 0 : 1);
+            stage.relogs += part.relogs;
+            logins += part.logins;
             last = 0; loginAt = s.at; closed = false;
+            told = sumSplits([]);
         }
         const from = last ?? s.first, counted = from !== undefined && (s.first !== undefined || s.own !== undefined);
         if (counted) {
             const seen = s.first === undefined ? from : s.last;
             const to = s.closed || last === undefined ? seen : Math.max(seen, from + (s.own ?? 0));
             ticks += to - from;
-            stage.ticks += to - from;
+            stage.ticks += part.ticks = to - from;
             last = to;
             closed = s.closed;
+            part.split = s.part ?? (s.session && told ? restOfSplit(s.session, told) : null);
+            told = part.split && told ? sumSplits([told, part.split]) : null;
         }
         // An attempt with no login and no tick, while no session is open, opens none.
         if (closed) open = undefined;
@@ -89,7 +100,14 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
         stage.end = clock();
     }
     if (open && !open.known) open.stage.sure = false;
-    return { clock: clock(), last, loginAt, starts, stages };
+    for (const l of logs) stages.get(l.stage)?.hunts.push(...l.count.hunts);
+    return { clock: clock(), last, loginAt, starts, stages, parts };
+}
+
+/** Some parts as one: a stage, a row, or one attempt. `split.ticks` tells how many of the ticks the split covers. */
+export function sumParts(parts: readonly StagePart[]): { ticks: number; logins: number; relogs: number; attempts: number; split: TickSplit | null } {
+    const sum = (of: 'ticks' | 'logins' | 'relogs') => parts.reduce((n, p) => n + p[of], 0), splits = parts.flatMap(p => p.split ?? []);
+    return { ticks: sum('ticks'), logins: sum('logins'), relogs: sum('relogs'), attempts: new Set(parts.map(p => p.at)).size, split: splits.length ? sumSplits(splits) : null };
 }
 
 /**
@@ -141,11 +159,31 @@ interface Observed { complete: ReadonlyMap<string, number>; newest: number; at: 
 export const stageLogNames = (names: readonly string[]): string[] =>
     names.filter(f => /^plan-\d+-.*\.log$/.test(f) && !f.endsWith('.partner-prestage.log')).sort();
 
-function accountLogs(liveDir: string, account: string): JoinedLogs {
+type StageLog = { stage: string; count: LogCount };
+const stageOf = (file: string): string => file.slice(0, -'.log'.length);
+function ownLogs(liveDir: string, account: string): StageLog[] {
     const dir = stageLogDir(liveDir, account);
     let files: string[] = [];
     try { files = stageLogNames(readdirSync(dir)); } catch { /* no log yet */ }
-    return joinLogs(files.map(f => ({ stage: f.slice(0, -'.log'.length), count: countFile(join(dir, f)) })));
+    return files.map(f => ({ stage: stageOf(f), count: countFile(join(dir, f)) }));
+}
+const accountLogs = (liveDir: string, account: string): JoinedLogs => joinLogs(ownLogs(liveDir, account));
+
+/** The count of a log that is read as text. With `only`, a shared log gives the sections of that account. */
+export function countText(text: string, only?: string): LogCount {
+    const count: LogCount = { ...emptyCount(), ...only ? { only } : {} };
+    countLog(count, `${text}\n`);
+    return count;
+}
+
+/**
+ * Every stage attempt of one account on one clock, from the logs of its own folder and from its sections of the shared
+ * logs, which the runs before the account folders left.
+ */
+export function playedStages(liveDir: string, account: string): JoinedLogs {
+    const root = stageLogsRoot(liveDir), shared = existsSync(root) ? stageLogNames(readdirSync(root)) : [];
+    const old = shared.map(f => ({ stage: stageOf(f), count: countText(readFileSync(join(root, f), 'utf8'), account) })).filter(l => l.count.spans.length);
+    return joinLogs([...old, ...ownLogs(liveDir, account)]);
 }
 
 /**
@@ -233,6 +271,11 @@ function workOf(before: Receipt | null, after: Receipt | null): RowWork | null {
 }
 /** The number of boards that are open once `closed` are complete. Overall closes with the last skill. */
 const openBoards = (closed: ReadonlySet<string>): number => BOARD_COUNT - closed.size - Number([...SKILLS].every(skill => closed.has(skill)));
+/** The number of boards that were open when an account played `row`: no row that passed before it had closed them. */
+export function openBoardsAt(liveDir: string, account: string, row: string): number {
+    const passed = [...passedRows(liveDir, account)], at = passed.find(([id]) => id === row)?.[1].at ?? Infinity;
+    return openBoards(new Set(closedBoards([], new Map(passed.filter(([id, p]) => id !== row && p.at <= at))).keys()));
+}
 
 /**
  * The passes of one run, in the order played. A pass counts each attempt under each stage id of its row. It is clean when
@@ -250,10 +293,10 @@ function runPasses(account: string, log: JoinedLogs, rows: ReadonlyMap<string, P
         const first = parts[0];
         // A row with no log here has no ticks to show.
         if (!first) return [];
-        const whole = first.from > 0 && (!before || first.from <= before.at + ROW_GAP_MS || first.fresh);
+        const hunts = parts.flatMap(s => s.hunts), whole = first.from > 0 && (!before || first.from <= before.at + ROW_GAP_MS || first.fresh);
         return [{
             account, row, at, open, ticks: boardTicks(parts), clean: whole && confirmed[i]! && parts.every(s => s.sure),
-            work: workOf(before ? before.state : { qp: 0, skills: {} }, state),
+            work: workOf(before ? before.state : { qp: 0, skills: {} }, state), ...hunts.length ? { hunts } : {},
         }];
     });
 }
@@ -436,9 +479,11 @@ export function readRace(main: string, now: number): Race {
         const fault = ownOrder?.some(row => !passed.has(row)) ? practiceFault(r.account, ownOrder, own) : null;
         if (fault) faults.push(fault);
         const row = accountPlanSchedule(r.account).order.find(x => x.id === current), receipt = [...file.rows.values()].sort(inTime).at(-1)?.state ?? null;
+        const hunts = [...file.log.stages].flatMap(([id, s]) => row && rowOf(id) === row.id ? s.hunts : []);
         const running: RowPass[] = row ? [{
             account: r.account, row: row.id, ticks: stageTicks, at: now, open: openBoards(new Set(closed.keys())), clean: false, running: true,
             work: { qp: row.qpGained, xp: Object.fromEntries(row.skillsCompletedHere.map(skill => [skill, Math.max(0, XP_99 - (receipt?.skills[skill] ?? 0))])) },
+            ...hunts.length ? { hunts } : {},
         }] : [];
         return raceRun({
             account: r.account, state: stateOf(r), note: r.hold, clock, order, passed,

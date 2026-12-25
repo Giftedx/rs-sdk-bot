@@ -3,7 +3,7 @@
 // kills), the pickup filters of the run's fights, the owned kit against the worn kit, the live logged-in ticks of the
 // passed stages against the planner, the bench start of each stage against the live account, and the dead XP of each
 // open row (XP on a skill already at 99, or QP only, while many boards are open).
-// Usage: bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <stage index>] [--no-write]
+// Usage: bun tools/ironman-stage-audit.ts [<account>] [--root <checkout>] [--from <stage index>] [--no-write]
 // Reads the main checkout's .practice (receipts, stage logs, the status file) and the game data under knowledge/.
 // Writes .practice/live/ironman-stage-audit/<account>.json, which tools/now.ts shows on its alerts line.
 // Static imports stay light: tools/now.ts imports readStageAudits and stageAuditAlert from this file.
@@ -12,6 +12,8 @@ import { join, relative, resolve } from 'node:path';
 import { countById } from '../packages/core/src/inventory-count';
 import { runsInPlay } from '../packages/core/src/needs';
 import type { Race, RaceRun } from '../packages/planner/src/race-splits';
+import { oneName, Refusal, runTool, toolArgs, type ToolArgs } from '../packages/core/src/known-name';
+import type { TickSplit } from './live-rows';
 import publicHiscores from '../packages/planner/src/public-hiscores.json';
 
 export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
@@ -316,117 +318,12 @@ export function kitFindings(
 // ---------------------------------------------------------------------------------------------------------------
 // Check 4: live ticks of the passed stages against the planner
 
-export interface LedgerSum { ticks: number; idle: number; move: number; standStill: number; idleBy: Record<string, number> }
-/** A session tick in a stage log line: `[LIVE_HEALTH] tick=N` (live-runner.ts) or a receipt's `"tick":N` (DEPOSIT_RECEIPT). */
-const TICK_SAMPLE = /\[LIVE_HEALTH\] tick=(\d+)|^[A-Z_]+ \{.*?"tick":(\d+)/;
-/** Lines whose `"tick"` counts from the start of a trip or a wait (combat/ranged-dragons.ts, combat/ranged-train.ts), not from the login. */
-const TRIP_CLOCK = /^(?:COMBAT_TRIP|RANGED_DRAGONS_WAIT|RANGED_TRAIN_[A-Z]+) \{/;
 export interface StageLive {
-    stage: string; row: string; ticks: number; logins: number; attempts: number; ledger: LedgerSum | null;
+    stage: string; row: string; ticks: number; logins: number; attempts: number; ledger: TickSplit | null;
+    /** The logs do not show the end of each session of the stage. */
+    estimate?: boolean;
     /** The stage log the evidence names, below the checkout; the shared `logs/<stage>.log` when not set. */
     log?: string;
-}
-
-/**
- * The live run of one stage for one account, from its stage log (live-runner.ts): the sections that start
- * `=== [time] START <stage> account=<account>`. A login is a `START x z level` line (packages/core/src/bot/open.ts) and
- * starts a session at tick 0. A session carried in from the stage before starts at its first tick sample here. The
- * session's LEDGER line (packages/core/src/ledger.ts, every logged-in tick since login) ends it; a session that the
- * stage hands on ends at its last tick sample, so up to one sample gap of it is not counted, unless a STAGE_LEDGER line
- * (live-runner.ts) gives the stage's own ticks of its last session. The waste counters sum
- * the LEDGER lines of the sessions that logged in here (`deps.ledgers`: route-chain.ts parseLedgers).
- */
-export function parseStageLog(
-    stage: string, text: string, account: string,
-    deps: { ledgers: (lines: string) => LedgerSum | null },
-): StageLive | null {
-    const want = account.toLowerCase();
-    let ticks = 0, logins = 0, attempts = 0, inSection = false;
-    const kept: string[] = [];
-    // One session at a time: `base` is the session tick where this stage's part starts (0 after a login here, the first
-    // sample for a session carried in), `last` the newest tick seen.
-    type LogSession = { base: number; last: number; fresh: boolean; health?: number };
-    let session: LogSession | null = null;
-    // The ticks that the newest ended session of this section added: its STAGE_LEDGER line comes after its LEDGER line.
-    let ended = 0;
-    // The session that a START line followed with no LEDGER line between: a worker of the same session prints START too.
-    let open: LogSession | null = null;
-    const endSession = () => {
-        const own = session ? Math.max(0, session.last - session.base) : 0;
-        // A health line after the LEDGER line opens an empty session: the closed one stays the last.
-        if (own) ticks += ended = own;
-        session = null;
-        open = null;
-    };
-    for (const line of text.split(/\r?\n/)) {
-        const head = /^=== \[[^\]]+\] START (\S+) account=(\S+)/.exec(line);
-        if (head) {
-            endSession();
-            ended = 0;
-            inSection = head[1] === stage && head[2]!.toLowerCase() === want;
-            if (inSection) attempts++;
-            continue;
-        }
-        if (!inSection) continue;
-        if (/^START -?\d+ -?\d+ \d+\s*$/.test(line)) {
-            const before: LogSession | null = session;
-            endSession();
-            logins++;
-            session = { base: 0, last: 0, fresh: true };
-            open = before;
-            continue;
-        }
-        if (line.startsWith('STAGE_LEDGER {')) {
-            let own: { stage?: string; bot?: string; ticks?: number };
-            try { own = JSON.parse(line.slice('STAGE_LEDGER '.length)); } catch { continue; }
-            if (own.stage !== stage || own.bot?.toLowerCase() !== want || !Number.isFinite(own.ticks)) continue;
-            endSession();
-            ticks += own.ticks! - ended;
-            ended = own.ticks!;
-            continue;
-        }
-        const sample = TRIP_CLOCK.test(line) ? null : TICK_SAMPLE.exec(line);
-        if (sample) {
-            const t = Number(sample[1] ?? sample[2]);
-            // The health snapshot can trail a worker action, and a worker line can carry a clock of its own. Only a rewind
-            // of the health clock indicates a child session without an explicit START.
-            const health = sample[1] !== undefined;
-            const earlier = open as LogSession | null;
-            if (health && earlier) {
-                // The health clock goes on past the START line: the same session, so take its end and its login back.
-                if (t >= (earlier.health ?? Infinity)) {
-                    ticks -= Math.max(0, earlier.last - earlier.base);
-                    logins--;
-                    session = earlier;
-                }
-                open = null;
-            }
-            if (health && session && t < (session.health ?? 0)) {
-                endSession();
-                session = { base: 0, last: t, fresh: true };
-            }
-            session ??= { base: t, last: t, fresh: false };
-            if (health) session.health = t;
-            session.last = Math.max(session.last, t);
-            continue;
-        }
-        if (/^LEDGER ticks=\d+/.test(line)) {
-            const bot = / bot=(\S+)/.exec(line)?.[1];
-            if (bot && bot.toLowerCase() !== want) continue;
-            // The LEDGER line ends a session and counts all its logged-in ticks from its login.
-            const all = Number(/^LEDGER ticks=(\d+)/.exec(line)![1]);
-            // No login and no tick here first: a session carried in that ends at once. Its start tick in this stage is
-            // not known, so it counts nothing rather than the earlier stages' ticks.
-            if (!session) continue;
-            session.last = Math.max(session.last, all);
-            // A carried session's ledger also counts stages before this one: its counters do not describe this stage.
-            if (session.fresh) kept.push(line);
-            endSession();
-        }
-    }
-    endSession();
-    if (!attempts) return null;
-    return { stage, row: stage.replace(/^plan-\d+-/, ''), ticks, logins, attempts, ledger: kept.length ? deps.ledgers(kept.join('\n')) : null };
 }
 
 /** Each passed stage whose live ticks pass `factor` times the planner's realistic ticks, with its biggest waste counters. */
@@ -440,20 +337,20 @@ export function tickFindings(lives: readonly StageLive[], planned: (row: string)
         const stages = list.map(l => l.stage).join('+');
         const logins = list.reduce((n, l) => n + l.logins, 0), attempts = list.reduce((n, l) => n + l.attempts, 0);
         const p = planned(row);
-        const led = list.map(l => l.ledger).filter((l): l is LedgerSum => !!l);
-        const lt = led.reduce((n, l) => n + l.ticks, 0);
-        const pct = (k: 'idle' | 'move' | 'standStill') => (lt ? `${(100 * led.reduce((n, l) => n + l[k], 0) / lt).toFixed(0)}%` : '?');
+        const led = list.map(l => l.ledger).filter((l): l is TickSplit => !!l);
+        const lt = led.reduce((n, l) => n + l.ticks, 0), about = list.some(l => l.estimate) ? 'about ' : '';
+        const pct = (k: 'idle' | 'move' | 'standStill') => (lt && led.every(l => l[k] !== undefined) ? `${(100 * led.reduce((n, l) => n + l[k]!, 0) / lt).toFixed(0)}%` : '?');
         const idleBy: Record<string, number> = {};
         for (const l of led) for (const [k, v] of Object.entries(l.idleBy)) idleBy[k] = (idleBy[k] ?? 0) + v;
         const topIdle = Object.entries(idleBy).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k}:${v}`).join(',');
         const counters = `logins ${logins} in ${attempts} attempt${attempts === 1 ? '' : 's'}; ledger ${lt} t: idle ${pct('idle')}, move ${pct('move')}, standing still ${pct('standStill')}${topIdle ? `, idle by ${topIdle}` : ''}`;
         if (!p) {
-            out.push({ check: 'ticks', severity: 'info', stage: stages, text: `live ${ticks} t; the planner gives the row no ticks (${counters})`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
+            out.push({ check: 'ticks', severity: 'info', stage: stages, text: `live ${about}${ticks} t; the planner gives the row no ticks (${counters})`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
             continue;
         }
         const ratio = ticks / p;
         if (ratio <= factor) continue;
-        out.push({ check: 'ticks', severity: 'waste', stage: stages, text: `live ${ticks} t against planned ${p} t (${ratio.toFixed(1)}x, ${ticks - p} t over); ${counters}`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
+        out.push({ check: 'ticks', severity: 'waste', stage: stages, text: `live ${about}${ticks} t against planned ${p} t (${ratio.toFixed(1)}x, ${ticks - p} t over); ${counters}`, evidence: list[0]!.log ?? `.practice/ironman-live-run/logs/${list[0]!.stage}.log` });
     }
     return out;
 }
@@ -711,15 +608,15 @@ export function defaultRun(race: { runs: readonly Pick<RaceRun, 'account' | 'sta
     return (open.find(r => r.state === 'playing') ?? open[0] ?? race.best)?.account ?? null;
 }
 
-async function main(argv: readonly string[]) {
-    const arg = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
+async function main(args: ToolArgs) {
     const here = resolve(import.meta.dir, '..');
-    const root = resolve(arg('--root') ?? mainCheckout(here));
+    const root = resolve(args.value('--root') ?? mainCheckout(here));
     const knowledge = (f: string) => JSON.parse(readFileSync(join(here, 'knowledge', f), 'utf8'));
 
-    const account = arg('--account') ?? defaultRun((await import('./race-read')).readRace(root, Date.now()));
-    if (!account) throw Error('No run plays and none has finished. Name one with --account.');
-    console.log(`AUDIT ${account}`);
+    const { playedStages, readRace, sumParts } = await import('./race-read');
+    const known = (await import('./live-rows')).ironmanAccounts(root);
+    const account = oneName('account', [...args.list('--account'), ...args.names], known) ?? defaultRun(readRace(root, Date.now()));
+    if (!account) throw new Refusal(`No run plays and none has finished. Give an account: ${known.join(', ') || 'none has a stage log'}`);
 
     // Each run has its own order of the plan rows.
     const { planStages, planRowInfo, planRowTicks, usePlanAccount } = await import('../scripts/ironman-live-run/plan-stages');
@@ -734,11 +631,13 @@ async function main(argv: readonly string[]) {
             try { const r = JSON.parse(readFileSync(join(receiptDir, f), 'utf8')); if (r.pass === true && r.account === account) passed.add(r.stage); } catch { /* skip */ }
         }
     }
-    const fromArg = arg('--from');
+    const fromArg = args.value('--from');
     // The number in a stage ID moves when the plan gets a row, so a stage has passed when its row has.
     const { stageRowId } = await import('../scripts/ironman-live-run/ready-gate');
     const passedRows = new Set([...passed].map(stageRowId)), firstOpen = stagesDef.findIndex(s => !passedRows.has(stageRowId(s.id)));
+    if (fromArg !== undefined && !(Number(fromArg) >= 0 && Number(fromArg) <= stagesDef.length)) throw new Refusal(`--from needs a stage index from 0 to ${stagesDef.length}, not ${fromArg}`);
     const from = fromArg !== undefined ? Number(fromArg) : firstOpen < 0 ? stagesDef.length : firstOpen;
+    console.log(`AUDIT ${account}`);
     // A row that waits for other players leaves passed rows after it. With --from the caller asks for each row.
     const behind = fromArg !== undefined ? new Set<string>() : passedRows;
 
@@ -795,17 +694,15 @@ async function main(argv: readonly string[]) {
     const tiers = (l: typeof skillTools.axes): ToolTier[] => l.map(t => ({ item: t.item, id: t.id, rank: t.rank, level: t.paramLevelrequire ?? t.miningLevel ?? 1 }));
 
     // Live ticks of the passed stages.
-    const { parseLedgers } = await import('../scripts/measure/route-chain');
-    // The account's own stage log and the shared log of the runs before per-account logs (stage-logs.ts), oldest first.
     const { stageLogsFor } = await import('../scripts/ironman-live-run/stage-logs');
-    const liveDir = join(root, '.practice', 'ironman-live-run');
-    const lives: StageLive[] = [];
-    for (const id of passed) {
-        const files = stageLogsFor(liveDir, account, id);
-        if (!files.length) continue;
-        const live = parseStageLog(id, files.map(f => readFileSync(f, 'utf8')).join('\n'), account, { ledgers: parseLedgers });
-        if (live) lives.push({ ...live, log: relative(root, files.at(-1)!).replace(/\\/g, '/') });
-    }
+    const liveDir = join(root, '.practice', 'ironman-live-run'), log = playedStages(liveDir, account);
+    const lives: StageLive[] = [...Map.groupBy(log.parts, p => p.stage)].filter(([stage]) => passed.has(stage)).map(([stage, parts]) => {
+        const { ticks, logins, attempts, split } = sumParts(parts), file = stageLogsFor(liveDir, account, stage).at(-1);
+        return {
+            stage, row: stageRowId(stage), ticks, logins, attempts, ledger: split, ...log.stages.get(stage)!.sure ? {} : { estimate: true },
+            ...file ? { log: relative(root, file).replace(/\\/g, '/') } : {},
+        };
+    });
 
     // Bench cases that the planner rows name (ironman-boards.json source and evidence text).
     const { benchCases } = await import('../scripts/measure/aio-bench-cases');
@@ -869,7 +766,7 @@ async function main(argv: readonly string[]) {
     const line = summaryLine(account, open, findings);
     console.log(line);
     if (!status) console.log(`AUDIT_NOTE no status file at ${statusPath}: kit and bench checks used an empty account`);
-    if (!argv.includes('--no-write')) {
+    if (!args.has('--no-write')) {
         const dir = stageAuditDir(root);
         mkdirSync(dir, { recursive: true });
         const n = (s: Severity) => findings.filter(f => f.severity === s).length;
@@ -879,9 +776,9 @@ async function main(argv: readonly string[]) {
 }
 
 if (import.meta.main) {
-    if (process.argv.includes('--help')) {
-        console.log('Finds the waste in the stages that an Iron Man run has still to play. Without --account it reads the run in play, else our best finished run.\nUsage: bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <stage index>] [--no-write]');
-        process.exit(0);
-    }
-    await main(process.argv.slice(2));
+    await runTool(async () => {
+        const args = toolArgs({ values: ['--account', '--root', '--from'], switches: ['--no-write', '--help'] });
+        if (args.has('--help')) return console.log('Finds the waste in the stages that an Iron Man run has still to play. Without an account it reads the run in play, else our best finished run.\nUsage: bun tools/ironman-stage-audit.ts [<account>] [--root <checkout>] [--from <stage index>] [--no-write]');
+        await main(args);
+    });
 }
