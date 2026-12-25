@@ -555,7 +555,7 @@ export async function readSlayerDialogue(
     };
     let sent: string | undefined;
     let blankHeld = false;
-    let opened = gem, reacquired = false;
+    let opened = gem;
     const npcSpec = MASTERS[opts?.master ?? 'turael'];
     const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
@@ -590,14 +590,14 @@ export async function readSlayerDialogue(
         } else if (result) {
             return result;
         } else if (!opened) {
-            // A moving master can keep the approach active without opening a page: reacquire him once.
+            // A moving master can keep the approach active without opening a page: an account that stands diagonal to him gets
+            // no page and no message until he walks on. Click him again every 6 ticks.
             // Behind a wall of his house the server ends the approach with "I can't reach that!": click again for each one.
             // Both only before the first page, inside the original deadline.
             const refused = sawTargetRefusalMessage(s.sdk.getState()?.gameMessages, clickedAt) > 0;
-            if (refused || (!reacquired && s.tick() - start >= 6)) {
+            if (refused || s.tick() - clickedAt >= 6) {
                 const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
                 if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
-                reacquired ||= !refused;
                 clickedAt = s.tick();
             }
         }

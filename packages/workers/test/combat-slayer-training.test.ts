@@ -127,7 +127,9 @@ test('a new enchanted gem comes from the shop of the master, and a held gem cost
     expect(calls.at(-1)).toBe('close');
 });
 
-test('a silent approach can reacquire Turael once without repeating any dialogue page', async () => {
+// Hosted run 51800109697 seed 8, ticks 33527 to 33592: after the second Talk the account stands diagonal to Turael, and the
+// server sends no page and no message for 57 ticks. One extra click was not enough.
+test('a silent approach clicks Turael again every 6 ticks, and never after the first page', async () => {
     let tick = 0;
     const calls: number[] = [];
     const session = {
@@ -135,13 +137,13 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
         onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
         sdk: {
             getState: () => ({ nearbyNpcs: [{ id: 70, name: 'Turael', index: 45 }], recentDialogs:
-                tick < 15 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }] }),
+                tick < 27 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }] }),
             getDialog: () => null,
             sendInteractNpc: async (index: number, op: number) => { calls.push(tick, index, op); return { success: true }; },
         },
     } as unknown as Session;
     expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
-    expect(calls).toEqual([6, 45, 1]);
+    expect(calls).toEqual([6, 45, 1, 12, 45, 1, 18, 45, 1, 24, 45, 1]);
 });
 
 // Hosted run 51772684753 seed 9, ticks 1014 to 1079: Turael walks along the wall of his house. The first Talk opens no page,
