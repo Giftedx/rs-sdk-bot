@@ -3436,7 +3436,16 @@
         }
       },
       "evidence": "MEASURED",
-      "source": "extra:herb-purse, hosted runs at seeds 7, 8, 9; the server scripts quest_junglepotion.rs2 and herblore.rs2"
+      "source": "extra:herb-purse, hosted runs at seeds 7, 8, 9 (Herblore 70 to 99 in 14,147 ticks, 61.2 XP a tick with the travel), and the HaggisNew order of ironman-plan-stages from a new account (hosted run 51697512011, about 370,000 XP left after Legends' Quest); the server scripts quest_junglepotion.rs2 and herblore.rs2",
+      "strict": {
+        "segment": "ironman-plan-stages 60-herb-druids",
+        "run": "51697512011",
+        "ticks": [
+          6067,
+          5987,
+          6061
+        ]
+      }
     },
     {
       "id": "pray-finish",
