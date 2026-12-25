@@ -66,6 +66,8 @@ import {
     shouldWatchtowerToYanille,
     type LegendsSummon,
     guildLawTarget,
+    LEGENDS_ORB_RUNES,
+    legendsOrbSpell,
     legendsArdougneGemShopPlan,
     LEGENDS_ARDY_GEM_SHOP_ITEMS,
     missingLegendsSupplies,
@@ -107,6 +109,7 @@ function isQuestComplete(q: QuestPrepHandle, name: string): boolean {
     return questFlags(client)?.some((f) => f.name === name && f.state === 'complete') === true;
 }
 const FALADOR_WEST_BANK = { x: 2946, z: 3368 };
+const BETTY_RUNE_SHOP = { x: 3013, z: 3258 };
 const FALADOR_GENERAL_STORE = { x: 2956, z: 3387 };
 const CATHERBY_BANK = { x: 2809, z: 3441 };
 const CATHERBY_ARHEIN = { x: 2804, z: 3430 };
@@ -2490,6 +2493,33 @@ export async function soloSwapBFight(q: QuestPrepHandle): Promise<void> {
     await exitShiloVillage(q);
 }
 
+/**
+ * The magic gate of the caves keeps the orb and its runes. An account that left the caves by a teleport or a death makes
+ * a second orb here, before the walk back to Shilo.
+ */
+export async function soloOrbForCaves(q: QuestPrepHandle): Promise<void> {
+    const armed = () => (q.st()?.equipment ?? []).some((e: any) => e?.slot === 3);
+    if (q.has(LEGENDS_ITEMS.orb) && armed()) return;
+    let bank = await openBankChecked(q, 'legends orb bank');
+    if (!q.has(LEGENDS_ITEMS.orb) && (bank[LEGENDS_ITEMS.orb] ?? 0) === 0) {
+        await depositAllExcept(q, new Set());
+        bank = bankCounts(q.s);
+        const spell = legendsOrbSpell(id => bank[id] ?? 0, q.s.sdk.getSkill?.('Magic')?.baseLevel ?? 1)?.spell;
+        console.log(`LEGENDS_ORB_AGAIN ${JSON.stringify({ spell: spell ?? null, cosmic: bank[LEGENDS_ITEMS.cosmic] ?? 0, glass: bank[LEGENDS_ITEMS.moltenGlass] ?? 0 })}`);
+        await acquireUnpoweredOrb(q, bank);
+        bank = await openBankChecked(q, 'legends gear bank');
+        if (!spell) {
+            await withdrawIdsChecked(q, [{ id: LEGENDS_ITEMS.coins, amount: Math.min(1000, bank[LEGENDS_ITEMS.coins] ?? 0) }]);
+            await fromBank(q, () => q.travel('to betty', { ...BETTY_RUNE_SHOP, tol: 2 }));
+            await buyFromNpcShop(q, /^betty$/i, [{ id: LEGENDS_ITEMS.water, pattern: /^water rune$/i, wantTotal: LEGENDS_ORB_RUNES }]);
+            bank = await openBankChecked(q, 'legends gear bank after betty');
+        }
+    }
+    // The ship to Entrana takes no gear, so all of it lies in the bank after that trip.
+    if (armed()) await closeBankChecked(q);
+    else await equipBestCombatGear(q, bank);
+}
+
 export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     await enterShiloVillage(q);
     let bank = await openBankChecked(q, 'shilo bank seg C', SHILO_BANK);
@@ -2511,7 +2541,7 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
         await depositAllExcept(q, new Set([]));
         bank = bankCounts(q.s);
     }
-    await withdrawIdsChecked(q, shiloSwapLoadout('C', bank));
+    await withdrawIdsChecked(q, shiloSwapLoadout('C', bank, false, q.s.sdk.getSkill?.('Magic')?.baseLevel));
     await closeBankChecked(q);
     if (!(await rechargeForLegendsCaves(q))) await exitShiloVillage(q);
 }
