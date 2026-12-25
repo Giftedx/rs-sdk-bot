@@ -27,13 +27,14 @@ const overallText = (race: Race, account: string, ticks: number, miss: number | 
 const splitLine = (mark: string, s: { label: string; ticks: number | null; delta: number | null }) =>
     `  ${mark} ${s.label.padEnd(12)} ${(s.ticks === null ? '-' : n(s.ticks)).padStart(9)} ${signed(s.delta).padStart(10)}`;
 
-/** A finished run: its score, its Overall time against rank 1, and its 22 board times. */
+/** A finished run: its score, its Overall time against rank 1, and its 22 board times. Our best run is set against the next best. */
 function finishedText(race: Race, f: FinishedRun): string {
-    const best = race.best!, overall = f.times.overall!;
+    const own = f.account === race.best!.account, overall = f.times.overall!;
+    const other = own ? race.finished.find(r => r.account !== f.account) ?? null : race.best;
     return [
-        `${f.account}  finished  score ${n(f.score)} (${f.account === best.account ? 'our best' : `${signed(f.score - best.score)} against ${best.account}`})`,
+        `${f.account}  finished  score ${n(f.score)} (${[...own ? ['our best'] : [], ...other ? [`${signed(f.score - other.score)} against ${other.account}`] : []].join(', ')})`,
         ...race.target ? [`  Overall at ${overallText(race, f.account, overall)}`] : [],
-        ...finishedSplits(f, best).map(s => splitLine('x', s)),
+        ...finishedSplits(f, other).map(s => splitLine('x', s)),
     ].join('\n');
 }
 

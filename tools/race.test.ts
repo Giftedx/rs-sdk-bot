@@ -295,7 +295,10 @@ test('a finished run shows its board times in the order it completed them, again
     expect(lines.slice(0, 2)).toEqual(['Slow  finished  score 3,300 (+300 against Best)', '  Overall at 1,200: 200 ticks behind rank 1 rival (1,000)']);
     expect(lines).toHaveLength(2 + 22);
     expect(lines.at(-1)).toMatch(/x Overall +1,200 +\+300$/);
-    expect(raceText(race, 'Best')).toContain('(our best)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    // Our best run is set against the next best: against itself each difference is 0.
+    expect(raceText(race, 'Best')).toContain('(our best, -300 against Slow)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    expect(raceText(race, 'Best')).toMatch(/x Overall +900 +-300$/);
+    expect(raceText({ ...race, finished: [best] }, 'Best')).toMatch(/\(our best\)\n[^]*x Overall +900 *$/);
     // Our own run on rank 1 is not set against itself.
     expect(raceText({ ...race, target: { name: 'best', ticks: 900 }, second: { name: 'rival', ticks: 1_000 } }, 'Best')).toContain('\n  Overall at 900: rank 1, 100 ticks ahead of rank 2 rival (1,000)\n');
 });
