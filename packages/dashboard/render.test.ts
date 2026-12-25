@@ -80,7 +80,7 @@ test('a follow chosen during loading is replayed once when the 3D frame becomes 
 });
 
 test('a chosen camera destination stays labelled as the destination, not the selected account position',()=>{
- const code=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('function chainHud(){'));
+ const code=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('let sentGround='));
  const follow={textContent:''};
  new Function('$',`const S={bots:[{name:'Worker',at:1}]},sel='Worker',mode='2d',VIEWER={url:null},window={atlasFreeCamera:true,atlasDestination:{x:3200,z:3450}},age=()=>'old',showViewerStatus=()=>{};${code};syncWorld();`)(()=>follow);
  expect(follow.textContent).toContain('3200, 3450');expect(follow.textContent).not.toContain('Worker');
@@ -104,47 +104,6 @@ test('a shared visitor follow waits for the viewer and takes priority over the s
  viewer.ready();viewer.ready();
  expect(viewer.sent).toEqual([{follow:'Visitor'}]);
 });
-const source=html.slice(html.indexOf('function chainHud(){'),html.indexOf("$('#chain').addEventListener"));
-for(const chain of [null,{cook:null,courier:null,farmers:[]},
-    {cook:{name:'Cook',fresh:false,at:10},courier:null,farmers:[]},
-    {cook:null,courier:{name:'Courier',fresh:false,at:10},farmers:[]}]) {
-    test(`food chain renders missing participants: ${JSON.stringify(chain)}`,()=>{
-        const el={style:{display:''},html:''};
-        const run=new Function('S','$','put','icon','nf','E','ago',source+';chainHud();');
-        expect(()=>run({chain,now:20},()=>el,(target:any,value:string)=>target.html=value,
-            ()=>'',String,String,String)).not.toThrow();
-        if(chain===null)expect(el.style.display).toBe('none');
-        else if(chain.cook)expect(el.html).toContain('Cook');
-        else if(chain.courier)expect(el.html).toContain('Courier');
-    });
-}
-
-test('food chain escapes non-numeric cook.level and courier subtext exactly once',()=>{
-    const el={style:{display:''},html:''};
-    const run=new Function('S','$','put','icon','nf','E','ago',source+';chainHud();');
-    run(
-        {
-            now:200,
-            chain:{
-                cook:{name:'Cook',fresh:true,level:'<img src=x onerror=alert(1)>',cooked:5,at:100},
-                courier:{name:'Courier',fresh:true,place:'<b>Draynor & Port</b>',fish:7,at:100},
-                farmers:[],
-            },
-        },
-        ()=>el,
-        (target:any,value:string)=>{target.html=value;},
-        ()=>'',
-        String,
-        escape,
-        String,
-    );
-    expect(el.html).not.toContain('<img');
-    expect(el.html).toContain('Cooking &lt;img src=x onerror=alert(1)&gt;');
-    expect(el.html).not.toContain('<b>Draynor');
-    expect(el.html).toContain('&lt;b&gt;Draynor &amp; Port&lt;/b&gt;');
-    expect(el.html).not.toContain('&amp;lt;b&gt;');
-});
-
 const escape=(v:unknown)=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 test('next action selects explicit instructions instead of presenting old proof as future work',()=>{
  expect(nextAction({planJob:{note:'Two batches passed. Next: qualify iron production. Keep stocks.'}})).toBe('qualify iron production');
@@ -182,9 +141,8 @@ test('work metric shows capped earners coin stock without claiming earnings',()=
  expect(run({role:'smithing'}).text).toBe('?');
  expect(run({role:'thieving',inventory:[]}).title).toContain('not earnings or net profit');
 });
-const rosterSource=html.slice(html.indexOf('function hasStopProof('),html.indexOf('function roster(){'));
-function rosterFunctions(){return new Function('S','E','ago','sel','ocIcon',rosterSource+';return{offlineGoal,offWhy,rowOff,operationPhase,hasStopProof,resultKind,nativeProofPanel,boundedLabel,controllerEvidence,cleanupBadge};')({now:600000},escape,()=> '1m','',()=>'<i>raw outcome</i>');}
-const stopProof={kind:'host-stop-cleanup',outcome:'proved',level:'local-native',workerOutcome:'fail',goalMet:false,scope:'four sent inputs settled; assets banked'};
+const rosterSource=html.slice(html.indexOf('function resultKind('),html.indexOf('function roster(){'));
+function rosterFunctions(){return new Function('S','E','ago','sel',rosterSource+';return{offlineGoal,offWhy,operationPhase,resultKind,boundedLabel};')({now:600000},escape,()=> '1m','');}
 
 test('dashboard commerce policy matches authorized GE use',()=>{
  expect(html).toContain('GE ENABLED · LIMIT ORDERS');expect(html).not.toContain('OWNED ONLY · NO GE');
@@ -205,44 +163,27 @@ test('dashboard inline JavaScript parses without running browser or making reque
     const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m=>m[1]);
     expect(scripts.length).toBeGreaterThan(0);for(const js of scripts)expect(()=>new Function(js)).not.toThrow();
 });
-test('offline roster keeps goal, failure and state readable while long raw controller note stays in title',()=>{
-    const f=rosterFunctions(),raw='LONG_RAW_CONTROLLER_NOTE_'.repeat(100);
-    const row=f.rowOff({name:'Worker',role:'crafting',operation:'blocked',currentGoal:'Old worker goal',lastRes:{text:'fail made=0 held=20',ok:false,at:1},planJob:{state:'disabled',goal:'Make useful strings',note:raw}});
-    const visible=row.replace(/title="[^"]*"/g,'');
-    expect(visible).toContain('worker failed');expect(visible).toContain('blocked');expect(visible).toContain('disabled');
-    expect(visible).toContain('Make useful strings');expect(visible).not.toContain('Old worker goal');expect(visible).not.toContain(raw);expect(row).toContain(raw);
+test('a reserved account keeps its goal, and only the main account is named as main',()=>{
+    const f=rosterFunctions();
     expect(f.offlineGoal({name:'Haggis',main:true,reserved:true,currentGoal:'Overall route'})).toBe('main · reserved · Overall route');
     expect(f.offlineGoal({name:'Specialist',reserved:true,currentGoal:'Ranged 99'})).toBe('reserved · Ranged 99');
     expect(f.offWhy({name:'Specialist',reserved:true}).tip).not.toContain('main');expect(f.offWhy({name:'Haggis',main:true,reserved:true}).tip).toBe('main account: not controlled from the dashboard');
-    expect(f.rowOff({name:'Specialist',reserved:true})).not.toContain('main · reserved');
+});
+test('a paused worker keeps its failed result readable',()=>{
+    const f=rosterFunctions(),paused=f.offWhy({operation:'paused',outcome:'fail',result:'fail stop-file'});
+    expect(paused.html).toContain('worker stopped');expect(paused.tip).toContain('fail stop-file');
+    expect([{ok:true},{ok:false}].map(f.resultKind)).toEqual(['ok','fail']);
 });
 test('raw milestones are labelled historical and stale named phases retain evidence',()=>{
     const f=rosterFunctions();expect(f.operationPhase({phaseShort:'picks=20 banked=0 held=20'})).toBe('Last recorded milestone · open detail for counters');
     expect(f.operationPhase({phaseShort:'Walking to bank',phaseSince:1})).toBe('Last phase: Walking to bank');
     expect(f.operationPhase({phaseShort:'fail held=20 bank not ready'})).toBe('fail held=20 bank not ready');
 });
-test('stop cleanup proof stays separate from failed work and never upgrades the raw worker outcome',()=>{
-    const f=rosterFunctions(),rows=[{ok:true},{ok:true},{ok:false,nativeProof:stopProof},{ok:false},{ok:false}];
-    expect(rows.map(f.resultKind)).toEqual(['ok','ok','stop-proof','fail','fail']);
-    expect(f.hasStopProof({...stopProof,level:'unit'})).toBe(false);expect(f.hasStopProof({...stopProof,goalMet:true})).toBe(false);
-    const body=f.nativeProofPanel({nativeProof:stopProof});expect(body).toContain('Stop cleanup proved · work stopped');expect(body).toContain('Raw worker result remains fail');
-    expect(f.nativeProofPanel({nativeProof:{...stopProof,source:{matchesCurrent:false}}})).toContain('Historical source');
-    const paused=f.offWhy({operation:'paused',outcome:'fail',result:'fail stop-file',nativeProof:stopProof});
-    expect(paused.html).toContain('worker stopped');expect(paused.tip).toContain('fail stop-file');
-});
-test('non-shop goal completion, reserved account and known inspection tasks use accurate plain labels',()=>{
+test('non-shop goal completion and known inspection tasks use accurate plain labels',()=>{
     const f=rosterFunctions();expect(f.boundedLabel({bounded:{targetMet:true,label:'Stock target met',counters:{buried:175}}})).toBe('Goal reached');
     expect(f.boundedLabel({bounded:{targetMet:true,label:'Stock target met',counters:{boughtTotal:40}}})).toBe('Stock target met');
-    const reserved=f.rowOff({name:'private',reserved:true}).replace(/title="[^"]*"/g,'');expect(reserved).not.toContain('unmanaged');expect(reserved).toContain('reserved');
     expect(f.operationPhase({phaseShort:'fleet-bank-inspect.ts'})).toBe('Bank inspection');
     expect(f.operationPhase({phaseShort:'bank-owned-shaftsinker-food.ts'})).toBe('Owned food preparation');
-});
-test('long controller notes and raw results start closed; cleanup badge is additive only for proved cleanup',()=>{
-    const f=rosterFunctions(),body=f.controllerEvidence({outcome:'fail',result:'fail stop-file held=0',planJob:{state:'paused',note:'Long raw controller note'}});
-    expect(body).toContain('<details class="evidence">');expect(body).not.toMatch(/<details[^>]*\bopen(?:[\s=>])/);
-    expect(body).toContain('Controller notes and raw evidence');expect(body).toContain('Long raw controller note');expect(body).toContain('fail stop-file held=0');expect(body).toContain('Controller state: paused');
-    expect(f.cleanupBadge({outcome:'fail',nativeProof:stopProof})).toContain('cleanup ✓');
-    expect(f.cleanupBadge({outcome:'fail'})).toBe('');expect(f.resultKind({ok:false})).toBe('fail');
 });
 test('capacity renders fresh active/cap and RAM without turning unknown or stale queues into zero',()=>{
     const source=html.slice(html.indexOf('function capacityView(){'),html.indexOf('function machine(){'));

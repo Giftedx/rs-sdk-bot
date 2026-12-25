@@ -13,7 +13,7 @@ import { clearHaggisBoardsCache, haggisActivities } from '../../planner/src/hagg
 import { clearArtisanRecipeCache, inventoryRecipes } from '../../workers/src/bank-artisan/recipes';
 import { WORKER_FAMILIES } from '../../workers/src/contracts';
 import { launcherScript } from '../src/watchdog-install';
-import { UNIFIED_WORKER_MODULES } from '../src/worker-dispatch';
+import { UNIFIED_WORKER_IDS } from '../../workers/src/registry';
 
 const REPO = resolve(import.meta.dir, '../../..');
 const dirs: string[] = [];
@@ -86,7 +86,7 @@ describe('control-plane memory and import-boundary invariants', () => {
         }
     });
 
-    test('dispatchWorkerStep across all 9 families matches UNIFIED_WORKER_MODULES ids without loading worker runtime or SDK/pathfinder', () => {
+    test('dispatchWorkerStep across all 9 families matches UNIFIED_WORKER_IDS without loading worker runtime or SDK/pathfinder', () => {
         const dispatched = runSubprocessJson<{ ids: Record<string, string>; loadedHeavyVendor: string[]; loadedWorkerIndex: string[] }>(`
             const { dispatchWorkerStep } = await import('./packages/fleet/src/worker-dispatch.ts');
             const routes = [
@@ -115,7 +115,7 @@ describe('control-plane memory and import-boundary invariants', () => {
         expect(dispatched.loadedHeavyVendor).toEqual([]);
         expect(dispatched.loadedWorkerIndex).toEqual([]);
         for (const family of WORKER_FAMILIES) {
-            expect(dispatched.ids[family]).toBe(UNIFIED_WORKER_MODULES[family].id);
+            expect(dispatched.ids[family]).toBe(UNIFIED_WORKER_IDS[family]);
         }
     });
 

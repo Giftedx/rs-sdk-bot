@@ -39,16 +39,18 @@ test('the publisher releases its lock before restarting and keeps finite runs fi
  const code=source.slice(source.indexOf('  if(!once&&reloadDue('),source.indexOf('  try{await cycle();}'));
  const run=(once:boolean,due:boolean,env:Record<string,string|undefined>={})=>{
   const calls:string[]=[];
-  new Function('once','reloadDue','root','startedAt','release','respawnDaemon','join','prac','process','log',code)(
+  new Function('once','reloadDue','root','startedAt','release','respawnDaemon','join','process','log','LOG','LOG_MAX_BYTES','rotateLog',code)(
    once,()=>due,'source',10,()=>calls.push('release'),
    // respawnDaemon gives the successor process.env as it is at the spawn.
-   (_dir:string,args:string[])=>{expect(args).toEqual([join('source','packages/dashboard/publish.ts')]);calls.push(`spawn PUBLISH_LOG_DIRECT=${env.PUBLISH_LOG_DIRECT}`);return 100;},join,join('source','.practice'),
-   {argv:['bun','publish.ts'],env,exit:(code:number)=>calls.push('exit '+code)},()=>{},
+   (_dir:string,args:string[],file:string)=>{expect(args).toEqual([join('source','packages/dashboard/publish.ts')]);calls.push(`spawn PUBLISH_LOG_DIRECT=${env.PUBLISH_LOG_DIRECT} ${file}`);return 100;},join,
+   {argv:['bun','publish.ts'],env,exit:(code:number)=>calls.push('exit '+code)},()=>{},'the.log',9,(file:string,most:number)=>calls.push(`rotate ${file} at ${most}`),
   );
   return calls;
  };
  expect(run(false,false)).toEqual([]);expect(run(true,true)).toEqual([]);
  // A foreground publisher has no flag. Its successor is detached with the log file as stdout, so it gets the flag.
- expect(run(false,true)).toEqual(['release','spawn PUBLISH_LOG_DIRECT=1','exit 0']);
- expect(run(false,true,{PUBLISH_LOG_DIRECT:'1'})).toEqual(['release','spawn PUBLISH_LOG_DIRECT=1','exit 0']);
+ // The log moves away before the successor opens it.
+ const calls=['release','rotate the.log at 9','spawn PUBLISH_LOG_DIRECT=1 the.log','exit 0'];
+ expect(run(false,true)).toEqual(calls);
+ expect(run(false,true,{PUBLISH_LOG_DIRECT:'1'})).toEqual(calls);
 });

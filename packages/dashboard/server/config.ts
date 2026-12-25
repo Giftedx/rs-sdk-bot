@@ -31,8 +31,6 @@ export const FILES = {
     vault: join(practice, 'vault-log.jsonl'),
     swarm: join(practice, 'swarm-state.json'),
     requests: join(root, 'research', 'owner-requests.md'),
-    haggisRun: join(root, 'research', 'haggis-run.md'),
-    haggisPlan: join(dashboardDir, 'haggis-plan.json'),
     scoreboard: join(practice, 'live', 'scoreboard.json'),
     fleet: join(resolveFleetDataDir(root), 'fleet'),
 };

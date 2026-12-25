@@ -239,7 +239,7 @@ test('the repeats line names each error that ended short runs of many accounts, 
 test('the progress line prints the game progress, says when it was not read, and is left out when not asked for', () => {
     const progress: ProgressReport = { hours: 24, since: NOW - 24 * 3_600_000, now: NOW, maxBots: 25,
         sessions: { botMs: 12 * 3_600_000, logins: 40, shortLogins: 30, failedLogins: 0, open: 0, byScript: [] },
-        runs: { ok: 5, failed: 2, runMs: 3_600_000, byGoal: [], failClasses: [], topErrors: [] },
+        runs: { ok: 5, stopped: 0, failed: 2, runMs: 3_600_000, byGoal: [], failClasses: [], topErrors: [] },
         gains: null, work: { at: NOW, withWork: 3, idle: [] }, errors: ['gains: no snapshot'] };
     const lines = nowLines(null, local({ progress }), NOW);
     // It comes from the main checkout's records, so it prints with no dashboard too.

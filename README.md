@@ -14,7 +14,7 @@ The other accounts hunt specialist rank 1s, supply the main account, and fight i
 
 **[Open the live page](https://giftedx.github.io/rs-fleet-command/)** in a browser. It shows the bots in the 3D game world, their levels, the hiscores and the race. The numbers are renewed about every 10 minutes.
 
-On the PC that runs the bots, four commands show more:
+On the PC that runs the bots, these commands show more:
 
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards

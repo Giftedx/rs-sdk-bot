@@ -561,7 +561,7 @@ if(import.meta.main){
             heavy:procs&&HEAVY.map(h=>[h,procs.filter(p=>p.scripts.includes(h)).length] as [string,number]).filter(x=>x[1]),
             swarm:swarmState&&{at:swarmState.at,running:swarmState.running,maxBots:swarmState.maxBots,starting:swarmState.pendingStarts??0,jobs},
             brain:brain&&{goals:brain.goals,chains:brain.chains,idle:progress?.work?.idle??[]},
-            progress:progress?.runs&&progress.gains?{ok:progress.runs.ok,failed:progress.runs.failed,xp:progress.gains.xp,levels:progress.gains.levels,quests:progress.gains.questCompletions}:null,
+            progress:progress?.runs&&progress.gains?{...progress.runs,xp:progress.gains.xp,levels:progress.gains.levels,quests:progress.gains.questCompletions}:null,
             prs:github?.prs??null,main:{...mainCheckoutState,github:!!waiting,behind:waiting?waiting.commits:mainCheckoutState.behind},here:same?null:hereCheckout,
             more:[noopCount?`${noopCount} jobs that changed nothing`:'',loopLag?`${loopLag.count} loop lags`:'','leases','sides','alerts','ideas'].filter(Boolean),
         },now);

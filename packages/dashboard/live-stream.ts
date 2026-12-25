@@ -33,9 +33,9 @@ function connect(secret:string) {
 }
 
 // A single outbound connection serves all viewers. No GitHub calls or command handling here.
-export function startLiveStream(secret:string, read:()=>Promise<any>, dial=connect, drops:()=>readonly (PriceIdentity|string)[]=()=>[]){
+export function startLiveStream(secret:string, read:()=>Promise<any>, dial=connect, drops:()=>readonly (PriceIdentity|string)[]=()=>[], report:(line:string)=>void=()=>{}){
     let socket:WebSocket|undefined, retry:ReturnType<typeof setTimeout>|undefined;
-    let stopped=false,watching=false,busy=false,reset=false,failures=0,lastReply=0,lastCheck=0;
+    let stopped=false,watching=false,busy=false,reset=false,failures=0,lastReply=0,lastCheck=0,reported=0;
     let previous:Frame|undefined;
     const tick=async()=>{
         const ws=socket;
@@ -56,7 +56,11 @@ export function startLiveStream(secret:string, read:()=>Promise<any>, dial=conne
             if(frame.bytes.length>1024*1024)throw Error('Large frame');
             ws.send(frame.bytes);
             previous=frame;reset=false;
-        }catch{reset=true;}finally{busy=false;}
+        }catch(e){
+            reset=true;
+            // The stream tries again each 2 s, so one line stands for ten minutes of trouble.
+            if(now-reported>=600_000){reported=now;report(`PUBLISH live stream: ${(e instanceof Error?e.message:String(e)).slice(0,200)}`);}
+        }finally{busy=false;}
     };
     function reconnect(){
         if(!stopped)retry=setTimeout(open,Math.min(60_000,2000*2**Math.min(5,failures++))+Math.random()*1000);
