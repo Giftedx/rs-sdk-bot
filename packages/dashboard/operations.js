@@ -742,10 +742,10 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  // The overlay of the game, the panel and the list of accounts show one clock. New markup holds the numbers of the last
  // read, and the clock has run on since then: it moves on in the same frame, so no old number flashes.
  function moveRace(){if(!window.atlasRace?.race(S))return;const now=Date.now()+(S.clockOffset||0);for(const root of [body,document.querySelector('.game-overlay')])window.atlasRace.tick(root,S,sel,now);}
- // With a run that is not over and no panel in the link, the page opens on the race: a held run needs its owner most. A server that has just started sends the race a moment later.
+ // With no panel in the link the page opens on the race: the run in play, or our best finished run. A server that has just started sends the race a moment later.
  let raceFirst=0;
  // A visitor on a phone starts on the world.
- function openRaceFirst(){const race=window.atlasRace?.race(S);if(trackLinked&&race){trackLinked=false;openTrack();}if(!raceFirst||!S)return;if(!race&&Date.now()<raceFirst)return;raceFirst=0;if(window.atlasRace?.shown(S)&&(isOwner()||!matchMedia('(max-width:740px)').matches)&&api.selectedPlugin()==='fleet')api.openPlugin('race');}
+ function openRaceFirst(){const race=window.atlasRace?.race(S);if(trackLinked&&race){trackLinked=false;openTrack();}if(!raceFirst||!S)return;if(!race&&Date.now()<raceFirst)return;raceFirst=0;if((race?.runs.length||race?.finished.length)&&(isOwner()||!matchMedia('(max-width:740px)').matches)&&api.selectedPlugin()==='fleet')api.openPlugin('race');}
  // The icon of the Command centre carries the number of needs.
  function needsBadge(){
   const icon=rail.querySelector('[data-client-plugin="operations"]'),n=needList()?.length||0;if(!icon||(icon.dataset.needs||'0')===String(n))return;
