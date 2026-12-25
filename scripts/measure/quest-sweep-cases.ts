@@ -9,7 +9,7 @@ import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps } from './skiller-bench-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -497,6 +497,28 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : ARENA_JUNK)],
         bank: [1351, 590, 303, 1205].map(id => ({ id, count: 1 })).concat(mode === 'logs' ? ARENA_JUNK : [{ id: 1982, count: 1 }, { id: 1985, count: 1 }]) },
       pass: (s: string) => mode === 'short' ? /spawn depleted item=1511 held=4 wait_offline=/.test(s) : ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
+    // From the imps to the Ardougne bank with the four beads, at the levels and with the pack of live HaggisNew plan-08.
+    // 'aemad' buys the ropes of Digsite Quest and Shilo Village and the wool of Monkey Madness on the way (passing-stops.ts).
+    ...(['plain', 'aemad'] as const).map(mode => ({ key: `extra:imp-exit-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [`scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank${mode === 'aemad' ? ' STRICT_IMP_AEMAD=1' : ''}`],
+      presetConfig: { position: { x: 2625, z: 3217, level: 0 }, varps: { 172: 1 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 57 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, AMULET_WORN, SWORD_WORN, { id: 75, count: 1, slot: 4 }, { id: 1171, count: 1, slot: 5 }],
+        inventory: [...ARENA_END_PACK.filter(i => i.id !== 296 && i.id !== 293), ...[297, 298, 589, 841, 1470, 1472, 1474, 1476].map(id => ({ id, count: 1 })), { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && (mode === 'aemad') === /QUEST_PASSING_STOP \{"stop":"aemad","item":1759,"took":1,(?!.*"why")/.test(s) } as BenchCase)),
+    // The rope step of thieve-knights and the Imp Catcher row from the knights' square, or Imp Catcher alone with the ropes owned.
+    ...(['ropes', 'owned'] as const).map(mode => ({ key: `extra:knights-to-imp-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [...(mode === 'ropes' ? [DIG_ROPE_STEP.text] : []), `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_CASE_ENV.join(' ')}`],
+      presetConfig: { position: { x: 2665, z: 3303, level: 0 }, varps: { 172: 1 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99 }, coins: 20_800,
+        inventory: [], bank: [{ id: 995, count: 1539 }, { id: 946, count: 1 }, { id: 954, count: mode === 'ropes' ? 1 : 3 }, ...[1470, 1472, 1474, 1476].map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => (mode === 'ropes' ? /ok=2 failed=0/ : /ok=1 failed=0/).test(s) } as BenchCase)),
+    // Fletching 10 from the willows of Draynor, where wc-3t-draynor ends: 'live' is the row of the plan (the wool of Monkey
+    // Madness, then shafts at Lumbridge), 'fold' cuts the shafts at the Draynor trees with the wool owned.
+    ...(['live', 'fold'] as const).map(mode => ({ key: `extra:fletch-10-row-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, bankSeen: true,
+      scriptArgs: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1'] : []),
+        `scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=${mode === 'live' ? 'lumbridge' : 'draynor'} WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000`],
+      presetConfig: { position: { x: 3083, z: 3239, level: 0 }, varps: { 172: 1 }, skills: LIVE_BALL_SKILLS, equipment: [{ id: 1355, count: 1, slot: 3 }],
+        inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, ...(mode === 'fold' ? [{ id: 1759, count: 1 }] : [])] },
+      pass: (s: string) => (mode === 'live' ? /ok=2 failed=0/ : /ok=1 failed=0/).test(s) && /FLETCH_RESULT mode=shafts fletching=1\d /.test(s) } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
     ...(['gather', 'owned'] as const).map(mode => ({ key: `extra:sweep-ball-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,

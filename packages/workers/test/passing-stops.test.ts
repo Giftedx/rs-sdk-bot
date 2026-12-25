@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop } from '../src/quest/passing-stops';
+import { aemadShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -132,6 +132,15 @@ describe('passing stops', () => {
         expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: [...glassOwned, { id: REDBERRY, count: 3 }], free: 19 }, ON)).toEqual([{ id: COINS, count: 20 }]);
         expect(passingWithdraw('grail', GOB('not started'), { pack: [], bank: glassOwned, free: 19 }, ON)).toEqual([]);
         expect(passingWithdraw('dragon', GOB('not started'), { pack: [], bank: [...glassOwned, { id: REDBERRY, count: 3 }], free: 19 }, ON)).toEqual([]);
+    });
+
+    test('Aemad sells the ropes and the wool that the quests to come still need', () => {
+        const quests = (state: string) => ['Digsite Quest', 'Shilo Village', 'Monkey Madness'].map(name => ({ name, state }));
+        const plan = (flags: ReturnType<typeof quests> | null, owned: Record<number, number>) => aemadShort(flags, of(owned)).map(i => [i.id, i.count]);
+        expect(plan(quests('not started'), { 954: 1 })).toEqual([[1759, 1], [954, 2]]);
+        expect(plan(quests('not started'), { 954: 3, 1759: 1 })).toEqual([]);
+        expect(plan(quests('complete'), {})).toEqual([]);
+        expect(plan(null, {})).toEqual([]);
     });
 
     test('no stop runs without the plan row flag', () => {

@@ -255,6 +255,21 @@ export async function bartenderStop(q: Handle): Promise<void> {
     console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'bartender', ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
 }
 
+type ShopItems = readonly { id: number; name: RegExp; count: number }[];
+/** A shop on the way: walks to it and buys the items, all clicks in one tick. */
+async function shopStop(q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems): Promise<void> {
+    await logged(stop, q, items[0]!.id, async () => {
+        const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 150 });
+        if (!walked.ok) return `no walk to ${at.x},${at.z}`;
+        if (!(await q.s.bot.openShop(keeper)).success) return 'shop closed';
+        const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
+        await Promise.all(items.map(i => q.s.bot.buyFromShop(i.name, i.count)));
+        await q.waitUntil(() => missing().length === 0, 4);
+        await q.s.bot.closeShop();
+        return missing().length ? `not bought ${missing().join(',')}` : null;
+    });
+}
+
 const HUDO: Tile = { x: 2448, z: 3509, level: 1 };
 /** The price of the three seasonings with room for a low shelf (gnome.inv). */
 export const HUDO_COINS = 20;
@@ -271,19 +286,29 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
     const short = hudoShort(flagsOf(q), id => owned(q, id));
     if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
-    await logged('hudo', q, short[0]!.id, async () => {
-        const walked = await goTo(q.s, await getWorld(), HUDO, accountOf(q.s), { legTimeoutTicks: 150 });
-        if (!walked.ok) return 'no walk to Hudo';
-        const opened = await q.s.bot.openShop(/^hudo$/i);
-        if (!opened.success) return 'shop closed';
-        for (const { id, name } of short) {
-            await q.s.bot.buyFromShop(name, 1);
-            await q.waitUntil(() => q.cnt(id) > 0, 4);
-        }
-        await q.s.bot.closeShop();
-        const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
-        return missing.length ? `not bought ${missing.join(',')}` : null;
-    });
+    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+}
+
+const AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
+/** The price of three ropes and a ball of wool with room for a low shelf (adventurershop.inv). */
+export const AEMAD_COINS = 100;
+const AEMAD_STOCK: readonly { id: number; name: RegExp; uses: readonly Use[] }[] = [
+    { id: 1759, name: /^ball of wool$/i, uses: [{ quest: 'Monkey Madness', count: 1 }] },
+    { id: 954, name: /^rope$/i, uses: [{ quest: 'Digsite Quest', count: 2 }, { quest: 'Shilo Village', count: 1 }] },
+];
+/** What Aemad sells of the things that later quests need and the account does not own. */
+export const aemadShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
+    AEMAD_STOCK.map(i => ({ id: i.id, name: i.name, count: passingShort(flags, owned(i.id), i.uses) })).filter(i => i.count > 0);
+/**
+ * From the imps south of Ardougne to its bank (route/strict-imp-beads.ts STRICT_IMP_AEMAD): the ropes and the ball of wool
+ * at Aemad's, 55 tiles off that way (extra:imp-exit-aemad beside extra:imp-exit-plain). It saves the rope trip of
+ * thieve-knights (extra:knights-to-imp-owned beside extra:knights-to-imp-ropes) and the walk for shears, a sheep and a
+ * wheel (extra:fletch-10-row-fold beside extra:fletch-10-row-live). A row without the stop's items still runs its own step.
+ */
+export async function aemadStop(q: StopHandle): Promise<void> {
+    const short = aemadShort(flagsOf(q), id => owned(q, id));
+    if (!short.length || freeSlots(q) < sumCounts(short) || q.cnt(COINS) < AEMAD_COINS) return;
+    await shopStop(q, 'aemad', AEMAD, /^(aemad|kortan)$/i, short);
 }
 
 const COAL = 453;
