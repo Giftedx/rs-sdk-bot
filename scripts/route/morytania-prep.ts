@@ -14,6 +14,7 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { componentId } from '../../packages/core/src/logout';
 import { waitForCompleteQuests } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
+import { castUntilLanded } from '../../packages/workers/src/runecraft/teleport-loop';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo, walkRoute, withoutSpells } from '../../packages/core/src/walk';
 import { installDoorPolicy } from '../../packages/core/src/world';
@@ -193,8 +194,7 @@ async function castMorytaniaTeleport(s: Session, leg: MorytaniaTeleLeg): Promise
     await bankShut(s);
     if (s.sdk.getState()?.modalOpen) await s.direct({ type: 'closeModal', reason: 'SDK' });
     if (s.sdk.getState()?.player?.delayed) await waitUntil(s, () => !s.sdk.getState()?.player?.delayed, { timeoutTicks: 4 });
-    await s.sdk.sendClickComponent(componentId(spec.spell));
-    return waitUntil(s, inBox, { timeoutTicks: 8 });
+    return castUntilLanded(s, spec.spell, inBox);
 }
 const EDGEVILLE_BANK = { x: 3094, z: 3491, level: 0 };
 const GRIMY_TARROMIN = 203;
