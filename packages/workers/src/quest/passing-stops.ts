@@ -19,8 +19,8 @@
 // Druidic Ritual staged 481 to 866 ticks for a 190-tick quest: a cow, a giant rat, a bear and a chicken, each at its own
 // place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and passes the rats
 // north of Thurgo. The bears stand on the walk from Falador to Kaqemeex, so the druid sweep kills that one itself.
-// Practice cases: extra:ritual-squire-stops against extra:ritual-squire-no-stops, extra:ritual-door-four-meats, and both
-// orders of the rows in extra:ritual-order.
+// Practice cases: the stops and the ritual after them in extra:ritual-squire, extra:ritual-door-four-meats against
+// extra:ritual-grand-tree-no-meats, and the orders of the rows in extra:ritual-order.
 //
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
