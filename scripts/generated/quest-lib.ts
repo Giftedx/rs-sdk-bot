@@ -6,6 +6,7 @@ import { crossesSea } from '../../packages/core/src/spawn-index';
 import { hasSessionPrayerGuard, holdSessionPrayer, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { scriptStopHolds } from '../../packages/core/src/stop-hold';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } from '../../packages/core/src/sustain';
 export { resolveQuestFood } from '../../packages/core/src/sustain';
@@ -1002,7 +1003,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let cancelPlan: (() => void) | null = null;
     const clearPacedPlan = () => { cancelPlan?.(); cancelPlan = null; };
     void s.ended?.then(clearPacedPlan, () => {});
-    const dispose = async () => { clearPacedPlan(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    // Fights in a closed room, which a stop of the session must not cut (packages/core/src/stop-hold.ts).
+    const stopHolds = scriptStopHolds(s, () => fail('stopped'));
+    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1933,7 +1936,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         stageFrom, stageName,
         waitNpcContact: waitContact,
         s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
-        prayerGuardOn, protectPrayer, holdPrayer,
+        prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],

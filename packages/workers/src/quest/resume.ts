@@ -25,7 +25,7 @@ export type QuestResume = {
     readonly spent?: (stage: number, count?: (id: number) => number) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
-    readonly from?: (stage: number) => number | undefined;
+    readonly from?: (stage: number, here?: { x: number; z: number; level: number }) => number | undefined;
     // Quest items that the account got before a stage and that the script needs: the sweep withdraws them when the
     // pack and the worn slots do not hold them. An id that stands twice asks for two.
     readonly held?: (stage: number, count?: (id: number) => number) => readonly number[];
@@ -54,8 +54,8 @@ export type QuestOpener = {
 };
 
 // The script's FROM value for a journal stage, or undefined for a stage with no resume from the start tile.
-export function resumeFrom(resume: QuestResume, stage: number): number | undefined {
-    return resume.from ? resume.from(stage) : stage;
+export function resumeFrom(resume: QuestResume, stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    return resume.from ? resume.from(stage, here) : stage;
 }
 
 // Murder Mystery: %murderquest (varp 192) is 1 for the whole quest and 2 when complete (quest.constant). The proofs are
@@ -198,20 +198,44 @@ export function arenaJournalStage(body: string): number | undefined {
     return undefined;
 }
 
-// quest-arena.ts goes on from the start tile beside Lady Servil before the ogre fight (1-5: the chest gives the Khazard
-// armour again and the drunk guard spare keys, quest_arena.rs2:5-28, khazard_guard.rs2:78-83) and after it (12-13: Lady
-// Servil queues the completion, lady_servil.rs2:8-13). At 6-11 the account stands in the arena or the cells: the arena
-// door from the inside starts the ogre fight again at 6 (quest_arena.rs2:118-123), and the cells hold it at 9.
-export function arenaFrom(stage: number): number | undefined {
-    if (stage <= 5) return stage;
-    if (stage === 12 || stage === 13) return 12;
+// The places of the Khazard building (maps/m40_49.jm2). The floor of the arena. The cells and the hall south of them,
+// where Khazard sends the player at 9 (general_khazard.rs2 general_khazard_belong_nobody). The rest inside: the hall, the
+// guard's room, the corridor to the north door, and the ground outside the arena door, which has no way north.
+export type ArenaPlace = 'floor' | 'cells' | 'inside';
+export function arenaPlace(p?: { x: number; z: number; level: number } | null): ArenaPlace | undefined {
+    if (!p || p.level !== 0) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2581, 2606, 3151, 3171)) return 'floor';
+    if (within(2586, 2604, 3139, 3144)) return 'cells';
+    if (within(2585, 2606, 3139, 3144) || within(2607, 2620, 3139, 3167) || within(2614, 2620, 3168, 3171)) return 'inside';
     return undefined;
 }
 
-// The arena floor has its own resume. The key and both pieces of the disguise
-// prove the entry kit. A start beside Lady Servil still refuses the ogre stage.
+// quest-arena.ts goes on from the start tile beside Lady Servil. At 1-5 the chest gives the Khazard armour again and the
+// drunk guard spare keys (quest_arena.rs2:5-28, khazard_guard.rs2:78-83). At 6 and 8 the disguise opens the north door,
+// and the arena door lets the player in; at 9-11 the guard at the north door puts him in the arena
+// (quest_arena.rs2:33-57, 88-99). At 12-13 Lady Servil queues the completion (lady_servil.rs2:8-13).
+// On the floor nothing lets the player out before Bouncer is dead, so a bank pass cannot start there.
+export function arenaFrom(stage: number, here?: { x: number; z: number; level: number }): number | undefined {
+    if (stage >= 12) return 12;
+    return stage >= 6 && arenaPlace(here) === 'floor' ? undefined : stage;
+}
+
+// In place at each stage where the account stands on the ground of its next step. The barman's Khali brew costs 5 coins
+// until the pack holds the brew or the keys. The ogre fight on the floor has its own rule (canResumeArenaOgre).
+const ARENA_KEYS = 76, ARENA_BREW = 77, ARENA_COINS = 995;
+export function arenaInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const place = arenaPlace(here);
+    if (stage >= 6 && stage <= 11) return (place === 'floor' && stage >= 8) || (place === 'cells' && stage === 9) ? stage : undefined;
+    const ground = place !== undefined || (here.level === 0 && here.x >= 2555 && here.x <= 2625 && here.z >= 3128 && here.z <= 3205);
+    if (stage < 1 || !ground) return undefined;
+    if (stage < 5 && held(ARENA_COINS) < 5 && !held(ARENA_BREW) && !held(ARENA_KEYS)) return undefined;
+    return stage >= 12 ? 12 : stage;
+}
+
+// The arena floor has its own resume of the ogre fight. The key and both pieces of the disguise prove the entry kit.
 export function arenaFloor(p?: { worldX: number; worldZ: number; level: number } | null): boolean {
-    return !!p && p.level === 0 && p.worldX >= 2581 && p.worldX <= 2606 && p.worldZ >= 3151 && p.worldZ <= 3171;
+    return !!p && arenaPlace({ x: p.worldX, z: p.worldZ, level: p.level }) === 'floor';
 }
 
 export function canResumeArenaOgre(stage: number, onFloor: boolean, held: readonly { id: number }[], prayerReady: boolean): boolean {
@@ -1961,7 +1985,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 2 ? DRUID_ENCHANTED_MEATS : []),
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.
-    arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom },
+    arena: { key: 'arena', title: /Fight Arena/i, stage: arenaJournalStage, complete: 14, from: arenaFrom, inPlace: arenaInPlace },
     demon: { key: 'demon', title: /Demon Slayer/i, stage: demonJournalStage, complete: 30, spent: demonSpent, held: demonHeld },
     // quest-crest.ts goes on from the start tile beside Dimintheis at every stage 1-10: each later block starts with a
     // teleport (the Lumbridge teleport and the toll gate into Al Kharid at 5-7, the Varrock teleport at 10).
@@ -2147,7 +2171,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
     if (stage >= resume.complete) return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} is complete` };
     const here = at && resume.inPlace?.(stage, at.here, at.held);
     if (here !== undefined) return { kind: 'resume', from: here, spent: [], held: [], extra: [], inPlace: true };
-    const from = resumeFrom(resume, stage);
+    const from = resumeFrom(resume, stage, at?.here);
     if (from === undefined) {
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };

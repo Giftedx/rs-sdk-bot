@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
+import { awaitStopHold } from '../../packages/core/src/stop-hold';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { otherTargetedNpcIndices } from '../../packages/core/src/loot';
@@ -472,6 +473,8 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
 }
 
 export interface SafeSettleDeps {
+    /** The most ticks that the settle waits for a script that holds the stop (default stop-hold.ts STOP_HOLD_TICKS). */
+    holdTicks?: number;
     escape?: typeof safeEscapeCombat;
     confirmLogout?: typeof confirmedLogout;
     settleFn?: typeof settle;
@@ -480,7 +483,8 @@ export interface SafeSettleDeps {
 const settlingSessions = new WeakMap<Session, Promise<boolean>>();
 
 /**
- * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`.
+ * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`. A script that holds
+ * the stop (packages/core/src/stop-hold.ts) ends its fight first; where it gives way at a safe place, no escape follows.
  * Idempotent across repeated and concurrent calls for the same session.
  */
 export async function safeSettleSessions(
@@ -502,7 +506,10 @@ export async function safeSettleSessions(
         console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
     });
     const runPromise = (async () => {
-        await Promise.all(active.map(attemptEscape));
+        await Promise.all(active.map(async s => {
+            const hold = await awaitStopHold(s, opts.holdTicks).catch(() => ({ stay: false }));
+            if (!hold.stay) await attemptEscape(s);
+        }));
         return settleFn(active, ok, detail, {
             logout: async (sess: Session) => {
                 const outRes = await confirmLogout(sess, {
@@ -519,6 +526,8 @@ export async function safeSettleSessions(
 
 let processHooksInstalled = false;
 let shutdownInFlight: Promise<void> | null = null;
+/** A shutdown ends after 45 s. This wait takes at most 24 s of them at the live tick, so the logout has the rest. */
+const SHUTDOWN_HOLD_TICKS = 60;
 
 /**
  * Installs signal and unhandled-error hooks once per process so abnormal exits still escape combat and confirm logout.
@@ -539,7 +548,7 @@ export function installSafeProcessHooks(getSessions: () => Session[], opts: { wa
                     const active = getSessions().filter(Boolean);
                     if (active.length > 0) {
                         await Promise.race([
-                            safeSettleSessions(active, false, `process shutdown: ${label}`),
+                            safeSettleSessions(active, false, `process shutdown: ${label}`, { holdTicks: SHUTDOWN_HOLD_TICKS }),
                             Bun.sleep(45_000),
                         ]);
                     }

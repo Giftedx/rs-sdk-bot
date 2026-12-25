@@ -84,6 +84,15 @@ export function stopReasonOf(o: { died: boolean; stopTicks: number; stopFile: ()
         : o.stopTicks % 50 === 0 && o.stalled() ? `no progress: ${o.stallTicks} ticks without xp, items, a new dialog or a journey` : null;
 }
 
+/**
+ * The stop check of one tick. While the script holds the stop (stop-hold.ts), the tick count stays on this check, so the
+ * next tick reads the reason again. A death is no stop that a script can hold.
+ */
+export function stopStep(o: Parameters<typeof stopReasonOf>[0] & { held: () => boolean }): { reason: string | null; stopTicks: number } {
+    const reason = stopReasonOf(o);
+    return reason && !o.died && o.held() ? { reason: null, stopTicks: o.stopTicks - 1 } : { reason, stopTicks: o.stopTicks };
+}
+
 export function watchUnexpectedEnd(
     s: Pick<Session, 'ended'>,
     isSettling: () => boolean,
