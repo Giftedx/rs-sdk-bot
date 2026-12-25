@@ -615,9 +615,7 @@ async function cast(q: Q, label: string, ids: number[], done: () => boolean, o: 
                 }
                 const switched = n.index !== lastTarget;
                 lastTarget = n.index;
-                const comb = (q.pos() as any)?.combat;
-                const engaged = !!(comb?.inCombat && comb.targetIndex === n.index);
-                if (!q.dialogOpen() && (toggled || switched || (!engaged && q.T() - last >= 2))) {
+                if (!q.dialogOpen() && (toggled || switched || (!q.fighting(n) && q.T() - last >= 2))) {
                     last = q.T();
                     const atkOp = (n.optionsWithIndex ?? []).find((op: any) => /attack/i.test(op.text))?.opIndex ?? 2;
                     void q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: atkOp, reason: 'SDK' });

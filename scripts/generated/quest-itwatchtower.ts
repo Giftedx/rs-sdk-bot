@@ -196,8 +196,7 @@ try {
             const f = foe();
             if (!f) break;
             await protectMelee(true);
-            const c = (q.pos() as any)?.combat;
-            if (!(c?.inCombat && c.targetIndex === f.index)) await q.attackNpc(f);
+            if (!q.fighting(f)) await q.attackNpc(f);
             await q.waitTicks(1);
         }
         await protectMelee(false);
@@ -594,8 +593,7 @@ try {
                             if ((bat.distance ?? 0) > 10 && typeof bat.x === 'number' && typeof bat.z === 'number') {
                                 await go('approach giant bat', bat.x, bat.z, 4);
                             }
-                            const c = (q.pos() as any)?.combat;
-                            if (!(c?.inCombat && c.targetIndex === bat.index)) await q.attackNpc(bat);
+                            if (!q.fighting(bat)) await q.attackNpc(bat);
                             await q.waitUntil(
                                 () => q.has(O.rawBatBones) || (q.st()?.groundItems ?? []).some((g: any) => g.id === O.rawBatBones && g.reachable !== false),
                                 4,
