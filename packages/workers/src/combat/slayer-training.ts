@@ -1874,7 +1874,8 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
         }
         if (needAntipoison()) throw Error('Slayer Taverley antipoison unavailable for ' + name);
     }
-    if (poison && !stop()) await maybeCurePoison(s, poison);
+    // Also when the Hitpoint rule wants to stop now: the logout waits for the last hit, and the poison hits again before it.
+    if (poison && (s.sdk.getState()?.player?.hp ?? 0) > 0) await maybeCurePoison(s, poison);
 }
 
 /** Above `cureHp` Hitpoints the poison is left alone. */

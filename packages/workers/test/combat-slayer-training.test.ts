@@ -670,7 +670,7 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
 });
 
 test('a poisoned account drinks one of the doses that it bought before it walks back to the crawlers', async () => {
-    const trip = async (poisoned: boolean, ids: number[] = []) => {
+    const trip = async (poisoned: boolean, ids: number[] = [], stopAtShop = false) => {
         let tick = 0;
         const cash = { id: 995, slot: 0, count: 15_000 };
         const bottle = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] });
@@ -685,11 +685,13 @@ test('a poisoned account drinks one of the doses that it bought before it walks 
                     for (let i = 0; i < amount; i++) inventory.push(bottle(item.id, inventory.length));
                 } } } as unknown as Session;
         const poison = { seenTick: -1, poisoned, immuneUntil: -Infinity };
-        await slayerSupplies(session, 'cave crawlers', async () => {}, () => false, 4, poison);
+        await slayerSupplies(session, 'cave crawlers', async () => {}, () => stopAtShop && inventory.length > 1, 4, poison);
         return [inventory.slice(1).map(i => i.id), poison.poisoned];
     };
     expect(await trip(true)).toEqual([[177, 175, 175, 175], false]);
     expect(await trip(false)).toEqual([[175, 175, 175, 175], false]);
+    // The Hitpoint rule stops the row at the shop. The dose comes first: the logout waits for the last poison hit.
+    expect(await trip(true, [], true)).toEqual([[177, 175, 175, 175], false]);
     // Enough doses in the pack: no trip, and the camp drinks at low Hitpoints.
     expect(await trip(true, [175])).toEqual([[175], true]);
 });
