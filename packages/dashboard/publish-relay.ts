@@ -346,7 +346,7 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  const agents=Array.isArray(s.coordination?.agents)?s.coordination.agents.map((a:any)=>({name:a?.name,planning:a?.planning,fresh:a?.fresh,paused:a?.paused,running:Array.isArray(a?.tasks)?a.tasks.length:0})):s.coordination?.agents;
  out.coordination=s.coordination&&typeof s.coordination==='object'?{available:s.coordination.available,fresh:s.coordination.fresh,paused:s.coordination.paused,counts:s.coordination.counts,agents,tasks:[]}:null;
  // Other sides' accounts and sync times are public; their coins are bank stock.
- out.fleetSides=s.fleetSides&&Array.isArray(s.fleetSides.sides)?{at:s.fleetSides.at??null,sides:s.fleetSides.sides.map((side:any)=>({...side,accounts:(side.accounts??[]).map(({coins:_coins,...a}:any)=>a)}))}:null;
+ out.fleetSides=s.fleetSides&&Array.isArray(s.fleetSides.sides)?{sides:s.fleetSides.sides.map((side:any)=>({...side,accounts:(side.accounts??[]).map(({coins:_coins,...a}:any)=>a)}))}:null;
  // Other players are public game data (world feed, hiscores).
  // Our accounts' positions stay with the owner in every list, not only in the bot rows: the world-feed roster, the
  // board rows, the claimed spots and the lookups also place them. Fleet names: every bot row of the state (practice
