@@ -121,7 +121,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
         // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
         if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
-        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `The plan leaves out ${publicSkills.filter(id => !SKILLS.includes(id)).map(id => id[0]!.toUpperCase() + id.slice(1)).join(', ')}. Its supplies can change.`));
+        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `The plan leaves out ${publicSkills.filter(id => !(SKILLS as readonly string[]).includes(id)).map(id => id[0]!.toUpperCase() + id.slice(1)).join(', ')}. Its supplies can change.`));
         demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
         const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
             const a = activities.find(a => a.id === p.id);
