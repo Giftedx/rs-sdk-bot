@@ -1361,6 +1361,16 @@ export function itwatchtowerFrom(stage: number): number | undefined {
 export function itwatchtowerDirectFrom(stage: number): number | undefined {
     return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
 }
+// Toban takes the dragon bone for a relic part (toban.rs2:39) before 3, the city guard the death rune before 6
+// (city_guard.rs2:50-52), the east gate the gold bar before the mad skavid's crystal, 7 (ogre_guard.rs2:11), and the
+// wizard the potion of the guam, the water, the bat bones and the berries before 10 (watchtower_wizard.rs2:404-406).
+// Each crossing to Grew's island takes a rope (quest_itwatchtower.rs2:301): after the relic the script crosses only for
+// berries that the account does not hold.
+export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const crossed = stage >= 10 || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
+        ...(stage >= 10 ? [249, 227, 2391, 247] : [])];
+}
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
 // completed_all_brothers 4). Each brother and Lubufu prints its own lines once its track leaves unknown
@@ -1940,7 +1950,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
     dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
     itwatchtower: {
-        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom,
+        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
         held: (stage) => (stage === 1 ? [2384] : []),
     },
     horror: {

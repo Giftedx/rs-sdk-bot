@@ -274,7 +274,9 @@ try {
         await talk('wizard start', N.wizard, [/what's the matter/i, /spell doesn't work/i, /can I be of help/i], () => seen(/try searching the surrounding area/i, m));
         q.milestone(1);
     }
-    if (FROM < 11) {
+    // The wizard (10) and the lever (11) ask for the four crystals in the pack: with them held, the enclave is done.
+    const crystalsHeld = FROM === 10 && [O.c1, O.c2, O.c3, O.c4].every(id => q.has(id));
+    if (FROM < 11 && !crystalsHeld) {
         if (FROM < 2) {
             // 2. The bush north of the tower: fingernails (stage 1 only).
             await toGround();

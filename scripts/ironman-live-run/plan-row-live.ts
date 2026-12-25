@@ -63,7 +63,7 @@ import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
 import { watchtowerPrepCoinCost } from '../../packages/workers/src/quest/watchtower-prep';
-import { QUEST_RESUME, resumeStart } from '../../packages/workers/src/quest/resume';
+import { QUEST_RESUME, resumeStart, type QuestResume } from '../../packages/workers/src/quest/resume';
 import { questSweepNeeds } from '../../packages/workers/src/quest/bank-needs';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { waitUntil } from '../../packages/core/src/ticks';
@@ -84,6 +84,8 @@ export interface AccountView {
     completeQuests: Set<string>;
     /** Lower-cased names of the quests that the quest list shows as started. */
     startedQuests?: Set<string>;
+    /** The journal stage of each started quest that this row read, by lower-cased name (questTook). */
+    questStages?: ReadonlyMap<string, number>;
     /** Coins in the pack and in the last observed bank. */
     coins: number;
     bankObserved?: boolean;
@@ -414,6 +416,31 @@ const BOW_STRING = 1777, UNSTRUNG_WILLOW_LONGBOW = 58;
 /** Iron, steel, mithril, adamant and rune arrows. */
 const CAMP_ARROW_IDS = [884, 886, 888, 890, 892];
 
+/** The journal reader and the spent list of the quest that the quest list names `quest`. */
+const questResumeOf = (quest: string): QuestResume | undefined => Object.values(QUEST_RESUME).find(r => r.title.test(quest));
+
+/** The journal to read before the step runs: its quest is started and has a list of the items that each stage took. */
+export function journalAsked(step: RowStep, view: AccountView | null): QuestResume | undefined {
+    const quest = step.quest?.toLowerCase();
+    if (!quest || !step.skipIfOwnedIds?.length || !view?.startedQuests?.has(quest)) return undefined;
+    const resume = questResumeOf(quest);
+    return resume?.spent ? resume : undefined;
+}
+
+/**
+ * Why the step's quest needs its item no more: the quest took it before the stage that the journal shows (resume.ts
+ * spent). One taken item is enough for a step that makes one of several; a kit (skipIfOwnedMin) needs each item taken.
+ * With no stage read the answer is undefined and the step runs: a missing item costs more than a second prep.
+ */
+function questTook(step: RowStep, view: AccountView): string | undefined {
+    const stage = step.quest ? view.questStages?.get(step.quest.toLowerCase()) : undefined;
+    if (stage === undefined || !step.skipIfOwnedIds?.length) return undefined;
+    const spent = questResumeOf(step.quest!)?.spent?.(stage, id => view.ownedCounts?.get(id) ?? 0) ?? [];
+    const taken = step.skipIfOwnedIds.filter(id => spent.includes(id));
+    if (!taken.length || ((step.skipIfOwnedMin ?? 1) > 1 && taken.length < step.skipIfOwnedIds.length)) return undefined;
+    return `${step.quest} took item ${taken.join(',')} before journal stage ${stage}`;
+}
+
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
@@ -425,6 +452,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
     if (doneQuest) return { run: false, why: `${doneQuest} complete` };
+    const took = questTook(step, view);
+    if (took) return { run: false, why: took };
     if (step.skipIfQuestsDone?.length && step.skipIfQuestsDone.every(q => view.completeQuests.has(q.toLowerCase()))) {
         return { run: false, why: `every quest that uses the item is complete (${step.skipIfQuestsDone.join(', ')})` };
     }
@@ -2071,6 +2100,38 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     // The last Legends reward can finish Prayer outright. Check XP before walking to the bank.
     // Look in the actual pack before sending the account back to Lumbridge for a second ball of wool.
     const checkWool = row === 'monkey-madness' && stepDecision(info.spec.steps[0]!, curView).run;
+    /** The journal stage of a started quest, read in the live session. The step to come needs that session too. */
+    const readJournalStage = async (r: QuestResume): Promise<{ s: Session; stage: number }> => {
+        abortIfFlagged();
+        if (!activeSession || activeEnded) {
+            activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            activeEnded = false;
+            watchSessionEnd(activeSession);
+        }
+        const s = activeSession;
+        if (s.sdk?.getDialog?.()?.isOpen) {
+            await s.bot?.dismissBlockingUI?.().catch(() => undefined);
+            await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
+        }
+        return { s, stage: await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage) };
+    };
+    const questStages = new Map<string, number>();
+    const journalsRead = new Set<string>();
+    /** Reads the journal once a row before a step that makes an item for a started quest; true with a stage to decide on. */
+    const learnQuestStage = async (step: RowStep, stepView: AccountView | null): Promise<boolean> => {
+        const r = journalAsked(step, stepView);
+        if (!r || journalsRead.has(r.key)) return false;
+        journalsRead.add(r.key);
+        try {
+            const { stage: journalStage } = await readJournalStage(r);
+            questStages.set(step.quest!.toLowerCase(), journalStage);
+            emit(`PLAN_ROW_QUEST_STAGE ${JSON.stringify({ stage: stage.id, quest: step.quest, journalStage })}`);
+            return true;
+        } catch (error) {
+            emit(`PLAN_ROW_QUEST_STAGE_UNREAD ${JSON.stringify({ stage: stage.id, quest: step.quest, error: (error as Error).message.slice(0, 120) })}`);
+            return false;
+        }
+    };
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
@@ -2083,7 +2144,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 ?.find(q => q.state === 'complete' && skipQuests.includes(q.name.toLowerCase()));
             if (liveComplete) return skip(`${liveComplete.name} complete (live)`);
         }
-        const d = stepDecision(step, stepView);
+        const d = stepDecision(step, stepView && questStages.size ? { ...stepView, questStages } : stepView);
         if (!d.run) return skip(d.why);
         if (shouldSkipPostSelfFundAlch(step, selfFundAlchCompleted, stepView)) return skip('self-fund alch spent all natures');
         const provisioning = isProvisionStep(step);
@@ -2213,20 +2274,13 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     let resumeStage: number | undefined;
     let liveAt: { here: { x: number; z: number; level: number }; held: (id: number) => number } | undefined;
     if (resumeSweep) {
-        const r = QUEST_RESUME[resumeSweep]!;
         try {
-            abortIfFlagged();
-            if (!activeSession || activeEnded) {
-                activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
-                activeEnded = false;
-                watchSessionEnd(activeSession);
-            }
-            const s = activeSession;
-            if (s.sdk?.getDialog?.()?.isOpen) {
-                await s.bot?.dismissBlockingUI?.().catch(() => undefined);
-                await waitUntil(s, () => !s.sdk?.getDialog?.()?.isOpen, { timeoutTicks: 5 });
-            }
-            resumeStage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage);
+            const resume = QUEST_RESUME[resumeSweep]!;
+            const { s, stage: journalStage } = await readJournalStage(resume);
+            resumeStage = journalStage;
+            const quest = info.spec.steps.find(x => sweepQuestName(x.text) === resumeSweep)?.quest;
+            if (quest) questStages.set(quest.toLowerCase(), journalStage);
+            journalsRead.add(resume.key);
             const p = s.sdk.getState()?.player;
             if (p) {
                 const holds = [...(s.sdk.getInventory?.() ?? []), ...(s.sdk.getEquipment?.() ?? [])];
@@ -2281,7 +2335,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 continue;
             }
             // An idle row's steps change nothing between them, so the decisions made before the farm stand.
-            const { step, stepView, run: runs, why, provisioning } = idle ? firstDecisions[i]! : decideStep(i);
+            let decision = idle ? firstDecisions[i]! : decideStep(i);
+            if (!idle && decision.run && await learnQuestStage(decision.step, decision.stepView)) decision = decideStep(i);
+            const { step, stepView, run: runs, why, provisioning } = decision;
             if (!runs) {
                 skipped++;
                 emit(`PLAN_ROW_SKIP ${JSON.stringify({ stage: stage.id, step: step.text, why })}`);

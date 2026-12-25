@@ -4,10 +4,12 @@ import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
+import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
+import { itwatchtowerJournalStage, itwatchtowerSpent } from './resume';
 import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
@@ -108,24 +110,26 @@ export function goldOreStop(o: { tick: number; deadline: number; mining: number;
     return undefined;
 }
 
-export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>>): WatchtowerMissingSupplies {
+export function missingWatchtowerSupplies(owned: Readonly<Record<number, number>>, spent: readonly number[] = []): WatchtowerMissingSupplies {
     const cnt = (id: number) => owned[id] ?? 0;
-    const hasGroundBones = cnt(WATCHTOWER_PREP_ITEMS.groundBatBones) > 0;
+    // An item that the quest has taken (resume.ts itwatchtowerSpent) is not missing.
+    const done = (id: number) => cnt(id) > 0 || spent.includes(id);
+    const hasGroundBones = done(WATCHTOWER_PREP_ITEMS.groundBatBones);
     const hasBatBones = cnt(WATCHTOWER_PREP_ITEMS.batBones) > 0;
-    const hasGuam = cnt(WATCHTOWER_PREP_ITEMS.guam) > 0;
+    const hasGuam = done(WATCHTOWER_PREP_ITEMS.guam);
     const hasGrimyGuam = cnt(WATCHTOWER_PREP_ITEMS.grimyGuam) > 0;
     const hasCandle = WATCHTOWER_LIT_LIGHTS.some((id) => cnt(id) > 0) || (cnt(WATCHTOWER_PREP_ITEMS.unlitCandle) > 0 && cnt(WATCHTOWER_PREP_ITEMS.tinderbox) > 0);
     return {
-        needGoldBar: cnt(WATCHTOWER_PREP_ITEMS.goldBar) === 0,
-        needDragonBones: cnt(WATCHTOWER_PREP_ITEMS.dragonBones) === 0,
+        needGoldBar: !done(WATCHTOWER_PREP_ITEMS.goldBar),
+        needDragonBones: !done(WATCHTOWER_PREP_ITEMS.dragonBones),
         needGuam: !hasGuam && !hasGrimyGuam,
         hasGrimyGuam: !hasGuam && hasGrimyGuam,
-        needVialWater: cnt(WATCHTOWER_PREP_ITEMS.vialWater) === 0,
+        needVialWater: !done(WATCHTOWER_PREP_ITEMS.vialWater),
         needGroundBatBones: !hasGroundBones && !hasBatBones,
         hasBatBones: !hasGroundBones && hasBatBones,
         needPestle: !hasGroundBones && cnt(WATCHTOWER_PREP_ITEMS.pestle) === 0,
-        needDeathRune: cnt(WATCHTOWER_PREP_ITEMS.deathRune) === 0,
-        needRopes: Math.max(0, 2 - cnt(WATCHTOWER_PREP_ITEMS.rope)),
+        needDeathRune: !done(WATCHTOWER_PREP_ITEMS.deathRune),
+        needRopes: spent.includes(WATCHTOWER_PREP_ITEMS.rope) ? 0 : Math.max(0, 2 - cnt(WATCHTOWER_PREP_ITEMS.rope)),
         needCandle: !hasCandle,
         needPickaxe: !PICK_TIERS.some((id) => cnt(id) > 0),
         needShield: cnt(WATCHTOWER_PREP_ITEMS.antiDragonShield) === 0,
@@ -139,14 +143,37 @@ export function watchtowerFastLocalOnly(miss: WatchtowerMissingSupplies): boolea
         && !miss.needDeathRune && !(miss.hasBatBones && miss.needPestle);
 }
 
+/** Powering crystals 1-4: the wizard and the lever ask for all four in the pack (quest_itwatchtower.rs2:548-552). */
+export const WATCHTOWER_CRYSTALS = [2380, 2381, 2382, 2383] as const;
+// A rerun with the kit in the pack goes on with half of the 10 meals that the prep stages; below that it goes to a bank.
+const RESUME_MEALS = 5;
+
+/**
+ * Whether the pack and the worn gear hold all that the quest still takes from journal stage `stage`: the script then goes
+ * on where the account stands. A bank pass would deposit the quest items and walk to Ardougne to take them again.
+ */
+export function watchtowerKitHeld(stage: number, held: Readonly<Record<number, number>>): boolean {
+    const has = (id: number) => (held[id] ?? 0) > 0;
+    if (stage >= 10 && WATCHTOWER_CRYSTALS.every(has)) return true;
+    // Before the relic (3) the journal does not split the ogre tasks, and at 11 a crystal is in the bank.
+    if (stage < 3 || stage > 10) return false;
+    const [grew, skavid, shaman, rock] = WATCHTOWER_CRYSTALS;
+    const relic = 2372, map = 2376, magicPotion = 2395;
+    const quest = [grew, ...(stage === 3 ? [relic] : []), ...(stage >= 6 ? [map] : []), ...(stage >= 7 ? [skavid] : []), ...(stage === 10 && !has(shaman) ? [magicPotion] : [])];
+    const miss = missingWatchtowerSupplies(held, itwatchtowerSpent(stage, (id) => held[id] ?? 0));
+    return quest.every(has) && watchtowerFastLocalOnly(miss) && !miss.hasGrimyGuam && !miss.hasBatBones && miss.needRopes === 0
+        && WATCHTOWER_LIT_LIGHTS.some(has) && (!miss.needPickaxe || has(rock)) && !miss.needShield && miss.foodCount >= RESUME_MEALS
+        && (stage >= 6 || (held[WATCHTOWER_PREP_ITEMS.coins] ?? 0) >= 20);
+}
+
 /** Whether Al Kharid gold mining can run in the East phase (requires a banked pickaxe; otherwise buy at Aemad first). */
-export function watchtowerCanRunEastGold(bank: Readonly<Record<number, number>>): boolean {
-    return (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0 && PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
+export function watchtowerCanRunEastGold(bank: Readonly<Record<number, number>>, spent: readonly number[] = []): boolean {
+    return !spent.includes(WATCHTOWER_PREP_ITEMS.goldBar) && (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0 && PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
 }
 
 /** Whether Taverley Chaos Druids can run in the East phase (requires >= 10 banked food; otherwise buy cakes at Baker first). */
-export function watchtowerCanRunEastGuam(bank: Readonly<Record<number, number>>): boolean {
-    return (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0
+export function watchtowerCanRunEastGuam(bank: Readonly<Record<number, number>>, spent: readonly number[] = []): boolean {
+    return !spent.includes(WATCHTOWER_PREP_ITEMS.guam) && (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0
         && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) >= 10;
 }
 
@@ -212,14 +239,15 @@ export function watchtowerCanStageDirectFromEast(o: {
     plagueCityComplete: boolean;
     distToArdy: number;
     reserve?: Readonly<Record<string, number>>;
+    spent?: readonly number[];
 }): Array<{ id: number; amount: number }> {
-    const miss = missingWatchtowerSupplies(o.bank);
+    const miss = missingWatchtowerSupplies(o.bank, o.spent);
     if (miss.needGoldBar || miss.needGuam || miss.needGroundBatBones || miss.needPestle || miss.needCandle || miss.needDeathRune) {
         return [];
     }
     const runes = watchtowerArdyTeleportRunes(o);
     if (!runes.length) return [];
-    const pack = watchtowerPackRequest(o.bank);
+    const pack = watchtowerPackRequest(o.bank, o.spent);
     if (!watchtowerShopFitsStagingPack(pack, miss)) return [];
     const packSlots = pack.reduce((sum, it) => sum + (it.id === WATCHTOWER_PREP_ITEMS.coins ? 1 : it.amount), 0);
     const needCoinSlot = (miss.needRopes > 0 || miss.needVialWater || miss.needPickaxe || miss.foodCount < 10)
@@ -273,13 +301,14 @@ export function watchtowerCanUseArdyDruidTower(o: {
     bank: Readonly<Record<number, number>>;
     distToArdy: number;
     thievingLevel: number;
+    spent?: readonly number[];
 }): boolean {
     if (o.distToArdy > ARDY_TELE_MIN_DIST || o.thievingLevel < ARDY_DRUID_THIEVING_MIN) return false;
-    const miss = missingWatchtowerSupplies(o.bank);
+    const miss = missingWatchtowerSupplies(o.bank, o.spent);
     if (!miss.needGuam) return false;
     if (miss.needGoldBar || miss.needGroundBatBones || (miss.hasBatBones && miss.needPestle)) return false;
     if (miss.needCandle || miss.needDeathRune) return false;
-    return watchtowerShopFitsStagingPack(watchtowerPackRequest(o.bank), miss, 1 + (miss.hasBatBones ? 1 : 0));
+    return watchtowerShopFitsStagingPack(watchtowerPackRequest(o.bank, o.spent), miss, 1 + (miss.hasBatBones ? 1 : 0));
 }
 
 /**
@@ -334,10 +363,10 @@ export function watchtowerAemadShopItems(
 }
 
 /** Builds the bank withdrawal batch for Watch Tower starting at 2549,3120. */
-export function watchtowerPackRequest(bank: Readonly<Record<number, number>>): Array<{ id: number; amount: number }> {
+export function watchtowerPackRequest(bank: Readonly<Record<number, number>>, spent: readonly number[] = []): Array<{ id: number; amount: number }> {
     const out: Array<{ id: number; amount: number }> = [];
     const add = (id: number, want: number) => {
-        const avail = bank[id] ?? 0;
+        const avail = spent.includes(id) ? 0 : bank[id] ?? 0;
         if (avail > 0 && want > 0) out.push({ id, amount: Math.min(avail, want) });
     };
     const pickId = PICK_TIERS.find((id) => (bank[id] ?? 0) > 0);
@@ -817,6 +846,7 @@ async function stageFinalPackAndShop(
     initialBank: Record<number, number>,
     gearIds: readonly number[],
     melee: readonly number[],
+    spent: readonly number[],
     directArdyRunes: ReadonlyArray<{ id: number; amount: number }> = [],
 ): Promise<void> {
     let bank = initialBank;
@@ -833,10 +863,10 @@ async function stageFinalPackAndShop(
         bank = bankCounts(q.s);
     }
 
-    let finalMiss = missingWatchtowerSupplies(bank);
+    let finalMiss = missingWatchtowerSupplies(bank, spent);
     const needAemad = finalMiss.needVialWater || finalMiss.needRopes > 0 || finalMiss.needPickaxe;
     const needBaker = finalMiss.foodCount < 10;
-    const packReq = watchtowerPackRequest(bank);
+    const packReq = watchtowerPackRequest(bank, spent);
 
     if ((needAemad || needBaker) && !watchtowerShopFitsStagingPack(packReq, finalMiss)) {
         await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
@@ -855,7 +885,7 @@ async function stageFinalPackAndShop(
         bank = await openBankChecked(q, 'post ardy shops bank', ARDY_SOUTH_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
-        await withdrawIdsChecked(q, watchtowerPackRequest(bank));
+        await withdrawIdsChecked(q, watchtowerPackRequest(bank, spent));
         await closeBankChecked(q);
         return;
     }
@@ -888,8 +918,47 @@ async function stageFinalPackAndShop(
     await closeBankChecked(q);
 }
 
-/** Acquires any missing Watch Tower supplies strictly, equips gear, and stages the start pack at 2549,3120. */
-export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
+/** The journal stage of a started Watch Tower. 0 for a quest not started and for a journal that names no stage: the prep then fetches every supply. */
+async function watchtowerStage(q: QuestPrepHandle): Promise<number> {
+    const flag = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => f.name === 'Watch Tower')?.state ?? 'unknown';
+    await q.waitUntil(() => flag() !== 'unknown', 20);
+    if (flag() !== 'started') return 0;
+    try {
+        return await readQuestJournalStage(q as never, 'itwatchtower', /Watch Tower/i, itwatchtowerJournalStage);
+    } catch (e) {
+        console.log(`WATCHTOWER_PREP_STAGE_UNREAD ${String(e).slice(0, 120)}`);
+        return 0;
+    }
+}
+
+/**
+ * How an account with the kit in the pack goes on: 'here' in the tower, on the ogre hill and in the shaman enclave,
+ * 'walk' to the tower first from other ground. Undefined in a skavid cave or on another floor: the normal prep.
+ */
+export function watchtowerGoesOn(p: { worldX: number; worldZ: number; level: number } | undefined, stage: number): 'here' | 'walk' | undefined {
+    if (!p) return undefined;
+    const inBox = (x0: number, z0: number, x1: number, z1: number) => p.worldX >= x0 && p.worldX <= x1 && p.worldZ >= z0 && p.worldZ <= z1;
+    if (inBox(2538, 3105, 2556, 3118)) return 'here';
+    if (p.level !== 0) return undefined;
+    if (p.worldZ >= 6400) return stage >= 8 && inBox(2560, 9390, 2630, 9480) ? 'here' : undefined;
+    return inBox(2490, 3000, 2600, 3140) ? 'here' : 'walk';
+}
+
+/**
+ * Acquires any missing Watch Tower supplies strictly, equips gear, and stages the start pack at 2549,3120. A started
+ * quest needs only what its journal stage has not taken. True when the kit was in the pack and no step ran.
+ * Benches: extra:watchtower-row-crystals and extra:watchtower-row-banked.
+ */
+export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean> {
+    const stage = await watchtowerStage(q);
+    const held: Record<number, number> = {};
+    for (const it of [...q.inv(), ...(q.st()?.equipment ?? [])]) if (it && it.id > 0) held[it.id] = (held[it.id] ?? 0) + (it.count ?? 1);
+    const goesOn = watchtowerKitHeld(stage, held) ? watchtowerGoesOn(q.pos(), stage) : undefined;
+    if (stage > 0) console.log(`WATCHTOWER_PREP_RESUME ${JSON.stringify({ stage, kitHeld: goesOn ?? false })}`);
+    if (goesOn) {
+        if (goesOn === 'walk') await q.travel('to watchtower start', { x: 2549, z: 3120, tol: 2 });
+        return true;
+    }
     // Open the nearest bank first (e.g. Falador West when arriving from ranged-dragons) so East/Taverley tasks run
     // before crossing to Ardougne once instead of ping-ponging across the map.
     let bank = await openBankChecked(q, 'watchtower prep bank');
@@ -899,7 +968,9 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
 
     const owned: Record<number, number> = { ...bank };
     for (const it of q.inv()) owned[it.id] = (owned[it.id] ?? 0) + it.count;
-    const miss = missingWatchtowerSupplies(owned);
+    const spent = itwatchtowerSpent(stage, (id) => owned[id] ?? 0);
+    const short = (id: number) => !spent.includes(id) && (bank[id] ?? 0) === 0;
+    const miss = missingWatchtowerSupplies(owned, spent);
 
     const melee = prepMeleeTier(q, bank);
     const gearIds: number[] = ([melee, HELMS, AMULETS, BODIES, LEGS] as ReadonlyArray<readonly number[]>)
@@ -942,13 +1013,14 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             await depositAllExcept(q, new Set());
             bank = bankCounts(q.s);
         }
-        await stageFinalPackAndShop(q, bank, gearIds, melee);
+        await stageFinalPackAndShop(q, bank, gearIds, melee, spent);
     } else {
         const thievingLevel = q.s.sdk.getSkill?.('Thieving')?.baseLevel ?? 1;
         const ardyDruidInline = watchtowerCanUseArdyDruidTower({
             bank,
             distToArdy: q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z),
             thievingLevel,
+            spent,
         });
         if (localReqs.length || ardyDruidInline) {
             if (ardyDruidInline) {
@@ -983,18 +1055,19 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
             bank,
             distToArdy: q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z),
             thievingLevel,
+            spent,
         })) {
-            await stageFinalPackAndShop(q, bank, gearIds, melee);
+            await stageFinalPackAndShop(q, bank, gearIds, melee, spent);
             await acquireGuamAtArdyDruidTower(q);
         } else {
             // Phase 2: East / Falador / Taverley supplies before crossing to Ardougne (deferring gold/guam if pickaxe/food
             // must be purchased at Ardougne shops first).
-            if (watchtowerCanRunEastGold(bank)) {
+            if (watchtowerCanRunEastGold(bank, spent)) {
                 bank = await mineAlKharidGoldBar(q, bank);
             }
 
-            const needJatix = (bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0 && (bank[WATCHTOWER_PREP_ITEMS.pestle] ?? 0) === 0;
-            const canEastGuam = watchtowerCanRunEastGuam(bank);
+            const needJatix = short(WATCHTOWER_PREP_ITEMS.groundBatBones) && (bank[WATCHTOWER_PREP_ITEMS.pestle] ?? 0) === 0;
+            const canEastGuam = watchtowerCanRunEastGuam(bank, spent);
             const combinedJatixGuam = needJatix && canEastGuam
                 ? watchtowerCombinedJatixGuamWithdraw(bank, gearIds)
                 : null;
@@ -1038,7 +1111,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     bank = bankCounts(q.s);
                 }
 
-                if (watchtowerCanRunEastGuam(bank)) {
+                if (watchtowerCanRunEastGuam(bank, spent)) {
                     bank = await acquireGuamFromDruids(q, bank, { keepGear: true });
                 }
             }
@@ -1054,10 +1127,11 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     ),
                     distToArdy: q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z),
                     reserve: envReserveCounts(),
+                    spent,
                 })
                 : [];
             if (directArdyRunes.length) {
-                await stageFinalPackAndShop(q, bank, gearIds, melee, directArdyRunes);
+                await stageFinalPackAndShop(q, bank, gearIds, melee, spent, directArdyRunes);
             } else {
                 if (q.cheb(ARDY_SOUTH_BANK.x, ARDY_SOUTH_BANK.z) > 12) {
                     await tryTeleportToArdougne(q, bank);
@@ -1067,8 +1141,8 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                 }
 
                 // Fallback when gold mining or Taverley druids was deferred until a Bronze pickaxe / cakes were bought in Ardougne.
-                const deferredGold = (bank[WATCHTOWER_PREP_ITEMS.goldBar] ?? 0) === 0;
-                const deferredGuam = (bank[WATCHTOWER_PREP_ITEMS.guam] ?? 0) === 0;
+                const deferredGold = short(WATCHTOWER_PREP_ITEMS.goldBar);
+                const deferredGuam = short(WATCHTOWER_PREP_ITEMS.guam);
                 if (deferredGold || deferredGuam) {
                     const needPickForGold = deferredGold && !PICK_TIERS.some((id) => (bank[id] ?? 0) > 0);
                     const needFoodForGuam = deferredGuam && FOOD_TIERS.reduce((sum, id) => sum + (bank[id] ?? 0), 0) < 10;
@@ -1106,7 +1180,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     bank = bankCounts(q.s);
                 }
 
-                if ((bank[WATCHTOWER_PREP_ITEMS.deathRune] ?? 0) === 0) {
+                if (short(WATCHTOWER_PREP_ITEMS.deathRune)) {
                     await closeBankChecked(q);
                     await pickupGroundItem(q, 'swamp death rune', WATCHTOWER_PREP_ITEMS.deathRune, { x: 2500, z: 2967, tol: 2 }, 1, 60);
                     bank = await openBankChecked(q, 'post death rune bank', ARDY_SOUTH_BANK);
@@ -1114,7 +1188,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                     bank = bankCounts(q.s);
                 }
 
-                if ((bank[WATCHTOWER_PREP_ITEMS.groundBatBones] ?? 0) === 0) {
+                if (short(WATCHTOWER_PREP_ITEMS.groundBatBones)) {
                     // The bat fight's weapon (bench extra:watchtower-prep-bat-sword: the adamant sword over the mithril scimitar).
                     const wep = prepMeleeTier(q, bank).find((id) => (bank[id] ?? 0) > 0);
                     await withdrawIdsChecked(q, [
@@ -1135,7 +1209,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
                 }
 
                 // Phase 5: equip gear, stage final pack, and buy missing Ardougne shop items on the way to Watchtower.
-                await stageFinalPackAndShop(q, bank, gearIds, melee);
+                await stageFinalPackAndShop(q, bank, gearIds, melee, spent);
             }
         }
     }
@@ -1157,6 +1231,7 @@ export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<void> {
         }
     }
     await q.travel('to watchtower start', { x: 2549, z: 3120, tol: 2 });
+    return false;
 }
 
 export async function runWatchtowerPrep(cap = 2400, account?: string, existingSession?: Session): Promise<void> {
@@ -1168,9 +1243,9 @@ export async function runWatchtowerPrep(cap = 2400, account?: string, existingSe
         ...(existingSession ? { session: existingSession } : {}),
     });
     try {
-        await ensureWatchtowerPrep(q);
+        const kitHeld = await ensureWatchtowerPrep(q);
         if (existingSession) return;
-        await q.end(true, 'watchtower-prep');
+        await q.end(true, kitHeld ? 'watchtower-prep resume: quest started, kit held' : 'watchtower-prep');
     } catch (e) {
         if (existingSession) throw e;
         await q.fail(String(e));
