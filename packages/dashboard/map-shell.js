@@ -248,7 +248,7 @@
     const rail = document.createElement("nav");
     rail.className = "plugin-rail";
     rail.setAttribute("aria-label", "Dashboard plugins");
-    const plugins = [["jobs", "Agents & jobs"], ["account", "Account"], ["pack", "Inventory"], ["gear", "Equipment"], ["skills", "Skills"], ["bank", "Account bank"], ["goals", "Goals"], ["stock", "Shared stock"], ["activity", "Activity"], ["world", "World"], ["machine", "Host resources"]];
+    const plugins = [["jobs", "Agents & jobs"], ["account", "Account"], ["pack", "Inventory"], ["gear", "Equipment"], ["skills", "Skills"], ["bank", "Account bank"], ["stock", "Shared stock"], ["activity", "Activity"], ["world", "World"], ["machine", "Host resources"]];
     rail.innerHTML = plugins.map(([key, label]) => `<button data-plugin="${key}" aria-label="${label}" title="${label}" aria-pressed="false">${svg(key)}</button>`).join("") + `<span class="rail-space"></span><button data-map-focus aria-label="Focus map" title="Focus map · Tab">${svg("focus")}</button><a class="rail-text" style="text-align:center" href="RUNELITE-LICENSE.txt" target="_blank" rel="noreferrer" title="RuneLite palette attribution; independent project">RS</a>`;
     app.append(rail);
     $("#detail-menu").insertAdjacentHTML("afterbegin", '<option value="jobs">Agents & jobs</option>');
@@ -369,20 +369,6 @@
         jobsView();
       else if (view !== "jobs")
         $("#inspect-title").textContent = view === "account" ? "Account inspector" : view[0].toUpperCase() + view.slice(1);
-      if (view === "goals" && !$("#atlas-goal")) {
-        const chooser = document.createElement("select");
-        chooser.id = "atlas-goal";
-        chooser.setAttribute("aria-label", "Project goal");
-        chooser.style.maxWidth = "100%";
-        chooser.innerHTML = goalMetrics().map((g, i) => `<option value="${i}">${E(g.title)}</option>`).join("");
-        chooser.value = String(lane);
-        $("#inspector").prepend(chooser);
-        chooser.onchange = () => {
-          lane = Number(chooser.value);
-          detailPage = 0;
-          render();
-        };
-      }
       journal();
       markPlugins();
       const c = S.coordination;
