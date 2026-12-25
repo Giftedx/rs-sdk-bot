@@ -9,6 +9,7 @@
 import type { PracticeSave } from '../../packages/core/src/player-save';
 import { sessionGroups } from '../ironman-live-run/session-plan';
 import type { StageDef } from '../ironman-live-run/stage-receipt';
+import { cutPassed } from './cut-row';
 import { PLAN_ROW_SCRIPT, PLAN_ROWS, STAGED_HELPER, assertStageGuards, assertStageProfile, planGaps, planRowInfo, planStages, stageProfile } from '../ironman-live-run/plan-stages';
 
 export interface PlanRouteSegment {
@@ -76,9 +77,31 @@ const timeoutFor = (row: string) => (planRowInfo(row)?.train?.level === 99 ? 2_4
  * sessionGroups): one runner invocation from `from` (or the start) to `to` (or the first gap row), so a chain proof
  * plays the session edges of the live run. `perRow` gives one segment and one login for each row: the independent
  * stage audit and the stage probe of route-chain.ts replay single rows. `staged` gives the partner rows the staged
- * partner presets of the session rehearsal.
+ * partner presets of the session rehearsal. `cut` plays each row in two entries with a logout at `tick` between them
+ * (cut-row.ts), for the stage probe.
  */
-export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string };
+export type PlanRouteOptions = { perRow?: boolean; staged?: boolean; from?: string; to?: string; cut?: RowCut };
+export type RowCut = { tick: number; tasks: number };
+
+/** The cut of route-chain.ts --cut-tick and --cut-tasks, which its bench child reads from the environment. */
+export function rowCutOf(env: Readonly<Record<string, string | undefined>>): RowCut | undefined {
+    if (!env.PRACTICE_CUT_TICK) return undefined;
+    const cut = { tick: Number(env.PRACTICE_CUT_TICK), tasks: Number(env.PRACTICE_CUT_TASKS || 0) };
+    if (!Number.isSafeInteger(cut.tick) || cut.tick < 1 || !Number.isSafeInteger(cut.tasks) || cut.tasks < 0) throw new Error('Invalid practice cut');
+    return cut;
+}
+
+function cutSegment(seg: PlanRouteSegment, cut: RowCut): PlanRouteSegment {
+    const { checkSaves, ...rest } = seg;
+    return {
+        ...rest,
+        script: 'scripts/measure/cut-row.ts',
+        args: ['--cut-tick', String(cut.tick), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []), ...seg.args],
+        pass: s => cutPassed(s, cut.tasks, seg.pass),
+        // A second entry that ends after its Slayer tasks leaves the row open.
+        ...(checkSaves && !cut.tasks ? { checkSaves } : {}),
+    };
+}
 
 export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment[] {
     const { perRow = false, staged = false } = opts;
@@ -116,7 +139,7 @@ export function planRouteSegments(opts: PlanRouteOptions = {}): PlanRouteSegment
     };
     if (opts.to !== undefined) rowIndex(opts.to, '--to');
     const from = rowIndex(opts.from, '--from');
-    if (perRow) return segments;
+    if (perRow) return opts.cut ? segments.map(s => cutSegment(s, opts.cut!)) : segments;
     const byRow = new Map(segments.map(s => [s.id, s]));
     return sessionGroups(stages, from > 0 ? [stages[from]!.id] : []).map(group => {
         const rows = group.map(s => byRow.get(s.args![1]!)!);
