@@ -899,7 +899,8 @@ export function princeJournalStage(body: string): number | undefined {
 
 // The kit's parts by what they make: the soft clay and the bronze bar the key (Keli's print, Osman), the 3 wool and the
 // yellow dye the wig (Ned), the ashes, redberries, flour and water the paste (Aggie); then the beers for Joe (40) and
-// the rope for Keli (50). The prince takes the key and the disguise (100).
+// the rope for Keli. She is back 100 ticks after the rope and the cell door stays shut while she is near, so a resume
+// from 50 brings a rope too. The prince takes the key and the disguise (100).
 const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
 export function princeSpent(stage: number): readonly number[] {
     if (stage >= 20 && stage < 30) {
@@ -907,7 +908,7 @@ export function princeSpent(stage: number): readonly number[] {
             ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
     }
     if (stage < 30) return [];
-    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 50 ? [954] : []), ...(stage >= 100 ? [1013] : [])];
+    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
 }
 // The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
 export function princeHeld(stage: number): readonly number[] {

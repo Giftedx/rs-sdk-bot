@@ -546,20 +546,21 @@ export async function readSlayerDialogue(
     let result: Task | 'unassigned' | undefined;
     let sent: string | undefined;
     let blankHeld = false;
-    let canRetryApproach = !gem;
+    let opened = gem, reacquired = false;
     const npcSpec = MASTERS[opts?.master ?? 'turael'];
     const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
+    let clickedAt = start;
     while (!stop() && s.tick() - start < 65) {
         for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
             if ((entry.observationId ?? 0) > cursor) {
-                canRetryApproach = false;
+                opened = true;
                 result ??= readSlayerTask(entry.text.join(' '));
             }
         }
         const d = s.sdk.getDialog();
         if (d?.isOpen) {
-            canRetryApproach = false;
+            opened = true;
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
             result ??= readSlayerTask(text);
             const page = d.pageId ?? JSON.stringify([text, d.options]);
@@ -578,12 +579,17 @@ export async function readSlayerDialogue(
             }
         } else if (result) {
             return result;
-        } else if (canRetryApproach && s.tick() - start >= 6) {
-            // A moving master can keep the approach active without opening a page.
-            // Reacquire once, only before the first page, inside the original deadline.
-            const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
-            if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
-            canRetryApproach = false;
+        } else if (!opened) {
+            // A moving master can keep the approach active without opening a page: reacquire him once.
+            // Behind a wall of his house the server ends the approach with "I can't reach that!": click again for each one.
+            // Both only before the first page, inside the original deadline.
+            const refused = sawTargetRefusalMessage(s.sdk.getState()?.gameMessages, clickedAt) > 0;
+            if (refused || (!reacquired && s.tick() - start >= 6)) {
+                const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
+                if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
+                reacquired ||= !refused;
+                clickedAt = s.tick();
+            }
         }
         await waitTicks(s, 1);
     }
