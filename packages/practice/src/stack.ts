@@ -6,6 +6,7 @@ import { practiceDir, rsSdkRoot } from './paths';
 import { canBind, portInUse } from './ports';
 import { killTree, safeKill } from '../../core/src/proc';
 import { isReady, type Service } from './ready';
+import { DROP_EVERY_ENV } from './drop-actions';
 
 export interface Stack {
     stop(): Promise<void>;
@@ -52,6 +53,7 @@ export function engineCommand(
     platform: string = process.platform,
     fine: string | undefined = process.env.SIM_FINE_TIMERS,
     actionTrace: boolean = process.env.PRACTICE_ACTION_TRACE === '1',
+    dropEvery: string | undefined = process.env[DROP_EVERY_ENV],
 ): { cmd: string[]; env: Record<string, string> } {
     const env: Record<string, string> = {
         NODE_TICKRATE: String(opts.tickMs ?? PROOF_TICK_MS),
@@ -78,6 +80,8 @@ export function engineCommand(
     // On Windows lockstep, fine timers preload by default so 1 ms polls do not quantize to 15.6 ms;
     // set SIM_FINE_TIMERS=0 to opt out (packages/core/src/timer-resolution.ts).
     const timers = opts.lockstep && platform === 'win32' && fine !== '0' ? ['--preload', FINE_TIMERS] : [];
+    // SIM_DROP_EVERY=<ticks>: the lockstep engine drops skill actions as the live server does (drop-actions.ts).
+    if (opts.lockstep && dropEvery) timers.push('--preload', DROP_ACTIONS);
     const pre = opts.enginePreload;
     if (!pre) return { cmd: ['bun', ...timers, MARKERS.engine], env };
     if (!isAbsolute(pre.module) || !existsSync(pre.module)) throw new Error(`engine preload not found: ${pre.module}`);
@@ -85,6 +89,7 @@ export function engineCommand(
     return { cmd: ['bun', ...timers, '--preload', pre.module, MARKERS.engine], env: { ...env, ...pre.env } };
 }
 const FINE_TIMERS = resolve(import.meta.dir, '..', '..', 'core', 'src', 'timer-resolution.ts');
+const DROP_ACTIONS = resolve(import.meta.dir, 'drop-actions.ts');
 
 const DEFAULT_PORTS = { engine: 8888, gateway: 7780 };
 
