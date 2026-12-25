@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {accountOf,age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,type Checkout,type DashState,type Local} from './now';
+import {accountOf,age,isPortUnbound,LUMBRIDGE_BOUNDS,nowLines,procRows,readDeadSummary,readLoopLagSummary,readSwarmStops,resolveSyncedLeasesDir,scriptsOf,topOf,type Checkout,type DashState,type Local} from './now';
 import type {ProgressReport} from './progress';
 import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
@@ -387,4 +387,11 @@ test('readDeadSummary splits Lumbridge-alive dead helpers from non-Lumbridge and
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
+});
+
+test('topOf adds the processes of one name and leaves out what no core can use',()=>{
+    // 9,999% on 16 cores is the counter of a process that has just started. Half a core is the least that counts.
+    expect(topOf('chrome|120\r\nchrome#1|90\r\nMsMpEng|291\r\nbun|9999\r\nidle_app|12\r\nzen|80\r\ncode|55\r\n\r\nno number|x\r\n',16))
+        .toEqual([{name:'MsMpEng',cores:2.91},{name:'chrome',cores:2.1},{name:'zen',cores:0.8}]);
+    expect(topOf('',16)).toEqual([]);
 });

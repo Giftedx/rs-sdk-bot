@@ -80,8 +80,8 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 |---|---|---|
 | 1 | `bun packages/planner/src/scout-cli.ts --out=<all> --ironman-out=<im> [--max-age-ms=N] [--fresh-account=<name>] [--dry-run]` | Refresh all-players and official Iron Man hiscore snapshots. |
 | 1 | `bun packages/planner/src/ironman-cli.ts [snapshot] --mode=realistic\|floor --order --levers [--json] [--candidates] [--no-seed] [--write-seed] [--account <name> --keep <n> [--status <file> \| --from-new] \| --next] [--write-account] [--public-measurements=<file>] [--all-players]` | Score guide against optimized order: board-tick sum, Overall, QP, rank sum, evidence, and levers. |
-| 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `tools/now.ts` (ranks and projected rival finishes of each run in play, from the forecast of `tools/race.ts`). |
-| 1, 7 | `tools/ironman-now.ts` | Builds the `ironman` lines for `tools/now.ts`: stage, ticks vs plan, idle share, owner hold and race splits of each run in play, and one line for a finished run. |
+| 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `bun tools/now.ts --all` (ranks and projected rival finishes of each run in play, from the forecast of `tools/race.ts`). |
+| 1, 7 | `tools/ironman-now.ts` | Builds the `ironman` lines for `bun tools/now.ts --all`: stage, ticks vs plan, idle share, owner hold and race splits of each run in play, and one line for a finished run. |
 | 2 | `bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <n>] [--no-write]` | Offline audit of unpassed plan stages (`source`, `pickup`, `kit`, `ticks`, `bench`, `deadxp`). |
 | 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (78 stages including `start`, 0 gaps). |
 | 2 | `bun scripts/ironman-live-run/stage-table.ts [--account <name>] [--logs <dir>]` | Per-stage logged-in ticks, XP, and board-ticks across receipts and `scripts/ironman-live-run/stage-logs.ts`. |

@@ -26,7 +26,7 @@ Read [reference.md](reference.md) before step 3 for the full CLI flag table, pro
 </context>
 
 <instructions>
-Run one **pass** (steps 1 through 8) on one bounded **batch**. Start every pass with `bun tools/now.ts` to check free RAM, stop files and owner holds, live `ironman` and `ironman-boards` lines, stage audit alerts, open PRs, and checkout drift. Pick the highest board-tick ROI target:
+Run one **pass** (steps 1 through 8) on one bounded **batch**. Start every pass with `bun tools/now.ts`. Its first lines say what needs a hand, and the `ironman` line gives the stage, its ticks against the usual, the idle share and a hold. `bun tools/now.ts --all` adds the `ironman-boards` lines and the stage audit alerts. Pick the highest board-tick ROI target:
 
 1. A failing `READY_CHECK` or live `ironman-stage-audit.ts` `waste` row that blocks MoreHaggis.
 2. The top `--shared` waste subsystem across all rows.
