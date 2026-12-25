@@ -1,5 +1,5 @@
-// Moves expired local/practice status rows to status-archive so controllers parse only active/live rows, and removes the
-// temp files that an ended writer left.
+// Moves expired local/practice status rows to status-archive so controllers parse only active/live rows, and removes what
+// an ended process left: the temp files of its state writes, and the log of a swarm start or of a host pool.
 // Usage: bun packages/fleet/src/status-prune.ts [--apply]   Without --apply it moves nothing and prints counts.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -12,6 +12,10 @@ export const STATUS_ROW_MAX_AGE_MS = 3600_000;
 // A state writer renames its temp file in the same second. One that is a day old belongs to a writer that ended in between.
 export const TEMP_FILE_MAX_AGE_MS = 24 * 3600_000;
 const TEMP_FILE = /\.tmp(?:-[\w-]+)?$/;
+// Each start of the swarm and each host pool opens a log of its own, which nobody reads after a look at a fresh fault.
+// An account name has no hyphen (names.ts), so the log of an account never matches.
+export const PROCESS_LOG_MAX_AGE_MS = 14 * 24 * 3600_000;
+const PROCESS_LOG = /^(?:daemon-\d+\.(?:out|err)|pool-[\w-]+)\.log$/;
 
 // True for a row of this machine's own server whose account is not in `keep`. The file name and the row name both count.
 export function prunable(row: unknown, file: string, keep: ReadonlySet<string>): boolean {
@@ -41,16 +45,20 @@ export function pruneStatus(root: string, opts: { now?: number; maxAgeMs?: numbe
         { dir: join(root, '.practice', 'status'), archive: join(root, '.practice', 'status-archive') },
         { dir: simStatusDir(root), archive: join(simRoot(root), 'status-archive') },
     ];
-    const result = { moved: [] as string[], temps: [] as string[], kept: 0, failed: 0 };
-    for (const dir of [practiceRoot(root), liveRoot(root), liveStatusDir(root)]) {
+    const result = { moved: [] as string[], temps: [] as string[], logs: [] as string[], kept: 0, failed: 0 };
+    const left = [
+        ...[practiceRoot(root), liveRoot(root), liveStatusDir(root)].map(dir => ({ dir, files: TEMP_FILE, ageMs: TEMP_FILE_MAX_AGE_MS, removed: result.temps })),
+        { dir: join(practiceRoot(root), 'swarm-logs'), files: PROCESS_LOG, ageMs: PROCESS_LOG_MAX_AGE_MS, removed: result.logs },
+    ];
+    for (const { dir, files, ageMs, removed } of left) {
         if (!existsSync(dir)) continue;
-        for (const file of readdirSync(dir).filter(f => TEMP_FILE.test(f))) {
+        for (const file of readdirSync(dir).filter(f => files.test(f))) {
             const path = join(dir, file);
             try {
                 const st = statSync(path);
-                if (!st.isFile() || now - st.mtimeMs < TEMP_FILE_MAX_AGE_MS) continue;
+                if (!st.isFile() || now - st.mtimeMs < ageMs) continue;
                 if (!opts.dry) rmSync(path);
-                result.temps.push(file);
+                removed.push(file);
             } catch { result.failed++; }
         }
     }
@@ -79,5 +87,5 @@ export function pruneStatus(root: string, opts: { now?: number; maxAgeMs?: numbe
 if (import.meta.main) {
     const apply = process.argv.includes('--apply');
     const r = pruneStatus(resolve(import.meta.dir, '../../..'), { dry: !apply });
-    console.log(`RESULT ok status-prune ${apply ? 'moved' : 'would move'} ${r.moved.length} rows, kept ${r.kept}, ${apply ? 'removed' : 'would remove'} ${r.temps.length} temp files${r.failed ? `, ${r.failed} failed` : ''}`);
+    console.log(`RESULT ok status-prune ${apply ? 'moved' : 'would move'} ${r.moved.length} rows, kept ${r.kept}, ${apply ? 'removed' : 'would remove'} ${r.temps.length} temp files and ${r.logs.length} process logs${r.failed ? `, ${r.failed} failed` : ''}`);
 }
