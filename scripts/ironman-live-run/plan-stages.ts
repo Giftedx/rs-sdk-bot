@@ -1583,8 +1583,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-troll-chain': agilityTo99,
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
+    // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,
+    // and from the Goblin Village, where the row starts, the two walks cost the same.
     'all-strings': {
-        'flax-bowstrings': spec => ({ ...stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), checkSaves: stringCheck(ALL_BOW_STRINGS) }),
+        'flax-bowstrings': spec => ({
+            ...stepSetting(stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), ' crafting bowstrings ', 'SPIN_SITE=gnome'),
+            checkSaves: stringCheck(ALL_BOW_STRINGS),
+        }),
     },
     // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
     // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.

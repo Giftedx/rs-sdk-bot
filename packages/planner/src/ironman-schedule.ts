@@ -1658,8 +1658,9 @@ const SHORT_ROW_CASTS = 20;
 const GNOME_25_TICKS = 162;
 /** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
 export const ALL_BOW_STRINGS = 476;
-/** 128 more strings at Seers' Village, and the pace of the willow row with a string for each bow. */
-const ALL_STRINGS_TICKS = 650, ALL_STRINGS_WILLOW_PACE = 1.27;
+/** 128 more strings at the Gnome Stronghold: 3,531, 3,546 and 3,549 ticks for 476 (hosted runs 51776887548 and 51776897765)
+ *  against 2,580 for 348. And the pace of the willow row with a string for each bow. */
+const ALL_STRINGS_TICKS = 960, ALL_STRINGS_WILLOW_PACE = 1.27;
 /** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
  *  extra:smith-forging-walk, hosted run 51275484044). */
 const FORGING_LAWS_TICKS = 279;

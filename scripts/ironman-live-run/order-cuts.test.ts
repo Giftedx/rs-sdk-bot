@@ -281,8 +281,9 @@ describe('the cuts of an account order', () => {
     test('all-strings spins a string for each willow longbow, so that the willow row drops none', () => {
         const flax = (cuts: string[]) => texts('flax-bowstrings', cuts)[0]!;
         expect(parseStep(flax([])).env.PRODUCT_TARGET).toBe('348');
-        expect(parseStep(flax(['all-strings'])).env.PRODUCT_TARGET).toBe(String(ALL_BOW_STRINGS));
-        // 28 free slots a load at the Seers' Village wheel.
+        expect(parseStep(flax(['all-strings'])).env).toMatchObject({ PRODUCT_TARGET: String(ALL_BOW_STRINGS), SPIN_SITE: 'gnome' });
+        expect(parseStep(flax([])).env).not.toHaveProperty('SPIN_SITE');
+        // 28 free slots a load at the wheel.
         expect(ALL_BOW_STRINGS % 28).toBe(0);
         // The row starts at about 15,800 XP with 121 banked bows, and two strings stay in the bank.
         const logs = (strings: number) => willowLogsForBankStrings(15_800 + 121 * WILLOW_LONGBOW_CUT_XP, xpForLevel(99), strings - 2, 121);
