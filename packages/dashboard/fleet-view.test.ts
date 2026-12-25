@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {dashboardStatuses,fleetSidesView,healthObservation,localDisplayNames,normalizeLegacySkills,remoteBots,scoreboardView,SIDE_SYNC_MS} from './fleet-view';
+import {dashboardStatuses,fleetSidesView,healthObservation,localDisplayNames,normalizeLegacySkills,remoteBots,rowOrder,scoreboardView,SIDE_SYNC_MS} from './fleet-view';
 import {questProgress} from './goal-details';
 import {questDefinitions} from '../core/src/quest-status';
 
@@ -28,6 +28,13 @@ test('quest totals follow the owner ledger when legacy coverage disagrees',()=>{
   goals:{version:1,quests:{complete:45,total:68}}};
  expect((scoreboardView(raw) as any).quests).toEqual({live:45,total:68});
  expect((scoreboardView({...raw,goals:{version:1,quests:{complete:0,total:68}}}) as any).quests).toEqual({live:0,total:68});
+});
+
+test('the rows keep their places while the accounts in play write new statuses',()=>{
+ const rows=(times:number[])=>[{name:'Main',reserved:true,inWorld:true,at:9},{name:'Practice',practice:true,at:8},{name:'Old',at:1},{name:'Late',at:2},{name:'Feed',seenInFeed:true},
+  {name:'Fresh',fresh:true,at:times[0]},{name:'Early',fresh:true,at:times[1]},{name:'Zed',inWorld:true,at:times[2]},{name:'Ann',inWorld:true,at:times[3]}].sort(rowOrder).map(b=>b.name);
+ expect(rows([10,20,30,40])).toEqual(['Ann','Zed','Early','Fresh','Feed','Late','Old','Practice','Main']);
+ expect(rows([40,30,20,10])).toEqual(rows([10,20,30,40]));
 });
 
 test('fleet sides give each side its sync age, accounts, total levels and coins; late orders and sides are marked; done orders drop out',()=>{
