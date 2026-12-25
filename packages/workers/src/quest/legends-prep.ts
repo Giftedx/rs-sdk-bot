@@ -37,6 +37,7 @@ import {
     lundailShelfCost,
 } from '../market/lundail-shelf';
 import { withdrawManyFast } from '../../../core/src/bank-fast';
+import { onCourse } from '../agility/courses';
 import { combatTargetFinished, createTaverleyTravel, createYanilleTravel, inYanilleDungeon } from '../combat/melee-gather';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../combat/tick-combat';
 import {
@@ -780,6 +781,44 @@ export function onLundailWay(p: LevelPos): boolean {
     return !!p && p.level === 0 && p.worldX >= 3085 && p.worldX <= 3165 && p.worldZ >= 3915 && p.worldZ <= 3965;
 }
 
+/** The Wilderness Agility course with the pit below its rope swing (maps/m46_161.jm2), and the way between it and Lundail's hut. */
+export function onWildLapsWay(p: LevelPos): boolean {
+    return !!p && p.level === 0 && p.worldX >= 2985 && p.worldX < 3085
+        && ((p.worldZ >= 3905 && p.worldZ <= 3970) || (p.worldX <= 3015 && p.worldZ >= 10335 && p.worldZ <= 10370));
+}
+
+export interface WildLaps {
+    /** The laps that are still to run when the ridge of the course is crossed `crossings` more times (courses.ts wildernessLapsTo). */
+    left: (crossings: number) => number;
+    /** Runs `n` laps from where the player stands. */
+    run?: (n: number) => Promise<{ ok: boolean; detail: string }>;
+}
+
+/**
+ * Laps of the Wilderness Agility course from Lundail's hut, or from the tile on the way where a trip stopped, and back
+ * over the ridge. The pack holds the slash item and food, because Gundai banked the rest. Laps that fail end here: the
+ * trip goes on without them.
+ */
+export async function wildernessLaps(q: QuestPrepHandle, { left, run }: WildLaps): Promise<void> {
+    const onLaps = () => onCourse('wilderness', q.pos()!) || z(q) > 10000;
+    const lapsOf = run ?? (async (n: number) => (await import('../agility/runner')).runAgilitySession(q.s,
+        { course: 'wilderness', targetLevel: 99, maxLaps: n, stopOnMaxLaps: true, maxTicks: 400 + 150 * n, env: {} }));
+    const start = q.s.tick(), xp0 = q.s.sdk.getSkillXp('Agility') ?? 0;
+    let laps = 0, why: string | undefined;
+    // A slip at the rope swing costs the bonus of its lap, so count again after the laps.
+    for (let n = left(onLaps() ? 1 : 2), round = 0; n > 0 && round < 4 && !why; n = left(1), round++) {
+        const r = await lapsOf(n);
+        if (r.ok) laps += n;
+        else why = r.detail.slice(0, 300);
+    }
+    // The gate on the north side runs the player over the ridge to the door south of it (open_course_gates). A slip ends
+    // in the wolf pit, which is open to the east.
+    if (onCourse('wilderness', q.pos()!)) {
+        await opUntilLoc(q, 'wilderness course gate', { id: 2307, x: 2998, z: 3931 }, 1, () => !onCourse('wilderness', q.pos()!) && (z(q) <= 3917 || x(q) !== 2998));
+    }
+    console.log(`LUNDAIL_LAPS ${JSON.stringify({ laps, ticks: q.s.tick() - start, xp: (q.s.sdk.getSkillXp('Agility') ?? 0) - xp0, left: left(0), at: [x(q), z(q)], ...(why ? { why } : {}) })}`);
+}
+
 const wornIds = (q: QuestPrepHandle): number[] => (q.st()?.equipment ?? []).map((e: any) => e?.id).filter((id: unknown): id is number => typeof id === 'number');
 /** The slash weapon or knife that the player has with him. */
 function carriedSlash(q: QuestPrepHandle): number | undefined {
@@ -817,16 +856,23 @@ export async function lundailWayIn(q: QuestPrepHandle, slashId: number): Promise
     await opUntilLoc(q, 'lundail ladder down', { id: 2871, x: 3091, z: 3957 }, 1, () => z(q) > 4600);
 }
 
-/** From the cellar, or from the tile on the way where a trip stopped, back to Ardougne. */
-export async function lundailWayOut(q: QuestPrepHandle, slashId: number): Promise<void> {
+/** From the cellar, or from the tile on the way where a trip stopped, back to Ardougne, with the laps of `laps` before the lever. */
+export async function lundailWayOut(q: QuestPrepHandle, slashId: number, laps?: WildLaps): Promise<void> {
     if (inLundailCellar(q.pos())) {
         await fromBank(q, () => q.walk('to lundail ladder up', [{ x: 2542, z: 4714, tol: 2 }]));
         if (slashId !== LUNDAIL_KNIFE) await equipFirstOwned(q, [slashId]);
         await opUntilLoc(q, 'lundail ladder up', { id: 2872, x: 2542, z: 4713 }, 1, () => z(q) < 4600);
     }
-    await slashLundailWeb(q, slashId, 'lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
-    await slashLundailWeb(q, slashId, 'lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
-    if (z(q) > 3950) {
+    if (!onWildLapsWay(q.pos())) {
+        await slashLundailWeb(q, slashId, 'lundail web 3 out', 3093, 3957, 3094, 3957, () => x(q) >= 3094);
+        await slashLundailWeb(q, slashId, 'lundail web 2 out', 3095, 3957, 3096, 3957, () => x(q) >= 3096);
+    }
+    if (laps && (z(q) > 3950 || onWildLapsWay(q.pos()))) {
+        await wildernessLaps(q, laps);
+        // A death on the course ends in Lumbridge, on this side of the lever.
+        if (z(q) < 3500) return;
+    }
+    if (z(q) > 3950 || onWildLapsWay(q.pos())) {
         const gate = [{ x: 3111, z: 3955, tol: 2 }, { x: 3129, z: 3957, tol: 2 }, { x: 3158, z: 3952, tol: 1 }].filter((p) => p.x > x(q));
         if (gate.length) await q.walk('to wildy web 1 out', gate);
         await slashLundailWeb(q, slashId, 'lundail web 1 out', 3158, 3951, 3158, 3950, () => z(q) <= 3950);
@@ -839,9 +885,9 @@ export async function lundailWayOut(q: QuestPrepHandle, slashId: number): Promis
  * The bank that a Lundail trip plans from. A trip that stopped goes on where it stands: with its coins in the pack it goes
  * down to Gundai, whose bank in the cellar is the account's own, and without them back to Ardougne.
  */
-export async function lundailStartBank(q: QuestPrepHandle): Promise<Record<number, number>> {
-    const slash = onLundailWay(q.pos()) ? carriedSlash(q) : undefined;
-    if (slash !== undefined) await (q.has(LEGENDS_ITEMS.coins) ? lundailWayIn : lundailWayOut)(q, slash);
+export async function lundailStartBank(q: QuestPrepHandle, laps?: WildLaps): Promise<Record<number, number>> {
+    const slash = onLundailWay(q.pos()) || (laps && onWildLapsWay(q.pos())) ? carriedSlash(q) : undefined;
+    if (slash !== undefined) await (q.has(LEGENDS_ITEMS.coins) ? lundailWayIn(q, slash) : lundailWayOut(q, slash, laps));
     return inLundailCellar(q.pos()) ? openGundaiBank(q) : openBankChecked(q, 'lundail laws start');
 }
 
@@ -876,6 +922,8 @@ export interface AcquireLundailOptions {
         alchPlan: ReadonlyArray<{ id: number; name: string; count: number }>;
     };
     onGundaiBanked?: (info: { bank: Record<number, number>; alchCasts: number; naturesBought: number }) => void;
+    /** Laps of the Wilderness Agility course on the way out. */
+    laps?: WildLaps;
 }
 
 /** One Lundail trip from an open bank. In the cellar (Gundai's bank open, lundailStartBank) it has no way in left, and always takes the way out. */
@@ -1045,10 +1093,16 @@ export async function acquireCosmicRunes(
     } else if (wants) {
         await fromBank(q, () => q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]));
         await buyRunes(extraShort);
+        if (opts.laps) {
+            // A death on the course loses what the pack holds.
+            await openGundaiBank(q);
+            await depositAllExcept(q, new Set<number>([slashId, ...wantFood.map((f) => f.id)]));
+            opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts: 0, naturesBought: 0 });
+        }
     } else {
         opts.onGundaiBanked?.({ bank: bankCounts(q.s), alchCasts: 0, naturesBought: 0 });
     }
-    await lundailWayOut(q, slashId);
+    await lundailWayOut(q, slashId, opts.laps);
 }
 
 async function acquireRuneAxe(q: QuestPrepHandle, bank: Readonly<Record<number, number>>): Promise<void> {

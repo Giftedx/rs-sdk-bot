@@ -1480,11 +1480,18 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 }
 
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
+/** The gnome course to Agility 99, about 62 XP a tick. */
+export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
         // The arrows of the kills to Ranged 99, without those of the bones.
         'ranged-dragons': spec => stepTexts(spec, { [CAMP_ARROW_STEP]: `${CAMP_ARROW_STEP} CAMP_BONES=0`, [PRAYER_DRAGON_STEP]: CAMP_99_STEP }),
+    },
+    'trials-late': {
+        'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
+        // Laps that failed on the way from Lundail leave Agility short after the last quest that trains it.
+        'qp-troll-chain': spec => ({ ...spec, steps: [...spec.steps, AGILITY_99_STEP] }),
     },
 };
 
@@ -1494,11 +1501,26 @@ function stepTexts(spec: StepRow, texts: Readonly<Record<string, string>>): Step
     return { ...spec, steps: spec.steps.map(s => (texts[s.text] === undefined ? s : { ...s, text: texts[s.text]! })) };
 }
 
+/** `spec` with `setting` at the end of each step of `script`. The row must have one. */
+function stepSetting(spec: StepRow, script: string, setting: string): StepRow {
+    if (!spec.steps.some(s => s.text.includes(script))) throw new Error(`order cut: no step of ${script}`);
+    return { ...spec, steps: spec.steps.map(s => (s.text.includes(script) && !s.text.includes(setting) ? { ...s, text: `${s.text} ${setting}` } : s)) };
+}
+
+/** The quests that the cuts of an order move past Legends' Quest. The rows before it wait for a level 99, so the XP of these comes too late to count. */
+export function lateQuests(order: readonly string[], cuts: readonly string[]): string[] {
+    const legends = order.indexOf('legends-quest'), tables = questMoves(order);
+    return questMoves(order, cuts).filter(m => !tables.includes(m) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
+}
+
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
-    const spec = movedRowSpec(row, order, cuts);
-    return spec && 'steps' in spec ? cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec) : spec;
+    let spec = movedRowSpec(row, order, cuts);
+    if (!spec || !('steps' in spec) || !cuts.length) return spec;
+    spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
+    const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
+    return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;
 }
 
 /** The spec of `row` with the quest moves alone: the steps of a moved quest leave `from` and close `to`, or open it (`first`).

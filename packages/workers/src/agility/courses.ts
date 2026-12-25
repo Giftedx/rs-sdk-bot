@@ -1,4 +1,5 @@
 // Agility course definitions, progressive tier selection, resume positions, and obstacle settlement rules.
+import { xpForLevel } from '../../../core/src/xp-curve';
 import { canonicalCourseName, type AgilityCourseId, type AgilityOptions, type Course, type CourseDefinition, type Step } from './types';
 
 export type Pos = { worldX: number; worldZ: number; level: number };
@@ -198,6 +199,24 @@ export const WILDERNESS_PROGRESS_ORDER: Readonly<Record<string, number>> = {
     log: 4,
     rocks: 5,
 };
+
+/** Agility XP of one lap of the Wilderness course, and of its ridge one way (wilderness_course.rs2 at the server's 25x). */
+export const WILDERNESS_LAP_XP = 14_285, WILDERNESS_RIDGE_XP = 375;
+/** Agility XP that the quests from Underground Pass to Troll Romance and the Fremennik Trials give at their ends, by journal name. */
+export const QUEST_AGILITY_XP: Readonly<Record<string, number>> = { 'Underground Pass': 75_000, Regicide: 343_750, 'Troll Romance': 200_000, 'The Fremennik Trials': 70_310 };
+/** The obstacles inside those quests gave 7,075 XP and more in six route runs (seeds 7, 8 and 9). */
+export const QUEST_OBSTACLE_AGILITY_XP = 6_500;
+
+/** Agility XP still to come from quests: `done` tells whether a quest is complete, and a quest of `late` comes too late to count. */
+export function pendingQuestAgilityXp(done: (quest: string) => boolean, late: ReadonlySet<string> = new Set()): number {
+    const open = Object.entries(QUEST_AGILITY_XP).filter(([name]) => !done(name) && !late.has(name));
+    return open.length ? open.reduce((sum, [, xp]) => sum + xp, QUEST_OBSTACLE_AGILITY_XP) : 0;
+}
+
+/** The laps of the Wilderness course from `xp` to `toLevel` when `pending` XP still comes from quests and the ridge is crossed `crossings` more times. */
+export function wildernessLapsTo(xp: number, toLevel: number, pending: number, crossings = 0): number {
+    return Math.max(0, Math.ceil((xpForLevel(toLevel) - xp - pending - crossings * WILDERNESS_RIDGE_XP) / WILDERNESS_LAP_XP));
+}
 
 export function nextWildernessProgress(progress: number, stepName: string): number {
     const n = WILDERNESS_PROGRESS_ORDER[stepName] ?? 0;

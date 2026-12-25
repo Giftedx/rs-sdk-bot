@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
-import { type AccountView, legendsFourthPick, purchaseCost, stepDecision } from './plan-row-live';
+import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision } from './plan-row-live';
 import {
-    CAMP_99_STEP, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages,
-    runeHolds, usePlanAccount,
+    AGILITY_99_STEP, CAMP_99_STEP, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
+    planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
+import { parseStep } from '../../packages/core/src/chain-step';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
 function asAccount<T>(account: string, read: () => T): T {
@@ -111,6 +113,40 @@ describe('the cuts of an account order', () => {
             expect(next.pick).toEqual({ pick: 'Herblore', shortXp: 59_708 });
             expect(next.limit).toBeGreaterThan(70_000);
         }
+    });
+
+    const NEXT = loadIronmanAccountOrder('HardRockCafe')!;
+    /** The quest points at the end of `row` with these cuts. */
+    const qpAfter = (cuts: string[], row: string) => {
+        const { order } = simulateIronmanSchedule(NEXT, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+        return order.slice(0, order.findIndex(s => s.id === row) + 1).reduce((sum, s) => sum + s.qpGained, 0);
+    };
+
+    test('trials-late plays the Fremennik Trials before Throne of Miscellania and runs their Agility XP on the Wilderness course', () => {
+        const cuts = ['trials-late', 'pirate-early'];
+        expect(texts('qp-frem-ikov-misc', cuts).filter(t => t.includes('viking'))).toEqual([]);
+        const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
+        expect(at('sweep viking')).toBeGreaterThan(-1);
+        expect(at('sweep misc')).toBeGreaterThan(at('sweep viking'));
+        expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
+        expect(lateQuests(NEXT, [])).toEqual([]);
+        const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!);
+        expect(trip.env).toMatchObject({ LAPS_TO_AGILITY: '99', LATE_QUESTS: 'The Fremennik Trials' });
+        expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env).not.toHaveProperty('LAPS_TO_AGILITY');
+        // The gnome course trains what laps that failed left open, and costs nothing at Agility 99.
+        expect(texts('qp-troll-chain', cuts).at(-1)).toBe(AGILITY_99_STEP.text);
+        expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) })).run).toBe(false);
+        expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) - 1 })).run).toBe(true);
+        // Legends' Quest opens at 107 points: Pirate's Treasure gives two of the three that wait.
+        expect(() => qpAfter(['trials-late'], 'qp-morytania-chain')).toThrow('legends-quest requires 107 QP (have 105)');
+        expect(qpAfter(cuts, 'qp-morytania-chain')).toBe(107);
+        expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {
+        const late = asAccount('HardRockCafe', () => alchLundailStep().late);
+        expect([...late]).toEqual(lateQuests(NEXT, loadIronmanAccountCuts('HardRockCafe')));
+        expect([...asAccount('HaggisNew', () => alchLundailStep().late)]).toEqual([]);
     });
 
     test('the next account plays every planner row once', () => {

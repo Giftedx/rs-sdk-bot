@@ -57,8 +57,8 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_AIRS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
-import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_AIRS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planCuts, planOrder, planRowInfo, planRowSpec, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { parseLateQuests, pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
 import { legendsRowCoins, legendsRubySoldOut } from '../../packages/workers/src/quest/legends-helpers';
@@ -593,8 +593,8 @@ export const FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 10, 1, 2);
 export const ZAFF_FIRE_STAFF_PRICE = shopUnitPrice(1500, 1000, 20, 1, 2);
 /** The Lundail step of magic-alch-lundail: the laws it holds, NATURES_TO_LEVEL, and its RUNES_HELD lines. Without
  *  RUNES_HELD the step buys the preset runes instead (lundail-laws.ts lundailTripRunes). */
-export function alchLundailStep(): { laws: number; toLevel: number; held: Record<number, number> | undefined } {
-    const spec = PLAN_ROWS['magic-alch-lundail'];
+export function alchLundailStep(): { laws: number; toLevel: number; held: Record<number, number> | undefined; late: ReadonlySet<string> } {
+    const spec = planRowSpec('magic-alch-lundail', planOrder(), planCuts());
     const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('lundail-laws.ts')) : undefined;
     const parsed = step ? parseStep(step.text) : undefined;
     const toLevel = Number(parsed?.env.NATURES_TO_LEVEL ?? NaN);
@@ -602,7 +602,7 @@ export function alchLundailStep(): { laws: number; toLevel: number; held: Record
     const held = parsed.env.RUNES_HELD
         ? Object.fromEntries(parsed.env.RUNES_HELD.split(',').filter(Boolean).map(p => p.split(':').map(Number) as [number, number]))
         : undefined;
-    return { laws: Number(parsed.args[0] ?? 0), toLevel, held };
+    return { laws: Number(parsed.args[0] ?? 0), toLevel, held, late: parseLateQuests(parsed.env.LATE_QUESTS) };
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
@@ -687,7 +687,7 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // 2 Ardougne Teleport laws the trip spends (legends-prep.ts lundailTravelLaws).
         const step = alchLundailStep();
         const staff = FIRE_STAVES.some(id => have(id) > 0) ? 0 : FIRE_STAFF_PRICE;
-        const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()));
+        const magicXp = (view.skills.Magic ?? 0) + pendingQuestMagicXp(q => view.completeQuests.has(q.toLowerCase()), step.late);
         const natures = Math.max(0, lundailAlchCasts(magicXp, step.toLevel) - have(NATURE_RUNE));
         const lines = step.held ? Object.entries(step.held).map(([id, n]) => [Number(id), n] as const) : [...lundailPresetRunes(QUEST_PRESETS as any)];
         const presets = lines.reduce((n, [id, want]) => n + lundailShelfCost(id, Math.max(0, want - have(id))), 0);

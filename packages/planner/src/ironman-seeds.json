@@ -887,7 +887,9 @@
   "cuts": {
     "HardRockCafe": [
       "camp-99",
-      "bone-yard"
+      "bone-yard",
+      "trials-late",
+      "pirate-early"
     ]
   },
   "next": [

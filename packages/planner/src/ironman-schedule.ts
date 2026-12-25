@@ -1630,12 +1630,31 @@ export interface OrderCut {
 /** The Ranged XP of the root hunt of Temple of Ikov with a magic shortbow: about 116 hobgoblins and ice spiders shot
  *  instead of cut (frem-ikov-misc-prep.ts). The hunt shoots when arrows-own stands before qp-frem-ikov-misc. */
 export const BOW_HUNT_RANGED_XP = 351_000;
+/** The XP that the Fremennik Trials give in each of ten skills (quest_viking.rs2). Agility alone is below 99 by then. */
+export const TRIALS_XP = 70_310;
+/** The way from Lundail's hut to the Wilderness Agility course and back, and four laps of it (extra:lundail-wild-laps). */
+const WILD_LAPS_TICKS = 385;
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
+const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
+/** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
+const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
     'bone-yard': {},
+    // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
+    // the way from Lundail give the Agility XP in about an eighth of the ticks.
+    'trials-late': {
+        moves: [{ quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late',
+            xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) }],
+        rows: { 'magic-alch-lundail': row => ({ ...moreXp('agility', TRIALS_XP)(row),
+            setupTicks: { ...row.setupTicks!, floor: row.setupTicks!.floor + WILD_LAPS_TICKS, realistic: row.setupTicks!.realistic + WILD_LAPS_TICKS } }) },
+    },
+    'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
+    'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
+    // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
+    'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
@@ -1650,9 +1669,10 @@ function orderCuts(cuts: readonly string[]): OrderCut[] {
 export function questMoves(order: readonly string[], cuts: readonly string[] = []): readonly QuestMove[] {
     const late = order.indexOf('qp-free-late');
     const skillsFirst = ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+    // Each quest moves once: the first cut that names it, then SKILLS_FIRST_MOVES.
     const own = orderCuts(cuts).flatMap(c => c.moves ?? []);
     if (!own.length) return skillsFirst;
-    return [...own, ...skillsFirst.filter(m => !own.some(o => o.quest === m.quest))];
+    return [...own, ...skillsFirst].filter((m, i, all) => all.findIndex(o => o.quest === m.quest) === i);
 }
 
 const movedLists = new WeakSet<readonly IronmanActivity[]>();

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLapsToAgility, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -18,11 +18,13 @@ import {
     lundailWayIn,
     lundailWayOut,
     onLundailWay,
+    onWildLapsWay,
     openGundaiBank,
     pickArdyLeverDialogOption,
     pullArdyLever,
 } from '../../packages/workers/src/quest/legends-prep';
-import { HIGH_ALCH_XP, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { HIGH_ALCH_XP, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost, parseLateQuests, pendingQuestMagicXp } from '../../packages/workers/src/market/lundail-shelf';
+import { pendingQuestAgilityXp, WILDERNESS_LAP_XP, WILDERNESS_RIDGE_XP, wildernessLapsTo } from '../../packages/workers/src/agility/courses';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
@@ -229,11 +231,12 @@ function lundailWorld(x: number, z: number, worn: number) {
         for (let k = Math.min(from, to); k < Math.max(from, to); k++) if (locs.includes(webs[k]!)) throw Error(`web ${k + 1} stands on the way to ${p.x},${p.z}`);
         Object.assign(at, { worldX: p.x, worldZ: p.z });
     };
-    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311] };
+    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311], 2307: [2998, 3916] };
     const st = () => ({ tick: 1, player: at, equipment: [{ id: worn }], nearbyNpcs: [], gameMessages: [], bank: { isOpen: false, items: [] } });
     const q = {
         s: {
-            sdk: { getState: st, getSkill: () => ({ baseLevel: 99 }) },
+            sdk: { getState: st, getSkill: () => ({ baseLevel: 99 }), getSkillXp: () => 315_612 },
+            tick: () => 1,
             direct: async (a: { type: string; x: number; z: number }) => { if (a.type === 'walkTo') go(a); },
         },
         st, inv: () => [], has: () => false, cnt: () => 0, hp: () => 99, pos: () => at, lvl: () => 0,
@@ -248,7 +251,9 @@ function lundailWorld(x: number, z: number, worn: number) {
         },
         fail: async (msg: string) => { throw Error(msg); },
     };
-    return { q: q as unknown as QuestPrepHandle, labels, at };
+    // The two webs of the hut stand no more for a player who came through them.
+    const open = () => { for (const w of webs.slice(1)) locs.splice(locs.indexOf(w), 1); };
+    return { q: q as unknown as QuestPrepHandle, labels, at, open };
 }
 const RUNE_SCIMITAR = 1333, ARDOUGNE_LEVER = { worldX: 2562, worldZ: 3311 };
 
@@ -263,6 +268,73 @@ test('from each place where a Lundail trip can stop, the way in ends in the cell
         expect(outward.at).toMatchObject(ARDOUGNE_LEVER);
     }
     for (const [x, z] of [[2561, 3311], [3185, 3440], [3091, 3500]] as const) expect(onLundailWay({ worldX: x, worldZ: z, level: 0 })).toBe(false);
+});
+
+/** Laps in the fake world: each takes the player from the start of the course to the foot of its rocks. */
+function fakeLaps(world: ReturnType<typeof lundailWorld>, laps: number, fail?: string) {
+    let left = laps;
+    return {
+        left: () => left,
+        run: async (n: number) => {
+            world.labels.push(`laps ${n}`);
+            if (fail) return { ok: false, detail: fail };
+            left -= n;
+            Object.assign(world.at, { worldX: 2995, worldZ: 3933 });
+            return { ok: true, detail: 'done' };
+        },
+    };
+}
+
+test('the laps of the Wilderness course lie between the webs of the hut and the lever, and a stopped trip goes on with them', async () => {
+    const out = ['to lundail ladder up', 'op 2872', 'op 733', 'op 733', 'laps 4', 'op 2307', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815'];
+    const cellar = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    await lundailWayOut(cellar.q, RUNE_SCIMITAR, fakeLaps(cellar, 4));
+    expect(cellar.labels).toEqual(out);
+    expect(cellar.at).toMatchObject(ARDOUGNE_LEVER);
+    // On the course, in its pit and in the wolf pit the webs of the hut are behind the player.
+    for (const [x, z] of [[2996, 3955], [3004, 10357], [3001, 3923], [3040, 3928]] as const) {
+        expect(onWildLapsWay({ worldX: x, worldZ: z, level: 0 })).toBe(true);
+        const world = lundailWorld(x, z, RUNE_SCIMITAR);
+        world.open();
+        await lundailWayOut(world.q, RUNE_SCIMITAR, fakeLaps(world, 2));
+        expect(world.labels.slice(0, 2)).toEqual(['laps 2', 'op 2307']);
+        expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+    }
+    for (const [x, z] of [[3096, 3957], [2561, 3311], [2543, 4713]] as const) expect(onWildLapsWay({ worldX: x, worldZ: z, level: 0 })).toBe(false);
+    // With no lap left to run the trip goes to the lever at once.
+    const done = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    await lundailWayOut(done.q, RUNE_SCIMITAR, fakeLaps(done, 0));
+    expect(done.labels).toEqual(out.filter((l) => !['laps 4', 'op 2307'].includes(l)));
+});
+
+test('laps that fail leave the trip its way out, and a death on the course ends it in Lumbridge', async () => {
+    const tired = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    await lundailWayOut(tired.q, RUNE_SCIMITAR, fakeLaps(tired, 4, 'low HP: no owned food'));
+    expect(tired.labels.filter((l) => l.startsWith('laps'))).toEqual(['laps 4']);
+    expect(tired.at).toMatchObject(ARDOUGNE_LEVER);
+    const dead = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    const laps = fakeLaps(dead, 4);
+    await lundailWayOut(dead.q, RUNE_SCIMITAR, { ...laps, run: async (n) => { await laps.run(n); Object.assign(dead.at, { worldX: 3222, worldZ: 3218 }); return { ok: false, detail: 'died' }; } });
+    expect(dead.at).toMatchObject({ worldX: 3222, worldZ: 3218 });
+    expect(dead.labels.at(-1)).toBe('laps 4');
+});
+
+test('the alch row runs the laps that the quests to Troll Romance leave to Agility 99', () => {
+    const pending = (late: string[]) => pendingQuestAgilityXp(() => false, new Set(late));
+    // The Agility XP of six route runs at the row: 315,612 to 316,000.
+    for (const xp of [315_612, 316_000]) expect(wildernessLapsTo(xp, 99, pending(['The Fremennik Trials']), 2)).toBe(4);
+    expect(wildernessLapsTo(315_612, 99, pending([]), 2)).toBe(0);
+    // One lap without its bonus leaves one more to run.
+    const after = 315_612 + 4 * WILDERNESS_LAP_XP + WILDERNESS_RIDGE_XP;
+    expect(wildernessLapsTo(after, 99, pending(['The Fremennik Trials']), 1)).toBe(0);
+    expect(wildernessLapsTo(after - 12_472, 99, pending(['The Fremennik Trials']), 1)).toBe(1);
+    // Every quest done: the course alone trains the rest.
+    expect(pendingQuestAgilityXp(() => true)).toBe(0);
+    expect(parseLapsToAgility(undefined)).toBeUndefined();
+    expect(parseLapsToAgility('99')).toBe(99);
+    expect(() => parseLapsToAgility('40')).toThrow('LAPS_TO_AGILITY');
+    expect([...parseLateQuests('Horror from the Deep, The Fremennik Trials')]).toEqual(['Horror from the Deep', 'The Fremennik Trials']);
+    expect(pendingQuestMagicXp(() => false, parseLateQuests('Horror from the Deep'))).toBe(pendingQuestMagicXp(() => false) - 116_550);
 });
 
 test('a trip that stopped in the cellar with nothing left to buy leaves by the ladder, not by the Ardougne lever', async () => {
