@@ -71,10 +71,13 @@ export function spareGear(view: SpareAlchView) {
         && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
 }
 
+/** The counts that spareGear reads: its items and the weapons that they need beside them. */
+export const spareGearCounts = (own: (id: number) => number): Map<number, number> =>
+    new Map(SPARE_ALCH_ITEMS.flatMap(i => [i.id, ...(i.insteadOf ?? [])]).map(id => [id, own(id)]));
+
 /** The worn items that spareGear can sell. The guild visit reads the bank and the pack, so it takes these off first. */
 export function wornSpareGear(worn: readonly number[], view: Pick<SpareAlchView, 'skills' | 'completeQuests'>): number[] {
-    const all = SPARE_ALCH_ITEMS.flatMap(i => [i.id, ...(i.insteadOf ?? [])]);
-    const spare = new Set(spareGear({ ...view, coins: 0, ownedCounts: new Map(all.map(id => [id, 1])) }).map(i => i.id));
+    const spare = new Set(spareGear({ ...view, coins: 0, ownedCounts: spareGearCounts(() => 1) }).map(i => i.id));
     return worn.filter(id => spare.has(id));
 }
 
@@ -343,7 +346,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
     const own = (id: number) => countById(rows, id) + held(id);
     const staffId = SELF_FUND_FIRE_STAVES.find(id => worn(id) || own(id) > 0);
-    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, new Map(SPARE_ALCH_ITEMS.map(i => [i.id, own(i.id)]))))) : [];
+    const plan = o.alch && staffId !== undefined ? guildAlchPlan(own, spareGear(gearView(s, spareGearCounts(own)))) : [];
     const lines = guildRunesShort(own, o);
     const take = [{ id: COINS, amount: countById(rows, COINS) },
         ...(plan.length ? [{ id: NATURE_RUNE, amount: Math.min(countById(rows, NATURE_RUNE), sumCounts(plan)) }] : []),
@@ -365,7 +368,8 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
         if (!held(NATURE_RUNE)) {
             if (!await open()) break;
             let got = 0;
-            try { got = await buy(NATURE_RUNE, want); } finally { await s.bot.closeShop(); }
+            // A cast pays back more than its rune, so the kept coins can pay for it.
+            try { got = await buyGuildRune(s, NATURE_RUNE, want); } finally { await s.bot.closeShop(); }
             if (got < 1) break;
             natures += got;
         }
