@@ -67,7 +67,7 @@ test('public scoring changes the two finish gates without changing the historica
     // quest is done, and the public plan still owes Fenkenstrain at the purse wall.
     const oldRows = new Set(old.order.map(s => s.id));
     expect(result.order.filter(s => oldRows.has(s.id)).map(s => [s.id, s.workTicks])).toEqual(old.order.map(s => [s.id, s.workTicks]));
-    const oldSkills = new Set(old.boards.map(b => b.id).filter(id => id !== 'overall' && id !== 'questpoints'));
+    const oldSkills = new Set<string>(old.boards.map(b => b.id).filter(id => id !== 'overall' && id !== 'questpoints'));
     const finishes = result.boards.filter(b => oldSkills.has(b.id)).reduce((sum, b) => sum + b.finish!, 0);
     expect(result.boardTickSum).toBe(finishes + fenk!.end + 2 * slayer!.end);
     const swapped = [...ids.slice(0, -2), ...ids.slice(-2).reverse()];
