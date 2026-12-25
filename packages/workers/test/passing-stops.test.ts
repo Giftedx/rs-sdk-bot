@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'bun:test';
-import { aemadShort, aggieCheeseStop, bearDue, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HUDO_COINS, hudoShort, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { loadItems } from '../../knowledge/src/runtime-catalog';
+import { shopRules } from '../src/market/shop-price';
+import { aemadShort, aemadStop, aggieCheeseStop, bearDue, BETTY_SHOP, bettyPurse, bettySale, bettyTrade, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, HUDO_COINS, hudoShort, montaiWantsLogs, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, RAW_BEAR, RAW_RAT, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort, waterfallKitStop, WYDIN_ERRANDS, wydinShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -143,15 +146,52 @@ describe('passing stops', () => {
         expect(plan(null, {})).toEqual([]);
     });
 
-    test('a new account buys the rope and two earth runes of Waterfall Quest with its 25 coins', () => {
-        const waterfall = (state: string) => [{ name: 'Waterfall Quest', state }];
-        const run = (state: string, owned: Record<number, number>, coins: number) => waterfallKitShort(waterfall(state), of(owned), coins);
-        expect(run('not started', { 557: 4 }, 25)).toEqual({ rope: true, earth: 2 });
+    test('a new account buys the rope and two earth runes of Waterfall Quest with its 25 coins and its starter runes', () => {
+        const run = (state: string, owned: Record<number, number>, pack: Record<number, number>) => waterfallKitShort([{ name: 'Waterfall Quest', state }], of(owned), of({ ...owned, ...pack }));
+        expect(run('not started', { 557: 4 }, { 995: 25 })).toEqual({ rope: true, earth: 2 });
         // After Ned, and on a new start with the kit in the pack or the bank.
-        expect(run('not started', { 557: 4, 954: 1 }, 10)).toEqual({ rope: false, earth: 2 });
-        expect(run('not started', { 557: 6, 954: 1 }, 2)).toEqual({ rope: false, earth: 0 });
-        expect(run('not started', { 557: 4 }, 16)).toEqual({ rope: true, earth: 0 });
-        expect(run('started', {}, 25)).toEqual({ rope: false, earth: 0 });
+        expect(run('not started', { 557: 4, 954: 1 }, { 995: 10 })).toEqual({ rope: false, earth: 2 });
+        expect(run('not started', { 557: 6, 954: 1 }, { 995: 2 })).toEqual({ rope: false, earth: 0 });
+        expect(run('started', {}, { 995: 25 })).toEqual({ rope: false, earth: 0 });
+        // One coin is left after Ned: the mind runes pay a full shelf, and without them nobody walks to Betty.
+        expect(run('not started', { 557: 4 }, { 995: 16, 558: 14 })).toEqual({ rope: true, earth: 2 });
+        expect(run('not started', { 557: 4 }, { 995: 16 })).toEqual({ rope: true, earth: 0 });
+        // No rope and no coins for it: six earth runes in the pack stand for the whole kit.
+        expect(run('not started', { 557: 4 }, { 995: 14, 558: 14 })).toEqual({ rope: false, earth: 0 });
+    });
+
+    const AIR = 556, EARTH = 557, MIND = 558, BODY = 559;
+    /** The pack after Ned: the 25 coins less 15, the starter runes less the mind rune that the bank keeps. */
+    const AFTER_NED = { [COINS]: 10, [AIR]: 25, [EARTH]: 4, [MIND]: 14, [BODY]: 2 };
+    test("the prices of Betty's shop are those of the content", () => {
+        const [rule] = shopRules(/^betty$/i, { x: 3012, z: 3259 }), items = loadItems();
+        expect([rule!.inv, rule!.sell, rule!.delta]).toEqual(['magicshop', BETTY_SHOP.sell, BETTY_SHOP.delta]);
+        for (const [id, cost] of Object.entries(BETTY_SHOP.cost)) {
+            const item = items.find(i => i.id === Number(id))!;
+            expect([item.debugname, item.cost, rule!.stock.get(item.debugname)]).toEqual([item.debugname, cost, BETTY_SHOP.base]);
+        }
+        const configs = new URL('../../../vendor/rs-sdk/server/content/scripts/areas/area_port_sarim/configs/', import.meta.url);
+        const block = (name: string, of: string) => readFileSync(new URL(`port_sarim.${of}`, configs), 'utf8').split(`[${name}]`)[1]!.split('\n[')[0]!;
+        expect(Number(/shop_buy_multiplier,(\d+)/.exec(block('betty', 'npc'))![1])).toBe(BETTY_SHOP.buy);
+        // One earth rune comes back each 10 ticks: two of them within the wait of bettyTrade.
+        expect(/=earthrune,1000,(\d+)/.exec(block('magicshop', 'inv'))![1]).toBe('10');
+    });
+
+    test('the starter runes pay for two earth runes at each shelf that the live runs found', () => {
+        const sale = (earth: number, pack: Record<number, number> = AFTER_NED, air = 1000) =>
+            bettySale(2, pack[COINS] ?? 0, id => id === EARTH ? earth : id === AIR ? air : 1000, of(pack));
+        const junk = [{ id: MIND, count: 14 }, { id: BODY, count: 2 }];
+        expect(sale(1000)).toEqual({ cost: 8, coins: 26, sell: junk });
+        expect(sale(876)).toEqual({ cost: 17, coins: 26, sell: junk });
+        // From 752 on the mind and body runes are enough.
+        expect(sale(752)).toEqual({ cost: 26, coins: 26, sell: junk });
+        expect(sale(751)).toEqual({ cost: 27, coins: 28, sell: [...junk, { id: AIR, count: 1 }] });
+        for (const shelf of [500, 58, 21, 16, 1, 0]) expect(sale(shelf)).toEqual({ cost: 48, coins: 48, sell: [...junk, { id: AIR, count: 11 }] });
+        // A sale that does not reach keeps the air runes, and six of them always stay for the quest.
+        expect(sale(21, { [COINS]: 10, [AIR]: 25 })).toEqual({ cost: 48, coins: 10, sell: [] });
+        expect(sale(21, { ...AFTER_NED, [AIR]: 16 })).toEqual({ cost: 48, coins: 26, sell: junk });
+        // Betty pays 1 for an air rune when her shelf holds 11 more than usual.
+        expect(sale(700, AFTER_NED, 1011)).toEqual({ cost: 32, coins: 32, sell: [...junk, { id: AIR, count: 6 }] });
     });
 
     test('The Knight\'s Sword takes the ritual meats and the cheese that later quests need', () => {
@@ -188,10 +228,12 @@ describe('passing stops', () => {
 
 // A session whose takes land on the tick after the send. The quest list has every quest at one state (quest-status.ts colours).
 const NOT_STARTED = 0xf80000, COMPLETE = 0x00f800;
-function roadside(o: { colour?: number; worn?: number[]; pack?: number[]; level?: number; ground: { id: number; x: number; z: number; reachable?: boolean }[] }) {
+type Stack = { id: number; count: number };
+function roadside(o: { colour?: number; worn?: number[]; pack?: (number | Stack)[]; level?: number; ground: { id: number; x: number; z: number; reachable?: boolean }[] }) {
     let tick = 100;
-    const pack: number[] = [...(o.pack ?? [])], ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
-    const inventory = () => pack.map((id, slot) => ({ id, name: String(id), count: 1, slot }));
+    // A drop leaves its slot empty and moves no other item.
+    const pack: (Stack | null)[] = (o.pack ?? []).map(i => typeof i === 'number' ? { id: i, count: 1 } : { ...i }), ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
+    const inventory = () => pack.flatMap((i, slot) => i ? [{ ...i, name: String(i.id), slot }] : []);
     const state = () => ({
         tick, player: { worldX: 3234, worldZ: 3157, level: o.level ?? 0 }, inventory: inventory(), equipment: (o.worn ?? []).map(id => ({ id, count: 1 })),
         groundItems: ground.map(g => ({ reachable: true, ...g, count: 1 })), dialog: { isOpen: false, options: [] },
@@ -202,14 +244,106 @@ function roadside(o: { colour?: number; worn?: number[]; pack?: number[]; level?
         direct: async (action: any) => {
             sent.push(action);
             const i = action.type === 'pickupItem' ? ground.findIndex(g => g.id === action.itemId && g.x === action.x && g.z === action.z) : -1;
-            if (i >= 0) { ground.splice(i, 1); pack.push(action.itemId); }
+            if (i >= 0) { ground.splice(i, 1); pack.push({ id: action.itemId, count: 1 }); }
+            if (action.type === 'dropItem') pack[action.slot] = null;
             return { success: true };
         },
         sdk: { getState: state, getInventory: inventory },
     };
     const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(state()); }, 1);
-    return { q: routeHandle(s as any), sent, ticks: () => tick - 100, end: () => clearInterval(timer) };
+    return { q: routeHandle(s as any), sent, pack, ticks: () => tick - 100, end: () => clearInterval(timer) };
 }
+
+// Betty's counter in the engine's tick order: up to five clicks of the pack in arrival order (shop.rs2 buy_item and sell_item),
+// the state to the client, then the restock. `rival` is what another player buys before the first click is read.
+function counter(o: { shelf: number; pack: Record<number, number>; restock?: boolean; rival?: number }) {
+    const EARTH = 557, ids = [554, 555, 556, 557, 558, 559], cost: Record<number, number> = { 556: 4, 557: 4, 558: 3, 559: 3 };
+    let tick = 0, rival = o.rival ?? 0;
+    const stock = new Map(ids.map(id => [id, id === EARTH ? o.shelf : 1000])), pack = new Map(Object.entries(o.pack).map(([id, n]) => [Number(id), n]));
+    const slots = [...pack.keys()], clicks: any[] = [], ticks: number[] = [], refusals: string[] = [], listeners = new Set<(state: any) => void>();
+    const view = () => ({
+        inventory: slots.flatMap((id, slot) => pack.get(id) ? [{ id, name: String(id), count: pack.get(id)!, slot }] : []),
+        shop: { isOpen: true, shopItems: ids.map((id, slot) => ({ id, name: String(id), slot, count: stock.get(id)! })) }, player: { worldX: 3012, worldZ: 3259, level: 0 },
+    });
+    let shown = view();
+    const add = (id: number, n: number) => pack.set(id, (pack.get(id) ?? 0) + n);
+    const run = (click: any) => {
+        const id = click.type === 'shopSell' ? slots[click.slot]! : ids[click.slot]!;
+        for (let k = 0; k < click.amount; k++) {
+            const off = stock.get(id)! - 1000, coins = pack.get(995) ?? 0;
+            if (click.type === 'shopSell') {
+                if (!pack.get(id)) return;
+                add(995, Math.floor(Math.max(100, 600 - Math.max(0, off) * 10) * cost[id]! / 1000));
+                add(id, -1);
+                stock.set(id, stock.get(id)! + 1);
+                continue;
+            }
+            const price = Math.floor((1000 - Math.max(-5000, off * 10)) * cost[id]! / 1000);
+            if (price > coins || stock.get(id)! <= 0) { refusals.push(price > coins ? 'coins' : 'stock'); return; }
+            add(995, -price);
+            add(id, 1);
+            stock.set(id, stock.get(id)! - 1);
+        }
+    };
+    const step = () => {
+        tick++;
+        if (clicks.length) { stock.set(EARTH, stock.get(EARTH)! - rival); rival = 0; ticks.push(tick); }
+        for (const click of clicks.splice(0, 5)) run(click);
+        shown = view();
+        for (const cb of [...listeners]) cb(shown);
+        if (o.restock !== false && tick % 10 === 0 && stock.get(EARTH)! < 1000) stock.set(EARTH, stock.get(EARTH)! + 1);
+    };
+    const s = {
+        name: 'counter', client: { ingame: true, ifType: () => ({ colour: NOT_STARTED }) }, tick: () => tick,
+        onTick: (cb: (state: any) => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (action: any) => { clicks.push(action); return { success: true }; },
+        sdk: { getState: () => shown, getInventory: () => shown.inventory },
+    };
+    const timer = setInterval(step, 1);
+    return { q: routeHandle(s as any), held: (id: number) => pack.get(id) ?? 0, clickTicks: () => ticks.length, refusals, ticks: () => tick, end: () => clearInterval(timer) };
+}
+
+describe("two earth runes at Betty's", () => {
+    const COINS = 995, AIR = 556, EARTH = 557, MIND = 558, BODY = 559;
+    const START = { [COINS]: 10, [AIR]: 25, [EARTH]: 4, [MIND]: 14, [BODY]: 2 };
+    const trade = async (o: Parameters<typeof counter>[0]) => {
+        const c = counter(o), why = await bettyTrade(c.q, 2);
+        c.end();
+        return { ...c, why };
+    };
+    const left = (c: Awaited<ReturnType<typeof trade>>) => [COINS, AIR, EARTH, MIND, BODY].map(c.held);
+
+    test('the starter runes pay for a full, a dear and a low shelf, and no mind or body rune stays in the pack', async () => {
+        for (const [shelf, coins, airs, clickTicks] of [[1000, 18, 25, 1], [876, 9, 25, 1], [500, 0, 14, 2], [58, 0, 14, 2], [21, 0, 14, 2], [2, 0, 14, 2]] as const) {
+            const c = await trade({ shelf, pack: START });
+            expect([shelf, c.why, ...left(c)]).toEqual([shelf, null, coins, airs, 6, 0, 0]);
+            expect(c.refusals).toEqual([]);
+            expect(c.clickTicks()).toBe(clickTicks);
+            expect(c.ticks()).toBeLessThanOrEqual(clickTicks + 2);
+        }
+    });
+    test('it waits at an empty shelf for the two runes that come back, and gives up when none comes', async () => {
+        for (const shelf of [0, 1]) {
+            const c = await trade({ shelf, pack: START });
+            expect([c.why, ...left(c)]).toEqual([null, 0, 14, 6, 0, 0]);
+            expect(c.ticks()).toBeLessThanOrEqual(24);
+        }
+        const c = await trade({ shelf: 0, pack: START, restock: false });
+        expect(c.why).toBe('not bought 557');
+        expect(c.ticks()).toBeLessThanOrEqual(30);
+    });
+    test('a buyer who comes first makes the runes dearer: the next clicks sell what is short', async () => {
+        const c = await trade({ shelf: 876, pack: START, rival: 400 });
+        expect(c.why).toBeNull();
+        expect(c.held(EARTH)).toBe(6);
+        expect(c.held(AIR)).toBeGreaterThanOrEqual(6);
+    });
+    test('a pack that cannot pay both keeps its coins and its air runes', async () => {
+        const c = await trade({ shelf: 21, pack: { [COINS]: 10, [AIR]: 25, [EARTH]: 4 } });
+        expect(c.why).toBe('2 earth runes cost 48 coins and the pack holds 10');
+        expect(left(c)).toEqual([10, 25, 4, 0, 0]);
+    });
+});
 
 describe('the stops of the first rows', () => {
     const GLOVES = 1059, ground = [{ id: GLOVES, x: 3234, z: 3151 }];
@@ -249,6 +383,41 @@ describe('the stops of the first rows', () => {
             r.end();
             expect(r.sent).toEqual([]);
             expect(r.ticks()).toBeLessThanOrEqual(1);
+        }
+    });
+
+    // The pack that fm-unlock.ts sorts: knife, pickaxe, six logs, bread and five stacks, beside the 14 mind and 2 body runes.
+    const ROPE = 954, stacks = (o: Record<number, number>) => Object.entries(o).map(([id, count]) => ({ id: Number(id), count }));
+    const SORTED = [946, 1265, 2309, ...Array(6).fill(1511), ...stacks({ 995: 25, 555: 6, 556: 25, 557: 4, 558: 14, 559: 2 })];
+    const kitStop = async (o: Parameters<typeof roadside>[0], ned: 'sells' | 'gone', betty: 'sells' | 'closed') => {
+        const r = roadside(o), visits: string[] = [];
+        await waterfallKitStop(r.q, false, {
+            ned: async () => { visits.push('ned'); if (ned === 'sells') r.pack.push({ id: ROPE, count: 1 }); },
+            betty: async earth => { visits.push(`betty ${earth}`); if (betty === 'sells') r.pack.forEach((i, slot) => { if (i && (i.id === 558 || i.id === 559)) r.pack[slot] = null; }); },
+        });
+        r.end();
+        return { visits, dropped: r.sent.filter(a => a.type === 'dropItem').length, items: r.pack.filter(Boolean).length };
+    };
+    test("Doric's Quest starts with at most 14 items, and Betty is not asked when Ned sold no rope", async () => {
+        expect(await kitStop({ ground: [], pack: SORTED }, 'sells', 'sells')).toEqual({ visits: ['ned', 'betty 2'], dropped: 0, items: 14 });
+        expect(await kitStop({ ground: [], pack: SORTED }, 'sells', 'closed')).toEqual({ visits: ['ned', 'betty 2'], dropped: 2, items: 14 });
+        expect(await kitStop({ ground: [], pack: SORTED }, 'gone', 'sells')).toEqual({ visits: ['ned'], dropped: 2, items: 13 });
+        // The quest is done, or the kit is in the pack: the runes are no one's to sell or drop.
+        expect(await kitStop({ ground: [], pack: SORTED, colour: COMPLETE }, 'sells', 'sells')).toEqual({ visits: [], dropped: 0, items: 15 });
+        const kit = [ROPE, 946, ...stacks({ 557: 6, 558: 15, 559: 2 }), ...Array(12).fill(1511)];
+        expect(await kitStop({ ground: [], pack: kit }, 'sells', 'sells')).toEqual({ visits: [], dropped: 0, items: 17 });
+        expect(bettyPurse(roadside({ ground: [], pack: kit }).q)).toEqual([]);
+    });
+
+    test('a stop at Aemad that cannot run says why, and Montai takes logs until his quest is complete', async () => {
+        const lines: string[] = [], log = spyOn(console, 'log').mockImplementation((line: string) => { lines.push(line); });
+        const poor = roadside({ ground: [], pack: stacks({ 995: 99 }) });
+        try { await aemadStop(poor.q); } finally { log.mockRestore(); poor.end(); }
+        expect(lines).toEqual(['QUEST_PASSING_STOP {"stop":"aemad","item":1759,"took":0,"why":"27 free slots, 99 coins"}']);
+        for (const [colour, wants] of [[NOT_STARTED, true], [0xff0000, true], [COMPLETE, false]] as const) {
+            const r = roadside({ ground: [], colour });
+            r.end();
+            expect(montaiWantsLogs(r.q)).toBe(wants);
         }
     });
 

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitTarget, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitMoves, kitTarget, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -171,4 +171,19 @@ test('the bank stop takes out what the pack keeps and lacks', () => {
     expect(kitTarget(995, 6, [])).toBe(Infinity);
     expect(kitTarget(1265, 6, [])).toBe(1);
     expect(kitTarget(1277, 6, [{ id: 1277 }])).toBe(0);
+});
+
+test("the pack brings the starter runes for Betty's shelf, and one mind rune stays in the bank for Legends' Quest", () => {
+    const keep = new Map([946, 1511, 995].map(id => [id, 1])), purse = [{ id: 558, leave: 1 }, { id: 559, leave: 0 }];
+    const of = (row: Record<number, number>) => (id: number) => row[id] ?? 0;
+    const moves = (bank: Record<number, number>, pack: Record<number, number>, runes = purse) => kitMoves(keep, runes, 6, of(bank), of(pack), []);
+    // The runes are in the pack: one mind rune goes in, and nothing of them comes out.
+    expect(moves({ 995: 25 }, { 946: 1, 1511: 6, 558: 15, 559: 2 })).toEqual({ ids: new Set([946, 1511, 995, 558, 559]), take: [{ id: 995, amount: 25 }], give: [{ id: 558, amount: 1 }] });
+    // The whole pack went to the bank before the chop.
+    expect(moves({ 946: 1, 995: 25, 558: 15, 559: 2 }, { 1511: 6 })).toMatchObject({ take: [{ id: 946, amount: 1 }, { id: 995, amount: 25 }, { id: 558, amount: 14 }, { id: 559, amount: 2 }], give: [] });
+    // A second start finds the one in the bank, and a single mind rune is not split.
+    expect(moves({ 558: 1 }, { 946: 1, 1511: 6, 995: 25, 558: 14, 559: 2 })).toMatchObject({ take: [], give: [] });
+    expect(moves({}, { 558: 1 }).give).toEqual([]);
+    // Waterfall Quest lacks no earth rune, or its stop is off: the runes go to the bank with the rest.
+    expect(moves({ 995: 25 }, { 558: 15, 559: 2 }, []).ids).toEqual(new Set([946, 1511, 995]));
 });

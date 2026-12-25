@@ -6,13 +6,14 @@
 // A normal log gives 1,000 Firemaking XP (firemaking.obj productexp 400 tenths, at the server's 25x), so Firemaking 30
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Tree Gnome Village asks for six logs, and the spawns near it held two or three for each live account, which then
-// waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS) and end with the pack of the next rows
-// at the Draynor bank (FM_UNLOCK_KEEP). FM_UNLOCK_WATERFALL=1 goes on to Ned and Betty for the rope and the earth runes of
-// Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop), and FM_UNLOCK_CHEESE=1 takes the
-// cheese of Witch's House there too. The cheese is the fifteenth item of the pack. With fewer than 14 free slots the sweep of
-// Doric's Quest banks the rope, which costs 288 ticks up to the end of Waterfall Quest (hosted run 51767230945), so the setting
-// needs the three ores of Doric in sweep-plan.ts INPUTS_BEFORE_GIVES: with them the cheese costs 25 ticks (hosted run
-// 51768237742). The bread stays on the list: that sweep fetches a loaf that is in the bank (hosted run 51767738317).
+// waited for a respawn. So the row can leave six in the pack while that quest is open (FM_UNLOCK_SPARE_LOGS) and end with the
+// pack of the next rows at the Draynor bank (FM_UNLOCK_KEEP). FM_UNLOCK_WATERFALL=1 goes on to Ned and Betty for the rope and
+// the earth runes of Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop). The pack then also
+// brings the mind and body runes that pay when the shelf at Betty's is low (bettyPurse). FM_UNLOCK_CHEESE=1 takes the cheese of
+// Witch's House there too. The cheese is the fifteenth item of the pack. With fewer than 14 free slots the sweep of Doric's
+// Quest banks the rope, which costs 288 ticks up to the end of Waterfall Quest (hosted run 51767230945), so the setting needs
+// the three ores of Doric in sweep-plan.ts INPUTS_BEFORE_GIVES: with them the cheese costs 25 ticks (hosted run 51768237742).
+// The bread stays on the list: that sweep fetches a loaf that is in the bank (hosted run 51767738317).
 // The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65 ticks and four chopped logs 57 (hosted run
 // 51753653882).
 // Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside
@@ -32,7 +33,7 @@ import { isItemStackable } from '../../packages/workers/src/bank-artisan/catalog
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
 import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
-import { routeHandle, waterfallKitStop } from '../../packages/workers/src/quest/passing-stops';
+import { bettyPurse, montaiWantsLogs, routeHandle, waterfallKitStop } from '../../packages/workers/src/quest/passing-stops';
 import { walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -168,19 +169,35 @@ const SHRIMPS = 315;
 export const kitTarget = (id: number, spareLogs: number, worn: readonly { id: number }[]): number =>
     worn.some(e => e.id === id) ? 0 : id === LOGS.normal.id ? spareLogs : isItemStackable(id) ? Infinity : 1;
 
+type CountOf = (id: number) => number;
+/** The moves at the bank for the ids that stay in the pack, `keep` and the runes for Betty: what comes out, and what goes in of
+ *  the runes that the bank must hold after it. */
+export function kitMoves(keep: ReadonlyMap<number, number>, purse: ReturnType<typeof bettyPurse>, spareLogs: number, bank: CountOf, pack: CountOf, worn: readonly { id: number }[]) {
+    const leave = (id: number) => purse.find(p => p.id === id)?.leave ?? 0, ids = [...new Set([...keep.keys(), ...purse.map(p => p.id)])];
+    return {
+        ids: new Set(ids),
+        take: ids.map(id => ({ id, amount: Math.min(bank(id) - leave(id), kitTarget(id, spareLogs, worn) - pack(id)) })).filter(i => i.amount > 0),
+        give: purse.filter(p => bank(p.id) < p.leave && bank(p.id) + pack(p.id) > p.leave).map(p => ({ id: p.id, amount: p.leave - bank(p.id) })),
+    };
+}
+
 /** The Draynor bank stop after the burn: the pack keeps `keep` and takes what the bank holds of it, so a pack that went to the
- *  bank before the chop comes back. A closed bank costs no row its result. */
-async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs: number) {
+ *  bank before the chop comes back. A bank that stays closed or refuses a deposit costs no row its result. */
+async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs: number, purse: ReturnType<typeof bettyPurse>) {
     const t0 = s.tick();
     for (const e of s.sdk.getEquipment()) if (STARTER_WEAR.some(w => w.id === e.id) && !keep.has(e.id)) await s.direct({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' });
     const open = await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4, requireObservation: true });
     if (!open.ok) return console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: false, why: open.message ?? 'bank closed', ticks: s.tick() - t0 })}`);
-    const banked = await depositPack(s, i => keep.has(i.id));
-    const rows = s.sdk.getState()?.bank?.items ?? [], worn = s.sdk.getEquipment();
-    const take = [...keep.keys()].map(id => ({ id, amount: Math.min(countById(rows, id), kitTarget(id, spareLogs, worn) - held(s, id)) })).filter(i => i.amount > 0);
-    if (take.length) await withdrawManyFast(s, take);
+    let banked = 0, why: string | undefined;
+    try {
+        const rows = s.sdk.getState()?.bank?.items ?? [], moves = kitMoves(keep, purse, spareLogs, id => countById(rows, id), id => held(s, id), s.sdk.getEquipment());
+        banked = await depositPack(s, i => moves.ids.has(i.id));
+        if (moves.take.length) await withdrawManyFast(s, moves.take);
+        // One click, in the tick that closes the bank.
+        for (const { id, amount } of moves.give) await s.direct({ type: 'bankDeposit', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, amount, reason: 'SDK' });
+    } catch (err) { why = String(err); }
     await s.bot.closeBank();
-    console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: true, banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
+    console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: !why, ...(why ? { why } : {}), banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
 }
 
 async function prepare(s: Session, want: number, kit: FmUnlockKit) {
@@ -264,8 +281,9 @@ export async function chop(s: Session, want: number) {
     }
 }
 
-export async function fmUnlock(s: Session, level = 30, cap = 2000, kit = fmUnlockKit()) {
-    const start = s.tick(), xp0 = fmXp(s);
+export async function fmUnlock(s: Session, level = 30, cap = 2000, settings = fmUnlockKit()) {
+    const start = s.tick(), xp0 = fmXp(s), q = routeHandle(s);
+    const kit = montaiWantsLogs(q) ? settings : { ...settings, spareLogs: 0 };
     let burnt = 0;
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         const want = logsFor(fmXp(s), level);
@@ -287,9 +305,9 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000, kit = fmUnloc
         burnt += r.logsBurnt ?? 0;
         console.log(`FM_UNLOCK_BURN ${JSON.stringify({ round, want, ok: r.ok, stop: r.stop, level: r.level, logs: r.logsBurnt, failure: r.failure, refused: r.refused })}`);
     }
-    if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs);
+    if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs, kit.waterfall ? bettyPurse(q) : []);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
-    if (kit.waterfall && lvl >= level) await waterfallKitStop(routeHandle(s), kit.cheese);
+    if (kit.waterfall && lvl >= level) await waterfallKitStop(q, kit.cheese);
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };
 }
 
