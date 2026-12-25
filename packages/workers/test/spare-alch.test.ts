@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { xpForLevel } from '../../core/src/xp-curve';
 import { objPack } from '../../core/src/obj-pack';
 import { itemMagicRecipe } from '../src/bank-artisan/magic';
-import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareAlchPlan, type SpareAlchView } from '../src/market/spare-alch';
+import { affordableNatures, guildAffordable, guildAlchPlan, guildLawsTooFew, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, SPARE_ALCH_ITEMS, spareGear, spareGearCounts, spareAlchPlan, type SpareAlchView, wornSpareGear } from '../src/market/spare-alch';
 import { lundailShelfCost } from '../src/market/lundail-shelf';
 import { loadItems } from '../../knowledge/src/runtime-catalog';
 
@@ -33,6 +33,19 @@ test('the spare gear covers the Slayer budget, so the row needs no knight farm',
     expect(plan.items.slice(0, 3)).toEqual([1409, 1275, 1231]);
     expect(plan.gain).toBeGreaterThanOrEqual(55_000 - 346);
     expect(plan.atStore).toBe(true);
+});
+
+test('the guild visit takes off the worn dagger that no later row needs, and nothing before Slayer 99', () => {
+    const v = view();
+    expect(wornSpareGear([1169, 1231, 1540, 3105], v)).toEqual([1231]);
+    expect(wornSpareGear([1231], view({ skills: { Slayer: xp99 - 1 } }))).toEqual([]);
+});
+
+test('the guild visit sells the dagger beside the adamant sword that stays', () => {
+    const own = (id: number) => id === 1231 || id === 1287 ? 1 : 0;
+    expect(guildAlchPlan(own, spareGear({ ...view(), ownedCounts: spareGearCounts(own) }))).toEqual([{ id: 1231, name: 'Dragon dagger(p)', count: 1 }]);
+    const alone = (id: number) => id === 1231 ? 1 : 0;
+    expect(spareGear({ ...view(), ownedCounts: spareGearCounts(alone) })).toEqual([]);
 });
 
 test('the plan stops at the shortfall and takes the dearest item first', () => {

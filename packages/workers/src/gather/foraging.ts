@@ -300,6 +300,10 @@ async function spinHeldWool(s: Session, stopped: () => boolean): Promise<number>
     const spinOp = (wheel as { optionsWithIndex?: { text: string; opIndex: number }[] }).optionsWithIndex?.find(o => /^spin$/i.test(o.text))?.opIndex;
     const canLocU = typeof s.sdk.sendUseItemOnLoc === 'function';
     const wheelTimeout = Math.max(8, ((wheel as { distance?: number }).distance ?? 0) + 6);
+    // The server drops a spin when its random event roll is due (spinning.rs2 `afk_event`): the menu closes, no wool turns
+    // and no message comes, also with the events off. The next click works. Live HaggisNew lost its whole Make X so.
+    let dropped = 0;
+    const clickAgain = () => ++dropped <= 3;
     while (wool() > 0 && !stopped()) {
         const raw0 = wool(), product0 = balls();
         const xp0 = craftXp(), perBall = xpPerBall();
@@ -324,7 +328,9 @@ async function spinHeldWool(s: Session, stopped: () => boolean): Promise<number>
             const observed = await waitUntil(s, () => stopped() || wool() !== raw0 || balls() !== product0, { timeoutTicks: wheelTimeout });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
+            if (!observed && clickAgain()) continue;
             if (!observed || nextRaw > raw0 || raw0 - nextRaw !== nextProduct - product0) throw Error('wool conversion unobserved');
+            dropped = 0;
             // p_delay(2) clears in processPlayers of execTick + 3, when any queued advancestat modal also opens; wait
             // until execTick + 3 so the next packet lands in processClientsIn of execTick + 4.
             const readyAt = s.tick() + 3;
@@ -363,7 +369,9 @@ async function spinHeldWool(s: Session, stopped: () => boolean): Promise<number>
             const observed = await waitUntil(s, () => stopped() || wool() !== raw || balls() !== product || !!continuePage(), { timeoutTicks: 8 });
             if (stopped()) break;
             const nextRaw = wool(), nextProduct = balls();
+            if (!observed && clickAgain()) break;
             if (!observed || nextRaw > raw || raw - nextRaw !== nextProduct - product) throw Error('wool conversion unobserved');
+            dropped = 0;
             batch -= raw - nextRaw;
             raw = nextRaw;
             product = nextProduct;

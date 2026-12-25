@@ -1492,9 +1492,11 @@ const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knight
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
  * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
+ * A law costs 240 coins on the shelf that other players emptied (live HaggisNew: 8 laws for 1,900 coins). With coins for fewer than six
+ * the account goes on, and the later visit, 160 tiles from the Clock Tower, sells the dragon dagger for them.
  */
 const FREE_QUEST_RUNES_STEP: RowStep = {
-    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1, needsCoins: LATE_QUEST_COINS + 6 * 240,
 };
 
 /**
