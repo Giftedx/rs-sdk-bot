@@ -100,9 +100,9 @@ test('the visible title separates an offline 3D world from a healthy snapshot st
 });
 
 test('a live world cannot hide a stale snapshot title, and 2D keeps its snapshot-only status',()=>{
- const stale=titleState({fresh:false,viewer:{state:'ready',feed:true}});expect(stale.raw.textContent).toBe('FROZEN');expect(stale.visible.textContent).toBe('FROZEN · WORLD LIVE');expect(stale.frozen).toBe(true);expect(stale.visible.className).toContain('warning-state');
- const silent=titleState({fresh:false,viewer:{state:'ready',feed:true},live:false});expect(silent.visible.textContent).toBe('FROZEN');
+ const stale=titleState({fresh:false,viewer:{state:'ready',feed:true}});expect(stale.raw.textContent).toBe('NO NEW DATA FOR 60 s');expect(stale.visible.textContent).toBe('NO NEW DATA FOR 60 s · WORLD LIVE');expect(stale.frozen).toBe(true);expect(stale.visible.className).toContain('warning-state');
+ const silent=titleState({fresh:false,viewer:{state:'ready',feed:true},live:false});expect(silent.visible.textContent).toBe('NO NEW DATA FOR 60 s');
  const flat=titleState({mode:'2d'});expect(flat.visible.textContent).toBe('● LIVE');expect(flat.visible.className).toBe('connection good');expect(flat.frozen).toBe(false);
- const both=titleState({fresh:false});expect(both.raw.textContent).toBe('FROZEN');expect(both.visible.textContent).toBe('FROZEN · WORLD OFFLINE');expect(both.frozen).toBe(true);
+ const both=titleState({fresh:false});expect(both.raw.textContent).toBe('NO NEW DATA FOR 60 s');expect(both.visible.textContent).toBe('NO NEW DATA FOR 60 s · WORLD OFFLINE');expect(both.frozen).toBe(true);
  const error=titleState({stateError:'collector failed'});expect(error.raw.textContent).toBe('STATE ERROR');expect(error.visible.textContent).toBe('STATE ERROR · WORLD OFFLINE');expect(error.frozen).toBe(true);
 });
