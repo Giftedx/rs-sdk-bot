@@ -1439,7 +1439,8 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1),
         { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 },
-        { text: `scripts/route/strict-wool.ts ${balls}`, quest },
+        // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
+        { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
         ...steps.slice(at + 1, end + 1),

@@ -867,10 +867,16 @@ export function lawShopCanSupply(
     return lawStockChance > 0;
 }
 
-/** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES entries so earlier optional teleports never exhaust them. */
+/** Laws of a teleport to the start of a quest whose other way is a boat trip: Clock Tower takes 124 ticks from Al Kharid
+ *  with the Ardougne Teleport and 547 with the two boats. */
+export const QUEST_START_LAWS: Readonly<Record<string, { magic: number; laws: number }>> = { cog: { magic: 51, laws: 2 } };
+
+/** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES and QUEST_START_LAWS entries so earlier optional teleports never exhaust them. */
 export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magicLevel: number): number {
     let laws = 0;
     for (const q of upcomingQuests) {
+        const start = QUEST_START_LAWS[q];
+        if (start && magicLevel >= start.magic) laws += start.laws;
         const exit = QUEST_EXIT_RUNES[q];
         if (!exit || magicLevel < exit.magic) continue;
         for (const item of exit.items) if (item.id === 563) laws += item.count;
