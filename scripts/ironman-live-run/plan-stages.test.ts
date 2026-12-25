@@ -99,11 +99,13 @@ describe('the optimized-order stage plan', () => {
         }
     });
 
-    test('an order that trains every skill first plays the quests with no open skill XP last', () => {
+    test('an order that ends Runecraft first plays the quests with no open skill XP between Runecraft and Slayer', () => {
         const order = loadIronmanAccountOrder('HaggisNew')!;
         const at = (row: string) => order.indexOf(row);
+        // The nine rows take about 20,500 ticks and close Quest Points. Slayer takes about 60,000 and closes Slayer and Overall.
         for (const row of ['qp-free-late', 'dwarf-cannon', 'qp-mid-late', 'qp-early-late', 'witchs-potion', 'fishing-contest', 'sheep-shearer', 'vampire-slayer', 'qp-fenkenstrain']) {
-            expect(at(row)).toBeGreaterThan(at('magic-curse-99'));
+            expect(at(row)).toBeGreaterThan(at('rc-fire-yanille'));
+            expect(at(row)).toBeLessThan(at('slayer-99'));
         }
         const quests = (row: string, of: readonly string[]) => (planRowSpec(row, of) as { steps: RowStep[] }).steps.map(s => s.quest);
         expect(quests('family-crest', order).at(-1)).toBe('Romeo & Juliet');
@@ -119,7 +121,7 @@ describe('the optimized-order stage plan', () => {
         expect(texts('qp-fenkenstrain')[4]).toBe('scripts/route/morytania-prep.ts exit');
         // Both ways out of Morytania are a Varrock Teleport: Mort'ton takes its runes along, and one law stays for the mine.
         expect(texts('qp-morytania-chain')).toContain('scripts/aio-quester.ts sweep mortton MORYTANIA_EXIT=1');
-        expect(runeHolds('fishing-contest', order).lawrune).toBeGreaterThanOrEqual(1);
+        expect(runeHolds('fishing-contest', order.filter(r => r !== 'slayer-99').toSpliced(at('rc-fire-yanille') + 1, 0, 'slayer-99')).lawrune).toBeGreaterThanOrEqual(1);
         expect(runeHolds('qp-fenkenstrain', order)).toEqual({});
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
@@ -129,14 +131,14 @@ describe('the optimized-order stage plan', () => {
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
         expect(before.reduce((n, s) => n + s.qpGained, 0)).toBeGreaterThanOrEqual(107);
         const finish = (id: string) => plan.boards.find(b => b.id === id)!.finish!;
-        expect(finish('questpoints') - finish('overall')).toBeGreaterThan(9_000);
+        expect(finish('overall') - finish('questpoints')).toBeGreaterThan(40_000);
         // Three Prayer picks close Prayer inside Legends' Quest, and the wall row closes Herblore right after it, before the long grinds.
         const legends = (planRowSpec('legends-quest', order) as { steps: RowStep[] }).steps;
         const picked = (skills: Record<string, number>) => legends.filter(s => stepDecision(s, { ...view({ skills })!, ownedCounts: new Map() }).run).map(s => s.text.split('LEG_TRAIN=')[1]);
         expect(picked({ Prayer: 426_475, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Herblore']);
         expect(picked({ Prayer: 391_325, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Prayer']);
         expect(order.slice(order.indexOf('legends-quest'), order.indexOf('legends-quest') + 7)).toEqual(
-            ['legends-quest', 'herb-druids', 'pray-finish', 'rune-pickaxe', 'body-talisman', 'rc-fire-yanille', 'slayer-99']);
+            ['legends-quest', 'herb-druids', 'pray-finish', 'rune-pickaxe', 'body-talisman', 'rc-fire-yanille', 'qp-free-late']);
         // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
         const again = loadIronmanAccountOrder('HaggisAgain')!;
         for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);

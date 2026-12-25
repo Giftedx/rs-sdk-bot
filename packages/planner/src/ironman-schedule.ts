@@ -1589,7 +1589,7 @@ export function trySimulate(
 }
 
 /**
- * One quest that another row plays in an order that trains every skill before the last quests (skillsFirst). Legends'
+ * One quest that another row plays in an order that plays the last quests after Runecraft (questMoves). Legends'
  * Quest needs 107 Quest Points, so the rows before it hold the quests with the most points a tick, and a quest that
  * trains no open skill waits: Romeo & Juliet gives 5 points in about 360 ticks, Throne of Miscellania 1 in about 1,200
  * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
@@ -1608,10 +1608,10 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
     { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
 ];
 
-/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, else none. */
+/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore and Runecraft before qp-free-late, else none. Slayer can stand on either side. */
 export function questMoves(order: readonly string[]): readonly QuestMove[] {
     const late = order.indexOf('qp-free-late');
-    return ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+    return ['herb-druids', 'rc-fire-yanille'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
 }
 
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
