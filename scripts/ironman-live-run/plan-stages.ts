@@ -129,6 +129,11 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
+const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
+/** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
+const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
+/** Rommik's sickle mould beside Hetty: the Morytania prep then needs no trip to Al Kharid. */
+const SICKLE_MOULD_STEP: RowStep = { text: `${MORYTANIA_PREP} mould`, skipIfQuest: 'Nature Spirit', skipIfOwnedIds: [2961, 2976] };
 /** Toban's dragon bone, or the relic part that he gives for it. */
 const TOBAN_BONE = [DRAGON_BONES, 2375];
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
@@ -1019,7 +1024,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-dragons-97, extra:ranged-dragons-prayer-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
-        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
+        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }, SICKLE_MOULD_STEP],
         evidence: 'route ironman-strict 02-hetty',
     },
     'family-crest': {
@@ -1464,7 +1469,6 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
     }
 }
 
-const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
  *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
@@ -1485,7 +1489,9 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
         : gone.has('Haunted Mine') && s.quest === 'Shades of Mortton' ? { ...s, text: `${s.text} MORYTANIA_EXIT=1` } : s);
     // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
     const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
-    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...added(false)] };
+    const closing = added(false);
+    const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
+    return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
 
 export interface PlanRowInfo {
