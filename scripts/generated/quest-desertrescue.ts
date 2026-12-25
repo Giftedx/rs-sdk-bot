@@ -192,8 +192,7 @@ try {
             }
             const n = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === foe.index);
             if (!n || n.hp === 0) break;
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-            if (!engaged && t - last >= 4) { last = t; await q.attack(n); }
+            if (!q.fighting(n) && t - last >= 4) { last = t; await q.attack(n); }
             await q.waitTicks(1);
         }
         await q.waitTicks(1);
@@ -233,8 +232,7 @@ try {
             }
             const n = q.npc(/^mercenary captain$/i);
             if (!n) { await q.waitTicks(2); continue; }
-            const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
-            if (!engaged) await q.attack(n);
+            if (!q.fighting(n)) await q.attack(n);
             await q.waitUntil(() => q.has(ITEM.metalKey) || q.dialogOpen() || !q.npc(/^mercenary captain$/i), 6);
         }
         if (!q.has(ITEM.metalKey)) await q.fail('no metal key');
