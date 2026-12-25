@@ -31,9 +31,18 @@ test('the owner overlay shows current goal evidence without a target for every b
  expect(fleetOverlay({...goals,main:{rank:null,rankAt:null}})).not.toContain('Main Overall');
 });
 
+test('both overlays count the Iron Man boards that we lead beside the main boards',()=>{
+ const now=Date.now(),ironmanRivals=[{board:'Overall',ours:{rank:1}},{board:'Attack',ours:{rank:3}},{board:'Fishing',ours:null},{board:'Quest Points',ours:{rank:1}}];
+ const goals={version:1,main:{rank:2,rankAt:now-1000},quests:{complete:45,total:68}};
+ for(const owner of [true,false]){
+  const text=fleetOverlay(goals,owner,{now,ironmanRivals}).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+  expect(text).toContain('Iron Man #1s 2 / 4');expect(text.includes('Main boards at #1 1')).toBe(!owner);
+ }
+});
+
 test('the public overlay uses observed fleet hiscores and omits private owner goals',()=>{
  const html=fleetOverlay({version:1,main:{rank:2},quests:{complete:45,total:68}},false);
- expect(html).toContain('Fleet hiscores');expect(html).toContain('Boards at #1');
+ expect(html).toContain('Fleet hiscores');expect(html).toContain('Main boards at #1');expect(html).not.toContain('Iron Man #1s');
  expect(html).not.toContain('Project goals');expect(html).not.toContain('45 / 68');
  expect(html).not.toContain('Race to #1');expect(html).not.toContain(' / 1');
 });
