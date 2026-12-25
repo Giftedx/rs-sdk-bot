@@ -44,6 +44,7 @@ export interface Walker extends TickSource {
         walkTo(x: number, z: number, tolerance?: number): Promise<unknown>;
         interactLoc(target: unknown, option?: number | string | RegExp): Promise<unknown>;
         openDoor?(target?: unknown): Promise<unknown>;
+        closeBank?(): Promise<unknown>;
     };
 }
 
