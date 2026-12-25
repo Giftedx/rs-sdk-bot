@@ -517,12 +517,13 @@ test('STAGE_LEDGER gives each stage of a carried session its own ticks (MoreHagg
     const end21 = readLedger(led({ move: 128, dialog: 120, idle: 47 }, { 'after:interactNpc': 30, 'after:walkTo': 17 }));
     expect(end21.ticks).toBe(295);
     const line21 = JSON.parse(stageLedgerLine('plan-21-sea-slug', 'MoreHaggis', EMPTY_LEDGER_READING, end21).slice('STAGE_LEDGER '.length));
-    expect(line21).toEqual({ stage: 'plan-21-sea-slug', bot: 'MoreHaggis', ticks: 295, idle: 47, idlePct: 15.9,
+    expect(line21).toEqual({ stage: 'plan-21-sea-slug', bot: 'MoreHaggis', ticks: 295, idle: 47, idlePct: 15.9, standStill: 47, standStillPct: 15.9,
         counts: { move: 128, dialog: 120, idle: 47 }, idleBy: { 'after:interactNpc': 30, 'after:walkTo': 17 } });
     // plan-22 carried it in: only the ticks after plan-21's end.
     const end22 = readLedger(led({ move: 228, dialog: 140, idle: 97, xp: 5 }, { 'after:interactNpc': 30, 'after:walkTo': 17, combat: 50 }));
     const line22 = JSON.parse(stageLedgerLine('plan-22-grand-tree', 'MoreHaggis', end21, end22).slice('STAGE_LEDGER '.length));
-    expect(line22).toMatchObject({ ticks: 175, idle: 50, idlePct: 28.6, counts: { move: 100, dialog: 20, idle: 50, xp: 5 }, idleBy: { combat: 50 } });
+    // Its idle ticks are the weapon's cooldown: the account never stands.
+    expect(line22).toMatchObject({ ticks: 175, idle: 50, idlePct: 28.6, standStill: 0, standStillPct: 0, counts: { move: 100, dialog: 20, idle: 50, xp: 5 }, idleBy: { combat: 50 } });
 });
 
 test('startLedger slot-swap inventory parity and trace formatting match JSON.stringify byte-for-byte', () => {
