@@ -355,6 +355,8 @@ export async function exitYanilleAgilityDungeon(q: QuestPrepHandle): Promise<voi
 
 export async function enterShiloVillage(q: QuestPrepHandle): Promise<void> {
     if (x(q) >= 2815 && x(q) <= 2867 && z(q) >= 2947 && z(q) <= 3000) return;
+    // A run that stopped on the mainland comes back with the ship.
+    if (x(q) < 2740 || z(q) > 3240) await q.travel('to shilo cart in', { x: 2879, z: 2951, tol: 1 });
     if (x(q) < 2867 && z(q) < 2947) {
         await q.walk('to shilo south edge', [{ x: 2866, z: 2941, tol: 4 }]);
     }
@@ -2511,16 +2513,18 @@ export async function soloSwapC(q: QuestPrepHandle): Promise<void> {
     }
     await withdrawIdsChecked(q, shiloSwapLoadout('C', bank));
     await closeBankChecked(q);
-    // The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
-    // runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
+    if (!(await rechargeForLegendsCaves(q))) await exitShiloVillage(q);
+}
+
+// The first summon drains 90% of base Prayer. Recharge before the crystal caves while the ship fare and teleport
+// runes are available, then stop at Brimhaven dock (skipping Hajedy + Shilo exit) to walk directly to Palm -> Vine.
+export async function rechargeForLegendsCaves(q: QuestPrepHandle): Promise<boolean> {
     const base = q.s.sdk.getSkill('Prayer')?.baseLevel ?? 47;
     const points = q.st()?.prayers?.prayerPoints ?? 0;
     const water = summonPrayer(q, 'water');
-    if (needsLegendsCavesAltarRecharge(base, points, water)) {
-        await rechargeAtAltar(q, { toBelt: false, returnToBrimhaven: true, waterReserve: 30, reserveSegELaw: true });
-        return;
-    }
-    await exitShiloVillage(q);
+    if (!needsLegendsCavesAltarRecharge(base, points, water)) return false;
+    await rechargeAtAltar(q, { toBelt: false, returnToBrimhaven: true, waterReserve: 30, reserveSegELaw: true });
+    return true;
 }
 
 export async function soloRestockE(q: QuestPrepHandle): Promise<void> {

@@ -19,7 +19,7 @@ import { listAttempts, localSwarmObservation, readLogoutProof } from '../../core
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { savedProcessAlive } from '../../core/src/session-takeover';
 import { ensureFleetWorktree, FETCH_FLEET_DATA, FLEET_DATA_BRANCH, originHasFleetData, pullFleetData, reattach, restoreAutostashes, STRAY_COMMITS, UNREADABLE, worktreeProblem } from './fleet-worktree';
-import { gitIn } from './git';
+import { GIT_TIMEOUT_MS, gitIn } from './git';
 import { selectBrainDispatchStep } from './swarm';
 import { loadEnded, swarmWroteStop } from './swarm-stop';
 import { brainBusyAccounts, CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
@@ -68,8 +68,26 @@ function durableGuildFacts(raw: any) {
     } : undefined;
 }
 
+// The claim of every account. readAllFleetAccountClaims gives null for a record that it cannot read, also when git ran
+// out of time. A null after a failed git command is a failed read, so this throws the failure.
+export function readClaimsForSave(git: ReturnType<typeof fleetGitWindow>): ReturnType<typeof readAllFleetAccountClaims> {
+    let failure: unknown;
+    const claims = readAllFleetAccountClaims((args, input) => { try { return git(args, input); } catch (error) { failure = error; throw error; } });
+    if (failure !== undefined && [...claims.values()].includes(null)) throw failure;
+    return claims;
+}
+
+// `prior` is the last save. An account that the owner list does not name is saved only with its claim. When the claims
+// cannot be read, that says nothing about the account: it keeps its row of the last save, and `unread` tells how many do.
 export function snapshot(statuses: readonly any[], side = mySide(), owners = loadOwners(), now = Date.now(), prior: readonly any[] = [],
     local?: { base: string; host: string; claims: () => ReturnType<typeof readAllFleetAccountClaims> }) {
+    // The authority is asked once, and only if a local status lacks a listed owner.
+    let claims: ReturnType<typeof readAllFleetAccountClaims> | undefined, unread: { kept: number; why: string } | undefined;
+    const claimOf = (lower: string) => {
+        if (unread) return undefined;
+        try { return (claims ??= local!.claims()).get(lower); }
+        catch (error) { unread = { kept: 0, why: (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 160) }; return undefined; }
+    };
     const isMine = (s: any, lower: string): boolean => {
         const own = owners.get(lower);
         return !!own && own.side === side && own.server === String(s.server).toLowerCase();
@@ -86,7 +104,7 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
         if (typeof s?.name !== 'string') continue;
         const lower = s.name.toLowerCase();
         if (!isMine(s, lower) && !(side === 'local' && !owners.has(lower) && local && isLiveWorld(s.server)
-            && s.sessionAttemptId && localSwarmObservation(local.base, s, local.claims().get(lower), local.host))) continue;
+            && s.sessionAttemptId && localSwarmObservation(local.base, s, claimOf(lower), local.host))) continue;
         const kept = by.get(lower);
         if (kept && Number.isFinite(kept.at) && !(Number(s.at) >= kept.at)) continue;
         const incomingBank = rows(s.bank), bank = incomingBank ?? rows(kept?.bank), equipment = rows(s.equipment, 'equipment'), inventory = rows(s.inventory, 'inventory'), p = s.pos;
@@ -131,7 +149,13 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
             ...(completed ? { quests: completed } : {}),
         });
     }
-    return { side, at: now, accounts: [...by.values()] };
+    if (unread) for (const r of prior) {
+        const lower = typeof r?.name === 'string' ? r.name.toLowerCase() : '';
+        if (!lower || by.has(lower) || owners.has(lower) || !isLiveWorld(r.server)) continue;
+        by.set(lower, r);
+        unread.kept++;
+    }
+    return { side, at: now, accounts: [...by.values()], ...(unread ? { unread } : {}) };
 }
 
 export function carriedPrior(prior: readonly any[], files: readonly SnapshotFile[], side: string, owners: ReturnType<typeof loadOwners>): any[] {
@@ -633,10 +657,8 @@ export function runSync(push = true, base = root): string {
     mkdirSync(join(dir, 'fleet', 'snapshots'), { recursive: true });
     const file = join(dir, 'fleet', 'snapshots', `${mySide()}.json`);
     const prior: any[] = (() => { try { const a = JSON.parse(readFileSync(file, 'utf8')).accounts; return Array.isArray(a) ? a : []; } catch { return []; } })();
-    // Read the authoritative claims once, and only if a local status lacks a listed owner.
-    let claims: ReturnType<typeof readAllFleetAccountClaims> | undefined;
-    const snap = snapshot(statuses, mySide(), owners, Date.now(), carriedPrior(prior, readSnapshotFiles(join(dir, 'fleet', 'snapshots')), mySide(), owners),
-        { base, host: thisHost(), claims: () => claims ??= readAllFleetAccountClaims(fleetGitWindow(base)) });
+    const { unread, ...snap } = snapshot(statuses, mySide(), owners, Date.now(), carriedPrior(prior, readSnapshotFiles(join(dir, 'fleet', 'snapshots')), mySide(), owners),
+        { base, host: thisHost(), claims: () => readClaimsForSave(fleetGitWindow(base, 'the read of the account claims', GIT_TIMEOUT_MS)) });
     if (JSON.stringify(prior) !== JSON.stringify(snap.accounts)) writeFileSync(file, JSON.stringify(snap) + '\n');
 
     const planFile = resolve(process.env.SWARM_PLAN ?? join(base, 'swarm.json'));
@@ -696,7 +718,7 @@ export function runSync(push = true, base = root): string {
         try { adopted = ` adoption=${adoptionPass(dir, snap.side, capacity, base) || 'none'}`; }
         catch (e) { adopted = ` adoption=failed: ${String(e).replace(/\s+/g, ' ').slice(0, 160)}`; }
     }
-    return `side=${snap.side} accounts=${snap.accounts.length} claims=${claim ? claim.resources.length : jobs ? 'kept: published by the session running this side' : 'unreadable plan'} lease=${leaseNote} committed=${staged} pushed=${push && ahead}${keptOrders.length ? ` kept-claimed-orders=${keptOrders.length}` : ''}${restored.length ? ` restored-autostash=${restored.length}` : ''}${adopted}`;
+    return `side=${snap.side} accounts=${snap.accounts.length}${unread ? ` from-last-save=${unread.kept} (${unread.why})` : ''} claims=${claim ? claim.resources.length : jobs ? 'kept: published by the session running this side' : 'unreadable plan'} lease=${leaseNote} committed=${staged} pushed=${push && ahead}${keptOrders.length ? ` kept-claimed-orders=${keptOrders.length}` : ''}${restored.length ? ` restored-autostash=${restored.length}` : ''}${adopted}`;
 }
 
 export function sideCapacity(plan: any): number | null {

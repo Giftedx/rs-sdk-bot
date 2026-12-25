@@ -2709,6 +2709,16 @@ test('lookupCard formats board time from time, ticks fallback, or em dash withou
  expect(html).not.toContain('Time: undefined');
 });
 
+test('lookupCard prints no markup that a hiscore answer holds',()=>{
+ const code=shell.slice(shell.indexOf('  function lookupCard(l){'),shell.indexOf('  function refreshWorldLookup(){'));
+ const escape=(v:any)=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),bad='<img src=x onerror="alert(1)">';
+ const html=new Function('window','S','Date','E','safeName','nf','age','whereIs','skills','skillEntry','skillFile','asset','icon','l',`${code};return lookupCard(l);`)
+  ({atlasLiveRoster:()=>false},{now:100_000,bots:[]},{now:()=>100_000},escape,String,(n:any)=>String(Number(n||0)),()=>'1m',()=>bad,['Attack'],()=>null,String,String,()=>'',
+   {name:bad,online:true,combat:bad,note:bad,ironman:{reason:bad},rows:['Attack','Overall','Quest Points'].map(board=>({board,rank:bad,level:bad,time:bad}))});
+ expect(html).toContain('hs-grid');
+ expect(html).not.toContain('<img src=x');
+});
+
 test('lookupCard precomputes fleet bestBySkill (including Runecraft and legacy Stat18) and enriches unofficial imBadge tooltip',()=>{
  const code=shell.slice(shell.indexOf('  function lookupCard(l){'),shell.indexOf('  function refreshWorldLookup(){'));
  const render=(l:any,bots:any[])=>new Function('window','S','Date','E','safeName','nf','age','whereIs','skills','skillEntry','skillFile','asset','icon','l',`${code};return lookupCard(l);`)
