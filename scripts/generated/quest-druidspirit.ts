@@ -306,7 +306,7 @@ try {
             const v = visible();
             if (v) {
                 const k0 = kills();
-                if (!q.engaged(v)) await q.attack(v);
+                if (!q.fighting(v)) await q.attack(v);
                 await q.waitUntil(() => kills() > k0 || !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === v.index && m.combatLevel > 0), 8);
                 continue;
             }

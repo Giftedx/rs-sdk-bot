@@ -780,8 +780,14 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const checkEngagement = createQuestEngagement();
     const engaged = (n: DropFightTarget) => {
         const state = s.sdk.getState();
-        // The server keeps the target of a bow whose quiver is empty, but no blow follows. The next attack takes the bow off.
-        return !emptyBow(s.sdk.getEquipment?.() ?? [], [], 1) && checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+        return !bowEmpty() && checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+    };
+    const bowEmpty = (): boolean => !!emptyBow(s.sdk.getEquipment?.() ?? [], [], 1);
+    // The account has this NPC as its target, with a weapon that can hit it. A foe that hits back keeps the target of an
+    // empty bow in the client (StateCollector.ts), but the server sends no shot: the script must click again.
+    const fighting = (n: { index: number }): boolean => {
+        const c = s.sdk.getState()?.player?.combat;
+        return !!c?.inCombat && c.targetIndex === n.index && !bowEmpty();
     };
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
@@ -1983,7 +1989,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     return {
         stageFrom, stageName,
         waitNpcContact: waitContact,
-        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        s, st, pos, engaged, fighting, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,

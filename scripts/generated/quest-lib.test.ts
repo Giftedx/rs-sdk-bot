@@ -2711,10 +2711,12 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  equipment = []; inventory = [bow, arrows]; sent.length = 0;
  await q.attackNpc(ghast);
  expect(sent[0]).toBe('equip 841');
- // The server keeps the target of an empty bow, so a fight that asks q.engaged must attack again.
- combat = { inCombat: true, targetType: 'npc', targetIndex: 9 }; equipment = [bow, worn];
- expect([q.engaged(ghast), q.engaged(ghast)]).toEqual([false, true]);
- equipment = [bow];
- expect(q.engaged(ghast)).toBe(false);
+ // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
+ combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
+ for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
+  equipment = [...kit]; q.engaged(ghast);
+  expect([q.fighting(ghast), q.engaged(ghast)]).toEqual([fights, fights]);
+ }
+ expect(q.fighting({ index: 8 })).toBe(false);
  await q.dispose();
 });

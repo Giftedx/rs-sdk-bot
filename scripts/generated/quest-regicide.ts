@@ -244,8 +244,7 @@ try {
                     await q.waitUntil(() => !alive(), 2);
                     continue;
                 }
-                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
-                if (!engaged) {
+                if (!q.fighting(cur)) {
                     if (cur.distance > 2 && cur.reachable !== true) await walkPath(regWalker, [{ x: cur.x, z: cur.z, tol: 2 }], { maxTicks: 12 });
                     await q.attack(cur);
                 }

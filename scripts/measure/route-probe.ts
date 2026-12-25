@@ -11,6 +11,13 @@ export function parseProbeArgs(args: string) {
   return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean), ...(match[4] ? { goods: match[4] } : {}) };
 }
 
+/** Why the saved run cannot start these seeds: it holds one rehearsal for each seed that it played, until GitHub deletes it. */
+export function unsavedSeeds(run: string, seeds: string, artifacts: readonly { name: string; expired: boolean }[]): string | undefined {
+  const held = new Set(artifacts.flatMap(a => (a.expired ? [] : /^(?:probe-inputs|route-chain)-ironman-plan-stages-s(\d+)-[a-f0-9]{40}$/.exec(a.name)?.[1] ?? [])));
+  const missing = seeds.split(',').filter(seed => !held.has(seed));
+  if (missing.length) return `run ${run} holds no save of seed ${missing.join(', ')}. It holds ${held.size ? `seed ${[...held].sort((a, b) => Number(a) - Number(b)).join(', ')}` : 'no save at all'}.`;
+}
+
 export function parseHostedProbe(args: string) {
   const probe = parseProbeArgs(args);
   if (!probeSetsOk(probe.sets))

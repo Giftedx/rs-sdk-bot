@@ -232,8 +232,7 @@ try {
                 await q.guard('dig');
                 const gNow = q.npc(/^gardener$/i);
                 if (!gNow || !nearDig(gNow)) break;
-                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === gNow.index;
-                if (!engaged) await q.attackNpc(gNow);
+                if (!q.fighting(gNow)) await q.attackNpc(gNow);
                 if (await q.waitUntil(() => { const m = q.npc(/^gardener$/i); return !m || !nearDig(m); }, 6)) break;
             }
             if (!q.near(DIG.x, DIG.z, 0)) await q.dash('back to x', DIG.x, DIG.z, 0);
