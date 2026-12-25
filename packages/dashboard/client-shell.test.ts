@@ -2447,7 +2447,7 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  // Unreported sa_energy and prayers stay unknown rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
  expect(minimal.pvpHtml).toContain('class="pvp-single"');
- expect(minimal.pvpHtml).toContain('Magic shortbow (35% spec, energy unknown)');
+ expect(minimal.pvpHtml).toContain('Magic shortbow: 35% special');expect(minimal.pvpHtml).toContain('The account does not report the energy that is left.');
  expect(minimal.pvpHtml).toContain('Overhead unknown');
  expect(minimal.pvpHtml).toContain('Freeze timer unknown');
  expect(minimal.diagHidden).toBe(true);
