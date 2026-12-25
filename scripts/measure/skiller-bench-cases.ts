@@ -1960,7 +1960,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
         bank: [{ id: 329, count: 60 }] },
     },
-    // Poisoned from the start, one dose, no food and slow kills: the dose is gone long before the last kill, so the account
+    // Poisoned from the start, one dose, one trout and slow kills: the dose is gone long before the last kill, so the account
     // walks to Jiminua poisoned. Without a dose at the shop it does not live to come back.
     {
       key: 'extra:slayer-crawlers-poisoned-trip', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
@@ -1968,8 +1968,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /"level":48\b/.test(s) && /^SHOP_SEEN .*jiminua/mi.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2784, z: 9998, level: 0 }, skills: { Attack: 60, Strength: 60, Defence: 99, Hitpoints: 99, Prayer: 99, Slayer: 47 },
-        current: { Hitpoints: 80 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, { id: 995, count: 6000 }] },
+        current: { Hitpoints: 74 }, varps: { 102: 36, 394: 10, 395: 37 }, equipment: [{ id: 1205, count: 1, slot: 3 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 179, count: 1 }, { id: 333, count: 1 }, { id: 995, count: 6000 }] },
     },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
