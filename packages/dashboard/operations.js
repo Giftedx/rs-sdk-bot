@@ -387,7 +387,7 @@
     (last?'<span class="'+(last.ok===false?'op-late':'')+'">'+(last.ok===false?'Stopped':live?'Before this':'Finished')+(last.text?': '+E(window.atlasJobName?.(last.text)??last.text):'')+' · '+age(last.at)+' ago</span>':'')+
     '<span class="fl-links">'+(b.remote?'':link('account-xp','xp','XP Tracker'))+link('account-hs','boards','Hiscores')+'</span></div>';
   }
-  return '<div class="fl-row '+(live?'on':'')+(open?' sel':'')+'" data-account-row="'+E(b.name)+'"><button class="fl-main" data-op="account" data-value="'+E(b.name)+'" aria-expanded="'+open+'" title="'+E('Watch '+safeName(b.name))+'"><span class="fl-icon"><img src="'+skillIcon(b)+'" alt="">'+hp+'<i title="'+E(state)+'"></i></span><span class="fl-text"><span class="fl-line"><b>'+E(safeName(b.name))+'</b>'+(rank?'<span class="fl-rank" title="'+E(rankTip)+'">#'+nf(rank.rank)+(rank.delta>0?' <u>▲'+nf(rank.delta)+'</u>':rank.delta<0?' <s>▼'+nf(-rank.delta)+'</s>':'')+'</span>':'')+'</span>'+(sub?'<span class="fl-sub" title="'+sub+'">'+sub+'</span>':'')+(goal!=null&&!open?'<span class="op-meter fl-goal" title="'+E(b.goalSkill+' '+b.goalNow+' of '+b.goalLevel+' · '+Math.round(goal)+'% of the XP')+'"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+'</span></button>'+more+'</div>';
+  return '<div class="fl-row '+(live?'on':'')+(open?' sel':'')+'" data-account-row="'+E(b.name)+'"><button class="fl-main" data-op="account" data-value="'+E(b.name)+'" aria-expanded="'+open+'" title="'+E('Watch '+safeName(b.name))+'"><span class="fl-icon"><img src="'+skillIcon(b)+'" alt="">'+hp+'<i title="'+E(state)+'"></i></span><span class="fl-text"><span class="fl-line"><b>'+E(safeName(b.name))+'</b>'+(rank?'<span class="fl-rank" title="'+E(rankTip)+'">#'+nf(rank.rank)+(rank.delta>0?' <u>▲'+nf(rank.delta)+'</u>':rank.delta<0?' <s>▼'+nf(-rank.delta)+'</s>':'')+'</span>':'')+'</span>'+(sub?'<span class="fl-sub"'+(racing&&subText===racing?' data-race-row="'+E(b.name)+'"':'')+' title="'+sub+'">'+sub+'</span>':'')+(goal!=null&&!open?'<span class="op-meter fl-goal" title="'+E(b.goalSkill+' '+b.goalNow+' of '+b.goalLevel+' · '+Math.round(goal)+'% of the XP')+'"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+'</span></button>'+more+'</div>';
  }
  function fleet(){return fleetView();}
  // The first screen of a new checkout: no account has reported yet.
@@ -465,7 +465,7 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  let trackLinked=/(?:^|&)track=1(?:&|$)/.test(globalThis.location?.hash?.slice(1)||'');
  function openTrack(){window.atlasTrack=!!window.atlasRace.open(()=>S,()=>sel,()=>Date.now()+(S?.clockOffset||0),{closed:()=>{window.atlasTrack=false;render();body.querySelector('[data-op="race-track"]')?.focus({preventScroll:true});}});if(window.atlasTrack)render();}
  const race=()=>'<div class="rc-page">'+window.atlasRace.html(S,sel)+'</div>';
- const views={race,operations,fleet,account,raw,activity,jobs,dispatch,stock,manager};window.atlasPlugins={};for(const [id,render]of Object.entries(views))window.atlasPlugins[id]={label:pluginNames[id],render:target=>{target._h=null;target.innerHTML=render();}};
+ const views={race,operations,fleet,account,raw,activity,jobs,dispatch,stock,manager};window.atlasPlugins={};for(const [id,render]of Object.entries(views))window.atlasPlugins[id]={label:pluginNames[id],render:target=>{target._h=null;target.innerHTML=render();moveRace();}};
  function reconcileFleet(container){
   const list=container?.querySelector?.('#op-fleet-list'),search=container?.querySelector?.('#op-fleet-search');
   if(!list||!search)return false;
@@ -553,7 +553,8 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
   }
   return true;
  }
- function renderCurrent(force=false){
+ function renderCurrent(force=false){drawCurrent(force);if(typeof moveRace==='function')moveRace();}
+ function drawCurrent(force){
   const id=api.selectedPlugin(),active=document.activeElement;if(!force&&body.contains(active)&&/INPUT|SELECT|TEXTAREA/.test(active.tagName)){if(id==='stock'&&stockView==='stock'&&active.id==='op-stock-search')refreshStock();if(id==='stock'&&stockView==='bill'&&(active.id==='op-bill-search'||active.id==='op-bill-batches'))refreshBill();if(id==='fleet'&&active.id==='op-fleet-search'&&typeof reconcileFleet==='function')reconcileFleet(body);return;}
   if(id==='fleet'&&!force&&typeof reconcileFleet==='function'&&body.querySelector?.('#op-fleet-list')&&reconcileFleet(body))return;
   if(views[id]){const nextHtml=views[id]();if(!force&&body._h===nextHtml)return;const scroll=body.scrollTop,focus=body.contains(active)?{id:active.id,op:active.dataset.op,value:active.dataset.value,detail:active.tagName==='SUMMARY'?active.parentElement.dataset.detailKey:null}:null,opened=[...body.querySelectorAll('details')].map((el,i)=>el.open?(el.dataset.detailKey||String(i)):null).filter(Boolean);
@@ -611,8 +612,9 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  // A stale file keeps S.now at the file's own time, so the publish time (hosted.at) is the observation time: S.now
  // minus S.hostedAge would count the file's age twice.
  function observedAt(){const h=S.hosted?.at;return Number.isFinite(h)&&h>0?Math.min(h,S.now):S.now-(S.hostedAge||0);}
- // The overlay of the game and the panel show one clock.
- const raceOverlay=document.querySelector('.game-overlay');
+ // The overlay of the game, the panel and the list of accounts show one clock. New markup holds the numbers of the last
+ // read, and the clock has run on since then: it moves on in the same frame, so no old number flashes.
+ function moveRace(){if(!window.atlasRace?.race(S))return;const now=Date.now()+(S.clockOffset||0);for(const root of [body,document.querySelector('.game-overlay')])window.atlasRace.tick(root,S,sel,now);}
  // With a run that is not over and no panel in the link, the page opens on the race: a held run needs its owner most. A server that has just started sends the race a moment later.
  let raceFirst=0;
  // A visitor on a phone starts on the world.
@@ -665,5 +667,5 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
   app.append(overlay);overlay.querySelector('button').focus();
  }
  window.addEventListener('keydown',e=>{if(e.target?.closest?.('.op-palette-overlay,.op-detail-overlay,.game-bank')||document.querySelector?.('dialog[open]'))return;if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)&&!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||'')&&!e.target?.isContentEditable){e.preventDefault();travel(e.key==='ArrowLeft'?-1:1);}},true);
- setWidth(saved('width',340));applyPins();statusBar();const linkedPlugin=api.restoreLinkedPlugin();if(!linkedPlugin)api.openPlugin('fleet');raceFirst=linkedPlugin?0:Date.now()+10000;setInterval(()=>{if(document.hidden||!window.atlasRace?.race(S))return;const now=Date.now()+(S.clockOffset||0);if(api.selectedPlugin()==='race')window.atlasRace.tick(body,S,sel,now);window.atlasRace.tick(raceOverlay,S,sel,now);},200);if(!linkedPlugin&&!(window.atlasOperator?.()??true)&&matchMedia('(max-width:740px)').matches){const shell=document.querySelector('.app');shell?.classList.add('client-collapsed');shell?.classList.remove('mobile-plugin');$('#client-sidebar')?.setAttribute('aria-expanded','false');window.atlasSyncSidebar?.();}past.length=0;future.length=0;refreshContext();if(isOwner())loadMeta();setInterval(()=>{if(!document.hidden&&isOwner())loadMeta();},10000);setInterval(()=>{if(!document.hidden)statusBar();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){statusBar();if(isOwner())loadMeta();}});window.atlasShellStarted?.();
+ setWidth(saved('width',340));applyPins();statusBar();const linkedPlugin=api.restoreLinkedPlugin();if(!linkedPlugin)api.openPlugin('fleet');raceFirst=linkedPlugin?0:Date.now()+10000;setInterval(()=>{if(!document.hidden)moveRace();},200);if(!linkedPlugin&&!(window.atlasOperator?.()??true)&&matchMedia('(max-width:740px)').matches){const shell=document.querySelector('.app');shell?.classList.add('client-collapsed');shell?.classList.remove('mobile-plugin');$('#client-sidebar')?.setAttribute('aria-expanded','false');window.atlasSyncSidebar?.();}past.length=0;future.length=0;refreshContext();if(isOwner())loadMeta();setInterval(()=>{if(!document.hidden&&isOwner())loadMeta();},10000);setInterval(()=>{if(!document.hidden)statusBar();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){statusBar();if(isOwner())loadMeta();}});window.atlasShellStarted?.();
 })();

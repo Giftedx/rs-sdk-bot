@@ -501,7 +501,7 @@ test('the row of a racing account says only the race: its boards and its clock',
  const row=(sel:string|null,text:string)=>new Function('window','S','sel','st','overallRank','totalLevel','E','nf','compactRate','safeName','skillIcon','age',`${code};return publicRow;`)
   ({atlasJobName:String,atlasRace:{rowText:()=>text}},{results:[{name:'Racer',at:1,ok:true,text:'Official Iron Man multi hiscore speedrun'}]},sel,()=>['','observed'],()=>null,()=>288,String,String,String,String,()=>'/skill.png',String)({name:'Racer',operation:'observed',inWorld:true,xpPerHour:9000}) as string;
  const race='Racing: 15 of 22 boards · 99,876 ticks';
- expect(row(null,race)).toContain('<span class="fl-sub" title="'+race+'">'+race+'</span>');expect(row('Racer',race)).not.toContain('speedrun');
+ expect(row(null,race)).toContain('<span class="fl-sub" data-race-row="Racer" title="'+race+'">'+race+'</span>');expect(row(null,'')).not.toContain('data-race-row');expect(row('Racer',race)).not.toContain('speedrun');
  expect(row('Racer','')).toContain('Before this: Official Iron Man multi hiscore speedrun');expect(row('Racer','')).toContain('Total 288');
 });
 
