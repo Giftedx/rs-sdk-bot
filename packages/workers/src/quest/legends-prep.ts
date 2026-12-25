@@ -974,7 +974,6 @@ export async function acquireCosmicRunes(
         if (noteReqs.length) await withdrawManyFast(q.s as any, noteReqs, { asNote: true });
         await closeBankChecked(q);
         await equipFirstOwned(q, [fireStaffId]);
-        await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
         const { heldAlchRecipe, itemMagicRecipe, runItemMagic } = await import('../bank-artisan/magic');
         const { certId } = await import('../../../core/src/obj-pack');
         let naturesBought = 0;
@@ -998,7 +997,9 @@ export async function acquireCosmicRunes(
                 if (r.casts === 0) break;
             }
         };
+        // Cast at the bank, where the account stands still: runItemMagic ends when a step moves it.
         await castNatures();
+        await q.walk('to lundail cellar', [{ x: 2536, z: 4719, tol: 2 }]);
         for (let round = 0; round < 16 && naturesBought < selfFund.totalNatures && magicLvl() < selfFund.toLevel; round++) {
             for (let attempt = 0; attempt < 4 && !q.st()?.shop?.isOpen; attempt++) {
                 await q.guard('open lundail self-fund shop');
