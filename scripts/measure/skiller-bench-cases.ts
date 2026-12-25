@@ -186,6 +186,34 @@ export const GE_BLOCKED_ROUTES = [
   'market:ge-buy',
 ] as const;
 
+/** The same case with a live stop at each logged-in tick, and the step started again (scripts/measure/cut-step.ts). */
+const stoppedAt = (c: BenchCase, ticks: readonly number[]): BenchCase[] => ticks.map(tick => ({
+    ...c, key: `${c.key}-stop-${tick}`, script: 'scripts/measure/cut-step.ts', scriptArgs: [String(tick), `${c.script} -- ${c.scriptArgs.join(' ')}`],
+    pass: (s: string) => c.pass(s) && /^RESULT ok cut-step /m.test(s), output: /"ticks":(\d+)/,
+}));
+
+/**
+ * The nail trip of extra:steel-nails-12-adamant-axe-no-hammer with GUILD_COAL=1 (scripts/route/steel-nails.ts): the coal
+ * comes from the Mining Guild. -mined: the iron is mined before the trip, so it starts at Mining 70 with the 6 ores of the
+ * bars in the bank. -stop-<n>: a stop in the iron, in the coal and on the road. The second entry fetches no kit twice.
+ */
+function guildNailCases(): BenchCase[] {
+    const trip = (name: string, guild: boolean, mined: boolean): BenchCase => ({
+        key: `extra:steel-nails-12-${name}`, script: 'scripts/route/steel-nails.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['12', 'MITHRIL_AXE=1', 'ADAMANT_AXE=1', ...(guild ? ['GUILD_COAL=1'] : [])],
+        timeoutMs: 900_000, output: /"ticks":(\d+)/,
+        presetConfig: {
+            position: { x: 2946, z: 3368, level: 0 },
+            skills: { Mining: mined ? 70 : 56, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+            bank: [{ id: 1265, count: 1 }, { id: 995, count: 200 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }, ...(mined ? [{ id: 440, count: 6 }] : [])],
+            varps: { 31: 100 },
+        },
+        pass: (s: string) => /RESULT ok steel-nails \{"nails":12,.*"adamantAxe":true/.test(s) && !/^STEEL_NAILS_GUILD /m.test(s),
+    });
+    const whole = trip('guild-coal', true, false);
+    return [whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900])];
+}
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -3463,6 +3491,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
+    ...guildNailCases(),
     // The same trip when another miner has emptied the three adamantite rocks: it mines its other ore, waits logged out for
     // the first rock and still makes the adamant axe.
     {

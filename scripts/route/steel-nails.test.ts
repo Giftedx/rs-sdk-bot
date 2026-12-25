@@ -3,6 +3,8 @@ import { initPathfinding, isTileWalkable } from '../../vendor/rs-sdk/sdk/pathfin
 import { OVERWORLD_BANKS, findNearestBank } from '../../packages/core/src/bank-trip';
 import { nearestBanks } from '../../packages/workers/src/quest/sweep-plan';
 import { MINE_SOURCES } from '../../packages/core/src/gather';
+import { nearest, openTiles } from '../../packages/core/src/gather/sources';
+import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import {
     COAL,
     DWARVEN_MINE_IRON,
@@ -31,6 +33,10 @@ import {
     ADAMANTITE_ORE,
     goesOnInMine,
     takeAdamantite,
+    ADAMANT_BAR,
+    GUILD_FIELD,
+    minesInGuild,
+    steelTripGoals,
 } from './steel-nails';
 import {
     SMITHING_INTERFACE,
@@ -74,6 +80,36 @@ test('only unlocked coal-only trips stay inside the Mining Guild', () => {
     expect(steelMineTarget(59, true)).toEqual(DWARVEN_MINE_IRON);
     expect(steelMineTarget(99, false)).toEqual(DWARVEN_MINE_IRON);
     expect(steelMineTarget(60, true)).toEqual({ x: 3032, z: 9737, level: 0 });
+});
+
+test('GUILD_COAL=1 takes the coal of the guild as soon as the iron of the axe gave Mining 60', () => {
+    expect(minesInGuild(true, COAL, 59)).toBe(false);
+    expect(minesInGuild(true, COAL, 70)).toBe(true);
+    expect(minesInGuild(undefined, COAL, 70)).toBe(false);
+    expect(minesInGuild(true, IRON_ORE, 70)).toBe(false);
+    const inField = (t: { x: number; z: number }) => Math.max(Math.abs(t.x - GUILD_FIELD.x), Math.abs(t.z - GUILD_FIELD.z)) <= GUILD_FIELD.tiles;
+    const mine = MINE_SOURCES[COAL]!.tiles.filter(t => t.x >= 3005 && t.x <= 3065 && t.z >= 9730 && t.z <= 9785);
+    const guild = mine.filter(t => t.z < MINING_GUILD_DOOR.z);
+    expect([guild.length, mine.length]).toEqual([37, 45]);
+    expect(mine.filter(inField)).toEqual(guild);
+    // The gather starts in the guild, so its nearest rocks are guild rocks. From the north chamber the nearest 8 are not.
+    const nearestFrom = (from: { x: number; z: number; level: number }) => openTiles(nearest(MINE_SOURCES[COAL]!.tiles, from), () => 70);
+    expect(nearestFrom({ ...ORE_AREAS['coal-guild'].mine }).slice(0, 24).every(inField)).toBe(true);
+    expect(nearestFrom(DWARVEN_MINE_IRON).slice(0, 8).some(inField)).toBe(false);
+});
+
+test('a stopped nail trip goes to the furnace with the ores or the bars that it holds', () => {
+    const pack = (items: Record<number, number>) => (id: number) => items[id] ?? 0;
+    const missing = (items: Record<number, number>, axe: 'adamant' | 'mithril' | null = 'adamant', bars = 6) =>
+        steelTripGoals(pack(items), bars, axe).filter(([id, goal]) => (items[id] ?? 0) < goal).map(([id]) => id);
+    expect(missing({})).toEqual([IRON_ORE, ADAMANTITE_ORE, COAL]);
+    expect(missing({ [IRON_ORE]: 6, [ADAMANTITE_ORE]: 1, [COAL]: 17 })).toEqual([COAL]);
+    expect(missing({ [IRON_ORE]: 6, [ADAMANTITE_ORE]: 1, [COAL]: 18 })).toEqual([]);
+    // The adamant bar is made first, then the steel bars.
+    expect(missing({ [ADAMANT_BAR]: 1, [IRON_ORE]: 4, [COAL]: 8, [STEEL_BAR]: 2 })).toEqual([]);
+    expect(missing({ [ADAMANT_BAR]: 1, [STEEL_BAR]: 6 })).toEqual([]);
+    expect(missing({ [ADAMANT_BAR]: 1 }, 'adamant', 0)).toEqual([]);
+    expect(missing({ [STEEL_BAR]: 6 })).toEqual([ADAMANTITE_ORE, COAL]);
 });
 
 test('Seers to the dwarven mine splits at the guild only for eligible walkers', () => {
@@ -410,4 +446,9 @@ test('a trip that stopped in the mine goes on there when the pack holds its tool
     expect(goesOnInMine(mine, [1265], [])).toBe(false);
     expect(goesOnInMine(mine, [1265, 995], [1539])).toBe(false);
     expect(goesOnInMine(falador, [1265, 995], [])).toBe(false);
+    // The guild is a part of the mine only for a trip that mines its coal there.
+    const guild = { x: 3032, z: 9737 };
+    expect(goesOnInMine(guild, [1265, 995], [])).toBe(false);
+    expect(goesOnInMine(guild, [1265, 995], [], true)).toBe(true);
+    expect(goesOnInMine(falador, [1265, 995], [], true)).toBe(false);
 });

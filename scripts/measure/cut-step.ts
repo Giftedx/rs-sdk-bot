@@ -1,0 +1,69 @@
+// Plays one script step in two entries, as a live stop does: the first entry logs out at logged-in tick n, then the same
+// step starts again on the same account in the same world. cut-row.ts does this for a row of the plan. This probe takes
+// a step text (packages/core/src/chain-step.ts), so a worker setting that no row uses yet has the same proof.
+//
+// Usage: bun scripts/measure/cut-step.ts <bench account> <cut tick> "<script> [arg ...] [KEY=value ...]"
+// It runs in lockstep practice only. The lines of the first entry have the prefix `CUT1| ` (cut-row.ts firstEntryLine).
+// The result adds up the logged-in ticks of both entries and the board price of the relog.
+import { resolve } from 'node:path';
+import { parseStep, type Step } from '../../packages/core/src/chain-step';
+import { RELOG_PENALTY_TICKS } from '../../packages/core/src/relog-cost';
+import { firstEntryLine } from './cut-row';
+
+const root = resolve(import.meta.dir, '..', '..');
+const FIRST = '--first-entry';
+
+export interface StepCut { account: string; tick: number; text: string; step: Step; first: boolean }
+
+/** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
+export function parseStepCut(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): StepCut {
+    const [account = '', at, text = '', first] = argv;
+    if (env.SIM_LOCKSTEP !== '1' || !/^aiob[a-z0-9_]+$/.test(account)) throw Error('A step cut requires a local lockstep bench account');
+    const tick = Number(at);
+    if (!Number.isSafeInteger(tick) || tick < 1) throw Error('A step cut needs the logged-in tick of the stop');
+    return { account, tick, text, step: parseStep(text), first: first === FIRST };
+}
+
+/** The result of both entries: the first logged out at the cut, and the second one passed. */
+export function stepCutResult(tick: number, first: { code: number; out: string }, second: { code: number; out: string } | null): string {
+    const entries = [first, second].flatMap(e => [...(e?.out ?? '').matchAll(/^LEDGER ticks=(\d+)/gm)].map(m => Number(m[1])));
+    const ticks = entries.reduce((n, t) => n + t, 0) + RELOG_PENALTY_TICKS * Math.max(0, entries.length - 1);
+    const stopped = first.code === 0 && /^LOGOUT logged-out/m.test(first.out);
+    const ok = stopped && second?.code === 0 && /^RESULT ok\b/m.test(second.out);
+    return `RESULT ${ok ? 'ok' : 'fail'} cut-step ${JSON.stringify({ cut: tick, stopped, entries, ticks })}`;
+}
+
+/** The first entry: the step in this process, ended at the cut tick as a stop of the live runner ends it. */
+async function firstEntry(cut: StepCut): Promise<number> {
+    const { runHostedBot } = await import('../../packages/core/src/host');
+    const { openBot } = await import('../../packages/core/src/bot');
+    const stop = new AbortController();
+    let ticks = 0;
+    const open: typeof openBot = async (name, opts) => {
+        const s = await openBot(name, opts);
+        s.onTick(() => { if (++ticks === cut.tick) stop.abort(`practice cut at tick ${ticks}`); });
+        return s;
+    };
+    const { script, args, env } = cut.step;
+    await runHostedBot({ name: cut.account, script, args, env }, { open, cancel: stop.signal, logFile: null, prefix: false });
+    return stop.signal.aborted ? 0 : 1;
+}
+
+async function run(args: string[], env: Record<string, string>, line: (text: string) => string): Promise<{ code: number; out: string }> {
+    const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
+    const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    for (const text of (out + err).split(/\r?\n/)) if (text) console.log(line(text));
+    return { code: await proc.exited, out };
+}
+
+async function main(): Promise<number> {
+    const cut = parseStepCut(process.argv.slice(2));
+    if (cut.first) return firstEntry(cut);
+    const first = await run([import.meta.path, cut.account, String(cut.tick), cut.text, FIRST], {}, firstEntryLine);
+    const second = first.code === 0 ? await run([cut.step.script, cut.account, ...cut.step.args], cut.step.env, text => text) : null;
+    const result = stepCutResult(cut.tick, first, second);
+    console.log(result);
+    return result.startsWith('RESULT ok') ? 0 : 1;
+}
+
+if (import.meta.main) process.exit(await main());

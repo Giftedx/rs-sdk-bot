@@ -125,6 +125,22 @@ export function steelMineGoals(need: number, axe: AxeTier | null): [number, numb
         [COAL, need * 2 + (tier ? tier.coal : 0)],
     ];
 }
+/** What the pack still lacks before the furnace. An axe bar in the pack needs neither its ore nor its coal. */
+export function steelTripGoals(count: (id: number) => number, bars: number, axe: AxeTier | null): [number, number][] {
+    return steelMineGoals(Math.max(0, bars - count(STEEL_BAR)), axe && count(AXE_TIERS[axe].bar) === 0 ? axe : null);
+}
+/**
+ * GUILD_COAL=1: with Mining 60 the trip mines its coal among the 37 rocks of the Mining Guild. The guild lies on the walk
+ * from the north chamber to the furnace (35 and 77 tiles against 112 straight). The gather ranks the rocks by the straight
+ * distance from where it starts, and the 8 rocks outside the guild are nearer to the chamber: the trip walks in first.
+ * The area holds each guild rock and none of the rocks outside (the nearest is 3041,9760).
+ * Practice cases: extra:steel-nails-12-guild-coal with its stops, extra:steel-nails-12-mined.
+ */
+export const GUILD_FIELD = { ...ORE_AREAS['coal-guild'].mine, tiles: 22 };
+const inGuildField = (t: { x: number; z: number }) =>
+    Math.max(Math.abs(t.x - GUILD_FIELD.x), Math.abs(t.z - GUILD_FIELD.z)) <= GUILD_FIELD.tiles;
+/** Asked for each ore, because the iron of the adamant axe lifts Mining from 56 to 70 in the same trip. */
+export const minesInGuild = (asked: boolean | undefined, id: number, mining: number) => !!asked && id === COAL && mining >= 60;
 /** Clears any stale cant_reach temporary block on the Mining Guild door (3046,9756) once the player has Mining 60+. */
 export function clearMiningGuildDoorBlock(
     sdk: { blockDoorTemporarily?: (level: number, x: number, z: number, ttlMs?: number) => boolean },
@@ -394,9 +410,11 @@ export async function takeAdamantite(s: Session, want: { need: number; coal: num
 /**
  * Whether a trip goes on where it stands: in the north chamber with a pickaxe, and the hammer or the coin for one. A
  * rerun after a logged-out wait and a restart then save the way to the Falador bank and back. Nails in the bank need it.
+ * With GUILD_COAL=1 the guild counts as the mine too.
  */
-export const goesOnInMine = (at: { x: number; z: number }, owned: readonly number[], banked: readonly number[]): boolean =>
-    inChamber(at) && PICKAXES.some(id => owned.includes(id)) && (owned.includes(HAMMER) || owned.includes(COINS)) && !banked.includes(STEEL_NAILS);
+export const goesOnInMine = (at: { x: number; z: number }, owned: readonly number[], banked: readonly number[], guild = false): boolean =>
+    (inChamber(at) || (guild && inGuildField(at))) && PICKAXES.some(id => owned.includes(id)) && hasHammerMoney(owned) && !banked.includes(STEEL_NAILS);
+const hasHammerMoney = (owned: readonly number[]) => owned.includes(HAMMER) || owned.includes(COINS);
 
 async function dropSpareOre(s: Session, keep: number) {
     const spare = () => {
@@ -447,7 +465,7 @@ export async function makeSteelSpace(s: Session, missing: number, spareLog: bool
     await travel(s, target, 'return to mine after steel gem deposit');
 }
 
-export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean } = {}) {
+export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: boolean; adamantAxe?: boolean; guildCoal?: boolean } = {}) {
     const start = s.tick();
     let bars = steelBarsFor(nails, held(s, STEEL_NAILS));
     const axeWanted = (ids: Iterable<number>) =>
@@ -465,10 +483,15 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     const lh = await leaveLighthouse(s);
     if (!lh.ok) throw Error(lh.detail ?? 'Lighthouse exit failed');
     const at = s.sdk.getState()?.player, banked = (s.bankView?.() ?? []).map(i => i.id);
-    if (at && goesOnInMine({ x: at.worldX, z: at.worldZ }, ownedIds(false), banked)) {
+    const { guildCoal } = opts;
+    const inMine = !!at && goesOnInMine({ x: at.worldX, z: at.worldZ }, ownedIds(false), banked, guildCoal);
+    // A trip that stopped after the mine holds its ores or bars: the furnace is next, and the bank would take them.
+    const loaded = !!guildCoal && hasHammerMoney(ownedIds(false)) && !banked.includes(STEEL_NAILS)
+        && steelTripGoals(id => held(s, id), bars, axeWanted([...ownedIds(false), ...banked])).every(([id, goal]) => held(s, id) >= goal);
+    if (at && (inMine || loaded)) {
         const axe = axeWanted([...ownedIds(false), ...banked]);
-        console.log(`STEEL_NAILS_IN_MINE ${JSON.stringify({ at: [at.worldX, at.worldZ], bars, axe })}`);
-        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start });
+        console.log(`STEEL_NAILS_IN_MINE ${JSON.stringify({ at: [at.worldX, at.worldZ], bars, axe, loaded })}`);
+        if (!tripDone(bars, axe)) return finishSteelTrip(s, { bars, nails, axe, spareLog: banked.includes(NORMAL_LOG), start, guildCoal });
     }
     const prepBank = async () => {
         await depositPack(s, i => i.id === STEEL_NAILS || i.id === STEEL_BAR || i.id === KNIFE || i.id === NORMAL_LOG);
@@ -572,17 +595,18 @@ export async function steelNails(s: Session, nails = 12, opts: { mithrilAxe?: bo
     }
     const spareLog = bankCount(s, NORMAL_LOG) > 0;
     await s.bot.closeBank();
-    return finishSteelTrip(s, { bars, nails, axe, spareLog, start });
+    return finishSteelTrip(s, { bars, nails, axe, spareLog, start, guildCoal });
 }
 
-export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number }) {
+export async function finishSteelTrip(s: Session, plan: { bars: number; nails: number; axe: AxeTier | null; spareLog: boolean; start: number; guildCoal?: boolean }) {
     const { bars, nails, start } = plan;
     let axe = plan.axe;
     // The adamant pack needs 29 slots with the tools and the coins. The next chop takes a new log from the trees.
     const spareLog = plan.spareLog || axe === 'adamant';
     const need = Math.max(0, bars - held(s, STEEL_BAR));
-    if (need > 0 || axe) {
-        let goals = steelMineGoals(need, axe);
+    const axeBar = () => !!axe && held(s, AXE_TIERS[axe].bar) > 0;
+    if (need > 0 || (axe && !axeBar())) {
+        let goals = steelTripGoals(id => held(s, id), bars, axe);
         if (goals.some(([id, goal]) => held(s, id) < goal)) {
             const p = s.sdk.getState()?.player;
             const miningLvl = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
@@ -593,7 +617,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
             clearMiningGuildDoorBlock(s.sdk, miningLvl);
             await walk(s, target, 'dwarven mine');
             clearMiningGuildDoorBlock(s.sdk, miningLvl);
-            if (axe === 'adamant' && held(s, ADAMANTITE_ORE) === 0
+            if (axe === 'adamant' && held(s, ADAMANTITE_ORE) === 0 && !axeBar()
                 && !await takeAdamantite(s, { need, coal: need * 2 + AXE_TIERS.adamant.coal })) {
                 axe = 'mithril';
                 goals = steelMineGoals(need, axe);
@@ -602,18 +626,30 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
             for (const [id, goal] of goals) {
                 if (held(s, id) >= goal) continue;
                 let last = '';
+                const mining = s.sdk.getSkill('Mining')?.baseLevel ?? 0;
+                let guild = minesInGuild(plan.guildCoal, id, mining);
+                const intoGuild = async () => {
+                    clearMiningGuildDoorBlock(s.sdk, mining);
+                    await walk(s, ORE_AREAS['coal-guild'].mine, 'Mining Guild coal');
+                };
+                // A guild that cannot be reached leaves the rocks outside it.
+                if (guild) await intoGuild().catch(err => { guild = false; console.log(`STEEL_NAILS_GUILD ${JSON.stringify({ err: String(err) })}`); });
                 for (let round = 0; round < MINE_ROUNDS && held(s, id) < goal; round++) {
                     if (s.sdk.getInventory().length >= 28) {
                         const missing = goals.reduce((sum, [item, want]) => sum + Math.max(0, want - held(s, item)), 0);
-                        await makeSteelSpace(s, missing, spareLog, target);
+                        await makeSteelSpace(s, missing, spareLog, guild ? ORE_AREAS['coal-guild'].mine : target);
                     }
                     try {
-                        await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }], axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
+                        await mine(s, [{ id, count: goal - held(s, id), how: 'mine' }], guild ? GUILD_FIELD : axe && id === AXE_TIERS[axe].ore ? NORTH_CHAMBER : undefined);
                     } catch (err) {
                         last = String(err);
                         console.log(`STEEL_NAILS_MINE ${JSON.stringify({ id, round, held: held(s, id), goal, err: last })}`);
                         if (axe && id === AXE_TIERS[axe].ore && round + 1 < MINE_ROUNDS) {
                             await trainMiningOnIron(s, 99, need, mine, BARE_ROCK_IRON_TICKS);
+                        } else if (guild && s.sdk.getInventory().length < 28) {
+                            // The guild gave no more: the last rounds take any coal rock.
+                            if (round + 2 >= MINE_ROUNDS) guild = false;
+                            else await intoGuild().catch(() => { guild = false; });
                         } else if (round + 1 < MINE_ROUNDS && held(s, id) < goal && s.sdk.getInventory().length < 28) {
                             clearMiningGuildDoorBlock(s.sdk, miningLvl);
                             await walk(s, target, 'dwarven mine');
@@ -625,7 +661,7 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
         }
         await walk(s, FALADOR_FURNACE_STAND, 'Falador furnace');
         // The axe bar first: coal used on the furnace always makes a steel bar (smelting.rs2 smelt_ore_single).
-        if (axe) await smelt(s, axe, AXE_TIERS[axe].ore, 1, AXE_TIERS[axe].bar);
+        if (axe && !axeBar()) await smelt(s, axe, AXE_TIERS[axe].ore, 1, AXE_TIERS[axe].bar);
         if (need > 0) await smelt(s, 'steel', COAL, need, STEEL_BAR);
     }
     if (held(s, STEEL_BAR) < bars) throw Error(`${held(s, STEEL_BAR)} steel bars of ${bars}`);
@@ -642,18 +678,18 @@ if (import.meta.main) {
     const [name, count = '12'] = args.filter(a => !a.includes('='));
     const kv = new Map(args.filter(a => a.includes('=')).map(a => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
     if (!name) {
-        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails] [QUEST=<sweep key>] [MITHRIL_AXE=1] [ADAMANT_AXE=1]');
+        console.error('RESULT fail steel-nails usage: steel-nails <account> [nails] [QUEST=<sweep key>] [MITHRIL_AXE=1] [ADAMANT_AXE=1] [GUILD_COAL=1]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
         const questKey = kv.get('QUEST');
-        const mithrilAxe = kv.get('MITHRIL_AXE') === '1', adamantAxe = kv.get('ADAMANT_AXE') === '1';
+        const mithrilAxe = kv.get('MITHRIL_AXE') === '1', adamantAxe = kv.get('ADAMANT_AXE') === '1', guildCoal = kv.get('GUILD_COAL') === '1';
         const spent = !!questKey && nailsSpent(await questSpent(s, questKey));
         // Spent nails leave an axe-only trip (0 nails) when the axe is asked for.
         const receipt = spent && !mithrilAxe && !adamantAxe
             ? { nails: held(s, STEEL_NAILS), bars: 0, ticks: 0, skipped: `${questKey} journal stage spent the nails` }
-            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe });
+            : await steelNails(s, spent ? 0 : Number(count), { mithrilAxe, adamantAxe, guildCoal });
         const ok = await settle([s], true, `steel-nails ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} steel-nails ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;
