@@ -30,7 +30,8 @@ const HISCORE_BOARD_RE = new Map<string, RegExp>();
 function hiscoreBoardRe(board: string): RegExp {
     let re = HISCORE_BOARD_RE.get(board);
     if (!re) {
-        re = new RegExp(`${board} ([0-9,]+) ([0-9,]+) ((?:\\d+h )?(?:\\d+m )?\\d+s)`);
+        // The game's player page calls the board Overall "Maxed" (server/engine/src/web/pages/hiscores.ts).
+        re = new RegExp(`${board === 'Overall' ? '(?:Overall|Maxed)' : board} ([0-9,]+) ([0-9,]+) ((?:\\d+h )?(?:\\d+m )?\\d+s)`);
         HISCORE_BOARD_RE.set(board, re);
     }
     return re;

@@ -15,7 +15,7 @@ import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wilder
 import { xpForLevel } from '../../../planner/src/curve';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
-import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
+import { cached, cachedOwnerOf, pageEvents, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs } from './host';
@@ -368,7 +368,7 @@ function buildState() {
         now, objectives:{paused:objectives.paused,available:objectives.available,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: rows, questList: packedQuests.questList, boards,
         coordination: brainState,
         needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
-        events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
+        events: pageEvents(events, prac),
         results: results.slice(0, 120).map(r => ({ ...r, stage: stageOf(r), practice: prac.has(r.name) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
         capacity: capacityState(sw,sys.freeGB,now),
         swarm: swarmSummaryView(sw),

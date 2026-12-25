@@ -11,6 +11,7 @@ import { serverFromEnv } from '../../core/src/bot-env-server';
 import { SIDE_NAME } from '../../core/src/fleet';
 import { canonicalSnapshots, isSnapshotFile, type OwnerOf } from '../../core/src/fleet-snapshots';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
+import { isProtectedIronmanName } from '../../core/src/ironman-accounts';
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { resolveFleetDataDir, simStatusDir, statusReadDirs } from '../../core/src/practice-paths';
 import { buildMapBytesFromCollision, readCachedMapBytes, writeMapCacheFile } from './build-map';
@@ -317,7 +318,7 @@ export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES
 // A side's own published names also need ranks and nameplates when this container has no local credentials yet.
 export function remoteNames(): string[] { return snapshotFiles().flatMap(s => (s?.accounts ?? []).map((a: any) => String(a?.name ?? ''))).filter(n => isFleetAccountName(n)); }
 
-// Named places on the food-chain route (scripts/foodcourier.ts), by box; null elsewhere.
+// Named places on the food-chain route (the food-courier of scripts/aio-logistics.ts), by box; null elsewhere.
 const PLACES: [string, number, number, number, number][] = [
     ['Ardougne', 2560, 3200, 2720, 3340], ['Brimhaven', 2740, 3140, 2960, 3240], ['Port Sarim', 2990, 3140, 3070, 3270],
     ['Draynor', 3071, 3200, 3130, 3300], ['Lumbridge', 3130, 3140, 3280, 3300], ['at sea', 2700, 3100, 3000, 3290],
@@ -328,6 +329,15 @@ export function placeOf(p: { x: number; z: number } | undefined | null): string 
     return hit ? hit[0] : null;
 }
 
+const PAGE_EVENTS = 160;
+/**
+ * The newest events for the chat of the page. An event of an Iron Man run is a step code ("totem 4051"), and the race shows
+ * that run: it leaves before the cut, so that it takes no place of another account.
+ */
+export function pageEvents<T extends { name: string; text: string }>(events: readonly T[], practice: ReadonlySet<string>) {
+    return events.filter(e => !isProtectedIronmanName(e.name)).slice(0, PAGE_EVENTS)
+        .map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: practice.has(e.name) }));
+}
 const shortPhaseCache = new Map<string, string>();
 export function shortPhase(ph: string) {
     const hit = shortPhaseCache.get(ph);
