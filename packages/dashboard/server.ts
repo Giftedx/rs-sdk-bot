@@ -11,11 +11,16 @@
 import { join } from 'node:path';
 import { bindRetry, claimPort } from './bind-retry';
 import { reloadDue, respawnDaemon } from '../core/src/live-reload';
+import { ensureLiveProcessPriority } from '../core/src/process-priority';
 import { HOST, PORT, sourceRoot, startMapBuild, startedAt } from './server/config';
 import { startMarketRefresh } from './server/market';
 import { createFetchHandler } from './server/routes';
 import { clients, startStateBackground } from './server/state';
 import { startHiscoresRefresh, startWorldFeed } from './server/world';
+
+// A task that Windows starts at the logon runs below normal, and its children inherit that. A state build then takes
+// 2,000 ms in place of 156 ms on a busy PC, and the page says FROZEN.
+ensureLiveProcessPriority();
 
 // Bind first: a second start that loses the port exits before it opens a world-feed socket or reads the hiscores and
 // the market. The state builds on demand, so a request before the collectors' first pass still gets an answer.
