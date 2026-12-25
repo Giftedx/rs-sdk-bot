@@ -86,7 +86,7 @@ The ID names the entry in [owner-requests.md](research/owner-requests.md#owner-i
 - Work in your own worktree: `git worktree add ../rs-sdk-bot-<agent> -b <agent>/<topic>`, then `bun tools/worktree-setup.ts` (`--bench` for engine packages, `--reset-vendor` across SDK commits). Only the main checkout runs the fleet.
 - Stage named paths only (`git add <path>...` or `--pathspec-from-file`). Never use `git add -A`, `git add .`, `git add --all` or `git commit -a`: a shared checkout holds the edits of other agents and the `vendor/rs-sdk` patch.
 - Every subagent and session brief carries the block of `bun tools/brief.ts "<owner words>"`, not only the rule to look. CI (`tools/check-reuse.ts`) fails a new module that no registry entry names, unless the PR body has `reuse: <path> extended` or `new: <path> differs from <path>: <reason>`.
-- Merge when the checks pass and no review thread is open (OD-16). Run `gh pr view <n> --json state,mergedAt` before you name the state of a PR or push again. After a merge, new work needs a new branch from `origin/master`.
+- Merge when the checks pass and no review thread is open (OD-16). One background command waits for the checks, then merges: `sleep 15 && gh pr checks <n> --watch --fail-fast && gh pr merge <n> --squash` (the first check appears 4 to 8 s after the PR). Run `gh pr view <n> --json state,mergedAt` before you name the state of a PR or push again. After a merge, new work needs a new branch from `origin/master`.
 - After a merge, the fleet agent updates the main checkout. `bun packages/fleet/src/live-update.ts` there does it at once. Check that main holds the files and that the controllers reload. A merged PR alone is no live proof.
 - For clean-runner proofs (`-f native_practice=true`, `-f native_quest=false`), compare the source hashes and check live admission separately.
 - Before you delete a worktree, find its links: `Get-ChildItem -Recurse -Force -Directory -Attributes ReparsePoint`. Remove each with `cmd /c rmdir "<link>"`, never with `/s`, and scan again. Delete only at 0 links: `git -c core.longpaths=true worktree remove --force <path>`. A delete that follows a link destroys live fleet state.
@@ -111,10 +111,10 @@ If an entry covers the task, extend its modules. Start from the fastest method t
 
 ## Accounts
 
-- `swarm.json` owns the live assignments. Each names one owner, budget, acceptance and next action. A vacant slot names its constraint. Raise `maxBots` only with measured headroom. Keep 4 GiB free and one practice slot.
+- `swarm.json` owns the live assignments. Each job names its account, script, role and goal, and `enabled: false` holds it. Raise `maxBots` only with measured headroom. Keep 4 GiB free and one practice slot.
 - Accounts with an owner hold stay offline (OD-2). Fill other slots with qualified work, in batches of at most 4 accounts after two fresh useful live results. Prefer shark stock over new trout or salmon.
 - Create an account only for a proved useful first job. Its first login starts its clock. Take the name from `packages/core/src/names.ts` (1-12 characters). Keep existing accounts.
-- Each fleet side owns its accounts (`fleet/owners.json`), and `openBot` refuses other sides. The main account and the specialists never move. Goods move between sides only with fleet orders ([one account pool](docs/fleet-operations.md#one-account-pool-across-sides)). Withdraw an order with `bun scripts/fleet-order.ts --withdraw <order id>`, never by deleting its file.
+- Each fleet side owns its accounts (`.practice/fleet-data/fleet/owners.json`, on branch `fleet-data`; the tracked `fleet/` folder is the seed of a new side), and `openBot` refuses other sides. The main account and the specialists never move. Goods move between sides only with fleet orders ([one account pool](docs/fleet-operations.md#one-account-pool-across-sides)). Withdraw an order with `bun scripts/fleet-order.ts --withdraw <order id>`, never by deleting its file.
 
 ## Game and host limits
 
@@ -123,7 +123,7 @@ If an entry covers the task, extend its modules. Start from the fastest method t
 - The Grand Exchange and the merchants are open to use ([market policy](research/supply-logistics.md#market-policy-current)). Direct transfers need owned partners. Use AI subscriptions, not paid APIs.
 - Do not lower an admission limit (`packages/fleet/src/swarm.ts`, `swarm.json`) to fit a run. Run one heavy practice qualification at a time.
 - Clear only the exact block that you repaired, through its controller. An authorized resume covers only its stated scope. Stop attempts that repeat without progress. A check alone never enables a worker.
-- Never print credentials or copy `bot.env`. Dashboard views show the main account by name like every other account. The dashboard controls no account.
+- Never print credentials or copy `bot.env`. Dashboard views show the main account by name like every other account. The dashboard can pause and release each other account, so test it only with [`DASH_READ_ONLY=1`](docs/script-contract.md#fleet-brain--runtime-orchestration).
 - Follow the [SDK policy](README.md#game-revision-and-sdk-updates): stay compatible with revision 289, merge upstream changes into the fork, and keep our local changes.
 
 ## Knowledge
