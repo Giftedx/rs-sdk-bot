@@ -627,7 +627,7 @@ export function isMyrequeCutsceneLevel(level: number): boolean {
  * (ghast.rs2 [ai_opplayer2,ghast_invis]), and then it strikes each 4 ticks. Each strike closes the chat box
  * (npc_combat_melee.rs2 [proc,playerhit_n_melee]), so a talk of more than 4 ticks does not end while it fights the account.
  */
-export function strikingGhast<T extends { name: string; combatLevel?: number; inCombat?: boolean; distance: number }>(npcs: readonly T[], reach = 2): T | undefined {
+export function strikingGhast<T extends { index: number; name: string; combatLevel?: number; inCombat?: boolean; distance: number }>(npcs: readonly T[], reach = 2): T | undefined {
     return npcs.filter(n => /^ghast$/i.test(n.name) && (n.combatLevel ?? 0) > 0 && !!n.inCombat && n.distance <= reach).sort((a, b) => a.distance - b.distance)[0];
 }
 
