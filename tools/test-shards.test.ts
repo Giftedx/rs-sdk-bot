@@ -61,8 +61,7 @@ test('Windows isolates each Git worker pool without losing or duplicating ordina
 
 test('Windows runs each claim pool alone and gives compiler and nested Git checks their own concurrent part', () => {
     const pools = ['packages/core/test/fleet-trade-claim.test.ts', 'packages/core/test/fleet-trade-claim-2.test.ts'];
-    const checks = ['tools/typecheck-narrow-daemon.test.ts', 'tools/typecheck-narrow.test.ts',
-        'tools/fast-tsc.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'];
+    const checks = ['tools/typecheck-narrow.test.ts', 'tools/fast-tsc.test.ts', 'packages/core/test/fleet-swarm-claim-refusal.test.ts'];
     const files = [...checks, ...pools, ...Array.from({ length: 56 }, (_, i) => `case-${i}.test.ts`)];
     const parts = testParts(files, 12, {}, 'win32');
     expect(parts.flat().sort()).toEqual([...files].sort());
@@ -377,7 +376,7 @@ test('BUG-T1..T6: deleted modules, .mjs/.yml, bunfig preloads, require/join/root
         expect(affectedTests(tests, ['research/hiscores-live.json'], base)).toEqual(['scripts/uses-join.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['AGENTS.md'], base)).toEqual(['scripts/uses-root.test.ts', 'scripts/uses-scan-helper.test.ts']);
         expect(affectedTests(tests, ['docs/anything.md'], base)).toEqual(['scripts/uses-scan-helper.test.ts']);
-        for (const wide of ['tools/test-budget.ts', 'tools/test-budget.json', 'tools/test-times.ts', 'tools/heavy-admission.ts', 'tools/fast-tsc.mjs', 'tools/tsc-daemon.mjs', 'rs-sdk.pin']) {
+        for (const wide of ['tools/test-budget.ts', 'tools/test-budget.json', 'tools/test-times.ts', 'tools/heavy-admission.ts', 'tools/fast-tsc.mjs', 'rs-sdk.pin']) {
             expect(affectedTests(tests, [wide], base)).toBeNull();
         }
     } finally { rmSync(base, { recursive: true, force: true }); }
