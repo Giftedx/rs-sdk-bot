@@ -177,11 +177,9 @@ async function buildMap() {
         try {
             const p = Bun.spawn(
                 [process.execPath, '--smol', join(import.meta.dir, 'build-map.ts'), collisionFile, cacheFile, String(MAP.x0), String(MAP.z0), String(MAP.w), String(MAP.h), String(MAP.scale)],
-                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', windowsHide: true },
+                { cwd: root, env: leanBunEnv(process.env), stdout: 'ignore', stderr: 'pipe', windowsHide: true, timeout: 30_000 },
             );
-            const timer = setTimeout(() => { try { p.kill(); } catch { /* exited */ } }, 30_000);
-            const exitCode = await p.exited.finally(() => clearTimeout(timer));
-            if (exitCode === 0) {
+            if (await p.exited === 0) {
                 const built = readCachedMapBytes(cacheFile, collisionFile, MAP);
                 if (built) {
                     mapBytes = built;
