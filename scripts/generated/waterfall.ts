@@ -7,7 +7,7 @@
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
 import type { Session } from '../../packages/core/src/inprocess';
-import { accountOf, countItems, finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -42,11 +42,6 @@ const LOC = {
 const ITEM = { book: 292, golrieKey: 293, pebble: 294, amulet: 295, urn: 296, baxKey: 298, rope: 954, lobster: 379, air: 556, earth: 557, water: 555 };
 // waterfall_pillars.rs2: one air, earth and water rune on each of these six pillars sets bits 1-18.
 const PILLARS: [number, number][] = [[2569, 9910], [2569, 9912], [2569, 9914], [2562, 9910], [2562, 9912], [2562, 9914]];
-// Quest-helper path through the Tree Gnome Village maze, used only when one walkTo does not arrive.
-const MAZE: [number, number][] = [[2505, 3190], [2512, 3190], [2512, 3188], [2532, 3188], [2532, 3182], [2523, 3181], [2523, 3185], [2521, 3185],
-    [2520, 3179], [2514, 3179], [2514, 3177], [2527, 3177], [2527, 3179], [2529, 3179], [2529, 3177], [2531, 3177], [2531, 3179], [2533, 3179],
-    [2533, 3177], [2544, 3177], [2544, 3174], [2549, 3174], [2549, 3165], [2545, 3165], [2545, 3159], [2550, 3159], [2550, 3156], [2548, 3156],
-    [2548, 3145], [2538, 3145], [2538, 3150], [2541, 3150], [2541, 3148], [2544, 3148], [2544, 3150], [2545, 3150], [2545, 3155], [2533, 3156]];
 const LUMBRIDGE = { x: 3222, z: 3218 };
 // Max hits on the route before the fire giants are 3-5 (hobgoblins, zombies, skeletons, moss and giant skeletons,
 // shadow spiders). Each lobster can only fill 10 HP, so a low threshold makes the 10 lobsters last.

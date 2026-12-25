@@ -17,7 +17,6 @@ import { goTo, sessionWalker, walkPath } from '../../packages/core/src/walk';
 import {
     burstUseItemOnItem,
     depositItemsBatchFast,
-    dismissDialogs,
     ensureFreshBankOpen,
     hasDirectChannel,
     reserveUserEvents,
@@ -54,11 +53,6 @@ export const VARROCK_SW_TREES = { x: 3143, z: 3400, level: 0 } as const;
 export const LUMBRIDGE_CHICKENS = { x: 3229, z: 3298, level: 0 } as const;
 const COINS = 995, WILLOW_LONGBOW = 847;
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 } as const;
-export const DRAYNOR_TREES_SPOTS = [
-    { x: 3079, z: 3268, level: 0 },
-    { x: 3090, z: 3282, level: 0 },
-    { x: 3069, z: 3255, level: 0 },
-] as const;
 export const DRAYNOR_JAIL_GUARD = { x: 3109, z: 3237, r: 12 } as const;
 export const DRAYNOR_BOX = { x0: 3060, x1: 3110, z0: 3224, z1: 3288 } as const;
 export const AXES_DESC = [1359, 1357, 1355, 1353, 1361, 1349, 1351] as const;

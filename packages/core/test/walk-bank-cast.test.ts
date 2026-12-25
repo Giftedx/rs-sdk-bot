@@ -252,7 +252,8 @@ test('a cast that the pack still pays but the server did not take puts the scrol
     expect(ardougne.needs).toMatchObject([{ varp: 'elenaquest', value: 30 }]);
     const client = (g as any).client ?? ((g as any).client = {});
     const world: any = { route: (_a: Tile, b: Tile) => ({ ok: true, cost: 200, legs: [{ kind: 'walk', to: b }] }) };
-    const door = await import('../src/door-policy');
+    // A copy: mock.module changes the module object in place, so the object itself would put the fake back.
+    const door = { ...(await import('../src/door-policy')) };
     const real = door.accountForSdk;
     const { mock } = await import('bun:test');
     mock.module('../src/door-policy', () => ({ ...door, accountForSdk: (sdk: any) => ({ ...real(sdk), questStages: { elenaquest: 30 } }) }));

@@ -52,7 +52,6 @@ import {
     type LegendsAltarTeleport,
     type LegendsDruidSite,
     type ObliShiloNeed,
-    LEGENDS_ANTIPOS,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
@@ -140,7 +139,6 @@ const LEGENDS_COIN_SELLABLES = [
 const SHILO_WOOD = { id: 2262, x: 2867, z: 2952 };
 const SHILO_METAL = { id: 2259, x: 2875, z: 2952 };
 const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
-const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
 const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
