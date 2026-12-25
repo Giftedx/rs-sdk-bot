@@ -28,7 +28,7 @@ import {
     smithBatchClickOption,
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
-import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
@@ -1441,6 +1441,11 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
         const left = inHauntedMineGrid(p) ? await reachCanifisBank(s) : await leaveMorytania(s);
         if (!left.ok) throw Error(left.detail ?? 'the way out of Morytania failed');
+        p = here();
+    } else if (p && inGrottoIsland(p)) {
+        // The island is under the open sky, but the walker has no way over its bridge.
+        const left = await exitMorytaniaPocketsToSurface(s);
+        if (!left.ok) throw Error(left.detail ?? 'the way off the grotto island failed');
         p = here();
     }
     const bank = p ? prepCheckBank(p) : null;

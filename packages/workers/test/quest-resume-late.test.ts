@@ -5,7 +5,7 @@ import {
     DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
-    regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
+    regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, stageItemUsed, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
 import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
@@ -216,7 +216,33 @@ describe('troll romance resume', () => {
 
 describe('fishing contest resume', () => {
     const F = 'quest_fishingcompo/scripts/fishingcompo_journal.rs2';
-    test('each %fishingcompo journal names its stage; 2 and 3 refuse inside the contest', () => {
+    test('a stop inside the contest goes on there with the rod and the worm or the carp', () => {
+        const fc = QUEST_RESUME.fishingcompo!;
+        const at = (x: number, z: number, ids: readonly number[]) => ({ here: { x, z, level: 0 }, held: (id: number) => (ids.includes(id) ? 1 : 0) });
+        const inPlace = { kind: 'resume', spent: [], held: [], extra: [], inPlace: true } as const;
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 25]))).toEqual({ ...inPlace, from: 3 });
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313, 338]))).toEqual({ ...inPlace, from: 3 });
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25, 1550]))).toEqual({ ...inPlace, from: 2 });
+        // Without the worm and the carp the contest cannot be won, and outside the fence Morris stands in the way.
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(2638, 3446, [307, 313])).kind).toBe('refuse');
+        expect(resumeStart(fc, 'Fishing Contest', 2, at(2641, 3440, [307, 313, 25])).kind).toBe('refuse');
+        expect(resumeStart(fc, 'Fishing Contest', 3, at(3222, 3218, [307, 313, 25])).kind).toBe('refuse');
+        const src = readFileSync('scripts/generated/quest-fishingcompo.ts', 'utf8');
+        const order = ["if (FROM < 2 && !q.has(ITEM.worm)) {", "q.talk('bonzo'", 'if (FROM < 3) {', "q.step('garlic'", 'if (FROM < 4) {', 'returnFishingContestTrophy(q)'];
+        expect(order.map((text) => src.lastIndexOf(text)).every((at, i, all) => at > 0 && (i === 0 || at > all[i - 1]!))).toBe(true);
+    });
+    test('a stage item that the way to the bank used makes the sweep read the journal again', () => {
+        const key = 3135;
+        const has = (n: number) => (id: number) => (id === key ? n : 0);
+        expect(stageItemUsed(QUEST_RESUME.troll!.held!(20), has(1), has(0))).toBe(true);
+        expect(stageItemUsed(QUEST_RESUME.troll!.held!(20), has(1), has(1))).toBe(false);
+        expect(stageItemUsed(QUEST_RESUME.troll!.held!(20), has(0), has(0))).toBe(false);
+        const sweep = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+        const moved = sweep.indexOf('if (resumed && stageItemUsed(held, heldAtEntry'), start = sweep.indexOf('const resumeTile = resumed?.resume.start');
+        expect(moved).toBeGreaterThan(0);
+        expect(start).toBeGreaterThan(moved);
+    });
+    test('each %fishingcompo journal names its stage; 2 and 3 have no start outside the contest', () => {
         const pre = journal(F, '@str@The Dwarves will let me');
         expect(fishingcompoJournalStage(journal(F, 'I can start this quest by speaking to'))).toBe(0);
         expect(fishingcompoJournalStage(pre + journal(F, 'Fishing Contest Pass@dbl@'))).toBe(1);
