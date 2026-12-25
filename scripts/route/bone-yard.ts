@@ -9,7 +9,7 @@ import { isInputDelayed } from '../../packages/core/src/sustain';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { isLiveWorld } from '../../packages/core/src/websocket-proxy';
-import { bonesToKeep, boneYardSpawns, nextYardBone, PLAIN_BONES, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, PLAIN_BONES, YardVisitors, YardWatch } from '../../packages/workers/src/gather/bone-yard';
 import { PACK_SLOTS } from '../../packages/workers/src/logistics/loadout-space';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked, type QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import { connectRadar, Radar } from '../../packages/workers/src/pvp/wild-rules';
@@ -52,10 +52,13 @@ async function yardTrip(q: QuestPrepHandle, targetXp: number, keep: number, dead
     // Two piles on the tile: one can be another player's (YardVisitors), so the bone counts as gone.
     const up = (i: number) => (q.st()?.groundItems ?? []).filter((g: any) => g.id === spawns[i]!.id && g.x === spawns[i]!.x && g.z === spawns[i]!.z).length === 1;
     const look = () => watch.observe(at(), s.tick(), spawn => up(spawns.indexOf(spawn)));
-    let windowAt = s.tick(), windowXp = xp(), blockedTicks = 0;
+    let windowAt = s.tick(), windowXp = xp(), blockedTicks = 0, kept = 0, keptAt = s.tick();
     while (xp() < targetXp || q.cnt(PLAIN_BONES) < keep) {
         await q.guard('bone yard');
         if (s.tick() > deadline) { result.stop = 'cap'; return; }
+        if (xp() < targetXp || q.cnt(PLAIN_BONES) > kept) keptAt = s.tick();
+        kept = q.cnt(PLAIN_BONES);
+        if (keepWaitOver(targetXp - xp(), s.tick() - keptAt)) break;
         if (xp() < targetXp && s.tick() - windowAt >= SLOW_WINDOW) {
             const rate = (xp() - windowXp) / (s.tick() - windowAt);
             console.log(`BONE_YARD_RATE ${JSON.stringify({ xpPerTick: Number(rate.toFixed(1)), buried: result.buried, scale: Number(watch.scale.toFixed(2)), prayer: xp() })}`);

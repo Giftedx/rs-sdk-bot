@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { objSpawns } from '../../core/src/spawn-index';
-import { bonesToKeep, boneYardSpawns, nextYardBone, VISITOR_CLEAR_MS, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
+import { bonesToKeep, boneYardSpawns, keepWaitOver, nextYardBone, VISITOR_CLEAR_MS, YardVisitors, YardWatch, type YardSpawn } from '../src/gather/bone-yard';
 
 const bones = (x: number): YardSpawn => ({ x, z: 0, id: 526, xp: 112.5, respawn: 100 });
 const big = (x: number): YardSpawn => ({ x, z: 0, id: 532, xp: 375, respawn: 50 });
@@ -23,6 +23,8 @@ describe('bone yard', () => {
     test('the bones of a later quest stay in the pack for the last XP, and one slot waits for the next burial', () => {
         expect([20_000, 7_501, 7_500, 1, 0, -200].map(short => bonesToKeep(25, short))).toEqual([0, 0, 24, 24, 25, 25]);
         expect([20_000, 1, 0].map(short => bonesToKeep(0, short))).toEqual([0, 0, 0]);
+        // At the level, a yard that another player empties holds the trip for one respawn time and no longer.
+        expect([keepWaitOver(1, 5_000), keepWaitOver(0, 99), keepWaitOver(0, 100), keepWaitOver(-200, 140)]).toEqual([false, false, true, true]);
     });
     test('the respawn cut is learned from a spawn that comes back in view', () => {
         const watch = new YardWatch([big(5)]);

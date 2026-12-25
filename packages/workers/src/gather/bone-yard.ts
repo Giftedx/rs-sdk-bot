@@ -32,6 +32,10 @@ const KEEP_FROM_XP = 300;
 export const bonesToKeep = (keep: number, shortXp: number): number =>
     shortXp <= 0 ? keep : shortXp <= keep * KEEP_FROM_XP ? Math.max(0, keep - 1) : 0;
 
+/** Each of the 34 plain bones is back within 100 ticks. A trip at its Prayer level that gets none for so long leaves the rest to the quest. */
+const KEEP_WAIT_TICKS = 100;
+export const keepWaitOver = (shortXp: number, ticksWithoutBone: number): boolean => shortXp <= 0 && ticksWithoutBone >= KEEP_WAIT_TICKS;
+
 /** How far from the yard another player still counts as a visitor, and how long after its last sight nothing is taken. */
 const VISITOR_MARGIN = 16;
 export const VISITOR_CLEAR_MS = 60_000;
