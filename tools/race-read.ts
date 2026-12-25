@@ -17,7 +17,8 @@ import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
 import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
 
 const RELOG_TICKS = 6;
-const DEFAULT_TICK_MS = 400;
+/** The length of a server tick. A status file does not tell it: its session starts before the login, and a login can take 21 s. */
+const TICK_MS = 400;
 /** The passes of a row, newest first, that set its usual ticks. */
 const USUAL_PASSES = 3;
 /** A row that ran in more than one attempt starts earlier than its end less its ticks, by about this much. */
@@ -29,8 +30,8 @@ const rowOf = (stage: string): string => stage.replace(/^plan-\d+-/, '');
 /** A row of this many practice ticks or more is one long grind. Its ticks come from its own XP rate, so the pace of the short rows does not tell them. */
 const LONG_ROW_TICKS = 10_000;
 
-/** The last session of a status file: its start, its tick, the time of that tick, and the measured length of a tick. */
-interface Session { started: number; tick: number; at: number; tickMs: number }
+/** The last session of a status file: its start, its tick, and the time of that tick. */
+interface Session { started: number; tick: number; at: number }
 /**
  * A stage in the joined logs: its ticks, its relogs, the board clock at its end, and the time of its first attempt.
  * `fresh` is set when no session was open at that time. `sure` is false when a session of the stage broke off with no
@@ -93,9 +94,9 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
  * The most that the logged clock can show at time `at`. A stage attempt adds at most one tick for each tick length after
  * its start, and at most the ticks up to the next attempt.
  */
-export function loggedAt(starts: JoinedLogs['starts'], at: number, tickMs: number, now: number): number {
+export function loggedAt(starts: JoinedLogs['starts'], at: number, now: number): number {
     const i = starts.findLastIndex(s => s.at <= at);
-    return i < 0 ? 0 : Math.min(starts[i + 1]?.clock ?? now, starts[i]!.clock + (at - starts[i]!.at) / tickMs);
+    return i < 0 ? 0 : Math.min(starts[i + 1]?.clock ?? now, starts[i]!.clock + (at - starts[i]!.at) / TICK_MS);
 }
 
 /**
@@ -270,9 +271,8 @@ function readClock(log: JoinedLogs, row: string | undefined, status: Session | n
         return time === undefined || !stage ? [] : [{ time, end: stage.end, ticks: stage.ticks }];
     }));
     if (seen.newest > 0 && seen.at > 0) {
-        const tickMs = status?.tickMs ?? DEFAULT_TICK_MS;
-        const since = session ? Math.max(0, Math.min(session.tick, (session.at - seen.at) / tickMs)) : 0;
-        missed.push(seen.newest - Math.min(logged - since, loggedAt(log.starts, seen.at, tickMs, logged)));
+        const since = session ? Math.max(0, Math.min(session.tick, (session.at - seen.at) / TICK_MS)) : 0;
+        missed.push(seen.newest - Math.min(logged - since, loggedAt(log.starts, seen.at, logged)));
     }
     const ahead = Math.round(Math.max(0, ...missed));
     return {
@@ -374,7 +374,7 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
 function readSession(main: string, account: string): Session | null {
     try {
         const s = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { tick?: number; at?: number; started?: number };
-        return s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at!, tickMs: (s.at! - s.started!) / s.tick! } : null;
+        return s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at! } : null;
     } catch { return null; }
 }
 

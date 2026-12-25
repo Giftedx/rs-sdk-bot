@@ -2,7 +2,7 @@
 // the snapshot). A live Ironman runner pins the release it loaded at its start (scripts/ironman-live-run/live-runner.ts).
 // A pull can then move the checkout in the middle of a plan row: every module that a later step imports comes from the
 // snapshot, at its real path, so the step runs the code of one release and the row goes on. The runner takes the new
-// release at its next stage edge.
+// release at a later stage edge (scripts/ironman-live-run/session-plan.ts keepsPinnedRelease).
 // A child process takes the same pin through RELEASE_PIN and BUN_OPTIONS=--preload <this file> (pinnedEnv); a Worker
 // thread through its preload option (the Worker wrap below). This file imports only node builtins: as a preload it
 // loads from the checkout before any pin is in place.
@@ -10,7 +10,8 @@
 // with a query (a hosted step, host.ts and plan-row-live.ts) belongs to the plugin of its owner, which reads the bytes
 // through pinnedSource. Every other file of the release stays on disk: the data files (JSON, wasm, lock and manifest
 // files) and the vendor trees, whose modules other plugins rewrite (collision-lazy.ts, bunzip-cache.ts,
-// inprocess/headless-slim.ts). drift() names those that changed since the pin.
+// inprocess/headless-slim.ts). drift() names those that changed since the pin. A JSON file of PINNED_JSON (release-pin.ts)
+// is no such file: its only reader takes it through pinnedSource.
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -27,14 +28,20 @@ export type PinManifest = {
     release: string;
     root: string;
     roots: string[];
-    // Each pinned code file, repository-relative with forward slashes: the sha256 of its bytes (its blob name).
+    // Each pinned code or JSON file, repository-relative with forward slashes: the sha256 of its bytes (its blob name).
     code: Record<string, string>;
     // Each file that stays on disk and must not change while the pin holds.
     data: Record<string, PinStamp>;
     // Files that the process reads only before its first login (ready-rows.json): a change is no drift.
     startOnly: string[];
 };
-export type ActivePin = { release: string; manifest: string; drift(): string[]; source(path: string): string };
+export type ActivePin = {
+    release: string;
+    manifest: string;
+    drift(): string[];
+    changed(of: (rel: string) => boolean): string[];
+    source(path: string): string;
+};
 
 export const pinDirOf = (manifestPath: string) => resolve(manifestPath, '..');
 export const blobPath = (pinDir: string, sha: string) => join(pinDir, 'blobs', sha.slice(0, 2), sha);
@@ -100,6 +107,14 @@ export function driftOf(
     return out;
 }
 
+/** The pinned files that `of` picks and that the checkout holds with other bytes, or no more. */
+export function changedOf(m: Pick<PinManifest, 'root' | 'code'>, of: (rel: string) => boolean, read: (abs: string) => Uint8Array = readFileSync): string[] {
+    return Object.entries(m.code).filter(([rel, sha]) => {
+        if (!of(rel)) return false;
+        try { return sha256(read(join(m.root, rel))) !== sha; } catch { return true; }
+    }).map(([rel]) => rel);
+}
+
 const KEY = Symbol.for('rsbot.releasePin');
 type PinGlobal = { [KEY]?: ActivePin };
 /** The pin of this thread, or null. */
@@ -107,8 +122,9 @@ export const activePin = (): ActivePin | null => (globalThis as PinGlobal)[KEY] 
 const SELF_URL = pathToFileURL(import.meta.path).href;
 
 /**
- * The source text of a module file: its pinned bytes when this thread has a pin that holds the file, else the file on
- * disk. A plugin that rewrites a module of the repository reads its file through this (host.ts, plan-row-live.ts).
+ * The source text of a module or JSON file: its pinned bytes when this thread has a pin that holds the file, else the
+ * file on disk. A plugin that rewrites a module of the repository (host.ts, plan-row-live.ts) and the reader of a
+ * PINNED_JSON file read through this.
  */
 export function pinnedSource(path: string): string {
     const pin = activePin();
@@ -155,7 +171,7 @@ export function installReleasePin(manifestPath: string): ActivePin {
         globalThis.Worker = PinnedWorker as typeof Worker;
     }
     const seen = new Map<string, PinStamp | 'drift'>();
-    const pin: ActivePin = { release: m.release, manifest: manifestPath, drift: () => driftOf(m, seen), source };
+    const pin: ActivePin = { release: m.release, manifest: manifestPath, drift: () => driftOf(m, seen), changed: of => changedOf(m, of), source };
     (globalThis as PinGlobal)[KEY] = pin;
     return pin;
 }

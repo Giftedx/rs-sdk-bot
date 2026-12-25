@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { executionContext } from '../../vendor/rs-sdk/sdk/execution-context';
@@ -931,6 +931,14 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
     test('a stage past twice its planner ticks prints STAGE_OVERRUN; the tick counter adds up across a relog', () => {
         const count = stageTickCounter();
         expect([count(500), count(800), count(40), count(100)]).toEqual([0, 300, 340, 400]);
+        // Live FastHaggis: qp-troll-chain took 11,714 ticks in five entries against 5,264 planned, with no line.
+        const again = stageTickCounter(4_658);
+        expect([again(10), again(6_035)]).toEqual([4_658, 10_683]);
+        expect(stageOverrunLine('plan-55-qp-troll-chain', again(6_100), 5_264)).toBe('STAGE_OVERRUN {"stage":"plan-55-qp-troll-chain","ticks":10748,"planned":5264,"ratio":2}');
+        // The state file carries the count from one entry to the next.
+        const runner = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+        expect(runner).toContain('ticks: state.stages[stage.id]?.ticks,');
+        expect(runner).toContain('stageTickCounter(record.ticks)');
         expect(stageOverrunLine('plan-52-body-talisman', 2528, 1264)).toBeNull();
         expect(stageOverrunLine('plan-52-body-talisman', 2750, 1264)).toBe('STAGE_OVERRUN {"stage":"plan-52-body-talisman","ticks":2750,"planned":1264,"ratio":2.2}');
         expect(stageOverrunLine('plan-52-body-talisman', 9999, undefined)).toBeNull();

@@ -1,10 +1,11 @@
 // What the PC does to a live run: a disk that takes no write, and memory that other programs hold.
 import { expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyLiveEnd } from '../../packages/fleet/src/live-repair';
-import { freeMemoryForStage, runInProcessStage, waitForChildOutput } from './live-runner';
+import { freeMemoryForStage, runInProcessStage, saveState, waitForChildOutput, writeReceipt } from './live-runner';
+import { stateFileFor, type StageReceipt } from './stage-receipt';
 
 /** Runs `stage` with a stage log that refuses every write: its path is a folder. */
 async function withLostLog(stage: (log: string, dir: string) => Promise<void>): Promise<void> {
@@ -38,6 +39,22 @@ test('an in-process stage keeps its result when its log takes no line, and a sta
     expect(failed.code).toBe(1);
     expect(failed.text).toContain('script fault');
 }));
+
+test('a disk that takes no state file and no receipt does not end the run; the next good write holds the state', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'live-state-lost-')), refused = join(dir, 'refused');
+    // No file can go under a path that is itself a file.
+    writeFileSync(refused, '');
+    try {
+        const state = { account: 'Runner', alt: '', stages: { 'plan-00-x': { status: 'passed' as const } } };
+        const receipt = { account: 'Runner', stage: 'plan-00-x', finishedAt: '2026-12-25T00:00:00.000Z' } as StageReceipt;
+        saveState(state, refused);
+        saveState(state, dir);
+        expect(JSON.parse(readFileSync(stateFileFor(dir, 'Runner', ''), 'utf8')).stages).toEqual(state.stages);
+        expect(writeReceipt(receipt, refused)).toContain('plan-00-x-2026-12-25T00-00-00-000Z.json');
+        expect(JSON.parse(readFileSync(writeReceipt(receipt, dir), 'utf8'))).toEqual(receipt);
+        expect(readFileSync(join(dir, 'receipts.jsonl'), 'utf8')).toBe(JSON.stringify(receipt) + '\n');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 /** The free memory before a stage whose readings are `gib` (the last one repeats), with the lines it printed. */
 async function memoryGate(gib: number[], held: () => string | null = () => null) {

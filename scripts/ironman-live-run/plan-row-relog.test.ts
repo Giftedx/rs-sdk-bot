@@ -1,8 +1,33 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { RELOG_GATE, RELOG_LOGOUT, RELOG_REOPEN, canRelog, relogAllowed, relogSession, setRelogHook } from '../../packages/core/src/bot';
 import { loginWaitOf } from '../../packages/core/src/relog-chain';
 import type { Session } from '../../packages/core/src/inprocess';
-import { borrowSession, lendRelog, releaseSpentBait } from './plan-row-live';
+import { borrowSession, CLAIM_LEAD_MS, lendRelog, releaseSpentBait, restBeforeClaim } from './plan-row-live';
+
+test('a contested wait ends early for the fleet claim, and the login holds the rest', async () => {
+    let near = false, up = false;
+    const due = (earlyMs: number) => up || (near && earlyMs > 0);
+    const at = Date.now();
+    // Due within the claim lead: the wait ends at once and the claim can start.
+    near = true;
+    const done = await restBeforeClaim({ account: 'Sniper', ms: CLAIM_LEAD_MS + 60_000, due, aborted: () => false });
+    expect(Date.now() - at).toBeLessThan(900);
+    // The login stays off the server until the rock is due.
+    let dialled = false;
+    const login = loginWaitOf('sniper')!().then(() => { dialled = true; });
+    await Bun.sleep(30);
+    expect(dialled).toBe(false);
+    up = true;
+    await login;
+    done();
+    expect(loginWaitOf('sniper')).toBeUndefined();
+    // A wait that is over holds nothing.
+    const late = await restBeforeClaim({ account: 'Sniper', ms: 0, due: () => false, aborted: () => false });
+    await loginWaitOf('sniper')!();
+    late();
+});
 
 test('release all three unbankable toads once, only after the quest is complete', async () => {
     let inventory = [18, 21, 22].map(slot => ({ slot, id: 2875 }));
@@ -67,14 +92,18 @@ describe('stun relog through a borrowed live session', () => {
             isActive: () => active,
             release: () => events.push('release'),
             onLoggedOut: () => { events.push('ended'); active = false; },
-            logout: async s => { events.push(`logout ${s === real ? 'real' : 'proxy'}`); resolveEnd({ reason: 'logged-out' }); },
+            log: line => events.push(line),
+            // relogLogout prints the LEDGER line of the session that ends.
+            logout: async (s, o) => { events.push(`logout ${s === real ? 'real' : 'proxy'}`); o?.log?.('LEDGER ticks=98'); resolveEnd({ reason: 'logged-out' }); },
         });
         const next = fakeReal().real;
         // plan-row-live.ts runStepInProcess sets the reopen hook to the step host's openBot.
         setRelogHook(handle.session, RELOG_REOPEN, async () => { events.push('reopen'); return next; });
         expect(canRelog(handle.session)).toBe(true);
         expect(await relogSession(handle.session)).toBe(next);
-        expect(events).toEqual(['release', 'logout real', 'ended', 'reopen']);
+        // The line stands in the output of the stage: its log would miss the ticks of every session that a relog ended.
+        expect(events).toEqual(['release', 'logout real', 'LEDGER ticks=98', 'ended', 'reopen']);
+        expect(readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8')).toMatch(/lendRelog\(handle, real, \{[^}]*\}[^}]*log: emit,/);
         expect(handle.realEnded()).toBe(true);
     });
 

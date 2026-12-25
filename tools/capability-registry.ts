@@ -82,7 +82,6 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'Blind-act: NPC respawns of the ranged worker', kind: 'worker', files: ['packages/workers/src/combat/ranged.ts'], via: BLIND_ACT_MODULES },
             { place: 'Blind-act: NPC respawns of the magic worker (TARGET_WAIT)', kind: 'worker', files: ['packages/workers/src/combat/magic.ts'], via: BLIND_ACT_MODULES },
             { place: 'Blind-act: The shop-buy steps of the Iron Man plan (BLIND_BUY)', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: 'BLIND_BUY' },
-            { place: 'A spotter job for IronKilt and MoreHaggis in swarm.json', kind: 'account', files: [] },
             { place: 'A move-ahead spotter for sites other than heroes-runite and shilo-gems', kind: 'stage-row', files: [] },
             { place: 'The census leaves out only spotters, not every own account', kind: 'need-kind', files: [] },
             { place: 'The confirm and withdraw handoff from the spotter to the live runner', kind: 'stage-row', files: [] },

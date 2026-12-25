@@ -1,13 +1,17 @@
-// Moves expired local/practice status rows to status-archive so controllers parse only active/live rows.
+// Moves expired local/practice status rows to status-archive so controllers parse only active/live rows, and removes the
+// temp files that an ended writer left.
 // Usage: bun packages/fleet/src/status-prune.ts [--apply]   Without --apply it moves nothing and prints counts.
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadOwners } from '../../core/src/fleet';
 import { isLocalServer } from '../../core/src/localserver';
-import { liveStatusArchiveDir, liveStatusDir, simRoot, simStatusDir } from '../../core/src/practice-paths';
+import { liveRoot, liveStatusArchiveDir, liveStatusDir, practiceRoot, simRoot, simStatusDir } from '../../core/src/practice-paths';
 
 // A practice bot writes its row every few ticks, so a row an hour old belongs to an ended run.
 export const STATUS_ROW_MAX_AGE_MS = 3600_000;
+// A state writer renames its temp file in the same second. One that is a day old belongs to a writer that ended in between.
+export const TEMP_FILE_MAX_AGE_MS = 24 * 3600_000;
+const TEMP_FILE = /\.tmp(?:-[\w-]+)?$/;
 
 // True for a row of this machine's own server whose account is not in `keep`. The file name and the row name both count.
 export function prunable(row: unknown, file: string, keep: ReadonlySet<string>): boolean {
@@ -37,7 +41,19 @@ export function pruneStatus(root: string, opts: { now?: number; maxAgeMs?: numbe
         { dir: join(root, '.practice', 'status'), archive: join(root, '.practice', 'status-archive') },
         { dir: simStatusDir(root), archive: join(simRoot(root), 'status-archive') },
     ];
-    const result = { moved: [] as string[], kept: 0, failed: 0 };
+    const result = { moved: [] as string[], temps: [] as string[], kept: 0, failed: 0 };
+    for (const dir of [practiceRoot(root), liveRoot(root), liveStatusDir(root)]) {
+        if (!existsSync(dir)) continue;
+        for (const file of readdirSync(dir).filter(f => TEMP_FILE.test(f))) {
+            const path = join(dir, file);
+            try {
+                const st = statSync(path);
+                if (!st.isFile() || now - st.mtimeMs < TEMP_FILE_MAX_AGE_MS) continue;
+                if (!opts.dry) rmSync(path);
+                result.temps.push(file);
+            } catch { result.failed++; }
+        }
+    }
     const keep = opts.keep ?? keptAccounts(root);
     for (const { dir, archive } of targets) {
         if (!existsSync(dir)) continue;
@@ -63,5 +79,5 @@ export function pruneStatus(root: string, opts: { now?: number; maxAgeMs?: numbe
 if (import.meta.main) {
     const apply = process.argv.includes('--apply');
     const r = pruneStatus(resolve(import.meta.dir, '../../..'), { dry: !apply });
-    console.log(`RESULT ok status-prune ${apply ? 'moved' : 'would move'} ${r.moved.length} rows, kept ${r.kept}${r.failed ? `, ${r.failed} not moved` : ''}`);
+    console.log(`RESULT ok status-prune ${apply ? 'moved' : 'would move'} ${r.moved.length} rows, kept ${r.kept}, ${apply ? 'removed' : 'would remove'} ${r.temps.length} temp files${r.failed ? `, ${r.failed} failed` : ''}`);
 }

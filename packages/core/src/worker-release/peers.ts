@@ -87,7 +87,7 @@ export function standingPeer(row: any, standingAccounts: ReadonlySet<string>): b
 }
 // An Ironman run is solo: it trades with no account, takes no fleet order and holds no trade claim. Its stages run the
 // launch release that the runner checked before the stage (ironman-live-run/live-runner.ts liveStageEnv), and the
-// runner stops at the next stage boundary when the release moved. A login on another release shares no protocol with
+// runner stops at a later stage edge when the release moved. A login on another release shares no protocol with
 // such a session, so the session is exempt from release equality, and the two Ironman runs do not hold each other
 // offline for a stage after a merge. It must be the --account of a swarm.json job that runs the Ironman live runner,
 // carry a revision, and have no run id. A partner account of the run (--alt) is not exempt: other jobs can use it.

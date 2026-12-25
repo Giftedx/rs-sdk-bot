@@ -8,7 +8,7 @@ const procSource=cut(page,'function procGroups(','\n');
 const procGroups=new Function(procSource+';return procGroups;')();
 const centre=cut(source,' // A side that has said nothing',' function jobs(){');
 const helpers=cut(source,' const button=',' const tasks=');
-const summary=cut(source,' const word=',' // One row per cause');
+const summary=cut(source,' const upper=',' // One row per cause');
 function command(S:any,meta:any={paused:false,brainRunning:true}){
  return new Function('S','meta','procGroups',`const window={};const E=s=>String(s).replace(/[<>"&]/g,c=>'&#'+c.charCodeAt(0)+';'),age=()=>'1m',page=x=>x,title=()=>'',nf=String,ago=String,pluginNames={},safeName=String,KV=/(?:^|\\s)(([A-Za-z]+)=(\\S+))/g,readable=E;
   const tasks=()=>S?.coordination?.tasks||[],bots=()=>S?.bots||[];function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation));}
@@ -48,19 +48,20 @@ test('the start-blocked line names the RAM shortfall and the largest process gro
  expect(paused).toContain('The swarm stop file is set.');expect(paused).not.toMatch(/op-block" data-op="swarm-/);
 });
 
+const counting=cut(source,' const count=','\n');
 const activitySource=cut(source,' function activity(){',' function dispatch(){');
 function activity(results:any[]){
- return new Function('S',`const window={};const E=String,age=()=>'1m',page=x=>x,title=()=>'',safeName=String,badge=(_s,l)=>l,resultSummary=String;let activityFilter='live';${activitySource};return activity();`)({results});
+ return new Function('S',`const window={};const E=String,age=()=>'1m',page=x=>x,title=()=>'',safeName=String,badge=(_s,l)=>l,nf=String,span=String;${helpers}${counting}${summary}let activityFilter='live';${activitySource};return activity();`)({results});
 }
 test('the activity journal merges one cause on several accounts within two minutes, and keeps other causes apart',()=>{
  const html=activity([{name:'A',text:'fail walk A x 3094',at:100_000},{name:'B',text:'fail walk B x 3095',at:99_000},{name:'C',text:'fail walk C x 3094',at:98_000},{name:'D',text:'fail bank closed',at:97_000},{name:'E',text:'fail walk E x 1',at:-50_000}]);
  expect(html).toContain('3 accounts · A, B +1');
- expect((html.match(/class="op-task"/g)||[]).length).toBe(3);
+ expect((html.match(/class="op-result"/g)||[]).length).toBe(3);
  expect(html).toContain('<strong>D</strong>');expect(html).toContain('<strong>E</strong>');
 });
 
 test('a public result keeps its outcome: a finished and a stopped run of one goal stay two rows',()=>{
  const html=activity([{name:'A',ok:true,text:'Ranged training',at:100_000},{name:'B',ok:false,text:'Ranged training',at:99_000},{name:'C',ok:false,text:'Ranged training',at:98_000}]);
- expect((html.match(/class="op-task"/g)||[]).length).toBe(2);
+ expect((html.match(/class="op-result"/g)||[]).length).toBe(2);
  expect(html).toContain('<strong>A</strong>');expect(html).toContain('2 accounts · B, C');
 });

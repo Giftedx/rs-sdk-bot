@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage, fluffsJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -17,6 +17,20 @@ test('Lost City goes on inside the Entrana dungeon with the knife in the pack, a
     expect(selfResumesHere('zanaris', 'not started', tree, knife)).toBe(false);
     expect(selfResumesHere('zanaris', 'started', { x: 2834, z: 3335 }, knife)).toBe(false);
     expect(selfResumesHere('priestperil', 'started', tree, knife)).toBe(false);
+});
+
+test("Gertrude's Cat tells the crate search from the kitten given by the journal", () => {
+    // Each case of fluffs_journal.rs2 with the $text lines that it sets, in the order of %fluffs.
+    const src = readFileSync(join(REPO_ROOT, QUESTS, 'quest_fluffs/scripts/fluffs_journal.rs2'), 'utf8');
+    const bodies = src.split(/case \^fluffs_\w+ :/).slice(1).map(c => [...c.matchAll(/"([^"]*)"\)?;/g)].map(m => m[1]).join(''));
+    expect(bodies.map(fluffsJournalStage)).toEqual([undefined, 1, 2, 3, 4, 5, 6]);
+});
+
+test('Sheep Herder walks back to the pen before it dashes to a sheep', () => {
+    const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-sheepherder.ts'), 'utf8');
+    const back = src.indexOf("if (left.size && q.cheb(GATE.x, GATE.z) > 40) await q.walk('to pen gate'");
+    expect(back).toBeGreaterThan(0);
+    expect(back).toBeLessThan(src.indexOf('while (left.size) {'));
 });
 
 test('quest-ikov fights the next Fire Warrior when one leaves with no kill, and only his open door ends the fight', () => {

@@ -27,7 +27,7 @@ test('the stage says how long it still takes, and the panel names the playing ti
  // 150 of the stage's 200 ticks are left: 60 seconds.
  expect(html).toContain(' of 200 ticks, 1 min left</span>');
  // From two hours on the forecast is no better than the hour. A board with no forecast, or with one that has passed, has no time.
- expect(html).toContain('<span>To go</span><b>prayer 42 min</b><b>overall 12 h</b><b>questpoints 17 h</b></div>');
+ expect(html).toContain('<span>To go</span><b>prayer 42 min</b><b>overall 12 h</b><b>the end 17 h</b></div>');
  expect(race.html(state(run({splits:[open('overall',1_020)]})))).toContain('<span>To go</span><b>overall 1 min</b></div>');
  expect(race.html(state(run({splits:[open('overall',null)]})))).not.toContain('To go');
  // A stage over its plan has no time left to name.

@@ -30,7 +30,7 @@ import {
 } from '../../packages/workers/src/bank-artisan/smithing';
 import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
-import { fightMeals, mealPlan, MEALS, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
+import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
 import { ORE_AREAS } from '../../packages/workers/src/gather/mining';
 import { DRAYNOR_BANK, TREE_STAND } from './fm-unlock';
@@ -1212,12 +1212,14 @@ export function treusMealsCarry(countOf: (id: number) => number, hitpoints: numb
     return !treusReserve(hitpoints, mealPlan(food, [], MEALS.map(id => ({ id, count: countOf(id) }))), true).leave;
 }
 
-/** Serum 207 by its doses. A cure lasts 200 ticks: one dose for Razmire and one for Ulsquire. */
-const SERUM_DOSES: readonly (readonly [number, number])[] = [[3408, 4], [3410, 3], [3412, 2], [3414, 1]];
-const MIN_SERUM_DOSES = 2;
-/** Whether Shades of Mort'ton has begun and its serums are made. */
+/** A stage of Shades of Mort'ton before the temple stands: one dose for Razmire's store and one for Ulsquire. */
+const MORTTON_TEMPLE_STAGE = 55;
+/** Whether Shades of Mort'ton has begun and its serums are made, or the account owns the parts of the one brew that the quest
+ * makes for a missing dose (sweep-plan.ts morttonBrewKit). Else a restart with one dose fetches logs and a tinderbox for
+ * more ashes: 230 ticks. */
 export const morttonSerumMade = (countOf: (id: number) => number, started: boolean): boolean =>
-    started && SERUM_DOSES.reduce((n, [id, doses]) => n + doses * countOf(id), 0) >= MIN_SERUM_DOSES;
+    started && (morttonDoses(countOf) >= morttonDosesNeeded(MORTTON_TEMPLE_STAGE)
+        || (morttonDoses(countOf) > 0 && morttonBrewKit(MORTTON_TEMPLE_STAGE, countOf, () => 0).length > 0));
 const morttonStarted = (s: Session): boolean =>
     questFlags(s.client)?.some(f => f.name === 'Shades of Mortton' && f.state === 'started') === true;
 

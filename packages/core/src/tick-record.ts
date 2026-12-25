@@ -15,10 +15,10 @@
 //   {k:'cut',t,rawBytes}  size limit reached; only the session footer follows
 //   {k:'end',t,reason,ticks,rawBytes,cpuMs}
 import { close as fsClose, existsSync, mkdirSync, openSync, readdirSync, readFileSync, write as fsWrite } from 'node:fs';
-import { readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
+import { readdir, rmdir, stat, unlink } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { gunzipSync, gzip, gzipSync } from 'node:zlib';
-import { PROTECTED_IRONMAN_ACCOUNTS } from './ironman-ground-gate';
+import { isProtectedIronmanName } from './ironman-accounts';
 import { isLocalServer } from './localserver';
 
 export const RECORD_VERSION = 1;
@@ -65,10 +65,10 @@ export const RECORD_KEEP = 24;
 export const RECORD_GLOBAL_MAX_BYTES = 256 * 2 ** 20;
 export const RECORD_MAX_AGE_MS = 3 * 24 * 3600_000;
 // The records of the Iron Man run accounts (ironman-ground-gate.ts PROTECTED_IRONMAN_ACCOUNTS) are the evidence of the
-// row reviews (tools/ironman-stage-review.ts --measure). They skip RECORD_KEEP, RECORD_MAX_AGE_MS and the global cap,
-// and stay until MoreHaggis passes every row that they hold (ironmanRecordHeld). Past this cap the oldest go first. A
-// live record takes about 630 bytes a tick (9.3 MB for IronKilt's 14,800-tick fire Runecraft record), so the cap holds
-// about 3.4 million ticks: 15 days of one account logged in at 400 ms a tick.
+// row reviews (tools/ironman-stage-review.ts --measure). They skip RECORD_KEEP, RECORD_MAX_AGE_MS and the global cap
+// (ironmanRecordHeld). Past this cap the oldest go first. A live record takes about 630 bytes a tick (9.3 MB for
+// IronKilt's 14,800-tick fire Runecraft record), so the cap holds about 3.4 million ticks: 15 days of one account logged
+// in at 400 ms a tick.
 export const RECORD_IRONMAN_MAX_BYTES = 2 * 2 ** 30;
 const SESSION_KEEP_MAX = 2_000;
 const sessionFiles = new Set<string>();
@@ -434,9 +434,8 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
         sessionFiles.add(file);
         pruneChain = pruneChain
             .then(async () => {
-                const held = await ironmanHeldIn(opts.root ?? repoRoot);
-                await pruneRecords(dir, RECORD_KEEP - 1, sessionFiles, held);
-                await pruneRecordTree(ticksRoot, { preserve: sessionFiles, held });
+                await pruneRecords(dir, RECORD_KEEP - 1, sessionFiles, ironmanRecordHeld);
+                await pruneRecordTree(ticksRoot, { preserve: sessionFiles, held: ironmanRecordHeld });
             })
             .catch(() => {});
         const fd = openSync(file, 'w');
@@ -566,53 +565,12 @@ export function createTickRecorder(meta: RecordMeta, opts: { root?: string; env?
 /** The plan row of a stage id: plan-04-waterfall -> waterfall (plan-stages.ts names each stage plan-NN-<row>). */
 export const stageRowId = (stageId: string): string => stageId.replace(/^(?:plan|manual)-\d+[a-z]?-/, '');
 
-/** The receipts of the Iron Man run stages: live-runner.ts writeReceipt appends each one to this file. */
-export const ironmanReceiptsFile = (root = repoRoot) => join(root, '.practice', 'ironman-live-run', 'receipts', 'receipts.jsonl');
-
 /** Whether a record stays outside the age and count limits (ironmanRecordHeld). */
-export type RecordHeld = (file: string, mtimeMs: number) => boolean;
+export type RecordHeld = (file: string) => boolean;
 
-// A receipt is written after its session ends, so its finish is later than the last write of the session's record.
-const RECEIPT_SLACK_MS = 60_000;
-
-/**
- * Which records of the Iron Man run accounts stay, from the receipts text (ironmanReceiptsFile). The rows of a record
- * are the stages of its account's receipts that overlap it, from the start time in its file name to its last write. A
- * record stays while MoreHaggis has not passed one of its rows, or when part of it has no receipt yet (a stage that
- * still runs, or a record from before the receipts).
- */
-export function ironmanRecordHeld(receiptsText: string): RecordHeld {
-    const passed = new Set<string>();
-    const stages = new Map<string, { from: number; to: number; row: string }[]>();
-    for (const line of receiptsText.split('\n')) {
-        if (!line.trim()) continue;
-        let r: { stage?: unknown; account?: unknown; startedAt?: unknown; finishedAt?: unknown; pass?: unknown };
-        try { r = JSON.parse(line); } catch { continue; }
-        if (typeof r.stage !== 'string' || typeof r.account !== 'string') continue;
-        const account = r.account.toLowerCase(), row = stageRowId(r.stage);
-        if (account === 'morehaggis' && r.pass === true) passed.add(row);
-        const from = Date.parse(String(r.startedAt)), to = Date.parse(String(r.finishedAt));
-        if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
-        const list = stages.get(account) ?? [];
-        list.push({ from, to, row });
-        stages.set(account, list);
-    }
-    return (file, mtimeMs) => {
-        const m = /^(.+)-(\d+)\.ticks\.ndjson\.gz$/.exec(basename(file));
-        if (!m || !PROTECTED_IRONMAN_ACCOUNTS.has(m[1]!)) return false;
-        const start = Number(m[2]);
-        const over = (stages.get(m[1]!) ?? []).filter(s => s.from <= mtimeMs && s.to >= start);
-        if (!over.length || Math.max(...over.map(s => s.to)) + RECEIPT_SLACK_MS < mtimeMs) return true;
-        return over.some(s => !passed.has(s.row));
-    };
-}
-
-/** ironmanRecordHeld of the receipts in `root`; with no receipts file every record of an Iron Man run account stays. */
-export async function ironmanHeldIn(root = repoRoot): Promise<RecordHeld> {
-    let text = '';
-    try { text = await readFile(ironmanReceiptsFile(root), 'utf8'); } catch { /* no receipts yet */ }
-    return ironmanRecordHeld(text);
-}
+/** Each record of an Iron Man run account stays: it is the only evidence for the review of that run's ticks. */
+export const ironmanRecordHeld: RecordHeld = file =>
+    isProtectedIronmanName(/^(.+)-\d+\.ticks\.ndjson\.gz$/.exec(basename(file))?.[1]);
 
 export async function pruneRecords(dir: string, keep: number, preserve?: ReadonlySet<string>, held?: RecordHeld): Promise<void> {
     let entries: string[];
@@ -624,7 +582,7 @@ export async function pruneRecords(dir: string, keep: number, preserve?: Readonl
         if (!f.endsWith('.ticks.ndjson.gz') || preserve?.has(full)) continue;
         let at: number;
         try { at = (await stat(full)).mtimeMs; } catch { continue; /* removed concurrently */ }
-        if (held?.(full, at)) continue;
+        if (held?.(full)) continue;
         files.push({ file: full, at });
     }
     files.sort((a, b) => b.at - a.at);
@@ -661,7 +619,7 @@ export async function pruneRecordTree(
             if (opts.preserve?.has(file)) { remainingInDir++; continue; }
             let st;
             try { st = await stat(file); } catch { continue; }
-            if (opts.held?.(file, st.mtimeMs)) {
+            if (opts.held?.(file)) {
                 remainingInDir++;
                 heldBytes += st.size;
                 heldFiles.push({ file, mtimeMs: st.mtimeMs, size: st.size });

@@ -1,6 +1,6 @@
 // The Race panel: the live Iron Man runs as a speedrun timer. One clock, 22 splits, each against the best finished run.
 // Pure functions from the state to HTML, so bun tests them. operations.js owns the panel and its clicks; client-shell.js takes
-// the overlay lines. The owner's state holds `splits` (scripts/ironman-live-run/race-read.ts). A visitor's state holds `race`,
+// the overlay lines. The owner's state holds `splits` (tools/race-read.ts). A visitor's state holds `race`,
 // the public part of it (publish-relay.ts publicRace).
 (function (global) {
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -104,7 +104,7 @@
     function dueLine(r, tickMs) {
         const due = r.splits.filter(s => s.state !== 'done' && s.ticks > r.clock).sort((a, b) => a.ticks - b.ticks);
         const named = due.filter((s, i) => !i || s.id === 'overall' || i === due.length - 1);
-        return named.length ? `<div class="rc-then" title="Playing time from now to the forecast finish"><span>To go</span>${named.map(s => `<b>${esc(s.label)} ${about(s.ticks - r.clock, tickMs)}</b>`).join('')}</div>` : '';
+        return named.length ? `<div class="rc-then" title="Playing time from now to the forecast finish"><span>To go</span>${named.map((s, i) => `<b>${i > 1 ? 'the end' : esc(s.label)} ${about(s.ticks - r.clock, tickMs)}</b>`).join('')}</div>` : '';
     }
 
     function stageCard(race, r, tickMs) {
@@ -116,7 +116,7 @@
         const part = percent(s.ticks, s.planned || 0);
         return `<div class="rc-stage" title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
 <div class="rc-bar${over ? ' over' : ''}" role="img" aria-label="${Math.round(part)}% of the usual ticks"><i style="width:${part.toFixed(1)}%"></i></div>
-<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of recent stage ticks with no action">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
+<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of the stage's ticks in which the account stood still. The cooldown of a weapon does not count.">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 

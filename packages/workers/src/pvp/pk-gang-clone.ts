@@ -90,9 +90,3 @@ export function cloneProfileByName(profile: string): Record<string, unknown> | u
     const m = profile.match(/^clone-([a-z]+)(?:-(retreat|stand))?$/);
     return m && (CLONE_NAMES as readonly string[]).includes(m[1]!) ? cloneProfile(m[1] as CloneName, (m[2] ?? 'seen') as CloneMode) : undefined;
 }
-
-export function runPkGangCloneCli(args: readonly string[]): void {
-    const mode = (args[0] ?? 'seen') as CloneMode;
-    for (const n of CLONE_NAMES) console.log(`CLONE ${JSON.stringify({ name: n, mode, profile: cloneProfile(n, mode), ...cloneSpec(n, mode) })}`);
-    console.log(`POOLED ${JSON.stringify(pooledProfile(mode))}`);
-}

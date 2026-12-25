@@ -70,7 +70,7 @@ export function ironmanJobs(swarm: unknown): IronmanJob[] {
 
 const HEADER = /^=== \[[^\]]+\] START (\S+)(.*)$/;
 const LOGIN = /^START -?\d+ -?\d+ -?\d+$/;
-const LIVE_HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b.*?\bidle=([\d.]+)%/;
+const LIVE_HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b.*?\bidle=([\d.]+)%(?: still=([\d.]+)%)?/;
 
 /**
  * The last attempt of the account in a stage log tail: the lines after its last `=== [time] START <stage> account=<name>`
@@ -105,7 +105,7 @@ export function stageTail(text: string, account: string): StageTail {
         if (last === undefined) partial = true;
         else ticks += tick >= last ? tick - last : tick;
         last = tick;
-        idlePct = Number(h[2]);
+        idlePct = Number(h[3] ?? h[2]);
     }
     return { stage, row, ticks, partial: partial || start < 0, idlePct, session };
 }
