@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseProbeArgs, probeResults, formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
@@ -141,6 +141,10 @@ describe('waitForRuns', () => {
     const yml = require('node:fs').readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8') as string;
     expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
     expect(routeRunTitle('strict', '7,8', '--no-speculate')).toBe('CI route=strict seeds=7,8 args=--no-speculate ref=');
+    // The order of one account runs under another title, and a probe of a saved run needs that account.
+    expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("inputs.plan_account != '') && 'Rehearsal '");
+    expect(accountRunTitle('ironman-plan-stages', '7', '--probe rc-fire-yanille --hydrate-run 1')).toBe(
+      'Rehearsal CI route=ironman-plan-stages seeds=7 args=--probe rc-fire-yanille --hydrate-run 1 ref=');
   });
 
   test('waitForRuns steps through the adaptive 10 -> 20 s poll schedule and caps at the last interval', async () => {

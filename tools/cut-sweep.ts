@@ -15,7 +15,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ghRunWaits, pickDispatchedRun, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
+import { accountRunTitle, ghRunWaits, pickDispatchedRun, repoSlug, waitForRuns } from './hosted-route';
 
 const root = resolve(import.meta.dir, '..');
 const ROUTE = 'ironman-plan-stages';
@@ -201,7 +201,7 @@ async function main(): Promise<number> {
         const playable = rows.filter(row => cuts.some(c => c.row === row));
         const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, sets: ['IRONMAN_ELIGIBLE=1'] });
         parseSweepArgs(route_args);
-        const since = Date.now() - 5_000, title = `Rehearsal ${routeRunTitle(ROUTE, seeds, route_args)}`.trim();
+        const since = Date.now() - 5_000, title = accountRunTitle(ROUTE, seeds, route_args).trim();
         gh(['api', '-X', 'POST', `repos/${repo()}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${ROUTE}`, '-f', `inputs[bench_seeds]=${seeds}`,
             '-f', `inputs[route_args]=${route_args}`, '-f', `inputs[plan_account]=${account}`]);
         for (let i = 0; !run && i < 20; i++) {
