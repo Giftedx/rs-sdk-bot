@@ -867,10 +867,23 @@ export function lawShopCanSupply(
     return lawStockChance > 0;
 }
 
-/** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES entries so earlier optional teleports never exhaust them. */
+/** Laws of a teleport to the start of a quest whose other way is a boat trip: Clock Tower takes 124 ticks from Al Kharid
+ *  with the Ardougne Teleport and 547 with the two boats. */
+export const QUEST_START_LAWS: Readonly<Record<string, { magic: number; laws: number }>> = { cog: { magic: 51, laws: 2 } };
+
+/** True when the pack lacks the laws of QUEST_START_LAWS. A pack with the whole kit and the food makes no bank pass, and
+ *  only a bank pass plans the teleport runes. */
+export function startLawsShort(quest: string, magicLevel: number, pack: readonly Item[]): boolean {
+    const start = QUEST_START_LAWS[quest];
+    return !!start && magicLevel >= start.magic && countItems(pack, 563) < start.laws;
+}
+
+/** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES and QUEST_START_LAWS entries so earlier optional teleports never exhaust them. */
 export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magicLevel: number): number {
     let laws = 0;
     for (const q of upcomingQuests) {
+        const start = QUEST_START_LAWS[q];
+        if (start && magicLevel >= start.magic) laws += start.laws;
         const exit = QUEST_EXIT_RUNES[q];
         if (!exit || magicLevel < exit.magic) continue;
         for (const item of exit.items) if (item.id === 563) laws += item.count;
@@ -2039,6 +2052,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
             foodShort(food, pack(), need, NO_FIGHT_QUESTS.has(quest)) ||
+            startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {
             const exit = await leaveStronghold(s);
@@ -2239,7 +2253,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_BARE ${JSON.stringify({ worn: removedIds, left: s.sdk.getEquipment().length, pack: pack().map((i) => i.id) })}`);
             } else {
-                const offIds = wornStacksToPack(need, pack(), s.sdk.getEquipment()).slice(0, Math.max(0, 28 - pack().length));
+                const offIds = wornStacksToPack(need, pack(), s.sdk.getEquipment(), quest).slice(0, Math.max(0, 28 - pack().length));
                 const offErr = await takeOffWornStacks(offIds, {
                     bankOpen: () => !!st()?.bank?.isOpen,
                     closeBank: async () => { await s.bot.closeBank(); },
@@ -2826,7 +2840,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
                 if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
             }
-            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
+            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots, baseLevel('Magic'));
             if (hubBank.length) {
                 for (const item of hubBank) {
                     hubIds.add(item.id);
