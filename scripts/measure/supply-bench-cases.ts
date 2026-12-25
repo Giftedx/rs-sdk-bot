@@ -53,6 +53,7 @@ export const SUPPLY_BENCH_CASES: readonly BenchCase[] = [
         key: 'extra:weapon-poison-scale',
         script: 'scripts/route/weapon-poison.ts',
         preset: 'fresh_lumbridge',
+        scriptArgs: [],
         presetConfig: {
             position: { x: 3013, z: 3356, level: 0 },
             skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Herblore: 87 },
