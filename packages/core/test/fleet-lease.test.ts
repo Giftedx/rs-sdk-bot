@@ -139,7 +139,7 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
                 expect(fleetLeaseAllowsWorker(a, first.holder, takeover)).toBe(false);
                 // Simulate a stale local clock to reach the Git compare-and-swap. The old controller
                 // still thinks it can renew, but its commit is a sibling of the new remote head.
-                await expect(first.renewAsync()).rejects.toThrow('a record of another controller');
+                expect((await rejection(first.renewAsync())).message).toContain('a record of another controller');
                 expect(fleetLeaseAllowsWorker(a, first.holder, clock)).toBe(false);
 
                 const returnedAt = takeover + FLEET_LEASE_TTL_MS;
@@ -167,7 +167,7 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
                 // The remote cannot be reached: nothing landed and nobody else can hold the lease yet.
                 clock += FLEET_LEASE_RENEW_MS;
                 renameSync(remote, off);
-                await expect(lease.renewAsync()).rejects.toThrow('did not land');
+                expect((await rejection(lease.renewAsync())).message).toContain('did not land');
                 expect(lease.allows()).toBe(true);
                 expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(true);
                 renameSync(off, remote);
@@ -183,7 +183,7 @@ const LEASE_GIT_CASES: ReadonlyArray<{ id: string; name: string; fn: () => void 
                 // Past the deadline with no confirmed record the lease is gone, and the workers are fenced.
                 renameSync(remote, off);
                 clock += FLEET_LEASE_TTL_MS;
-                await expect(lease.renewAsync()).rejects.toThrow('expired');
+                expect((await rejection(lease.renewAsync())).message).toContain('expired');
                 expect(lease.allows()).toBe(false);
                 expect(fleetLeaseAllowsWorker(a, lease.holder, clock)).toBe(false);
             } finally {
@@ -397,7 +397,7 @@ async function memoryLease() {
         now: () => clock.at, window, fence, acquireInitial: () => ({ holder, at: clock.at, commit: first, allows: () => true }),
     });
     return {
-        remote, clock, land, lease, parentOf: commit => parents.get(commit),
+        remote, clock, land, lease, parentOf: (commit: string) => parents.get(commit),
         worker: () => fleetLeaseAllowsWorker(root, holder, clock.at), close: () => rmSync(root, { recursive: true, force: true }),
     };
 }
@@ -410,7 +410,7 @@ test('a record that lands after its push was given up keeps the lease past the o
         let held = '';
         remote.push = commit => { held = commit; giveUp(); };
         clock.at = start + 5 * 60_000;
-        await expect(lease.renewAsync()).rejects.toThrow('did not land; the lease stands until its deadline: fleet controller lease authority unavailable or changed: spawn git ETIMEDOUT');
+        expect((await rejection(lease.renewAsync())).message).toContain('did not land; the lease stands until its deadline: fleet controller lease authority unavailable or changed: spawn git ETIMEDOUT');
         // The remote applies the push after the look at the ref. The next renewal reads the ref first: its record is a
         // child of the late one, and no sibling that the remote rejects.
         land(held);
@@ -424,7 +424,7 @@ test('a record that lands after its push was given up keeps the lease past the o
         const second = clock.at;
         remote.push = commit => { held = commit; giveUp(); };
         clock.at = second + 6 * 60_000;
-        await expect(lease.renewAsync()).rejects.toThrow('did not land');
+        expect((await rejection(lease.renewAsync())).message).toContain('did not land');
         land(held);
         expect(lease.lastLook()).toBeNull();
         clock.at = second + 7.5 * 60_000;
@@ -446,13 +446,13 @@ test('a record of another controller ends the lease at the next look; an older r
         remote.ref = first;
         remote.push = giveUp;
         clock.at = start + 6 * 60_000;
-        await expect(lease.renewAsync()).rejects.toThrow('did not land');
+        expect((await rejection(lease.renewAsync())).message).toContain('did not land');
         expect([lease.allows(), worker()]).toEqual([true, true]);
         remote.ref = 'b'.repeat(40);
         clock.at = start + 10.5 * 60_000;
-        await expect(lease.lastLook()!).rejects.toThrow('a record of another controller');
+        expect((await rejection(lease.lastLook()!)).message).toContain('a record of another controller');
         expect([lease.allows(), worker()]).toEqual([false, false]);
-        await expect(lease.renewAsync()).rejects.toThrow('expired');
+        expect((await rejection(lease.renewAsync())).message).toContain('expired');
     } finally { close(); }
 });
 
@@ -462,7 +462,7 @@ test('a fence that a full disk refuses leaves the lease standing until its deadl
         const start = clock.at;
         remote.full = true;
         clock.at = start + 3 * 60_000;
-        await expect(lease.renewAsync()).rejects.toThrow('did not land; the lease stands until its deadline: ENOSPC');
+        expect((await rejection(lease.renewAsync())).message).toContain('did not land; the lease stands until its deadline: ENOSPC');
         expect([lease.allows(), worker()]).toEqual([true, true]);
         const landed = remote.ref;
         remote.full = false;
