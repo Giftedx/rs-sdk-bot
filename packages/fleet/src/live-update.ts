@@ -4,13 +4,17 @@
 // runs this at once. A pass by hand asks GitHub itself, and waits while a different pass updates the checkout.
 // Deploys under a live Ironman run need no pause and no hand timing. Each runner pins the release it loaded
 // (scripts/ironman-live-run/live-runner.ts pinLoadedRelease, packages/core/src/release-pin.ts), so a pull in the middle of
-// a plan row stops no step: the row goes on with the pinned code and logs PLAN_ROW_RELEASE_PINNED. At its own next stage
-// edge each run logs out and ends, and the swarm starts it again with --resume on the new release (one relog, only when
-// it carried its session into that edge). The swarm does not drain-stop an Ironman run (swarm.ts drainStopAccounts). So
+// a plan row stops no step: the row goes on with the pinned code and logs PLAN_ROW_RELEASE_PINNED. At a stage edge the
+// run logs out and ends, and the swarm starts it again with --resume on the new release. That is the next edge when the
+// merge changed a file of the next row or when the run is logged out there. Else a carried session goes on for at most
+// four stages (`[live-runner] RELEASE_KEPT`, scripts/ironman-live-run/session-plan.ts keepsPinnedRelease). To load a merge
+// at the next edge in each case, hold the run with .practice/ironman-live-run/stop-<account>.held and remove the file when
+// the run has ended. The swarm does not drain-stop an Ironman run (swarm.ts drainStopAccounts). So
 // the coordinator merges, lets this pull, and reads the new release in each run's `[live-runner] RELEASE_PIN` line and
-// in the release= field of its next stage `START` line. A merge that changes
+// in the release= field of its stage `START` line. A merge that changes
 // a data file of the release (JSON, wasm or lock files under the worker source roots or knowledge/, but not
-// scripts/ironman-live-run/ready-rows.json) or a vendor file still holds a running row at its next step
+// scripts/ironman-live-run/ready-rows.json and not the PINNED_JSON of packages/core/src/release-pin.ts) or a vendor file
+// still holds a running row at its next step
 // (PLAN_ROW_RELEASE_MOVED with its drift list): pull such a merge while no run is in the middle of a row.
 import { resolve } from 'node:path';
 import { runLiveUpdateCli } from './live-update/reload';

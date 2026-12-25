@@ -1871,7 +1871,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     // When already logged out in PLAN_ROW_WAIT_OFFLINE, reload onto a newly deployed release instead of looping on stale pinned code.
     // With the rock up, a reload takes about two minutes and another player takes the ore. The pinned code goes on, as in an
-    // online step, and the next stage edge loads the new release.
+    // online step, and a later stage edge loads the new release.
     const holdIfOfflineReleaseMoved = async (rockUp = false) => {
         const release = await cachedReleaseForAsync([], ROOT);
         const pin = rockUp ? activePin() : null;

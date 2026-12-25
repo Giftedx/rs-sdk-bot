@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PLAN_ROW_SCRIPT, planStageForRow, planStages } from './plan-stages';
-import { canShareLiveSession, partnerWaitLogsOut, isMixedReleaseError, loadedRelease, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, setLoadedRelease, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
+import { PLAN_ROW_SCRIPT, planRowInfo, planStageForRow, planStages } from './plan-stages';
+import { canShareLiveSession, keepsPinnedRelease, partnerWaitLogsOut, PINNED_STAGES_MAX, isMixedReleaseError, loadedRelease, releaseMovedSinceStart, restoreGuardForStage, runsInProcess, sessionGroups, setLoadedRelease, STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 import { isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import type { StageDef } from './stage-receipt';
 
@@ -76,6 +76,56 @@ test('a carried session gets its eat guard back at a stage with no quest, and ke
     expect(restoreGuardForStage(planStageForRow('sea-slug')!, sdk, restore)).toBe(false);
     expect(restoreGuardForStage(planStageForRow('ranged-30-unlock')!, undefined, restore)).toBe(false);
     expect(restored).toEqual([sdk]);
+});
+
+test('a carried session goes on with the pinned release until a file of the next row changed, or four stages', () => {
+    const quest = planStageForRow('dig-site')!, skill = planStageForRow('slayer-99')!;
+    const keep = (stage: StageDef, changed: string[], o: { carried?: boolean; stagesKept?: number; hold?: string } = {}) =>
+        keepsPinnedRelease(stage, { carried: o.carried ?? true, stagesKept: o.stagesKept ?? 0, hold: o.hold ?? null, changed: of => changed.filter(of) });
+    const slayer = 'packages/workers/src/combat/slayer-training.ts', sweep = 'packages/workers/src/quest/sweep.ts';
+    // The repair of another row waits for a logout that costs nothing. The repair of the next row does not wait.
+    expect(keep(quest, [slayer])).toBe(true);
+    expect(keep(quest, [sweep])).toBe(false);
+    expect(keep(skill, [sweep, 'scripts/generated/quest-dig.ts'])).toBe(true);
+    expect(keep(skill, [slayer])).toBe(false);
+    expect(keep(skill, ['packages/core/src/gather/execute.ts'])).toBe(false);
+    // The row table and the row runner belong to each row.
+    for (const file of ['scripts/ironman-live-run/plan-stages.ts', PLAN_ROW_SCRIPT]) {
+        expect(keep(quest, [file])).toBe(false);
+        expect(keep(skill, [file])).toBe(false);
+    }
+    expect(keep(quest, ['packages/dashboard/server.ts', 'packages/core/src/bot/relog.ts'])).toBe(true);
+    // With no carried session a reload costs no relog.
+    expect(keep(quest, [], { carried: false })).toBe(false);
+    // A file that stays on disk changed: the pin no longer holds the whole release.
+    expect(keep(quest, [], { hold: STEP_RELEASE_HOLD })).toBe(false);
+    expect(keep(quest, [], { stagesKept: PINNED_STAGES_MAX - 1 })).toBe(true);
+    expect(keep(quest, [], { stagesKept: PINNED_STAGES_MAX })).toBe(false);
+    // A row that the table does not name owns every file.
+    expect(keep({ ...planRow, id: 'plan-99-no-such-row' }, ['packages/dashboard/server.ts'])).toBe(false);
+});
+
+test('each step script of a row belongs to that row', () => {
+    for (const stage of planStages()) {
+        const info = planRowInfo(stage.id);
+        if (!info || !('steps' in info.spec)) continue;
+        for (const step of info.spec.steps) {
+            const script = step.text.trim().split(/\s+/)[0]!;
+            expect(keepsPinnedRelease(stage, { carried: true, stagesKept: 0, hold: null, changed: of => [script].filter(of) })).toBe(false);
+        }
+    }
+});
+
+test('the runner plays a kept stage on the release that it loaded', () => {
+    const src = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+    const edge = src.slice(src.indexOf('const moved = releaseMovedSinceStart(release, startRelease);'));
+    const stop = edge.indexOf('if (!keep) {'), settle = edge.indexOf('await settleCarried(true, `release changed before ${stage.id}`);');
+    expect(edge.indexOf('const keep = pin?.release === startRelease && keepsPinnedRelease(stage, {')).toBeGreaterThan(0);
+    expect(stop).toBeGreaterThan(0);
+    expect(settle).toBeGreaterThan(stop);
+    expect(settle).toBeLessThan(edge.indexOf('RELEASE_KEPT'));
+    // Else the stage runs in a child process on the new release (runsInProcess), after a logout.
+    expect(edge).toContain('release = moved ? startRelease : await cachedReleaseForAsync([], ROOT);');
 });
 
 test('the runner hashes its loaded release before the route prewarm', () => {
