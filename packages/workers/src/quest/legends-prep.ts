@@ -859,10 +859,12 @@ const LUNDAIL_CHEAP_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 55
  * The buy order of one Lundail visit: the cheap runes, the laws, then the natures, chaos and deaths. The law price
  * climbs from 125 to over 220 coins, and a shelf below its 250 costs more than the coins planned at a full shelf. With
  * the laws first, live NotHaggis (182 on the shelf) had 233 coins left for 182 airs, 5 earths and 4 cosmics: it banked
- * 97 laws and 47 airs, and each teleport and Telekinetic Grab takes both.
+ * 97 laws and 47 airs, and each teleport and Telekinetic Grab takes both. A line with `first` comes before the laws too
+ * (lundail-runes.ts lundailHeldShort): with 95 laws on the shelf, 94 laws take the coins of 21 natures.
  */
-export function lundailBuyOrder<T extends { id: number }>(laws: readonly T[], extras: readonly T[]): T[] {
-    return [...extras.filter((e) => LUNDAIL_CHEAP_RUNES.has(e.id)), ...laws, ...extras.filter((e) => !LUNDAIL_CHEAP_RUNES.has(e.id))];
+export function lundailBuyOrder<T extends { id: number; first?: true }>(laws: readonly T[], extras: readonly T[]): T[] {
+    const early = (e: T) => e.first === true || LUNDAIL_CHEAP_RUNES.has(e.id);
+    return [...extras.filter(early), ...laws, ...extras.filter((e) => !early(e))];
 }
 
 export interface AcquireLundailOptions {
@@ -886,7 +888,7 @@ export async function acquireCosmicRunes(
     needCosmic: number,
     needLaw = 0,
     // Other runes bought on the same visit (Lundail stocks them all: mage_arena.inv magearena_runeshop).
-    extra: readonly { id: number; pattern: RegExp; short: number; leave?: number }[] = [],
+    extra: readonly { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = [],
     opts: AcquireLundailOptions = {},
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
@@ -956,7 +958,7 @@ export async function acquireCosmicRunes(
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
             needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
-            extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+            extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
     ]);
     const isWorn = (id: number) => wornIds(q).includes(id);

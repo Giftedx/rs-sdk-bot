@@ -196,6 +196,17 @@ describe('druid journal stage', () => {
         expect(resumeStart(druid, 'Druidic Ritual', 4)).toEqual({ kind: 'refuse', reason: 'refused: Druidic Ritual journal stage 4 is complete' });
     });
 
+    // A stop between the cauldron and Sanfew. quest-druid.ts dips only the meats that are still raw.
+    test('the raw form of a meat that was dipped before the stop is not hunted again', () => {
+        const spent = (...pack: number[]) => {
+            const r = resumeStart(QUEST_RESUME.druid!, 'Druidic Ritual', 2, { here: { x: 2890, z: 3416, level: 0 }, held: (id) => pack.filter((i) => i === id).length });
+            return r.kind === 'resume' ? [r.from, r.spent] : r.reason;
+        };
+        expect(spent(522, 523, 524, 525)).toEqual([2, [2132, 2134, 2136, 2138]]);
+        expect(spent(523, 2132, 2136, 2138)).toEqual([2, [2134]]);
+        expect(spent(2132, 2134, 2136, 2138)).toEqual([2, []]);
+    });
+
     test('quest-druid.ts starts at the stage and reads its own journal on a direct run', () => {
         const src = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druid.ts'), 'utf8');
         expect(src).toContain("q.stageFrom('DRUID_FROM')");

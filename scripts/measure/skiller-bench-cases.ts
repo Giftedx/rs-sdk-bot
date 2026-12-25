@@ -4,7 +4,7 @@ import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
+import { agilityFixturePreset, bothEntries, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -185,6 +185,50 @@ export const GE_BLOCKED_ROUTES = [
   'market:shop-to-bid',
   'market:ge-buy',
 ] as const;
+
+/**
+ * The nail trip of extra:steel-nails-12-adamant-axe-no-hammer with GUILD_COAL=1 (scripts/route/steel-nails.ts): the coal
+ * comes from the Mining Guild. -mined: the iron is mined before the trip, so it starts at Mining 70 with the 6 ores of the
+ * bars in the bank. -kit: the trip starts with the pack of The Knight's Sword and ends with the kit of the next quests
+ * (PACK_KEEP). extra:steel-nails-12-superheat: the same with STEEL_SUPERHEAT=1, and without its runes.
+ * -stop-<n>: a stop in the iron, in the coal and on the road. The second entry fetches no kit twice.
+ */
+function guildNailCases(): BenchCase[] {
+    const kit = [2132, 2134, 2138, 1985, 1059], KEEP = `PACK_KEEP=${kit.map(id => `${id}:1`).join(',')},1893:4,995:100`;
+    const trip = (name: string, guild: boolean, mined: boolean): BenchCase => ({
+        key: `extra:steel-nails-12-${name}`, script: 'scripts/route/steel-nails.ts', preset: 'fresh_lumbridge',
+        scriptArgs: ['12', 'MITHRIL_AXE=1', 'ADAMANT_AXE=1', ...(guild ? ['GUILD_COAL=1'] : [])],
+        timeoutMs: 900_000, output: /"ticks":(\d+)/,
+        presetConfig: {
+            position: { x: 2946, z: 3368, level: 0 },
+            skills: { Mining: mined ? 70 : 56, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+            bank: [{ id: 1265, count: 1 }, { id: 995, count: 200 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 1353, count: 1 }, ...(mined ? [{ id: 440, count: 6 }] : [])],
+            varps: { 31: 100 },
+        },
+        pass: (s: string) => /RESULT ok steel-nails \{"nails":12,.*"adamantAxe":true/.test(s) && !/^STEEL_NAILS_GUILD /m.test(s),
+    });
+    const plain = trip('guild-coal', true, false);
+    const whole: BenchCase = {
+        ...plain, key: `${plain.key}-kit`, scriptArgs: [...plain.scriptArgs!, KEEP],
+        presetConfig: {
+            ...plain.presetConfig!, position: { x: 2977, z: 3343, level: 0 },
+            inventory: [...kit.map(id => ({ id, count: 1 })), ...Array.from({ length: 4 }, () => ({ id: 1893, count: 1 })), { id: 995, count: 93 }, { id: 1925, count: 1 }, { id: 1931, count: 1 }],
+        },
+        pass: s => plain.pass!(s) && /PACK_KEEP \[(?:\{"id":(?:2132|2134|2138|1985|1059),"amount":1,"held":1\},){5}\{"id":1893,"amount":4,"held":4\},\{"id":995,"amount":100,"held":\d{3}\}\]/.test(s),
+    };
+    const furnace = (s: string) => /^SMITH_SMELT /m.test(s), smelted = (s: string) => furnace(s) || /^STEEL_NAILS_HEAT /m.test(s), teleported = (s: string) => /^SMITH_TELEPORT \{"ok":true/m.test(s);
+    const heat = (name: string, runes: readonly { id: number; count: number }[], pass: (s: string) => boolean): BenchCase => ({
+        ...whole, key: `extra:steel-nails-12-superheat${name}`, scriptArgs: [...whole.scriptArgs!, 'STEEL_SUPERHEAT=1'],
+        presetConfig: { ...whole.presetConfig!, skills: { ...whole.presetConfig!.skills, Magic: 47 }, bank: [...whole.presetConfig!.bank!, ...runes] },
+        pass: s => whole.pass!(s) && pass(s),
+    });
+    const superheat = heat('', [{ id: 561, count: 7 }, { id: 554, count: 28 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], s => !smelted(s) && teleported(s));
+    return [
+        plain, whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900]),
+        superheat, heat('-no-runes', [], smelted),
+        ...stoppedAt(superheat, [200, 400, 600, 800], s => whole.pass!(s) && !smelted(s) && !furnace(bothEntries(s)) && teleported(bothEntries(s))),
+    ];
+}
 
 // The Entrana glass loop with 18 seaweed a cycle and a logged-out wait at the empty shore.
 const ENTRANA_RELOG_ARGS = ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'BUCKETS=9', 'SEAWEED_BATCH=18', 'SEAWEED_RELOG=1'];
@@ -3508,6 +3552,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
+    ...guildNailCases(),
     // The same trip when another miner has emptied the three adamantite rocks: it mines its other ore, waits logged out for
     // the first rock and still makes the adamant axe.
     {
