@@ -21,7 +21,7 @@ import { LEGENDS_GEM_PAIRS } from '../../packages/workers/src/quest/legends-help
 import { castable, isArdougneTeleportUnlocked } from '../../packages/workers/src/quest/teleport-runes';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { readQuestJournalStage } from '../../packages/core/src/quest-journal';
-import { crestJournalStage } from '../../packages/workers/src/quest/resume';
+import { CREST_JEWELLERY, crestJewelleryMade, crestJournalStage } from '../../packages/workers/src/quest/resume';
 import { siteToken } from '../../packages/core/src/site-census';
 import { offlineWaitMs, waitOfflineText } from '../../packages/core/src/wait-offline';
 import { XP_RATE } from '../../packages/core/src/content-facts';
@@ -941,18 +941,28 @@ export interface CrestPrepStageNeeds {
     needAntiCount: number;
 }
 
-export function crestPrepStageNeeds(stage: number): CrestPrepStageNeeds {
+export function crestPrepStageNeeds(stage: number, jewelleryMade = false): CrestPrepStageNeeds {
     if (stage >= 11) {
         return { complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 };
     }
+    const jewellery = stage < 6 && !jewelleryMade;
     return {
         complete: false,
         needFish: stage < 3,
-        needBars: stage < 6,
-        needRubies: stage < 6,
-        needMoulds: stage < 6,
+        needBars: jewellery,
+        needRubies: jewellery,
+        needMoulds: jewellery,
         needAntiCount: stage >= 10 ? 1 : 2,
     };
+}
+
+/** The gathered items that the last bank pass must show, with their counts: only what the stage still needs. */
+export function crestPrepBankNeeds(needs: CrestPrepStageNeeds): ReadonlyArray<readonly [id: number, count: number]> {
+    const { shrimp, bass, tuna, swordfish, perfectBar } = CREST_PREP_ITEMS;
+    return [
+        ...(needs.needFish ? [shrimp, bass, tuna, swordfish].map((id) => [id, 1] as const) : []),
+        ...(needs.needBars ? [[perfectBar, 2] as const] : []),
+    ];
 }
 
 /** Picks Catherby Bank directly from Camelot/Catherby (cheb <= 60) or Shilo Village Bank when inside Shilo. */
@@ -973,7 +983,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
             crestStage = 0;
         }
     }
-    const stageNeeds = crestPrepStageNeeds(crestStage);
+    let stageNeeds = crestPrepStageNeeds(crestStage, crestJewelleryMade((id) => q.cnt(id)));
     if (stageNeeds.complete) return;
     // A rerun after the logged-out wait at the Shilo gem rocks (shiloGemsEmptyText) logs in at the rocks. No known bank
     // is near (the nearest, Yanille, is 210 tiles off Karamja), so the ruby search goes on before the entry bank. An
@@ -981,6 +991,15 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     if (stageNeeds.needRubies && inShilo(q) && q.has(CREST_PREP_ITEMS.chisel) && q.cnt(CREST_PREP_ITEMS.ruby) < CREST_RUBIES) await acquireShiloRuby(q, {}, CREST_RUBIES);
     const firstBank = crestPrepEntryBank(q.pos());
     let bank = await openBankChecked(q, 'crest-prep entry bank', firstBank);
+    // The made ring and necklace stay in the pack until Avan takes them (stage 8): the sweep reads the pack before it
+    // opens a bank, and with both pieces there it stages no bars and no rubies (resume.ts crestSpent).
+    const jewelleryMade = crestJewelleryMade((id) => q.cnt(id) + (bank[id] ?? 0));
+    stageNeeds = crestPrepStageNeeds(crestStage, jewelleryMade);
+    const carried: ReadonlySet<number> = new Set(jewelleryMade && crestStage < 8 ? CREST_JEWELLERY : []);
+    const bankPack = async (): Promise<void> => {
+        await depositAllExcept(q, carried);
+        await withdrawIdsChecked(q, [...carried].filter((id) => !q.has(id)).map((id) => ({ id, amount: 1 })));
+    };
     const haveShrimp = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.shrimp) + (bank[CREST_PREP_ITEMS.shrimp] ?? 0) : 1;
     const haveBass = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.bass) + (bank[CREST_PREP_ITEMS.bass] ?? 0) : 1;
     const haveTuna = stageNeeds.needFish ? q.cnt(CREST_PREP_ITEMS.tuna) + (bank[CREST_PREP_ITEMS.tuna] ?? 0) : 1;
@@ -1024,7 +1043,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
     const needAirRunes = needGuildRunes ? Math.max(0, guildTargets.air - haveAir) : 0;
     const needFireRunes = needGuildRunes ? Math.max(0, guildTargets.fire - haveFire) : 0;
     if (haveShrimp >= 1 && haveBass >= 1 && haveTuna >= 1 && haveSwordfish >= 1 && haveBars >= 2 && haveAnti >= needAntiTarget && needCutRubies <= 0 && !needMineRuby && !needGuildRunes) {
-        await depositAllExcept(q, new Set());
+        await bankPack();
         await closeBankChecked(q);
         return;
     }
@@ -1055,6 +1074,7 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         CREST_PREP_ITEMS.death,
         ...CREST_ANTI_IDS,
         ...PICKS,
+        ...carried,
     ]));
     bank = bankCounts(q.s);
 
@@ -1295,17 +1315,11 @@ export async function ensureCrestPrep(q: CrestPrepHandle): Promise<void> {
         finalBank = AL_KHARID_BANK;
     }
     bank = await openBankChecked(q, 'crest-prep final bank', finalBank);
-    await depositAllExcept(q, new Set());
+    await bankPack();
     bank = bankCounts(q.s);
     await closeBankChecked(q);
 
-    for (const [id, want] of [
-        [CREST_PREP_ITEMS.shrimp, 1],
-        [CREST_PREP_ITEMS.bass, 1],
-        [CREST_PREP_ITEMS.tuna, 1],
-        [CREST_PREP_ITEMS.swordfish, 1],
-        [CREST_PREP_ITEMS.perfectBar, 2],
-    ] as const) {
+    for (const [id, want] of crestPrepBankNeeds(stageNeeds)) {
         if ((bank[id] ?? 0) < want) await q.fail(`crest-prep short on item ${id}: bank=${bank[id] ?? 0} < ${want}`);
     }
     q.milestone('crest-prep complete');

@@ -1,5 +1,7 @@
 import {expect,test} from 'bun:test';
 import {gunzipSync} from 'node:zlib';
+import {fleetSidesView} from './fleet-view';
+import {projectItemExamine} from './item-examine';
 import {liveFrame, startLiveStream} from './live-stream';
 
 function frame(state:any, previous?:ReturnType<typeof liveFrame>) {
@@ -28,6 +30,19 @@ test('only the public projection reaches the wire, including changes and removal
     expect(empty.data.fields.bots).toEqual([]);
     expect(frame({...state,pageVersion:'b'},empty.packed).data.base).toBe(0);
     expect(()=>frame({...state,stateError:'private'})).toThrow();
+});
+
+test('the same prices, texts and fleet sides in another order are not sent again', () => {
+    const items=[{id:1,name:'Rune axe'},{id:2,name:'Amulet'}],price=(name:string)=>({name,value:5,ask:null,bid:null});
+    const state=(now:number,worn:typeof items)=>({now,pageVersion:'a',bots:worn.map((it,i)=>({name:'Bot'+i,equipment:[it]})),
+        fleetSides:fleetSidesView([{side:'local',at:50,accounts:[{name:'Bot0',at:50}]}],[],now),
+        economy:{supplies:[],pricesAt:1,...projectItemExamine({byId:{1:'An axe.',2:'Pretty.'},byName:{'rune axe':'An axe.',amulet:'Pretty.'}},worn),
+            itemPricesById:{1:price('Rune axe'),2:price('Amulet')},itemPricesByName:{'rune axe':price('Rune axe'),amulet:price('Amulet')}}});
+    const first=frame(state(100,items)),next=frame(state(102,[...items].reverse()),first.packed);
+    expect(Object.keys(first.data.fields.economy.itemPricesByName)).toEqual(['amulet','rune axe']);
+    expect(Object.keys(first.data.fields.economy.itemExamineByName)).toEqual(['amulet','rune axe']);
+    expect(next.data.base).toBe(first.data.seq);
+    expect(next.data.fields.economy).toBeUndefined();expect(next.data.fields.fleetSides).toBeUndefined();
 });
 
 test('viewer demand gates reads, coalesces updates and drops results after stop', async () => {

@@ -2087,6 +2087,9 @@ test('Family Crest substitutes regular 3-dose antipoison when 4-dose bottles are
  expect(plan(crestAntipoisonNeeds(base,[],[]),[],[]).missing).toContainEqual({id:175,count:2});
  expect(plan(crestAntipoisonNeeds(base,[],[{id:2446,count:2}]),[],[{id:2446,count:2}]).withdraw).toContainEqual({id:2446,count:2});
  expect(plan(crestAntipoisonNeeds(base,[],[{id:175,count:1}]),[],[{id:175,count:1}]).missing).toContainEqual({id:175,count:1});
+ // From journal stage 10 Johnathon has his: one is enough.
+ expect(crestAntipoisonNeeds(base,[],[{id:175,count:1}],10).get(175)).toBe(1);
+ expect(crestAntipoisonNeeds(base,[],[{id:175,count:1}],9).get(175)).toBe(2);
 });
 
 test('The Dig Site packs an owned pair of leather gloves and boots for the level-1 opal dig and buys none',async()=>{
