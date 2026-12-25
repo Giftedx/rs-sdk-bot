@@ -1709,7 +1709,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
-    // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests.
+    // The steel nails and the warhammer of two quests after Herblore 99 are made right before those quests. That takes 1,160
+    // ticks (hosted runs 51772684753 and 51773129637) and spares about 350 in the Superheat row with ten boards open, so the
+    // cut pays with one or two boards open at those quests and not with the four of an order that plays them before Runecraft.
     'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
     // 476 bow strings, 17 loads of flax: fletch-willow strings each longbow that it cuts, where it dropped 45 of them and
     // 189 logs with 348 strings.

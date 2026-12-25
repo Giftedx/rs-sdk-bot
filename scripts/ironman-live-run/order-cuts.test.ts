@@ -297,9 +297,12 @@ describe('the cuts of an account order', () => {
         expect(smith(['small-reserve']).env.STEEL_KIT).toBe('38,1');
         expect(smith(['small-reserve', 'no-steel-kit']).env).not.toHaveProperty('STEEL_KIT');
         expect(smith(['no-steel-kit']).args).toEqual(smith([]).args);
-        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        // The stored order plays the two quests with four boards open, where the later steel costs more than the kit.
+        const stored = loadIronmanAccountCuts('HardRockCafe');
+        expect(stored).not.toContain('no-steel-kit');
         // With an early Horror from the Deep the nails would be made with nine boards open.
-        expect(cuts).toEqual(expect.arrayContaining(['no-steel-kit', 'horror-scorpion-late']));
+        expect(stored).toContain('horror-scorpion-late');
+        const cuts = [...stored, 'no-steel-kit'];
         for (const [row, step] of [['qp-mid-late', 'steel-nails.ts 8 '], ['qp-fenkenstrain', 'morytania-prep.ts fenk']] as const) {
             expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('herb-druids'));
             expect(texts(row, cuts).some(t => t.includes(step))).toBe(true);
