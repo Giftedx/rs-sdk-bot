@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { reservedUpcomingExitLaws, startLawsShort, sweepReserveLaws } from '../src/quest/sweep';
+import { princeLawNeeds, reservedUpcomingExitLaws, startLawsShort, sweepReserveLaws } from '../src/quest/sweep';
 
 test("a sweep before Clock Tower keeps the two laws of its Ardougne Teleport", () => {
     expect(sweepReserveLaws(['cog'], 51, {})).toBe(2);
@@ -27,4 +27,17 @@ test('a sweep keeps the laws a later row holds out of its teleports', () => {
     // With 126 laws banked the sweep may stage only the 24 float (sweep.ts spendableLaws).
     expect(Math.max(0, 126 - sweepReserveLaws([], 1, env))).toBe(24);
     expect(Math.max(0, 100 - sweepReserveLaws([], 1, env))).toBe(0);
+});
+
+test('Prince Ali Rescue leaves the two laws of Clock Tower', () => {
+    const left = (owned: number, next = ['cog'], magic = 80) => {
+        const base = new Map([[563, 4], [556, 12]]);
+        princeLawNeeds(base, owned, next, magic);
+        return base.get(563);
+    };
+    expect(left(2)).toBeUndefined();
+    expect(left(5)).toBe(3);
+    expect(left(54)).toBe(4);
+    expect(left(4, [])).toBe(4);
+    expect(left(4, ['cog'], 50)).toBe(4);
 });

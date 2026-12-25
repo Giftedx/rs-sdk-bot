@@ -903,6 +903,15 @@ export function sweepReserveLaws(
     return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
 }
 
+/** Prince Ali Rescue leaves the laws of the chain's next quests: each of its four Lumbridge Teleports saves about 40 ticks,
+ *  and the two laws of Clock Tower's Ardougne Teleport about 380. Without a law the quest walks. */
+export function princeLawNeeds(base: Map<number, number>, ownedLaws: number, upcomingQuests: readonly string[], magicLevel: number): void {
+    const free = ownedLaws - reservedUpcomingExitLaws(upcomingQuests, magicLevel);
+    if ((base.get(563) ?? 0) <= free) return;
+    if (free > 0) base.set(563, free);
+    else base.delete(563);
+}
+
 export function fenkRuneHolds(magicLevel: number, env: Readonly<Record<string, string | undefined>> = process.env) {
     const upcoming = (env.QUEST_CHAIN_NEXT ?? '').split(',').map(q => q.trim()).filter(Boolean);
     const held = envReserveCounts(env);
@@ -2314,6 +2323,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     || shelfShortSinceSeen(account, 'Magic Guild Store', 563, TELE_LAW_TRIM[quest]?.minLaws || 1, GUILD_LAW_RESTOCK_TICKS),
             );
             trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base, lawBuyable);
+            if (quest === 'prince') princeLawNeeds(base, countItems(pack(), 563) + countItems(rows(), 563), upcomingQuests, baseLevel('Magic'));
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
                 if (spendableLaws > 0) base.set(563, spendableLaws);
                 else base.delete(563);
