@@ -7,7 +7,7 @@ const html=read('index.html'),shell=read('client-shell.js'),ops=read('operations
 const counted=()=>{let value='',writes=0;return {get innerHTML(){return value;},set innerHTML(v:string){value=v;writes++;},writes:()=>writes};};
 
 test('the overlay box is written once while its text stays the same',()=>{
- const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    const [,state]=st(b);'));
+ const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    // The last job of a held run can have failed.'));
  const el=counted(),state:any={bots:[{name:'Worker',fresh:true,operation:'observed'}]};
  const overlay=new Function('S','account','hud','E','window','nf',`${code}};return overlay;`)(state,()=>null,{querySelector:()=>el},String,{atlasOperator:()=>false},String);
  overlay();overlay();
