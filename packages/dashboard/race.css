@@ -81,6 +81,11 @@
 .rc-finished li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 8px; padding: 3px 8px; background: #1b1b1b; border-left: 2px solid #0000; }
 .rc-finished i { font-style: normal; color: #a5a5a5; text-align: right; }
 .rc-finished small { font-size: 16px; color: #a5a5a5; }
+.rc-lost li { position: relative; grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 6px; }
+.rc-lost span, .rc-lost small { display: block; min-width: 0; }
+.rc-lost b { color: var(--rc-behind); }
+.rc-lost i { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--rc-lost); }
+.rc-gold { margin: 0; color: #a5a5a5; }
 .rc-finished .self { border-left-color: var(--rc-fire); color: #fff; }
 .rc-empty { display: grid; gap: 6px; justify-items: start; padding: 14px 10px; background: #1b1b1b; }
 .rc-empty strong { font: 16px/17px RSBold, var(--fin-font); color: #fff; }
