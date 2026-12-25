@@ -161,3 +161,14 @@ export function clientReach(client: unknown, me: () => Tile | null): ((to: Tile,
         return canReachLocal((lx, lz) => inScene(lx, lz) ? map.flags[lx * SIZE + lz]! : null, from, dest, opts);
     };
 }
+
+/** True when a loc or blocking ground fills `tile` of the player's level (SQ_BLOCKED). Null with no collision map for it. */
+export function clientBlocked(client: unknown, tile: Tile): boolean | null {
+    const c = client as SceneClient | undefined;
+    if (!c || !Array.isArray(c.collision) || typeof c.mapBuildBaseX !== 'number' || typeof c.mapBuildBaseZ !== 'number') return null;
+    c.ensureCollision?.();
+    const lx = tile.x - c.mapBuildBaseX, lz = tile.z - c.mapBuildBaseZ;
+    if (lx < 0 || lz < 0 || lx >= SIZE || lz >= SIZE) return null;
+    const flag = c.collision[c.minusedlevel ?? 0]?.flags[lx * SIZE + lz];
+    return flag === undefined ? null : (flag & SQ_BLOCKED) !== 0;
+}

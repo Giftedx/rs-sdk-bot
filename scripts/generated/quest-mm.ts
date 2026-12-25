@@ -72,6 +72,7 @@ import {
     mmResumeFrom,
     mmCastsLeft,
     mmResumeKit,
+    mmLostBones,
     mmPackWeapon,
     MM_QUEST_ITEMS,
     type MMJournal,
@@ -754,7 +755,28 @@ try {
         await toVillageTree();
         await spirit('village tree', VILLAGE_TREE, [/where can i go/i, /gnome stronghold/i], { x: 2461, z: 3443 });
     };
-    if (journal && FROM < 70) await toStronghold('resume');
+    // The glider of the Grand Tree to Gandius on Karamja, and the way back.
+    const toGandius = async (): Promise<void> => {
+        await treeTo(3);
+        await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
+        await glide('gandius', PILOT, GLIDER_GANDIUS, GANDIUS, 0);
+        q.milestone('gandius');
+    };
+    const fromGandius = async (): Promise<void> => {
+        await walk('to gandius pilot', [{ x: GANDIUS_PILOT.x, z: GANDIUS_PILOT.z - 2, tol: 2 }]);
+        await setPfm(false);
+        await glide('tree', GANDIUS_PILOT, GLIDER_TREE, PILOT, 3);
+    };
+    /** A resume that died before Zooknock got the monkey bones takes new ones on the way to Daero. */
+    const resumeBones = async (): Promise<void> => {
+        if (!journal || place() !== 'stronghold' || !mmLostBones(FROM, journal, id => q.cnt(id))) return;
+        await toGandius();
+        if ((q.st()?.prayers?.prayerPoints ?? 0) > 0) await setPfm(true);
+        await monkeyBones();
+        await fromGandius();
+        q.milestone('bones');
+    };
+    if (journal && FROM < 70) { await toStronghold('resume'); await resumeBones(); }
 
     // 10. Narnode: "Yes" to "Start Monkey Madness?" (mm_narnode.rs2:70-137): inv_add(seal) runs before L132 objbox + ch1.
     // Finish the trailing objbox + 2 chatnpc pages and wait out L136 p_delay(0) before treeTo(3) sends MoveClick.
@@ -768,12 +790,7 @@ try {
     // 20. Glider to Gandius; the shipyard worker sees the seal and opens the gate (mm_caranock.rs2:45-61); Caranock.
     const inShipyard = (): boolean => (q.pos()?.worldX ?? 0) >= SHIP_GATE.x && z() >= 3012 && z() < 3100;
     if (FROM < 20) {
-        if (place() !== 'yard') {
-            await treeTo(3);
-            await walk('to pilot', [{ x: PILOT.x + 1, z: PILOT.z - 1, tol: 1 }]);
-            await glide('gandius', PILOT, GLIDER_GANDIUS, GANDIUS, 0);
-            q.milestone('gandius');
-        }
+        if (place() !== 'yard') await toGandius();
         // Jungle spiders and jogres on the way (melee; a spider poisoned the bot 35 -> 20 HP in a test run).
         await setPfm(true);
         if (!q.has(ITEM.bones)) await monkeyBones();
@@ -803,9 +820,7 @@ try {
                 await walk('to shipyard gate inside', [{ x: SHIP_GATE.x + 1, z: SHIP_GATE.z, tol: 1 }]);
                 await q.step('shipyard gate out', () => { const g = q.findLoc(l => /gate/i.test(l.name) && near3(l, SHIP_GATE, 1)); return g ? q.opLoc(g, q.opIndex(g, /open/i)) : q.waitTicks(1); }, () => (q.pos()?.worldX ?? 9999) < SHIP_GATE.x, 10, 4);
             }
-            await walk('to gandius pilot', [{ x: GANDIUS_PILOT.x, z: GANDIUS_PILOT.z - 2, tol: 2 }]);
-            await setPfm(false);
-            await glide('tree', GANDIUS_PILOT, GLIDER_TREE, PILOT, 3);
+            await fromGandius();
         }
         await treeTo(0);
         await talkChoose('narnode orders', /^king narnode/i, () => -1, () => q.has(ITEM.orders), 80, NARNODE);
@@ -1641,6 +1656,7 @@ try {
     const resumeAtoll = async (): Promise<void> => {
         if (!journal || !offAtoll() || q.has(ITEM.backpackMonkey)) return;
         await toStronghold('resume');
+        await resumeBones();
         if (place() === 'stronghold' && (mmResumeKit(FROM, journal, id => q.cnt(id) + wornCnt(id)).length || !q.cnt(563))) {
             await treeTo(1);
             await resumeBank(KIT_BANK);
@@ -2448,6 +2464,7 @@ try {
         try {
             // mm_zooknock.rs2:131-136,216-228: 3 'R' -> if_close + p_delay(4) -> inv_add(greegree) + queue(mm_ch3_cutscene),
             // then 4 'R' to close L225-228 so the queued Ch3 cutscene starts immediately.
+            await giveZooknock('bones', ITEM.bones, () => true);   // a stop between the two spells can leave them in the pack
             await giveZooknock('talisman', ITEM.talisman, () => inCut3() || sawCut3, [R(3), R(4)], 10);
             // A hit closes his talisman pages before the spell; asking about the talisman runs the same check again
             // (mm_zooknock.rs2:282-284, both parts are already his). stopOpen=true prevents burst past :285's choice.
