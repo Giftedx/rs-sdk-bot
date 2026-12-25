@@ -231,6 +231,9 @@ test('the plan stacks swamp tar for Horror from the Deep and Troll Romance on th
     expect(tar.gather).toBe(2);
     expect(tar.hostTiles).toBeLessThanOrEqual(24);
     expect(planErrandRows('no-such-stage', view)).toEqual([]);
+    // The berries of Prince Ali Rescue stay in the pack: their bushes are no place for another errand.
+    const free = planErrandRows(planStages().find(s => planRowInfo(s.id)?.row === 'qp-free-late')!.id, view)[0]!.steps.filter(s => s.gives?.id === 1951);
+    expect(free).toEqual([{ anchors: [], gives: { id: 1951, count: 1 } }]);
     process.env.PLAN_ROW_ERRANDS = '0';
     try {
         expect(hostErrands(at.id, view)).toEqual([]);
