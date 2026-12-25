@@ -8,6 +8,7 @@ import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
 import {leaveGhostBasement,retainedGhostSkull,takeLumbridgeKnife,takesLumbridgeKnife} from '../../packages/workers/src/quest/helpers';
+import {urhneyGlovesStop} from '../../packages/workers/src/quest/passing-stops';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {readSkullResume,validateSkullResume,SKULL_WAIT_TICKS} from '../ghost-skull-entry';
 
@@ -35,7 +36,7 @@ export const COFFIN_COMPLETE_PLAN = ['R', 'R', 'R'] as const;
 // Hetty then skips the Rimmington field (Wydin -> field -> range 129 against 58).
 const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
 const ONION = 1957;
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean } = {}) {
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean; gloves?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     try {
@@ -92,6 +93,8 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
             await takeLumbridgeKnife(q.s, async to => { await q.walk('knife', [to]); return q.near(to.x, to.z, 3); });
         if (!q.near(3234, 3157, 6)) await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 6 }]);
         await q.openDoor('urhney door', 3234, 3156);
+        // GHOST_ROUTE_GLOVES=1: the leather gloves of Witch's House lie in this hut.
+        if (options.gloves) await urhneyGlovesStop(q);
         await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
     }
     q.milestone(2);
@@ -155,7 +158,8 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
     // The checkpoint keeps auto retaliate as it found it, so the segments after it start from the settings they had.
     const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
-        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: process.env.GHOST_ROUTE_KNIFE === '1' || process.argv.includes('GHOST_ROUTE_KNIFE=1') });
+        const on = (name: string) => process.env[name] === '1' || process.argv.includes(`${name}=1`);
+        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: on('GHOST_ROUTE_KNIFE'), gloves: on('GHOST_ROUTE_GLOVES') });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));

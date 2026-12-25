@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, urhneyGlovesStop } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -137,5 +137,50 @@ describe('passing stops', () => {
     test('no stop runs without the plan row flag', () => {
         expect(passingStopsOn({})).toBe(false);
         expect(passingStopsOn(ON)).toBe(true);
+    });
+});
+
+// A session whose takes land on the tick after the send. The quest list has every quest at one state (quest-status.ts colours).
+const NOT_STARTED = 0xf80000, COMPLETE = 0x00f800;
+function roadside(o: { colour?: number; worn?: number[]; ground: { id: number; x: number; z: number }[] }) {
+    let tick = 100;
+    const pack: number[] = [], ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
+    const inventory = () => pack.map((id, slot) => ({ id, name: String(id), count: 1, slot }));
+    const state = () => ({
+        tick, player: { worldX: 3234, worldZ: 3157, level: 0 }, inventory: inventory(), equipment: (o.worn ?? []).map(id => ({ id, count: 1 })),
+        groundItems: ground.map(g => ({ ...g, count: 1, reachable: true })), dialog: { isOpen: false, options: [] },
+    });
+    const s = {
+        name: 'roadside', client: { ingame: true, ifType: () => ({ colour: o.colour ?? NOT_STARTED }) }, tick: () => tick,
+        onTick: (cb: (state: any) => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async (action: any) => {
+            sent.push(action);
+            const i = action.type === 'pickupItem' ? ground.findIndex(g => g.id === action.itemId && g.x === action.x && g.z === action.z) : -1;
+            if (i >= 0) { ground.splice(i, 1); pack.push(action.itemId); }
+            return { success: true };
+        },
+        sdk: { getState: state, getInventory: inventory },
+    };
+    const timer = setInterval(() => { tick++; for (const cb of [...listeners]) cb(state()); }, 1);
+    return { q: routeHandle(s as any), sent, ticks: () => tick - 100, end: () => clearInterval(timer) };
+}
+
+describe('the stops of the first rows', () => {
+    const GLOVES = 1059, ground = [{ id: GLOVES, x: 3234, z: 3151 }];
+    test('The Restless Ghost takes the gloves of the witch and wears them', async () => {
+        const r = roadside({ ground });
+        await urhneyGlovesStop(r.q);
+        r.end();
+        expect(r.sent.map(a => a.type)).toEqual(['pickupItem', 'useInventoryItem']);
+        expect(r.sent[1]).toMatchObject({ slot: 0, optionIndex: 2 });
+    });
+    test('it leaves the gloves when the account wears a pair or the quest is done, and goes on when the spawn is empty', async () => {
+        for (const o of [{ ground, worn: [GLOVES] }, { ground, colour: COMPLETE }, { ground: [] }]) {
+            const r = roadside(o);
+            await urhneyGlovesStop(r.q);
+            r.end();
+            expect(r.sent).toEqual([]);
+            expect(r.ticks()).toBeLessThanOrEqual(4);
+        }
     });
 });

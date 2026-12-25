@@ -25,6 +25,8 @@ export const STRICT_SWEEP_CASE_ENV = [
 ];
 // STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
 const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
+// STAGE_STATE of live HaggisNew plan-12-knights-sword, with the Woodcutting of plan-14-wc-3t-draynor.
+const LIVE_BALL_SKILLS = { Attack: 99, Strength: 83, Defence: 1, Hitpoints: 44, Ranged: 1, Prayer: 47, Magic: 44, Cooking: 33, Woodcutting: 99, Firemaking: 31, Thieving: 99 };
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 // Live HaggisAgain at its stop in Varrock after the temple: the levels, the pack and the bank that the quest uses.
 const MM_VARROCK_SKILLS = { Attack: 99, Defence: 50, Strength: 85, Hitpoints: 76, Prayer: 47, Magic: 62, Agility: 82, Thieving: 99,
@@ -433,10 +435,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1', ...(mode === 'knife' ? ['COOK_ROUTE_KNIFE=1'] : [])],
       pass: s => ok(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
       presetConfig: { position: { x: 3248, z: 3193, level: 0 }, coins: 25, inventory: [1351, 590, 303, 1925, 1931, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } } as BenchCase)),
-    // The first plan stage as a new account starts it: `knife` takes the Lumbridge knife between Aereck and Urhney.
-    ...(['plain', 'knife'] as const).map(mode => ({ key: `extra:ghost-fresh-${mode}`, script: 'scripts/generated/quest-priest.ts', preset: 'fresh_lumbridge',
-      scriptArgs: mode === 'knife' ? ['GHOST_ROUTE_KNIFE=1'] : [],
-      pass: s => ok(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
+    // The first plan stage as a new account starts it: `knife` takes the Lumbridge knife between Aereck and Urhney, `gloves`
+    // also the leather gloves in Urhney's hut (quest/passing-stops.ts urhneyGlovesStop).
+    ...([['plain', []], ['knife', ['GHOST_ROUTE_KNIFE=1']], ['gloves', ['GHOST_ROUTE_KNIFE=1', 'GHOST_ROUTE_GLOVES=1']]] as const).map(([mode, flags]) => ({ key: `extra:ghost-fresh-${mode}`, script: 'scripts/generated/quest-priest.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [...flags],
+      pass: s => ok(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s))
+        && (mode === 'gloves') === /^QUEST_PASSING_STOP \{"stop":"urhney-gloves","item":1059,"took":1,/m.test(s),
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 107: 0 } } } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
@@ -445,6 +449,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2945, z: 3368, level: 0 }, equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
+    // Witch's House from the Draynor bank, where wc-3t-draynor leaves a new account before it, at the levels, the weapon and
+    // the food of live HaggisNew plan-12. 'gather' owns the cheese and walks to the gloves at Edgeville, 'worn' has both,
+    // 'worn-cheese' wears the gloves of The Restless Ghost and gathers the cheese.
+    ...(['gather', 'worn', 'worn-cheese'] as const).map(mode => ({ key: `extra:sweep-ball-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'ball', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { position: { x: 3083, z: 3239, level: 0 }, varps: { 226: 0 }, skills: LIVE_BALL_SKILLS,
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'gather' ? [] : [{ id: 1059, count: 1, slot: 9 }])],
+        inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
+      pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
+        && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
     // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
     { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'sheepherder'],

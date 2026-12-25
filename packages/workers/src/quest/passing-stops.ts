@@ -23,8 +23,10 @@ import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather'
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import type { Session } from '../../../core/src/inprocess';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { questFlags } from '../../../core/src/quest-status';
+import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world-types';
 import type { QuestPrepHandle } from './prep-utils';
@@ -117,13 +119,19 @@ type Handle = Pick<QuestPrepHandle, 's' | 'st' | 'cnt' | 'inv' | 'useOnLoc'> & {
     T: () => number;
     waitUntil: (done: () => boolean, ticks: number) => Promise<unknown>;
 };
-const flagsOf = (q: Handle): Flags => questFlags((q.s as any).client);
-const bankOf = (q: Handle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
-const owned = (q: Handle, id: number): number =>
+/** What a stop that only takes or buys needs. A route script has a session and no quest handle: routeHandle. */
+type StopHandle = Omit<Handle, 'useOnLoc'>;
+export const routeHandle = (s: Session): StopHandle => ({
+    s, st: () => s.sdk.getState(), cnt: id => countById(s.sdk.getInventory(), id), inv: () => s.sdk.getInventory(), T: () => s.tick(),
+    waitUntil: (done, ticks) => waitUntil(s, done, { timeoutTicks: ticks }),
+});
+const flagsOf = (q: StopHandle): Flags => questFlags((q.s as any).client);
+const bankOf = (q: StopHandle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
+const owned = (q: StopHandle, id: number): number =>
     q.cnt(id) + countById(bankOf(q), id) + countById(((q.st()?.equipment ?? []) as { id: number; count?: number }[]).map(e => ({ id: e.id, count: e.count ?? 1 })), id);
-const freeSlots = (q: Handle): number => 28 - q.inv().length;
+const freeSlots = (q: StopHandle): number => 28 - q.inv().length;
 
-async function logged(stop: string, q: Handle, item: number, run: () => Promise<string | null>): Promise<void> {
+async function logged(stop: string, q: StopHandle, item: number, run: () => Promise<string | null>): Promise<void> {
     const t0 = q.T(), had = q.cnt(item);
     const why = await run().catch(e => String(e));
     console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop, item, took: q.cnt(item) - had, owned: owned(q, item), ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
@@ -134,10 +142,16 @@ async function logged(stop: string, q: Handle, item: number, run: () => Promise<
  * does not serve this: it leaves out the spawns of Entrana and Crandor (gather/sources.ts openTiles), and with a dry spawn
  * it goes on to the item's next place. The first `needed` units wait for a respawn (`wait` ticks), the others do not.
  */
-async function takeSpawns(q: Handle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
-    const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
+async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
+    const at = tiles[0]!;
     const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 200 });
     if (!walked.ok) return `no walk to ${at.x},${at.z}`;
+    return takeInView(q, item, tiles, o);
+}
+
+/** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. */
+async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
+    const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
     const refused = new Set<string>();
     for (let tries = 0; got() < o.count && tries < o.count + 3; tries++) {
         const raced = await raceObjTake(q.s, {
@@ -316,3 +330,22 @@ export async function dyeMakingStop(q: Handle): Promise<void> {
 }
 /** What the dye chain can leave in the pack: Dragon Slayer banks it before it sails. */
 export const DYE_CHAIN_ITEMS: readonly number[] = [REDBERRY, WOAD, ONION, RED, YELLOW, BLUE_DYE, ORANGE_DYE];
+
+// The first rows of a strict account. Witch's House and Tree Gnome Village gather far from these spawns: live HaggisNew
+// staged Witch's House for 280 ticks with the gloves at Edgeville, and waited 102 ticks logged out for the logs of Tree
+// Gnome Village. The caller decides whether a stop runs. A stop takes what lies in view and waits for no respawn, so a
+// spawn that another player holds costs 2 ticks, and the later quest gathers the item itself.
+const GLOVES = 1059;
+const WITCH_GLOVES: Use = { quest: "Witch's House", count: 1 };
+const URHNEY_GLOVES: readonly Tile[] = [{ x: 3234, z: 3151, level: 0 }];
+/**
+ * In Father Urhney's hut, 6 tiles from its door: the gloves of the gate in Witch's House, worn, so they take no slot.
+ * Cost: extra:ghost-fresh-gloves beside extra:ghost-fresh-knife. Gain: extra:sweep-ball-draynor-worn and
+ * extra:sweep-ball-draynor-worn-cheese beside extra:sweep-ball-draynor-gather.
+ */
+export async function urhneyGlovesStop(q: StopHandle): Promise<void> {
+    if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, GLOVES), [WITCH_GLOVES])) return;
+    await logged('urhney-gloves', q, GLOVES, () => takeInView(q, GLOVES, URHNEY_GLOVES, { count: 1, needed: 0, wait: 0 }));
+    const slot = q.s.sdk.getInventory().find(i => i.id === GLOVES)?.slot;
+    if (slot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+}
