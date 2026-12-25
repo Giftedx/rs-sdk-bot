@@ -168,10 +168,18 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     return failed ? 1 : 0;
 }
 
-function gh(args: string[]): string {
-    const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
-    if (r.status !== 0) throw Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout).trim().slice(0, 400)}`);
+function gh(args: string[], timeout?: number): string {
+    const r = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true, timeout });
+    if (r.status !== 0) throw Error(`gh ${args.slice(0, 3).join(' ')}: ${(r.stderr || r.stdout || `no end in ${timeout} ms`).trim().slice(0, 400)}`);
     return r.stdout;
+}
+
+/** The download of a rehearsal takes seconds, but it can hang until the job ends. */
+const DOWNLOAD_LIMIT_MS = 180_000;
+/** One more try after a failure. The second failure goes to the caller. */
+export function twice<T>(run: () => T): T {
+    try { return run(); } catch (e) { console.warn(`second try after: ${e instanceof Error ? e.message : e}`); }
+    return run();
 }
 
 /** Downloads the rehearsal of `run` for one seed: the small probe input set when the run has one, else its full evidence. */
@@ -181,7 +189,7 @@ function fetchRehearsal(repo: string, run: string, seed: number, out: string): v
     const { artifacts } = JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] };
     const name = [`probe-inputs-${ROUTE}-s${seed}-${info.head_sha}`, `route-chain-${ROUTE}-s${seed}-${info.head_sha}`].find(n => artifacts.some(a => a.name === n && !a.expired));
     if (!name) throw Error(`run ${run} has no rehearsal of seed ${seed}`);
-    gh(['run', 'download', run, '--repo', repo, '--name', name, '--dir', out]);
+    twice(() => gh(['run', 'download', run, '--repo', repo, '--name', name, '--dir', out], DOWNLOAD_LIMIT_MS));
     if (!existsSync(join(out, `seed-${seed}`, 'report.json'))) throw Error(`run ${run} has no seed-${seed}/report.json`);
 }
 

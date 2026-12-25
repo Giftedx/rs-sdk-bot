@@ -195,6 +195,35 @@ test('spell teleport leg never clicks a stale pre-cast dialog on the cast tick (
     }
 });
 
+// Hosted run 51803622409: the knight farm left Falador bank open and asked for Ardougne. The server dropped three casts of 12
+// ticks each on the open bank, and the walk then went on foot.
+test('a teleport from a bank that nobody closed shuts the bank first and casts once', async () => {
+    const { walkRoute } = await import('../src/walk');
+    const g = bankOpenGame({ x: 2946, z: 3368, level: 0 });
+    g.state.skills = [{ name: 'Magic', level: 88, baseLevel: 88, experience: 4_500_000 }];
+    g.state.inventory = [{ id: 556, slot: 0, count: 10 }, { id: 554, slot: 1, count: 10 }, { id: 563, slot: 2, count: 10 }];
+    const sent: string[] = [];
+    const origDirect = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'closeModal') {
+            sent.push('close');
+            const off = g.onTick(() => { g.state.bank = { isOpen: false, items: [] }; off(); });
+            return { success: true };
+        }
+        if (a?.type === 'clickComponent') {
+            sent.push(g.state.bank.isOpen ? 'dropped cast' : 'cast');
+            if (!g.state.bank.isOpen) Object.assign(g.state.player, { worldX: varrock.to.x, worldZ: varrock.to.z });
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel: varrock, to: varrock.to } as any], { noHarmCheck: true, legTimeoutTicks: 20 });
+        expect(r.ok).toBe(true);
+    } finally { g.stop(); }
+    expect(sent).toEqual(['close', 'cast']);
+});
+
 test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh dialog on the next tick', async () => {
     const { walkRoute } = await import('../src/walk');
     const dueling = travels.find(t => t.run.how === 'rub' && t.run.items.includes('ring_of_dueling_8'))!;
@@ -242,15 +271,26 @@ test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh
     }
 });
 
-test('a cast that the pack still pays but the server did not take puts the scroll stage on record', async () => {
+// Hosted run 51802585695: the first Ardougne Teleport of the session did not land and the server said nothing. The spell then
+// stayed out for the rest of the session, and Clock Tower took the boat: 450 ticks for 68.
+test.each([
+    ["You haven't learnt how to cast this spell yet.", { elenaquest: 29 }],
+    ['You must have completed Plague City to use this spell.', { elenaquest: 29 }],
+    ['', {}],
+])('a cast that did not land puts the scroll stage on record only when the server says so: %p', async (answer, stages) => {
     const { goTo } = await import('../src/walk');
     const { savedGuildEvidence } = await import('../src/guild-facts');
     const g = fakeGame({ x: rellekka.x, z: rellekka.z, level: 0 });
     const ardougne = { ...travels.find(t => t.id === 'spell:ardougne_teleport:to')!, coins: 0, runes: [] };
-    // Only the quest need stays: the account meets it, so the failed cast is the server's refusal.
+    // Only the quest need stays: the account meets it.
     ardougne.needs = ardougne.needs.filter(n => 'varp' in n);
     expect(ardougne.needs).toMatchObject([{ varp: 'elenaquest', value: 30 }]);
     const client = (g as any).client ?? ((g as any).client = {});
+    const direct = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'clickComponent' && answer) g.state.gameMessages = [{ type: 0, text: answer, tick: g.tick() }];
+        return direct(a);
+    };
     const world: any = { route: (_a: Tile, b: Tile) => ({ ok: true, cost: 200, legs: [{ kind: 'walk', to: b }] }) };
     // A copy: mock.module changes the module object in place, so the object itself would put the fake back.
     const door = { ...(await import('../src/door-policy')) };
@@ -265,5 +305,5 @@ test('a cast that the pack still pays but the server did not take puts the scrol
             precomputedPlan: { from: rellekka, to: seersBank, plan: { cost: 40, legs: [{ kind: 'travel', travel: ardougne, to: ardougne.to } as any, { kind: 'walk', to: seersBank }] } },
         });
     } finally { console.log = log; g.stop(); mock.module('../src/door-policy', () => door); }
-    expect(savedGuildEvidence(client).stages).toEqual({ elenaquest: 29 });
+    expect(savedGuildEvidence(client).stages).toEqual(stages);
 });

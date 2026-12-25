@@ -70,6 +70,9 @@ test('ci.yml wires route-chain-plan -> conditional dynamic route-chain-guess -> 
   expect(probe).toContain('inputs="probe-inputs-ironman-plan-stages-s$SEED-$sha"');
   expect(probe).toContain('actions/runs/$run/artifacts?name=$inputs');
   expect(probe).toContain('select(.expired == false)');
+  // The first download has a limit. The second one runs only when the first did not end well.
+  expect(probe.match(/uses: actions\/download-artifact@/g)).toHaveLength(2);
+  expect(probe).toContain("if: steps.rehearsal.outcome != 'success'");
   expect(probe).toContain("steps.source.outputs.compact || format('route-chain-ironman-plan-stages-s{0}-{1}', matrix.seed, steps.source.outputs.sha)");
   const chain = yml.split('\n  route-chain:')[1]!.split('\n  measure:')[0]!;
   expect(chain).toContain('.practice/route-chain/${{ inputs.route_chain }}/**');
