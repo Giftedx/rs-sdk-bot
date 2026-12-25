@@ -110,6 +110,15 @@ export async function standAlone(port: number, account: string, fetchFn: typeof 
     return { ticks, left: false, low };
 }
 
+/**
+ * The ledger line of the killed session, which printed none. The bench adds the ledgers of the account up to find the end
+ * save (bench-exec.ts minEndPlaytime), so this line leaves out the earlier sessions of the first entry: each printed its own.
+ */
+export function crashLedger(ticks: number, printed: readonly string[], account: string): string {
+    const own = printed.map(l => /^LEDGER ticks=(\d+) .*\bbot=(\S+)/.exec(l)).filter(m => m?.[2]!.toLowerCase() === account.toLowerCase());
+    return `LEDGER ticks=${ticks - own.reduce((n, m) => n + Number(m![1]), 0)} crash bot=${account}`;
+}
+
 /** The first entry: run-module.ts with the same settings as its own main block, and the abort flag at the cut tick. */
 async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     // openBot and the guards read the script name from argv.
@@ -178,9 +187,10 @@ async function main(): Promise<number> {
         const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
+    const ledgers: string[] = [];
     const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module],
         cut.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {},
-        line => console.log(firstEntryLine(line)));
+        line => { if (line.startsWith('LEDGER ')) ledgers.push(line); console.log(firstEntryLine(line)); });
     rmSync(flag, { force: true });
     const first = existsSync(handoff) ? JSON.parse(readFileSync(handoff, 'utf8')) as Handoff : null;
     if (!first?.raised) {
@@ -219,8 +229,7 @@ async function main(): Promise<number> {
     if (stand && alive) {
         const was = parsePracticeSave(alive);
         crash = { stood: saveClock(bytes).playtime - saveClock(alive).playtime, from: tileOf(was), hp: [hitpoints(was), hitpoints(left)], low: stand.low };
-        // A killed session prints no ledger. The bench adds these ticks up to find the end save of the second entry.
-        console.log(`LEDGER ticks=${ticks} crash bot=${cut.account}`);
+        console.log(crashLedger(ticks, ledgers, cut.account));
     }
     console.log('ROW_CUT ' + JSON.stringify({ at: cut.tick, ticks, position: tileOf(left), gap: cut.gap, ...(crash ? { crash } : {}) }));
 

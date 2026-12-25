@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, cutPassed, firstEntryLine, parseCutArgs, standAlone } from './cut-row';
+import { minEndPlaytime } from './bench-exec';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, parseCutArgs, standAlone } from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -61,6 +62,13 @@ describe('standAlone', () => {
         const busy = (async () => Response.json({ error: 'a client is connected' }, { status: 409 })) as unknown as typeof fetch;
         await expect(standAlone(8892, 'aiob_7', busy)).rejects.toThrow('a client is connected');
     });
+});
+
+test('the ledger of a killed session leaves out the sessions that logged out before it', () => {
+    const printed = ['LEDGER ticks=214 xp=89 script=rc-body-loop bot=aiob_7', 'LEDGER ticks=43 xp=19 bot=Aiob_7', 'LEDGER ticks=78 xp=4 bot=aiob_7p'];
+    expect(crashLedger(21_090, printed, 'aiob_7')).toBe('LEDGER ticks=20833 crash bot=aiob_7');
+    expect(crashLedger(842, [], 'aiob_7')).toBe('LEDGER ticks=842 crash bot=aiob_7');
+    expect(minEndPlaytime(1_000, [...printed, crashLedger(21_090, printed, 'aiob_7')].join('\n'), 'aiob_7')).toBe(1_000 + 21_090);
 });
 
 describe('cutPassed', () => {
