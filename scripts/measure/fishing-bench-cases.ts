@@ -117,6 +117,16 @@ const fishCookLumbridge: BenchCase = {
   },
 };
 
+// The same row with one cooked load in the bank for later rows (FISH_FOOD_LOADS=1): the price of that load is its ticks
+// less those of extra:fish-cook-lumbridge-fire.
+const fishCookLumbridgeFood: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:fish-cook-lumbridge-food',
+  scriptArgs: [...fishCookLumbridge.scriptArgs!, 'FISH_FOOD_LOADS=1'],
+  pass: s => ok(s) && riverDone(s) && /\bbanked=(1[89]|2\d)\b/.test(s),
+  output: /banked=(\d+)/,
+};
+
 // The row in the order of the run, with the real quest sweeps, from the state of HaggisNew at the end of thieve-knights
 // (plan-09) to Bob's axe shop, where the woodcutting row starts. extra:river-order-plain plays Sea Slug and Imp Catcher
 // without the row, so each other case less this one is the price of the row with its travel. extra:river-order-kit gets the
@@ -201,4 +211,4 @@ const riverShortShelf: BenchCase = {
   companions: [{suffix: 'b', preset: 'fresh_lumbridge', presetConfig: {position: {x: 3014, z: 3224, level: 0}, inventory: [{id: 995, count: 1_000_000}]}}],
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, fishCookLumbridgeFood, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];

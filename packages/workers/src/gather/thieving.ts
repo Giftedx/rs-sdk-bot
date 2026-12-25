@@ -1837,6 +1837,25 @@ const BIG_FOOD = /^(trout|salmon|lobster|shark)$/i;
 const BAKER_SHOP_SPOT: Tile = { x: 2655, z: 3310 };
 const BAKER = /^baker$/i;
 export const FOOD_ORDER = [/^slice of cake$/i, /^2\/3 cake$/i, /^cake$/i, /^chocolate slice$/i, /^bread$/i, /^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i];
+/** Tenzing of Death Plateau takes 10 cooked trout, and the farm eats trout first. */
+const TENZING_TROUT: ReadonlyMap<number, number> = new Map([[333, 10]]);
+/**
+ * The food that a bank trip of the farm takes, in the order of BANK_FOOD_PATTERNS, until `room` slots are full. `keep`
+ * is the count of an item that stays in the bank for a quest.
+ */
+export function farmFood<T extends { id: number; count: number }>(
+    find: (re: RegExp) => T | null | undefined, room: number, keep: ReadonlyMap<number, number>,
+): { item: T; amount: number }[] {
+    const take: { item: T; amount: number }[] = [];
+    for (const re of BANK_FOOD_PATTERNS) {
+        const item = find(re);
+        const amount = item ? Math.min(room, item.count - (keep.get(item.id) ?? 0)) : 0;
+        if (!item || amount <= 0) continue;
+        take.push({ item, amount });
+        room -= amount;
+    }
+    return take;
+}
 const foodRank = (i: { name: string }) => FOOD_ORDER.findIndex(re => re.test(i.name));
 export const foodBiteHeal = (i: { id: number }): number | undefined => questFoodDefinitions().get(i.id)?.heal;
 
@@ -2755,6 +2774,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const explicitBankAt = resolveSetting(cfg, 'BANK_AT');
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
+    const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
+    const bankFood = (room: number) => farmFood(re => s.sdk.findBankItem(re), room, plateauDone() ? new Map() : TENZING_TROUT);
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
     const STALL_SIGHT = resolveSetting(cfg, 'STALL_SIGHT') !== '0';
     const PICK_TICKS = Number(resolveSetting(cfg, 'PICK_TICKS') ?? 2);
@@ -3147,28 +3168,19 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
                 );
             }
             const food0 = inv().length;
+            const room = () => 28 - inv().length - KEEP_FREE;
+            const takeFood = bankFood(room());
             if (fastBank) {
-                let remRoom = Math.max(0, 28 - inv().length - KEEP_FREE);
-                const wReqs: { id: number; amount: number }[] = [];
-                for (const re of BANK_FOOD_PATTERNS) {
-                    const inBank = s.sdk.findBankItem(re);
-                    if (!inBank || inBank.count <= 0 || remRoom <= 0) continue;
-                    const want = Math.min(remRoom, inBank.count);
-                    wReqs.push(...toInstantBankWithdrawRequests(inBank.id, want, inBank.count));
-                    remRoom -= want;
-                }
+                const wReqs = takeFood.flatMap(f => toInstantBankWithdrawRequests(f.item.id, f.amount, f.item.count));
                 if (wReqs.length > 0) await withdrawBatchFast(s as any, wReqs, waitBank);
             } else {
-                for (const re of BANK_FOOD_PATTERNS) {
-                    const inBank = s.sdk.findBankItem(re);
-                    const room = 28 - inv().length - KEEP_FREE;
-                    if (!inBank || inBank.count <= 0 || room <= 0) continue;
-                    const w = await s.bot.withdrawItem(inBank, Math.min(room, inBank.count));
+                for (const f of takeFood) {
+                    const w = await s.bot.withdrawItem(f.item, Math.min(room(), f.amount));
                     if (!w.success) lastFail = `withdraw:${w.message}`;
                 }
             }
             if (diamondsToSell > 0) await withdrawManyFast(s, [{ id: DIAMOND_ID, amount: diamondsToSell }], { asNote: true });
-            const left = BANK_FOOD_PATTERNS.reduce((n, re) => n + (s.sdk.findBankItem(re)?.count ?? 0), 0);
+            const left = bankFood(Infinity).reduce((n, f) => n + f.amount, 0);
             bankEmpty = left === 0;
             const bankCoins = s.sdk.findBankItem(COINS_RE);
             if (bankEmpty && !FOOD_ONLY_TRADE && coins() < 300 && bankCoins && bankCoins.count > 0) {
