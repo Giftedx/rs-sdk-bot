@@ -1590,7 +1590,7 @@ async function jailerFight(start:{worn:{id:number;count:number;slot:number}[];pa
  const hit=()=>{hp-=8;if(hp<=0)dropped=true;};
  const take=(id:number,n:number)=>{const r=pack.find(i=>i.id===id);if(!r||r.count<n)throw Error(`short of ${id}`);r.count-=n;};
  const r=await fightForDrop({
-  tick:()=>tick,worn:()=>worn,pack:()=>pack.filter(i=>i.count>0),ranged:()=>start.ranged??99,magic:()=>start.magic??50,
+  tick:()=>tick,worn:()=>worn,pack:()=>pack.filter(i=>i.count>0),level:skill=>skill==='Ranged'?start.ranged??99:skill==='Magic'?start.magic??50:99,
   target:()=>hp>0?{index:7}:undefined,engaged:()=>false,
   drop:()=>dropped&&!held?{x:2933,z:9693,id:1591}:undefined,held:()=>held,
   equip:async item=>{log.push(`equip ${item.id}`);if(item.id===1334||item.id===1266||start.rejectEquip){log.push(`equip rejected ${item.id}`);return;}const slot=[882,884,886,888,890,892].includes(item.id)?13:3;const at=worn.findIndex(w=>w.slot===slot);if(at>=0)worn.splice(at,1);worn.push({id:item.id,count:item.count,slot});take(item.id,item.count);},
@@ -1645,6 +1645,13 @@ test('dropFightMethod keeps ranged first and magic second, then melee for a non-
  expect(dropFightMethod([{...BOW},{id:882,count:40,slot:13}],[{id:SCIMITAR,count:1},...STRIKE_RUNES],99,50)).toEqual({kind:'ranged'});
  // Strike runes with a staff are still magic before the scimitar.
  expect(dropFightMethod([{id:STAFF,count:1,slot:3}],[{id:SCIMITAR,count:1},...STRIKE_RUNES],1,50)?.kind).toBe('magic');
+ // A pickaxe that the pack holds as a tool is no weapon beside a scimitar, in the pack or in the hand.
+ const PICKAXE=1265,MITHRIL=1329;
+ expect(dropFightMethod([],[{id:PICKAXE,count:1},{id:MITHRIL,count:1}],99,1)).toEqual({kind:'melee',wield:{id:MITHRIL,count:1}});
+ expect(dropFightMethod([{id:PICKAXE,count:1,slot:3}],[{id:MITHRIL,count:1}],99,1)).toEqual({kind:'melee',wield:{id:MITHRIL,count:1}});
+ expect(dropFightMethod([{id:MITHRIL,count:1,slot:3}],[{id:PICKAXE,count:1}],99,1)).toEqual({kind:'melee'});
+ // A blade that the account cannot wield stays in the pack.
+ expect(dropFightMethod([],[{id:PICKAXE,count:1},{id:SCIMITAR,count:1}],99,1,()=>20)).toEqual({kind:'melee',wield:{id:PICKAXE,count:1}});
  // Coins and runes are not melee weapons: a worn bow with no ammunition still refuses.
  expect(dropFightMethod([{...BOW},{id:882,count:0,slot:13}],[{id:995,count:268},{id:563,count:3}],99,1)).toBeNull();
  // Named quest blades in the pack (Silverlight, Excalibur) replace a worn bow with no arrows.

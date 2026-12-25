@@ -324,7 +324,7 @@ try {
         const skill = (name: string): number => q.st()?.skills?.find((k: any) => k.name === name)?.baseLevel ?? 1;
         const worn = (): any[] => q.s.sdk.getEquipment();
         const jailer = await fightForDrop({
-            tick: () => q.s.tick(), worn, pack: () => q.st()?.inventory ?? [], ranged: () => skill('Ranged'), magic: () => skill('Magic'),
+            tick: () => q.s.tick(), worn, pack: () => q.st()?.inventory ?? [], level: skill,
             target: () => npcId(NPC.jailer), engaged: n => q.engaged(n),
             drop: () => ground(ITEM.jailKey), held: () => q.has(ITEM.jailKey),
             equip: async item => {
