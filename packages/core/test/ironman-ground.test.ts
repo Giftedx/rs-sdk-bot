@@ -263,6 +263,20 @@ test('OwnGroundPiles unchanged-pile fast path still expires expectations, parked
     expect(t.isOwn(a)).toBe(true);
 });
 
+test('the ashes of an own fire stay the account\'s own when it steps to 16 tiles and back', () => {
+    const t = new OwnGroundPiles(), ashes = { id: 592, x: 3198, z: 3275 };
+    t.observe([], 0, { x: 3198, z: 3275 });
+    t.expectDrop(ashes.x, ashes.z, 0, [ashes.id], 300);
+    t.observe([ashes], 130, { x: 3200, z: 3265 });
+    t.observe([], 133, { x: 3204, z: 3259 });
+    t.observe([ashes], 135, { x: 3204, z: 3260 });
+    expect(t.isOwn(ashes)).toBe(true);
+    // At 15 tiles the pile would still show: it is gone, and the next one is not the account's own.
+    t.observe([], 137, { x: 3204, z: 3260 });
+    t.observe([ashes], 139, { x: 3204, z: 3260 });
+    expect(t.isOwn(ashes)).toBe(false);
+});
+
 test('OwnGroundPiles matches reference map implementation across 500 randomized ticks with unchanged stretches', () => {
     const fast = new OwnGroundPiles();
     let seen = new Map<string, number>();
