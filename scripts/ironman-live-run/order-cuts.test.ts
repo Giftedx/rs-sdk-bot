@@ -219,12 +219,17 @@ describe('the cuts of an account order', () => {
         expect(price('HaggisNew')).toBe(0);
     });
 
-    test('trials-late buys the airs of its teleports with those of the Slayer row', () => {
+    test('the late quests buy the airs of their teleports and the earth runes of the Slayer row at its Guild visit', () => {
         const spare = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { spareAlch?: string }).spareAlch;
         expect(spare(['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');
+        expect(spare(['horror-scorpion-late'])).toBe('LAWS=56 RUNES_HELD=556:300,557:60');
+        expect(spare(['horror-scorpion-late', 'trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340,557:60');
         expect(spare([])).toBe('LAWS=56 RUNES_HELD=556:300');
-        const price = (account: string) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90]])));
-        expect(price('HardRockCafe')).toBeGreaterThan(price('HaggisNew'));
+        const price = (account: string, earths: number) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90], [557, earths]])));
+        // The row farms the coins of both.
+        expect(price('HardRockCafe', 60)).toBeGreaterThan(price('HaggisNew', 60));
+        expect(price('HardRockCafe', 15)).toBeGreaterThan(price('HardRockCafe', 60));
+        expect(price('HaggisNew', 15)).toBe(price('HaggisNew', 60));
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {

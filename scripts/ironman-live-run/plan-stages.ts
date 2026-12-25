@@ -1505,6 +1505,10 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
 export const LATE_TRIALS_AIRS = 40;
+/** The earth runes of the Lumbridge Teleports of the Slayer row, 25 to 54 in 51 whole routes, and 11 for the quests after it. The
+ *  trip for Horror from the Deep brings them to the other orders. With none, a Slayer task takes 454 ticks outside its fight
+ *  against 392 (26 and 51 whole routes). */
+export const SLAYER_ROW_EARTHS = 60;
 /** The Guild visit before the glass of an order that comes with 39 to 47 laws and about 40 airs, because a quest with
  *  teleports waits: 51 to 56 Grabs in place of 22 to 29, for 540 ticks less at the wheel of Entrana, and its airs cast the
  *  Camelot Teleport to the oaks of fletch-40-unlock (190 ticks). A visit from 15 laws short pays. */
@@ -1576,6 +1580,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
         'craft-flax': glassVisit,
+        'slayer-99': spec => ({ ...spec, spareAlch: `${spec.spareAlch},557:${SLAYER_ROW_EARTHS}` }),
         'qp-mid-late': spec => paysForQuests(lighthouseExit(nailsFirst(spec))),
     },
     'trials-late': {
@@ -1584,7 +1589,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'qp-mid-late': paysForQuests,
         // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
         // Karamja, where no shop sells any.
-        'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
+        'slayer-99': spec => ({ ...spec, spareAlch: spec.spareAlch?.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
         'qp-troll-chain': agilityTo99,
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
