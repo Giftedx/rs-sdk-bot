@@ -939,8 +939,10 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     if (pos() && onIsland(pos()!)) {
         const w = await corridor([{ x: 2595, z: 3608, level: 0, tol: 0 }], 180);
         if (!w.ok) return { ok: false, detail: `Lighthouse bridge approach: ${w.detail}` };
-        const b = await useLoc('makeshift bridge', 4615, 2596, 3608, () => (pos()?.worldX ?? 0) >= 2599);
+        const b = await useLoc('makeshift bridge', 4615, 2596, 3608, () => (pos()?.worldX ?? 0) >= 2598);
         if (!b.ok) return b;
+        // The walk over the mended bridge ends on 2599. A slip in the gap of the unmended one ends on 2598, its east side.
+        await waitUntil(s, () => (pos()?.worldX ?? 0) >= 2599, { timeoutTicks: 5 });
     }
     return { ok: true };
 }

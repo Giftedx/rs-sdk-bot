@@ -4080,10 +4080,12 @@ test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHo
 test('a stop on the basalt rocks goes on from that rock: south to the shore, or north to the lighthouse', async () => {
     const { crossBasaltRocks, leaveLighthouse } = await import('../src/quest/sweep-travel');
     const jumps: Record<number, [number, number]> = { 4553: [2522, 3599], 4551: [2522, 3594], 4554: [2515, 3611], 4556: [2514, 3616], 4558: [2514, 3620] };
-    for (const [way, clicks] of [['south', [4553, 4551]], ['north', [4554, 4556, 4558]]] as const) {
+    // The bridge that is not mended yet: a slip in its gap (4615) ends on 2598, from where no click reaches the west half.
+    jumps[4615] = [2598, 3608];
+    for (const [way, clicks] of [['south', [4553, 4551]], ['north', [4554, 4556, 4558]], ['bridge', [4615]]] as const) {
         let tick = 0;
         const callbacks = new Set<() => void>();
-        const player = { worldX: 2519, worldZ: 3609, level: 0 };
+        const player = way === 'bridge' ? { worldX: 2595, worldZ: 3608, level: 0 } : { worldX: 2519, worldZ: 3609, level: 0 };
         const sent: number[] = [];
         const act = async (id: number) => { sent.push(id); [player.worldX, player.worldZ] = jumps[id]!; return { success: true }; };
         const s = {
@@ -4101,11 +4103,12 @@ test('a stop on the basalt rocks goes on from that rock: south to the shore, or 
         } as any;
         const stop = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
         try {
-            if (way === 'south') expect(await leaveLighthouse(s)).toEqual({ ok: true });
+            if (way !== 'north') expect(await leaveLighthouse(s)).toEqual({ ok: true });
             else await crossBasaltRocks(s, { route: () => { throw Error('no far walk from a rock'); } } as any, { x: 2506, z: 3633 });
         } finally { stop(); }
         expect(sent).toEqual([...clicks]);
-        expect(way === 'south' ? player.worldZ <= 3594 : player.worldZ >= 3620).toBe(true);
+        if (way === 'north') expect(player.worldZ).toBeGreaterThan(3620);
+        else expect([player.worldX, player.worldZ]).toEqual(way === 'south' ? [2522, 3594] : [2598, 3608]);
     }
 }, 30_000);
 
