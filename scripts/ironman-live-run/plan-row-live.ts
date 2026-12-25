@@ -773,6 +773,11 @@ export function openRowSweeps(steps: readonly RowStep[], view: AccountView | nul
     });
 }
 
+/** The coins that the steps still to play pay beside the quest sweeps (RowStep.coins). */
+export function openStepCoins(steps: readonly RowStep[], view: AccountView | null): number {
+    return steps.reduce((sum, s) => sum + (s.coins && stepDecision(s, view).run ? s.coins : 0), 0);
+}
+
 /**
  * The knight farm before a row: for the larger of its coin cost and `supplyFloor`, the least coins its open quest
  * sweeps spend (stage-supply.ts). The row's coin cost already prices its quests' shop items and fees, so the two are
@@ -2280,6 +2285,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         const supply = funded.length && curView ? stageSupply(funded, curView.skills, id => curView.ownedCounts?.get(id) ?? 0, curView.coins, undefined, curView.pos) : null;
         if (batch && supply) supply.coins.floor += purchaseCost('curse-kit', planRowInfo(planStageForRow('curse-kit')!.id)!.coinCost, curView);
         if (prepay && supply) supply.coins.floor += cost;
+        if (supply) supply.coins.floor += openStepCoins(spec.steps, curView);
         const farm = itemOnlySatisfied ? null : rowCoinFarm(cost, supply?.coins.floor ?? 0, curView, row);
         return { cost, itemOnlySatisfied, supply, farm };
     };
