@@ -3,7 +3,7 @@ import {
     SPECIALIST_SPECS,
     type SpecialistSpec,
 } from '../../../planner/src/specialists';
-import type { Campaign, CampaignSupplyRequirement } from '../contracts';
+import type { CampaignSupplyRequirement } from '../contracts';
 
 export interface SpecialistCampaignSpec {
     readonly account: string;
@@ -160,19 +160,4 @@ export function getSpecialistCampaignSpec(account: string): SpecialistCampaignSp
 
 export function isReservedSpecialistAccount(account: string): boolean {
     return RESERVED_ACCOUNT_SET.has(account.toLowerCase());
-}
-
-export function toDefaultSpecialistCampaign(spec: SpecialistCampaignSpec): Campaign {
-    return {
-        id: `campaign:${spec.account.toLowerCase()}`,
-        account: spec.account.toLowerCase(),
-        protectedClock: true,
-        board: spec.board,
-        requiredSupplies: spec.requiredSupplies.map((req) => ({ ...req })),
-        stagingHolder: spec.defaultStagingHolder,
-        rehearsalProof: null,
-        hiscoreMargin: null,
-        state: 'staging',
-        weight: spec.weight,
-    };
 }

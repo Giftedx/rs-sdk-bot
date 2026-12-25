@@ -189,25 +189,6 @@ function readImportSpecs(
     return result;
 }
 
-/** Finds project TypeScript files that directly import any file in `targetFiles` (1-hop reverse dependents). */
-export function reverseImporters(
-    targetFiles:readonly string[],
-    root:string,
-    candidateFiles?:readonly string[],
-    graphCachePath?:string,
-):string[]{
-    const targets=new Set(targetFiles.map(slash));
-    if(!targets.size)return [];
-    const candidates=candidateFiles??projectTsFiles(root);
-    const specMap=readImportSpecs(root,candidates,graphCachePath);
-    const out:string[]=[];
-    for(const [rel,{specs}] of specMap){
-        if(targets.has(rel))continue;
-        if(specs.some(s=>resolveRelImport(rel,s).some(c=>targets.has(c))))out.push(rel);
-    }
-    return out.sort();
-}
-
 /**
  * Expands changed/named files with their reverse importers, following re-exporting barrel modules transitively
  * so breaking an exported type behind a barrel (`leaf -> barrel -> caller`) checks every downstream caller.

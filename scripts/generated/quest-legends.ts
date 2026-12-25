@@ -49,6 +49,7 @@ import {
     legendsCaveDepth,
     legendsCaveEscapeStep,
     legendsKitHeld,
+    legendsOrbSpell,
     legendsJournalEntry,
     legendsJournalStage,
     legendsBoulderApproachWaypoints,
@@ -1002,7 +1003,11 @@ try {
             await beltNorth('out C');
             await dropIds([ITEM.bull, ITEM.reed, ITEM.logs]);
             if (!SOLO) await meet('C');
-            else await (await loadPrep()).soloSwapC(q as any);
+            else {
+                const prep = await loadPrep();
+                if (AT >= 15) await prep.soloOrbForCaves(q as any);
+                await prep.soloSwapC(q as any);
+            }
         }
         if (!kitHeld || [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has)) await drinkBravery(kitHeld);
         await beltSouth('in C');
@@ -1017,15 +1022,18 @@ try {
         }
         if (depth < 6) {
             await walk('magic gate', { x: 2763, z: 9312 }, 0);
+            const orbSpell = legendsOrbSpell(q.cnt, q.s.sdk.getSkill('Magic')?.level ?? 1)?.spell ?? 'magic:water_orb';
             await must('magic gate', drive('magic gate', [], () => z() >= 9320 && !open(), 40, () => {
                 // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
                 const c: any = (q.s as any).client, g = LOC.magicGate;
-                c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId('magic:water_orb')); c.flush?.();
+                c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId(orbSpell)); c.flush?.();
             }, 12));
             q.milestone('magic gate');
         }
         await walk('winch', { x: 2760, z: 9328 }, 2);
-        await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope), [], 20, 4);
+        // The winch keeps the first rope and takes no second one.
+        const atWinch = mark();
+        await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope) || seen(/already thrown a rope around/i, atWinch), [], 20, 4);
         await opUntil('winch', LOC.winchRope, 1, () => x() < 2500, [/shimmy down/i], 40, 8, [2934, 2935]);
         await shut();
         q.milestone('caves');
@@ -1093,6 +1101,8 @@ try {
     };
     const segD = async () => {
         if (process.env.LEG_D2 === '1') { await segDFinal(); return; }
+        // The sacred water (stage 25) is the last step in the lower caves. Before it, a teleport out of them leaves the way in.
+        if (AT && AT < 25 && !inLowerCaves()) await toLowerCaves();
         // Echned's boulder is the nearest one after segment C; a resumed run stands anywhere.
         const boulderAt = AT >= 20 ? { x: 2386, z: 4689 } : [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
         const skipViyeldi = process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone);

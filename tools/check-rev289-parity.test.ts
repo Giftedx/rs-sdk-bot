@@ -3,12 +3,9 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
-    checkAllRev289Parity,
     checkCoreAndKnowledgeCodeParity,
     checkDashboardAssetsParity,
     checkKnowledgeParity,
-    checkPlannerRouterPracticeParity,
-    checkPrayersList,
     checkQuestReqs,
     checkScriptsParity,
     checkSkillsList,
@@ -66,10 +63,6 @@ test('packages/dashboard/client-assets/ passes strict Rev 289 parity', () => {
     expect(checkDashboardAssetsParity(repoRoot, baseline)).toEqual([]);
 }, 20_000);
 
-test('owned scripts/, core, knowledge code, planner, router, and practice pass strict Rev 289 parity', () => {
-    expect(checkAllRev289Parity(repoRoot, { includeCrossWorker: false })).toEqual([]);
-}, 20_000);
-
 test('--strict mode passes with zero errors and zero warnings on the repo and fails when cross-worker holes exist', () => {
     const strictLive = runRev289Parity({ repoRoot, strict: true });
     expect(strictLive.ownedIssues).toEqual([]);
@@ -120,11 +113,6 @@ test('detectors catch post-rev-289 items, skills, prayers, spells, and OSRS ques
     expect(checkSkillsList(['Attack', 'Runecraft', 'Slayer', 'Farming', 'Sailing'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
         'non-rev-289 skill "Farming"',
         'non-rev-289 skill "Sailing"',
-    ]);
-    expect(checkPrayersList(['Protect from Melee', 'Smite', 'Piety', 'Rigour'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
-        'non-rev-289 prayer "Smite"',
-        'non-rev-289 prayer "Piety"',
-        'non-rev-289 prayer "Rigour"',
     ]);
     expect(checkSpellsList(['High Level Alchemy', 'Teleblock', 'Home Teleport', 'Ice Barrage'], baseline, 'x.ts', 'scripts').map(i => i.detail)).toEqual([
         'non-rev-289 spell "Teleblock"',

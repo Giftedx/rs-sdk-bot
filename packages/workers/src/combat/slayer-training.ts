@@ -285,6 +285,9 @@ export function shouldSkipSlayerTask(
     return false;
 }
 
+/** The teleports of a whole row took 2.8 to 3.0 air runes a law (hosted run 51705098341, 3 rows, 78 to 95 laws). */
+const SLAYER_AIRS_PER_LAW = 3.5;
+
 export function shouldBuyTeleportRunes(
     remainingXp: number,
     magic: number,
@@ -295,8 +298,8 @@ export function shouldBuyTeleportRunes(
 ): { air: number; water: number } | null {
     if (magic < 45 || laws < 8) return null;
     if (remainingXp >= 150_000 && coins >= 7_000) {
-        // Cover all starting Laws plus looted-Law teleports across the full 1-99 grind in one Aubury visit.
-        const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, (laws + SLAYER_LOOT_LAW_AIR_BUFFER) * 5);
+        // Cover all starting Laws plus looted-Law teleports across the full 1-99 grind in one shop visit.
+        const targetAirs = Math.min(SLAYER_MAX_AIR_RUNES, Math.ceil((laws + SLAYER_LOOT_LAW_AIR_BUFFER) * SLAYER_AIRS_PER_LAW));
         const targetWaters = Math.min(SLAYER_MAX_WATER_RUNES, laws + 15);
         if (airs >= targetAirs && waters >= targetWaters) return null;
         const air = airs < targetAirs ? Math.min(SLAYER_MAX_AIR_RUNES, targetAirs - airs + 15) : 0;
@@ -313,6 +316,22 @@ export function shouldBuyTeleportRunes(
     }
     return null;
 }
+
+/** The units of a 4-coin rune that `coins` buy. Each unit lifts the price by 1% of the cost (shop_delta 10 at Aubury and in the Magic Guild). */
+export function affordableRunes(want: number, stock: number, price: number, coins: number): number {
+    let n = 0;
+    for (let left = coins; price > 0 && n < Math.min(want, stock); n++) {
+        left -= price + 0.04 * n;
+        if (left < 0) break;
+    }
+    return n;
+}
+
+/** The pack coins that a rune purchase leaves: the reserve, a mirror shield included, and the `keep` coins of the weapon bought next. */
+export const runeCoinFloor = (ownsMirror: boolean, keep: number, banked: number): number => {
+    const reserve = ownsMirror ? 1_000 : 5_200;
+    return keep > 0 ? keep + Math.max(0, reserve - banked) : reserve;
+};
 
 /** Slayer XP a law rune serves: live NotHaggis spent 38 laws and its loot on 18 tasks of about 26,000 XP. */
 const SLAYER_XP_PER_LAW = 13_000;
@@ -388,6 +407,9 @@ export function daggerPoisonSlots(pack: readonly { id: number; slot: number }[])
 }
 
 export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
+/** The coins that each upgrade takes. A rune purchase before it leaves them. */
+const weaponCoinsOf = (upgrade: SlayerWeaponUpgrade): number =>
+    upgrade === 'dragon_dagger' ? DRAGON_DAGGER_COINS : upgrade === 'rune_sword' ? 21_000 : upgrade === 'adamant_sword' ? 2_140 : 0;
 
 export function chooseSlayerWeaponUpgrade(opts: {
     weaponId: number | undefined;
@@ -1362,12 +1384,24 @@ async function leaveZanaris(s: Session, stop: () => boolean) {
     await talkThroughLoc(s, realm.ladder, realm.ladder.say, () => !p() || !inZanarisRealm(p()!), stop, 100);
 }
 
+/** From the market to the west side. Only the way in costs a diamond: the door opens for a player on its own tile (doorman.rs2). */
+async function leaveMarket(s: Session, stop: () => boolean): Promise<boolean> {
+    const toll = PROFILES.jukat_dagger!.realm!.toll!;
+    try {
+        await walkLocal(s, { x: toll.x, z: toll.z, level: 0 }, 0, stop, 120);
+    } catch (e) {
+        if (stop()) throw e;
+        return false; // The ladder out and the shed remain.
+    }
+    return await talkThroughLoc(s, toll, toll.say, () => (s.sdk.getState()?.player?.worldX ?? toll.x) < toll.x, stop, 40);
+}
+
 /** Through the swamp shed to the Zanaris side west of the toll door, with the Dramen staff worn only for the door. */
-async function enterZanaris(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+export async function enterZanaris(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
     const realm = PROFILES.jukat_dagger!.realm!;
     const p = () => s.sdk.getState()?.player;
     const inside = () => !!p() && inZanarisRealm(p()!);
-    if (inside() && p()!.worldX < realm.toll!.x) return true;
+    if (inside() && (p()!.worldX < realm.toll!.x || await leaveMarket(s, stop))) return true;
     const worn = () => s.sdk.getEquipment().find(i => i.slot === 3)?.id;
     const oldWeapon = worn();
     await leaveCamp(s, walk, stop, false, true);
@@ -1858,12 +1892,10 @@ async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<bool
  *  the pack kept 500 of 25,000 coins, and FastHaggis skipped 62 basilisks for a shield of 5,000. */
 export const daggerCoins = (held: number, banked: number): number => Math.max(0, Math.min(banked, DRAGON_DAGGER_COINS + SLAYER_PACK_COINS - held));
 
-async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
-    const profile = PROFILES.jukat_dagger!;
-    const realm = profile.realm!;
+/** Takes the staff, the diamond, the poison and the coins of the dagger. True when the pack holds what the market asks for. */
+async function packDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
-    const oldWeapon = s.sdk.getEquipment().find(i => i.slot === 3)?.id;
     const reqs: { id: number; amount: number }[] = [];
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
     if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
@@ -1872,7 +1904,14 @@ async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Pro
     const coins = held(995) >= DRAGON_DAGGER_COINS && !reqs.length ? 0 : daggerCoins(held(995), countById(s.bankView?.() ?? [], 995));
     if (coins > 0) reqs.push({ id: 995, amount: coins });
     if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
-    if ((!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) || !held(DIAMOND) || held(995) < 30_060) return false;
+    return (held(DRAMEN_STAFF) > 0 || worn(DRAMEN_STAFF)) && held(DIAMOND) > 0 && held(995) >= 30_060;
+}
+
+async function buyDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const profile = PROFILES.jukat_dagger!;
+    const realm = profile.realm!;
+    const oldWeapon = s.sdk.getEquipment().find(i => i.slot === 3)?.id;
+    if (!(await packDragonDagger(s, walk, stop))) return false;
     const p = () => s.sdk.getState()?.player;
     let bought = false;
     try {
@@ -1946,21 +1985,23 @@ async function buyRuneSword(s: Session, walk: Walk, stop: () => boolean): Promis
     return bought;
 }
 
-async function maybeUpgradeWeapon(s: Session, remainingXp: number, walk: Walk, stop: () => boolean) {
-    const eq = s.sdk.getEquipment();
-    const weaponId = eq.find(i => i.slot === 3)?.id;
-    const inv = s.sdk.getInventory();
-    const bank = s.bankView?.() ?? [];
-    const ownedIds = new Set([...eq.map(i => i.id), ...inv.map(i => i.id), ...bank.map(i => i.id)]);
-    const totalCoins = countById(inv, 995) + countById(bank, 995);
-    const attackLevel = s.sdk.getSkill('Attack')?.baseLevel ?? 1;
-    const flags = questFlags(s.client) ?? [];
-    const hasLostCity = flags.some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete');
-    const questPoints = (s.client as { varServ?: Record<number, number> } | undefined)?.varServ?.[101] ?? accountOf(s)?.varps?.qp ?? 0;
-    const upgrade = chooseSlayerWeaponUpgrade({
-        weaponId, remainingXp, totalCoins, ownedIds, attackLevel, questPoints, hasLostCity,
+const questPointsOf = (s: Session): number =>
+    (s.client as { varServ?: Record<number, number> } | undefined)?.varServ?.[101] ?? accountOf(s)?.varps?.qp ?? 0;
+
+function weaponUpgradeOf(s: Session, remainingXp: number): SlayerWeaponUpgrade {
+    const eq = s.sdk.getEquipment(), inv = s.sdk.getInventory(), bank = s.bankView?.() ?? [];
+    return chooseSlayerWeaponUpgrade({
+        weaponId: eq.find(i => i.slot === 3)?.id, remainingXp, totalCoins: countById(inv, 995) + countById(bank, 995),
+        ownedIds: new Set([...eq, ...inv, ...bank].map(i => i.id)),
+        attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, questPoints: questPointsOf(s),
+        hasLostCity: (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete'),
     });
+}
+
+async function maybeUpgradeWeapon(s: Session, upgrade: SlayerWeaponUpgrade, walk: Walk, stop: () => boolean) {
     if (!upgrade) return;
+    const inv = s.sdk.getInventory();
+    const attackLevel = s.sdk.getSkill('Attack')?.baseLevel ?? 1, questPoints = questPointsOf(s);
     if (upgrade === 'dragon_dagger') {
         if (await buyDragonDagger(s, walk, stop)) return;
         // Fallback to Rune sword if Jakut stock/entry was unavailable.
@@ -2031,23 +2072,33 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     return true;
 }
 
-// Air/Water rune top-up at Aubury so banked and looted Law runes fund cross-map teleports across the full 1-99 grind.
-async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk, stop: () => boolean): Promise<boolean> {
+/** Beside the Magic Guild store, where the sale of the row's spare gear ends (spare-alch.ts). */
+export function atGuildStore(p: { worldX: number; worldZ: number; level: number } | null | undefined): boolean {
+    const at = PROFILES.magic_guild!.npcSpot!;
+    return !!p && p.level === at.level && Math.max(Math.abs(p.worldX - at.x), Math.abs(p.worldZ - at.z)) <= 10;
+}
+
+/** Air/Water rune top-up so banked and looted Law runes fund cross-map teleports across the full 1-99 grind: from Aubury, or
+ *  from the Magic Guild store when the account stands there. `keep` coins stay for the weapon bought after it. */
+async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk, stop: () => boolean, keep = 0): Promise<boolean> {
     const inv = s.sdk.getInventory();
     const eq = s.sdk.getEquipment();
     const bank = s.bankView?.() ?? [];
     const magic = s.sdk.getSkill('Magic')?.level ?? 1;
     const owned = (id: number) => countById(inv, id) + countById(bank, id);
     const ownsMirror = eq.some(i => i.id === MIRROR_SHIELD) || owned(MIRROR_SHIELD) > 0;
-    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995));
+    const plan = shouldBuyTeleportRunes(remainingXp, magic, owned(563), owned(556), owned(555), owned(995) - keep);
     if (!plan || countById(inv, 995) < 1_500) return false;
-    const minReserve = ownsMirror ? 1_000 : 5_200;
+    const minReserve = runeCoinFloor(ownsMirror, keep, countById(bank, 995));
     if (countById(inv, 995) <= minReserve + 200) return false;
     const extraSlots = (plan.air > 0 && countById(inv, 556) === 0 ? 1 : 0) + (plan.water > 0 && countById(inv, 555) === 0 ? 1 : 0);
     if (inv.length + extraSlots > 28) return false;
-    await leaveCamp(s, walk, stop);
-    await walk(AUBURY_RUNES, 3);
-    if (stop() || !(await openShopAgain(s, /^Aubury$/i, stop)).success) return false;
+    const inGuild = atGuildStore(s.sdk.getState()?.player);
+    if (!inGuild) {
+        await leaveCamp(s, walk, stop);
+        await walk(AUBURY_RUNES, 3);
+    }
+    if (stop() || !(await openShopAgain(s, inGuild ? PROFILES.magic_guild!.npc : /^Aubury$/i, stop)).success) return false;
     let bought = false;
     try {
         for (const [id, want] of [[556, plan.air], [555, plan.water]] as const) {
@@ -2055,14 +2106,14 @@ async function maybeBuyTeleportRunes(s: Session, remainingXp: number, walk: Walk
             const item = s.sdk.getState()?.shop.shopItems.find(i => i.id === id);
             const cash = countById(s.sdk.getInventory(), 995);
             if (!item || item.count <= 0 || item.buyPrice <= 0) continue;
-            const affordable = Math.floor(Math.max(0, cash - minReserve) / item.buyPrice);
-            const buyQty = Math.min(want, item.count, affordable);
+            const buyQty = affordableRunes(want, item.count, item.buyPrice, cash - minReserve);
             if (buyQty <= 0) continue;
             const before = countById(s.sdk.getInventory(), id);
             await s.bot.buyFromShop(item, buyQty);
             if (await waitUntil(s, () => countById(s.sdk.getInventory(), id) >= before + buyQty, { timeoutTicks: 8 })) bought = true;
         }
     } finally { await s.bot.closeShop(); }
+    console.log('SLAYER_RUNES ' + JSON.stringify({ shop: inGuild ? 'Magic Guild' : 'Aubury', ...plan, bought, coins: countById(s.sdk.getInventory(), 995) }));
     return bought;
 }
 
@@ -2740,7 +2791,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         return wait.others;
     };
     let lawVisits = 0;
-    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, kitBanked = false, taskFrom = start, crowded = false;
+    let tasks = 0, kills = 0, skips = 0, weaponChecked = false, runesBought = false, kitBanked = false, taskFrom = start, crowded = false;
     while (!done()) {
         if (stop()) throw Error('Slayer stopped by health, budget or owner hold');
         if (!hasSessionPrayerGuard(s.sdk) ||
@@ -2766,6 +2817,8 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const atCamp = tasks === 0 && countById(s.sdk.getInventory(), GEM) > 0 && resumesAtCamp(s.sdk.getState()?.player);
         // On full 1-99 runs, observe the bank once so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = !atCamp && remainingXp >= 150_000 && !(s.bankView?.()?.length);
+        const weaponCoins = () => weaponCoinsOf(weaponUpgradeOf(s, remainingXp));
+        if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
         if (!s.sdk.getInventory().some(i => PLAIN_FOOD.includes(i.id))) throw Error('Slayer needs food');
@@ -2773,9 +2826,14 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             console.log('SLAYER_RESUME at camp');
         } else if (!weaponChecked) {
             weaponChecked = true;
-            await maybeUpgradeWeapon(s, remainingXp, walk, stop);
+            const upgrade = weaponUpgradeOf(s, remainingXp);
+            // The market door leads from the dagger to Chaeldar, so the runes come before it.
+            if (upgrade === 'dragon_dagger' && !runesBought && await packDragonDagger(s, walk, stop)) {
+                runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
+            }
+            await maybeUpgradeWeapon(s, upgrade, walk, stop);
             const crafted = await maybeMakeAmulet(s, amuletXp ?? remainingXp, walk, stop);
-            if (await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
+            if (!runesBought && await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
                 await provision(s, walk, stop, true, maxCasts);
             }
         } else if (countById(s.sdk.getInventory(), 556) < 20 && countById(s.sdk.getInventory(), 563) + countById(s.bankView?.() ?? [], 563) >= 8) {

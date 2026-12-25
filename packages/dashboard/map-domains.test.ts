@@ -29,7 +29,7 @@ test('practice selection cannot open or retain the live-only 3D viewer',async()=
  let calls=0;const reasons:string[]=[];
  const run=new Function('S','sel','fetch','viewerUnavailable',`let VIEWER_REQUEST=0,VIEWER_TIMER,VIEWER;const showViewerStatus=()=>{},armViewerTimer=()=>{};${request};return request3D;`)({bots},'Practice',async()=>{calls++;return Response.json({available:false,reason:'upstream'});},(s:string)=>reasons.push(s));
  await run();expect(calls).toBe(0);expect(reasons[0]).toContain('Practice');
- const sync=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('function chainHud('));
+ const sync=html.slice(html.indexOf('function syncWorld(){'),html.indexOf('let sentGround='));
  const update=new Function('S','sel','viewerUnavailable',`const mode='3d',window={},VIEWER={url:null},$=()=>({}),showViewerStatus=()=>{};${sync};return syncWorld;`)({bots},'Practice',(s:string)=>reasons.push(s));
  update();expect(reasons).toHaveLength(2);
 });

@@ -2,7 +2,7 @@
 import type { Session } from '../../core/src/inprocess';
 import type { DirectAction } from '../../core/src/session-types';
 import { waitTicks } from '../../core/src/ticks';
-import { countById, countWhere } from '../../core/src/inventory-count';
+import { countById } from '../../core/src/inventory-count';
 
 export type Act = { type: string; [k: string]: unknown };
 
@@ -59,9 +59,6 @@ export function debug(s: Session, tag: string) {
 export const xp = (s: Session, skill: string) => s.sdk.getSkillXp(skill) ?? 0;
 export const level = (s: Session, skill: string) => s.sdk.getSkill(skill)?.baseLevel ?? 0;
 export const inv = (s: Session): any[] => s.sdk.getState()?.inventory ?? [];
-export const slotOf = (s: Session, re: RegExp) => inv(s).find(i => re.test(i.name))?.slot;
-export const countOf = (s: Session, re: RegExp) => countWhere(inv(s), i => re.test(i.name));
-export const slotsOf = (s: Session, re: RegExp) => inv(s).filter(i => re.test(i.name)).map(i => i.slot as number);
 export const dialogOpen = (s: Session) => !!s.sdk.getState()?.dialog?.isOpen;
 export const bankOpen = (s: Session) => !!s.sdk.getState()?.bank?.isOpen;
 export const bankItems = (s: Session): any[] => (s.sdk.getState() as any)?.bank?.items ?? [];
@@ -119,11 +116,6 @@ export async function openBank(s: Session, m: Meter, cap = 40): Promise<number> 
         else if (!(s.sdk.getState() as any)?.interface?.isOpen && (!movedSince(s, t0) ? (s.tick() - t0) % 2 === 0 : (s.tick() - t0) % 10 === 0)) { await send(s, m, { type: 'interactLoc', x: b.loc.x, z: b.loc.z, locId: b.loc.id, optionIndex: b.opIndex }); console.log(`NOTE booth re-click at +${s.tick() - t0}`); }
     }
     return bankOpen(s) ? s.tick() - t0 : -1;
-}
-
-export function bankSlot(s: Session, re: RegExp): { slot: number; count: number } | null {
-    const b = bankItems(s).find(i => re.test(i.name) && i.count > 0);
-    return b ? { slot: b.slot, count: b.count } : null;
 }
 
 export async function withdrawN(s: Session, m: Meter, slot: number, n: number): Promise<number> {
@@ -230,7 +222,6 @@ export function report(s: Session, m: Meter, extra = ''): string {
 }
 
 export interface Job { use: number; on: number; level: number; band: string; xp: number }
-export interface Load { names: Record<string, number> }
 
 export async function bankProduction(s: Session, m: Meter, jobs: Job[], o: { keep: RegExp; pairSlots: 1 | 2; perLoad: number; perTick?: number; clear?: 'close' | 'click'; closeWhileProducing?: boolean }) {
     const perTick = o.perTick ?? 5;

@@ -248,40 +248,8 @@ function readModuleRunsIndex(indexFile: string): ModuleRunsIndex {
 }
 
 // The newest plain successful route runs on a branch whose artifacts hold full segment module records, one per route.
-export function findModuleRuns(
-  branch: string,
-  routeNames: readonly string[],
-  limit = 100,
-  expectedSegments?: ReadonlyMap<string, number>,
-): Map<string, string> {
-  const slug = repo();
-  const runs = (JSON.parse(gh(['api', `repos/${slug}/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=${encodeURIComponent(branch)}&status=success&per_page=${limit}`])) as {
-    workflow_runs: { id: number; head_sha: string; display_title: string }[];
-  }).workflow_runs;
-  const found = new Map<string, string>();
-  for (const r of runs) {
-    if (found.size === routeNames.length) break;
-    const titleMatch = PLAIN_ROUTE_TITLE_RE.exec(r.display_title.trim());
-    if (!titleMatch) continue;
-    const route = titleMatch[1]!;
-    if (!routeNames.includes(route) || found.has(route)) continue;
-    const arts = (JSON.parse(gh(['api', `repos/${slug}/actions/runs/${r.id}/artifacts?per_page=100`])) as { artifacts: { name: string; expired: boolean }[] }).artifacts;
-    const hasMatch = arts.some(a => {
-      if (a.expired) return false;
-      const m = parseArtifactName(a.name);
-      return m?.route === route && m.sha === r.head_sha;
-    });
-    if (!hasMatch) continue;
-    const mods = segmentModules(fetchRun(String(r.id), { route }), route);
-    const minSegs = expectedSegments?.get(route) ?? 1;
-    if (mods.size >= minSegs) found.set(route, String(r.id));
-  }
-  return found;
-}
-
-// Async + indexed version of findModuleRuns: performs 1 list API call; when the newest run ID on `branch` matches
-// `module-runs-index.json` and local artifacts exist on disk, returns immediately with 0 extra API calls. New or
-// missing routes are resolved in parallel across all routes.
+// Makes 1 list API call. When the newest run ID on `branch` matches `module-runs-index.json` and local artifacts exist
+// on disk, returns immediately with 0 extra API calls. New or missing routes are resolved in parallel.
 export async function findModuleRunsAsync(
   branch: string,
   routeNames: readonly string[],
@@ -850,10 +818,6 @@ export function pairRuns(base: readonly SeedRun[], head: readonly SeedRun[], exp
   return { rows, missing };
 }
 
-export function compareRuns(baseRun: string, headRun: string, route?: string, expected?: readonly number[]) {
-  return pairRuns(fetchRun(baseRun, { route }), fetchRun(headRun, { route }), expected);
-}
-
 export async function compareRunsAsync(baseRun: string, headRun: string, route?: string, expected?: readonly number[]) {
   const fetched = await fetchRunsParallel([{ run: baseRun, route }, { run: headRun, route }]);
   return pairRuns(
@@ -868,43 +832,6 @@ export async function compareRunsAsync(baseRun: string, headRun: string, route?:
 type RunInfo = { id: number; status: string; conclusion: string | null; display_title: string; head_sha?: string; head_branch?: string };
 
 type ArtifactInfo = { name: string; expired: boolean };
-
-// A base run to reuse: a plain run of `route` on exactly `seeds` at commit `sha` that passed or still runs. Every PR
-// checked against one master commit compares with the same base, so one run serves them all instead of one per PR.
-// A finished run must still hold an unexpired artifact for each seed (ci.yml keeps them 7 days); a run without them
-// gives no base evidence, so a new base run is started instead. Queued runs with no jobs materialized yet still match
-// via their exact workflow title so back-to-back callers do not double-dispatch.
-export function pickBaseRun(
-  runs: readonly RunInfo[],
-  jobsOf: (id: number) => string[],
-  route: string,
-  seeds: string,
-  artifactsOf: (id: number) => ArtifactInfo[],
-  expectedSha?: string,
-): string | undefined {
-  const seedNos = seeds.split(',').map(Number);
-  for (const r of runs) {
-    if (r.status === 'completed' && r.conclusion !== 'success') continue;
-    if (r.display_title.trim() !== routeRunTitle(route, seeds).trim()) continue;
-    const jobs = jobsOf(r.id);
-    if (r.status !== 'queued' || jobs.length > 0) {
-      if (!isRouteRun(jobs, route, seedNos)) continue;
-    }
-    if (r.status === 'completed') {
-      const wantSha = expectedSha ?? r.head_sha;
-      const held = new Set(
-        artifactsOf(r.id)
-          .filter(a => !a.expired)
-          .map(a => parseArtifactName(a.name))
-          .filter(m => m?.route === route && (!wantSha || m.sha === wantSha))
-          .map(m => m!.seed),
-      );
-      if (!seedNos.every(s => held.has(s))) continue;
-    }
-    return String(r.id);
-  }
-  return undefined;
-}
 
 export type ReusableRunMatch = {
   id: string;
@@ -965,6 +892,8 @@ export function pickContentAddressedRun(input: {
     return /^--hydrate-run \d{1,12}$/.test(t.slice(titleHead.length, t.length - titleTail.length));
   };
 
+  // A finished run must still hold an unexpired artifact for each seed (ci.yml keeps them 7 days). A queued run with no
+  // jobs yet matches by its title, so two callers do not start the same run twice.
   const eligible = (r: RunInfo): boolean => {
     if (r.status === 'completed' && r.conclusion !== 'success') return false;
     if (!reusableTitle(r.display_title)) return false;

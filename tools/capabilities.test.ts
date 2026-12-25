@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { brief } from './brief';
 import { CAPABILITIES, type Capability } from './capability-registry';
 import {
-    duplicateBodies, entryStatus, functionBodies, generatedBlocks, ideaLines, parallelCopies, referencesIn, regeneratePlan, REPO, repoReader, search, searchDocs, sourceFiles, stem, terms,
+    duplicateBodies, entryStatus, functionBodies, generatedBlocks, ideaLines, parallelCopies, referencesIn, regenerate, REPO, repoReader, search, searchDocs, sourceFiles, stem, terms,
 } from './capabilities';
 
 const read = repoReader();
@@ -35,10 +35,10 @@ test('each registry entry names paths that exist, a unique ID, owner words or a 
     expect(problems).toEqual([]);
 });
 
-test('the generated tables of the plan and the owner ideas view are current (bun tools/capabilities.ts --write)', () => {
+test('the generated tables are current (bun tools/capabilities.ts --write)', () => {
     for (const [file, blocks] of Object.entries(generatedBlocks(read, files))) {
         const text = read(file)!.replace(/\r\n/g, '\n');
-        expect(regeneratePlan(text, blocks, file)).toBe(text);
+        expect(regenerate(text, blocks, file)).toBe(text);
     }
 });
 

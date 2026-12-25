@@ -89,7 +89,7 @@ function titleState(options:any={}){
  const raw={textContent:'',className:'',title:''},visible={textContent:'',className:'',title:''};let frozen=false;
  const env:any={mode,VIEWER:viewer,Date:Clock,S:snapshot({now:fresh?now:now-60_000,stateError}),connected:fresh,lastReceived:fresh?now:now-60_000,
   document:{body:{classList:{toggle:(_key:string,value:boolean)=>{frozen=value;}}},querySelector:()=>visible},$:()=>raw,window:{atlasOperator:()=>true,atlasLiveRoster:()=>live},performance:{now:()=>20_000}};
- const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
+ const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#latest-gain').onclick"));
  new Function(...Object.keys(env),code+';connectionState();')(...Object.values(env));return {raw,visible,frozen};
 }
 

@@ -21,6 +21,31 @@ test('a stage over its plan says by how much, and a held run gives its reason',(
  const html=race.html(state(run({state:'held',note:'owner pause',stage:{...run().stage,ticks:260}})));
  expect(html).toContain('60 over the usual');expect(html).toContain('owner pause');expect(html).toContain('width:100.0%');
 });
+test('the stage says how long it still takes, and the panel names the playing time to the next board, Overall and the last board',()=>{
+ const open=(id:string,ticks:number|null)=>({id,label:id,state:'open',ticks,delta:null,rank:null,leader:null}),splits=[open('slayer',9_000),open('prayer',7_300),open('overall',109_000),open('questpoints',151_000),open('agility',null),open('late',900),{...open('attack',9_999),state:'done'}];
+ const html=race.html(state(run({splits})));
+ // 150 of the stage's 200 ticks are left: 60 seconds.
+ expect(html).toContain(' of 200 ticks, 1 min left</span>');
+ // From two hours on the forecast is no better than the hour. A board with no forecast, or with one that has passed, has no time.
+ expect(html).toContain('<span>To go</span><b>prayer 42 min</b><b>overall 12 h</b><b>questpoints 17 h</b></div>');
+ expect(race.html(state(run({splits:[open('overall',1_020)]})))).toContain('<span>To go</span><b>overall 1 min</b></div>');
+ expect(race.html(state(run({splits:[open('overall',null)]})))).not.toContain('To go');
+ // A stage over its plan has no time left to name.
+ expect(race.html(state(run({stage:{...run().stage,ticks:260}})))).not.toContain('min left');
+});
+test('the panel names the rows that cost the run the most, the worst first, and what our own best play adds up to',()=>{
+ const row=(title:string,ticks:number,best:number,open:number)=>({row:title,title,ticks,best,bestBy:'<i>Best',open,cost:(ticks-best)*open});
+ const s:any=state(run({lost:[row('Smithing <b>',7807,6836,10),...['a','b','c','d','e'].map(t=>row(t,1100,1000,5))]}));s.splits.gold={ticks:266586,rows:{}};
+ const html=race.html(s);
+ expect(html).toContain('Where the ticks went');expect(html).toContain('Smithing &lt;b&gt;<small>971 ticks over &lt;i&gt;Best, 10 boards open</small></span><b>+9,710</b><i style="width:100.0%"></i>');
+ expect(html).toContain('<b>+500</b><i style="width:5.1%"></i>');expect(html.match(/ticks over/g)).toHaveLength(5);
+ expect(html).toContain('Our best pass of each row, all together: 266,586 ticks. This run heads for 1,150.');
+ expect(race.html(state(run()))).not.toContain('Where the ticks went');
+});
+test('a held run shows the words of its stop file, not its path',()=>{
+ const html=race.html(state(run({state:'held',note:'stop file .practice/stop-X.held: "claude: repair the <shop> first"'})));
+ expect(html).toContain('>claude: repair the &lt;shop&gt; first</p>');expect(html).toContain('title="stop file .practice/stop-X.held:');
+});
 test('the panel says if the run takes Overall from rank 1, and the finish and the time to beat',()=>{
  const splits=[{id:'overall',label:'Overall',state:'open',ticks:276503,delta:null,rank:null,leader:null}];
  const s:any=state(run({toBeat:-4356,splits}));s.splits.target={name:'<b>rival',ticks:280859};
