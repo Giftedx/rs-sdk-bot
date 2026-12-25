@@ -35,7 +35,8 @@ function pageHeaders(): Record<string, string> {
     return pageHeadersCache.headers;
 }
 const POST_ROUTES = new Set(['/api/control']);
-const SAFE_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' };
+// The viewer's index.html holds its own policy, but only a header can say who may frame a page.
+const SAFE_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin', 'content-security-policy': "frame-ancestors 'self'" };
 function safe(res: Response): Response {
     for (const [name, value] of Object.entries(SAFE_HEADERS)) if (!res.headers.has(name)) res.headers.set(name, value);
     return res;

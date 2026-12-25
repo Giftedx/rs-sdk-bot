@@ -1,8 +1,9 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='11672C9DE919813E979434CC789FA471154E3B365958E6BDCC240B786D3E9C71';
+export const VIEWER_MANIFEST_SHA256='2D013BC9477613987C4F91AD6888041033FC7661DEA81F9189926DE25AB0F5E2';
 // Keep the reviewed local installation usable until its owner replaces it. Exports require the current build.
 export function reviewedLocalViewer(hash: string): boolean {
     return hash === VIEWER_MANIFEST_SHA256
+        || hash === '11672C9DE919813E979434CC789FA471154E3B365958E6BDCC240B786D3E9C71'
         || hash === 'BD5183ACCBC2842ACB41DC9B93938060E3DCB40B626AC6CEC32E4C092225634E'
         || hash === '190852C21BF43EDCBA157B46B03F331365A987C06E95341BCC0D387AEA78DFAE'
         || hash === '88A59EDE3C3FEB2C2DCF9EC732FAAC6D7CA9DEF13C9E579C7D8EC2FAC3D03896'
@@ -68,6 +69,7 @@ export const VIEWER_FEATURES: [what: string, text: string][] = [
     ['far players by square', 'addFarSquare('],                             // a wall view walks only the far players near it
     ['stale square loads dropped', 'finishLoad('],                          // a square load from before clearMaps() adds nothing
     ['content that the cache lacks', 'which this game cache does not hold'], // an unknown id draws nothing and logs one line
+    ['connections to the hosts of its address only', '"connect-src "'],     // the second content policy; index.html holds the first
 ];
 export function checkViewerBundle(text: string) {
     for (const [what, feature] of VIEWER_FEATURES) if (!text.includes(feature)) throw Error(`${what}: the rs-world build lacks ${feature}`);
