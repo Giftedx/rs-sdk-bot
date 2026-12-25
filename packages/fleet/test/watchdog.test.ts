@@ -14,6 +14,7 @@ import {
     publisherState,
     restartCommand,
     runWatchdogPass,
+    startHousekeeping,
     watchdogArgs,
 } from '../src/watchdog';
 import { launcherScript } from '../src/watchdog-install';
@@ -197,6 +198,29 @@ describe('fleet watchdog', () => {
         await runWatchdogPass(base, { hasStop: flag => flag === 'swarm', prune: () => ({ moved: [], kept: 0, failed: 0 }) });
         expect(files.map(f => statSync(`${f}.1`).size)).toEqual(files.map(() => full.length));
         expect(files.map(f => existsSync(f))).toEqual([true, false, false, false]);
+    });
+
+    test('housekeeping starts once a day, only on a side that names an archive folder and has no stop file', async () => {
+        const base = scratch(), dir = join(base, '.practice', 'fleet'), out = join(dir, 'housekeeping.log'), now = Date.now(), lines: string[] = [], starts: string[][] = [];
+        mkdirSync(dir, { recursive: true });
+        const start = (args: string[], _cwd: string, log: string) => { starts.push(args); writeFileSync(log, 'RESULT ok practice-hygiene generated moved 3 entries\n'); return 7; };
+        const pass = (at = now) => startHousekeeping(base, at, l => lines.push(l), start);
+        pass();
+        expect(starts).toEqual([]);
+        writeFileSync(join(dir, 'housekeeping.json'), JSON.stringify({ archiveDir: 'X:/archive' }));
+        pass();
+        expect(starts.map(a => a.slice(2))).toEqual([['tools/practice-hygiene.ts', '--generated', '--apply', '--archive-dir', 'X:/archive']]);
+        pass();
+        expect(starts).toHaveLength(1);
+        expect(lines).toEqual(['housekeeping started pid=7', 'housekeeping: RESULT ok practice-hygiene generated moved 3 entries']);
+        pass(now + 25 * 3600_000);
+        expect(starts).toHaveLength(2);
+        utimesSync(out, new Date(0), new Date(0));
+        const deps = { prune: () => ({ moved: [], kept: 0, failed: 0 }), spawn: start, log: () => {} };
+        await runWatchdogPass(base, { ...deps, hasStop: flag => flag === 'swarm' || flag === 'housekeeping' });
+        expect(starts).toHaveLength(2);
+        await runWatchdogPass(base, { ...deps, hasStop: flag => flag === 'swarm' });
+        expect(starts).toHaveLength(3);
     });
 
     test('resolves relative swarm plan paths against base and isolates recovery errors', async () => {

@@ -1,9 +1,9 @@
 import {test,expect} from 'bun:test';
-import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,utimesSync,readdirSync,readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,existsSync,rmSync,symlinkSync,utimesSync,readdirSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
-import {classify,scan,counts,archiveThenDelete,GRACE_MS,scanFleetOrders,applyFleetMoves,fleetOrdersDir,parseWorktreeList,scanPrunableWorktrees,applyWorktreePrune,type GitRunner} from './practice-hygiene';
+import {classify,scan,counts,archiveThenDelete,GRACE_MS,scanFleetOrders,applyFleetMoves,fleetOrdersDir,parseWorktreeList,scanPrunableWorktrees,applyWorktreePrune,scanGenerated,archiveGenerated,citedEntries,type GitRunner} from './practice-hygiene';
 
 const now=1_800_000_000_000,old=now-2*GRACE_MS,named=new Set(['flrcvxkeep','trousersnake']);
 
@@ -111,6 +111,73 @@ test('a read-back that misses a name deletes nothing, and a missing archive driv
   expect(existsSync(join(root,'no-parent'))).toBe(false);
   expect(readdirSync(join(root,'.practice')).sort()).toEqual(before);
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+function generatedRoot(now:number){
+ const root=mkdtempSync(join(tmpdir(),'practice-generated-')),prac=join(root,'.practice'),day=86_400_000;
+ const write=(name:string,age:number,fileAge=age)=>{
+  const at=join(prac,name),file=join(at,'cases','f.log');
+  mkdirSync(join(at,'cases'),{recursive:true});writeFileSync(file,'12345');writeFileSync(join(at,'report.json'),'{}');
+  for(const [path,days] of [[file,fileAge],[join(at,'report.json'),age],[join(at,'cases'),age],[at,age]] as const)utimesSync(path,new Date(now-days*day),new Date(now-days*day));
+ };
+ mkdirSync(join(root,'fleet'),{recursive:true});writeFileSync(join(root,'fleet','owners.json'),JSON.stringify({accounts:['Kept One']}));
+ // Seven proofs of one kind, all older than the rule: the newest five stay.
+ for(let i=1;i<=7;i++)write(`deliveries/session-recovery-only-179000000000${i}${i>5?'-a1B2c3':''}`,40-i);
+ write('route-runs/111111111',40);write('route-runs/222222222',40,3);write('route-runs/333333333',40);write('route-runs/444444444',40);write('route-runs/my notes',400);
+ mkdirSync(join(prac,'status-archive'));
+ for(const row of ['Kept One.json','flrcvx1.json']){writeFileSync(join(prac,'status-archive',row),'{}');utimesSync(join(prac,'status-archive',row),new Date(0),new Date(0));}
+ return {root,prac,write};
+}
+
+test('old tool output goes by its newest write, and what somebody may still need stays',()=>{
+ const now=Date.now(),{root,prac}=generatedRoot(now);
+ try{
+  mkdirSync(join(root,'elsewhere'));symlinkSync(join(root,'elsewhere'),join(prac,'route-runs','333333333','engine'),'junction');utimesSync(join(prac,'route-runs','333333333'),new Date(0),new Date(0));
+  const scans=scanGenerated(root,now,new Set(['route-runs/444444444'])),of=(folder:string)=>scans.find(s=>s.folder===folder)!;
+  expect(of('deliveries').go.map(e=>e.name)).toEqual(['deliveries/session-recovery-only-1790000000001','deliveries/session-recovery-only-1790000000002']);
+  expect(of('deliveries').stay).toEqual({'newest of its kind':5});
+  expect(of('route-runs').go).toEqual([{name:'route-runs/111111111',files:2,bytes:7}]);
+  expect(of('route-runs').stay).toEqual({'recent':1,'holds a link':1,'named in a tracked file':1,'other name':1});
+  expect(of('status-archive').go.map(e=>e.name)).toEqual(['status-archive/flrcvx1.json']);
+  expect(of('status-archive').stay).toEqual({'fleet account':1});
+  expect(of('coordinator/runs')).toMatchObject({go:[],stay:{}});
+  // A folder that is a link itself belongs to another place.
+  rmSync(join(prac,'status-archive'),{recursive:true});symlinkSync(join(root,'elsewhere'),join(prac,'status-archive'),'junction');writeFileSync(join(root,'elsewhere','x.json'),'{}');utimesSync(join(root,'elsewhere','x.json'),new Date(0),new Date(0));
+  expect(scanGenerated(root,now,new Set()).find(s=>s.folder==='status-archive')).toMatchObject({go:[],stay:{}});
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('generated entries leave only for an archive that holds all their files, and an entry in use stays',()=>{
+ const now=Date.now(),{root,prac}=generatedRoot(now),archiveDir=join(root,'archive');
+ try{
+  const go=()=>scanGenerated(root,now,new Set()).flatMap(s=>s.go).filter(e=>e.name.startsWith('route-runs/')),names=()=>readdirSync(join(prac,'route-runs')).sort();
+  // A stand-in for tar that lists the files of the two test entries, less the ones that match `lost`.
+  const tar=(lost:RegExp)=>((_cmd:string,args:string[],opts:{cwd:string})=>{
+   const file=join(opts.cwd,args[1]!);
+   if(args[0]==='-czf'){writeFileSync(file,'archive');return {status:0,stdout:'',stderr:''};}
+   const lines=readFileSync(file.replace('.tar.gz','.list'),'utf8').trim().split('\n').flatMap(n=>[`${n}/`,`${n}/report.json`,`${n}/cases/`,`${n}/cases/f.log`]);
+   return {status:0,stdout:lines.filter(l=>!lost.test(l)).join('\n')+'\n',stderr:''};
+  }) as unknown as typeof spawnSync;
+  const all=names(),none=/^$/;
+  expect(archiveGenerated(root,go(),archiveDir,'a',undefined,tar(/111111111\/report/))).toMatchObject({entries:0,archives:0,errors:[expect.stringContaining('archive misses 1 entries, first route-runs/111111111')]});
+  expect(names()).toEqual(all);expect(readdirSync(archiveDir)).toEqual([]);
+  // The rename that proves an entry free fails: here a filled folder has its name, on Windows any open file in it does that.
+  mkdirSync(join(prac,'route-runs','444444444.probe','x'),{recursive:true});
+  expect(archiveGenerated(root,go(),archiveDir,'b',{bytes:1,entries:9},tar(none))).toMatchObject({entries:2,bytes:14,archives:2,inUse:1,errors:[]});
+  expect(names()).toEqual(['222222222','444444444','444444444.probe','my notes']);
+  // The real tar, for the names that it lists.
+  rmSync(join(prac,'route-runs','444444444.probe'),{recursive:true});
+  expect(archiveGenerated(root,go(),archiveDir,'c')).toMatchObject({entries:1,bytes:7,archives:1,inUse:0,errors:[]});
+  expect(names()).toEqual(['222222222','my notes']);
+  expect(readdirSync(archiveDir).filter(f=>f.endsWith('.tar.gz')).sort()).toEqual(['b-1','b-2','c-1'].map(n=>`practice-hygiene-${n}.tar.gz`));
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('a tracked file keeps the entries that it names, and no answer of git means that nothing goes',()=>{
+ const git=(status:number,stdout=''):GitRunner=>()=>({status,stdout,stderr:'fatal: not a git repository'});
+ expect([...citedEntries('.',git(0,'.practice/deliveries/magic-order-1793350899339-Ejxpem\r\n.practice/hosted-bench/47486777492\n'))]).toEqual(['deliveries/magic-order-1793350899339-Ejxpem','hosted-bench/47486777492']);
+ expect(citedEntries('.',git(1)).size).toBe(0);
+ expect(()=>citedEntries('.',git(128))).toThrow('git grep failed: fatal: not a git repository');
 });
 
 test('fleetOrdersDir prefers .practice/live/fleet-data/fleet and falls back to legacy .practice/fleet-data/fleet',()=>{

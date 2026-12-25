@@ -10,6 +10,7 @@ import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { appendLog, optionalWrite, rotateLog } from '../../core/src/log-rotate';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
+import { lastResult } from '../../core/src/run-child';
 import { ensureHostedQualification, type QualifyDeps } from './recovery-qualify';
 import { QUALIFICATION_MISSING, runStandaloneRecoveryPass, type StandaloneRecoveryPassResult } from './session-recovery';
 import { pruneStatus } from './status-prune';
@@ -60,6 +61,7 @@ export type WatchdogDeps = {
     reused?: (pid: number, savedAt: number) => boolean;
     // One fleet-health pass (scripts/fleet-health.ts --fix --pause-only --clear-resolved); returns its output.
     health?: () => string;
+    spawn?: typeof spawnDetached;
 };
 
 // The lines of a fleet-health pass worth a watchdog log line: what it paused or cleared, each walk loop and each run
@@ -91,6 +93,26 @@ export function passLog(dir: string, now: number): (line: string) => void {
     };
 }
 
+export const HOUSEKEEPING_MS = 24 * 3600_000;
+/**
+ * Once a day the old output of the tools moves from .practice to an archive (tools/practice-hygiene.ts --generated).
+ * .practice/fleet/housekeeping.json names the archive folder: {"archiveDir": "<folder on another drive>"}. A side without
+ * that file moves nothing. The log holds one run, and its last write is the time of that run.
+ */
+export function startHousekeeping(base: string, now: number, log: (line: string) => void, start: typeof spawnDetached = spawnDetached): void {
+    const dir = join(base, '.practice', 'fleet'), config = join(dir, 'housekeeping.json'), out = join(dir, 'housekeeping.log');
+    if (!existsSync(config)) return;
+    if (existsSync(out)) {
+        const result = lastResult(readFileSync(out, 'utf8'));
+        log(`housekeeping: ${result === 'RESULT fail no result' ? 'no result yet' : result.slice(0, 300)}`);
+        if (now - statSync(out).mtimeMs < HOUSEKEEPING_MS) return;
+    }
+    const { archiveDir } = JSON.parse(readFileSync(config, 'utf8')) as { archiveDir?: unknown };
+    if (typeof archiveDir !== 'string' || !archiveDir) { log(`housekeeping not started: ${config} names no archiveDir`); return; }
+    const pid = start([process.execPath, '--smol', 'tools/practice-hygiene.ts', '--generated', '--apply', '--archive-dir', archiveDir], base, out, join(dir, 'housekeeping.err.log'), leanBunEnv(process.env));
+    log(`housekeeping started pid=${pid}`);
+}
+
 export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Promise<{ stoppedByOwner: boolean; pruned: number }> {
     const now = (deps.now ?? Date.now)();
     const baseLogDir = join(base, '.practice', 'fleet');
@@ -110,6 +132,10 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
         if (pruned.logs?.length) log(`logs: removed ${pruned.logs.length} logs of ended swarm and pool processes`);
     } catch (e) {
         log(`status rows not pruned: ${String(e).slice(0, 200)}`);
+    }
+
+    if (!stopped('housekeeping')) {
+        try { startHousekeeping(base, now, log, deps.spawn); } catch (e) { log(`housekeeping failed: ${String(e).slice(0, 200)}`); }
     }
 
     if (!stopped('dashboard-publish') && existsSync(join(clone, '.git'))) {
