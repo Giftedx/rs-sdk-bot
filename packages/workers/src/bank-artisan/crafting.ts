@@ -3,15 +3,17 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { isStopFilePresent } from '../stop';
 import { join } from 'node:path';
-import { accountOf, countItems, finish, getWorld, logoutSession, openBot, settle } from '../../../core/src/bot';
+import { accountOf, chainTick, countItems, finish, getWorld, isRelogEnded, logoutSession, openBot, relogAllowed, relogSession, settle } from '../../../core/src/bot';
 import { disembark, sail } from '../../../core/src/boat';
 import { bankCargo } from '../../../core/src/cargo';
 import { onEntrana } from '../../../core/src/danger';
 import { depositObserved, depositPack } from '../../../core/src/deposit';
 import { gatherItems } from '../../../core/src/gather';
 import { componentId } from '../../../core/src/logout';
+import { RELOG_PENALTY_TICKS, relogBeatsWait } from '../../../core/src/relog-cost';
 import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
+import { offlineClock, RESPAWN_MARGIN_TICKS, type OfflineClock } from '../../../core/src/wait-offline';
 import { goTo, sessionWalker, walkPath } from '../../../core/src/walk';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { isServiceWindowOpen } from '../../../core/src/windows';
@@ -2891,6 +2893,8 @@ const ENTRANA_KEEP_IDS = new Set([1925, 1783, 1785, 401, 1781, 1775, 1919, 229, 
 // Two of the ten tour spawns (2803,3382 and 2804,3385) lie on water tiles whose side neighbours are water too
 // (m43_52.jm2 flag f1), so no pickup reaches them. Telekinetic Grab (Magic 33, one law and one air rune) takes them.
 const TELEGRAB_MAGIC = 33;
+/** World ticks from the pick of a ground seaweed to its respawn, at most: the default respawnrate 100, which World.ts scaleByPlayerCount shortens. */
+export const SEAWEED_RESPAWN_TICKS = 100;
 const ENTRANA_SHORE_STANDS = new Map<string, { x: number; z: number }>([
     ['2809,3388', { x: 2809, z: 3387 }],
     ['2807,3386', { x: 2807, z: 3385 }],
@@ -2910,6 +2914,8 @@ export type EntranaGlassOptions = {
     lawReserve: number;
     /** Wait at the seaweed for respawns until the batch is full (SEAWEED_WAIT=1). */
     waitRespawn: boolean;
+    /** Log out at the empty shore until the picked seaweed is back, then fill the batch (SEAWEED_RELOG=1). */
+    relogRespawn: boolean;
     /** Keep one blown Unpowered orb (567) at completion so Legends' Quest skips a second Entrana trip (default true when targetLevel >= 46). */
     keepOrb: boolean;
     /** Keep one unblown Molten glass (1775) at completion so Horror from the Deep skips cross-world glassmaking (default true when targetLevel >= 46). */
@@ -2942,6 +2948,31 @@ export function entranaSeaweedTake(
     if (item.reachable !== false) return 'pickup';
     if (ENTRANA_SHORE_STANDS.has(`${item.x},${item.z}`)) return 'shore';
     return canTelegrab ? 'telegrab' : 'skip';
+}
+
+/** Logged-out waits in a row that may end with no seaweed at the shore: another player took it, so one more try, then the pack goes on. */
+export const EMPTY_SEAWEED_RELOGS = 2;
+
+/**
+ * What to do when no seaweed lies at the shore and the batch is not full. A relog costs each open board 6 ticks plus the
+ * login and the wait before it is free, so it beats a respawn wait in game and a walk of 134 ticks with a short batch.
+ * `cook` goes on with the pack.
+ */
+export function entranaEmptyShore(o: {
+    held: number;
+    want: number;
+    /** The session may log out here (SEAWEED_RELOG=1, an open release gate, a clock for the logged-out wait). */
+    relog: boolean;
+    /** Relogs since the last pick. */
+    emptyRelogs: number;
+    /** Ticks until the last own pick is back. */
+    respawnIn: number;
+    /** SEAWEED_WAIT=1, or the last cycle of the row. */
+    waitInGame: boolean;
+}): 'relog' | 'wait' | 'cook' {
+    if (o.relog && o.emptyRelogs < EMPTY_SEAWEED_RELOGS && relogBeatsWait(o.respawnIn)) return 'relog';
+    if (o.relog) return o.held > 0 ? 'cook' : 'wait';
+    return !o.waitInGame && o.held >= Math.min(o.want, 6) ? 'cook' : 'wait';
 }
 
 /** Law (and air) runes to take from the bank: two casts a cycle for the glass left, plus one spare cycle, less the laws a later row holds. */
@@ -2977,6 +3008,7 @@ export function entranaGlassOptions(env: Record<string, string | undefined>): En
         telegrab: env.TELEGRAB === '1',
         lawReserve: envReserveCounts(env)?.lawrune ?? 0,
         waitRespawn: env.SEAWEED_WAIT === '1',
+        relogRespawn: env.SEAWEED_RELOG === '1',
         keepOrb: env.KEEP_ORB !== undefined ? env.KEEP_ORB === '1' : (targetLevel !== undefined && targetLevel >= 46),
         keepMoltenGlass: env.KEEP_MOLTEN_GLASS !== undefined ? env.KEEP_MOLTEN_GLASS === '1' : (targetLevel !== undefined && targetLevel >= 46),
     };
@@ -3097,22 +3129,33 @@ export function entranaWalkBlowAction(state: {
     return state.droppableCount > 0 ? 'drop' : 'wait';
 }
 
-export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: () => boolean = () => false) {
+export async function runEntranaGlass(
+    s: Session,
+    o: EntranaGlassOptions,
+    stop: () => boolean = () => false,
+    // A lockstep bench runs the world through its save port, so the clock follows SIM_LOCKSTEP. A test gives its own.
+    deps: { clock?: (tick: () => number) => OfflineClock | null } = {},
+) {
     if (!o.members) throw Error('entrana glass refused: MEMBERS=1 required');
-    const start = s.tick();
+    // SEAWEED_RELOG replaces `s`, whose ticks count from 0 again: chainTick counts on.
+    const root = s;
+    const start = chainTick(root);
+    const elapsed = () => chainTick(root) - start;
+    const deadline = () => s.tick() + o.cap - elapsed();
+    let relogs = 0;
     const first = s.sdk.getState()?.player;
     const initialHp = s.sdk.getSkill('Hitpoints')?.level ?? 10;
     const minSafeHp = Math.max(5, Math.ceil(initialHp / 2));
     const initialXp = s.sdk.getSkillXp('Crafting') ?? 0;
     const ac = new AbortController();
     const parent = executionContext.getStore();
-    const life = watchProductionLife(s, stop, { allowDamage: true });
+    let life = watchProductionLife(s, stop, { allowDamage: true });
     const check = () => {
         const why = life.reason();
         if (why) throw Error('entrana glass ' + why);
         const hp = s.sdk.getSkill('Hitpoints')?.level ?? 0;
         if (hp < minSafeHp) throw Error(`entrana glass hp ${hp} below safe floor ${minSafeHp}`);
-        if (s.tick() - start >= o.cap) throw Error('entrana glass CAP reached');
+        if (elapsed() >= o.cap) throw Error('entrana glass CAP reached');
         ac.signal.throwIfAborted();
     };
     const guard = () => {
@@ -3122,7 +3165,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             ac.abort(e);
         }
     };
-    const off = s.onTick(guard);
+    let off = s.onTick(guard);
     const cancel = () => ac.abort(parent?.signal.reason);
     parent?.signal.addEventListener('abort', cancel, { once: true });
     if (parent?.signal.aborted) cancel();
@@ -3135,7 +3178,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
     const walker = () => (cachedWalker ??= sessionWalker(s));
     const wait = async (test: () => boolean, timeoutTicks = 12) => {
         check();
-        return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - (s.tick() - start))), signal: ac.signal });
+        return waitUntil(s, () => over() || test(), { timeoutTicks: Math.min(timeoutTicks, Math.max(1, o.cap - elapsed())), signal: ac.signal });
     };
     const walkLocal = async (
         to: { x: number; z: number; level?: number },
@@ -3145,7 +3188,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         check();
         if (atGlassStop(s.sdk.getState()?.player, to, tol) || stopEarly?.()) return;
         const r = await walkPath(await walker(), [{ x: to.x, z: to.z, tol }], {
-            maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))),
+            maxTicks: Math.min(200, Math.max(10, o.cap - elapsed())),
             stop: () => over() || Boolean(stopEarly?.()),
         });
         check();
@@ -3174,6 +3217,38 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         if (!keepDialog && s.sdk.getDialog()?.isOpen) {
             await dismissDialogs(s, over);
         }
+    };
+    const newClock = deps.clock ?? ((tick: () => number) => offlineClock({ live: process.env.SIM_LOCKSTEP !== '1', tick }));
+    /**
+     * Logs out at the shore for `ticks` world ticks and goes on with the new session: every closure here reads `s`, and the
+     * watches move to it. False when the server refused the logout: the old session goes on. A login that failed ends the run.
+     */
+    const relogFor = async (clock: OfflineClock, ticks: number): Promise<boolean> => {
+        const old = s, bank = old.bankView?.() ?? null;
+        off();
+        let next: Session;
+        try {
+            next = await relogSession(old, {
+                beforeLogin: async () => {
+                    await clock.wait(Math.max(0, ticks - clock.elapsed()));
+                    if (stop()) throw Error('entrana glass stop requested logged out');
+                },
+            });
+        } catch (error) {
+            if (isRelogEnded(old)) throw error;
+            console.log('GLASS_ENTRANA_RELOG refused ' + String(error).slice(0, 160));
+            off = s.onTick(guard);
+            return false;
+        }
+        s = next;
+        relogs++;
+        cachedWalker = undefined;
+        // The bank stays as it is while the account is logged out: without this view the next step opens the bank to read it.
+        const view = s.bankView;
+        if (bank) s.bankView = () => view?.() ?? bank;
+        life = watchProductionLife(s, stop, { allowDamage: true });
+        off = s.onTick(guard);
+        return true;
     };
     const targetReached = () => o.targetLevel !== undefined && craftingLvl() >= o.targetLevel;
     const keepMoltenGlass = o.keepMoltenGlass === true;
@@ -3360,7 +3435,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         });
         try {
             const r = await walkPath(blowDeps, [{ x: to.x, z: to.z, tol }], {
-                maxTicks: Math.min(200, Math.max(10, o.cap - (s.tick() - start))),
+                maxTicks: Math.min(200, Math.max(10, o.cap - elapsed())),
                 stop: () => over() || Boolean(stopEarly?.()),
             });
             check();
@@ -3465,7 +3540,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         }
         const curPos = s.sdk.getState()?.player;
         if (curPos && curPos.level === 1 && Math.abs(curPos.worldX - 2834) <= 10 && Math.abs(curPos.worldZ - 3331) <= 10) {
-            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) throw Error('entrana glass disembark failed');
+            if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) throw Error('entrana glass disembark failed');
         }
         const pAfter = s.sdk.getState()?.player;
         if (!pAfter || !onEntrana({ x: pAfter.worldX, z: pAfter.worldZ, level: pAfter.level })) {
@@ -3595,11 +3670,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                 attempts: 3,
                 converseTicks: 80,
                 stop: over,
-                deadline: start + o.cap,
+                deadline: deadline(),
                 before: check,
             });
             if (!sailRes.ok) throw Error('entrana glass outward boat ' + sailRes.detail);
-            if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+            if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) {
                 throw Error('entrana glass outward disembark failed');
             }
         }
@@ -3630,6 +3705,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     && held(AIR_RUNE) >= 1
                     && inv().length < 28;
                 const skipTiles = new Set<string>();
+                // The live gate reads files, so it is asked before the walk and not at the empty shore.
+                let mayRelog = o.relogRespawn ? relogAllowed(s) : Promise.resolve(false);
+                let emptyRelogs = 0;
+                let lastPick = chainTick(root);
+                const picked = () => { lastPick = chainTick(root); emptyRelogs = 0; };
                 const spot = () =>
                     (s.sdk.getState()?.groundItems ?? [])
                         .filter(
@@ -3652,7 +3732,27 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     let ground = spot();
                     if (!ground) {
                         const finishFinalCycle = wantBatch >= 9 && wantBatch <= o.bucketCount && totalNeed === wantBatch;
-                        if (!o.waitRespawn && !finishFinalCycle && held(401) + held(1781) >= Math.min(wantBatch, 6)) break;
+                        const clock = o.relogRespawn && await mayRelog ? newClock(() => s.tick()) : null;
+                        const respawnIn = lastPick + SEAWEED_RESPAWN_TICKS + RESPAWN_MARGIN_TICKS - chainTick(root);
+                        const step = entranaEmptyShore({
+                            held: held(401) + held(1781),
+                            want: wantBatch,
+                            relog: clock !== null,
+                            emptyRelogs,
+                            respawnIn,
+                            waitInGame: o.waitRespawn || finishFinalCycle,
+                        });
+                        if (step === 'cook') break;
+                        if (step === 'relog' && clock) {
+                            if (await relogFor(clock, respawnIn)) {
+                                emptyRelogs++;
+                                skipTiles.clear();
+                                mayRelog = relogAllowed(s);
+                                lastPick = chainTick(root);
+                                await wait(() => Boolean(spot()), 3);
+                            } else mayRelog = Promise.resolve(false);
+                            continue;
+                        }
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
@@ -3671,6 +3771,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         if (!(await wait(() => held(401) > beforeWeed, timeout)) || held(401) <= beforeWeed) skipTiles.add(key);
                         else {
                             gatheredSeaweed += held(401) - beforeWeed;
+                            picked();
                             telegrabbed++;
                             // telegrab.rs2:75-77 runs obj_takeitem(inv) then p_delay(1); let the trailing delay
                             // expire so the next walk/pickup packet is never refused while delayed.
@@ -3699,9 +3800,12 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         await reserveUserEvents(s, 1);
                         await s.direct({ type: 'pickupItem', x: ground.x, z: ground.z, itemId: 401, reason: 'SDK' }).catch(() => undefined);
                         const timeout = Math.max(4, Math.min(18, Math.ceil((ground.distance ?? 2) / 2) + 3));
-                        const picked = await wait(() => held(401) > beforeWeed, timeout);
-                        if (!picked || held(401) <= beforeWeed) skipTiles.add(key);
-                        else gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                        const taken = await wait(() => held(401) > beforeWeed, timeout);
+                        if (!taken || held(401) <= beforeWeed) skipTiles.add(key);
+                        else {
+                            gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                            picked();
+                        }
                     } else {
                         const pickRes = await s.bot.pickupItem(ground);
                         if (!pickRes.success) {
@@ -3710,6 +3814,7 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                         }
                         await wait(() => held(401) > beforeWeed, 8);
                         gatheredSeaweed += Math.max(0, held(401) - beforeWeed);
+                        picked();
                     }
                 }
             } else if (entranaProductsToDrop(inv(), keepOrbOnShore).length) {
@@ -3831,11 +3936,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
             }
             cycles++;
             if (cycles % 20 === 0 || targetReached() || (o.maximum !== undefined && made >= o.maximum)) {
-                const elapsed = Math.max(1, s.tick() - start);
+                const ticks = Math.max(1, elapsed());
                 const xpGain = craftingXp() - initialXp;
                 console.log(
                     'GLASS_ENTRANA_MILESTONE '
-                        + JSON.stringify({ cycles, made, smelted, level: craftingLvl(), xpGain, xpPerTick: +(xpGain / elapsed).toFixed(2), ticks: elapsed }),
+                        + JSON.stringify({ cycles, made, smelted, level: craftingLvl(), xpGain, xpPerTick: +(xpGain / (ticks + relogs * RELOG_PENALTY_TICKS)).toFixed(2), ticks, relogs }),
                 );
             }
         }
@@ -3851,11 +3956,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
                     attempts: 3,
                     converseTicks: 80,
                     stop: over,
-                    deadline: start + o.cap,
+                    deadline: deadline(),
                     before: check,
                 });
                 if (!retSail.ok) throw Error('entrana glass return boat ' + retSail.detail);
-                if (!(await disembark(s, { stop: over, deadline: start + o.cap, before: check })).ok) {
+                if (!(await disembark(s, { stop: over, deadline: deadline(), before: check })).ok) {
                     throw Error('entrana glass return disembark failed');
                 }
             }
@@ -3868,9 +3973,11 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         off();
         parent?.signal.removeEventListener('abort', cancel);
     }
-    const ticks = Math.max(1, s.tick() - start);
+    const ticks = elapsed();
+    // Each open board also counts the penalty of each relog.
+    const boardTicks = ticks + relogs * RELOG_PENALTY_TICKS;
     const xpGain = craftingXp() - initialXp;
-    const xpPerTick = +(xpGain / ticks).toFixed(2);
+    const xpPerTick = +(xpGain / Math.max(1, boardTicks)).toFixed(2);
     const ok = !failure && (o.targetLevel !== undefined ? targetReached() : o.maximum === undefined || made >= o.maximum);
     const result = {
         ok,
@@ -3884,7 +3991,9 @@ export async function runEntranaGlass(s: Session, o: EntranaGlassOptions, stop: 
         level: craftingLvl(),
         xpGain,
         xpPerTick,
-        ticks: s.tick() - start,
+        ticks,
+        relogs,
+        boardTicks,
         failure: failure || '-',
     };
     console.log('GLASS_ENTRANA_RESULT ' + JSON.stringify(result));

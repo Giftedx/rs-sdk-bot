@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
-import { atGlassStop, glassLevelUpStep } from '../src/bank-artisan/crafting';
+import { RELOG_LOGOUT, RELOG_REOPEN, setRelogHook } from '../../core/src/bot';
+import { loginWaitOf } from '../../core/src/relog-chain';
+import { atGlassStop, EMPTY_SEAWEED_RELOGS, entranaEmptyShore, glassLevelUpStep, SEAWEED_RESPAWN_TICKS } from '../src/bank-artisan/crafting';
 import {
     ENTRANA_SEAWEED_TOUR,
     entranaBatchTarget,
@@ -97,7 +99,8 @@ test('entranaGlassOptions and entranaGlassProduct validate bounds and select hig
     expect(entranaGlassProduct(33)).toMatchObject({ id: 229, letter: 'b', totalXp: 1375 });
     expect(entranaGlassProduct(46)).toMatchObject({ id: 567, letter: 'c', totalXp: 1812.5 });
     expect(ENTRANA_SEAWEED_TOUR.length).toBe(10);
-    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1' })).toMatchObject({ telegrab: false, waitRespawn: false, relogRespawn: false, keepOrb: false });
+    expect(entranaGlassOptions({ MEMBERS: '1', SEAWEED_RELOG: '1' })).toMatchObject({ waitRespawn: false, relogRespawn: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TELEGRAB: '1', SEAWEED_WAIT: '1' })).toMatchObject({ telegrab: true, waitRespawn: true, keepOrb: false, keepMoltenGlass: false });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
     expect(entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '46' })).toMatchObject({ keepOrb: true, keepMoltenGlass: true });
@@ -206,19 +209,8 @@ test('entranaWalkBlowAction re-arms glassblowing after MoveClick, level-ups, and
     expect(entranaWalkBlowAction({ ...base, moltenGlass: 0, droppableCount: 0 })).toBe('wait');
 });
 
-test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
-    const emptySession: any = {
-        name: 'entrana-fixture',
-        tick: () => 0,
-        ended: new Promise(() => {}),
-        onTick: () => () => {},
-        sdk: { getState: () => ({ player: { lifeId: 1, worldX: 2822, worldZ: 3351, level: 0 }, bank: {}, shop: {}, interface: {}, groundItems: [], nearbyLocs: [] }), getInventory: () => [], getEquipment: () => [], getBankItems: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 13_034_431 },
-    };
-    await expect(runEntranaGlass(emptySession, entranaGlassOptions({}))).rejects.toThrow('MEMBERS=1 required');
-    expect(await runEntranaGlass(emptySession, entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' }))).toMatchObject({ ok: true, made: 0, ticks: 0 });
-
-    // Full 1-glass cycle already on Entrana with pipe + 1 empty bucket, finishing with returnPort=false.
-    let tick = 0;
+/** Entrana with a pipe and one empty bucket in the pack and one seaweed on the shore. `login` gives the same island a new session. */
+function entranaIsland() {
     let xp = 123_660;
     let pos = { worldX: 2822, worldZ: 3355, level: 0, lifeId: 1, respawnCount: 0, isDead: false };
     const counts: Record<number, number> = { 1785: 1, 1925: 1 };
@@ -231,73 +223,93 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
     };
     let glassWindowOpen = false;
     const groundItems = [{ id: 401, x: 2810, z: 3387, distance: 1 }];
-    const listeners = new Set<() => void>();
-    const step = (n = 1) => { for (let i = 0; i < n; i++) { tick++; for (const cb of [...listeners]) cb(); } };
+    // The session that is logged in: the ticks and the tick listeners of a session end with it.
+    let online = { tick: 0, listeners: new Set<() => void>() };
+    const step = (n = 1) => { for (let i = 0; i < n; i++) { online.tick++; for (const cb of [...online.listeners]) cb(); } };
     const nearbyLocs = [
         { id: 2728, x: 2822, z: 3351, distance: 1, level: 0 },
         { id: 2645, x: 2816, z: 3341, distance: 1, level: 0 },
         { id: 2781, x: 2833, z: 3351, distance: 1, level: 0 },
     ];
     const ticker = setInterval(() => step(), 5);
-    const s: any = {
-        name: 'entrana-loop',
-        tick: () => tick,
-        ended: new Promise(() => {}),
-        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
-        direct: async (a: any) => {
-            if (a?.type === 'walkTo') pos = { ...pos, worldX: a.x, worldZ: a.z };
-            step();
-            return { success: true };
-        },
-        sdk: {
-            getState: () => ({
-                player: pos,
-                bank: { isOpen: false },
-                shop: { isOpen: false },
-                interface: { isOpen: glassWindowOpen },
-                dialog: { isOpen: false, options: [] },
-                groundItems: [...groundItems],
-                nearbyLocs,
-            }),
-            getNearbyLocs: () => nearbyLocs,
-            getInventory: inv,
-            getEquipment: () => [],
-            getBankItems: () => [],
-            getSkill: (name: string) => (name === 'Hitpoints' ? { level: 50, baseLevel: 50 } : { level: 52, baseLevel: 52 }),
-            getSkillXp: () => xp,
-            getDialog: () => ({ isOpen: false, options: [] }),
-            sendCloseModal: async () => { glassWindowOpen = false; return { success: true }; },
-            sendUseItemOnLoc: async (slot: number, x: number, z: number, locId: number) => {
-                const item = inv().find(i => i.slot === slot)!;
-                if (locId === 2728 && item.id === 401) { counts[401]!--; counts[1781] = (counts[1781] ?? 0) + 1; }
-                else if (locId === 2645 && item.id === 1925) { counts[1925]!--; counts[1783] = (counts[1783] ?? 0) + 1; }
-                else if (locId === 2781 && item.id === 1783) { counts[1783]!--; counts[1781]!--; counts[1925] = (counts[1925] ?? 0) + 1; counts[1775] = (counts[1775] ?? 0) + 1; xp += 500; }
-                else throw Error(`unexpected useItemOnLoc ${item.id} on ${locId} at ${x},${z}`);
+    const login = (): any => {
+        const own = (online = { tick: 0, listeners: new Set<() => void>() });
+        return {
+            name: 'entrana-loop',
+            tick: () => own.tick,
+            ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { own.listeners.add(cb); return () => own.listeners.delete(cb); },
+            direct: async (a: any) => {
+                if (a?.type === 'walkTo') pos = { ...pos, worldX: a.x, worldZ: a.z };
                 step();
                 return { success: true };
             },
-            sendUseItemOnItem: async () => { glassWindowOpen = true; step(); return { success: true }; },
-            sendClickComponent: async () => {
-                glassWindowOpen = false;
-                counts[1775]!--;
-                counts[567] = (counts[567] ?? 0) + 1;
-                xp += 1312.5;
-                step(2);
-                return { success: true };
+            sdk: {
+                getState: () => ({
+                    player: pos,
+                    bank: { isOpen: false },
+                    shop: { isOpen: false },
+                    interface: { isOpen: glassWindowOpen },
+                    dialog: { isOpen: false, options: [] },
+                    groundItems: [...groundItems],
+                    nearbyLocs,
+                }),
+                getNearbyLocs: () => nearbyLocs,
+                getInventory: inv,
+                getEquipment: () => [],
+                getBankItems: () => [],
+                getSkill: (name: string) => (name === 'Hitpoints' ? { level: 50, baseLevel: 50 } : { level: 52, baseLevel: 52 }),
+                getSkillXp: () => xp,
+                getDialog: () => ({ isOpen: false, options: [] }),
+                sendCloseModal: async () => { glassWindowOpen = false; return { success: true }; },
+                sendUseItemOnLoc: async (slot: number, x: number, z: number, locId: number) => {
+                    const item = inv().find(i => i.slot === slot)!;
+                    if (locId === 2728 && item.id === 401) { counts[401]!--; counts[1781] = (counts[1781] ?? 0) + 1; }
+                    else if (locId === 2645 && item.id === 1925) { counts[1925]!--; counts[1783] = (counts[1783] ?? 0) + 1; }
+                    else if (locId === 2781 && item.id === 1783) { counts[1783]!--; counts[1781]!--; counts[1925] = (counts[1925] ?? 0) + 1; counts[1775] = (counts[1775] ?? 0) + 1; xp += 500; }
+                    else throw Error(`unexpected useItemOnLoc ${item.id} on ${locId} at ${x},${z}`);
+                    step();
+                    return { success: true };
+                },
+                sendUseItemOnItem: async () => { glassWindowOpen = true; step(); return { success: true }; },
+                sendClickComponent: async () => {
+                    glassWindowOpen = false;
+                    counts[1775]!--;
+                    counts[567] = (counts[567] ?? 0) + 1;
+                    xp += 1312.5;
+                    step(2);
+                    return { success: true };
+                },
             },
-        },
-        bot: {
-            pickupItem: async (g: any) => {
-                const idx = groundItems.indexOf(g);
-                if (idx >= 0) groundItems.splice(idx, 1);
-                counts[g.id] = (counts[g.id] ?? 0) + 1;
-                step();
-                return { success: true };
+            bot: {
+                pickupItem: async (g: any) => {
+                    const idx = groundItems.indexOf(g);
+                    if (idx >= 0) groundItems.splice(idx, 1);
+                    counts[g.id] = (counts[g.id] ?? 0) + 1;
+                    step();
+                    return { success: true };
+                },
+                dropItem: async (item: { id: number }) => { counts[item.id]!--; step(); return { success: true }; },
+                walkTo: async (x: number, z: number) => { pos = { ...pos, worldX: x, worldZ: z }; step(); return { success: true }; },
             },
-            dropItem: async (item: { id: number }) => { counts[item.id]!--; step(); return { success: true }; },
-            walkTo: async (x: number, z: number) => { pos = { ...pos, worldX: x, worldZ: z }; step(); return { success: true }; },
-        },
+        };
     };
+    return { s: login(), login, counts, groundItems, ticker };
+}
+
+test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, and executes full on-island cycle', async () => {
+    const emptySession: any = {
+        name: 'entrana-fixture',
+        tick: () => 0,
+        ended: new Promise(() => {}),
+        onTick: () => () => {},
+        sdk: { getState: () => ({ player: { lifeId: 1, worldX: 2822, worldZ: 3351, level: 0 }, bank: {}, shop: {}, interface: {}, groundItems: [], nearbyLocs: [] }), getInventory: () => [], getEquipment: () => [], getBankItems: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 13_034_431 },
+    };
+    await expect(runEntranaGlass(emptySession, entranaGlassOptions({}))).rejects.toThrow('MEMBERS=1 required');
+    expect(await runEntranaGlass(emptySession, entranaGlassOptions({ MEMBERS: '1', TARGET_LEVEL: '99' }))).toMatchObject({ ok: true, made: 0, ticks: 0 });
+
+    // Full 1-glass cycle already on Entrana with pipe + 1 empty bucket, finishing with returnPort=false.
+    const { s, counts, groundItems, ticker } = entranaIsland();
     try {
         const res = await runEntranaGlass(s, entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '1', BUCKETS: '1', RETURN_MAINLAND: '0', CAP: '500' }));
         expect(res).toMatchObject({ ok: true, made: 1, smelted: 1, filled: 1, cooked: 1, gatheredSeaweed: 1, xpGain: 1812.5 });
@@ -322,6 +334,62 @@ test('runEntranaGlass requires MEMBERS=1, exits immediately if at targetLevel, a
         expect(counts[567]).toBe(1);
         expect(counts[1775]).toBe(1);
         expect(counts[1925]).toBe(2);
+    } finally {
+        clearInterval(ticker);
+    }
+});
+
+test('entranaEmptyShore relogs for the respawn, goes on with the pack after two empty waits, and waits in game with no relog', () => {
+    const base = { held: 8, want: 13, relog: true, emptyRelogs: 0, respawnIn: SEAWEED_RESPAWN_TICKS, waitInGame: false };
+    expect(entranaEmptyShore(base)).toBe('relog');
+    // Another player took the respawn: one more wait, then the pack goes on.
+    expect(entranaEmptyShore({ ...base, emptyRelogs: EMPTY_SEAWEED_RELOGS - 1 })).toBe('relog');
+    expect(entranaEmptyShore({ ...base, emptyRelogs: EMPTY_SEAWEED_RELOGS })).toBe('cook');
+    expect(entranaEmptyShore({ ...base, held: 0, emptyRelogs: EMPTY_SEAWEED_RELOGS })).toBe('wait');
+    // 9 ticks in game cost no more than the relog.
+    expect(entranaEmptyShore({ ...base, respawnIn: 9 })).toBe('cook');
+    // No relog (the setting is off, or the live gate is shut): 6 seaweed leave the shore, the last cycle waits for the rest.
+    expect(entranaEmptyShore({ ...base, relog: false })).toBe('cook');
+    expect(entranaEmptyShore({ ...base, relog: false, held: 5 })).toBe('wait');
+    expect(entranaEmptyShore({ ...base, relog: false, waitInGame: true })).toBe('wait');
+});
+
+test('SEAWEED_RELOG logs out for the respawn, goes on with the new session and counts the ticks of both', async () => {
+    const island = entranaIsland();
+    const { counts, groundItems, login, ticker } = island;
+    counts[1925] = 2;
+    const sessions = [island.s];
+    const waits: number[] = [];
+    // The world while nobody is logged in: what each wait leaves at the shore.
+    const back = [[], [], [{ id: 401, x: 2810, z: 3387, distance: 1 }]];
+    const clock = (tick: () => number) => {
+        const t0 = tick();
+        let run = 0;
+        return { elapsed: () => tick() - t0 + run, dialTicks: 0, wait: async (n: number) => { run += n; waits.push(n); groundItems.push(...back[waits.length - 1]!); } };
+    };
+    const hook = (s: any) => {
+        setRelogHook(s, RELOG_LOGOUT, async () => {});
+        setRelogHook(s, RELOG_REOPEN, async () => {
+            await loginWaitOf(s.name)?.();
+            const next = login();
+            sessions.push(next);
+            hook(next);
+            return next;
+        });
+    };
+    hook(island.s);
+    try {
+        const o = entranaGlassOptions({ MEMBERS: '1', MAX_MAKE: '2', BUCKETS: '2', RETURN_MAINLAND: '0', SEAWEED_RELOG: '1', CAP: '900' });
+        const res = await runEntranaGlass(island.s, o, undefined, { clock });
+        // One seaweed picked, two waits with nothing back: cook it. The next visit starts empty and relogs once more.
+        expect(res).toMatchObject({ ok: true, made: 2, gatheredSeaweed: 2, cycles: 2, relogs: 3 });
+        expect(sessions).toHaveLength(4);
+        const ticks = sessions.reduce((sum, s) => sum + s.tick(), 0);
+        expect(Math.abs(res.ticks - ticks)).toBeLessThanOrEqual(2);
+        expect(res).toMatchObject({ boardTicks: res.ticks + 18 });
+        // Each wait ends after the respawn of the last pick, and never before a full respawn after an empty wait.
+        expect(waits.every(n => n > 0 && n <= SEAWEED_RESPAWN_TICKS + 2)).toBe(true);
+        expect(waits[1]).toBeGreaterThan(SEAWEED_RESPAWN_TICKS - 5);
     } finally {
         clearInterval(ticker);
     }
