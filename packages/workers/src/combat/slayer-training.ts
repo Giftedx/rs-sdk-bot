@@ -2067,9 +2067,9 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     return true;
 }
 
-// The rub of a games necklace lands 47 tiles from Turael, and the Falador Teleport 180. Turael gets one visit for each 1.7 million
-// Slayer XP (three whole rows: 5, 12 and 6 skips), and the necklace holds 8 charges.
-const NECKLACE_TICKS_PER_SKIP = 50, NECKLACE_XP_PER_SKIP = 1_700_000, NECKLACE_CHARGES = 8;
+// The rub of a games necklace lands 47 tiles from Turael, and the Falador Teleport 180. A whole row of 1.0 million Slayer XP
+// skips 5 to 15 tasks, and the necklace holds 8 charges.
+const NECKLACE_TICKS_PER_SKIP = 50, NECKLACE_XP_PER_SKIP = 130_000, NECKLACE_CHARGES = 8;
 /** Ticks that the necklace adds to the way to Chaeldar, by the parts that the bank lacks. */
 const NECKLACE_COST = { parts: 14, gem: 50, bar: 35 } as const;
 const HERQUIN = { x: 2945, z: 3335, level: 0 }, FALADOR_FURNACE = { x: 2974, z: 3369, level: 0 };

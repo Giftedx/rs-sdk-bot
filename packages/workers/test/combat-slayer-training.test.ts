@@ -1527,7 +1527,7 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
 
 test('the games necklace takes its parts from the bank, and the rest from the gem shop and the vault', () => {
     const plan = (owned: Record<number, number>, o: { remainingXp?: number; magic?: number } = {}) =>
-        planGamesNecklace({ remainingXp: 13_000_000, crafting: 99, magic: 70, ...o, count: id => owned[id] ?? 0 });
+        planGamesNecklace({ remainingXp: 1_000_000, crafting: 99, magic: 70, ...o, count: id => owned[id] ?? 0 });
     const kit = { 563: 50, 556: 200, 555: 40, 1597: 1, 564: 10 };
     const ids = (p: ReturnType<typeof plan>) => p?.parts.map(r => r.id);
     const full = plan({ ...kit, 2357: 1, 1607: 1 });
@@ -1540,8 +1540,8 @@ test('the games necklace takes its parts from the bank, and the rest from the ge
     expect(bare).toMatchObject({ gem: 'shop', bar: 'vault' });
     expect(ids(bare)).toEqual([1597, 564, 1755]);
     // The charges must pay for the way: near the end of the row only a full set of parts does.
-    expect(plan({ ...kit, 1755: 1 }, { remainingXp: 3_000_000 })).toBeNull();
-    expect(plan({ ...kit, 2357: 1, 1607: 1 }, { remainingXp: 3_000_000 })).not.toBeNull();
+    expect(plan({ ...kit, 1755: 1 }, { remainingXp: 250_000 })).toBeNull();
+    expect(plan({ ...kit, 2357: 1, 1607: 1 }, { remainingXp: 250_000 })).not.toBeNull();
     // An owned necklace of any charge, no mould, no Falador Teleport.
     expect(plan({ ...kit, 2357: 1, 1607: 1, 3867: 1 })).toBeNull();
     expect(plan({ ...kit, 1597: 0, 2357: 1, 1607: 1 })).toBeNull();
