@@ -289,7 +289,7 @@ try {
                         setMotherProt(13, true);
                     } else if (n && jrReady && !q.dialogOpen()) {
                         const spell = jrSpell();
-                        const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                        const inCombat = q.fighting(n);
                         if (spell && q.T() - jrAtkAt >= 5) {
                             jrAtkAt = q.T();
                             if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });
@@ -390,7 +390,7 @@ try {
                     kitePickedAt = q.T();
                 }
                 const spell = motherSpell(n.id);
-                const inCombat = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === n.index;
+                const inCombat = q.fighting(n);
                 if (spell && q.T() - lastCast >= 5 && edgeDist >= 2) {
                     lastCast = q.T(); casts++;
                     if (await q.wieldCastStaff(spell.runes)) await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: componentId(spell.comp), reason: 'SDK' });

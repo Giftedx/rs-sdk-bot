@@ -8,8 +8,7 @@ function crypt(hits: number, boxAt?: number) {
     let tick = 0, left = hits, stakedAt = -1, box = false, over = false, engaged = false;
     const sent: string[] = [];
     const q = {
-        s: { direct: async (a: { type: string }) => { sent.push(a.type); if (a.type === 'closeModal') box = false; return { success: true }; } },
-        attack: async () => { sent.push('interactNpc'); engaged = true; return { success: true }; },
+        s: { direct: async (a: { type: string }) => { sent.push(a.type); if (a.type === 'closeModal') box = false; else engaged = true; return { success: true }; } },
         guard: async () => {}, opLoc: async () => { sent.push('coffin'); }, dialogOpen: () => box,
         npc: () => (stakedAt < 0 ? { index: 4 } : undefined), engaged: () => engaged, has: (id: number) => id === STAKE && stakedAt < 0,
         waitTicks: async () => {

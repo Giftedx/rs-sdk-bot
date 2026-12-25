@@ -560,7 +560,7 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  const callbacks = new Set();
  const step = () => { tick++; for (const cb of callbacks) cb(); };
  let player = { lifeId: 1, respawnCount: 0, worldX: 3109, worldZ: 3167, level: 0 };
- let inventory = [], equipment = [];
+ let inventory = [];
  let magicLevel = 1, magicXp = 0;
  let walkFarMode = 'ok';
  const walkFarTargets = [];
@@ -605,12 +605,11 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
     gameMessages: [],
    }),
    getInventory: () => inventory,
-   getEquipment: () => equipment,
+   getEquipment: () => [],
    getDialog: () => ({ isOpen: false }),
    getSkill: name => name === 'Magic' ? { level: magicLevel, baseLevel: magicLevel } : { level: 10, baseLevel: 10 },
    getSkillXp: name => name === 'Magic' ? magicXp : 0,
   },
-  bot: { unequipItem: async item => { directActions.push({ type: 'unequip', id: item.id }); equipment = []; return { success: true }; } },
   direct: async action => {
    directActions.push(action);
    if (action?.type === 'clickComponent' && action.componentId !== 151) {
@@ -665,20 +664,6 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.equal(directActions.length, 1);
   assert.equal(player.worldX, 3221);
   assert.equal(player.worldZ, 3218);
-  // A bow with arrows shoots. An empty bow comes off before the blow, and other weapons stay on.
-  const bow = { id: 841, slot: 3, name: 'Shortbow' }, off = { type: 'unequip', id: 841 };
-  const blow = { type: 'interactNpc', npcIndex: 9, optionIndex: 1, reason: 'SDK' };
-  for (const [worn, sent] of [[[bow, { id: 884, slot: 13, name: 'Iron arrow', count: 1 }], [blow]], [[bow], [off, blow]], [[{ id: 1215, slot: 3, name: 'Dragon dagger' }], [blow]], [[], [blow]]]) {
-   equipment = worn;
-   directActions.length = 0;
-   await q.attack({ index: 9, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }] });
-   assert.deepEqual(directActions, sent);
-  }
-  // The server keeps the target of an empty bow, so the fight must click again.
-  player = { ...player, combat: { inCombat: true, targetType: 'npc', targetIndex: 9 } };
-  assert.deepEqual([q.engaged({ index: 9 }), q.engaged({ index: 9 })], [false, true]);
-  equipment = [bow];
-  assert.equal(q.engaged({ index: 9 }), false);
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {
@@ -2681,4 +2666,57 @@ test('the HP floor holds its eats and its escape while a scene locks the input',
   locked = true;
   expect(floor.isPlannedLowHp()).toBe(true);
  } finally { await q.dispose(); floor.stop(); }
+});
+
+test('an attack with a bow and an empty quiver takes the arrows of the pack, else the bow comes off first', async () => {
+ const { openQuest, emptyBow } = await import('./quest-lib');
+ const bow = { id: 841, count: 1, slot: 3 }, arrows = { id: 884, count: 5, slot: 0 }, worn = { id: 884, count: 5, slot: 13 };
+ expect(emptyBow([bow, worn], [], 99)).toBeUndefined();
+ expect(emptyBow([{ id: 1333, count: 1, slot: 3 }], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([bow], [arrows], 99)).toEqual({ bow, arrows });
+ expect(emptyBow([bow], [{ id: 385, count: 1 }], 99)).toEqual({ bow, arrows: undefined });
+
+ let tick = 20, equipment: any[] = [], inventory: any[] = [], combat: any = { inCombat: false };
+ const sent: string[] = [];
+ const ghast = { index: 9, id: 1053, name: 'Ghast', hp: 30, combatLevel: 30, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Attack', opIndex: 2 }] };
+ const session: any = {
+  name: 'EmptyBowBot', tick: () => tick, ended: new Promise(() => {}), onTick: () => () => {},
+  bot: {
+   equipItem: async (i: any) => { sent.push(`equip ${i.id}`); equipment.push({ ...i, slot: 13 }); inventory = inventory.filter(k => k !== i); return { success: true }; },
+   unequipItem: async (i: any) => { sent.push(`off ${i.id}`); equipment = equipment.filter(k => k !== i); inventory.push(i); return { success: true }; },
+  },
+  sdk: {
+   getState: () => ({ tick, inGame: true, player: { lifeId: 1, respawnCount: 0, worldX: 3430, worldZ: 3330, level: 0, hp: 99, maxHp: 99, combat },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 998458 }], inventory, equipment, nearbyNpcs: [ghast], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {} }),
+   getInventory: () => inventory, getEquipment: () => equipment,
+   getDialog: () => ({ isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(`${a.type} ${a.optionIndex}`); return { success: true }; },
+ };
+ const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ const attack = async (worn: any[], pack: any[]) => { equipment = worn; inventory = pack; sent.length = 0; await q.attack(ghast); return [...sent]; };
+ expect(await attack([bow], [])).toEqual(['off 841', 'interactNpc 2']);
+ expect(await attack([bow], [arrows])).toEqual(['equip 884', 'interactNpc 2']);
+ expect(await attack([bow, worn], [])).toEqual(['interactNpc 2']);
+ expect(await attack([bow], Array.from({ length: 28 }, (_, slot) => ({ id: 385, count: 1, slot })))).toEqual(['interactNpc 2']);
+ equipment = [bow]; inventory = []; sent.length = 0;
+ await q.s.direct({ type: 'interactNpc', npcIndex: 9, optionIndex: 1, reason: 'SDK' });
+ expect(sent).toEqual(['interactNpc 1']);
+ // q.attackNpc wields a bow for its arrows only: with none left the hands stay free from blow to blow.
+ equipment = []; inventory = [bow]; sent.length = 0;
+ await q.attackNpc(ghast); await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2', 'interactNpc 2']);
+ equipment = []; inventory = [bow, arrows]; sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent[0]).toBe('equip 841');
+ // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
+ combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
+ for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
+  equipment = [...kit]; q.engaged(ghast);
+  expect([q.fighting(ghast), q.engaged(ghast)]).toEqual([fights, fights]);
+ }
+ expect(q.fighting({ index: 8 })).toBe(false);
+ await q.dispose();
 });

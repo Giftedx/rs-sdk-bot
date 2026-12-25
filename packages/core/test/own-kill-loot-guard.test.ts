@@ -572,6 +572,80 @@ describe('OwnKillLootGuard on an Iron Man stage (server rule: another player\'s 
         expect(guard.canLoot(at([log]), log, 301)).toBe(true);
     });
 
+    // Waterfall Quest: Glarial's tomb refuses logs, so the six logs of the pack wait on the ground outside it. The server takes
+    // five drops in one tick.
+    describe('several of one item on one tile', () => {
+        const tomb = { x: 2557, z: 3444 }, log = { id: 1511, ...tomb, reachable: true, distance: 0 };
+        const outside = (slots: number[]): any => ({ tick: 650, player: { ...me, worldX: tomb.x, worldZ: tomb.z, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [],
+            inventory: [{ slot: 0, id: 590, count: 1 }, ...slots.map(slot => ({ slot, id: 1511, count: 1 }))], groundItems: [] });
+        const play = async (slots: number[], run: (session: ReturnType<typeof makeMockSession>, st: any, step: (tick: number, slots: number[], ground: any[]) => void) => Promise<void>) => {
+            const before = process.env.IRONMAN_ELIGIBLE;
+            process.env.IRONMAN_ELIGIBLE = '1';
+            try {
+                const st = outside(slots), session = makeMockSession(st);
+                const handle = attachOwnKillLootGuard(session, { log: () => {} });
+                session.stepTick(650);
+                await run(session, st, (tick, left, ground) => {
+                    st.inventory = outside(left).inventory;
+                    st.groundItems = ground;
+                    session.stepTick(tick);
+                });
+                handle.stop();
+            } finally {
+                if (before === undefined) delete process.env.IRONMAN_ELIGIBLE; else process.env.IRONMAN_ELIGIBLE = before;
+            }
+        };
+        const drop = async (session: any, slots: number[]) => { for (const slot of slots) await session.direct({ type: 'dropItem', slot, reason: 'SDK' }); };
+        const pile = (count: number) => Array.from({ length: count }, () => log);
+
+        test('the logs of one tick are the account\'s own, also after the way through the tomb', () => play([3, 4, 5, 6, 7, 8], async (session, st, step) => {
+            await drop(session, [3, 4, 5, 6, 7]);
+            step(651, [8], pile(5));
+            expect(canSessionLootGroundItem(session, log)).toBe(true);
+            await drop(session, [8]);
+            step(652, [], pile(6));
+            st.player = { ...st.player, worldX: 2554, worldZ: 9844 };
+            step(660, [], []);
+            st.player = { ...st.player, worldX: tomb.x, worldZ: tomb.z };
+            for (let left = 6; left > 0; left--) {
+                step(747 - left, [], pile(left));
+                const taken = await session.direct({ type: 'pickupItem', x: log.x, z: log.z, itemId: log.id, reason: 'SDK' });
+                expect(taken.success).toBe(true);
+            }
+        }));
+
+        test('one pile more than the account dropped blocks the tile', () => play([3, 4], async (session, _st, step) => {
+            await drop(session, [3, 4]);
+            step(651, [], pile(3));
+            expect(canSessionLootGroundItem(session, log)).toBe(false);
+        }));
+
+        test('the logs of the account do not name a log that lay there before', () => play([3, 4], async (session, _st, step) => {
+            step(651, [3, 4], pile(1));
+            await drop(session, [3, 4]);
+            step(652, [], pile(3));
+            expect(canSessionLootGroundItem(session, log)).toBe(false);
+        }));
+
+        // firemaking.rs2 light_logs_inv: the log goes to the ground first. A prayer click ends the light, and the log stays.
+        test('the log that a tinderbox click drops is the account\'s own, and the account may light it there', () => play([3, 4], async (session, _st, step) => {
+            await session.direct({ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 3, reason: 'SDK' });
+            step(651, [4], pile(1));
+            expect(canSessionLootGroundItem(session, log)).toBe(true);
+            const lit = await session.direct({ type: 'interactGroundItem', x: log.x, z: log.z, itemId: log.id, optionIndex: 4, reason: 'SDK' });
+            expect(lit.success).toBe(true);
+            step(652, [4], pile(2));
+            expect(canSessionLootGroundItem(session, log)).toBe(false);
+        }));
+
+        test('a log that shows later on the tile of a log that burnt at once is not the account\'s own', () => play([3, 4], async (session, _st, step) => {
+            await session.direct({ type: 'useItemOnItem', sourceSlot: 0, targetSlot: 3, reason: 'SDK' });
+            step(651, [4], []);
+            step(660, [4], pile(1));
+            expect(canSessionLootGroundItem(session, log)).toBe(false);
+        }));
+    });
+
     // Holy Grail (quest-grail.ts): the scimitar stays on the Port Sarim dock while the player sails to Entrana and back.
     const sword = { id: 1329, x: 3048, z: 3234, reachable: true, distance: 0 };
     const near = (ground: any[]) => ({ player: { ...me, worldX: 3048, worldZ: 3234, combat: undefined }, nearbyPlayers: [], nearbyNpcs: [], groundItems: ground });

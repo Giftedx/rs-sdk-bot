@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
+import { unsavedSeeds } from '../scripts/measure/route-probe';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
   const args = '--probe cooks-assistant --hydrate-run 12345678901';
@@ -245,4 +246,12 @@ test('the first log of a run is read alone, because gh stores the logs of the wh
   expect(await readEach([1, 2, 3], read)).toEqual([10, 20, 30]);
   expect(seen).toEqual([0, 0, 1]);
   expect(await readEach([], read)).toEqual([]);
+});
+
+test('a probe starts only the seeds that the saved run holds', () => {
+  const sha = 'd2509050f473f9c2d0f0a8c696b802de286504cb', held = (name: string, expired = false) => ({ name, expired });
+  const artifacts = [held(`route-chain-ironman-plan-stages-s7-${sha}`), held(`probe-inputs-ironman-plan-stages-s8-${sha}`), held(`route-chain-ironman-plan-stages-s10-${sha}`, true), held(`route-probe-s9-${sha}`)];
+  expect(unsavedSeeds('51725882558', '7,8', artifacts)).toBeUndefined();
+  expect(unsavedSeeds('51725882558', '7,9,10', artifacts)).toBe('run 51725882558 holds no save of seed 9, 10. It holds seed 7, 8.');
+  expect(unsavedSeeds('51725882558', '7', [])).toBe('run 51725882558 holds no save of seed 7. It holds no save at all.');
 });

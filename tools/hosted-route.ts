@@ -5,7 +5,7 @@
 //          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
 //   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
-//           account of the run that it hydrates from.
+//           account of the run that it hydrates from, and only the seeds that this run played.
 //   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
 //           --probe <present row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { mainCheckout } from '../packages/core/src/heavy-admission';
 import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
-import { parseHostedProbe, parseProbeArgs } from '../scripts/measure/route-probe';
+import { parseHostedProbe, parseProbeArgs, unsavedSeeds } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
 type Segment = { seed: number; i: number; id: string; ok: boolean; cached: boolean; ticks: number | null; ledger: { move: number; idle: number; dialog: number; anim: number } | null; result: string | null };
@@ -372,7 +372,12 @@ if (import.meta.main) {
       throw Error('--account needs the name of a live account and the route ironman-plan-stages');
     if (effectiveArgs.includes('--probe')) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
-      parseHostedProbe(effectiveArgs);
+      const saved = parseHostedProbe(effectiveArgs).run;
+      const unsaved = unsavedSeeds(saved, seeds, JSON.parse(gh(['api', `repos/${repo}/actions/runs/${saved}/artifacts?per_page=100`])).artifacts);
+      if (unsaved) {
+        console.error(`hosted-route: ${unsaved}`);
+        process.exit(2);
+      }
     }
     // The route table builds the order of this account when it loads (plan-stages.ts).
     if (account) process.env.IRONMAN_PLAN_ACCOUNT = account;

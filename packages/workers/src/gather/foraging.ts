@@ -467,6 +467,11 @@ const ASHES = 592;
 /** The two log spawns north of the Draynor bank (maps/m48_51.jm2), on the way to the shears. */
 const DRAYNOR_LOGS = { x: 3089, z: 3266 };
 
+/** The free slots that the fire kit still needs: the tinderbox and two logs. The ashes take the slot of the burned log. */
+export function fireKitSlots(items: readonly { id: number; count: number }[]): number {
+    return (countById(items, TINDERBOX) ? 0 : 1) + Math.max(0, 2 - countById(items, LOGS));
+}
+
 /** Takes a tinderbox from the Draynor bank and two logs of the spawn: one for the fire in the pen, one for Monk's Friend. */
 export async function takeFireKit(s: Session, stop: () => boolean): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -504,8 +509,14 @@ export async function lightFire(s: Session, stop: () => boolean): Promise<{ x: n
 /** Waits for the ashes of a fire that this account lit, and takes them. */
 export async function takeAshes(s: Session, fire: { x: number; z: number; tick: number }, stop: () => boolean): Promise<boolean> {
     const from = s.tick();
+    const seen = (state: any) => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z);
+    const p = s.sdk.getState()?.player;
+    // The last sheep can stand outside the pen, and the state holds the ground items of 15 tiles.
+    if (p && Math.max(Math.abs(p.worldX - fire.x), Math.abs(p.worldZ - fire.z)) > 3 && !seen(s.sdk.getState()).length) {
+        await walkPath(await sessionWalker(s), [{ x: fire.x, z: fire.z, tol: 2 }], { stop: () => stop() || seen(s.sdk.getState()).length > 0 });
+    }
     const raced = await raceObjTake(s, {
-        items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z),
+        items: seen,
         held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 20 - from), settleTicks: 6,
     });
     console.log(`WOOL_ASHES ${JSON.stringify({ result: raced.kind, waited: s.tick() - from, lit: from - fire.tick })}`);
@@ -895,8 +906,13 @@ export async function runWool(
             spun = cnt(/^ball of wool$/i);
             gathered = spun + cnt(/^wool$/i);
             const toShear = Math.max(0, questBalls - gathered), held = cnt(/^shears$/i);
-            if (opts.ashes && toShear && !countById(inv(), ASHES)) console.log(`WOOL_FIRE_KIT ${JSON.stringify({ ok: await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
-            if (28 - inv().length < toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
+            const slots = toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0);
+            if (opts.ashes && toShear && !countById(inv(), ASHES)) {
+                // The wool comes first: without room for both, the quest sweep fetches the ashes and the log.
+                const fits = 28 - inv().length >= slots + fireKitSlots(inv());
+                console.log(`WOOL_FIRE_KIT ${JSON.stringify({ fits, ok: fits && await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
+            }
+            if (28 - inv().length < slots) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
                 await walk(GROUND_SHEARS.x, GROUND_SHEARS.z);
@@ -1535,6 +1551,7 @@ export async function runSpawn(
     if (!Number.isSafeInteger(id) || !Number.isSafeInteger(target) || target < 1) {
         throw Error('usage: gather-spawn <item id> [target]');
     }
+    guardGatedSession(s);
     let start = s.tick();
     const inv = () => s.sdk.getInventory();
     const held = () => countById(inv(), id);
