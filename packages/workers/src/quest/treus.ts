@@ -116,11 +116,14 @@ export function treusTrackCross(npcs: readonly { x: number; z: number }[], north
 }
 
 // The ghost can fade on the final hit without advancing the quest. Reserve
-// healing for the walk to the east door even during a long round.
+// healing for the walk to the east door even during a long round. The walk takes 13 to 19 ticks, and the ghost attacks
+// once in 5 ticks for 10 at most under Protect from Missiles (hauntedmine_boss_ghost.rs2), so it costs 40 at most. A
+// limit of 95 ended two hosted fights with 91 and 92 left (cut sweep 51837585403, seed 9).
+export const TREUS_EXIT_RESERVE = 60;
 export function treusReserve(hp: number, pack: readonly {id: number; count: number}[], starting: boolean) {
     // Every meal the quest eater takes counts: MINE_FOOD first, then the bass and cakes the sweep stages (sweep-plan MEALS).
     const effective = hp + totalAvailableHeal(pack, resolveQuestFood(MINE_FOOD));
-    return { effective, leave: effective < (starting ? 155 : 95) };
+    return { effective, leave: effective < (starting ? 155 : TREUS_EXIT_RESERVE) };
 }
 
 // hauntedmine_boss_ghost.rs2 suspends the timer by the east door and removes

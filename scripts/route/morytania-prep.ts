@@ -1206,9 +1206,9 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-// The most that one Treus fight took: 12 of 12 fights with salmon alone (extra:sweep-hauntedmine-resume-8-boss) ate 0 to 8
-// salmon (heal 9) and kept 45 hitpoints or more of 99 (research/quest-points-board.md, Haunted Mine findings).
-export const TREUS_WORST_DAMAGE = 8 * 9 + (99 - 45);
+// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
+// (cut sweep 51837585403, seed 9), so about 165 to its end.
+export const TREUS_WORST_DAMAGE = 165;
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's

@@ -732,7 +732,9 @@ Findings:
   rounds); from the corner the walk to the key waits for the cart to leave the z 4456 track; 21 sharks (heal 20),
   eat at 55. The 6 final runs: hpMin 41-54, eats 1-11, 0-1 stuck-ghost rounds each. With salmon alone (heal 9) the fight won
   at 12 of 12 seeds: hpMin 45-56, eats 0-8 (`extra:sweep-hauntedmine-resume-8-boss`, hosted run 51783663433). So 14 owned salmon need
-  no shark trip (`TREUS_WORST_DAMAGE` in `scripts/route/morytania-prep.ts`).
+  no shark trip (`TREUS_WORST_DAMAGE` in `scripts/route/morytania-prep.ts`). Two fights with 129 points of fish took 131 and 134
+  damage before the ghost was down (cut sweep 51837585403, seed 9). The script leaves the room at 60 points of hitpoints plus
+  food (`TREUS_EXIT_RESERVE`): the walk to the door took 13 and 19 ticks there, and it costs 40 at most.
 - Agility 15 and Crafting 35 are journal text only; no script checks them (`hauntedmine_journal.rs2:77-81`; no
   `stat` check in the quest scripts). The quest XP is 22,000 Strength (`hauntedmine_crystals.rs2:54`); the RESULT
   `xp=` field did not show a Strength gain (not explained).
