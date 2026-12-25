@@ -7,6 +7,7 @@ import {
     clientHasNpcMatch,
     clientSceneHasLocInRange,
     hasLazyOwnGetter,
+    npcsInView,
     ownSplats,
     POISON_HITMARK,
     poisonSplat,
@@ -20,6 +21,15 @@ const client = (types: number[], ends: number[], cycle: number) => ({ localPlaye
 test('ownSplats lists the splats on screen and is null without splat data', () => {
     expect(ownSplats({})).toBeNull();
     expect(ownSplats(client([1, 2, 0, 0], [170, 90, 0, 0], 100))).toEqual([{ type: 1, end: 170 }]);
+});
+
+test('npcsInView takes the list of the client and leaves the lazy state unread', () => {
+    const into = [99];
+    const lazy = { get nearbyNpcs(): { index: number }[] { throw Error('read'); } };
+    npcsInView({ npcCount: 2, npcIds: Int32Array.of(5, 9, 11) }, lazy, into);
+    expect(into).toEqual([5, 9]);
+    npcsInView({}, { nearbyNpcs: [{ index: 3 }] }, into);
+    expect(into).toEqual([3]);
 });
 
 test('poisonSplat gives the end cycle of the newest poison splat on screen', () => {
