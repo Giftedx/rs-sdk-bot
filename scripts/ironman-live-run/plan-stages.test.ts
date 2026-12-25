@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, spareAlchFirstFarm, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -32,6 +32,7 @@ import {
 import { heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { nativeTeleport } from '../../packages/core/src/magic-data';
 import { PROFILES, shopRules, unitBound } from '../../packages/workers/src/market';
+import { fireKitSlots } from '../../packages/workers/src/gather/foraging';
 import { entranaTelegrabRunes } from '../../packages/workers/src/bank-artisan/crafting';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS, guildLawTarget } from '../../packages/workers/src/quest/legends-helpers';
 import { XP_99, evaluateStage, resumeStages, stageForScript, type KeyedState, type StageState } from './stage-receipt';
@@ -123,7 +124,22 @@ describe('the optimized-order stage plan', () => {
         expect(runeHolds('qp-fenkenstrain', order)).toEqual({});
         expect(quests('qp-frem-ikov-misc', order)).not.toContain('Throne of Miscellania');
         // The gold ring step comes with the quest.
-        expect(quests('qp-mid-late', order).slice(-2)).toEqual(['Throne of Miscellania', 'Throne of Miscellania']);
+        expect(quests('qp-mid-late', order).slice(-3)).toEqual(['Throne of Miscellania', 'Throne of Miscellania', undefined]);
+        // The dwarf cannon row starts beside Yanille: the store there sells the laws of the last quests for the spare dagger.
+        expect(texts('dwarf-cannon')[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=27 ');
+        expect((planRowSpec('dwarf-cannon', order.filter(r => r !== 'slayer-99')) as { steps: RowStep[] }).steps).toHaveLength(1);
+        // Two shops beside the end of a quest sell what the Morytania prep else makes or fetches.
+        expect(texts('qp-mid-late').at(-1)).toBe('scripts/route/morytania-prep.ts warhammer');
+        expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
+        // One wool visit serves Sheep Shearer and Prince Ali Rescue, who ends beside Dommik.
+        const free = texts('qp-free-late'), wool = free.indexOf('scripts/route/strict-wool.ts 23 ASHES=1');
+        expect(free.slice(wool + 1, wool + 6)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
+            'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
+        expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
+        // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
+        // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
+        expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
@@ -763,7 +779,9 @@ describe('the row runner rules', () => {
             purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
         expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240);
         expect(cost(1, [[1383, 1], [555, 40], [556, 620], [563, 20]])).toBe(16 * 240);
-        expect(cost(54, [[1383, 1], [555, 40], [556, 620]])).toBe(0);
+        expect(cost(54, [[1383, 1], [555, 17], [556, 300]])).toBe(0);
+        // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
+        expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
@@ -975,7 +993,7 @@ describe('the row runner rules', () => {
         // The shield never adds a farm. A row with no dagger prices it, until the XP left no longer pays for it.
         expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
         expect(price(at(28_300, false, 20_420))).toBe(price(live) + DRAGON_DAGGER_COINS);
-        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, questPoints: 200, hasLostCity: true });
+        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, craftingLevel: 1, questPoints: 200, hasLostCity: true });
         expect([buys(SLAYER_DAGGER_XP), buys(SLAYER_DAGGER_XP - 1)]).toEqual(['dragon_dagger', null]);
         expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 2 * 240);
         expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
@@ -986,6 +1004,12 @@ describe('the row runner rules', () => {
         expect(price(owns(SLAYER_ROW_LAWS, 300, 37_773))).toBe(30_500 + 6_800 + 21 * 240);
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 37_773))).toMatchObject({ short: 4_567 });
         expect(farm(owns(SLAYER_ROW_LAWS, 300, 42_340))).toBeNull();
+        // A sale that lacks only the first nature rune gets a short knight visit, not the farm of the whole bill.
+        const sale = (coins: number, pick: number) => parseStatusView({ name: 'Solo', skills: ['Thieving', 'Magic', 'Mining', 'Runecraft', 'Smithing'].map(name => ({ name, xp: XP_99 })),
+            inventory: [], bank: [{ id: 995, name: 'Coins', count: coins }, { id: 1275, name: 'Rune pickaxe', count: pick }, { id: 554, name: 'Fire rune', count: 75 }] }, 'Solo')!;
+        expect(spareAlchFirstFarm(sale(40, 1), { text: '', short: 39_000 })).toMatchObject({ short: 180, text: expect.stringContaining('TARGET_COINS=500') });
+        expect(spareAlchFirstFarm(sale(40, 0), { text: '', short: 39_000 })).toBeNull();
+        expect(spareAlchFirstFarm(sale(220, 1), { text: '', short: 39_000 })).toBeNull();
         expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:300` });
     });
 

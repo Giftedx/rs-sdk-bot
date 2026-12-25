@@ -331,12 +331,15 @@ export function placeOf(p: { x: number; z: number } | undefined | null): string 
 
 const PAGE_EVENTS = 160;
 /**
- * The newest events for the chat of the page. An event of an Iron Man run is a step code ("totem 4051"), and the race shows
- * that run: it leaves before the cut, so that it takes no place of another account.
+ * The events for the chat of the page, newest first. An event of an Iron Man run is a step code ("totem 4051"), and the
+ * race shows that run: it leaves before the cut, so that it takes no place of another account.
  */
-export function pageEvents<T extends { name: string; text: string }>(events: readonly T[], practice: ReadonlySet<string>) {
-    return events.filter(e => !isProtectedIronmanName(e.name)).slice(0, PAGE_EVENTS)
-        .map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: practice.has(e.name) }));
+export function chatEvents<T extends { name: string }>(newestFirst: readonly T[]): T[] {
+    return newestFirst.filter(e => !isProtectedIronmanName(e.name)).slice(0, PAGE_EVENTS);
+}
+/** A chat line shows its hour and no day, so the page gets the events of the last 24 hours only. */
+export function pageEvents<T extends { at: number; name: string; text: string }>(events: readonly T[], practice: ReadonlySet<string>, now: number) {
+    return events.filter(e => now - e.at < 86_400_000).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: practice.has(e.name) }));
 }
 const shortPhaseCache = new Map<string, string>();
 export function shortPhase(ph: string) {

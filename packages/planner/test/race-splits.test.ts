@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, blockPasses, BOARD_COUNT, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle, usualMiss, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
+import { bestRun, blockPasses, BOARD_COUNT, costWithoutLuck, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle, usualMiss, type DropHunt, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -152,6 +152,13 @@ describe('where the ticks went', () => {
         expect([like(500_000, 455_000), like(500_000, 440_000), like(0, 24_000), like(0, 26_000)]).toEqual(['B', 'C', 'B', 'C']);
     });
 
+    test('a run that skipped a row shows no pace for it', () => {
+        const skipped = pass('Skips', 'a', 0);
+        expect(best(['a'], [skipped, pass('Best', 'a', 100), pass('Me', 'a', 140)])).toEqual({ ticks: 100, rows: { a: { ticks: 100, account: 'Best' } } });
+        // Only this run played the row, so no pass tells how much of its time was waste.
+        expect(lostRows([pass('Me', 'a', 1_567)], goldPasses(['a'], [skipped]))).toEqual([]);
+    });
+
     test('rows that share work compare as one block, and the best block is one pass, not the sum of the row minimums', () => {
         const runs = [
             [pass('A', 'holy-grail', 1_000, xp({ defence: 0 })), pass('A', 'dragon-slayer', 3_000, { ...xp({ defence: 400_000 }), open: 12 })],
@@ -178,6 +185,32 @@ describe('where the ticks went', () => {
         expect(lost[0]).toEqual({ row: 'row-8', title: 'Row eight', ticks: 108, best: 100, bestBy: 'Best', open: 14, cost: 112 });
         const many = Array.from({ length: 12 }, (_, i) => `many-${i}`);
         expect(lostRows(many.map(row => pass('Me', row, 101)), goldPasses(many, many.map(row => pass('Best', row, 100))))).toHaveLength(8);
+    });
+
+    test('drop luck is a part of the lost ticks: the kills above those of the best pass for as many drops, at its pace', () => {
+        const hunt = (kills: number, ticks: number, drops = 3, item = 288) => ({ item, kills, drops, ticks });
+        const lost = (ticks: number, mine: DropHunt[], theirs: DropHunt[]) => lostRows([pass('Me', 'a', ticks, { hunts: mine })], goldPasses(['a'], [pass('Best', 'a', 1_696, { hunts: theirs })]))[0]!;
+        // 48 kills more take 637 ticks at the pace of the best pass, and the hunt took 543 ticks more.
+        const early = lost(2_307, [hunt(66, 782)], [hunt(18, 239)]);
+        expect(early).toEqual({ row: 'a', title: 'A', ticks: 2_307, best: 1_696, bestBy: 'Best', open: 20, cost: 611 * 20, luck: 543 });
+        expect(costWithoutLuck(early)).toBe(68 * 20);
+        // A slow hunt with as many kills is no luck. A hunt for more drops needs more kills.
+        expect(lost(2_307, [hunt(18, 782)], [hunt(18, 239)])).not.toHaveProperty('luck');
+        expect(lost(2_307, [hunt(36, 478, 6)], [hunt(18, 239)])).not.toHaveProperty('luck');
+        // Luck is no more than the lost ticks, and a drop that the best pass did not hunt tells nothing.
+        expect(lost(1_700, [hunt(66, 782)], [hunt(18, 239)]).luck).toBe(4);
+        expect(lost(2_307, [hunt(66, 782)], [hunt(18, 239, 3, 526)])).not.toHaveProperty('luck');
+        // A block has the hunts of its rows.
+        expect(blockPasses([pass('Me', 'holy-grail', 1, { hunts: [hunt(1, 2)] }), pass('Me', 'dragon-slayer', 1)])[0]!.hunts).toEqual([hunt(1, 2)]);
+    });
+
+    test('a row that is costly without its luck stays in the list, after the first eight by cost', () => {
+        const rows = Array.from({ length: 9 }, (_, i) => `row-${i}`), hunt = (kills: number, ticks: number) => [{ item: 1, kills, drops: 1, ticks }];
+        const gold = goldPasses(rows, rows.map(row => pass('Best', row, 100, { hunts: hunt(1, 10) })));
+        const mine = rows.map((row, i) => i < 8 ? pass('Me', row, 300 + i, { hunts: hunt(20, 200) }) : pass('Me', row, 150));
+        const lost = lostRows(mine, gold);
+        expect(lost.map(l => l.row)).toEqual(['row-7', 'row-6', 'row-5', 'row-4', 'row-3', 'row-2', 'row-1', 'row-0', 'row-8']);
+        expect(lost.toSorted((a, b) => costWithoutLuck(b) - costWithoutLuck(a))[0]!.row).toBe('row-8');
     });
 
     test('the row that runs counts as soon as it is over the best, when the plan gives it the same work', () => {

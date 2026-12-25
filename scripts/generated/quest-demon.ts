@@ -9,8 +9,10 @@
 // Benches: extra:sweep-demon-resume-*.
 import { openQuest } from './quest-lib';
 import { magicKit } from '../../packages/core/src/gather';
+import { canSessionLootGroundItem } from '../../packages/core/src/loot';
+import { walkFromBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
-import { TRAIBORN_KEY_POST_ADD_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, TRAIBORN_KEY_POST_ADD_DELAY_TICKS, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 
 const ARIS = { x: 3203, z: 3424 };
 const PRYSIN = { x: 3204, z: 3473 };
@@ -60,8 +62,31 @@ try {
         if (q.cnt(563) >= 2 && q.cnt(557) >= 1 && q.cnt(554) >= 1 && hasAir && (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 31) {
             await q.teleport('lumbridge teleport', 'magic:lumbridge_teleport', 3221, 3218);
         }
+        // The sweep leaves the bones in the bank when the runes of both teleports are in the pack (sweep-plan.ts demonBankBoneNeeds).
+        const bonesDue = 25, banked = (q.s.bankView?.() ?? []).reduce((n, i) => n + (i.id === ITEM.bones ? i.count : 0), 0);
+        if (q.cnt(ITEM.bones) < bonesDue && banked > 0) {
+            const from = q.T(), pack = bonesDue - banked;
+            for (let t = 0, last = -9; t < 160 && q.cnt(ITEM.bones) < pack; t++) {
+                const drop = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.bones && i.distance <= 12 && canSessionLootGroundItem(q.s, i));
+                const men = (q.st()?.nearbyNpcs ?? []).filter((n: any) => /^(man|woman)$/i.test(n.name) && n.distance <= 15 && n.reachable !== false && (n.hp ?? 1) > 0);
+                const self = (q.pos() as any)?.combat, mine = men.find((n: any) => self?.inCombat && n.index === self.targetIndex);
+                const free = men.filter((n: any) => !n.inCombat).sort((a: any, b: any) => a.distance - b.distance)[0];
+                if (q.T() - last >= 4) {
+                    if (drop) { last = q.T(); await q.s.direct({ type: 'pickupItem', x: drop.x, z: drop.z, itemId: drop.id, reason: 'SDK' }); }
+                    else if (mine ?? free) { last = q.T(); await q.attackNpc(mine ?? free, { keepTarget: true }); }
+                }
+                await q.waitTicks(1);
+            }
+            console.log(`DEMON_BONES ${JSON.stringify({ due: bonesDue, banked, held: q.cnt(ITEM.bones), ticks: q.T() - from })}`);
+            const bank = prepHandle(q);
+            await openBankChecked(bank, 'bones for Traiborn', { x: 3092, z: 3243, level: 0 });
+            // 25 bones and the rune stacks of the Varrock Teleport fill the 28 slots.
+            await depositAllExcept(bank, new Set([ITEM.bones, 563, 554, 556]));
+            for (let i = 0; i < 2 && q.cnt(ITEM.bones) < bonesDue; i++) await withdrawIdsChecked(bank, [{ id: ITEM.bones, amount: bonesDue - q.cnt(ITEM.bones) }]);
+            if (q.cnt(ITEM.bones) < bonesDue) await q.fail(`bones for Traiborn: ${q.cnt(ITEM.bones)} of ${bonesDue}`);
+        }
         // The tower doors are named by tile: the SDK walker took the bot round the outside of the west wall (trial 1).
-        await q.walk('to wizards tower', [{ x: 3109, z: 3168, tol: 1 }]);
+        await walkFromBank(q.s, () => q.walk('to wizards tower', [{ x: 3109, z: 3168, tol: 1 }]));
         await q.openDoor('tower door', 3109, 3166);
         await q.dash('tower hall', 3108, 3164, 1);
         await q.openDoor('stair room door', 3107, 3162);
@@ -83,6 +108,17 @@ try {
         q.milestone(28);
 
         // 4. Varrock Teleport (staff of air); Captain Rovin on level 2 of the palace (captain_rovin.rs2:27-45) gives key 2.
+        // The 25 bones left the runes in the bank. Draynor bank is 102 tiles from the tower and Varrock 340.
+        if (!q.canCast('magic:varrock_teleport') && (q.s.sdk.getSkill('Magic')?.level ?? 1) >= 25) {
+            const banked = (id: number) => (q.s.bankView?.() ?? []).reduce((n, i) => n + (i.id === id ? i.count : 0), 0);
+            const short = [{ id: 563, amount: 1 }, { id: 554, amount: 1 }, { id: 556, amount: 3 }].map(r => ({ id: r.id, amount: r.amount - q.cnt(r.id) })).filter(r => r.amount > 0);
+            if (short.every(r => banked(r.id) >= r.amount)) {
+                const bank = prepHandle(q);
+                await openBankChecked(bank, 'varrock teleport runes', { x: 3092, z: 3243, level: 0 });
+                await withdrawIdsChecked(bank, short);
+                await closeBankChecked(bank);
+            }
+        }
         await q.teleport('varrock teleport', 'magic:varrock_teleport', 3212, 3424);
     }
     if (FROM < 29 && !q.has(ITEM.key2)) {

@@ -956,3 +956,37 @@ test('a cook job leaves Morytania before its first planned walk',async()=>{
   await expect(leaveMorytaniaFirst(at(3549,3552))).rejects.toThrow('Morytania exit failed: pipe east trapdoor');
  }finally{leave.mockRestore();}
 });
+
+test('a fight with a bow may spend arrows, and no other worn item may change',()=>{
+ const bow={id:841,count:1,slot:3},arrows=(count:number,id=884)=>({id,count,slot:13});
+ const before=snapshot({equipment:[bow,arrows(6)]});
+ for(const checks of [hettyJobChecks,cookJobChecks]){
+  const worn=(equipment:CookJobSnapshot['equipment'])=>(checks as (b:CookJobSnapshot,a:CookJobSnapshot,p:any[])=>{equipment:boolean})(before,snapshot({equipment}),[]).equipment;
+  expect(worn([bow,arrows(6)])).toBe(true);
+  expect(worn([bow,arrows(4)])).toBe(true); // two shots at the rat: hosted run 51786872084, seed 7
+  expect(worn([bow])).toBe(true);
+  expect(worn([bow,arrows(7)])).toBe(false);
+  expect(worn([bow,arrows(6,886)])).toBe(false);
+  expect(worn([arrows(6)])).toBe(false);
+ }
+ expect(hettyJobChecks(snapshot(),snapshot({equipment:[arrows(1)]}),[]).equipment).toBe(false);
+});
+
+test('a bow with no arrow left may go into the pack, and the arrows of the pack may go into the quiver',()=>{
+ const bow={id:841,count:1,slot:3},held={id:841,count:1},arrows=(count:number)=>({id:884,count}),quiver=(count:number)=>({...arrows(count),slot:13});
+ for(const checks of [hettyJobChecks,cookJobChecks]){
+  const kept=(before:Partial<CookJobSnapshot>,after:Partial<CookJobSnapshot>)=>{
+   const r=(checks as (b:CookJobSnapshot,a:CookJobSnapshot,p:any[])=>{equipment:boolean;assets:boolean})(snapshot({pack:[],...before}),snapshot({pack:[],...after}),[]);
+   return r.equipment&&r.assets;
+  };
+  expect(kept({equipment:[bow]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow,quiver(1)]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow],pack:[arrows(5)]},{equipment:[bow,quiver(3)]})).toBe(true);
+  expect(kept({equipment:[bow,quiver(1)],pack:[arrows(5)]},{equipment:[bow,quiver(5)]})).toBe(true);
+  expect(kept({equipment:[bow],pack:[arrows(2)]},{pack:[held]})).toBe(true);
+  expect(kept({equipment:[bow]},{})).toBe(false); // the bow is gone
+  expect(kept({equipment:[bow],pack:[arrows(5)]},{equipment:[bow,quiver(6)]})).toBe(false);
+  expect(kept({equipment:[bow,quiver(6)]},{pack:[held],equipment:[quiver(6)]})).toBe(false);
+  expect(kept({equipment:[{...bow,id:1265}]},{pack:[{id:1265,count:1}]})).toBe(false); // no bow
+ }
+});

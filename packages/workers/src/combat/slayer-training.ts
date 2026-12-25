@@ -30,7 +30,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
-import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
+import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
@@ -64,7 +64,7 @@ const SLAYER_PACK_COINS = 15_000;
 export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
-const DRAMEN_STAFF = 772, DIAMOND = 1601;
+const DRAMEN_STAFF = 772, DIAMOND = 1601, UNCUT_DIAMOND = 1617;
 const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215, DRAGON_DAGGER_P = 1231, WEAPON_POISON = 187;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
 const CHAMP_GUILD_OUTSIDE = { x: 3191, z: 3363, level: 0 };
@@ -420,6 +420,15 @@ export function daggerPoisonSlots(pack: readonly { id: number; slot: number }[])
     return poison === undefined || dagger === undefined ? undefined : { poison, dagger };
 }
 
+/** The Crafting level that cuts a diamond (skill_crafting gem.struct). */
+const DIAMOND_CRAFTING = 43;
+/** What gives the cut diamond that the door of the Zanaris market takes (doorman.rs2): the diamond, or an uncut one and a
+ *  chisel. Undefined when the account has neither. */
+export function marketDiamond(count: (id: number) => number, crafting: number): readonly number[] | undefined {
+    if (count(DIAMOND) > 0) return [DIAMOND];
+    return count(UNCUT_DIAMOND) > 0 && count(CHISEL) > 0 && crafting >= DIAMOND_CRAFTING ? [UNCUT_DIAMOND, CHISEL] : undefined;
+}
+
 export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
 /** The coins that each upgrade takes. A rune purchase before it leaves them. */
 const weaponCoinsOf = (upgrade: SlayerWeaponUpgrade): number =>
@@ -431,6 +440,7 @@ export function chooseSlayerWeaponUpgrade(opts: {
     totalCoins: number;
     ownedIds: ReadonlySet<number>;
     attackLevel: number;
+    craftingLevel: number;
     questPoints: number;
     hasLostCity: boolean;
 }): SlayerWeaponUpgrade {
@@ -443,7 +453,7 @@ export function chooseSlayerWeaponUpgrade(opts: {
         && opts.attackLevel >= 60
         && opts.hasLostCity
         && opts.ownedIds.has(DRAMEN_STAFF)
-        && opts.ownedIds.has(DIAMOND)
+        && marketDiamond(id => Number(opts.ownedIds.has(id)), opts.craftingLevel)
     ) {
         return 'dragon_dagger';
     }
@@ -503,9 +513,11 @@ export function shouldFireSlayerSpec(
     return bar;
 }
 
-export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
+/** What a page says of the task. `open`: a master sees a task in progress and does not name it (slayer_master.rs2). */
+export function readSlayerTask(text: string): Task | 'unassigned' | 'open' | undefined {
     const line = text.toLowerCase().replace(/(?:\||\\n|\s)+/g, ' ');
     if (line.includes('you need something new to hunt.')) return 'unassigned';
+    if (line.includes("you're still hunting something")) return 'open';
     const first = /start you off hunting ([a-z ]+), you'll need to kill (\d+) of them/.exec(line);
     const next = /your new task is to kill (\d+) ([a-z ]+)\./.exec(line);
     const resume = /currently assigned to kill ([a-z ]+); only (\d+) more to go/.exec(line);
@@ -520,6 +532,8 @@ export function readSlayerTask(text: string): Task | 'unassigned' | undefined {
 
 const GEM_CHOICE = /^(how am i doing so far\?|that's all thanks\.?)$/i;
 const MASTER_CHOICE = /^(who are you\?|never heard of you\.*|wow, can you teach me\?|i need another assignment\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
+// Turael offers a new task in place of a hard one. Only a skip takes it.
+const KEEP_TASK = /^no, thanks\.?$/i;
 const SKIP_CHOICE = /^(i need another assignment\.?|yes, please\.?|no that's okay, i'll take a task from you\.?|okay, great!)$/i;
 
 const dialogueCursor = (s: Session) => Math.max(0, ...(s.sdk.getState()?.recentDialogs ?? []).map(d => d.observationId ?? 0));
@@ -532,33 +546,40 @@ export async function readSlayerDialogue(
     stop: () => boolean,
     cursor: number,
     opts?: { skip?: boolean; master?: MasterKey },
-): Promise<Task | 'unassigned'> {
-    let result: Task | 'unassigned' | undefined;
+): Promise<Task | 'unassigned' | 'open'> {
+    let result: Task | 'unassigned' | 'open' | undefined;
+    const read = (text: string) => {
+        const task = readSlayerTask(text);
+        // A skip goes on to the page with the new task.
+        if (task !== 'open' || !opts?.skip) result ??= task;
+    };
     let sent: string | undefined;
     let blankHeld = false;
-    let canRetryApproach = !gem;
+    let opened = gem, reacquired = false;
     const npcSpec = MASTERS[opts?.master ?? 'turael'];
     const choiceRe = gem ? GEM_CHOICE : (opts?.skip ? SKIP_CHOICE : MASTER_CHOICE);
     const start = s.tick();
+    let clickedAt = start;
     while (!stop() && s.tick() - start < 65) {
         for (const entry of s.sdk.getState()?.recentDialogs ?? []) {
             if ((entry.observationId ?? 0) > cursor) {
-                canRetryApproach = false;
-                result ??= readSlayerTask(entry.text.join(' '));
+                opened = true;
+                read(entry.text.join(' '));
             }
         }
         const d = s.sdk.getDialog();
         if (d?.isOpen) {
-            canRetryApproach = false;
+            opened = true;
             const text = [d.text, ...(d.allComponents ?? []).map(c => c.text)].filter(Boolean).join(' ');
-            result ??= readSlayerTask(text);
+            read(text);
             const page = d.pageId ?? JSON.stringify([text, d.options]);
             const streamingBlank = d.pageId == null && text === '' && d.options.length <= 1;
             const holdBlank = streamingBlank && !blankHeld;
             blankHeld = streamingBlank;
             const canClick = !d.isWaiting && sent !== page && !holdBlank;
             if (canClick) {
-                const choice = d.options.find(o => choiceRe.test(o.text.trim()));
+                const choice = d.options.find(o => choiceRe.test(o.text.trim()))
+                    ?? (gem || opts?.skip ? undefined : d.options.find(o => KEEP_TASK.test(o.text.trim())));
                 if (!choice && (d.options.length > 1 || (d.options.length && !/continue/i.test(d.options[0]!.text)))) {
                     throw Error('unexpected Slayer dialogue choices');
                 }
@@ -568,12 +589,17 @@ export async function readSlayerDialogue(
             }
         } else if (result) {
             return result;
-        } else if (canRetryApproach && s.tick() - start >= 6) {
-            // A moving master can keep the approach active without opening a page.
-            // Reacquire once, only before the first page, inside the original deadline.
-            const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
-            if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
-            canRetryApproach = false;
+        } else if (!opened) {
+            // A moving master can keep the approach active without opening a page: reacquire him once.
+            // Behind a wall of his house the server ends the approach with "I can't reach that!": click again for each one.
+            // Both only before the first page, inside the original deadline.
+            const refused = sawTargetRefusalMessage(s.sdk.getState()?.gameMessages, clickedAt) > 0;
+            if (refused || (!reacquired && s.tick() - start >= 6)) {
+                const npc = s.sdk.getState()?.nearbyNpcs.find(n => n.id === npcSpec.id && n.name === npcSpec.name);
+                if (!npc || !(await s.sdk.sendInteractNpc(npc.index, 1)).success) throw Error(npcSpec.name + ' approach lost');
+                reacquired ||= !refused;
+                clickedAt = s.tick();
+            }
         }
         await waitTicks(s, 1);
     }
@@ -1505,18 +1531,45 @@ async function talkToMaster(s: Session, masterKey: MasterKey, walk: Walk, stop: 
     const master = s.sdk.getState()?.nearbyNpcs.find(n => n.id === spec.id && n.name === spec.name);
     const cursor = dialogueCursor(s);
     if (!master || !(await s.sdk.sendInteractNpc(master.index, 1)).success) throw Error(spec.name + ' unavailable');
-    const task = await readSlayerDialogue(s, false, stop, cursor, { skip, master: masterKey });
-    if (task === 'unassigned' || !s.sdk.getInventory().some(i => i.id === GEM)) throw Error('missing Slayer task or enchanted gem');
+    let task = await readSlayerDialogue(s, false, stop, cursor, { skip, master: masterKey });
+    // An account that died with a task open has lost its gem, and only a gem names the task. Each master sells one.
+    if (task === 'open') {
+        await buySlayerGem(s, spec.name, stop);
+        task = await askSlayerGem(s, stop);
+    }
+    if (typeof task === 'string' || !s.sdk.getInventory().some(i => i.id === GEM)) throw Error('missing Slayer task or enchanted gem');
     return task;
 }
 
+/** Reads the open task from the enchanted gem in the pack. */
+async function askSlayerGem(s: Session, stop: () => boolean) {
+    const gem = s.sdk.getInventory().find(i => i.id === GEM), cursor = dialogueCursor(s);
+    if (!gem || !(await s.sdk.sendUseItem(gem.slot, 1)).success) throw Error('Slayer gem rejected');
+    return await readSlayerDialogue(s, true, stop, cursor);
+}
+
+/**
+ * Buys an enchanted gem (1 coin, slayershop.inv) from the master beside the account, unless the pack holds one.
+ * Cases extra:slayer-lost-gem-turael, extra:slayer-lost-gem-turael-hard and extra:slayer-lost-gem-vannaka.
+ */
+export async function buySlayerGem(s: Session, master: string, stop: () => boolean): Promise<void> {
+    const held = () => s.sdk.getInventory().some(i => i.id === GEM);
+    if (held()) return;
+    const opened = await openShopAgain(s, new RegExp(`^${master}$`, 'i'), stop);
+    if (!opened.success) throw Error(`Slayer gem shop unavailable ${master}: ${opened.message}`);
+    try {
+        const gem = s.sdk.getState()?.shop.shopItems.find(i => i.id === GEM);
+        if (gem) await s.bot.buyFromShop(gem, 1);
+        if (!gem || !await waitUntil(s, held, { timeoutTicks: 8 })) throw Error('Slayer gem purchase unobserved');
+    } finally { await s.bot.closeShop(); }
+    console.log(`SLAYER_GEM ${JSON.stringify({ master, bought: true })}`);
+}
+
 async function assignment(s: Session, walk: Walk, stop: () => boolean, resume: boolean, preferred: MasterKey): Promise<Task> {
-    const gem = s.sdk.getInventory().find(i => i.id === GEM);
+    const gem = s.sdk.getInventory().some(i => i.id === GEM);
     if (resume && gem) {
-        const cursor = dialogueCursor(s);
-        if (!(await s.sdk.sendUseItem(gem.slot, 1)).success) throw Error('Slayer gem rejected');
-        const active = await readSlayerDialogue(s, true, stop, cursor);
-        if (active !== 'unassigned') return active;
+        const active = await askSlayerGem(s, stop);
+        if (typeof active !== 'string') return active;
     }
     if (!gem && s.sdk.getInventory().length >= 28) throw Error('reserve one slot for the enchanted gem');
     return await talkToMaster(s, preferred, walk, stop, false);
@@ -1920,18 +1973,21 @@ async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<bool
  *  the pack kept 500 of 25,000 coins, and FastHaggis skipped 62 basilisks for a shield of 5,000. */
 export const daggerCoins = (held: number, banked: number): number => Math.max(0, Math.min(banked, DRAGON_DAGGER_COINS + SLAYER_PACK_COINS - held));
 
-/** Takes the staff, the diamond, the poison and the coins of the dagger. True when the pack holds what the market asks for. */
+/** Takes the staff, the diamond, the poison and the coins of the dagger, and cuts an uncut diamond. True when the pack holds what
+ *  the market asks for. */
 async function packDragonDagger(s: Session, walk: Walk, stop: () => boolean, extra: readonly { id: number; amount: number }[] = []): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const reqs = extra.filter(r => !held(r.id));
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
-    if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
+    const gem = marketDiamond(id => held(id) + countById(s.bankView?.() ?? [], id), s.sdk.getSkill('Crafting')?.level ?? 1) ?? [DIAMOND];
+    for (const id of gem) if (!held(id) && !reqs.some(r => r.id === id)) reqs.push({ id, amount: 1 });
     if (!held(WEAPON_POISON) && countById(s.bankView?.() ?? [], WEAPON_POISON) > 0) reqs.push({ id: WEAPON_POISON, amount: 1 });
     // Enough coins for the dagger in the pack need no bank stop.
     const coins = held(995) >= DRAGON_DAGGER_COINS && !reqs.length ? 0 : daggerCoins(held(995), countById(s.bankView?.() ?? [], 995));
     if (coins > 0) reqs.push({ id: 995, amount: coins });
     if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
+    if (!stop()) await joinItems(s, CHISEL, UNCUT_DIAMOND, DIAMOND);
     return (held(DRAMEN_STAFF) > 0 || worn(DRAMEN_STAFF)) && held(DIAMOND) > 0 && held(995) >= 30_060;
 }
 
@@ -2021,7 +2077,7 @@ function weaponUpgradeOf(s: Session, remainingXp: number): SlayerWeaponUpgrade {
     return chooseSlayerWeaponUpgrade({
         weaponId: eq.find(i => i.slot === 3)?.id, remainingXp, totalCoins: countById(inv, 995) + countById(bank, 995),
         ownedIds: new Set([...eq, ...inv, ...bank].map(i => i.id)),
-        attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, questPoints: questPointsOf(s),
+        attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, craftingLevel: s.sdk.getSkill('Crafting')?.level ?? 1, questPoints: questPointsOf(s),
         hasLostCity: (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete'),
     });
 }

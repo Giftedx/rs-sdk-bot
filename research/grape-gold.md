@@ -86,7 +86,8 @@ Live respawn at the roster count of 1,191 to 1,218: `floor(80 x (4000 - 1,218) /
 | Alone at one spawn, BANK_AT 26 | 26 / (25 x 57 + 97) = 0.0171 (the 80-tick bank trip is longer than the respawn) | **16.2** | 146k |
 | Shared with the 6 Cooks' Guild campers (1/7) | 0.0024 | **2.3** | 21k |
 
-Gold farmers: 9-15 coins per tick each (`research/learning-report.md`). A grape picker matches one farmer only
+Gold farmers: about 7 coins a tick each at the market knights and 12 at the west knight
+([goldfarm.md](goldfarm.md#the-refuge-rule)). A grape picker matches one farmer only
 when it is alone at a spawn, needs Cooking 32 and a chef's hat (or Phoenix Gang), and cannot scale: there are
 2 spawns of 1 grape in the game. The whole market sold 24 to 228 grapes per hour on the live server, which fits
 the 2 spawns (about 160 each per hour at most) already being taken.

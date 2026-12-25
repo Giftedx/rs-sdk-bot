@@ -1,7 +1,9 @@
 // Runs the test files of the given folders in several `bun test` processes at once and prints each shard's output.
-// Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref>] [--part i/n] <folder>...   (12 shards when not given)
+// Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref> [--list]] [--part i/n] <folder>...   (12 shards when not given)
 // The number of shards is n at most, capped by CPU capacity and memory above the floor (tools/heavy-admission.ts).
 // --changed runs only the test files that a change since <git ref> can reach (affectedTests below).
+// --list runs nothing: it prints the tests nearest to each changed file (nearestTests below), for a first local check.
+// Its folders are packages, scripts and tools when not given.
 // --part i/n runs part i of n of the files (partFiles below): CI runs the parts on n runners at once.
 // TEST_SHARDS_JUNIT=<path prefix> also writes a JUnit file for each shard, to measure the time of each file.
 // Windows uses a fresh process per file except for one audited batch of pure tests with fresh globals.
@@ -12,6 +14,7 @@ import { Glob } from 'bun';
 import { dirname, join, resolve, win32 } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
+import { killTree } from '../packages/core/src/proc';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
 import { auditedBatch, completeBatch, groupWindowsBatch, WINDOWS_BATCH } from './windows-test-batch';
 
@@ -337,6 +340,23 @@ export function references(file: string, base = root): string[] {
     return referencesFromText(file, text, base, existsSync);
 }
 
+// The test files to run first for each changed file: the test itself, else the tests that import or name it, else the
+// tests one file further away. The files that `affectedTests` adds because they scan whole folders stay out.
+export function nearestTests(tests: readonly string[], changed: readonly string[], base = root): Map<string, string[]> {
+    const out = new Map<string, string[]>(), direct = new Map(tests.map(t => [t, references(t, base)]));
+    const further = new Map<string, readonly string[]>();
+    const refs = (file: string) => {
+        if (!further.has(file)) further.set(file, /\.(?:tsx?|[cm]?js)$/.test(file) ? references(file, base) : []);
+        return further.get(file)!;
+    };
+    for (const file of changed) {
+        if (direct.has(file)) { out.set(file, [file]); continue; }
+        const near = tests.filter(t => direct.get(t)!.includes(file));
+        out.set(file, near.length ? near : tests.filter(t => direct.get(t)!.some(f => refs(f).includes(file))));
+    }
+    return out;
+}
+
 // The test files that a change to `changed` can reach: the test changed, it reaches a changed file through
 // `references`, or it (or an imported helper) scans files it does not name. `null` means every test, because a wide
 // file or bunfig preload (or a transitive dependency of a preload) changed.
@@ -486,18 +506,52 @@ function shardProcessEnv(): NodeJS.ProcessEnv {
     return cachedDirectGit.bin ? { ...env, [pathKey]: cachedDirectGit.bin + ';' + pathVal } : env;
 }
 
+// A test process over its limit hangs: the longest file has a cap of 140 s (tools/test-budget.json). Its process tree
+// ends, its files run again alone, and the output names them. Without a limit the job ends at its own limit and names none.
+export const hangLimitMs = (files: number) => 240_000 + 12_000 * Math.max(0, files - 1);
+const PIPE_GRACE_MS = 5_000;
+
+/** Runs `cmd` with its output as text. It ends at `limitMs` (`hung`), and it does not wait for a program that a test left behind with the output pipe open (`held`). */
+export async function runLimited(cmd: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; limitMs: number; graceMs?: number }): Promise<{ code: number; output: string; hung: boolean; held: boolean }> {
+    const child = Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const parts: [string, string] = ['', ''];
+    const readers = [child.stdout, child.stderr].map(stream => stream.getReader());
+    const read = Promise.all(readers.map(async (reader, i) => {
+        const text = new TextDecoder();
+        for (let r = await reader.read(); !r.done; r = await reader.read()) parts[i] += text.decode(r.value, { stream: true });
+        parts[i] += text.decode();
+    }));
+    // `answer`, or `late` when it does not come within `ms`.
+    const within = async <T>(answer: Promise<T>, ms: number, late: T): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { return await Promise.race([answer, new Promise<T>(done => { timer = setTimeout(done, ms, late); })]); } finally { clearTimeout(timer); }
+    };
+    const graceMs = opts.graceMs ?? PIPE_GRACE_MS;
+    let code = await within<number | null>(child.exited, opts.limitMs, null);
+    const hung = code === null;
+    if (hung) {
+        await killTree(child.pid);
+        code = await within<number | null>(child.exited, graceMs, null) || 1;
+    }
+    const held = await within(read.then(() => false), graceMs, true);
+    if (held) for (const reader of readers) void reader.cancel().catch(() => {});
+    return { code: code ?? 1, output: parts[0] + parts[1], hung, held };
+}
+
 async function runProcess(files: string[], isolated = false) {
     const junit = process.env.TEST_SHARDS_JUNIT;
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
     const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
     const t0 = performance.now();
     const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
-    const child = Bun.spawn(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: shardProcessEnv(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
-    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const ran = await runLimited(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: shardProcessEnv(), limitMs: hangLimitMs(files.length) });
     // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
     const elapsed = performance.now() - t0;
     if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: isolated ? Math.ceil(elapsed) : Math.round(elapsed), ...(isolated && { isolated }) }));
-    const output = out + err;
+    const note = ran.hung ? `\ntest-shards: HUNG ${files.join(' ')}: no end after ${hangLimitMs(files.length) / 1000} s, so its process was stopped\n`
+        : ran.held ? `\ntest-shards: ${files.join(' ')} left a program that holds the output pipe\n` : '';
+    const code = ran.code, output = ran.output + note;
+    if (ran.hung) return { code, output, unknownFailure: true, unknownFailedFiles: files };
     if (isolated) {
         const xml = resolve(root, `${name}.xml`);
         if (code || !existsSync(xml) || !completeBatch(readFileSync(xml, 'utf8'))) {
@@ -554,14 +608,18 @@ export function parsePorcelainPaths(raw: string): string[] {
 if (import.meta.main) {
     const argv = process.argv.slice(2);
     if (argv.includes('--help') || argv.includes('-h')) {
-        console.log('Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref>] [--part i/n] <folder>...');
+        console.log('Usage: bun tools/test-shards.ts [--shards n] [--changed <git ref> [--list]] [--part i/n] <folder>...');
         process.exit(0);
     }
+    const listAt = argv.indexOf('--list'), list = listAt >= 0;
+    if (list) argv.splice(listAt, 1);
     const at = argv.indexOf('--shards');
     const count = at >= 0 ? Number(argv.splice(at, 2)[1]) : 12;
     const refAt = argv.indexOf('--changed');
     const changedRef = refAt >= 0 ? argv.splice(refAt, 2)[1] : undefined;
     if (refAt >= 0 && !changedRef) throw new Error('--changed needs a git ref');
+    if (list && !changedRef) throw new Error('--list needs --changed <git ref>');
+    if (list && !argv.length) argv.push('./packages', './scripts', './tools');
     const partAt = argv.indexOf('--part');
     const part = partAt >= 0 ? parsePart(argv.splice(partAt, 2)[1]) : undefined;
     if (!Number.isSafeInteger(count) || count < 1 || !argv.length) throw new Error('usage: bun tools/test-shards.ts [--shards n] [--changed <ref>] [--part i/n] <folder>...');
@@ -582,8 +640,15 @@ if (import.meta.main) {
         if (!mergeBase) throw new Error(`--changed: no merge base with ${changedRef}`);
         const changed = [...new Set([
             ...gitRaw('diff', '--name-only', '--no-renames', mergeBase, 'HEAD').trim().split(/\r?\n/),
-            ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all')),
+            // An edit inside vendor/rs-sdk is no change of this repository: only a moved commit of it is one.
+            ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=dirty')),
         ])].filter(Boolean).map(f => f.replaceAll('\\', '/'));
+        if (list) {
+            const near = nearestTests(files, changed), alone = [...near].filter(([, tests]) => !tests.length).map(([file]) => file);
+            for (const file of [...new Set([...near.values()].flat())].sort()) console.log(`./${file}`);
+            if (alone.length) console.log(`test-shards: no test imports or names ${alone.join(', ')}`);
+            process.exit(0);
+        }
         const selected = affectedTests(files, changed);
         console.log(selected ? `test-shards: ${changed.length} changed files reach ${selected.length} of ${total} test files` : `test-shards: a wide file changed, so all ${total} test files run`);
         if (selected) files.splice(0, files.length, ...selected);

@@ -7,7 +7,7 @@
 // zombies, moss giants) and the falls (shadow spiders, skeletons, fire giants max hit about 7) have aggressive NPCs
 // with hunt range 1-2. The bot never fights; it eats a lobster at 7 HP or less.
 import type { Session } from '../../packages/core/src/inprocess';
-import { accountOf, countItems, finish, getWorld, openBot } from '../../packages/core/src/bot';
+import { accountOf, finish, getWorld, openBot } from '../../packages/core/src/bot';
 import { holdSessionEater } from '../../packages/core/src/sustain';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
@@ -42,11 +42,6 @@ const LOC = {
 const ITEM = { book: 292, golrieKey: 293, pebble: 294, amulet: 295, urn: 296, baxKey: 298, rope: 954, lobster: 379, air: 556, earth: 557, water: 555 };
 // waterfall_pillars.rs2: one air, earth and water rune on each of these six pillars sets bits 1-18.
 const PILLARS: [number, number][] = [[2569, 9910], [2569, 9912], [2569, 9914], [2562, 9910], [2562, 9912], [2562, 9914]];
-// Quest-helper path through the Tree Gnome Village maze, used only when one walkTo does not arrive.
-const MAZE: [number, number][] = [[2505, 3190], [2512, 3190], [2512, 3188], [2532, 3188], [2532, 3182], [2523, 3181], [2523, 3185], [2521, 3185],
-    [2520, 3179], [2514, 3179], [2514, 3177], [2527, 3177], [2527, 3179], [2529, 3179], [2529, 3177], [2531, 3177], [2531, 3179], [2533, 3179],
-    [2533, 3177], [2544, 3177], [2544, 3174], [2549, 3174], [2549, 3165], [2545, 3165], [2545, 3159], [2550, 3159], [2550, 3156], [2548, 3156],
-    [2548, 3145], [2538, 3145], [2538, 3150], [2541, 3150], [2541, 3148], [2544, 3148], [2544, 3150], [2545, 3150], [2545, 3155], [2533, 3156]];
 const LUMBRIDGE = { x: 3222, z: 3218 };
 // Max hits on the route before the fire giants are 3-5 (hobgoblins, zombies, skeletons, moss and giant skeletons,
 // shadow spiders). Each lobster can only fill 10 HP, so a low threshold makes the 10 lobsters last.
@@ -1038,14 +1033,14 @@ try {
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
-        // One pickup per tick, the next one sent as soon as the last stack lands.
+        // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
             const id = tombHoldIds.find(r => cnt(r) < (tombTargetCount.get(r) ?? 1))!;
-            const need = tombTargetCount.get(id) ?? 1;
+            const need = tombTargetCount.get(id) ?? 1, had = cnt(id);
             const g = (st()?.groundItems ?? []).filter((x: any) => x.id === id && (!MIGHTY || x.x === runeDrop.x && x.z === runeDrop.z && x.count === 6)).sort((a: any, b: any) => a.distance - b.distance)[0];
             if (g) await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
-            await waitUntil(s, () => cnt(id) >= need || died, { timeoutTicks: 3 });
+            await waitUntil(s, () => cnt(id) >= need || (g?.count === 1 && cnt(id) > had) || died, { timeoutTicks: 3 });
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);

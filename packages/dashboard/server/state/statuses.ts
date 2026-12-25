@@ -4,7 +4,7 @@ import { normalizeLegacySkills } from '../../fleet-view';
 import { trackFlow } from '../../flow';
 import { folderScan } from '../../folder-scan';
 import { isLocalServer } from '../../../core/src/localserver';
-import { append, FILES, NL, statusDirs, tailJsonl, type Status } from '../config';
+import { append, chatEvents, FILES, NL, statusDirs, tailJsonl, type Status } from '../config';
 import { trackResult } from './results';
 
 // A status file is parsed again only when its mtime changes; track() runs once per new winning version. The scans
@@ -98,10 +98,13 @@ const runStartCoins = new Map<string, number>();
 const sampleSessions = new Map<string, string>();
 const samples = new Map<string, Sample[]>();
 type Ev = { at: number; name: string; text: string };
-const events: Ev[] = tailJsonl<Ev>(FILES.events, 200).reverse();
+// The last events of the other accounts can lie behind thousands of a run.
+const EVENT_TAIL = 5_000;
+const eventTail = tailJsonl<Ev>(FILES.events, EVENT_TAIL).reverse();
+const events = chatEvents(eventTail);
 const lastPhase = new Map<string, string>();
 const phaseSince = new Map<string, { at: number; exact: boolean }>();
-for (const e of [...events].reverse()) phaseSince.set(e.name + NL + e.text, { at: e.at, exact: true });
+for (const e of eventTail.slice(0, 200).reverse()) phaseSince.set(e.name + NL + e.text, { at: e.at, exact: true });
 function track(s: Status) {
     trackFlow(flows, s);
     const session = JSON.stringify([s.server, s.started ?? null]);
@@ -132,13 +135,12 @@ function track(s: Status) {
         if (lastPhase.has(s.name)) {
             phaseSince.delete(s.name + NL + lastPhase.get(s.name));
             const ev = { at: s.at, name: s.name, text: ph };
-            events.unshift(ev);
+            events.splice(0, events.length, ...chatEvents([ev, ...events]));
             append(FILES.events, ev);
             phaseSince.set(s.name + NL + ph, { at: s.at, exact: true });
         } else if (!phaseSince.has(s.name + NL + ph)) phaseSince.set(s.name + NL + ph, { at: s.at, exact: false });
         if (phaseSince.size > 2048) phaseSince.delete(phaseSince.keys().next().value!);
         lastPhase.set(s.name, ph);
-        events.length = Math.min(events.length, 200);
     }
     trackResult(s);
 }

@@ -14,7 +14,6 @@ const HALGRIVE = { x: 2617, z: 3299 };
 const ORBON = { x: 2614, z: 3306 };
 const GATE = { id: 167, x: 2594, z: 3361 };                // plaguesheep_gater, east wall of 2594,3361
 const FURNACE = { id: 165, x: 2605, z: 3360 };
-const PROD_AT = { x: 2604, z: 3357 };                       // cattle prod floor spawn inside the pen
 const ITEM = { feed: 279, prod: 278, jacket: 284, trousers: 285 };
 const BONES: Record<number, number> = { 1: 280, 2: 281, 3: 282, 4: 283 };
 const SPAWN: Record<number, { x: number; z: number }> = { 1: { x: 2609, z: 3344 }, 2: { x: 2621, z: 3367 }, 3: { x: 2560, z: 3389 }, 4: { x: 2610, z: 3391 } };

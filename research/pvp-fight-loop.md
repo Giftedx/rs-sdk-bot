@@ -733,13 +733,6 @@ for each 100 ticks.
 - **The Berserker helm build has Defence 60.** The Fremennik Trials give 2,812.4 XP each in Attack, Defence,
   Strength and Hitpoints (`quest_viking`), 70,310 at the server's rate of 25: level 60 from level 1. So no build
   wears a Fremennik helm at Defence 45, and `zerker` is `dragon` with the Berserker helm.
-- **A build in the plan.** The `builds` object of `swarm.json` names a kit for an army account
-  (`"builds": { "<account>": "pure-pray" }`). `scripts/autopilot.ts` `buildCaps` turns each kit into its levels, and
-  `packages/planner/src/autopilot.ts` `buildBand` gives such an account only bands that train one skill and stop at
-  the level of the build: the cow and trooper bands with `TARGET_LEVEL` and no buried bones, and the held-bones
-  Prayer band with the level as its target. It refuses stock bands, kill-count bands, bought-bone bands and every
-  quest band that is not on the route of the kit ("Quest routes of the builds"). Evidence: `packages/planner/test/autopilot.test.ts`, `scripts/autopilot.test.ts`. Proof level: unit.
-- Gap: no live run of a build account under the planner.
 
 ### Quest routes of the builds
 
@@ -940,38 +933,24 @@ How a kit keeps its route:
   42. The 53,400 XP in Magic give Magic 63 and combat 41; split between Ranged and Magic they give level 58 in each
   and combat 39 (estimates from the curve, no run). The case `extra:upass-pure-iban` is marked `known`.
 
-Planner: `BUILD_QUESTS` in `packages/planner/src/autopilot.ts` holds the routes by kit name, `scripts/autopilot.ts`
-`buildQuests` and `buildBefore` give each account of the `builds` object the route of its kit and its levels before
-the route, and `buildBand` passes a quest band only when its quest is on that route and no skill of the account is
-over its level before the route. While a quest of the route is open, a training band stops at the level before the
-route. Every other quest band stays refused (Holy Grail: Prayer 80 and Defence 85). The planner has two quest bands
-for a build: `army-quest-lostcity` and `army-quest-fremennik` (the chain `drunkmonk,murder,viking`; a pilot; for
-build accounts only; it asks Prayer 43, Hitpoints 90, Fletching 25, and Attack 60 with Strength 60 or Strength 99). A build
-with Regicide on its route has four more bands, all pilots for build accounts only (`ROUTE_BEFORE` puts Underground
-Pass on that route): `army-thieve-50` and `army-agility-68` train to the two levels; `army-quest-upass` runs the
-chain `elena,biohazard,upass` and asks Ranged 99, Prayer 43, Hitpoints 90, Thieving 50, Agility 68, 5,000 coins, a
-magic shortbow, 600 rune arrows, 2 prayer potions and 12 meals; `army-quest-regicide` runs the chain
-`murder,regicide` (Murder Mystery gives the Crafting of the loom) after Underground Pass and asks Magic 51, the same
-bow pack, the runes of two teleports, 30 meals and `REGICIDE_PACK` (8 coal, a cooked rabbit, a limestone, 2 iron
-fire arrows, a pestle and mortar, 2 ropes). A quest band names the skills that its chain gives XP in (`gives`), and
-only those are held to the level before the route: Regicide is not refused for the Attack 61 that Underground Pass
-gave. `KIT_PRICE_CAPS` has every item of the two kits that the Grand Exchange lists for a use: the bow, the rune
-arrows, the prayer potions, the meals, the runes and coal (17,157 listed from 499). The bank snapshots of the sides
-hold 3 magic shortbows, 814 rune arrows and no prayer potion. The band
-`army-fletch-25` brings that Fletching level to a build with the quest on its route: a walk to the Ardougne north
-bank, then 210 headless arrows from 310 banked arrow shafts and 310 feathers with the fletching worker
-(`packages/workers/src/bank-artisan/fletching.ts`, mode `headless`). Practice: 210 arrows in 26 ticks and 5,250 XP, over the 4,863 of
-level 25 (`extra:fletch-headless-25`, one run). The worker does not walk: 25 tiles from the bank it ended "bank did
-not open", so the band has the walk step. The Grand Exchange lists no arrow shafts and no logs. The bank snapshots
-of the sides hold 42,000 arrow shafts (`local` 41,880) and 74,670 feathers, and the kit tier orders the band's
-items from a donor account.
+What the routes ask. No program gives an army account its route: a person or an agent starts each chain.
 
-Evidence: `scripts/pk-kits.test.ts` ("every kit has a quest route, and the planner holds the route of every build")
-fails when a kit wears an item whose quest gives a level over the kit, and when `BUILD_QUESTS` differs from
-`kitRoute`; `packages/planner/test/autopilot.test.ts` and `scripts/autopilot.test.ts` hold the planner rule. Proof
-level: unit, and practice for the Lost City run of `pure-pray`, the Fremennik runs of the two range tanks and the
-Underground Pass and Regicide runs of `pure-hally`, with their sweep cases and the two trainer cases, and the Mage
-Arena runs of `pure-god`.
+- The chain `drunkmonk,murder,viking` asks Prayer 43, Hitpoints 90, Fletching 25, and Attack 60 with Strength 60 or
+  Strength 99.
+- The chain `elena,biohazard,upass` asks Ranged 99, Prayer 43, Hitpoints 90, Thieving 50, Agility 68, 5,000 coins, a
+  magic shortbow, 600 rune arrows, 2 prayer potions and 12 meals.
+- The chain `murder,regicide` (Murder Mystery gives the Crafting of the loom) comes after Underground Pass. It asks
+  Magic 51, the same bow pack, the runes of two teleports, 30 meals, 8 coal, a cooked rabbit, a limestone, 2 iron fire
+  arrows, a pestle and mortar and 2 ropes.
+- Fletching 25 from level 1: 210 headless arrows from 310 arrow shafts and 310 feathers at a bank
+  (`packages/workers/src/bank-artisan/fletching.ts`, mode `headless`). Practice: 26 ticks and 5,250 XP, over the 4,863
+  of level 25 (`extra:fletch-headless-25`, one run). The worker does not walk: 25 tiles from the bank it ended "bank did
+  not open". The Grand Exchange lists no arrow shafts and no logs.
+
+Evidence: `scripts/pk-kits.test.ts` ("every kit has a valid quest route within level bounds") fails when a kit wears an
+item whose quest gives a level over the kit. Proof level: unit, and practice for the Lost City run of `pure-pray`, the
+Fremennik runs of the two range tanks and the Underground Pass and Regicide runs of `pure-hally`, with their sweep
+cases and the two trainer cases, and the Mage Arena runs of `pure-god`.
 
 Gaps:
 

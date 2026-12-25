@@ -198,7 +198,7 @@ What a strict account meets on this route, and what the route does about it:
   (npc_combat_melee.rs2:36). A camp or mine step ends when one attacks; the script kills it unarmed and tries again.
 - The Tourist Trap rolls skills that take items or Hitpoints on a fail. The dart takes 10 feathers a try and passes 85 of
   256 at Fletching 13, so the sweep packs 100 feathers (`rollQuestPack`). Each mine cart passes 101 of 256 at Agility 1,
-  so the script gives each cart 12 tries.
+  so the script gives each cart 24 tries.
 - Monkey Madness needs a gold bar and a ball of wool for the amulet, and no shop or spawn counts for the wool.
   `scripts/route/strict-wool.ts` spins one at Lumbridge; quest-mm.ts takes the bar and the wool from the Grand Tree
   bank and banks the rest of the pack before it buys the gnome meals.

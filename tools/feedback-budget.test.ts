@@ -362,7 +362,7 @@ describe('feedback-budget runtime breach enforcement and telemetry', () => {
     expect(splitAuditBreaches(breaches, true).warnings.map(b => b.kind)).toEqual(['cache_quota']);
 
     const md = formatTelemetrySummaryMarkdown(run.head_sha, rows, breaches, budget, { bytes: Math.round(GITHUB_CACHE_LIMIT_BYTES * 0.92), count: 7000 });
-    expect(md).toContain('BREACH');
+    expect(md).toContain('over cap');
     expect(md).toContain('92.0%');
     expect(md).toContain('Queue (s)');
 
@@ -489,6 +489,22 @@ describe('feedback-budget --audit-run enforces per-check caps from step times', 
     const source = readFileSync(join(import.meta.dir, 'feedback-budget.ts'), 'utf8');
     const audit = source.slice(source.indexOf("flagVal('--audit-run')"));
     expect(audit.slice(0, audit.indexOf('process.exit')).includes('evaluateAuditBreaches(')).toBe(true);
+  });
+
+  test('one slow machine is a warning, and a loop that is slow in two runs is fatal', () => {
+    const cap = budget.loops['windows (2..7)']!;
+    const windows = (part: number, boot: number, exec: number): JobTelemetry =>
+      ({ ...job(`windows (${part}, --no-checks --part ${part - 1}/20)`, {}), runner_boot_sec: boot, exec_sec: exec });
+    // The setup of one of three machines took 90 s longer, and its job did too.
+    expect(evaluateLoopBudgets([windows(3, 10, 40), windows(5, 12, 41), windows(8, 102, 131)], budget)).toEqual([]);
+    // A part whose own work is too long stays a breach on any machine.
+    expect(evaluateLoopBudgets([windows(3, 10, 40), windows(5, 12, 41), windows(8, 13, cap.wall_cap_sec + 9)], budget).map(b => b.actual)).toEqual([cap.wall_cap_sec + 8]);
+    const slow = [windows(3, cap.boot_cap_sec + 1, 40), windows(5, cap.boot_cap_sec + 2, 40), windows(8, 9, 40)];
+    const alone = evaluateAuditBreaches(slow, budget, yml, undefined, [windows(8, 9, 40)]);
+    expect(alone.map(b => b.kind)).toEqual(['loop_boot_unconfirmed']);
+    expect(splitAuditBreaches(alone, true)).toEqual({ fatal: [], warnings: alone });
+    const again = evaluateAuditBreaches(slow, budget, yml, undefined, [windows(5, cap.boot_cap_sec + 1, 40)]);
+    expect(splitAuditBreaches(again, true).fatal.map(b => b.kind)).toEqual(['loop_boot']);
   });
 
   test('the previous run is the latest completed, not cancelled run created before this one', () => {

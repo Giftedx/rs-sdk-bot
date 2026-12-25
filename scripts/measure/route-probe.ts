@@ -6,9 +6,9 @@ export const probeSetsOk = (sets: readonly string[]) => sets.every(s => PROBE_SE
 
 // The syntax parser also handles historical runs with other settings.
 export function parseProbeArgs(args: string) {
-  const match = /^--probe ([a-z0-9-]+(?:\.\.[a-z0-9-]+)?) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)$/.exec(args.trim());
+  const match = /^--probe ([a-z0-9-]+(?:\.\.[a-z0-9-]+)?) --hydrate-run ([1-9]\d{0,11})((?: --set [A-Z][A-Z0-9_]*=[A-Za-z0-9_.-]+)*)(?: --goods ([a-f0-9]{8}))?$/.exec(args.trim());
   if (!match) throw Error('expected --probe <stage> --hydrate-run <traced run id> [--set KEY=value ...]');
-  return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean) };
+  return { id: match[1]!, run: match[2]!, sets: match[3]!.split(' --set ').filter(Boolean), ...(match[4] ? { goods: match[4] } : {}) };
 }
 
 export function parseHostedProbe(args: string) {

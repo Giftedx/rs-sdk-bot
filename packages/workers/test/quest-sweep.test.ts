@@ -778,6 +778,15 @@ test('Clock Tower mainland entry sends bounded corridor clicks before any whole-
  }
 },30000);
 
+test('Clock Tower leaves the boats when the pack pays the Ardougne Teleport',()=>{
+ const start=presetFor('cog').position;
+ const acct=(o:Partial<Account>)=>({skills:{magic:99},items:['lawrune','waterrune'],counts:{lawrune:2,waterrune:2},varps:{},coins:112,unlocks:['complete:elenaquest'],questStages:{elenaquest:30},...o}) as Account;
+ expect(packSpellNear(acct({}),start)).toBe(true);
+ expect(packSpellNear(acct({counts:{lawrune:1,waterrune:2}}),start)).toBe(false);
+ expect(packSpellNear(acct({skills:{magic:50}}),start)).toBe(false);
+ expect(packSpellNear(acct({questStages:{},unlocks:[]}),start)).toBe(false);
+});
+
 test('Magic1 trophy holder leaves the controlled contest gate before walking to the west dwarf',async()=>{
  let player={worldX:2642,worldZ:3444,level:0},cross=true;
  const actions:string[]=[];
@@ -3284,7 +3293,7 @@ test('a surface walk whose straight line enters the Wilderness goes to the route
 });
 
 import {withExitRunes,needs as sweepNeeds,presetFor as sweepPreset} from '../src/quest/sweep';
-import { startBehindDoor } from '../src/quest/sweep-travel';
+import { packSpellNear, startBehindDoor } from '../src/quest/sweep-travel';
 test('Biohazard requires the runes of one Ardougne Teleport from the bank for an account that can cast it', () => {
  const food=sweepNeeds(sweepPreset('biohazard'),true,'biohazard');
  expect(food.get(563)).toBe(4);

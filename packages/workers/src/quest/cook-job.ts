@@ -7,11 +7,12 @@ import { depositPack } from '../../../core/src/deposit';
 import { BRONZE_PICKAXE } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
+import { GIANT_ARROWS, GIANT_BOWS } from '../../../core/src/ranged-tiers';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
-import { inSheepPen, SHEEP_PEN_GATE_ENTRY } from '../gather/foraging';
+import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
@@ -136,15 +137,43 @@ const sum = (items: readonly Item[], id: number) => {
 const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
+const WEAPON_SLOT = 3;
+const QUIVER_SLOT = 13;
+/**
+ * `before` with the change that a quest fight makes to a worn bow with no arrow left (emptyBow in scripts/generated/quest-lib.ts):
+ * the arrows of the pack go into the quiver, or the bow goes into the pack.
+ */
+const rearmed = (before: CookJobSnapshot, after: CookJobSnapshot): CookJobSnapshot => {
+    const bow = before.equipment.find((i) => i.slot === WEAPON_SLOT && GIANT_BOWS.some((t) => t.ids.includes(i.id)));
+    if (!bow) return before;
+    const off = !after.equipment.some((i) => i.slot === WEAPON_SLOT || i.slot === QUIVER_SLOT);
+    const arrows = before.pack.find((i) => GIANT_ARROWS.some((a) => a.id === i.id) && assets(after, i.id) < assets(before, i.id));
+    const quiver = before.equipment.filter((i) => i.slot === QUIVER_SLOT);
+    return {
+        ...before,
+        pack: [...before.pack.filter((i) => i !== arrows), ...(off ? [{ id: bow.id, count: 1 }] : [])],
+        equipment: [
+            ...before.equipment.filter((i) => i.slot !== QUIVER_SLOT && !(off && i === bow)),
+            ...(arrows ? [{ id: arrows.id, count: arrows.count + sum(quiver, arrows.id), slot: QUIVER_SLOT }] : quiver),
+        ],
+    };
+};
+/** Whether the account wears the same items after the job, apart from the items of `skip`. A fight with a bow spends arrows. */
+const sameWorn = (before: CookJobSnapshot, after: CookJobSnapshot, skip: readonly number[] = []) => {
+    const rows = (s: CookJobSnapshot, quiver: boolean) =>
+        s.equipment.filter((i) => !skip.includes(i.id) && (i.slot === QUIVER_SLOT) === quiver).sort((a, b) => a.slot - b.slot);
+    const had = rows(before, true)[0];
+    const has = rows(after, true)[0];
+    return JSON.stringify(rows(before, false)) === JSON.stringify(rows(after, false)) && (!has || (has.id === had?.id && has.count <= had.count));
+};
 
 // gained: items the job picks for a later quest; each must rise by the number of times it is listed. worn: items the job gains and wears
 // for a later quest; each must be worn once after and absent before. eaten: food ids that may only go down (the HP floor
 // eats them when a monster hits the account). equipped: items owned in pack/bank before and worn in equipment after.
 export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = [], equipped: readonly number[] = []) {
+    before = rearmed(before, after);
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten, ...equipped]);
-    const equipment = (s: CookJobSnapshot) =>
-        JSON.stringify([...s.equipment].filter((i) => !worn.includes(i.id) && !equipped.includes(i.id)).sort((a, b) => a.slot - b.slot));
     const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
     const equippedOk = equipped.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === assets(before, id) - 1);
     return {
@@ -162,7 +191,7 @@ export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, r
         assets: [...ids].filter((id) => !changed.has(id)).every((id) => assets(before, id) === assets(after, id)),
         gained: gained.every((id) => assets(after, id) === assets(before, id) + gained.filter((g) => g === id).length),
         eaten: eaten.every((id) => assets(after, id) <= assets(before, id)),
-        equipment: equipment(before) === equipment(after) && wornOk && equippedOk,
+        equipment: sameWorn(before, after, [...worn, ...equipped]) && wornOk && equippedOk,
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };
@@ -236,7 +265,6 @@ const FRED_ONIONS_WEST = { x: 3188, z: 3268, tol: 1 };
 // routeBankFirst serves a route whose next quest is Sheep Shearer: from the mill the job picks the m49_51 ground
 // shears, walks to Draynor bank (rev 289 has no Lumbridge castle bank) and banks the starter kit, then completes the
 // quest and ends in the kitchen. The pack then holds the shears, the food and the axe, and room for 24 wool.
-const SHEARS_SPAWN = { x: 3152, z: 3306, id: 1735 };
 const BANK_FIRST_KEEP = new Set([1944, 1927, 1933, 1735, 2309, 315, 1351]);
 // routeUrhney (on top of routeBankFirst) serves a route whose Restless Ghost an earlier segment started with Father
 // Aereck (stage 1): from Draynor bank the job takes the Amulet of Ghostspeak from Father Urhney (stage 2,
@@ -466,14 +494,11 @@ export async function runQuestCookJob(
         };
         let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
         const pickShears = async () => {
-            const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 2 }, { deadline, stop: halt });
+            const toShears = await walkPlanned(s, { x: GROUND_SHEARS.x, z: GROUND_SHEARS.z, tol: 2 }, { deadline, stop: halt });
             guard();
             if (!toShears.ok) throw Error('Cook shears walk: ' + toShears.detail);
-            const held = sum(pack(), SHEARS_SPAWN.id);
-            const visible = () => !!s.sdk.getState()?.groundItems.some((i) => i.id === SHEARS_SPAWN.id && i.x === SHEARS_SPAWN.x && i.z === SHEARS_SPAWN.z);
-            if (!(await wait(visible, 60))) throw Error('Cook ground shears unavailable');
-            await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
-            if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
+            await takeGroundShears(s, halt);
+            guard();
         };
         const pickKnife = () => takeLumbridgeKnife(s, async (to) => {
             const near = await walkPlanned(s, to, { deadline, stop: halt });
@@ -593,7 +618,7 @@ export async function runQuestCookJob(
             const escapedAt = new Map<number, number>();
             while (wool() - start < PEN_WOOL) {
                 guard();
-                const shears = pack().find((i) => i.id === SHEARS_SPAWN.id);
+                const shears = pack().find((i) => i.id === GROUND_SHEARS.id);
                 if (!shears) throw Error('Cook pen shears missing');
                 const remaining = PEN_WOOL - (wool() - start);
                 const sheep = pickCookPenSheep(s.sdk.getState()?.nearbyNpcs, escapedAt, s.tick(), remaining);
@@ -742,7 +767,7 @@ export async function runQuestCookJob(
                 before,
                 after,
                 true,
-                [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])],
+                [GROUND_SHEARS.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])],
                 routeUrhney ? [GHOST_AMULET] : [],
                 westFirst ? STARTER_FOOD : [],
                 wearPickaxe ? [BRONZE_PICKAXE] : [],
@@ -805,6 +830,7 @@ export function hettyJobChecks(
     travel: HettyTravelDebit[] = [],
     requireBank = true,
 ) {
+    before = rearmed(before, after);
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const owned = (id: number) => assets(before, id);
     const left = (id: number) => assets(after, id);
@@ -812,7 +838,6 @@ export function hettyJobChecks(
     const meat = [2146, 2142, 2132].every((id) => !owned(id)) ? 1 : 0;
     const selected = owned(2146) ? 2146 : owned(2142) ? 2142 : owned(2132) ? 2132 : 0;
     const debit = purchases.reduce((n, p) => n + p.coins, 0);
-    const equipment = (s: CookJobSnapshot) => JSON.stringify([...s.equipment].sort((a, b) => a.slot - b.slot));
     return {
         entry: before.quest === 'not started' || before.quest === 'started',
         identity: before.account.toLowerCase() === after.account.toLowerCase(),
@@ -829,7 +854,7 @@ export function hettyJobChecks(
             [1957, 221, 300].every((id) => left(id) === Math.max(0, owned(id) - 1)) &&
             [2146, 2142, 2132].every((id) => left(id) === owned(id) - (selected === id ? 1 : 0)),
         assets: [...ids].filter((id) => ![995, 1957, 221, 300, 2146, 2142, 2132].includes(id)).every((id) => owned(id) === left(id)),
-        equipment: equipment(before) === equipment(after),
+        equipment: sameWorn(before, after),
         alive: after.hp > 0 && after.lifeId === before.lifeId && after.respawns === before.respawns,
         ...(requireBank ? { bank: after.bankGeneration > before.bankGeneration } : {}),
     };

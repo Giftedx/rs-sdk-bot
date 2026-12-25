@@ -1,6 +1,5 @@
 // Consolidated woodcutting module: Seers yews / Draynor oak & normal, Edgeville oaks, Lumbridge supply logs->shafts, and basic chop loop.
 import { isFleetAccountName } from '../../../core/src/account-name';
-import { existsSync } from 'node:fs';
 import { accountOf, countItems, finish, getWorld, openBot, settle } from '../../../core/src/bot';
 import {
     depositBatchFast,
@@ -265,7 +264,6 @@ const AXE_ID_SET = new Set<number>(WOODCUTTING_AXES_DESC);
 const CHOP_OP_RE = /^chop/i;
 const CHOP_DOWN_OP_RE = /^chop down$/i;
 const TREE_RE = /^tree$/i;
-const WC_FOOD_RE = /^(shrimps|bread|trout|salmon|lobster|cooked chicken)$/i;
 const WC_BANK_FOOD_RE = /^(bread|shrimps|trout|salmon|cooked chicken)$/i;
 const WC_KEEP_ITEM_RE = /axe$|^(shrimps|bread|trout|salmon|lobster|cooked chicken)$/i;
 

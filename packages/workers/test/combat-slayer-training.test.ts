@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -43,6 +43,7 @@ test('assignment lines cover first, repeat and gem recovery with wrapped names',
     expect(readSlayerTask("Excellent, you're doing great. Your new task is to kill 12 Kalphite.")).toEqual({ name: 'kalphite', left: 12 });
     expect(readSlayerTask("You're currently assigned to kill cave crawlers; only 8 more to go.")).toEqual({ name: 'cave crawlers', left: 8 });
     expect(readSlayerTask('You need something new to hunt.')).toBe('unassigned');
+    expect(readSlayerTask("You're still hunting something; come back when you've finished your task.")).toBe('open');
     expect(readSlayerTask('I need another assignment.')).toBeUndefined();
     expect(() => readSlayerTask('Your new task is to kill 18 Dragons.')).toThrow('unsupported');
     expect(() => readSlayerTask('Your new task is to kill 0 Bears.')).toThrow('unsupported');
@@ -73,6 +74,59 @@ test('first assignment and repeat assignment both use observed text and send a s
     }
 });
 
+// Stop test of the Slayer row at 10%, seed 7: the account died with 85 hellhounds left and lost its gem. The master named no
+// task, and the row ended with `Slayer assignment not observed`.
+test('a master who sees an open task ends the talk, Turael with "No, thanks.", and a skip still takes the new task', async () => {
+    const talk = async (pages: { text: string; choices?: string[] }[], opts?: { skip?: boolean; master?: 'turael' | 'vannaka' }) => {
+        let tick = 0;
+        const clicks: string[] = [], at = () => pages[Math.floor(tick / 2)];
+        const session = {
+            tick: () => tick,
+            onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+            sdk: {
+                getState: () => ({ recentDialogs: [] }),
+                getDialog: () => {
+                    const page = at();
+                    return page ? { isOpen: true, text: page.text, pageId: page.text, options: (page.choices ?? ['Click here to continue']).map((text, index) => ({ index, text })) } : null;
+                },
+                clickDialogByText: async (choice: string) => { clicks.push(choice); return { success: true }; },
+                sendClickDialog: async () => ({ success: true }),
+            },
+        } as unknown as Session;
+        return { task: await readSlayerDialogue(session, false, () => false, 0, opts), clicks };
+    };
+    const ask = { text: 'Select an option', choices: ['I need another assignment.', 'Er...nothing...'] };
+    const open = "You're still hunting something; come back when you've finished your task.";
+    expect(await talk([ask, { text: open }], { master: 'vannaka' })).toEqual({ task: 'open', clicks: ['I need another assignment.'] });
+    const hard = [ask, { text: "You're still hunting something, although it's a tougher assignment than I'd normally give..." }, { text: 'Choose', choices: ['Yes, please.', 'No, thanks.'] }];
+    expect(await talk(hard)).toEqual({ task: 'open', clicks: ['I need another assignment.', 'No, thanks.'] });
+    expect(await talk([...hard, { text: 'Your new task is to kill 25 Bears.' }], { skip: true }))
+        .toEqual({ task: { name: 'bears', left: 25 }, clicks: ['I need another assignment.', 'Yes, please.'] });
+});
+
+test('a new enchanted gem comes from the shop of the master, and a held gem costs nothing', async () => {
+    const calls: unknown[] = [];
+    let pack: { id: number }[] = [], stock = [{ id: 4155, count: 50, buyPrice: 1 }], tick = 0;
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: { getInventory: () => pack, getState: () => ({ shop: { shopItems: stock } }) },
+        bot: {
+            openShop: async (shop: RegExp) => { calls.push(shop.source); return { success: true, message: '' }; },
+            buyFromShop: async (item: { id: number }, count: number) => { calls.push([item.id, count]); pack = [{ id: item.id }]; },
+            closeShop: async () => { calls.push('close'); },
+        },
+    } as unknown as Session;
+    await buySlayerGem(session, 'Vannaka', () => false);
+    expect(calls).toEqual(['^Vannaka$', [4155, 1], 'close']);
+    await buySlayerGem(session, 'Vannaka', () => false);
+    expect(calls).toHaveLength(3);
+    pack = [];
+    stock = [];
+    await expect(buySlayerGem(session, 'Vannaka', () => false)).rejects.toThrow('gem purchase unobserved');
+    expect(calls.at(-1)).toBe('close');
+});
+
 test('a silent approach can reacquire Turael once without repeating any dialogue page', async () => {
     let tick = 0;
     const calls: number[] = [];
@@ -88,6 +142,61 @@ test('a silent approach can reacquire Turael once without repeating any dialogue
     } as unknown as Session;
     expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
     expect(calls).toEqual([6, 45, 1]);
+});
+
+// Hosted run 51772684753 seed 9, ticks 1014 to 1079: Turael walks along the wall of his house. The first Talk opens no page,
+// the second one ends with "I can't reach that!", and the master stays on the far side of the wall for two more clicks.
+test('a master behind a wall gets one more click for each refusal of the server', async () => {
+    let tick = 0;
+    const clicks: number[] = [], refusals: number[] = [];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) {
+            queueMicrotask(() => {
+                tick++;
+                if ([9, 11, 13].includes(tick)) refusals.push(tick);
+                cb();
+            });
+            return () => {};
+        },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: [{ tick: -3, text: "I can't reach that!" }, ...refusals.map(t => ({ tick: t, text: "I can't reach that!" }))],
+                recentDialogs: tick < 16 ? [] : [{ observationId: 11, text: ['Your new task is to kill 18 Rats.'] }],
+            }),
+            getDialog: () => null,
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10)).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([6, 9, 11, 13]);
+});
+
+// A skip reads no result from the page of an open task. No page is open for some ticks after it, and a refusal can come late.
+test.each(['dialog', 'list'])('the page of an open task ends the approach: no click after it (page in the %s)', async source => {
+    let tick = 0;
+    const clicks: number[] = [], pages = [{ from: 3, to: 4, text: "You're still hunting something, although it's a tougher assignment than I'd normally give..." },
+        { from: 12, to: 13, text: 'Your new task is to kill 18 Rats.' }];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: tick < 7 ? [] : [{ tick: 7, text: "I can't reach that!" }],
+                recentDialogs: source === 'dialog' ? [] : pages.flatMap((p, i) => (tick < p.from ? [] : [{ observationId: 11 + i, text: [p.text] }])),
+            }),
+            getDialog: () => {
+                const i = source === 'dialog' ? pages.findIndex(p => tick >= p.from && tick <= p.to) : -1;
+                return i < 0 ? null : { isOpen: true, pageId: String(i), text: pages[i]!.text, options: [{ index: 0, text: 'Click here to continue' }] };
+            },
+            sendClickDialog: async () => ({ success: true }),
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10, { skip: true })).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([]);
 });
 
 test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the six Lumbridge rats on the near side of the wall', () => {
@@ -883,13 +992,18 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
 
     // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
-    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, craftingLevel: 1, questPoints: 147, hasLostCity: true };
     expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 32_500 })).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772]) })).toBe('rune_sword'); // missing Diamond -> Rune sword
+    // The market door takes a cut diamond. The account cuts its own when it has a chisel and Crafting 43.
+    const uncut = { ...ddsReady, ownedIds: new Set([1329, 772, 1617, 1755]) };
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 43 })).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 42 })).toBe('rune_sword');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 99, ownedIds: new Set([1329, 772, 1617]) })).toBe('rune_sword'); // no chisel
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 16_000 })).toBeNull(); // e.g. live IronHaggis ~16k gp keeps banked weapon
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000, questPoints: 20 })).toBe('adamant_sword'); // <32 QP -> Adamant sword
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, remainingXp: 50_000 })).toBeNull(); // near 99 -> skip trip
@@ -1557,6 +1671,8 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 2195, cost: 325, goldBar: false, wool: false, mould: false });
     expect(choose(200_000)).toBeNull();
     expect(choose(881_000, { 1601: 1 })).toBeNull();
+    // Live HaggisNew: its only diamond is uncut, and it opens the market door for the dragon dagger.
+    expect(choose(998_000, { 1601: 0, 1617: 1 })).toBeNull();
     // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.
     expect(choose(881_000, { 1619: 2 })?.kind).toBe('amulet_of_strength');
     expect(choose(881_000, { 1619: 1 })?.kind).toBe('amulet_of_power');

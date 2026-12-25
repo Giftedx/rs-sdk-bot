@@ -60,8 +60,6 @@ export function attackersOn(npcs: readonly { inCombat?: boolean; targetIndex?: n
 export const admissionRefusal = (target: string, a: CombatAdmission): string =>
     a.reason.startsWith('no food:') ? `no food: ${target} admission ${a.reason.slice('no food: '.length)}` : `no combat progress: ${target} admission refused: ${a.reason}`;
 
-export type CombatAdmissionGuard = ReturnType<typeof createCombatAdmissionGuard>;
-
 // The bank return of a combat run skips its altar trip when the target has no Prayer flag, no protect prayer is set and
 // the admission says that full Hitpoints cover the fight.
 export const altarTripSkipped = (v: { targetPrayer: boolean; protect: boolean; guard: { needsPrayer(): boolean } | undefined }) =>

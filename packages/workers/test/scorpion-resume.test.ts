@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../../core/src/logout';
-import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, SCROLL, barcrawlCost, barcrawlDoneByCage, barcrawlSigned, readBarcrawlCard, type BarcrawlBar } from '../src/quest/barcrawl';
-import { questEntry, resumeStart, scorpionJournalStage, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
+import { createOwnKillLootGuard } from '../../core/src/loot';
+import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_A, SCROLL, barcrawlCost, barcrawlCostFrom, barcrawlDoneByCage, barcrawlSigned, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar } from '../src/quest/barcrawl';
+import { questEntry, resumeStart, scorpionCaveLegs, scorpionJournalStage, scorpionPlace, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
 import { keeperUnitPrice } from '../src/market/shop-price';
 import { BARCRAWL_RESUME_ORDER, barcrawlCoinRefusal, barcrawlGnomeGatePath, barcrawlWalkPoints } from '../../../scripts/generated/quest-barcrawl';
@@ -20,6 +21,7 @@ import {
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
     druidBridgeJumpSettled,
+    hellhoundRubyTiles,
     isMyrequeCutsceneLevel,
     pickChompyWolf,
 } from '../src/quest/prep-utils';
@@ -124,6 +126,82 @@ test('Scorpion Catcher resumes after the Seer, in place with the card and at the
     expect(r.start!(2, () => 0, falador)).toEqual(SCORPION_OUTPOST_WEST);
     // A cage with scorpion B: the outpost is done, so the run goes on from where it stands.
     expect(r.start!(2, (id) => (id === 460 ? 1 : 0), falador)).toEqual(falador);
+});
+
+// The tiles are those of the hosted uncut row qp-mid-skilling (seed 7), tick by tick through the dungeon.
+test('the Taverley dungeon tile tells which part of the way to scorpion A is done', () => {
+    const at = (x: number, z: number) => scorpionPlace({ x, z });
+    for (const [x, z] of [[2885, 9797], [2885, 9811], [2888, 9830], [2921, 9823], [2923, 9819], [2937, 9812], [2951, 9793], [2936, 9777], [2935, 9759], [2907, 9712], [2931, 9691], [2922, 9757], [2923, 9765], [2930, 9777], [2925, 9803], [2924, 9803]] as const)
+        expect({ x, z, place: at(x, z) }).toEqual({ x, z, place: 'ladder' });
+    for (const [x, z] of [[2931, 9689], [2932, 9686]] as const) expect(at(x, z)).toBe('cell');
+    for (const [x, z] of [[2923, 9803], [2911, 9803], [2896, 9794], [2893, 9782], [2894, 9776], [2885, 9769], [2877, 9777], [2877, 9787], [2872, 9795], [2875, 9799]] as const)
+        expect({ x, z, place: at(x, z) }).toEqual({ x, z, place: 'gate' });
+    for (const [x, z] of [[2875, 9798], [2877, 9795], [2876, 9794]] as const) expect(at(x, z)).toBe('room');
+    for (const [x, z] of [[2966, 3401], [2884, 3398], [2822, 9774], [2845, 9761]] as const) expect(at(x, z)).toBeUndefined();
+});
+
+test('past the dusty gate the way to the secret wall goes on from the leg that the account stands in', () => {
+    const legs = (x: number, z: number) => scorpionCaveLegs({ x, z }).map((l) => l.label);
+    expect(legs(2923, 9803)).toEqual(['to south cave', 'to wall corridor', 'to wall']);
+    expect(legs(2893, 9790)).toEqual(['to south cave', 'to wall corridor', 'to wall']);
+    expect(legs(2885, 9769)).toEqual(['to wall corridor', 'to wall']);
+    expect(legs(2877, 9781)).toEqual(['to wall corridor', 'to wall']);
+    expect(legs(2872, 9795)).toEqual(['to wall']);
+});
+
+test('Scorpion Catcher goes on in the dungeon, inside the outpost, beside the tower and on Karamja without a bank pass', () => {
+    const r = QUEST_RESUME.scorpion!;
+    const start = (stage: number, here: { x: number; z: number; level?: number }, pack: Record<number, number>) =>
+        resumeStart(r, 'Scorpion Catcher', stage, { here: { level: 0, ...here }, held: (id) => pack[id] ?? 0 });
+    const inPlace = { kind: 'resume', from: 2, inPlace: true };
+    // The dungeon: only scorpion B in the cage, or A too. A bank pass climbs out and comes back by the jail and the gate.
+    expect(start(2, { x: 2885, z: 9811 }, { 460: 1 })).toMatchObject(inPlace);
+    expect(start(2, { x: 2923, z: 9803 }, { 460: 1, 1590: 1 })).toMatchObject(inPlace);
+    expect(start(3, { x: 2876, z: 9794 }, { 458: 1, 1590: 1 })).toMatchObject(inPlace);
+    // The cage without scorpion B still needs the outpost.
+    expect(start(2, { x: 2885, z: 9811 }, { 456: 1 })).not.toHaveProperty('inPlace');
+    // Inside the outpost the only way out is the gate, which the router holds shut.
+    expect(start(2, { x: 2551, z: 3570 }, { 460: 1 })).toMatchObject(inPlace);
+    // The full cage: beside the tower, on its floors, or anywhere with the runes of the Camelot Teleport.
+    expect(start(2, { x: 2757, z: 3478 }, { 463: 1 })).toMatchObject(inPlace);
+    expect(start(2, { x: 2704, z: 3403, level: 2 }, { 463: 1 })).toMatchObject(inPlace);
+    expect(start(2, { x: 3057, z: 3487, level: 1 }, { 463: 1, 563: 1, 556: 5 })).toMatchObject(inPlace);
+    expect(start(2, { x: 3057, z: 3487, level: 1 }, { 463: 1 })).not.toHaveProperty('inPlace');
+    // Scorpion C left, at Falador: the bank beside the landing holds the law rune for Camelot.
+    expect(start(2, { x: 2966, z: 3401 }, { 458: 1 })).not.toHaveProperty('inPlace');
+    // Karamja has no bank: with the card, the runes of the two teleports left and the coins, the bars go on.
+    const barKit = { 456: 1, 455: 1, 995: 158, 563: 4, 556: 28, 555: 4, 554: 1 };
+    expect(start(2, { x: 2850, z: 3150 }, barKit)).toMatchObject(inPlace);
+    expect(start(2, { x: 2956, z: 3143, level: 1 }, barKit)).toMatchObject(inPlace);
+    expect(start(2, { x: 2850, z: 3150 }, { ...barKit, 995: 100 })).not.toHaveProperty('inPlace');
+    expect(start(2, { x: 2850, z: 3150 }, { ...barKit, 563: 2 })).not.toHaveProperty('inPlace');
+    expect(start(2, { x: 2655, z: 3283 }, barKit)).not.toHaveProperty('inPlace');
+});
+
+test('a card signed bar after bar in the teleport order goes on in that order', () => {
+    const signed = (n: number) => new Set(BARCRAWL_TELEPORT_BARS.slice(0, n));
+    expect([...BARCRAWL_TELEPORT_BARS].sort()).toEqual([...BARCRAWL_BAR_KEYS].sort());
+    for (const n of [0, 1, 5, 9, 10]) expect(stoppedInTeleportOrder(signed(n))).toBe(true);
+    // The live card above lacks the Dragon Inn between the Flying Horse and the Blue Moon.
+    expect(stoppedInTeleportOrder(HAGGIS_SIGNED)).toBe(false);
+    expect(stoppedInTeleportOrder(new Set<BarcrawlBar>(['jollyboar']))).toBe(false);
+});
+
+test('on Karamja the ship there is paid and the ship off is not', () => {
+    const toDeadman = new Set(BARCRAWL_TELEPORT_BARS.slice(0, 4)), off = new Set(BARCRAWL_TELEPORT_BARS.slice(0, 5));
+    expect(barcrawlCostFrom(toDeadman, false)).toBe(barcrawlCost(toDeadman));
+    expect(barcrawlCostFrom(toDeadman, true)).toBe(barcrawlCost(toDeadman) - 30);
+    expect(barcrawlCostFrom(off, true)).toBe(barcrawlCost(off) + 30);
+    // The uncut row holds 158 coins after Zambo's bar and 143 after the Dead Man's Chest.
+    expect(barcrawlCoinRefusal(158, toDeadman)).toContain('cost 173');
+    expect(barcrawlCoinRefusal(158, toDeadman, true)).toBeNull();
+    expect(barcrawlCoinRefusal(143, off, true)).toBeNull();
+});
+
+test('a cage that holds scorpion A leaves the Taverley dungeon out', () => {
+    expect(SCORPION_CAGES_WITH_A).toEqual([457, 458, 459, 463]);
+    const src = readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-scorpion.ts'), 'utf8');
+    expect(src).toContain('const needA = !holdsA();');
 });
 
 test('a cage that holds scorpion B shows a finished Barcrawl, and the sweep stages no Barcrawl kit for it', () => {
@@ -348,4 +426,26 @@ test('cutWebOnce returns at the fail message, at the cleared web, and at the cap
     expect(await run(1, 99, 3)).toEqual({ tick: 1, sends: 1 });
     expect(await run(99, 2, 3)).toEqual({ tick: 2, sends: 1 });
     expect(await run(99, 99, 3)).toEqual({ tick: 6, sends: 1 });
+});
+
+// Run 51753172989 seed 7: the loot gate refused id 1619 at 3509,9834 three times, and the row went on with no ruby.
+test('the rubies of the Myreque hellhound are the account\'s own once their tiles are named', () => {
+    const hound = { id: 1575, index: 40, name: 'Skeleton Hellhound', x: 3508, z: 9835, tileX: 3507, tileZ: 9834, size: 2, hp: 0, maxHp: 55 };
+    expect(hellhoundRubyTiles(hound)).toEqual([{ x: 3509, z: 9834 }, { x: 3509, z: 9833 }]);
+    const cave = (npcs: any[], ground: any[]) => ({
+        player: { name: 'me', worldX: 3506, worldZ: 9834, level: 0, combat: undefined }, nearbyPlayers: [], nearbyNpcs: npcs, groundItems: ground,
+    });
+    const rubies = hellhoundRubyTiles(hound).map(t => ({ id: 1619, ...t, reachable: true, distance: 3 }));
+    const named = createOwnKillLootGuard({ ironman: true }), unnamed = createOwnKillLootGuard({ ironman: true });
+    for (const g of [named, unnamed]) {
+        g.observe(cave([hound], []), 700);
+        g.noteAttacked(cave([hound], []), hound, 700);
+    }
+    for (const t of hellhoundRubyTiles(hound)) named.expectScriptSpawn!(t.x, t.z, 0, 700, 1619, 1);
+    for (const g of [named, unnamed]) g.observe(cave([], rubies), 703);
+    for (const r of rubies) {
+        expect(named.canLoot(cave([], rubies), r, 703)).toBe(true);
+        expect(unnamed.canLoot(cave([], rubies), r, 703)).toBe(false);
+    }
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('hellhoundRubyTiles(');
 });

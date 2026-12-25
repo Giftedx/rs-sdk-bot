@@ -7,6 +7,7 @@
 //   bun scripts/measure/aio-practice-bench.ts
 // Cases come from aio-bench-cases.ts, one per AIO catalog route. AIO_BENCH_COVERAGE lists the routes with no case.
 // Prints AIO_BENCH_RESULT JSON lines per case + AIO_BENCH_SUMMARY, and writes the rows to BENCH_OUT. Exit 0 iff every case passes.
+// A pattern that no case matches starts nothing and ends with exit code 2.
 // Env: BENCH_RUNS (per-case runs, default 1), BENCH_TIMEOUT_MS (per-run timeout, default 600000),
 // BENCH_ONLY (regex on the case key), BENCH_CONCURRENCY (cases at once, default 1; above 1 the cases share NPCs
 // and rocks, so use it to find which cases pass, not to compare ticks), BENCH_COVERAGE_ONLY (print coverage and stop).
@@ -35,6 +36,7 @@ import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import {readFileSync, writeFileSync, rmSync, mkdirSync, existsSync, watch} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname, join, resolve} from 'node:path';
+import {Refusal} from '../../packages/core/src/known-name';
 import {FREE_FLOOR_GB} from '../../packages/core/src/memory';
 import {simBenchDir} from '../../packages/core/src/practice-paths';
 import {killTree} from '../../packages/core/src/proc';
@@ -55,6 +57,21 @@ const getAioMod = () => lazy<typeof import('../aio')>('../aio');
 
 const root = resolve(import.meta.dir, '..', '..');
 
+// Ends the program for a command line that names nothing to run.
+function refuse(e: unknown): never {
+  if (!(e instanceof Refusal)) throw e;
+  console.error(`bench: ${e.message}`);
+  process.exit(2);
+}
+
+// The cases that the command line and the environment name.
+function chosenCases(): BenchCase[] {
+  const { allBenchCases, selectCases } = getBenchCasesMod();
+  try {
+    return selectCases(allBenchCases(), { pattern: process.env.BENCH_ONLY, smoke: process.env.BENCH_SMOKE === '1', all: process.env.BENCH_ALL === '1' });
+  } catch (e) { return refuse(e); }
+}
+
 // Multi-seed children keep separate evidence even when only one engine fits.
 export function seedArtifacts(seed: number, job: number, jobs: number, env: Record<string, string | undefined>): {out: string; stdout: string; env: Record<string, string | undefined>} {
   const out = join(env.BENCH_SEED_OUT ?? '.practice/sim/aio-bench', `seed-${seed}.json`);
@@ -69,6 +86,7 @@ export function seedArtifacts(seed: number, job: number, jobs: number, env: Reco
 
 // Command line: `bun run bench [pattern] [--smoke] [--all] [--seed n] [--parallel n] [--set KEY=value]... [--save-baseline]
 // [--no-keep] [--wall-clock] [--wait minutes] [--force]`. A pattern is a regular expression on the case key ("cook", "^quester:quest:").
+// `bun run bench --list [word ...]` prints one line for each case that holds the words, and starts no engine.
 // The defaults give comparable numbers with nothing to remember: the lockstep engine, a fresh engine per case, seed 7,
 // kept results, and one engine per 1.5 GiB of free memory above the 4 GiB reserve (at most 6).
 // --set changes one environment setting for the workers (an A/B run); the table at the end shows each case against
@@ -133,8 +151,25 @@ if (import.meta.main) {
   // (.practice/aio-bench/output-seed-<n>), one engine each. A lockstep run waits on its bots, not on the CPU (a gang
   // case leaves 4 cores over 90% idle), so the seeds of one selection end in about the time of one.
   // BENCH_SEED_OUT=<dir> keeps the row file of each seed there as seed-<n>.json (default .practice/aio-bench).
-  const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1));
+  const seeds = value('--seeds'), seedJobs = Math.max(1, Number(value('--seed-jobs') ?? 1)), seedArgs = [...argv];
+  const seed = value('--seed'), listOnly = has('--list');
+  if (has('--smoke')) env.BENCH_SMOKE = '1';
+  if (has('--all')) env.BENCH_ALL = '1';
+  if (has('--save-baseline')) env.BENCH_SAVE_BASELINE = '1';
+  if (has('--no-keep')) env.BENCH_CACHE = '0';
+  if (has('--warm-reuse')) env.BENCH_WARM_REUSE = '1';
+  if (env.RANGED_PROGRESSION_ENTRY) env.BENCH_CACHE = '0';
+  if (has('--coverage')) env.BENCH_COVERAGE_ONLY = '1';
+  const wallClock = has('--wall-clock') || env.BENCH_LOCKSTEP === '0';
+  if (argv.length > 1 && !listOnly || argv.some(a => a.startsWith('--'))) refuse(new Refusal(`unknown arguments: ${argv.join(' ')}`));
+  if (listOnly) {
+    const { allBenchCases, caseLines } = getBenchCasesMod();
+    try { console.log(caseLines(allBenchCases(), argv, env.BENCH_SMOKE === '1').join('\n')); } catch (e) { refuse(e); }
+    process.exit(0);
+  }
+  if (argv[0]) env.BENCH_ONLY = argv[0];
   if (seeds) {
+    chosenCases();
     const list = seeds.split(',').map(Number);
     if (!list.length || list.some(n => !Number.isSafeInteger(n))) throw new Error(`--seeds needs integers, got ${seeds}`);
     const table = new Map<string, string[]>();
@@ -146,7 +181,7 @@ if (import.meta.main) {
     const runSeed = async (one: number, job: number) => {
       const artifacts = seedArtifacts(one, job, seedJobs, seedEnv);
       mkdirSync(dirname(resolve(root, artifacts.out)), { recursive: true });
-      const childArgs = [...argv, '--seed', String(one), ...(parallel && seedJobs === 1 ? ['--parallel', parallel] : []), ...SET_KEYS.flatMap(k => ['--set', `${k}=${artifacts.env[k]}`])];
+      const childArgs = [...seedArgs, '--seed', String(one), ...(parallel && seedJobs === 1 ? ['--parallel', parallel] : []), ...SET_KEYS.flatMap(k => ['--set', `${k}=${artifacts.env[k]}`])];
       const child = Bun.spawn(['bun', import.meta.path, ...childArgs], { cwd: root, env: artifacts.env, stdout: Bun.file(resolve(root, artifacts.stdout)), stderr: 'inherit', windowsHide: true });
       const code = await child.exited;
       if (code === BUDGET_EXIT) { overBudget = true; return; }
@@ -188,17 +223,6 @@ if (import.meta.main) {
     console.log(weak.length ? `\nnot passing at every seed: ${weak.join(', ')}` : `\nevery case passes at every seed`);
     process.exit(weak.length ? 1 : 0);
   }
-  const seed = value('--seed');
-  if (has('--smoke')) env.BENCH_SMOKE = '1';
-  if (has('--all')) env.BENCH_ALL = '1';
-  if (has('--save-baseline')) env.BENCH_SAVE_BASELINE = '1';
-  if (has('--no-keep')) env.BENCH_CACHE = '0';
-  if (has('--warm-reuse')) env.BENCH_WARM_REUSE = '1';
-  if (env.RANGED_PROGRESSION_ENTRY) env.BENCH_CACHE = '0';
-  if (has('--coverage')) env.BENCH_COVERAGE_ONLY = '1';
-  const wallClock = has('--wall-clock') || env.BENCH_LOCKSTEP === '0';
-  if (argv.length > 1 || argv[0]?.startsWith('--')) throw new Error(`unknown arguments: ${argv.join(' ')}`);
-  if (argv[0]) env.BENCH_ONLY = argv[0];
   if (wallClock) { env.BENCH_LOCKSTEP = '0'; env.BENCH_FRESH ??= '0'; }
   else {
     env.BENCH_LOCKSTEP = '1';
@@ -213,7 +237,6 @@ if (import.meta.main) {
 const RUNS = Number(process.env.BENCH_RUNS ?? 1);
 const TIMEOUT = Number(process.env.BENCH_TIMEOUT_MS ?? 600_000);
 const CONCURRENCY = Math.max(1, Number(process.env.BENCH_CONCURRENCY ?? 1));
-const ONLY = process.env.BENCH_ONLY ? new RegExp(process.env.BENCH_ONLY) : undefined;
 const OUT = process.env.BENCH_OUT ?? '.practice/sim/aio-bench/last.json';
 // BENCH_LOCKSTEP=1 runs the lockstep engine; BENCH_SEED (default 1) seeds its random rolls from each bench login.
 const LOCKSTEP = process.env.BENCH_LOCKSTEP === '1';
@@ -373,13 +396,11 @@ async function main() {
   const [
     { startStack, stopStack, simStatFile },
     { runTracker },
-    { benchCases, benchCoverage, rivalTicks, BENCH_JOB_FILES, SMOKE_KEYS },
-    { FISHING_BENCH_CASES },
+    { benchCoverage, rivalTicks, BENCH_JOB_FILES },
   ] = await Promise.all([
     import('../../packages/practice/src/stack'),
     import('./bench-stop'),
     import('./aio-bench-cases'),
-    import('./fishing-bench-cases'),
   ]);
   const tracker = runTracker(proc => { void killTree(proc.pid); });
   const prevRandom = process.env.RANDOM_EVENTS, prevLoot = process.env.LOOT_WATCH, prevDeath = process.env.DEATH_RECOVERY, prevGuard = process.env.VALUE_GUARD, prevFlee = process.env.FLEE_GUARD;
@@ -393,6 +414,8 @@ async function main() {
   process.env.FLEE_GUARD = prevFlee === '1' ? '1' : '0';
   process.env.DEMO_OK = '';
 
+  // BENCH_SMOKE=1 runs the short smoke set. BENCH_ALL=1 also runs the cases marked `known` (they cannot pass today).
+  const cases = process.env.BENCH_COVERAGE_ONLY ? [] : chosenCases();
   const coverage = benchCoverage();
   console.log(`AIO_BENCH_COVERAGE ${JSON.stringify(coverage)}`);
   if (process.env.BENCH_COVERAGE_ONLY) return;
@@ -404,9 +427,6 @@ async function main() {
   }
   if (process.env.BENCH_SKIP_PLANNERS !== '1') benchPlanners();
 
-  // BENCH_SMOKE=1 runs the short smoke set. BENCH_ALL=1 also runs the cases marked `known` (they cannot pass today).
-  const smoke = process.env.BENCH_SMOKE === '1' ? new Set(SMOKE_KEYS) : undefined;
-  const cases = [...benchCases(), ...FISHING_BENCH_CASES].filter(c => (!ONLY || ONLY.test(c.key)) && (!smoke || smoke.has(c.key)) && (process.env.BENCH_ALL === '1' || !c.known));
   if ((START_SAVE || END_SAVE) && (cases.length !== 1 || RUNS !== 1)) throw new Error(`BENCH_START_SAVE/BENCH_END_SAVE need exactly one case and one run; the pattern matched ${cases.length}`);
   console.log(`AIO_BENCH start cases=${cases.length} runs=${RUNS} concurrency=${CONCURRENCY} timeoutMs=${TIMEOUT} ${LOCKSTEP ? `lockstep seed=${SEED}` : 'tickMs=150'} xpRate=25`);
   if (LOCKSTEP) process.env.SIM_LOCKSTEP = '1'; // bench bots inherit it and acknowledge each tick

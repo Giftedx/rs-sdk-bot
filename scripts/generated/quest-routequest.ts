@@ -12,9 +12,10 @@
 // bridge again; from 52 to 96 it walks through Mort Myre to the door. Benches: extra:sweep-routequest-resume-*.
 import { openQuest } from './quest-lib';
 import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/danger';
+import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { bloomDropSlot, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -256,7 +257,16 @@ try {
             await q.guard('hellhound');
             const h = q.npc(/^skeleton hellhound$/i);
             await q.attack(h);
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((m: any) => m.index === h.index), 60);
+            // Its rubies fall beside its body, where the loot gate of a strict solo account expects nothing from this kill.
+            let named = '';
+            await q.waitUntil(() => {
+                const m = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === h.index);
+                if (m && named !== `${m.tileX}/${m.tileZ}`) {
+                    named = `${m.tileX}/${m.tileZ}`;
+                    for (const t of hellhoundRubyTiles(m)) ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(t.x, t.z, 0, q.s.tick(), UNCUT_RUBY, 1);
+                }
+                return !m;
+            }, 60);
         }
         if (q.npc(/^skeleton hellhound$/i)) await q.fail('hellhound');
         if (FROM < 85) q.milestone(85);

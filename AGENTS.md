@@ -41,8 +41,8 @@ After a failure, read the raw result, find the first failed step and reproduce i
 2. Take the task that moves a scoreboard most per hour. Name its game result and its finite live consumer.
 3. [Look before you build](#look-before-you-build), then read the exact code path. Fix bugs once in the owning shared primitive in `packages/core/` or `packages/workers/` with a regression unit test. Do not copy a worker or a route script.
 4. Use the cheapest check that can prove the change:
-   - **Seconds, always:** `bun test <changed-files>`, `bun tools/typecheck-narrow.ts`, `bun tools/check-no-diary.ts --list`, `bun tools/check-doc-links.ts`, `bun tools/check-architecture.ts`.
-   - **Minutes, for gameplay logic:** one local case (`bun run bench <case> --parallel 1`, which refuses a start without room) or `bun tools/hosted-bench.ts '<pattern>' --seeds 7,8,9 --ref <branch>`.
+   - **Seconds, always:** `bun test ./<test file>` (`bun tools/test-shards.ts --changed origin/master --list` names the tests of your change), `bun tools/typecheck-narrow.ts`, `bun tools/check-no-diary.ts --list`, `bun tools/check-doc-links.ts`, `bun tools/check-architecture.ts`.
+   - **Minutes, for gameplay logic:** one local case (`bun run bench <case> --parallel 1`, which refuses a start without room) or `bun tools/hosted-bench.ts '<pattern>' --seeds 7,8,9 --ref <branch>`. For one row of the run, or a stop in it, use `--probe` or `tools/cut-sweep.ts` ([one row](docs/script-contract.md#the-aio-bench)).
    - **Hosted CI, for each code PR:** `linux`, `windows` and `route-key-parity`, about 82 s. A PR starts it. A docs-only PR runs only the document checks. Use `gh workflow run CI --ref <branch>` only for a branch with no PR or for dispatch inputs.
    - **Full route, for route-table or optimizer PRs only:** `bun tools/route-impact.ts --run --full-chain`.
 5. Report the proof level (unit, practice, live), the game result, the cost, the blocker and the next action. Name a cause only with the log, trace or code line that shows it. Tools, notes and tests are not game progress. Report an unrelated finding, but leave the work to its owner.
@@ -53,7 +53,8 @@ Keep the loop fast:
 - A live run logs out at a stage edge with less than 4.5 GiB free. So `typecheck-narrow.ts` waits up to 60 s for 6 GiB, and exit code 3 means that it did not run. Then leave the type check to CI.
 - Read the pass and fail counts unfiltered. Join a commit to its test with `&&`. Run an unrelated failing test alone before you debug it.
 - A test file has 12 s in CI, or its cap in `tools/test-budget.json`. A CI job has its cap in `tools/feedback-budget.json`. Never raise a cap. Make the check faster, then lower the cap with `bun tools/test-times.ts --run <run> --write` and `bun tools/feedback-budget.ts --ratchet <telemetry...> --write`. CI runs `bun tools/feedback-budget.ts --declare-check --check-ratchet`.
-- Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits, never with a `sleep` loop. When a wait repeats, measure it and cut it first.
+- Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits, never with a `sleep` loop. Wait for a run with the tool that started it (`--run <id>`), never with `gh run watch`: one watch makes about 190 GitHub calls a minute, and all sessions share 5,000 an hour. When a wait repeats, measure it and cut it first.
+- Read one log or tick record of a hosted run with `bun tools/run-files.ts <run id> <word ...> --get`, not with `gh run download`: a traced seed keeps over 200 MB.
 - Never search `.practice` from its root. Name a subfolder, also for `rg --hidden` and `--no-ignore`. Put raw logs, temporary runners and long commit messages (`git commit -F <file>`) in `.practice/<task>/`.
 - When a hosted bench action has no effect, read `.practice/sim/aio-bench/output/<case>.log` and `BENCH_TRACE=<dir>` first. [The AIO bench](docs/script-contract.md#the-aio-bench) has the defaults.
 - Use the shell that the session has, with `git -C <path>` and absolute paths. Edit files with the file tools. Write memory only when the owner asks.
@@ -100,8 +101,8 @@ Most of the game has a script, a bench case and a measured route. Check these fi
 |---|---|
 | The owner's words | `bun tools/brief.ts "<owner words>"`, `bun tools/script-index.ts --capability <word ...>` |
 | A script | `bun tools/script-index.ts <word ...>`, `rg -l -i <game word> scripts packages`, the [task map](docs/script-contract.md#choose-and-reuse) |
-| A route or quest | `bun scripts/aio.ts --list`, `scripts/aio-quester.ts`, and `scripts/ironman-live-run/plan-stages.ts` for the Iron Man route |
-| A bench case | `bun run bench --coverage`, `bun run bench <pattern>`, `scripts/measure/aio-bench-cases.ts` |
+| A route or quest | `bun scripts/aio.ts --list <word ...>`, `scripts/aio-quester.ts`, and `scripts/ironman-live-run/plan-stages.ts` for the Iron Man route |
+| A bench case | `bun run bench --list <word ...>` (one line for each case, no engine), `bun run bench --coverage`, `scripts/measure/aio-bench-cases.ts` |
 | A rival or the main route | `bun packages/planner/src/cairn-cli.ts`, `bun packages/planner/src/haggis-cli.ts --order --supplies --evidence --levers` |
 | A measurement tool | `tools/measure/`, `scripts/measure/` |
 | A finding | [research/INDEX.md](research/INDEX.md), the [project use map](research/project-use-map.md) |

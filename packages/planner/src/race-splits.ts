@@ -62,8 +62,11 @@ export interface RaceRun {
     delta: number | null;
 }
 
-/** A row, or a block of rows, that took a run more ticks than the best clean pass. `cost` is the lost ticks times the `open` boards: each open board pays for them. */
-export interface LostRow { row: string; title: string; ticks: number; best: number; bestBy: string; open: number; cost: number }
+/**
+ * A row, or a block of rows, that took a run more ticks than the best clean pass. `cost` is the lost ticks times the `open`
+ * boards: each open board pays for them. `luck` has the lost ticks that drops took which came later than in the best pass.
+ */
+export interface LostRow { row: string; title: string; ticks: number; best: number; bestBy: string; open: number; cost: number; luck?: number }
 
 /**
  * The best clean pass of each row of the plan, and the sum of them. The key of a block joins its row ids with `+`. A row
@@ -143,7 +146,10 @@ export interface RowWork { qp: number; xp: Readonly<Record<string, number>> }
  * boards that were open in it, and its work by the receipts. A pass is `clean` when its log misses no tick. The row that
  * a run plays now is `running`: its work is what the plan gives it, so far as the plan tells it.
  */
-export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean }
+export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean; hunts?: readonly DropHunt[] }
+
+/** The kills and the ticks of one hunt for a drop. `item` is an id, or the name when the log gives only that. */
+export interface DropHunt { item: number | string; kills: number; drops: number; ticks: number }
 
 /**
  * Rows that share work: what one run does in the first row, another run does in the next one. Only a whole block compares.
@@ -167,11 +173,11 @@ export function blockPasses(passes: readonly RowPass[]): RowPass[] {
     return [...Map.groupBy(passes, p => blockOf(p.row))].flatMap(([row, list]) => {
         if (list.every(p => p.row === row)) return list;
         if (list.some(p => p.running)) return [];
-        const xp: Record<string, number> = {};
+        const xp: Record<string, number> = {}, hunts = list.flatMap(p => p.hunts ?? []);
         for (const p of list) for (const [skill, n] of Object.entries(p.work?.xp ?? {})) xp[skill] = (xp[skill] ?? 0) + n;
         return [{
             account: list[0]!.account, row, ticks: list.reduce((n, p) => n + p.ticks, 0), at: Math.max(...list.map(p => p.at)), open: Math.min(...list.map(p => p.open)),
-            clean: list.every(p => p.clean), work: list.every(p => p.work) ? { qp: list.reduce((n, p) => n + p.work!.qp, 0), xp } : null,
+            clean: list.every(p => p.clean), work: list.every(p => p.work) ? { qp: list.reduce((n, p) => n + p.work!.qp, 0), xp } : null, ...hunts.length ? { hunts } : {},
         }];
     });
 }
@@ -185,9 +191,12 @@ function sameWork(a: RowWork | null, b: RowWork | null, skills = Object.keys({ .
     });
 }
 
-/** The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. `passes` come from blockPasses. */
+/**
+ * The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. A pass
+ * of no ticks is a row that the run skipped, so it shows no pace. `passes` come from blockPasses.
+ */
 export function goldPasses(plan: readonly string[], passes: readonly RowPass[]): Map<string, RowPass> {
-    const byRow = Map.groupBy(passes.toSorted((a, b) => a.ticks - b.ticks), p => p.row);
+    const byRow = Map.groupBy(passes.filter(p => p.ticks > 0).sort((a, b) => a.ticks - b.ticks), p => p.row);
     return new Map([...new Set(plan.map(blockOf))].flatMap(row => {
         const list = byRow.get(row) ?? [];
         const usual = list.map(p => list.filter(q => sameWork(p.work, q.work))).reduce((most, l) => l.length > most.length ? l : most, []);
@@ -201,15 +210,41 @@ export function goldSplits(gold: ReadonlyMap<string, RowPass>): Gold | null {
     return list.length ? { ticks: list.reduce((n, p) => n + p.ticks, 0), rows: Object.fromEntries(list.map(p => [p.row, { ticks: p.ticks, account: p.account }])) } : null;
 }
 
-const LOST_ROWS = 8;
-/** The rows of one run that cost the most board ticks against the best clean pass of the same work. `passes` come from blockPasses. */
+/**
+ * The ticks that a pass took more than the best pass because its drops came later: the kills above those of the best pass
+ * for as many drops, at the pace of the best pass. It counts only a drop that both passes hunted.
+ */
+function dropLuck(pass: RowPass, best: RowPass): number {
+    const hunt = (p: RowPass, item: DropHunt['item']) => (p.hunts ?? []).filter(h => h.item === item)
+        .reduce((sum, h) => ({ kills: sum.kills + h.kills, drops: sum.drops + h.drops, ticks: sum.ticks + h.ticks }), { kills: 0, drops: 0, ticks: 0 });
+    let luck = 0;
+    for (const item of new Set(pass.hunts?.map(h => h.item))) {
+        const mine = hunt(pass, item), theirs = hunt(best, item);
+        if (!theirs.kills || !theirs.drops) continue;
+        const later = mine.kills - theirs.kills / theirs.drops * mine.drops;
+        luck += Math.max(0, Math.min(later * theirs.ticks / theirs.kills, mine.ticks - theirs.ticks));
+    }
+    return Math.round(Math.min(luck, pass.ticks - best.ticks));
+}
+
+/** The number of rows in a list of the costliest rows. */
+export const LOST_ROWS = 8;
+/** The cost of a lost row without the ticks that drop luck took. Better play can win this part. */
+export const costWithoutLuck = (l: LostRow): number => l.cost - (l.luck ?? 0) * l.open;
+/**
+ * The rows of one run that cost the most board ticks against the best clean pass of the same work: the first LOST_ROWS by
+ * `cost`, and each row that is among the first by its cost without luck. `passes` come from blockPasses.
+ */
 export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map()): LostRow[] {
-    return passes.flatMap(p => {
+    const rows = passes.flatMap(p => {
         const best = gold.get(p.row), lost = best ? p.ticks - best.ticks : 0;
         if (!best || lost <= 0 || !p.open || !sameWork(p.work, best.work, p.running ? Object.keys(p.work?.xp ?? {}) : undefined)) return [];
         const title = BLOCKS.find(b => blockKey(b.rows) === p.row)?.title ?? rowTitle(p.row, labels.get(p.row) ?? '');
-        return [{ row: p.row, title, ticks: p.ticks, best: best.ticks, bestBy: best.account, open: p.open, cost: lost * p.open }];
-    }).sort((a, b) => b.cost - a.cost).slice(0, LOST_ROWS);
+        const luck = dropLuck(p, best);
+        return [{ row: p.row, title, ticks: p.ticks, best: best.ticks, bestBy: best.account, open: p.open, cost: lost * p.open, ...luck > 0 ? { luck } : {} }];
+    });
+    const first = (cost: (l: LostRow) => number) => rows.toSorted((a, b) => cost(b) - cost(a)).slice(0, LOST_ROWS);
+    return [...new Set([...first(l => l.cost), ...first(costWithoutLuck)])];
 }
 
 type Row = { level: number; ticks: number; rank: number };

@@ -1037,6 +1037,26 @@ export function mmPlace(p: { x: number; z: number; level: number }): MMPlace {
     return 'mainland';
 }
 
+/** The prayer points for a pass of the tunnel to Zooknock: the 3-tick flicks use 1 or 2, and the rest is a margin. */
+export const MM_TUNNEL_POINTS = 8;
+/**
+ * The options that get the talisman from the Monkey Child again after a death took it (mm_monkey_child.rs2:58-98): he
+ * cries for 100 ticks, or until a relog, and then lends his new toy.
+ */
+export const MM_CHILD_LENDS: readonly RegExp[] = [/lost that toy/i, /can i borrow it/i, /i promise/i];
+
+/**
+ * The step before the crossing to the tunnel: the Gorilla Statue, for a human on the village side with too few points. The
+ * process of a crashed run leaves Protect on, and the points run out while the character stands alone. With no protection
+ * the tunnel costs more Hitpoints than 10 meals heal (hosted run 51764777794, seed 7).
+ */
+export function mmStatueFirst(points: number, at: { x: number; z: number; level: number }): 'no' | 'climb down' | 'walk' {
+    if (points >= MM_TUNNEL_POINTS || mmPlace(at) !== 'village') return 'no';
+    if (at.level === 0) return 'walk';
+    // The bridge: mm_bridge_ladder_top (2803,2734) is its way down (quest_mm.rs2:1040-1045).
+    return at.level === 2 && Math.abs(at.x - 2803) <= 2 && at.z >= 2727 && at.z <= 2736 ? 'climb down' : 'no';
+}
+
 /** What the journal of a started Monkey Madness says (mm_journal.rs2). `stage` is a milestone of quest-mm.ts. */
 export interface MMJournal {
     stage: number;
@@ -1048,6 +1068,8 @@ export interface MMJournal {
     talismanGiven: boolean;
     /** Zooknock holds the gold bar. */
     goldBarGiven: boolean;
+    /** Zooknock holds the monkey bones. */
+    bonesGiven: boolean;
     /** Awowogei has the zoo monkey. */
     rescued: boolean;
 }
@@ -1083,6 +1105,7 @@ export function mmJournal(body: string): MMJournal | undefined {
         stage, garkorMet, waydarMet, lumdoMet, rescued,
         talismanGiven: given(/An authentic magical monkey talisman/),
         goldBarGiven: given(/A gold bar/),
+        bonesGiven: given(/Some kind of monkey remains/),
     };
 }
 
@@ -1112,6 +1135,10 @@ export function mmResumeKit(from: number, journal: MMJournal, held: (id: number)
     if (from < 105 && !held(4021) && !held(1759)) kit.push(1759);
     return kit;
 }
+
+/** A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them. */
+export const mmLostBones = (from: number, journal: MMJournal, held: (id: number) => number): boolean =>
+    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183);
 
 /** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
 export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {

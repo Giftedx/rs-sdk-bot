@@ -730,7 +730,9 @@ Findings:
   out of the corner at once; a ghost at 0 hitpoints for 8 ticks: out of the door, past the door zone (x 2799-2807,
   `:101-105,117-123`) to 2809,4453 and back, so the timer deletes the ghost and the key wakes a new one (up to 4
   rounds); from the corner the walk to the key waits for the cart to leave the z 4456 track; 21 sharks (heal 20),
-  eat at 55. The 6 final runs: hpMin 41-54, eats 1-11, 0-1 stuck-ghost rounds each.
+  eat at 55. The 6 final runs: hpMin 41-54, eats 1-11, 0-1 stuck-ghost rounds each. With salmon alone (heal 9) the fight won
+  at 12 of 12 seeds: hpMin 45-56, eats 0-8 (`extra:sweep-hauntedmine-resume-8-boss`, hosted run 51783663433). So 14 owned salmon need
+  no shark trip (`TREUS_WORST_DAMAGE` in `scripts/route/morytania-prep.ts`).
 - Agility 15 and Crafting 35 are journal text only; no script checks them (`hauntedmine_journal.rs2:77-81`; no
   `stat` check in the quest scripts). The quest XP is 22,000 Strength (`hauntedmine_crystals.rs2:54`); the RESULT
   `xp=` field did not show a Strength gain (not explained).
@@ -1702,7 +1704,7 @@ research/hiscores-live.json --levers`: Quest Points WIN at 103,397 / 121,918 -> 
 died=false` (runs: 1617, 1604, 1624 ticks), each with `Congratulations! Quest complete!`. Preset `quest_desertrescue`:
 beside Irena (spawn 3303,3113, south of the Shantay Pass, so the pass is not crossed); no quest needed. Worn: a rune
 scimitar and the desert shirt, robe and boots (tradeable). Helper items (tradeable): a hammer, 3 bronze bars, 40
-feathers, 2 full waterskins, 6 sharks. Debug presets `quest_desertrescue_shabim`, `_ana` with `TT_FROM`. Varps:
+feathers, 2 full waterskins, 6 sharks. Debug presets `quest_desertrescue_shabim`, `_ana` with `TT_FROM=10`, `17`. Varps:
 `%desertrescue` 197, `%desertrescue_map_mechanisms` 198. Server truth: `quests/quest_desertrescue/scripts/*.rs2`
 (`quest_desertrescue.rs2` unless named).
 
@@ -2170,23 +2172,6 @@ A ring shatters at 40 reflected damage
 ([charge rule](../vendor/rs-sdk/server/content/scripts/general/scripts/enchanted_jewellry/ring_of_recoil.rs2#L1)).
 Entry with these supplies, ring replacement, food use, the victory and the connected full quest route need native
 proof before this candidate can support a live assignment.
-
-### Planner demand for the quests no owned account has done
-
-Claim: the planner gives an army account one sweep job for each of 18 of the 22 quests that no observed account has completed
-(`QUEST_DEMAND_ROWS` in `packages/planner/src/autopilot.ts`). Conditions: the job is a `pilot` (it runs only while the plan's
-`aio` list names `quest-<slug>`), its band is 5 plus 0.01 for each quest in order of practice ticks (after the build bands,
-before the open-ended fields), and a quest stops being a candidate once any account of any side lists it complete
-(`Inputs.questsDone`, from `questsDoneIn`). A shared place `quest:demand` allows 2 quest jobs at once. A quest is a
-`kitFirst` band: an account that lacks the practice pack (`presetFor` in `packages/workers/src/quest/sweep.ts`) gets the items from a donor, or
-buys them at the Grand Exchange within a cap of four times the item's base value (`questKitCaps`), and an account that cannot
-shows the missing item as its vacant reason. A buy holds the quest's places, so one account buys for one quest, and the shared
-place allows 2 quests at a time. Hitpoints 90 stands on the 6 quests where the saved practice run fell under 70
-Hitpoints with 99 in every skill. Left out: Shield of Arrav, Hero's Quest and Legends Quest open companion accounts (`scripts/generated/quest-<slug>.ts` read a helper name from `process.argv[3]`), the sweep refuses Hero's Quest (`packages/workers/src/quest/sweep.ts`), and Throne of Miscellania needs Hero's Quest. They wait for an owned-pair path. Evidence: the bench cases `quester:quest:<slug>` and their saved output in
-`.practice/aio-bench/output/quester_quest_<slug>.log`; `scripts/autopilot.test.ts` checks each row against the journal
-data (`packages/dashboard/client-assets/quest-reqs.json`) and the practice pack. Gap: the practice runs start at 99 in
-every skill with a full pack, so a lower account is a first live pilot, not a proved run; no account holds the pack of most
-quests yet.
 
 ### Tribal Totem and Tai Bwo Wannai Trio in one Karamja visit
 

@@ -32,6 +32,8 @@ const NATURE_MAX_PRICE = naturePrice(NATURE_STOCK);
 const TELEPORT_RUNES = [{ id: 563, amount: 6 }, { id: 557, amount: 4 }, { id: 555, amount: 4 }, { id: 556, amount: 6 }] as const;
 /** Coins that stay in the pack for a gate or a ferry on the way to Yanille. */
 const FARE = 100;
+/** The coins with which the sale can start: the first nature rune, and the fare without the runes of the Watchtower Teleport. */
+export const spareAlchStartCoins = (own: (id: number) => number): number => NATURE_MAX_PRICE + (own(563) >= 2 && own(557) >= 2 ? 0 : FARE);
 /** A smaller gain does not pay for the trip to the store: about 245 ticks of the knight farm at 20.39 coins a tick. */
 export const SPARE_ALCH_MIN_GAIN = 5_000;
 
@@ -84,7 +86,7 @@ export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan
         if (items.length > held) natureCost += naturePrice(items.length - held);
     }
     const atStore = items.length > held;
-    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < NATURE_MAX_PRICE + FARE)) return null;
+    if (gain - natureCost < SPARE_ALCH_MIN_GAIN || (atStore && view.coins < spareAlchStartCoins(own))) return null;
     return { items, gain: gain - natureCost, natures: items.length, atStore };
 }
 

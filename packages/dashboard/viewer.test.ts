@@ -21,6 +21,9 @@ function browser(list:unknown=['HiddenActor'],hide='http://localhost:3102/api/ou
         parent:{postMessage(data:any,origin:string){messages.push({data,origin});}},WebGL2RenderingContext:GL,
         fetch:async()=>{requests++;if(fetchFails)throw new Error('offline');return new Response(JSON.stringify(list));},
         requestAnimationFrame(callback:(now?:number)=>void){frames.push(callback);},addEventListener(){}};
+    // A new canvas gives a WebGL2 context. A test that sets a document replaces only the parts that it names.
+    let document:any={querySelector:()=>null,createElement:()=>({getContext:()=>({getExtension:()=>null})})};
+    Object.defineProperty(host,'document',{get:()=>document,set:parts=>{document={...document,...parts};}});
     const gl=new GL();
     const frame=(now?:number)=>{for(const callback of frames.splice(0))callback(now);};
     const geometry=()=>{gl.framebuffer={};gl.clear();gl.drawElementsInstanced(4,36,0,0,1);};
@@ -250,6 +253,58 @@ test('the [ and ] keys step through the page accounts, not the viewer roster',()
  key({key:']',ctrlKey:true,stopImmediatePropagation:()=>stopped++,preventDefault:()=>{}});
  key({key:'[',target:{tagName:'INPUT'},stopImmediatePropagation:()=>stopped++,preventDefault:()=>{}});
  expect(b.messages.filter(m=>m.data.atlasStep)).toHaveLength(2);expect(stopped).toBe(2);
+});
+
+test('a key that the viewer does not use goes to the page as if it was pressed on the frame',()=>{
+ const b=browser(),listeners:{fn:any;capture:boolean}[]=[],page:any[]=[];
+ b.host.addEventListener=(t:string,fn:any,capture=false)=>{if(t==='keydown')listeners.push({fn,capture});};
+ b.host.parent.KeyboardEvent=class{type:string;constructor(type:string,init:any){this.type=type;Object.assign(this,init);}};
+ // This page takes Ctrl+K and F2.
+ b.host.frameElement={dispatchEvent:(e:any)=>{page.push(e);return !(e.key==='k'&&e.ctrlKey||e.key==='F2');}};
+ installViewerBridge(b.host);
+ // The listeners in the order of the browser: capture, the viewer (it takes the key when `viewer` is true), bubble.
+ const press=(key:string,more:any={},viewer=false)=>{
+  let stopped=false;
+  const e:any={key,code:'Code'+key,shiftKey:false,ctrlKey:false,altKey:false,metaKey:false,repeat:false,defaultPrevented:false,target:{tagName:'CANVAS'},...more,
+   preventDefault(){e.defaultPrevented=true;},stopImmediatePropagation(){stopped=true;}};
+  for(const l of listeners)if(l.capture&&!stopped)l.fn(e);
+  if(viewer)e.preventDefault();
+  for(const l of listeners)if(!l.capture&&!stopped)l.fn(e);
+  return {stopped,prevented:e.defaultPrevented};
+ };
+ expect(press('k',{ctrlKey:true})).toEqual({stopped:false,prevented:true});
+ expect(page).toHaveLength(1);
+ expect(page[0]).toMatchObject({type:'keydown',key:'k',code:'Codek',ctrlKey:true,shiftKey:false,altKey:false,metaKey:false,bubbles:true,cancelable:true});
+ expect(press('F2').prevented).toBe(true);
+ // The page does not take these, so the browser goes on with them.
+ for(const [key,more] of [['f',{ctrlKey:true}],['p',{ctrlKey:true}],['F3',{}],['Escape',{}],['ArrowLeft',{altKey:true}]] as const)expect(press(key,more).prevented).toBe(false);
+ expect(page.slice(2).map(e=>e.key)).toEqual(['f','p','F3','Escape','ArrowLeft']);
+ const sent=page.length;
+ press('w',{},true);press('ArrowLeft',{},true);               // the camera took them
+ expect(press('Tab').prevented).toBe(false);                  // Tab moves the focus out of the frame
+ press('Tab',{shiftKey:true});
+ press('k',{target:{tagName:'INPUT'}});press('/',{target:{tagName:'INPUT'}});
+ // F5 loads the page again. No later listener in this frame gets it, also not one that the page binds here.
+ expect(press('F5')).toEqual({stopped:true,prevented:false});
+ expect(page).toHaveLength(sent);
+ expect(press('k',{ctrlKey:true,target:{tagName:'INPUT'}}).prevented).toBe(true);
+ // A page on another host gives no frame element.
+ b.host.frameElement=null;expect(press('k',{ctrlKey:true}).prevented).toBe(false);
+});
+
+test('a viewer with no world tells the page at once, with the reason',()=>{
+ for(const [reason,text] of [['webgl2','WebGL2 is not supported. Please update your browser or OS.'],['load','No caches found']]){
+  const b=browser();let tell:any;
+  b.host.addEventListener=(t:string,fn:any)=>{if(t==='atlasNoWorld')tell=fn;};
+  new Function('window',viewerBridgeSource())(b.host);
+  tell({detail:{reason,text}});
+  expect(b.states().at(-1)).toEqual({state:'error',renderReady:false,feedConnected:null,detail:text,reason});
+ }
+ // The bridge looks first: a browser that does not know WebGL2, and one that knows it and gives no context.
+ for(const lack of [(host:any)=>{host.WebGL2RenderingContext=undefined;},(host:any)=>{host.document={createElement:()=>({getContext:()=>null})};}]){
+  const b=browser();lack(b.host);new Function('window',viewerBridgeSource())(b.host);
+  expect(b.states()).toEqual([{state:'error',renderReady:false,feedConnected:null,detail:'WebGL2 is unavailable; use the 2D map.',reason:'webgl2'}]);
+ }
 });
 
 // The serialized bridge with a clock. pass(ms) runs animation frames, one each 50 ms; draw puts a viewer frame in each.
@@ -565,7 +620,7 @@ test('the wall keys pressed in the viewer go to the page and not to the camera, 
  expect(b.messages.at(-1)!.origin).toBe('http://localhost:3102');
  // Other keys, keys with Ctrl, Alt or Meta, and keys typed in a field stay in the viewer.
  const before=b.of('atlasWallKey').length;
- for(const k of ['w','a','0','x','Tab','F5'])expect(b.key(k)).toBe(false);
+ for(const k of ['w','a','0','x','Tab'])expect(b.key(k)).toBe(false);
  expect(b.key('ArrowLeft',{ctrlKey:true})).toBe(false);expect(b.key('f',{metaKey:true})).toBe(false);expect(b.key('Enter',{altKey:true})).toBe(false);
  expect(b.key('Enter',{target:{tagName:'INPUT'}})).toBe(false);expect(b.key('\\',{target:{tagName:'TEXTAREA'}})).toBe(false);
  expect(b.of('atlasWallKey')).toHaveLength(before);

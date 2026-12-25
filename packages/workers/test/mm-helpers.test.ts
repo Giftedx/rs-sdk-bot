@@ -60,9 +60,13 @@ import {
     templeBoxTicks,
     templeMove,
     mmPlace,
+    mmStatueFirst,
+    MM_CHILD_LENDS,
+    MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
     mmResumeKit,
+    mmLostBones,
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
@@ -956,6 +960,19 @@ describe('a stopped Monkey Madness goes on', () => {
         expect([90, 107, 118, 140, 150].map(mmCastsLeft)).toEqual([3, 2, 1, 1, 0]);
     });
 
+    // Stop test of the row at 25%, seed 7: the account died on Ape Atoll with the bones, and Zooknock asked for remains
+    // that nothing on the way back gives.
+    test('a resume takes new monkey bones until Zooknock holds them', () => {
+        const open = mmJournal(body(...collecting) + '|@dre@ - Some kind of monkey remains.')!;
+        const struck = mmJournal(body(...collecting) + '|@str@ - Some kind of monkey remains.')!;
+        const none = () => 0;
+        expect([open.bonesGiven, struck.bonesGiven]).toEqual([false, true]);
+        // The Karamja trip of stage 20 takes them itself, and after stage 110 nothing asks for them.
+        expect([10, 20, 80, 107, 110].map(from => mmLostBones(from, open, none))).toEqual([false, true, true, true, false]);
+        expect(mmLostBones(80, open, id => id === 3183 ? 1 : 0)).toBe(false);
+        expect(mmLostBones(107, struck, none)).toBe(false);
+    });
+
     test('the place decides the way back', () => {
         const place = (x: number, z: number, level = 0) => mmPlace({ x, z, level });
         expect(place(3211, 3425)).toBe('mainland');
@@ -967,6 +984,23 @@ describe('a stopped Monkey Madness goes on', () => {
         expect([place(2807, 9201), place(2782, 9171), place(2804, 9145), place(2702, 9170, 1)]).toEqual(['fire', 'cellar', 'dungeon', 'battle']);
         expect([place(2393, 9892), place(2649, 4507), place(2893, 2725), place(2393, 3466), place(2956, 3025)])
             .toEqual(['hangar', 'hangar', 'crash', 'stronghold', 'yard']);
+    });
+
+    test('too few prayer points for the tunnel ask for the statue first, on the village side only', () => {
+        // Hosted run 51764777794: the process died at 2798,2740, the character stood on the bridge for 500 ticks with
+        // Protect on, and the next run went into the tunnel with 0 points.
+        // The converse clicks the first option in page order that a pattern matches: the pages of a talisman that a
+        // death took, from the lost toy to the promise.
+        const child = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_mm/scripts/mm_monkey_child.rs2', 'utf8');
+        const pages = [...child.matchAll(/~p_choice2\(([^)]*)\)/g)].map(m => [...m[1]!.matchAll(/"([^"]*)"/g)].map(o => o[1]!));
+        expect(pages.map(options => options.find(o => MM_CHILD_LENDS.some(re => re.test(o))))).toEqual([
+            "I've lost that toy you gave me...", 'Wow - can I borrow it?', 'Ok, I promise!',
+        ]);
+        expect(mmStatueFirst(0, { x: 2803, z: 2733, level: 2 })).toBe('climb down');
+        expect(mmStatueFirst(0, { x: 2798, z: 2740, level: 0 })).toBe('walk');
+        expect(mmStatueFirst(MM_TUNNEL_POINTS, { x: 2798, z: 2740, level: 0 })).toBe('no');
+        // Past the bridge, in the tunnel and on another upper floor no walk to the statue starts.
+        for (const at of [{ x: 2803, z: 2724, level: 0 }, { x: 2787, z: 9103, level: 0 }, { x: 2764, z: 2769, level: 1 }]) expect(mmStatueFirst(0, at)).toBe('no');
     });
 
     test('a start with the greegree worn finds the melee weapon in the pack', () => {

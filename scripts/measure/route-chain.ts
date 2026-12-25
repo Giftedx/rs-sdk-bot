@@ -10,7 +10,8 @@
 // the cached state.
 //
 // One independent stage from a traced session: --probe smith-15-unlock --hydrate-from <seed directory> --seed 9
-// The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-tasks <k>] (cut-row.ts)
+// The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-crash] [--cut-tasks <k>] (cut-row.ts)
+// The same stage with the goods of a live account: --goods <id>, and the goods in ROUTE_GOODS (live-goods.ts)
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
 //          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
@@ -31,8 +32,10 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
+import { decodeGoods, withGoods } from './live-goods';
 import { probeSetsOk } from './route-probe';
 export { PROBE_SETS, probeSetsOk } from './route-probe';
 import { digestFiles, fileDigest, findVariant, newestVariant, pruneCache, segmentDeps, storeVariant, type Deps, type DepSource } from './dep-cache';
@@ -356,7 +359,19 @@ export function probeDeadline(start: number, limit = '90000'): number {
   return start + Math.min(ms, 90_000);
 }
 
-// A cut stage plays its first entry, the logout and the whole second entry: slayer-99 at 60% is 72,000 ticks.
+/** A copy of the start save of a probe with the goods of a live account, which the ROUTE_GOODS word holds. */
+function goodsStart(save: string, seed: number, id: string): string {
+  const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(copy, withGoods(readFileSync(save), decodeGoods(process.env.ROUTE_GOODS ?? '', id)));
+  // The empty shops belong to the exact save (shop-memory.ts). A saved run without them starts with full shops.
+  const shops = save + '.shops.json';
+  writePracticeShops(copy, existsSync(shops) ? JSON.parse(readFileSync(shops, 'utf8')).remaining : {});
+  return copy;
+}
+
+// A cut stage plays its first entry, the logout and the whole second entry: slayer-99 at 60% is 72,000 ticks. A probe
+// with live goods plays the rest of the plan.
 const CUT_PROBE_MS = 12 * 60_000;
 
 export async function withinProbeDeadline<T>(deadline: number, run: () => Promise<T>, stop: () => Promise<void>) {
@@ -366,7 +381,7 @@ export async function withinProbeDeadline<T>(deadline: number, run: () => Promis
   const timer = setTimeout(() => { stopping = stop(); }, left);
   try {
     const result = await run();
-    if (stopping || Date.now() >= deadline) throw Error('Probe deadline expired during replay');
+    if (stopping || Date.now() >= deadline) throw Error('Probe deadline expired during replay: a probe plays for 90 s, and for 12 minutes with --live-goods. Play a longer row with --live-goods or in the whole route');
     return result;
   } finally {
     clearTimeout(timer);
@@ -912,7 +927,9 @@ export function probeStart(dir: string, seed: number, id: string): string {
   const g = groups.findLastIndex(s => stages.indexOf(s.id) <= index);
   const row = report.rows?.[g];
   if (report.route !== base.name || report.seed !== seed || report.of !== groups.length ||
-      !row || row.i !== g || row.id !== groups[g]!.id || row.cached) throw Error('Probe needs a matching traced session');
+      !row || row.i !== g || row.id !== groups[g]!.id || row.cached) throw Error(`Probe needs a matching traced session: the saved run holds ${
+    report.of} logins of seed ${report.seed}, and the ${process.env.IRONMAN_PLAN_ACCOUNT ? 'order of ' + process.env.IRONMAN_PLAN_ACCOUNT : 'shared order'} holds ${
+    groups.length} of seed ${seed}. hosted-route.ts --account names the account of the saved run`);
   const name = (j: number) => String(j).padStart(2, '0') + '-' + groups[j]!.id;
   if (row.id === id) {
     const file = join(dir, g ? name(g - 1) + '.sav' : 'start.sav');
@@ -1162,8 +1179,8 @@ if (import.meta.main) {
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
-  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks');
-  const deadline = !probe ? undefined : cutTick ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
+  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks'), cutCrash = has('--cut-crash'), goods = value('--goods');
+  const deadline = !probe ? undefined : cutTick || goods ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
@@ -1176,9 +1193,10 @@ if (import.meta.main) {
       if (probeTo) throw Error('A cut needs one stage: --probe <stage> --cut-tick <n>');
       process.env.PRACTICE_CUT_TICK = cutTick;
       process.env.PRACTICE_CUT_TASKS = cutTasks ?? '';
-    }
+      process.env.PRACTICE_CUT_CRASH = cutCrash ? '1' : '';
+    } else if (cutCrash) throw Error('--cut-crash needs --cut-tick <n>');
     pinProbeSettings(sets, !!probeTo);
-  } else if (cutTick || cutTasks) throw Error('--cut-tick needs --probe <stage>');
+  } else if (cutTick || cutTasks || cutCrash || goods) throw Error('--cut-tick and --goods need --probe <stage>');
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';
@@ -1222,7 +1240,7 @@ if (import.meta.main) {
     process.exit(ticks.every(t => t !== null) ? 0 : 1);
   }
   const opts: ChainOpts = probe
-    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: probeStart(hydrateFrom!, seed, probeFrom!) }
+    ? { from: probeFrom, to: probeTo ?? probeFrom, cache: false, verify: false, trace: true, sets, hydrateFrom, deadline, probeFile: goods ? goodsStart(probeStart(hydrateFrom!, seed, probeFrom!), seed, goods) : probeStart(hydrateFrom!, seed, probeFrom!) }
     : { from, to, cache: !noCache, verify, trace, sets, hydrateFrom, parallelCheckpoints };
   const guesses = opts.cache && !verify && !from && !trace && !noSpeculate;
   if (parallelCheckpoints && !guessSlice) {

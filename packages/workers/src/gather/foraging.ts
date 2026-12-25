@@ -3,10 +3,11 @@ import { sendTalkPlan } from '../../../core/src/boat';
 import { resolve } from 'node:path';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
+import { openBankFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
-import { gatherItems, KILL_SOURCES, LOC_SOURCES, NEAR_BLOCKED, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { FIRE_TICKS, gatherItems, KILL_SOURCES, LOC_SOURCES, LOGS, NEAR_BLOCKED, PICK_SOURCES, raceObjTake, TINDERBOX } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
@@ -432,11 +433,95 @@ export function woolBridgePlan(player: { worldX: number; worldZ: number; level: 
     };
 }
 
+/** The fixed shears west of Fred's farm (maps/m49_51.jm2). No wall or door stands near them. Bench: extra:strict-wool-ground-shears. */
+export const GROUND_SHEARS = { x: 3152, z: 3306, id: 1735 } as const;
+
+/** Takes the ground shears. A click that the server drops leaves them on the ground, so the next try clicks again. */
+export async function takeGroundShears(s: Session, stop: () => boolean): Promise<void> {
+    const { x, z, id } = GROUND_SHEARS;
+    const held = (state: { inventory?: { id: number; count: number }[] } | null | undefined) => countById(state?.inventory, id);
+    const had = held(s.sdk.getState());
+    let last = '';
+    for (let tries = 0; tries < 4 && !stop(); tries++) {
+        const raced = await raceObjTake(s, {
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === id && i.x === x && i.z === z),
+            held, stop, timeoutTicks: 60, settleTicks: 5,
+        });
+        if (raced.kind === 'taken' || held(s.sdk.getState()) > had) return;
+        if (raced.kind === 'timeout') break;
+        last = raced.kind;
+        const at = s.sdk.getState()?.player;
+        console.log(`GROUND_SHEARS ${JSON.stringify({ tries: tries + 1, result: last, at: [at?.worldX, at?.worldZ, at?.level], tick: s.tick() })}`);
+    }
+    throw Error(last ? `ground shears pickup unobserved (${last})` : 'ground shears unavailable');
+}
+
+const ASHES = 592;
+/** The two log spawns north of the Draynor bank (maps/m48_51.jm2), on the way to the shears. */
+const DRAYNOR_LOGS = { x: 3089, z: 3266 };
+
+/** The free slots that the fire kit still needs: the tinderbox and two logs. The ashes take the slot of the burned log. */
+export function fireKitSlots(items: readonly { id: number; count: number }[]): number {
+    return (countById(items, TINDERBOX) ? 0 : 1) + Math.max(0, 2 - countById(items, LOGS));
+}
+
+/** Takes a tinderbox from the Draynor bank and two logs of the spawn: one for the fire in the pen, one for Monk's Friend. */
+export async function takeFireKit(s: Session, stop: () => boolean): Promise<boolean> {
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    if (!held(TINDERBOX)) {
+        if (!(await openBankFast(s)).success) return false;
+        await withdrawManyFast(s, [{ id: TINDERBOX, amount: 1 }]);
+        await waitUntil(s, () => stop() || held(TINDERBOX) > 0, { timeoutTicks: 4 });
+        await s.bot.closeBank();
+    }
+    if (!held(TINDERBOX)) return false;
+    const walk = await walkPath(await sessionWalker(s), [{ ...DRAYNOR_LOGS, tol: 2 }], { stop });
+    for (let tries = 0; walk.ok && tries < 3 && held(LOGS) < 2 && !stop(); tries++) {
+        const raced = await raceObjTake(s, {
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[])
+                .filter(i => i.id === LOGS && Math.abs(i.x - DRAYNOR_LOGS.x) <= 2 && Math.abs(i.z - DRAYNOR_LOGS.z) <= 2),
+            held: state => countById(state?.inventory, LOGS), stop, timeoutTicks: 8, settleTicks: 5,
+        });
+        if (raced.kind === 'timeout') break;
+    }
+    return held(LOGS) > 0;
+}
+
+/** Lights the logs on the player's tile. The ashes lie there 100 to 199 ticks later, for 100 ticks (firemaking.rs2). */
+export async function lightFire(s: Session, stop: () => boolean): Promise<{ x: number; z: number; tick: number } | undefined> {
+    const inv = s.sdk.getInventory(), tinder = inv.find(i => i.id === TINDERBOX), logs = inv.find(i => i.id === LOGS);
+    const p = s.sdk.getState()?.player;
+    if (!tinder || !logs || !p) return undefined;
+    const at = { x: p.worldX, z: p.worldZ };
+    await s.direct({ type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: logs.slot, reason: 'SDK' });
+    // A step before the fire catches ends the attempt and leaves the logs on the ground.
+    const lit = await waitUntil(s, st => stop() || (st?.nearbyLocs ?? []).some((l: { name: string; x: number; z: number }) => /^fire$/i.test(l.name) && l.x === at.x && l.z === at.z), { timeoutTicks: 16 });
+    return lit && !stop() ? { ...at, tick: s.tick() } : undefined;
+}
+
+/** Waits for the ashes of a fire that this account lit, and takes them. */
+export async function takeAshes(s: Session, fire: { x: number; z: number; tick: number }, stop: () => boolean): Promise<boolean> {
+    const from = s.tick();
+    const seen = (state: any) => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z);
+    const p = s.sdk.getState()?.player;
+    // The last sheep can stand outside the pen, and the state holds the ground items of 15 tiles.
+    if (p && Math.max(Math.abs(p.worldX - fire.x), Math.abs(p.worldZ - fire.z)) > 3 && !seen(s.sdk.getState()).length) {
+        await walkPath(await sessionWalker(s), [{ x: fire.x, z: fire.z, tol: 2 }], { stop: () => stop() || seen(s.sdk.getState()).length > 0 });
+    }
+    const raced = await raceObjTake(s, {
+        items: seen,
+        held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 20 - from), settleTicks: 6,
+    });
+    console.log(`WOOL_ASHES ${JSON.stringify({ result: raced.kind, waited: s.tick() - from, lit: from - fire.tick })}`);
+    return raced.kind === 'taken';
+}
+
 export async function runWool(
     s: Session,
     // questBalls: a finite order. Wool and balls in the pack count for it, so a run after a stop makes only the rest.
     // dukeTalisman: collects Duke Horacio's Air talisman on castle L1 after spinning and descends North stairs.
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; dukeTalisman?: boolean; returnToFred?: boolean } = {},
+    // ashes: a fire in the pen burns out while the sheep are shorn. Its ashes go into the skin paste of Prince Ali Rescue.
+    opts: { ashes?: boolean; cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; dukeTalisman?: boolean; returnToFred?: boolean } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -467,7 +552,7 @@ export async function runWool(
         const farOrCrossZone = !p || p.level !== level || (p.worldZ >= 6400) !== (z >= 6400) || Math.abs(p.worldX - x) + Math.abs(p.worldZ - z) > 80;
         if (useRouter || farOrCrossZone) {
             const to = { x, z, level };
-            const bridge = opts.questBalls === 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
+            const bridge = (opts.questBalls ?? 0) >= 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
             const r = await goTo(s, await getWorld(), to, accountOf(s),
                 bridge ? { precomputedPlan: bridge } : farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
@@ -515,6 +600,8 @@ export async function runWool(
         await enterPenOverStile();
         if (!inSheepPen(s.sdk.getState()?.player)) await walk(SHEEP_PEN_GATE_ENTRY.x, SHEEP_PEN_GATE_ENTRY.z, 0);
         let misses = 0;
+        let fire: Awaited<ReturnType<typeof lightFire>>;
+        let fireTries = opts.ashes && !countById(inv(), ASHES) ? 3 : 0;
         while (gathered < target && inv().length < 28 && !over()) {
             const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
             const stayInside = target - gathered > 1
@@ -599,6 +686,8 @@ export async function runWool(
                 misses = 0;
                 shornAt.set(sheep.index, s.tick());
                 escapedAt.delete(sheep.index);
+                // The first shear stands the bot inside the pen, off the tiles of the stile and the gate.
+                if (!fire && fireTries-- > 0 && inSheepPen(s.sdk.getState()?.player)) fire = await lightFire(s, over);
             } else {
                 const escaped = (s.sdk.getState()?.gameMessages ?? []).some(
                     (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away/i.test(m.text),
@@ -609,6 +698,7 @@ export async function runWool(
                 }
             }
         }
+        if (fire && !over()) await takeAshes(s, fire, over);
         console.log(`MILESTONE shear t=${s.tick() - t0} gathered=${gathered} held=${cnt(/^wool$/i)}`);
     };
     const spinSingles = async () => {
@@ -809,15 +899,17 @@ export async function runWool(
             spun = cnt(/^ball of wool$/i);
             gathered = spun + cnt(/^wool$/i);
             const toShear = Math.max(0, questBalls - gathered), held = cnt(/^shears$/i);
-            if (28 - inv().length < toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
+            const slots = toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0);
+            if (opts.ashes && toShear && !countById(inv(), ASHES)) {
+                // The wool comes first: without room for both, the quest sweep fetches the ashes and the log.
+                const fits = 28 - inv().length >= slots + fireKitSlots(inv());
+                console.log(`WOOL_FIRE_KIT ${JSON.stringify({ fits, ok: fits && await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
+            }
+            if (28 - inv().length < slots) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
-                const x = 3152, z = 3306, itemId = 1735;
-                await walk(x, z);
-                const visible = () => s.sdk.getState()?.groundItems.some(item => item.id === itemId && item.x === x && item.z === z);
-                if (!await waitUntil(s, () => over() || !!visible(), { timeoutTicks: 60 }) || over()) throw Error('ground shears unavailable');
-                await s.direct({ type: 'pickupItem', x, z, itemId, reason: 'SDK' });
-                if (!await waitUntil(s, () => over() || cnt(/^shears$/i) === 1, { timeoutTicks: 20 }) || over()) throw Error('ground shears pickup unobserved');
+                await walk(GROUND_SHEARS.x, GROUND_SHEARS.z);
+                await takeGroundShears(s, over);
                 shears = 'ground';
             }
             if (toShear) await shear(questBalls);
@@ -1016,7 +1108,52 @@ function chickenSpawns(): { x: number; z: number; level: number }[] {
 export const FEATHER_SWEEP_AGE = 90;
 /** The ticks the Gerrant buyer waits to see a burst of feather buys land before it takes the shelf as done. */
 export const FEATHER_BUY_SEEN_TICKS = 4;
+/** Gerrant's Fishy Business at Port Sarim: the fly fishing rod, and 1,000 feathers of which one comes back each tick (port_sarim.inv fishingshop). */
+export const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 } as const;
 
+/**
+ * Buys an item at the open shop until the pack holds `target`: at most 5 buys of 10, 5 or 1 units a tick. It ends when
+ * the shelf or the coins are out, or when a burst changes nothing in the time a live server takes to show it. A shelf
+ * that gets a unit back each tick never shows 0, so the buyer then stands there for one unit a tick. `leave` ends the
+ * buy before a burst: it gets the units that the shelf shows.
+ */
+export async function burstShopBuy(s: Session, item: RegExp, target: number, over: () => boolean, leave: (shown: number) => boolean = () => false): Promise<void> {
+    const st = () => s.sdk.getState() as any;
+    while (!over() && st()?.shop?.isOpen) {
+        const row = (st()?.shop?.shopItems ?? []).find((i: any) => item.test(i.name) && i.count > 0);
+        const coins = countItems(s, /^coins$/i);
+        const price = Math.max(1, row?.buyPrice ?? 2);
+        const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
+        if (!row || coins < price || (freeSlots <= 0 && countItems(s, item) === 0)) break;
+        let want = Math.min(target - countItems(s, item), row.count, Math.floor(coins / price));
+        if (want <= 0 || leave(row.count)) break;
+        if (typeof s.direct === 'function') {
+            let sent = 0;
+            const before = countItems(s, item);
+            for (const chunk of [10, 5, 1]) {
+                while (want >= chunk && sent < 5) {
+                    await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' });
+                    want -= chunk;
+                    sent++;
+                }
+            }
+            if (sent > 0) {
+                // A live server shows the buys a tick or more after the clicks: a one-tick look ended live
+                // HaggisIron plan-46 at 50 of Gerrant's 1,000 feathers (FEATHER_SHOP bought 50), and the
+                // chickens gave the rest at about 3.3 ticks a feather.
+                await waitUntil(s, () => over() || countItems(s, item) > before || countItems(s, /^coins$/i) < coins, { timeoutTicks: FEATHER_BUY_SEEN_TICKS });
+                if (countItems(s, item) <= before && countItems(s, /^coins$/i) >= coins) break;
+            } else {
+                break;
+            }
+        } else if (typeof s.bot?.buyFromShop === 'function') {
+            const res = await s.bot.buyFromShop(row, Math.min(50, want));
+            if (!res.success) break;
+        } else {
+            break;
+        }
+    }
+}
 
 export async function runFeathers(
     s: Session,
@@ -1027,7 +1164,6 @@ export async function runFeathers(
     const TICKS = opts.ticks ?? 3000;
     const TARGET = opts.target ?? 2000;
     const FEATHER = /^feather$/i;
-    const GERRANT_SHOP = { x: 3014, z: 3224, level: 0 };
     const st = () => s.sdk.getState() as any;
     const start = s.tick();
     const over = () => !!opts.stop?.() || s.tick() - start >= TICKS || countItems(s, FEATHER) >= TARGET;
@@ -1057,40 +1193,7 @@ export async function runFeathers(
             const shopRes = await s.bot.openShop(/^gerrant$/i);
             if (shopRes.success) {
                 await waitUntil(s, () => over() || !!st()?.shop?.isOpen, { timeoutTicks: 6 });
-                while (!over() && st()?.shop?.isOpen) {
-                    const row = (st()?.shop?.shopItems ?? []).find((i: any) => FEATHER.test(i.name) && i.count > 0);
-                    const coins = countItems(s, /^coins$/i);
-                    const price = Math.max(1, row?.buyPrice ?? 2);
-                    const freeSlots = 28 - (s.sdk.getInventory()?.length ?? 28);
-                    if (!row || coins < price || (freeSlots <= 0 && countItems(s, FEATHER) === 0)) break;
-                    let want = Math.min(TARGET - countItems(s, FEATHER), row.count, Math.floor(coins / price));
-                    if (want <= 0) break;
-                    if (typeof s.direct === 'function') {
-                        let sent = 0;
-                        const before = countItems(s, FEATHER);
-                        for (const chunk of [10, 5, 1]) {
-                            while (want >= chunk && sent < 5) {
-                                await s.direct({ type: 'shopBuy', slot: row.slot, amount: chunk, reason: 'SDK' });
-                                want -= chunk;
-                                sent++;
-                            }
-                        }
-                        if (sent > 0) {
-                            // A live server shows the buys a tick or more after the clicks: a one-tick look ended live
-                            // HaggisIron plan-46 at 50 of Gerrant's 1,000 feathers (FEATHER_SHOP bought 50), and the
-                            // chickens gave the rest at about 3.3 ticks a feather.
-                            await waitUntil(s, () => over() || countItems(s, FEATHER) > before || countItems(s, /^coins$/i) < coins, { timeoutTicks: FEATHER_BUY_SEEN_TICKS });
-                            if (countItems(s, FEATHER) <= before && countItems(s, /^coins$/i) >= coins) break;
-                        } else {
-                            break;
-                        }
-                    } else if (typeof s.bot?.buyFromShop === 'function') {
-                        const res = await s.bot.buyFromShop(row, Math.min(50, want));
-                        if (!res.success) break;
-                    } else {
-                        break;
-                    }
-                }
+                await burstShopBuy(s, FEATHER, TARGET, over);
                 await s.bot.closeShop().catch(() => undefined);
                 const heldAfterShop = countItems(s, FEATHER);
                 const gotShop = heldAfterShop - f0;
@@ -1441,6 +1544,7 @@ export async function runSpawn(
     if (!Number.isSafeInteger(id) || !Number.isSafeInteger(target) || target < 1) {
         throw Error('usage: gather-spawn <item id> [target]');
     }
+    guardGatedSession(s);
     let start = s.tick();
     const inv = () => s.sdk.getInventory();
     const held = () => countById(inv(), id);

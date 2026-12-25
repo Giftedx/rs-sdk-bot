@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
-import { callSpiritAgain, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
+import { callSpiritAgain, ENTRANA_ALTAR, ENTRANA_VIAL, ENTRANA_VIAL_MAX_PACK, entranaAltarWanted, lostCityRoute, wantsEntranaVial } from './quest-zanaris-plan';
 
 test('Lost City takes the Entrana vial only for an open Hero\'s Quest with no vial and pack room', () => {
     expect(wantsEntranaVial('not started', 0, 10)).toBe(true);
@@ -16,6 +16,21 @@ test('the Entrana vial tile is an empty-vial spawn in the content map', () => {
     const obj = map.slice(map.indexOf('==== OBJ'));
     const local = `0 ${ENTRANA_VIAL.x - 43 * 64} ${ENTRANA_VIAL.z - 52 * 64}: 229 `;
     expect(obj.split(/\r?\n/).some(line => line.startsWith(local))).toBe(true);
+});
+
+test('the cave monk takes 95% of the Prayer level, so a pack with less than two points left prays in the church first', () => {
+    // Level 81: 76 points. The hosted uncut rows come with 78, the row that stopped at 25% came with 74 and lost.
+    expect(entranaAltarWanted(78, 81)).toBe(false);
+    expect(entranaAltarWanted(77, 81)).toBe(true);
+    expect(entranaAltarWanted(74, 81)).toBe(true);
+    // Full points: the altar gives nothing.
+    expect(entranaAltarWanted(20, 20)).toBe(false);
+    expect(entranaAltarWanted(43, 43)).toBe(false);
+    const monk = 'vendor/rs-sdk/server/content/scripts/areas/area_entrana/scripts/cave_monk.rs2';
+    if (existsSync(monk)) expect(readFileSync(monk, 'utf8')).toContain('stat_sub(prayer, 0, 95)');
+    const map = readFileSync(new URL('../vendor/rs-sdk/server/content/maps/m44_52.jm2', import.meta.url), 'utf8');
+    const local = `0 ${ENTRANA_ALTAR.x - 44 * 64} ${ENTRANA_ALTAR.z - 52 * 64}: ${ENTRANA_ALTAR.id} `;
+    expect(map.split(/\r?\n/).some(line => line.startsWith(local))).toBe(true);
 });
 
 test('a tree spirit that leaves without a death message is called again', () => {

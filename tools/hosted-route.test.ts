@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseProbeArgs, probeResults, formatGuessSlices, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
@@ -141,6 +141,10 @@ describe('waitForRuns', () => {
     const yml = require('node:fs').readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8') as string;
     expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("format('CI route={0} seeds={1} args={2} ref={3}', inputs.route_chain, inputs.bench_seeds, inputs.route_args, inputs.bench_ref)");
     expect(routeRunTitle('strict', '7,8', '--no-speculate')).toBe('CI route=strict seeds=7,8 args=--no-speculate ref=');
+    // The order of one account runs under another title, and a probe of a saved run needs that account.
+    expect(yml.split('\n').find(l => l.startsWith('run-name:'))).toContain("inputs.plan_account != '') && 'Rehearsal '");
+    expect(accountRunTitle('ironman-plan-stages', '7', '--probe rc-fire-yanille --hydrate-run 1')).toBe(
+      'Rehearsal CI route=ironman-plan-stages seeds=7 args=--probe rc-fire-yanille --hydrate-run 1 ref=');
   });
 
   test('waitForRuns steps through the adaptive 10 -> 20 s poll schedule and caps at the last interval', async () => {
@@ -170,6 +174,8 @@ describe('waitForRuns', () => {
     // Same result even if API returns runs ascending instead of descending.
     expect(pickDispatchedRun([...runs].reverse(), since, title)).toBe('102');
     expect(pickDispatchedRun([runs[0]!, runs[3]!], since, title)).toBeUndefined();
+    const long = routeRunTitle('ironman-plan-stages', '7', `--probe-cuts ${'row,'.repeat(200)}`);
+    expect(pickDispatchedRun([{ ...runs[1]!, display_title: long.slice(0, 509) + '...' }], since, long)).toBe('102');
   });
 
   test('readRouteLogAsync parses ROUTE_CHAIN lines asynchronously', async () => {
@@ -213,4 +219,30 @@ describe('waitForRuns', () => {
     expect(summary).toContain('1/1');
     expect(summary).toContain('0/1');
   });
+});
+
+test('a probe with the goods of a live account names them in its arguments', () => {
+  const args = '--probe slayer-99..qp-fenkenstrain --hydrate-run 51725882558';
+  expect(parseProbeArgs(`${args} --goods dcf3a1f4`)).toEqual({ id: 'slayer-99..qp-fenkenstrain', run: '51725882558', sets: [], goods: 'dcf3a1f4' });
+  expect(parseProbeArgs(`${args} --set IRONMAN_ELIGIBLE=1 --goods dcf3a1f4`).sets).toEqual(['IRONMAN_ELIGIBLE=1']);
+  for (const bad of ['--goods x', '--goods dcf3a1f4 --no-cache', '--goods']) expect(() => parseProbeArgs(`${args} ${bad}`)).toThrow();
+});
+
+test('the rows of a probe stand in one table, and a failed probe shows its finished rows and last lines', () => {
+  const rows = (ticks: number) => [{ row: 'slayer-99', ticks }, { row: 'curse-kit', ticks: 65 }];
+  expect(formatProbeRows([{ seed: 7, id: 'x', ticks: 59_969, rows: rows(59_904) }, { seed: 8, id: 'x', ticks: 60_065, rows: rows(60_000) }]).split('\n'))
+    .toEqual(['row        seed 7  seed 8', 'slayer-99   59904   60000', 'curse-kit      65      65', 'total       59969   60065']);
+  const line = (text: string) => `route-probe s7\tReplay one stage\t2026-12-25T08:00:00.0000000Z ${text}`;
+  const log = ['setup', 'ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}', 'ROUTE_CHAIN_FAIL 65-slayer-99', 'STAGE_STATE {"qp":119}', 'WORKER_ERROR no coins', 'AUDIT_STAGE {"ok":false}', 'later'].map(line).join('\n');
+  expect(probeFailure(log)).toBe('ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}\nROUTE_CHAIN_FAIL 65-slayer-99\nWORKER_ERROR no coins');
+  expect(probeFailure([line('ok'), line('error: Probe input mismatch')].join('\n'))).toBe('error: Probe input mismatch');
+});
+
+test('the first log of a run is read alone, because gh stores the logs of the whole run then', async () => {
+  let open = 0;
+  const seen: number[] = [];
+  const read = async (job: number) => { seen.push(open); open++; await Bun.sleep(5); open--; return job * 10; };
+  expect(await readEach([1, 2, 3], read)).toEqual([10, 20, 30]);
+  expect(seen).toEqual([0, 0, 1]);
+  expect(await readEach([], read)).toEqual([]);
 });

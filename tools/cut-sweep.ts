@@ -1,21 +1,26 @@
 // Stops plan rows part-way on hosted lockstep practice, enters them again, and prints one line for each cut. The
 // rehearsal plays each row from its start to its end, so only this sweep plays the entry that follows a live stop.
 //
-// Usage: bun tools/cut-sweep.ts [rows...] --hydrate-run <id> [--at 25,50,75] [--account HaggisNew] [--from <row>]
+// Usage: bun tools/cut-sweep.ts [rows...] --hydrate-run <id> [--at 25,50,75] [--crash] [--account HaggisNew] [--from <row>]
 //          [--seeds 7] [--ref <branch>] [--shards 1|2|4|8|16] [--no-wait]
 //        bun tools/cut-sweep.ts [rows...] [--at ...] --list       the cuts from practice-ticks.json, without a run
 //        bun tools/cut-sweep.ts --run <id>                        the results of a sweep that was started before
-//   rows           plan rows of the account's order; none is every row, or every row from --from on
+//   rows           plan rows of the account's order; none is every row, or every row from --from on. <row>@<percent> is
+//                  one cut of that row, whatever --at holds
 //   --hydrate-run  a traced rehearsal of the same order (route-chain.ts --no-cache --trace): it holds the start save and
 //                  the uncut ticks of each row
 //   --at           the cuts as a percentage of the uncut ticks of the row
+//   --crash        the first entry dies at the cut with no logout, as in a power cut, and its character stands alone until
+//                  the server takes it out. A cut that fails is played again with a planned stop at the same tick, so its
+//                  line says if the crash is the cause
 // A cut row plays through scripts/measure/cut-row.ts: a logout at the cut tick, a gap with nobody logged in, and a new
 // process that enters the row again. The hosted job is route-cuts of .github/workflows/ci.yml.
 // Exit code 0 when every cut passed, 1 when a cut failed, 2 for a sweep that gave no result.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ghRunWaits, pickDispatchedRun, repoSlug, routeRunTitle, waitForRuns } from './hosted-route';
+import type { CutCrash } from '../scripts/measure/cut-row';
+import { accountRunTitle, ghRunWaits, pickDispatchedRun, repoSlug, waitForRuns } from './hosted-route';
 
 const root = resolve(import.meta.dir, '..');
 const ROUTE = 'ironman-plan-stages';
@@ -31,12 +36,15 @@ export interface Cut { row: string; at: number; tick: number | null; tasks: numb
 /** A shorter row only logs in and skips its steps, so a cut finds no work to stop. */
 const MIN_ROW_TICKS = 40;
 
-/** The cuts of `rows`, none for a row under MIN_ROW_TICKS. */
+/** The row of a `<row>` or `<row>@<percent>` word. */
+export const rowOf = (word: string): string => word.split('@')[0]!;
+
+/** The cuts of `rows` (`<row>` or `<row>@<percent>`), none for a row under MIN_ROW_TICKS. */
 export function cutPlan(rows: readonly string[], uncutOf: (row: string) => number | undefined, at: readonly number[]): Cut[] {
-    return rows.flatMap((row): Cut[] => {
-        const uncut = uncutOf(row), long = LONG_ROWS[row];
+    return rows.flatMap((word): Cut[] => {
+        const row = rowOf(word), own = word.split('@')[1], uncut = uncutOf(row), long = LONG_ROWS[row];
         if (uncut === undefined) return [{ row, at: 0, tick: null, tasks: 0, uncut: null }];
-        const cuts = (long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: long?.tasks ?? 0, uncut }));
+        const cuts = (own ? [Number(own)] : long?.at ?? at).map(pct => ({ row, at: pct, tick: Math.round(uncut * pct / 100), tasks: long?.tasks ?? 0, uncut }));
         return uncut < MIN_ROW_TICKS ? [] : cuts;
     });
 }
@@ -54,18 +62,24 @@ export function shardCuts(cuts: readonly Cut[], index: number, count: number): C
     return cuts.filter(c => mine.has(c));
 }
 
-export interface SweepArgs { rows: string[]; at: number[]; run: string; shards: number; sets: string[] }
+export interface SweepArgs { rows: string[]; at: number[]; run: string; shards: number; crash: boolean; sets: string[] }
 
 /** The route_args input of the hosted sweep, and its parser: both ends of a dispatch use this pair. */
 export const sweepRouteArgs = (a: SweepArgs): string =>
-    `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.sets.map(s => ` --set ${s}`).join('')}`;
+    `--probe-cuts ${a.rows.join(',')} --at ${a.at.join(',')} --hydrate-run ${a.run} --shards ${a.shards}${a.crash ? ' --crash' : ''}${a.sets.map(s => ` --set ${s}`).join('')}`;
 export function parseSweepArgs(text: string): SweepArgs {
-    const m = /^--probe-cuts ([a-z0-9-]+(?:,[a-z0-9-]+)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)((?: --set IRONMAN_ELIGIBLE=1)?)$/.exec(text.trim());
-    if (!m) throw Error('expected --probe-cuts <row,row> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16');
-    return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), sets: m[5] ? ['IRONMAN_ELIGIBLE=1'] : [] };
+    const m = /^--probe-cuts ([a-z0-9-]+(?:@\d{1,2})?(?:,[a-z0-9-]+(?:@\d{1,2})?)*) --at (\d{1,2}(?:,\d{1,2})*) --hydrate-run ([1-9]\d{0,11}) --shards (1|2|4|8|16)( --crash)?((?: --set IRONMAN_ELIGIBLE=1)?)$/.exec(text.trim());
+    if (!m) throw Error('expected --probe-cuts <row,row@percent> --at <percent,percent> --hydrate-run <run id> --shards 1|2|4|8|16 [--crash]');
+    return { rows: m[1]!.split(','), at: m[2]!.split(',').map(Number), run: m[3]!, shards: Number(m[4]), crash: !!m[5], sets: m[6] ? ['IRONMAN_ELIGIBLE=1'] : [] };
 }
 
-export interface CutResult extends Cut { seed: number; ok: boolean; ticks: number | null; first: number | null; position: number[] | null; step: string | null; line: string | null; wallMs: number }
+export interface CutResult extends Cut {
+    seed: number; ok: boolean; ticks: number | null; first: number | null; position: number[] | null; step: string | null; line: string | null; wallMs: number;
+    /** The time the character stood alone after a crash. */
+    crash?: CutCrash;
+    /** A failed crash played again with a planned stop at the same tick. */
+    planned?: { ok: boolean; ticks: number | null; step: string | null; line: string | null };
+}
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n - 3) + '...' : s);
 
@@ -83,9 +97,9 @@ export function cutFailure(log: string): { step: string | null; line: string | n
 /** Reads one `route-chain.ts --probe <row> --cut-tick <n>` run: its AUDIT_STAGE line and the worker log. */
 export function readCut(cut: Cut, seed: number, out: string, log: string | null, wallMs: number): CutResult {
     const stage = /^AUDIT_STAGE (\{.*\})$/m.exec(out), row = stage ? JSON.parse(stage[1]!) as { ok: boolean; ticks: number | null } : null;
-    const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[] } : null;
+    const mark = log && /^ROW_CUT (\{.*\})\r?$/m.exec(log), first = mark ? JSON.parse(mark[1]!) as { ticks: number; position: number[]; crash?: CutCrash } : null;
     const fail = row?.ok ? { step: null, line: null } : cutFailure(log ?? out);
-    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...fail, wallMs };
+    return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...(first?.crash ? { crash: first.crash } : {}), ...fail, wallMs };
 }
 
 /** The cut to play again when the row ended before its cut (a lucky drop): the same share of the ticks it took. */
@@ -94,12 +108,17 @@ export function recut(cut: Cut, log: string): Cut | null {
     return ended >= MIN_ROW_TICKS ? { ...cut, tick: Math.max(1, Math.round(ended * cut.at / 100)), uncut: ended } : null;
 }
 
+/** The time alone of a crash as `ticks, Hitpoints before>after (lowest)`, and the tile it began on when the character moved. */
+const crashText = (c: CutCrash | undefined, end: number[] | null): string =>
+    c ? `${c.stood} hp ${c.hp.join('>')} (${c.low ?? '?'})${end && c.from.join() !== end.join() ? ` from ${c.from.join(',')}` : ''}` : '-';
+const FAILED = (r: CutResult) => (!r.planned ? 'FAILED' : r.planned.ok ? 'CRASH FAILED' : 'BOTH FAILED');
+
 export function sweepTable(results: readonly CutResult[]): string {
-    const head = ['row', 'cut', 'tick', 'result', 'ticks', 'uncut', 'extra', 'at', 'failing step'];
+    const head = ['row', 'cut', 'tick', 'result', 'ticks', 'uncut', 'extra', 'at', 'stood alone', 'failing step'];
     const body = results.map(r => [
-        r.row, r.tick === null ? '-' : `${r.at}%`, String(r.tick ?? '-'), r.tick === null ? 'no start save' : r.ok ? r.tasks ? `passed (${r.tasks} tasks)` : 'passed' : 'FAILED',
+        r.row, r.tick === null ? '-' : `${r.at}%`, String(r.tick ?? '-'), r.tick === null ? 'no start save' : r.ok ? r.tasks ? `passed (${r.tasks} tasks)` : 'passed' : FAILED(r),
         String(r.ticks ?? '-'), String(r.uncut ?? '-'), r.ticks !== null && r.uncut !== null && !r.tasks ? `${r.ticks >= r.uncut ? '+' : ''}${r.ticks - r.uncut}` : '-',
-        r.position ? r.position.join(',') : '-', r.ok ? '' : `${r.step ?? '?'} | ${r.line ?? '?'}`,
+        r.position ? r.position.join(',') : '-', crashText(r.crash, r.position), r.ok ? '' : `${r.step ?? '?'} | ${r.line ?? '?'}`,
     ]);
     const w = head.map((h, i) => Math.max(h.length, ...body.map(b => b[i]!.length)));
     const line = (c: string[]) => c.map((x, i) => (i >= 4 && i <= 6 || i === 2 ? x.padStart(w[i]!) : i === c.length - 1 ? x : x.padEnd(w[i]!))).join('  ');
@@ -117,10 +136,10 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
     mkdirSync(logs, { recursive: true });
     let failed = 0;
-    const play = async (cut: Cut): Promise<{ result: CutResult; log: string }> => {
-        const t0 = Date.now(), name = `${cut.row}-${cut.at}`;
+    const play = async (cut: Cut, crash = args.crash): Promise<{ result: CutResult; log: string }> => {
+        const t0 = Date.now(), name = `${cut.row}-${cut.at}${args.crash && !crash ? '-planned' : ''}`;
         if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
-        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, '--cut-tick', String(cut.tick), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
+        const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, '--cut-tick', String(cut.tick), ...(crash ? ['--cut-crash'] : []), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
             '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1' } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
         await proc.exited;
@@ -137,6 +156,10 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         let { result, log } = await play(cut);
         const again = recut(cut, log);
         if (again) ({ result } = await play(again));
+        if (args.crash && !result.ok && cut.tick !== null) {
+            const { ok, ticks, step, line } = (await play(again ?? cut, false)).result;
+            result.planned = { ok, ticks, step, line };
+        }
         if (!result.ok) failed++;
         console.log('CUT_RESULT ' + JSON.stringify(result));
     }
@@ -182,12 +205,12 @@ async function main(): Promise<number> {
         return runShard(args, Number(shard), Number(seeds), dir);
     }
     const account = value('--account') ?? 'HaggisNew', at = (value('--at') ?? '25,50,75').split(',').map(Number), from = value('--from'), hydrate = value('--hydrate-run');
-    const shards = Number(value('--shards') ?? 8), list = has('--list'), noWait = has('--no-wait');
+    const shards = Number(value('--shards') ?? 8), list = has('--list'), noWait = has('--no-wait'), crash = has('--crash');
     let run = value('--run');
     const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
     if (!run) {
         const { order, ticks } = await accountOrder(account);
-        const unknown = [...argv, ...(from ? [from] : [])].filter(r => !order.includes(r));
+        const unknown = [...argv.map(rowOf), ...(from ? [from] : [])].filter(r => !order.includes(r));
         if (unknown.length) throw Error(`not in the order of ${account}: ${unknown.join(', ')}`);
         const rows = argv.length ? argv : order.slice(from ? order.indexOf(from) : 0);
         const { planRowTicks } = await import('../scripts/ironman-live-run/plan-stages');
@@ -198,10 +221,10 @@ async function main(): Promise<number> {
         }
         if (!hydrate) throw Error(`--hydrate-run <id> is missing: start a traced rehearsal with
   gh workflow run CI -f route_chain=${ROUTE} -f bench_seeds=${seeds} -f route_args='--no-cache --trace' -f plan_account=${account}`);
-        const playable = rows.filter(row => cuts.some(c => c.row === row));
-        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, sets: ['IRONMAN_ELIGIBLE=1'] });
+        const playable = rows.filter(word => cuts.some(c => c.row === rowOf(word)));
+        const route_args = sweepRouteArgs({ rows: playable, at, run: hydrate, shards, crash, sets: ['IRONMAN_ELIGIBLE=1'] });
         parseSweepArgs(route_args);
-        const since = Date.now() - 5_000, title = `Rehearsal ${routeRunTitle(ROUTE, seeds, route_args)}`.trim();
+        const since = Date.now() - 5_000, title = accountRunTitle(ROUTE, seeds, route_args).trim();
         gh(['api', '-X', 'POST', `repos/${repo()}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${ROUTE}`, '-f', `inputs[bench_seeds]=${seeds}`,
             '-f', `inputs[route_args]=${route_args}`, '-f', `inputs[plan_account]=${account}`]);
         for (let i = 0; !run && i < 20; i++) {

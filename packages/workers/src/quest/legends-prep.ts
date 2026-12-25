@@ -52,7 +52,6 @@ import {
     type LegendsAltarTeleport,
     type LegendsDruidSite,
     type ObliShiloNeed,
-    LEGENDS_ANTIPOS,
     LEGENDS_FOOD_PRIORITY,
     LEGENDS_GEM_PAIRS,
     LEGENDS_ITEMS,
@@ -87,6 +86,7 @@ import {
     fromBank,
     depositAllExcept,
     equipFirstOwned, prepMeleeTier,
+    makeFromMenu,
     openBankChecked,
     pickupGroundItem,
     unequipAll,
@@ -140,7 +140,6 @@ const LEGENDS_COIN_SELLABLES = [
 const SHILO_WOOD = { id: 2262, x: 2867, z: 2952 };
 const SHILO_METAL = { id: 2259, x: 2875, z: 2952 };
 const SHILO_CART = { id: 2216, x: 2877, z: 2951 };
-const TAI_BWO_ANVIL = { id: 2783, x: 2790, z: 3101 };
 const SMITHING_INTERFACE = 994;
 
 const HELMS = [3751, 1163, 1151, 1147, 1153] as const;
@@ -860,10 +859,12 @@ const LUNDAIL_CHEAP_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 55
  * The buy order of one Lundail visit: the cheap runes, the laws, then the natures, chaos and deaths. The law price
  * climbs from 125 to over 220 coins, and a shelf below its 250 costs more than the coins planned at a full shelf. With
  * the laws first, live NotHaggis (182 on the shelf) had 233 coins left for 182 airs, 5 earths and 4 cosmics: it banked
- * 97 laws and 47 airs, and each teleport and Telekinetic Grab takes both.
+ * 97 laws and 47 airs, and each teleport and Telekinetic Grab takes both. A line with `first` comes before the laws too
+ * (lundail-runes.ts lundailHeldShort): with 95 laws on the shelf, 94 laws take the coins of 21 natures.
  */
-export function lundailBuyOrder<T extends { id: number }>(laws: readonly T[], extras: readonly T[]): T[] {
-    return [...extras.filter((e) => LUNDAIL_CHEAP_RUNES.has(e.id)), ...laws, ...extras.filter((e) => !LUNDAIL_CHEAP_RUNES.has(e.id))];
+export function lundailBuyOrder<T extends { id: number; first?: true }>(laws: readonly T[], extras: readonly T[]): T[] {
+    const early = (e: T) => e.first === true || LUNDAIL_CHEAP_RUNES.has(e.id);
+    return [...extras.filter(early), ...laws, ...extras.filter((e) => !early(e))];
 }
 
 export interface AcquireLundailOptions {
@@ -887,7 +888,7 @@ export async function acquireCosmicRunes(
     needCosmic: number,
     needLaw = 0,
     // Other runes bought on the same visit (Lundail stocks them all: mage_arena.inv magearena_runeshop).
-    extra: readonly { id: number; pattern: RegExp; short: number; leave?: number }[] = [],
+    extra: readonly { id: number; pattern: RegExp; short: number; leave?: number; first?: true }[] = [],
     opts: AcquireLundailOptions = {},
 ): Promise<void> {
     const extraShort = extra.filter((e) => e.short > 0);
@@ -957,7 +958,7 @@ export async function acquireCosmicRunes(
         ...(needCosmic > 0 ? [{ id: LEGENDS_ITEMS.cosmic, pattern: /^cosmic rune$/i, wantTotal: q.cnt(LEGENDS_ITEMS.cosmic) + Math.max(needCosmic, 4) }] : []),
         ...lundailBuyOrder(
             needLaw > 0 ? [{ id: LEGENDS_ITEMS.law, pattern: /^law rune$/i, wantTotal: lundailLawWantTotal(lawsCarried, q.cnt(LEGENDS_ITEMS.law), needLaw) }] : [],
-            extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}) })),
+            extras.map((e) => ({ id: e.id, pattern: e.pattern, wantTotal: q.cnt(e.id) + e.short, ...(e.leave ? { leave: e.leave } : {}), ...(e.first ? { first: e.first } : {}) })),
         ),
     ]);
     const isWorn = (id: number) => wornIds(q).includes(id);
@@ -1265,11 +1266,11 @@ export async function acquireUnpoweredOrb(q: QuestPrepHandle, bank: Readonly<Rec
             await q.waitUntil(() => q.has(LEGENDS_ITEMS.moltenGlass), 10);
         }
     }
-    await q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass);
-    await q.waitUntil(() => (q.st()?.modalInterface ?? 0) > 0 || q.dialogOpen(), 8);
-    await q.s.direct({ type: 'clickComponent', componentId: componentId('skill_multi3:make1_c'), reason: 'SDK' });
-    await q.waitUntil(() => q.has(LEGENDS_ITEMS.orb), 10);
-    if (!q.has(LEGENDS_ITEMS.orb)) await q.fail('failed crafting Unpowered orb');
+    const blown = await makeFromMenu(
+        q.s, componentId('skill_multi3:make1_c'),
+        async () => q.useOnItem(LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass), () => q.has(LEGENDS_ITEMS.orb),
+    );
+    if (!blown) await q.fail('failed crafting Unpowered orb');
 }
 
 // The tile beside each Shilo gem rock from which the next openings are 1 or 2 steps away, and the middle of the site for
@@ -1530,13 +1531,15 @@ export function campFightActive(st: ReturnType<QuestPrepHandle['st']>, last: num
     return !combatTargetFinished(st, last, self, 0).dead;
 }
 
-// Picking up a drop clears our attack without clearing the attacker's target.
-// Only resume our own interrupted fight inside the assigned camp.
+// Picking up a drop clears our attack without clearing the attacker's target. While the account has no target of its own,
+// a camp druid that targets the account is the fight to go on with, our last target first: the account does not strike
+// back by itself, so a wait for that fight has no end.
 export function interruptedCampTarget(st: ReturnType<QuestPrepHandle['st']>, camp: DropCamp,
     last: number | undefined, self: number | undefined, now: number, retryAt: ReadonlyMap<number, number>) {
-    if (last === undefined || st?.player?.combat?.targetType !== 'none' || (retryAt.get(last) ?? 0) > now) return;
-    return st.nearbyNpcs?.find((n: any) => n.index === last && n.hp !== 0 && n.reachable !== false &&
+    if (st?.player?.combat?.targetType !== 'none') return;
+    const onUs = (st.nearbyNpcs ?? []).filter((n: any) => n.hp !== 0 && n.reachable !== false && (retryAt.get(n.index) ?? 0) <= now &&
         camp.npc.test(n.name ?? '') && inCampBox(camp.npcBox, n) && isNpcTargetingMe(st, n, self));
+    return onUs.find((n: any) => n.index === last) ?? onUs[0];
 }
 
 /** The free pack slots that a camp keeps from spare herbs: the wanted drops, the worn gear that unequipAll takes off before the bank, and two for the trip on. */
@@ -1673,6 +1676,8 @@ async function farmCampDrops(
                 }
             }
             const had = q.cnt(drop.id);
+            // From here "I can't reach that!" is about the drop, not about the druid that was clicked before.
+            clicked = undefined;
             const r: any = await q.s.bot.pickupItem(drop);
             if (!r?.success || !(await q.waitUntil(() => q.cnt(drop.id) > had, 8))) {
                 failedLootUntil.set(`${drop.id}:${drop.x}:${drop.z}`, q.s.tick() + (isOwnKillLootBlockedResult(r) ? 300 : 12));
@@ -1688,8 +1693,9 @@ async function farmCampDrops(
         const self = resolveSelfSlot(st, q.s.client);
         const resume = interruptedCampTarget(st, camp, lastTarget, self, now, retryAt);
         if (!resume && campFightActive(st, lastTarget, self, refusedTarget)) {
-            // A fight with misses gives no XP but is not idle: a refused attack starts no fight.
-            lastProgressTick = now;
+            // A fight with misses gives no XP but is not idle: a refused attack starts no fight. Hits on an account that has
+            // no target are no fight of ours, so they count as idle and the camp can end.
+            if (st?.player?.combat?.targetType !== 'none') lastProgressTick = now;
             phase = 'fight';
             await q.waitTicks(1);
             continue;

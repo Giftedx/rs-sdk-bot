@@ -136,8 +136,7 @@ try {
             for (let k = 0; k < rounds && !done() && alive(); k++) {
                 await q.fightReady(label);
                 const cur = (q.st()?.nearbyNpcs ?? []).find((m: any) => m.index === n.index) ?? n;
-                const engaged = !!(q.pos() as any)?.combat?.inCombat && (q.pos() as any)?.combat?.targetIndex === cur.index;
-                if (!engaged) await q.attack(cur);
+                if (!q.fighting(cur)) await q.attack(cur);
                 await q.waitUntil(() => done() || !alive(), 6);
             }
         }

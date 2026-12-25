@@ -338,7 +338,13 @@ const inRatPen = (t: Tile) => t.level === 0 && t.x >= RAT_PEN.x0 && t.x <= RAT_P
 // then the Falador range and furnace: 2,249 ticks to stage. Sand, seaweed, planks is a 1,374-tile tour against 1,606.
 export const KILL_ORDER_EXACT = 6;
 const TOPO_ORDER_EXACT = 8;
-const freeKill = (g: Gather) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g));
+// An NPC beside the quest start that asks for coins alone joins it too, so its errand comes last. Throne of Miscellania
+// from Shilo Village kept its list order: flowers on Miscellania, a shortbow in Taverley, a sickle on Miscellania again.
+// That took 1,265 ticks to stage (hosted run 51757821094 seed 7), against 375 to 502 with one trip to the island.
+const START_NPC_REACH = 40;
+const soldAtStart = (g: Gather, destination: Tile | undefined) => g.how === 'npc' && !!destination && !gatherInputIds(g).length
+    && cheb(NPC_SOURCES[g.id]!.tile, destination) <= START_NPC_REACH;
+const freeKill = (g: Gather, destination: Tile | undefined) => g.how === 'spawn' || (g.how === 'kill' && !killSeries(g)) || soldAtStart(g, destination);
 function gatherInputIds(g: Gather): number[] {
     if (g.how === 'use') {
         const src = USE_SOURCES[g.id];
@@ -426,7 +432,7 @@ export function killTourOrder(gathers: readonly Gather[], start: Tile, destinati
     }
     for (let a = 0; a < gathers.length;) {
         let b = a;
-        while (b < gathers.length && freeKill(gathers[b]!)) b++;
+        while (b < gathers.length && freeKill(gathers[b]!, destination)) b++;
         if (b - a < 2 || b - a > KILL_ORDER_EXACT) {
             a = Math.max(b, a + 1);
             continue;

@@ -16,6 +16,14 @@
 // onions and then banks at Draynor, 16 tiles from Aggie. Each stop of this chain runs only when the account owns what
 // the stop before gives, so a missing item costs no walk.
 //
+// The four kills of Druidic Ritual take 481 to 866 ticks before a quest of 190: a cow, a giant rat, a bear and a chicken,
+// each at its own place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and
+// passes the rats north of Thurgo. The bears by the Ice Mountain take 188 tiles more on the way from Doric to Kaqemeex.
+// The bear west of the gnome maze stands on the walk from Fight Arena to the log spawns of Tree Gnome Village, which it
+// makes 1 tile longer.
+// Practice cases: the stops and the ritual after them in extra:ritual-squire and extra:ritual-bear, extra:ritual-door-four-meats
+// against extra:ritual-grand-tree-no-meats, and the orders of the rows in extra:ritual-order.
+//
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
@@ -23,10 +31,15 @@ import { gatherItems, raceObjTake, type Gather } from '../../../core/src/gather'
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
+import type { Session } from '../../../core/src/inprocess';
 import { countById, sumCounts } from '../../../core/src/inventory-count';
 import { questFlags } from '../../../core/src/quest-status';
+import { tickPackets } from '../../../core/src/shop-open';
+import { waitShelfBuying } from '../../../core/src/shop-stock-wait';
+import { waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world-types';
+import { shopUnitPrice } from '../market/shop-price';
 import type { QuestPrepHandle } from './prep-utils';
 import { BARCRAWL_FULL_COST } from './barcrawl';
 
@@ -117,13 +130,20 @@ type Handle = Pick<QuestPrepHandle, 's' | 'st' | 'cnt' | 'inv' | 'useOnLoc'> & {
     T: () => number;
     waitUntil: (done: () => boolean, ticks: number) => Promise<unknown>;
 };
-const flagsOf = (q: Handle): Flags => questFlags((q.s as any).client);
-const bankOf = (q: Handle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
-const owned = (q: Handle, id: number): number =>
+/** What a stop that only takes or buys needs. A route script has a session and no quest handle: routeHandle. */
+type StopHandle = Omit<Handle, 'useOnLoc'>;
+export const routeHandle = (s: Session): StopHandle => ({
+    s, st: () => s.sdk.getState(), cnt: id => countById(s.sdk.getInventory(), id), inv: () => s.sdk.getInventory(), T: () => s.tick(),
+    waitUntil: (done, ticks) => waitUntil(s, done, { timeoutTicks: ticks }),
+});
+const flagsOf = (q: StopHandle): Flags => questFlags((q.s as any).client);
+const bankOf = (q: StopHandle): readonly { id: number; count: number }[] => q.s.bankView?.() ?? [];
+const owned = (q: StopHandle, id: number): number =>
     q.cnt(id) + countById(bankOf(q), id) + countById(((q.st()?.equipment ?? []) as { id: number; count?: number }[]).map(e => ({ id: e.id, count: e.count ?? 1 })), id);
-const freeSlots = (q: Handle): number => 28 - q.inv().length;
+const freeSlots = (q: StopHandle): number => 28 - q.inv().length;
 
-async function logged(stop: string, q: Handle, item: number, run: () => Promise<string | null>): Promise<void> {
+const skipped = (stop: string, item: number, why: string): void => console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop, item, took: 0, why })}`);
+async function logged(stop: string, q: StopHandle, item: number, run: () => Promise<string | null>): Promise<void> {
     const t0 = q.T(), had = q.cnt(item);
     const why = await run().catch(e => String(e));
     console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop, item, took: q.cnt(item) - had, owned: owned(q, item), ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
@@ -134,14 +154,21 @@ async function logged(stop: string, q: Handle, item: number, run: () => Promise<
  * does not serve this: it leaves out the spawns of Entrana and Crandor (gather/sources.ts openTiles), and with a dry spawn
  * it goes on to the item's next place. The first `needed` units wait for a respawn (`wait` ticks), the others do not.
  */
-async function takeSpawns(q: Handle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
-    const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
+async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
+    const at = tiles[0]!;
     const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 200 });
     if (!walked.ok) return `no walk to ${at.x},${at.z}`;
+    return takeInView(q, item, tiles, o);
+}
+
+/** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. An item on a
+ *  table never has a route of its own, and the take reaches it from the next tile: `table`, for a caller that stands there. */
+async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number; table?: boolean }): Promise<string | null> {
+    const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
     const refused = new Set<string>();
     for (let tries = 0; got() < o.count && tries < o.count + 3; tries++) {
         const raced = await raceObjTake(q.s, {
-            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number; distance?: number; reachable?: boolean }[]).filter(i => i.id === item && i.reachable !== false
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number; distance?: number; reachable?: boolean }[]).filter(i => i.id === item && (o.table || i.reachable !== false)
                 && tiles.some(t => t.x === i.x && t.z === i.z) && !refused.has(`${i.x},${i.z}`) && canSessionLootGroundItem(q.s, i)),
             held: () => q.cnt(item),
             sendable: (_, state) => !isAnyWindowOpen(state),
@@ -218,7 +245,7 @@ export async function redberryStop(q: Handle): Promise<void> {
 }
 
 /** One gather walk of the dye chain, to sources at most `reach` tiles from `at`. */
-async function gatherNear(q: Handle, gathers: readonly Gather[], at: Tile, reach: number): Promise<string | null> {
+async function gatherNear(q: StopHandle, gathers: readonly Gather[], at: Tile, reach: number): Promise<string | null> {
     const world = await getWorld();
     return gatherItems(q.s, world, gathers, async to => Math.max(Math.abs(to.x - at.x), Math.abs(to.z - at.z)) > reach
         ? { ok: false, detail: 'outside the passing stop' }
@@ -241,6 +268,24 @@ export async function bartenderStop(q: Handle): Promise<void> {
     console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'bartender', ticks: q.T() - t0, ...(why ? { why } : {}) })}`);
 }
 
+type ShopItems = readonly { id: number; name: RegExp; count: number }[];
+/** A shop on the way: walks to it, trades while it is open and closes it. */
+async function atShop(q: StopHandle, stop: string, item: number, at: Tile, keeper: RegExp, trade: () => Promise<string | null>): Promise<void> {
+    await logged(stop, q, item, async () => {
+        const walked = await goTo(q.s, await getWorld(), at, accountOf(q.s), { legTimeoutTicks: 150 });
+        if (!walked.ok) return `no walk to ${at.x},${at.z}`;
+        if (!(await q.s.bot.openShop(keeper)).success) return 'shop closed';
+        try { return await trade(); } finally { await q.s.bot.closeShop(); }
+    });
+}
+/** Buys the items at a shop on the way, all clicks in one tick. */
+const shopStop = (q: StopHandle, stop: string, at: Tile, keeper: RegExp, items: ShopItems): Promise<void> => atShop(q, stop, items[0]!.id, at, keeper, async () => {
+    const want = items.map(i => ({ id: i.id, count: q.cnt(i.id) + i.count })), missing = () => want.filter(i => q.cnt(i.id) < i.count).map(i => i.id);
+    await Promise.all(items.map(i => q.s.bot.buyFromShop(i.name, i.count)));
+    await q.waitUntil(() => missing().length === 0, 4);
+    return missing().length ? `not bought ${missing().join(',')}` : null;
+});
+
 const HUDO: Tile = { x: 2448, z: 3509, level: 1 };
 /** The price of the three seasonings with room for a low shelf (gnome.inv). */
 export const HUDO_COINS = 20;
@@ -257,19 +302,85 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
     if (!passingStopsOn()) return;
     const short = hudoShort(flagsOf(q), id => owned(q, id));
     if (!short.length || freeSlots(q) < short.length || q.cnt(COINS) < keep + HUDO_COINS) return;
-    await logged('hudo', q, short[0]!.id, async () => {
-        const walked = await goTo(q.s, await getWorld(), HUDO, accountOf(q.s), { legTimeoutTicks: 150 });
-        if (!walked.ok) return 'no walk to Hudo';
-        const opened = await q.s.bot.openShop(/^hudo$/i);
-        if (!opened.success) return 'shop closed';
+    await shopStop(q, 'hudo', HUDO, /^hudo$/i, short.map(i => ({ ...i, count: 1 })));
+}
+
+const ROPE = 954, AEMAD: Tile = { x: 2613, z: 3293, level: 0 };
+/** The price of three ropes and a ball of wool with room for a low shelf (adventurershop.inv). */
+export const AEMAD_COINS = 100;
+const AEMAD_STOCK: readonly { id: number; name: RegExp; uses: readonly Use[] }[] = [
+    { id: 1759, name: /^ball of wool$/i, uses: [{ quest: 'Monkey Madness', count: 1 }] },
+    { id: ROPE, name: /^rope$/i, uses: [{ quest: 'Digsite Quest', count: 2 }, { quest: 'Shilo Village', count: 1 }] },
+];
+/** What Aemad sells of the things that later quests need and the account does not own. */
+export const aemadShort = (flags: Flags, owned: (id: number) => number): ShopItems =>
+    AEMAD_STOCK.map(i => ({ id: i.id, name: i.name, count: passingShort(flags, owned(i.id), i.uses) })).filter(i => i.count > 0);
+/**
+ * From the imps south of Ardougne to its bank (route/strict-imp-beads.ts STRICT_IMP_AEMAD): the ropes and the ball of wool
+ * at Aemad's, 55 tiles off that way (extra:imp-exit-aemad beside extra:imp-exit-plain). It saves the rope trip of
+ * thieve-knights (extra:knights-to-imp-owned beside extra:knights-to-imp-ropes) and the walk for shears, a sheep and a
+ * wheel (extra:fletch-10-row-fold beside extra:fletch-10-row-live). A row without the stop's items still runs its own step.
+ */
+export async function aemadStop(q: StopHandle): Promise<void> {
+    const short = aemadShort(flagsOf(q), id => owned(q, id));
+    if (!short.length) return;
+    if (freeSlots(q) < sumCounts(short) || q.cnt(COINS) < AEMAD_COINS) return skipped('aemad', short[0]!.id, `${freeSlots(q)} free slots, ${q.cnt(COINS)} coins`);
+    await shopStop(q, 'aemad', AEMAD, /^(aemad|kortan)$/i, short);
+}
+
+const RITUAL: Use = { quest: 'Druidic Ritual', count: 1 };
+const CHEESE = 1985, WITCH_CHEESE: Use = { quest: "Witch's House", count: 1 };
+export const RAW_RAT = 2134;
+/** What the later quests take from Wydin's shelf (port_sarim.inv wydinstore: raw beef 1, raw chicken 1, cheese 3). */
+export const WYDIN_ERRANDS: readonly { id: number; name: RegExp; use: Use }[] = [
+    { id: 2132, name: /^raw beef$/i, use: RITUAL },
+    { id: 2138, name: /^raw chicken$/i, use: RITUAL },
+    { id: CHEESE, name: /^cheese$/i, use: WITCH_CHEESE },
+];
+/** The most that the errands cost, and what a pie that burns still needs from the same shop. */
+const WYDIN_ERRAND_COINS = 12, PIE_REMAKE_COINS = 20;
+/** The slots that The Knight's Sword fills after the shop: the blurite, the portrait, the rat meat and a spare. */
+const SQUIRE_PICKUP_SLOTS = 4;
+/** The errands that a quest not yet started needs and the account does not own. */
+export const wydinShort = (flags: Flags, owned: (id: number) => number): typeof WYDIN_ERRANDS =>
+    WYDIN_ERRANDS.filter(i => passingShort(flags, owned(i.id), [i.use]) > 0);
+/** In The Knight's Sword, with Wydin's shop open. An empty shelf is left: the sweep of the later quest kills the animal. */
+export async function wydinStop(q: Handle): Promise<void> {
+    if (!passingStopsOn()) return;
+    const short = wydinShort(flagsOf(q), id => owned(q, id));
+    if (!short.length || freeSlots(q) < short.length + SQUIRE_PICKUP_SLOTS || q.cnt(COINS) < WYDIN_ERRAND_COINS + PIE_REMAKE_COINS) return;
+    await logged('wydin', q, short[0]!.id, async () => {
+        const stock = (id: number): number => ((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[]).find(i => i.id === id)?.count ?? 0;
         for (const { id, name } of short) {
+            if (stock(id) === 0) continue;
             await q.s.bot.buyFromShop(name, 1);
             await q.waitUntil(() => q.cnt(id) > 0, 4);
         }
-        await q.s.bot.closeShop();
         const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
         return missing.length ? `not bought ${missing.join(',')}` : null;
     });
+}
+
+/** Giant rats beside the road from Port Sarim to Thurgo (maps/m46_49.jm2). */
+const THURGO_RATS: Tile = { x: 2999, z: 3194, level: 0 };
+/** On the walk to Thurgo: the rat meat of Druidic Ritual. */
+export async function ratStop(q: Handle): Promise<void> {
+    if (!passingStopsOn() || !passingShort(flagsOf(q), owned(q, RAW_RAT), [RITUAL]) || freeSlots(q) < SQUIRE_PICKUP_SLOTS) return;
+    await logged('thurgo-rat', q, RAW_RAT, () => gatherNear(q, [{ id: RAW_RAT, count: 1, how: 'kill' }], THURGO_RATS, 8));
+}
+
+export const RAW_BEAR = 2136;
+const GNOME_BEAR: Tile = { x: 2478, z: 3200, level: 0 };
+/** The logs that Commander Montai of Tree Gnome Village takes (area_gnome). Its sweep picks them up 14 tiles from the bear. */
+const MONTAI_LOGS: Use = { quest: 'Tree Gnome Village', count: 6 };
+/** Whether the bear stop runs: the ritual lacks the meat, Tree Gnome Village comes next, and each log keeps its slot. */
+export const bearDue = (flags: Flags, owned: (id: number) => number, o: { free: number; logs: number }): boolean =>
+    passingShort(flags, owned(RAW_BEAR), [RITUAL]) > 0 && flags?.find(f => f.name === MONTAI_LOGS.quest)?.state !== 'complete'
+    && o.free > Math.max(0, MONTAI_LOGS.count - o.logs);
+/** At the end of Fight Arena: the bear meat of Druidic Ritual. */
+export async function bearStop(q: Handle): Promise<void> {
+    if (!passingStopsOn() || !bearDue(flagsOf(q), id => owned(q, id), { free: freeSlots(q), logs: q.cnt(LOGS) })) return;
+    await logged('gnome-bear', q, RAW_BEAR, () => gatherNear(q, [{ id: RAW_BEAR, count: 1, how: 'kill' }], GNOME_BEAR, 8));
 }
 
 const COAL = 453;
@@ -296,10 +407,7 @@ const DRAGON_PICKUP_SLOTS = 3;
 export async function onionStop(q: Handle): Promise<void> {
     const count = dyeStop(q, 'onions');
     if (count === 0) return;
-    if (freeSlots(q) < count + DRAGON_PICKUP_SLOTS) {
-        console.log(`QUEST_PASSING_STOP ${JSON.stringify({ stop: 'onions', item: ONION, took: 0, why: `${freeSlots(q)} free slots` })}`);
-        return;
-    }
+    if (freeSlots(q) < count + DRAGON_PICKUP_SLOTS) return skipped('onions', ONION, `${freeSlots(q)} free slots`);
     await logged('onions', q, ONION, () => gatherNear(q, [{ id: ONION, count, how: 'pick' }], RIMMINGTON_ONIONS, 8));
 }
 
@@ -316,3 +424,157 @@ export async function dyeMakingStop(q: Handle): Promise<void> {
 }
 /** What the dye chain can leave in the pack: Dragon Slayer banks it before it sails. */
 export const DYE_CHAIN_ITEMS: readonly number[] = [REDBERRY, WOAD, ONION, RED, YELLOW, BLUE_DYE, ORANGE_DYE];
+
+// The first rows of a strict account. Witch's House and Tree Gnome Village gather far from these spawns: live HaggisNew
+// staged Witch's House for 280 ticks with the gloves at Edgeville, and waited 102 ticks logged out for the logs of Tree
+// Gnome Village. The caller decides whether a stop runs. A stop takes what lies in view and waits for no respawn, so a
+// spawn that another player holds costs 2 ticks, and the later quest gathers the item itself.
+const GLOVES = 1059;
+const WITCH_GLOVES: Use = { quest: "Witch's House", count: 1 };
+const URHNEY_GLOVES: readonly Tile[] = [{ x: 3234, z: 3151, level: 0 }];
+/**
+ * In Father Urhney's hut, 6 tiles from its door: the gloves of the gate in Witch's House, worn, so they take no slot.
+ * Cost: extra:ghost-fresh-gloves beside extra:ghost-fresh-knife. Gain: extra:sweep-ball-draynor-worn and
+ * extra:sweep-ball-draynor-worn-cheese beside extra:sweep-ball-draynor-gather.
+ */
+export async function urhneyGlovesStop(q: StopHandle): Promise<void> {
+    if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, GLOVES), [WITCH_GLOVES])) return;
+    await logged('urhney-gloves', q, GLOVES, () => takeInView(q, GLOVES, URHNEY_GLOVES, { count: 1, needed: 0, wait: 0 }));
+    const slot = q.s.sdk.getInventory().find(i => i.id === GLOVES)?.slot;
+    if (slot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
+}
+
+/** The nook south of the ladder in the Wizards' Tower. */
+const TOWER_LOGS: readonly Tile[] = [{ x: 3106, z: 3160, level: 0 }, { x: 3106, z: 3159, level: 0 }, { x: 3105, z: 3159, level: 0 }];
+/** On The Restless Ghost's way to the tower's ladder: three of Montai's six logs (extra:ghost-fresh-logs). The three spawns near
+ *  him respawn too slowly for one visit, so a row that comes with fewer stops and goes on after a relog
+ *  (extra:sweep-tree-arena-rest beside extra:sweep-tree-arena-logs). One slot stays free for the skull. */
+export async function towerLogsStop(q: StopHandle): Promise<void> {
+    const count = Math.min(TOWER_LOGS.length, passingShort(flagsOf(q), owned(q, LOGS), [MONTAI_LOGS]), freeSlots(q) - 1);
+    if (count > 0) await logged('tower-logs', q, LOGS, () => takeInView(q, LOGS, TOWER_LOGS, { count, needed: 0, wait: 0 }));
+}
+
+/** False once Montai has his logs. An unread quest list counts as open. */
+export const montaiWantsLogs = (q: StopHandle): boolean => flagsOf(q)?.find(f => f.name === MONTAI_LOGS.quest)?.state !== 'complete';
+
+const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3084, z: 3261, level: 0 }];
+/**
+ * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
+ * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The sweep of Witch's House walks 62 ticks for it
+ * (extra:sweep-ball-draynor-worn-cheese beside extra:sweep-ball-draynor-worn). The other cheese lies in the Wilderness.
+ */
+export async function aggieCheeseStop(q: StopHandle, walk = async (to: Tile): Promise<{ ok: boolean }> =>
+    goTo(q.s, await getWorld(), to, accountOf(q.s), { legTimeoutTicks: 100 })): Promise<void> {
+    if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, CHEESE), [WITCH_CHEESE])) return;
+    await logged('aggie-cheese', q, CHEESE, async () => (await walk(CHEESE_STAND)).ok
+        ? takeInView(q, CHEESE, AGGIE_CHEESE, { count: 1, needed: 0, wait: 0, table: true })
+        : `no walk to ${CHEESE_STAND.x},${CHEESE_STAND.z}`);
+}
+
+const NED: Tile = { x: 3100, z: 3258, level: 0 }, BETTY: Tile = { x: 3012, z: 3259, level: 0 };
+/** Ned's price for a rope (ned.rs2). A new account owns 25 coins. */
+const NED_COINS = 15;
+const AIR_RUNE = 556, EARTH_RUNE = 557, MIND_RUNE = 558, BODY_RUNE = 559;
+/** The rope and the six runes of each element that Waterfall Quest takes. The starter pack holds four of the earth runes. */
+const WATERFALL_ROPE: Use = { quest: 'Waterfall Quest', count: 1 }, WATERFALL_RUNES: Use = { quest: 'Waterfall Quest', count: 6 };
+/** Betty's shop (port_sarim.npc betty, port_sarim.inv magicshop): her multipliers, the default stock and the cost of each rune
+ *  traded here. passing-stops.test.ts holds it equal to the content. */
+export const BETTY_SHOP: Readonly<{ sell: number; buy: number; delta: number; base: number; cost: Readonly<Record<number, number>> }> =
+    { sell: 1000, buy: 600, delta: 10, base: 1000, cost: { [AIR_RUNE]: 4, [EARTH_RUNE]: 4, [MIND_RUNE]: 3, [BODY_RUNE]: 3 } };
+/** What Betty asks for one rune with `stock` on the shelf: an earth rune costs 4 coins at 1,000, 8 at 876 and 24 at 500 or less. */
+const bettyAsks = (id: number, stock: number): number => shopUnitPrice(BETTY_SHOP.cost[id]!, BETTY_SHOP.sell, BETTY_SHOP.delta, stock, BETTY_SHOP.base);
+/** What she pays for one (shop.rs2 adjusted_item_cost_selling). A low shelf pays no more, and a full one can pay 0. */
+const bettyPays = (id: number, stock: number): number =>
+    Math.floor(Math.max(100, BETTY_SHOP.buy - Math.max(0, stock - BETTY_SHOP.base) * BETTY_SHOP.delta) * BETTY_SHOP.cost[id]! / 1000);
+
+type CountOf = (id: number) => number;
+/** The starter runes that pay a dear earth rune. The rows up to Legends' Quest take no mind and no body rune, and that quest
+ *  takes one mind rune, so the bank keeps `leave` of them. */
+const BETTY_PURSE: readonly { id: number; leave: number }[] = [{ id: MIND_RUNE, leave: 1 }, { id: BODY_RUNE, leave: 0 }];
+/** What the pack brings to Betty beside its coins: nothing when Waterfall Quest lacks no earth rune. */
+export const bettyPurse = (q: StopHandle): typeof BETTY_PURSE =>
+    passingShort(flagsOf(q), owned(q, EARTH_RUNE), [WATERFALL_RUNES]) > 0 ? BETTY_PURSE : [];
+
+/**
+ * What to sell for `earth` earth runes: the mind and body runes in any case, because the ores of Doric's Quest need their
+ * slots, then the fewest air runes over the six of Waterfall Quest. `coins` is what the pack holds after the sale: less than
+ * `cost` when even the air runes do not reach, and then they stay.
+ */
+export function bettySale(earth: number, coins: number, shelf: CountOf, pack: CountOf): { cost: number; coins: number; sell: { id: number; count: number }[] } {
+    let cost = 0;
+    for (let k = 0; k < earth; k++) cost += bettyAsks(EARTH_RUNE, shelf(EARTH_RUNE) - k);
+    const sell = BETTY_PURSE.map(p => ({ id: p.id, count: pack(p.id) })).filter(i => i.count > 0);
+    for (const { id, count } of sell) for (let k = 0; k < count; k++) coins += bettyPays(id, shelf(id) + k);
+    const spare = pack(AIR_RUNE) - WATERFALL_RUNES.count;
+    let airs = 0, more = 0;
+    while (coins + more < cost && airs < spare) more += bettyPays(AIR_RUNE, shelf(AIR_RUNE) + airs++);
+    if (airs === 0 || coins + more < cost) return { cost, coins, sell };
+    return { cost, coins: coins + more, sell: [...sell, { id: AIR_RUNE, count: airs }] };
+}
+/** Sell 10 and Sell 5 for a whole stack: a click sells what is left when the stack is smaller. */
+const stackClicks = (count: number): number[] => [...Array<number>(Math.floor(count / 10)).fill(10), ...(count % 10 > 5 ? [10] : count % 10 > 1 ? [5] : count % 10 ? [1] : [])];
+
+/** How long the account stands at a shelf with too few earth runes. One comes back each 10 ticks, so two come within this time,
+ *  and the later walk from Doric to Betty and back is longer. */
+const BETTY_WAIT_TICKS = 25;
+/** With Betty's shop open: sells what bettySale names and buys `count` earth runes, all clicks in one tick. The server reads five
+ *  clicks a tick, so a full shelf takes one tick and a low one two. */
+export async function bettyTrade(q: StopHandle, count: number): Promise<string | null> {
+    const rows = () => (q.st()?.shop?.shopItems ?? []) as { id: number; slot: number; count: number }[], shelf: CountOf = id => countById(rows(), id);
+    const goal = q.cnt(EARTH_RUNE) + count, end = q.T() + BETTY_WAIT_TICKS;
+    for (let refused = 0; q.cnt(EARTH_RUNE) < goal;) {
+        const short = goal - q.cnt(EARTH_RUNE), row = rows().find(i => i.id === EARTH_RUNE);
+        if (!row || refused === 2 || q.T() >= end) return `not bought ${EARTH_RUNE}`;
+        const sale = bettySale(short, q.cnt(COINS), shelf, q.cnt), pays = sale.coins >= sale.cost;
+        const buy = pays ? Math.min(short, row.count) : 0, after = q.cnt(EARTH_RUNE) + buy, left = sale.sell.map(i => ({ id: i.id, count: q.cnt(i.id) - i.count }));
+        const slot = (id: number) => q.s.sdk.getInventory().find(i => i.id === id)!.slot;
+        if (sale.sell.length || buy) console.log(`QUEST_BETTY_TRADE ${JSON.stringify({ shelf: row.count, buy, cost: sale.cost, coins: q.cnt(COINS), sell: sale.sell })}`);
+        await Promise.all([
+            ...sale.sell.flatMap(i => (i.id === AIR_RUNE ? tickPackets(i.count, i.count) : stackClicks(i.count)).map(amount => ({ type: 'shopSell' as const, slot: slot(i.id), amount }))),
+            ...tickPackets(buy).map(amount => ({ type: 'shopBuy' as const, slot: row.slot, amount })),
+        ].map(click => q.s.direct({ ...click, reason: 'SDK' })));
+        await q.waitUntil(() => q.cnt(EARTH_RUNE) >= after && left.every(i => q.cnt(i.id) <= i.count), 4);
+        if (!pays) return `${short} earth runes cost ${sale.cost} coins and the pack holds ${q.cnt(COINS)}`;
+        if (q.cnt(EARTH_RUNE) < after) refused++;
+        else if (q.cnt(EARTH_RUNE) < goal) await waitShelfBuying(q.s, { itemId: EARTH_RUNE, held: () => q.cnt(EARTH_RUNE), timeoutTicks: Math.max(1, end - q.T()) });
+    }
+    return null;
+}
+
+/** What a new account still lacks for Waterfall Quest and can pay, with Betty's shelf full. No earth runes without a way to the
+ *  rope: six of them in the pack then stand for the whole kit. */
+export function waterfallKitShort(flags: Flags, owned: CountOf, pack: CountOf): { rope: boolean; earth: number } {
+    const lacks = passingShort(flags, owned(ROPE), [WATERFALL_ROPE]) > 0, rope = lacks && pack(COINS) >= NED_COINS;
+    const earth = passingShort(flags, owned(EARTH_RUNE), [WATERFALL_RUNES]);
+    const sale = bettySale(earth, pack(COINS) - (rope ? NED_COINS : 0), () => BETTY_SHOP.base, pack);
+    return { rope, earth: rope === lacks && sale.coins >= sale.cost ? earth : 0 };
+}
+/** The most that the pack holds at the start of Doric's Quest: with one item more its sweep banks the rope of Waterfall Quest
+ *  (hosted run 51767230945). So runes that Betty did not take are dropped. */
+const DORIC_PACK = 14;
+/**
+ * From the Draynor bank to the clay of Doric's Quest at Rimmington: Ned's rope and Betty's two earth runes, 46 tiles more
+ * than the plain way. Waterfall Quest then needs no shop, and the account can go on from Doric straight to Almera
+ * (extra:kitchen-to-waterfall-kit beside extra:kitchen-to-waterfall-live). Without them its sweep buys them as before.
+ * From Doric the walk over White Wolf Mountain is shorter than the two boats (extra:kitchen-to-waterfall-walk), and with
+ * Prayer 43 the prayer guard blocks each wolf (extra:walk-wolf-mountain-prayer-47).
+ *
+ * Ned leaves 10 of the 25 coins, and other players buy Betty's earth runes: seven live runs found 16, 21, 58, 876 and three
+ * times 1,000 of them, so two cost 8 to 48 coins. The starter runes pay the rest (extra:kitchen-to-waterfall-walk-low and
+ * extra:kitchen-to-waterfall-walk-dear beside extra:kitchen-to-waterfall-live-low).
+ */
+export async function waterfallKitStop(q: StopHandle, cheese = false, visit = {
+    ned: () => logged('ned', q, ROPE, () => gatherNear(q, [{ id: ROPE, count: 1, how: 'npc' }], NED, 4)),
+    betty: (earth: number) => atShop(q, 'betty', EARTH_RUNE, BETTY, /^betty$/i, () => bettyTrade(q, earth)),
+}): Promise<void> {
+    const short = () => waterfallKitShort(flagsOf(q), id => owned(q, id), q.cnt), purse = bettyPurse(q);
+    if (short().rope && freeSlots(q) > 0) await visit.ned();
+    if (cheese) await aggieCheeseStop(q);
+    const { rope, earth } = short();
+    if (earth > 0 && !rope) await visit.betty(earth);
+    else if (purse.length) skipped('betty', EARTH_RUNE, `${owned(q, ROPE)} ropes, ${q.cnt(COINS)} coins`);
+    const unsold = q.s.sdk.getInventory().filter(i => purse.some(p => p.id === i.id));
+    if (!unsold.length || q.inv().length <= DORIC_PACK) return;
+    await Promise.all(unsold.map(i => q.s.direct({ type: 'dropItem', slot: i.slot, reason: 'SDK' })));
+    console.log(`QUEST_BETTY_DROP ${JSON.stringify(unsold.map(i => ({ id: i.id, count: i.count })))}`);
+}

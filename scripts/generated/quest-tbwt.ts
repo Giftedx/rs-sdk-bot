@@ -12,7 +12,7 @@
 //    makes poisonous paste, the paste goes on the iron spear (weapon_poison.rs2:10-13).
 //  - Monkey corpse: a monkey killed after the start drops one; it dodges melee (monkey.rs2:97-170), so the bow or Fire
 //    Strike.
-//  - Tiadeche (2905,3115) lives north of the Karamja stepping stones (2925,2948-2950): the loaded vessel, "No", and he
+//  - Tiadeche (2905,3115) lives east of the river (river log 2907,3049): the loaded vessel, "No", and he
 //    asks for a manual (tbwt_tiadeche.rs2:65-164); later the manual from Tinsay completes him.
 //  - Lubufu (2770,3169): two talks, 20 raw karambwanji (small net, Holy Lake), three questions, apprentice
 //    (tbwt_lubufu.rs2:148-368).
@@ -108,6 +108,16 @@ export function tbwtNeedsHolyLakeStep(o: { hasVessel: boolean; hasMarinade: bool
 export function tbwtBuyRumBeforeLubufu(usedPeninsula: boolean): boolean {
     return usedPeninsula;
 }
+
+/** Coins that send the spear hunt to the hobgoblins of the Crafting Guild peninsula: the ship there and back. */
+export const TBWT_PENINSULA_COINS = 60;
+
+/**
+ * Buy the rum before the spear hunt only when the run does not sail from Musa Point for a spear: the customs officer takes
+ * the rum, also with the banana in it, and ends the talk with no passage (customs_officer.rs2 customs_search). The trip
+ * back lands beside Zambo.
+ */
+export const tbwtBuyRumBeforeSpear = (o: { spear: boolean; coins: number }): boolean => o.spear || o.coins < TBWT_PENINSULA_COINS;
 
 /** Keep 1 leftover karambwanji after Lubufu so Step 2 pastes and marinates the burnt jogre bones on the same fire. */
 export function tbwtPostLubufuKjiKeep(o: { hasMarinade: boolean; hasJogrePaste: boolean }): number {
@@ -305,57 +315,9 @@ try {
         );
         return got();
     };
-    const onTiadecheSide = () => (z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936) || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 65 && z() > 2960);
-    // Stepping stones south bank (2925,2947) -> north bank (z >= 2951), one stone per Cross (shortcuts.rs2:228-271).
-    const stonesNorth = async () => {
-        const across = () => (z() >= 2951 && z() <= 2960 && x() >= 2918 && x() <= 2936) || (q.cheb(T.tiadeche.x, T.tiadeche.z) <= 40 && z() > 2960);
-        if (across()) return;
-        await q.walk('to stones', [{ x: 2925, z: 2947, tol: 0 }]);
-        for (let i = 0; i < 16 && !across(); i++) {
-            await q.guard('stones');
-            if (x() !== 2925 || z() < 2947) {
-                await q.waitTicks(8);
-                if (across()) break;
-                await q.walk('stones bank', [{ x: 2925, z: 2947, tol: 0 }]);
-                continue;
-            }
-            const nz = z() + 1;
-            const st = q.findLoc((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
-            const z0 = z();
-            if (st) await q.opLoc(st, 1);
-            else await q.s.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
-            await q.waitUntil(() => z() !== z0 && !q.pos()?.isMoving, 8);
-            await q.waitTicks(1);
-        }
-        if (!across()) await q.fail('stones');
-    };
-    const stonesSouth = async () => {
-        if (!onTiadecheSide()) return;
-        await q.walk('to stones south', [{ x: 2925, z: 2951, tol: 0 }]);
-        for (let i = 0; i < 16 && z() > 2947; i++) {
-            await q.guard('stones south');
-            if (x() !== 2925 || z() > 2951) {
-                await q.waitTicks(8);
-                if (z() <= 2947) break;
-                await q.walk('stones south bank', [{ x: 2925, z: 2951, tol: 0 }]);
-                continue;
-            }
-            const nz = z() - 1;
-            const st = q.findLoc((l: any) => l.id >= 2333 && l.id <= 2335 && l.x === 2925 && l.z === nz);
-            const z0 = z();
-            if (st) await q.opLoc(st, 1);
-            else await q.s.direct({ type: 'walkTo', x: 2925, z: nz, running: false, reason: 'SDK' });
-            await q.waitUntil(() => z() !== z0 && !q.pos()?.isMoving, 8);
-            await q.waitTicks(1);
-        }
-        if (z() > 2947) await q.fail('stones south');
-    };
     const gloryKaramja = async (label: string) => {
         const g = glory();
-        if (!g) {
-            await stonesSouth();
-            return;
-        }
+        if (!g) return;
         const op = (g.optionsWithIndex ?? []).find((o: any) => /rub/i.test(o.text))?.opIndex ?? 4;
         const x0 = x(), z0 = z();
         await q.step(label, async () => {
@@ -540,7 +502,7 @@ try {
 
     if (FROM < 4) {
     // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.
-    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
+    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum) && tbwtBuyRumBeforeSpear({ spear: !!heldSpear() || !!heldKpSpear(), coins: q.cnt(ITEM.coins) })) await buyRumAndSlice();
 
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
     if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
@@ -606,7 +568,7 @@ try {
     let usedPeninsula = false;
     if (!early && !heldSpear() && !heldKpSpear()) {
         // The Crafting Guild peninsula holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
-        const usePeninsula = q.cnt(ITEM.coins) >= 60;
+        const usePeninsula = q.cnt(ITEM.coins) >= TBWT_PENINSULA_COINS;
         if (usePeninsula) usedPeninsula = true;
         const hobSpot = usePeninsula ? { ...TBWT_PENINSULA_HOBS } : { x: 2791, z: 3013 };
         const cross = async (outbound: boolean) => {
@@ -615,8 +577,13 @@ try {
             if (!boat?.from || boat.coins !== 30 || q.cnt(ITEM.coins) < boat.coins) throw Error('peninsula crossing unavailable');
             await q.walk(outbound ? 'to Musa Point pier' : 'to Port Sarim pier', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
             const before = q.cnt(ITEM.coins);
-            const r = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
-            if (!r.ok || !q.near(boat.to.x, boat.to.z, 8) || q.cnt(ITEM.coins) !== before - boat.coins) throw Error('peninsula crossing unobserved');
+            // The officer takes the rum of a resumed run and ends the talk. The second talk sails.
+            for (let talk = 1; talk <= 2; talk++) {
+                const r = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
+                if (r.ok && q.near(boat.to.x, boat.to.z, 8) && q.cnt(ITEM.coins) === before - boat.coins) return;
+                if (q.cnt(ITEM.coins) !== before || !q.near(boat.from.x, boat.from.z, 4)) break;
+            }
+            throw Error('peninsula crossing unobserved');
         };
         if (usePeninsula) {
             if (z() < 3200 && x() < 2980 && process.env.IRONMAN_LIVE_STAGE === '1') await cross(true);
@@ -1006,9 +973,9 @@ try {
     }
     q.milestone('karambwanji');
 
-    // 6. Tiadeche (north of the stepping stones): the intro, the loaded vessel, "No" -> he asks for a manual.
-    await stonesNorth();
-    await q.walk('to tiadeche', [{ ...T.tiadeche, tol: 3 }]);
+    // 6. Tiadeche (east of the river): the intro, the loaded vessel, "No" -> he asks for a manual. The router crosses by the
+    // river log: 134 tiles from Tamayu, against 350 over the stepping stones.
+    await q.travel('to tiadeche', { ...T.tiadeche, tol: 3 });
     m = mark();
     // The intro ends on a 4-way menu (tbwt_tiadeche.rs2:113-126); every answer is a dead end that closes the dialogue.
     if (mid <= TBWT_MID.tiadeche) await q.talk('tiadeche 1', tia, [/what is a karambwan/i], () => seen(/return only when i have caught a karambwan/i, m) && !q.dialogOpen(), T.tiadeche, 40);
@@ -1020,7 +987,7 @@ try {
     // 7. Glory to Karamja; Zambo's rum with the sliced banana in it.
     if (!q.has(ITEM.bananaRum)) {
         await gloryKaramja('glory 1');
-        await q.walk('to zambo', [{ x: T.zambo.x + 1, z: T.zambo.z, tol: 2 }]);
+        await q.travel('to zambo', { x: T.zambo.x + 1, z: T.zambo.z, tol: 2 });
         for (let i = 0; i < 3 && !q.has(ITEM.rum); i++) {
             await q.guard('rum');
             const o = await q.s.bot.openShop(/^zambo$/i);
@@ -1076,8 +1043,7 @@ try {
 
     // 9. Village fire: marinate the pasted burnt bones.
     if (late <= TBWT_LATE.tinsayBones && !q.has(ITEM.marinade)) {
-        await stonesSouth();
-        await q.walk('to fire 2', [{ ...T.fire, tol: 2 }]);
+        await q.travel('to fire 2', { ...T.fire, tol: 2 });
         await q.step('marinate', () => q.useOnLoc(ITEM.jogrePaste, q.locAt(FIRE.x, FIRE.z) ?? FIRE), () => q.has(ITEM.marinade), 12, 4);
         await q.converse([], () => !q.dialogOpen(), 4);
     }
@@ -1088,7 +1054,6 @@ try {
     // he has asked, so it talks first: he goes on to the request, or he asks for the item and "Yes." hands it over.
     const tinsayAsks = (request: RegExp) => q.talk('tinsay asks', tin, [/^yes/i], () => seen(request, m) && !q.dialogOpen(), T.tinsay, 80);
     if (late <= TBWT_LATE.tinsayManual) {
-        await stonesSouth();
         await toCairn(T.tinsay);
         if (late <= TBWT_LATE.tinsayIntro) {
             m = mark();
@@ -1118,14 +1083,14 @@ try {
     await fromCairn();
 
     // 11. Tiadeche: the manual completes the last brother (%tbwt_main 4).
-    await stonesNorth();
-    await q.walk('to tiadeche 2', [{ ...T.tiadeche, tol: 3 }]);
+    await q.travel('to tiadeche 2', { ...T.tiadeche, tol: 3 });
     m = mark();
     await give('tiadeche manual', ITEM.manual, tia, T.tiadeche, [], () => !q.has(ITEM.manual) && seen(/meet you in the village once you have helped/i, m), 60);
     q.milestone(4);
 
     // 12. Glory to Karamja, Timfraku: the reward.
     await gloryKaramja('glory 2');
+    await q.travel('to timfraku', { ...T.ladder, tol: 1 });
     }
     await timfraku('timfraku reward', [/oh it was nothing really/i], () => questDone);
     off();

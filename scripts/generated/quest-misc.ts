@@ -87,8 +87,9 @@ export function miscExitCamelotWithdraw(o: {
     return out;
 }
 
-export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }): boolean {
-    return o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
+/** MISC_EXIT=boat: the next step buys at the Rellekka dock, and casts the teleport from there. */
+export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }, exit = process.env.MISC_EXIT): boolean {
+    return exit !== 'boat' && o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
 }
 
 /** Read live %misc_approval (0..127) from transmitted varp 361 (misc_varbit_1), or undefined if unavailable. */
@@ -136,6 +137,9 @@ export function flowerApprovalCoinsToWithdraw(
     if (carriedCoins + bankCoins < flowerApprovalCoinsMin(approval)) return 0;
     return Math.min(bankCoins, target - carriedCoins);
 }
+
+/** Princess Astrid takes one gift. The pack can hold another: the bow that shot the monkey of Tai Bwo Wannai Trio. */
+export const giftGiven = (before: number, now: number): boolean => now < before;
 
 const STAGES = ['start', 'weed', 'peace', 'pen'];
 
@@ -223,11 +227,13 @@ try {
         await closeDlg();
     };
     const give = async (label: string, item: number, reply: RegExp) => {
-        if (!q.has(item)) await q.fail(`missing ${label} item ${item}`);
+        const held = q.cnt(item);
+        if (!held) await q.fail(`missing ${label} item ${item}`);
+        const given = () => giftGiven(held, q.cnt(item));
         await q.step(label, async () => { await closeDlg(); const n = q.npc(/princess astrid/i); return n ? q.useOnNpc(item, n) : q.walk('astrid', [{ ...ASTRID, tol: 2 }]); },
-            () => q.dialogOpen() || !q.has(item), 10, 4);
-        await q.converse([/^yes$/i], () => !q.has(item) && q.sawText(reply) && !q.dialogOpen(), 30);
-        if (q.has(item)) await q.fail(label);
+            () => q.dialogOpen() || given(), 10, 4);
+        await q.converse([/^yes$/i], () => given() && q.sawText(reply) && !q.dialogOpen(), 30);
+        if (!given()) await q.fail(label);
         await closeDlg();
     };
     // One Astrid talk per call; stops on the reply that shows the answer counted (or the set's end).

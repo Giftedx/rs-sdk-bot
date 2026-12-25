@@ -77,7 +77,6 @@ const LOC = {
     baStairsTop: { id: 1723, x: 3188, z: 3390 },       // stairstop down to 3188,3388,0 (stairs.rs2:55)
     cupboard: { id: 2400, x: 3188, z: 3385 },          // level 1; blackarmcupboardopen 2401 op2 Search
 };
-const CROSSBOWS = [{ x: 3243, z: 3383 }, { x: 3245, z: 3385 }];  // level 1 obj spawns (maps/m50_52.jm2)
 // RS2-verified dialog burst plans (areas/area_varrock/scripts/{tramp,katrine,curator,king_roald}.rs2).
 export const ARRAV_TRAMP_PLAN: readonly PlanToken[] = ['R', 2485, 'R', 'R', 2462, 'R', 'R', 'R'];
 export const ARRAV_KATRINE1_PLAN: readonly PlanToken[] = [

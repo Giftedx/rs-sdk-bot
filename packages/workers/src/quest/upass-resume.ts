@@ -42,7 +42,15 @@ export const inUpassUpper = (t: Tile): boolean => inBox(t, 0, 2365, 2500, 9590, 
 // with the step rule of packages/core/src/reach.ts canStepLocal): the obstacle between two areas is a one-way move.
 // A tile of a box set is in one of its boxes.
 type Box = readonly [x0: number, x1: number, z0: number, z1: number];
-const inBoxes = (t: Tile, boxes: readonly Box[]): boolean => boxes.some(([x0, x1, z0, z1]) => inBox(t, 0, x0, x1, z0, z1));
+const inBoxes = (t: Tile, boxes: readonly Box[], level = 0): boolean => boxes.some(([x0, x1, z0, z1]) => inBox(t, level, x0, x1, z0, z1));
+// The rim of the main cavern (level 1), one walk area: the skull door landing (2173,4725), the tunnel down to the dwarves
+// (2150,4546) and the near ends of the bridges to the witch and to the north. No box reaches a far end of a bridge.
+const RIM_BOXES: readonly Box[] = [
+    [2113, 2117, 4545, 4734], [2118, 2175, 4545, 4549], [2166, 2175, 4550, 4552], [2168, 2175, 4553, 4555], [2171, 2175, 4556, 4584],
+    [2169, 2170, 4581, 4584], [2159, 2168, 4582, 4582], [2170, 2175, 4585, 4734], [2167, 2169, 4609, 4617], [2167, 2169, 4624, 4632],
+    [2166, 2169, 4639, 4653], [2168, 2169, 4667, 4676], [2118, 2175, 4730, 4734],
+];
+export const inUpassRim = (t: Tile): boolean => inUpassSkullLanding(t) || inBoxes(t, RIM_BOXES, 1);
 // %upass 2 before the spike grid: the bridge landing and the swing rope stand (2462,9699); east of the swing (2466,9699)
 // before slide 4 (rockslide 2491,9691, z 9691 and up); between slide 4 and slide 5 (rockslide 2482,9679, x 2483 and up).
 const SWING_BOXES: readonly Box[] = [[2429, 2444, 9689, 9726], [2445, 2463, 9689, 9708], [2433, 2441, 9686, 9688], [2464, 2495, 9691, 9707], [2483, 2495, 9670, 9690]];
@@ -80,6 +88,52 @@ export function upassArea2Step(t: Tile): UpassArea2Step | undefined {
     return undefined;
 }
 
+// A crossing of the finished pass from West Ardougne to Tirannwn (quest-regicide.ts), step by step. A step starts in the
+// walk area where the one before it lands, so the tile names the step.
+export const PASS_STEPS = [
+    'city', 'slide 1', 'slide 2', 'slide 3', 'bridge', 'swing', 'slide 4', 'slide 5', 'grid', 'well', 'cell', 'ledge', 'cage 1', 'cage 2', 'pipe',
+    'unicorn', 'skull', 'north', 'temple 1', 'temple 2', 'temple', 'voyage', 'exit',
+] as const;
+export type PassStep = (typeof PASS_STEPS)[number];
+/** True while a crossing that goes on at `from` still has the step `step` before it. */
+export const passTakes = (from: PassStep, step: PassStep): boolean => PASS_STEPS.indexOf(from) <= PASS_STEPS.indexOf(step);
+
+const ENTRANCE: readonly Box[] = [[2467, 2500, 9716, 9720], [2469, 2500, 9710, 9715], [2478, 2500, 9721, 9726]];
+const PAST_SLIDE_1: readonly Box[] = [[2468, 2477, 9721, 9726]];
+const PAST_SLIDE_2: readonly Box[] = [[2460, 2467, 9720, 9726]];
+const KOFTIK_SIDE: readonly Box[] = [[2445, 2459, 9709, 9726], [2460, 2466, 9709, 9719], [2467, 2468, 9709, 9715]];
+// The spike grid: slide 5 lands east of it, and a fall ends in the pit by 2395,9559, whose hand hold leads back there.
+const GRID: readonly Box[] = [[2465, 2482, 9670, 9685], [2393, 2399, 9555, 9564]];
+// The unicorn's door lands at 2371,9666. North of the well the halls of the paladins reach east to x 2428.
+const PALADINS: readonly Box[] = [[2365, 2378, 9664, 9688], [2365, 2405, 9689, 9698], [2365, 2430, 9699, 9730]];
+const AREA2_STEP: Readonly<Record<UpassArea2Step, PassStep>> = { cell: 'cell', ledge: 'ledge', cage1: 'cage 1', cage2: 'cage 2', pipe: 'pipe', railing: 'unicorn', horn: 'unicorn' };
+
+/**
+ * The step where a crossing goes on from the tile `t`, or undefined outside the pass. In the dwarves' cave (a fall from a
+ * bridge) and in the main cavern before the temple bridges it is 'north': the tunnel up leads there.
+ */
+export function passStep(t: Tile): PassStep | undefined {
+    if (t.level === 1) {
+        if (inBox(t, 1, 2000, 2020, 4705, 4720)) return 'voyage';
+        if (inBox(t, 1, 2143, 2164, 4636, 4654)) return 'temple';
+        if (inBox(t, 1, 2158, 2164, 4655, 4662)) return 'temple 2';
+        if (inBox(t, 1, 2126, 2166, 4664, 4716) || inBox(t, 1, 2124, 2125, 4684, 4688)) return 'temple 1';
+        return inUpassMain(t) && !inUpassTemple(t) ? 'north' : undefined;
+    }
+    if (inUpassLower(t)) return 'north';
+    if (inBox(t, 0, 2310, 2355, 9610, 9640)) return 'exit';
+    if (inBoxes(t, ENTRANCE)) return 'slide 1';
+    if (inBoxes(t, PAST_SLIDE_1)) return 'slide 2';
+    if (inBoxes(t, PAST_SLIDE_2)) return 'slide 3';
+    if (inBoxes(t, KOFTIK_SIDE)) return 'bridge';
+    if (inUpassSwing(t)) return t.x <= 2463 ? 'swing' : t.z >= 9691 ? 'slide 4' : 'slide 5';
+    if (inBoxes(t, GRID)) return 'grid';
+    if (inUpassOrbs(t)) return 'well';
+    const step = upassArea2Step(t);
+    if (step !== undefined) return AREA2_STEP[step];
+    return inBoxes(t, PALADINS) ? 'skull' : undefined;
+}
+
 /**
  * The block of quest-upass.ts that goes on where the account stands, from the tile and the items that it holds
  * (pack and worn), or undefined when no block can go on there. Only journal stage 2 (%upass 2-9) reads the tile.
@@ -87,7 +141,8 @@ export function upassArea2Step(t: Tile): UpassArea2Step | undefined {
  *   any other tile the bot walks to King Lathas.
  * - The doll (%upass 7 or 8): the area names the block. The script searches the doll and skips the parts done. The
  *   south of the main cavern away from the witch's room has no block that starts there.
- * - No doll in the dwarves' cave or at the skull door landing: %upass 5 or 6, the talk to Nilhoof and on.
+ * - No doll in the dwarves' cave or on the rim of the main cavern: %upass 5 or 6, the talk to Nilhoof and on. At 6 he
+ *   says one page, and the run comes up the same tunnel again.
  * - The unicorn horn in the upper cave: %upass 4, the paladins (from the unicorn's side, tunnel 2 first).
  * - No horn below the well: %upass 3 or 4, the cells block from the step where the account stands. The mud and the
  *   rat pit need the spade.
@@ -107,7 +162,7 @@ export function upassInPlace(stage: number, here: Tile, held: (id: number) => nu
         if (inUpassWitchRoom(here)) return 'demons';
         return undefined;
     }
-    if (inUpassLower(here) || inUpassSkullLanding(here)) return 'main';
+    if (inUpassLower(here) || inUpassRim(here)) return 'main';
     if (held(UPASS_ITEM.horn) > 0) return inUpassUpper(here) ? 'paladins' : undefined;
     const step = upassArea2Step(here);
     if (step !== undefined) return (step === 'cell' || step === 'ledge') && held(UPASS_ITEM.spade) === 0 ? undefined : 'area2';

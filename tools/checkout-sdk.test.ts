@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { checkoutSdk, githubAuthFetchEnv, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
+import { pidAlive } from '../packages/core/src/proc';
+import { checkoutSdk, githubAuthFetchEnv, needsSdkRuntime, parseSubmoduleUrl, resolveSuperGitDir, runAsync, SPARSE_MEDIA_EXCLUDES, sparsePatterns } from './checkout-sdk';
 
 test('only headless shards can omit the SDK CLI packages and new runtime dependencies restore the install', () => {
   const dependencies = { '@inquirer/prompts': '9', '@modelcontextprotocol/sdk': '1', open: '11' };
@@ -79,6 +80,21 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a step over its limit ends with the helper process that holds its lock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-tree-'));
+  const lock = join(dir, 'shallow.lock');
+  const holder = join(dir, 'holder.js');
+  writeFileSync(holder, `require('node:fs').writeFileSync(${JSON.stringify(lock)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  // As git fetch does: the first process waits for a child that holds the lock, and does not take it along when it ends.
+  const parent = process.platform === 'win32' ? ['cmd', '/d', '/c', process.execPath, holder] : ['sh', '-c', '"$0" "$1" & wait', process.execPath, holder];
+  try {
+    await expect(runAsync(dir, parent, process.env, 2_500)).rejects.toThrow(/did not end in 2\.5 s/);
+    expect(pidAlive(Number(readFileSync(lock, 'utf8')))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 15_000);
 
 test('a fetch that stalls is ended, and a second one gets its turn', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-stall-'));

@@ -29,6 +29,7 @@ import {
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
 import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { treusReserve } from '../../packages/workers/src/quest/treus';
@@ -94,6 +95,12 @@ const HIGH_MEAL_IDS = [385, 373, 379, 365];
 const QUEST_MEAL_IDS = [385, 373, 379, 365, 361, 329];
 const TARGET_SHARKS = 16;
 const TARGET_DECENT_MEALS = 40;
+/**
+ * The meals that an account which can fish sharks keeps for the quests beside the Haunted Mine. Their Treus fight counts
+ * on its own (treusSharkShortfall). Priest in Peril, Nature Spirit, Shades of Mort'ton and In Search of the Myreque ate
+ * no meal in 20 to 24 whole-route plays each. A trip to Catherby for 40 meals took 883 ticks.
+ */
+const SPARE_MEALS = 5;
 const EDGEVILLE_MIN_PLAIN_FOOD = 5;
 const AIR_RUNE = 556;
 const WATER_RUNE = 555;
@@ -102,6 +109,8 @@ const LAW_RUNE = 563;
 const DEATH_RUNE = 560;
 // Keep 12 Law runes untouched in the bank so qp-morytania-chain's PLAN_ROW_RESERVE (8 laws) plus margin stays intact.
 export const MORYTANIA_KEEP_LAWS = 12;
+/** The fenk prep opens the last row: one law leaves the Haunted Mine and two fetch the conductor. No other row follows. */
+export const LAST_ROW_KEEP_LAWS = 3;
 
 export type MorytaniaTeleLeg = 'falador' | 'camelot' | 'varrock';
 
@@ -123,8 +132,9 @@ export function morytaniaTeleRunes(
     bank: (id: number) => number,
     magicLevel: number,
     legs: readonly MorytaniaTeleLeg[],
+    keep = MORYTANIA_KEEP_LAWS,
 ): { id: number; amount: number }[] {
-    let lawsLeft = Math.max(0, bank(LAW_RUNE) - MORYTANIA_KEEP_LAWS);
+    let lawsLeft = Math.max(0, bank(LAW_RUNE) - keep);
     let airLeft = bank(AIR_RUNE);
     let waterLeft = bank(WATER_RUNE);
     let fireLeft = bank(FIRE_RUNE);
@@ -193,6 +203,8 @@ const TARGET_TARROMIN = 2;
 const AL_KHARID_MINE = { x: 3294, z: 3300, level: 0 };
 const DOMMIK_STAND = { x: 3322, z: 3194, level: 0 };
 const AL_KHARID_FURNACE_STAND = { x: 3274, z: 3186, level: 0 };
+/** Between the three silver rocks south-west of Varrock (maps m49_52). */
+const VARROCK_WEST_MINE = { x: 3177, z: 3368, level: 0 };
 const SILVER_ROCK_IDS = new Set([2100, 2101]);
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
@@ -266,13 +278,19 @@ export function silverTrip(count: (id: number) => number, sickle: boolean, condu
     return { rows, smelts, mine: smelts - ore };
 }
 
-async function mineSilver(s: Session, target: number): Promise<void> {
-    await walk(s, AL_KHARID_MINE, 'Al Kharid silver mine');
+/**
+ * The Falador way for the silver: the rocks beside Varrock, the Falador Teleport and the Falador furnace. It needs no
+ * shop of Al Kharid, so the mould must be owned (buyInPassing), and Falador must have work of its own.
+ */
+export const silverByFalador = (needMould: boolean, faladorWork: boolean): boolean => !needMould && faladorWork;
+
+async function mineSilver(s: Session, target: number, mine = AL_KHARID_MINE): Promise<void> {
+    await walk(s, mine, 'silver mine');
     for (let tries = 0; tries < 24 && held(s, SILVER_ORE) < target; tries++) {
         const dlg = s.sdk.getDialog();
         if (dlg?.isOpen && !dlg.isWaiting) await s.sdk.sendClickDialog(0).catch(() => undefined);
         const rock = s.sdk.getState()?.nearbyLocs
-            ?.filter(l => SILVER_ROCK_IDS.has(l.id) && Math.abs(l.x - AL_KHARID_MINE.x) <= 8 && Math.abs(l.z - AL_KHARID_MINE.z) <= 8)
+            ?.filter(l => SILVER_ROCK_IDS.has(l.id) && Math.abs(l.x - mine.x) <= 8 && Math.abs(l.z - mine.z) <= 8)
             .sort((a, b) => a.distance - b.distance)[0];
         if (!rock) { await waitTicks(s, 3); continue; }
         const before = held(s, SILVER_ORE);
@@ -283,8 +301,9 @@ async function mineSilver(s: Session, target: number): Promise<void> {
     if (held(s, SILVER_ORE) < target) throw Error('failed to mine silver ore');
 }
 
-async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boolean; smelts: number }): Promise<void> {
-    if (held(s, SILVER_ORE) < opts.smelts) await mineSilver(s, opts.smelts);
+async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boolean; smelts: number; falador?: boolean }): Promise<void> {
+    if (held(s, SILVER_ORE) < opts.smelts) await mineSilver(s, opts.smelts, opts.falador ? VARROCK_WEST_MINE : AL_KHARID_MINE);
+    if (opts.falador) await castMorytaniaTeleport(s, 'falador');
     if (opts.needMould && held(s, SICKLE_MOULD) === 0) {
         await walk(s, DOMMIK_STAND, 'Dommik crafting store');
         if (!(await openNearestShop(s, /^dommik$/i, 12))) throw Error('Dommik shop did not open');
@@ -292,24 +311,20 @@ async function prepareSilver(s: Session, opts: { needMould: boolean; sickle: boo
         if (held(s, SICKLE_MOULD) === 0) throw Error('sickle mould buy failed');
         await s.bot.closeInterface();
     }
-    await walk(s, AL_KHARID_FURNACE_STAND, 'Al Kharid furnace');
+    await walk(s, opts.falador ? FALADOR_FURNACE_STAND : AL_KHARID_FURNACE_STAND, 'silver furnace');
     if (opts.smelts && await smelt(s, 'silver', SILVER_ORE, opts.smelts, SILVER_BAR) !== opts.smelts) throw Error('silver smelts short');
     if (!opts.sickle) return;
     if (held(s, SILVER_BAR) === 0) throw Error('failed to smelt silver bar');
 
-    const makeSickleBtn = componentId('skill_multi3:make1_c');
-    for (let t = 0; t < 5 && held(s, SILVER_SICKLE) === 0; t++) {
+    const barOnFurnace = async () => {
         const furnace = s.sdk.findNearbyLoc(/^furnace$/i, { withOption: /smelt/i });
         const bar = s.sdk.getInventory().find(i => i.id === SILVER_BAR);
         if (!furnace || !bar) throw Error('missing furnace or silver bar');
         await s.sdk.sendUseItemOnLoc(bar.slot, furnace.x, furnace.z, furnace.id);
-        await waitUntil(s, () => !!s.sdk.getDialog()?.isOpen, { timeoutTicks: 6 });
-        if (s.sdk.getDialog()?.isOpen) {
-            await s.sdk.sendClickComponent(makeSickleBtn);
-            await waitUntil(s, () => held(s, SILVER_SICKLE) > 0, { timeoutTicks: 8 });
-        }
+    };
+    if (!(await makeFromMenu(s, componentId('skill_multi3:make1_c'), barOnFurnace, () => held(s, SILVER_SICKLE) > 0))) {
+        throw Error('failed to craft silver sickle');
     }
-    if (held(s, SILVER_SICKLE) === 0) throw Error('failed to craft silver sickle');
 }
 
 async function ensureCleanTarrominAtOpenBank(s: Session, reopenBank: { x: number; z: number; level: number }): Promise<boolean> {
@@ -969,6 +984,17 @@ export interface FallbackMealMethod {
     extraCatch: number;
 }
 
+/** Fishes `want` sharks until `late`. A shark takes 23 to 52 ticks (route run 51751278048, seeds 7 to 9), so the budget can
+ *  end one shark short: the trip then goes on with the sharks in the pack, and the sweep fills a shortfall with other
+ *  owned meals (mealPlan). */
+export async function catchMealSharks(want: number, held: () => number, late: () => boolean, fish: (count: number, stop: () => boolean) => Promise<unknown>): Promise<void> {
+    try {
+        await fish(want, late);
+    } catch (e) {
+        if (!late() || held() === 0) throw e;
+    }
+}
+
 /** Picks the highest-healing Catherby fish-and-cook fallback meal tier supported by Fishing/Cooking levels and tools. */
 export function selectFallbackMealMethod(
     fishingLevel: number,
@@ -1119,7 +1145,7 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
         await walk(s, CATHERBY_SHARKS, 'Catherby fishing spots');
         const fishDeadline = s.tick() + 1200;
         if (plan.kind === 'shark') {
-            await catchSharks(s, need - rawHeld(), () => s.tick() >= fishDeadline);
+            await catchMealSharks(need - rawHeld(), rawHeld, () => s.tick() >= fishDeadline, (n, stop) => catchSharks(s, n, stop));
         }
         let activeSpot: { index: number; x: number; z: number } | null = null;
         const spotMatches = (n: { id: number; name: string; optionsWithIndex: readonly { text: string; opIndex: number }[] }) =>
@@ -1180,9 +1206,9 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-// The most that one Treus fight took: the 6 final proof runs of quest-hauntedmine.ts ate 1 to 11 sharks (heal 20) at
-// eat-at 55 and kept 41 hitpoints or more of 99 (research/quest-points-board.md, Haunted Mine findings).
-export const TREUS_WORST_DAMAGE = 11 * 20 + (99 - 41);
+// The most that one Treus fight took: 12 of 12 fights with salmon alone (extra:sweep-hauntedmine-resume-8-boss) ate 0 to 8
+// salmon (heal 9) and kept 45 hitpoints or more of 99 (research/quest-points-board.md, Haunted Mine findings).
+export const TREUS_WORST_DAMAGE = 8 * 9 + (99 - 45);
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
@@ -1326,7 +1352,8 @@ export function planMorytaniaPrep(
     const bossSharks = treusShort > 0
         ? treusShort + (done?.has('priest in peril') ? 0 : fightMeals('priestperil', hitpoints))
         : 0;
-    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone) && decentMeals < TARGET_DECENT_MEALS
+    const ordinaryShort = (!hauntedDone || !morttonDone || !myrequeDone)
+        && decentMeals < (canSupplySharks ? SPARE_MEALS : TARGET_DECENT_MEALS)
         && highMeals < TARGET_SHARKS;
     const needFallbackSharks = bossSharks > 0 || ordinaryShort
         || (needTarromin && plainFood < EDGEVILLE_MIN_PLAIN_FOOD);
@@ -1590,8 +1617,9 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             throw Error('Draynor axe withdrawal unobserved');
         }
     }
-    const needFaladorTele = (!haveSickle || silver.smelts) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
-    const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador']) : [];
+    const needFaladorTele = (!haveSickle || silver.smelts > 0) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
+    const silverFalador = silverByFalador(needSickleMould, needFaladorTele);
+    const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador'], mode === 'fenk' ? LAST_ROW_KEEP_LAWS : undefined) : [];
     if (fallyTeleRows.length) {
         await withdrawBatchFast(s as any, fallyTeleRows, undefined, { requireObservation: true }).catch(() => undefined);
     }
@@ -1599,12 +1627,13 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     if (silver.mine || needNails || smithWarhammer) await ensurePickaxeEquippedOrHeld(s);
     await s.bot.closeBank();
 
-    // 2. Al Kharid silver sickle (no Al Kharid Bank trips: mine on road south -> Dommik -> furnace -> Falador Tele).
+    // 2. Silver sickle: the rocks beside Varrock and the Falador furnace, or the mine on the road south -> Dommik -> the
+    //    Al Kharid furnace -> Falador Tele when the mould is not owned.
     if (!haveSickle || silver.smelts) {
-        await prepareSilver(s, { needMould: needSickleMould, sickle: !haveSickle, smelts: silver.smelts });
+        await prepareSilver(s, { needMould: needSickleMould, sickle: !haveSickle, smelts: silver.smelts, falador: silverFalador });
     }
 
-    const jumpedFalador = needFaladorTele && await castMorytaniaTeleport(s, 'falador');
+    const jumpedFalador = silverFalador || (needFaladorTele && await castMorytaniaTeleport(s, 'falador'));
     if (jumpedFalador) {
         // 3a. From Falador Square: Flynn's Steel mace (15 tiles) -> Falador West normal trees (17 tiles from bank).
         if (needMace && held(s, COINS) >= 225) {
@@ -1652,6 +1681,39 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
     return { craftedSickle: !haveSickle, nails, ticks: s.tick() - start };
 }
 
+/** Prep goods whose shop stands beside the end of a quest of an earlier row: Skulgrimen beside the Rellekka dock (Throne of
+ *  Miscellania), Dommik beside the end of Prince Ali Rescue. The prep makes or buys what is still missing. */
+export const PASSING_BUYS = {
+    warhammer: { npc: /^skulgrimen$/i, at: { x: 2663, z: 3694, level: 0 }, item: /^steel warhammer$/i, id: STEEL_WARHAMMER, coins: 1_000 },
+    mould: { npc: /^dommik$/i, at: { x: 3322, z: 3194, level: 0 }, item: /^sickle mould$/i, id: SICKLE_MOULD, coins: 20 },
+} as const;
+export type PassingBuy = keyof typeof PASSING_BUYS;
+/** The farthest start of a passing visit. From farther away the prep's own way is as short. */
+const PASSING_TILES = 80;
+
+/** Why a passing visit does not pay now, or null. */
+export function passingBuySkip(what: PassingBuy, at: { x: number; z: number; level: number } | null, coins: number, owned: number): string | null {
+    const buy = PASSING_BUYS[what];
+    if (owned > 0) return 'owned';
+    if (!at || at.level !== buy.at.level || Math.max(Math.abs(at.x - buy.at.x), Math.abs(at.z - buy.at.z)) > PASSING_TILES) return 'far';
+    return coins < buy.coins ? 'coins' : null;
+}
+
+/** One visit with the coins of the pack. A visit that buys nothing is no failure: the prep still makes the item. */
+export async function buyInPassing(s: Session, what: PassingBuy) {
+    const start = s.tick(), buy = PASSING_BUYS[what], p = s.sdk.getState()?.player;
+    const skip = passingBuySkip(what, p ? { x: p.worldX, z: p.worldZ, level: p.level } : null, held(s, COINS), held(s, buy.id));
+    if (skip) return { what, bought: 0, skip, ticks: 0 };
+    await walk(s, buy.at, `${what} shop`);
+    if (await openNearestShop(s, buy.npc, 12)) {
+        await buyExact(s, buy.item, buy.id, 1);
+        await s.bot.closeShop();
+    }
+    // The dock is far from each bank: the exit runes of Throne of Miscellania (quest-misc.ts) take the account away.
+    if (what === 'warhammer') await castMorytaniaTeleport(s, 'camelot');
+    return { what, bought: held(s, buy.id), ticks: s.tick() - start };
+}
+
 export async function morytaniaExit(s: Session) {
     const start = s.tick();
     const tele = await castMorytaniaTeleport(s, 'varrock');
@@ -1671,12 +1733,14 @@ export async function morytaniaExit(s: Session) {
 if (import.meta.main) {
     const [name, mode] = process.argv.slice(2);
     if (!name) {
-        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton]');
+        console.error('RESULT fail morytania-prep usage: morytania-prep <account> [exit|fenk|fenk-bar|mortton|warhammer|mould]');
         process.exit(1);
     }
     const s = await openBot(name);
     try {
-        const receipt = mode === 'exit' ? await morytaniaExit(s) : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
+        const receipt = mode === 'exit' ? await morytaniaExit(s)
+            : mode === 'warhammer' || mode === 'mould' ? await buyInPassing(s, mode)
+            : await morytaniaPrep(s, mode === 'fenk' || mode === 'fenk-bar' || mode === 'mortton' ? mode : undefined);
         const label = mode === 'exit' ? 'morytania-exit' : 'morytania-prep';
         const ok = await settle([s], true, `${label} ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} ${label} ${JSON.stringify(receipt)}`);

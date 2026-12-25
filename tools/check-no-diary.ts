@@ -102,8 +102,8 @@ export function covered(root: string, ext = '.md'): string[] {
     walkRoots(root, walk);
     return files.sort();
 }
-// Written by generators (do not hand-edit): knowledge/build.ts, planner rank-cli.ts, tools/learn.ts.
-const GENERATED = new Set(['knowledge/BUILD.md', 'research/board-ranking.md', 'research/learning-report.md',
+// Written by generators (do not hand-edit): knowledge/build.ts, planner rank-cli.ts.
+const GENERATED = new Set(['knowledge/BUILD.md', 'research/board-ranking.md',
     // Attribution notices keep upstream dates and revisions as license evidence.
     'knowledge/ubermouse/NOTICE.md']);
 

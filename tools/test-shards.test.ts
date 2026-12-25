@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDedicatedChecksPart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
+import { affectedTests, failedFiles, hangLimitMs, nearestTests, parsePorcelainPaths, runLimited, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDedicatedChecksPart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
+import { killTree } from '../packages/core/src/proc';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -299,6 +300,15 @@ test('a change selects the tests that reach it by import, by a quoted path, or b
         expect(affectedTests(tests, ['research/note.md'], base)).toEqual(['scripts/scans.test.ts']);
         expect(affectedTests(tests, ['packages/dashboard/panel.js'], base)).toEqual(['scripts/scans.test.ts', 'packages/dashboard/panel.test.ts']);
         expect(affectedTests(tests, ['packages/dashboard/index.html'], base)).toEqual(['scripts/scans.test.ts', 'packages/dashboard/panel.test.ts']);
+        // The list for a first local check: the file itself, a test that names it, else a test one file further away.
+        // A test that only scans the folder stays out.
+        expect([...nearestTests(tests, ['scripts/helper.ts', 'scripts/worker.ts', 'scripts/apart.test.ts', 'research/note.md'], base)]).toEqual([
+            ['scripts/helper.ts', ['scripts/imports.test.ts']],
+            ['scripts/worker.ts', ['scripts/spawns.test.ts']],
+            ['scripts/apart.test.ts', ['scripts/apart.test.ts']],
+            ['research/note.md', []],
+        ]);
+        expect(nearestTests(['scripts/imports.test.ts'], ['scripts/worker.ts'], base).get('scripts/worker.ts')).toEqual(['scripts/imports.test.ts']);
         expect(affectedTests(tests, ['package.json'], base)).toBeNull();
         expect(affectedTests(tests, ['rs-sdk.pin'], base)).toBeNull();
         // Per-call caches do not leak across calls when a file's imports change on disk.
@@ -421,3 +431,34 @@ test('windowsDirectGitEnv prefers installed mingw64 git only for Git for Windows
     expect(windowsDirectGitEnv(env, 'C:\\Shims\\git.exe', () => true)).toBe(env);
     expect(windowsDirectGitEnv(env, null, has)).toBe(env);
 });
+
+test('a test process that hangs ends at its limit, and its output so far stays', async () => {
+    const t0 = performance.now();
+    const r = await runLimited([process.execPath, '-e', "console.log('first test passed'); setInterval(() => {}, 1000);"], { cwd: tmpdir(), env: process.env, limitMs: 2_500, graceMs: 1_000 });
+    expect(r).toMatchObject({ hung: true, held: false });
+    expect(r.code).not.toBe(0);
+    expect(r.output).toContain('first test passed');
+    expect(performance.now() - t0).toBeLessThan(10_000);
+    // The longest file has a cap of 140 s.
+    expect(hangLimitMs(1)).toBeGreaterThan(200_000);
+}, 15_000);
+
+test('a program that a test left behind with the output pipe open does not hold the gate', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'test-shards-held-'));
+    const pid = join(dir, 'pid');
+    writeFileSync(join(dir, 'holder.js'), "require('node:fs').writeFileSync('pid', String(process.pid)); setTimeout(() => {}, 12000);");
+    // Bun ends its own children with itself on Windows, so the shell of git starts the program, as git does with its helpers.
+    const git = Bun.spawnSync(['git', '--exec-path'], { stdout: 'pipe', windowsHide: true }).stdout.toString().trim();
+    const cmd = [process.platform === 'win32' ? resolve(git, '../../../usr/bin/sh.exe') : 'sh', '-c', '"$0" holder.js & echo tests passed', process.execPath];
+    try {
+        const t0 = performance.now();
+        const r = await runLimited(cmd, { cwd: dir, env: process.env, limitMs: 10_000, graceMs: 1_000 });
+        expect(r).toMatchObject({ code: 0, hung: false, held: true });
+        expect(r.output).toContain('tests passed');
+        expect(performance.now() - t0).toBeLessThan(8_000);
+    } finally {
+        for (let i = 0; i < 20 && !existsSync(pid); i++) await Bun.sleep(100);
+        if (existsSync(pid)) await killTree(Number(readFileSync(pid, 'utf8')));
+        for (let i = 0; i < 20; i++) { try { rmSync(dir, { recursive: true, force: true }); break; } catch { await Bun.sleep(100); } }
+    }
+}, 15_000);

@@ -37,15 +37,6 @@ function readFleetState(base: string): any | null {
     }
 }
 
-function findAccountChain(state: any, account: string): any | undefined {
-    const chains = state?.activeChains;
-    if (!chains || typeof chains !== 'object') return undefined;
-    for (const [k, plan] of Object.entries(chains as Record<string, any>)) {
-        if (same(k, account) || same(plan?.account, account)) return plan;
-    }
-    return undefined;
-}
-
 function isRecoveryActiveJob(activeJob: any): boolean {
     if (!activeJob || typeof activeJob !== 'object') return false;
     return typeof activeJob.demandId === 'string' && activeJob.demandId.trim().replace(/\\/g, '/') === RECOVERY_SCRIPT;

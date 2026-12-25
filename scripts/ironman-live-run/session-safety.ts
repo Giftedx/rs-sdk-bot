@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
+import { awaitStopHold, stopStays, stopWaits } from '../../packages/core/src/stop-hold';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { otherTargetedNpcIndices } from '../../packages/core/src/loot';
@@ -196,12 +197,14 @@ function isNpcTargetingMe(st: any, npc: any, selfSlot?: number): boolean {
     return false;
 }
 
+// A banker or a shopkeeper who served the player also faces the player. Only an NPC with an Attack option is an attacker.
+const hasAttackOption = (npc: any): boolean => (npc?.optionsWithIndex ?? []).some((op: any) => /^attack$/i.test(op?.text ?? ''));
+
 function targetedByAttacker(s: Session): boolean {
     const st = s.sdk.getState();
     const slot = (s as any).client?.selfSlot;
     return !!st?.player && !st.player.isDead && (st.nearbyNpcs ?? []).some(n =>
-        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot)
-        && n.optionsWithIndex?.some(op => /^attack$/i.test(op.text)));
+        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot) && hasAttackOption(n));
 }
 
 function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | null {
@@ -273,7 +276,9 @@ function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | n
 }
 
 /**
- * Escapes active combat safely before session teardown or failure logout.
+ * Escapes active combat safely before session teardown or failure logout. An account that was hit and has no attacker near
+ * any more stays where it is: the logout presses until the 16 ticks after the hit are over (logout.rs2), and a new attacker
+ * interrupts it (confirmedLogout). A teleport there would send the next row off from another town.
  */
 export async function safeEscapeCombat(s: Session | null | undefined, opts: SafeEscapeOptions = {}): Promise<void> {
     if (!s || !s.sdk) return;
@@ -292,16 +297,23 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const selfSlot = (s as any).client?.selfSlot;
     const inWildy = typeof p.worldX === 'number' && typeof p.worldZ === 'number' && p.worldX >= 2944 && p.worldX < 3392
         && ((p.worldZ >= 3520 && p.worldZ < 6400) || (p.worldZ >= 9920 && p.worldZ < 12800));
-    const hostileNear = (st.nearbyNpcs ?? []).some(
-        (n: any) =>
-            n
-            && n.hp !== 0
-            && (n.distance ?? 99) <= 12
-            && (isNpcTargetingMe(st, n, selfSlot)
-                || (inWildy && (n.distance ?? 99) <= 8 && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text ?? '')))),
-    );
-    const inDanger = !!p.combat?.inCombat || recentHit || hostileNear;
-    if (!inDanger) return;
+    const near = (st.nearbyNpcs ?? []).filter((n: any) => n && n.hp !== 0 && (n.distance ?? 99) <= 12 && hasAttackOption(n));
+    const attacker = near.find((n: any) => isNpcTargetingMe(st, n, selfSlot) || (p.combat?.targetType === 'npc' && p.combat.targetIndex === n.index)
+        || (inWildy && (n.distance ?? 99) <= 8));
+    const fought = !!p.combat?.inCombat || recentHit;
+    // Poison and a trap take Hitpoints too, and no teleport helps against them. So low Hitpoints count as a danger only
+    // with an NPC near that fights, and not after a poison hit.
+    const lowFight = p.hp * 2 < p.maxHp && near.some((n: any) => n.inCombat) && !hpFloorOf(s)?.poisonHit();
+    const why = attacker ? 'attacker near'
+        : !fought ? null
+        : inWildy || p.combat?.targetType === 'player' ? 'fight with players near'
+        : lowFight ? 'hit with low Hitpoints'
+        : null;
+    if (!why) return;
+    console.log('ESCAPE_COMBAT ' + JSON.stringify({
+        account: s.name, why, npc: attacker ? { id: attacker.id, name: attacker.name, distance: attacker.distance } : null,
+        at: [p.worldX, p.worldZ, p.level], sinceHit: recentHit ? now - lastDmg : null,
+    }));
 
     await s.direct({ type: 'closeModal', reason: 'SDK safeEscapeCombat clear ui' }).catch(() => {});
 
@@ -481,7 +493,9 @@ export interface SafeSettleDeps {
 const settlingSessions = new WeakMap<Session, Promise<boolean>>();
 
 /**
- * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`.
+ * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`. A planned stop waits
+ * first for a script that holds it for a fight (packages/core/src/stop-hold.ts). `detail` is its reason: only a named
+ * one waits, and a call with another one ends the wait of an earlier call.
  * Idempotent across repeated and concurrent calls for the same session.
  */
 export async function safeSettleSessions(
@@ -491,6 +505,14 @@ export async function safeSettleSessions(
     opts: SafeEscapeOptions & SafeSettleDeps = {},
 ): Promise<boolean> {
     const unique = [...new Set(sessions)].filter(s => s && !isRelogEnded(s));
+    // A logout with `ok` comes between two steps. Any other one comes while a step plays: the step ends before the escape,
+    // and only a step that holds the stop for its fight ends the fight first.
+    const reason = typeof detail === 'string' ? detail : 'the owner logs the session out';
+    const held = new Set<Session>();
+    if (!ok) for (const s of unique) {
+        if (stopWaits(s, reason)) held.add(s);
+        else stopBorrower(s, new Error(reason));
+    }
     // A stage boundary must see the same result as the abort or stop that owns the logout.
     const pending = new Set(unique.map(s => settlingSessions.get(s)).filter((p): p is Promise<boolean> => !!p));
     const active = unique.filter(s => !settlingSessions.has(s));
@@ -502,10 +524,14 @@ export async function safeSettleSessions(
     const attemptEscape = (s: Session) => escape(s, opts).catch(error => {
         console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
     });
-    // A planned logout comes between two steps. Any other one comes while a step plays: it ends before the escape.
-    if (!ok) for (const s of active) stopBorrower(s, new Error(typeof detail === 'string' ? detail : 'the owner logs the session out'));
     const runPromise = (async () => {
-        await Promise.all(active.map(attemptEscape));
+        await Promise.all(active.map(async s => {
+            if (held.has(s)) {
+                await awaitStopHold(s, reason).catch(() => undefined);
+                stopBorrower(s, new Error(reason));
+            }
+            if (!stopStays(s.sdk)) await attemptEscape(s);
+        }));
         return settleFn(active, ok, detail, {
             logout: async (sess: Session) => {
                 const outRes = await confirmLogout(sess, {
