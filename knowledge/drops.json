@@ -626,25 +626,25 @@
   "trigger": "kologre",
   "always": [],
   "rolls": [],
-  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:49"
+  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:53"
  },
  {
   "trigger": "kolspider",
   "always": [],
   "rolls": [],
-  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:73"
+  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:81"
  },
  {
   "trigger": "kolethereal",
   "always": [],
   "rolls": [],
-  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:97"
+  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:109"
  },
  {
   "trigger": "koldemon",
   "always": [],
   "rolls": [],
-  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:121"
+  "src": "scripts/areas/area_mage_arena/scripts/kolodion_fight.rs2:137"
  },
  {
   "trigger": "priestperilguarddog",

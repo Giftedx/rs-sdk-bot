@@ -4497,7 +4497,7 @@
   "need": {
    "varp": "viking"
   },
-  "trigger": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:492",
+  "trigger": "scripts/quests/quest_viking/scripts/viking_olaf.rs2:496",
   "src": "maps/m41_57.jm2:8046"
  },
  {
@@ -6241,7 +6241,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1361",
   "src": "maps/m45_148.jm2:4622"
  },
  {
@@ -6251,7 +6251,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1361",
   "src": "maps/m45_148.jm2:4632"
  },
  {
@@ -6261,7 +6261,7 @@
   "z": 9480,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1361",
   "src": "maps/m45_148.jm2:4652"
  },
  {
@@ -6271,7 +6271,7 @@
   "z": 9497,
   "level": 0,
   "kind": "unknown",
-  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1356",
+  "trigger": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1361",
   "src": "maps/m45_148.jm2:4664"
  },
  {
@@ -26874,7 +26874,7 @@
   "z": 9426,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:408",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:412",
   "src": "maps/m51_147.jm2:5139"
  },
  {
@@ -26884,7 +26884,7 @@
   "z": 9426,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:409",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:413",
   "src": "maps/m51_147.jm2:5174"
  },
  {
@@ -26894,7 +26894,7 @@
   "z": 9434,
   "level": 0,
   "kind": "conditional",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:675",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:678",
   "src": "maps/m51_147.jm2:5695"
  },
  {
@@ -26904,7 +26904,7 @@
   "z": 9435,
   "level": 0,
   "kind": "conditional",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:674",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:677",
   "src": "maps/m51_147.jm2:5697"
  },
  {
@@ -26917,7 +26917,7 @@
   "need": {
    "side": "refuses when player z > door z"
   },
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:852",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:855",
   "src": "maps/m51_147.jm2:6937"
  },
  {
@@ -26930,7 +26930,7 @@
   "need": {
    "side": "refuses when player z > door z"
   },
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:853",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:856",
   "src": "maps/m51_147.jm2:6961"
  },
  {
@@ -26966,7 +26966,7 @@
   "z": 3034,
   "level": 0,
   "kind": "key",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:276",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:280",
   "src": "maps/m51_47.jm2:4468"
  },
  {
@@ -26986,7 +26986,7 @@
   "z": 3036,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:402",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:406",
   "src": "maps/m51_47.jm2:4662"
  },
  {
@@ -26996,7 +26996,7 @@
   "z": 3036,
   "level": 0,
   "kind": "open",
-  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:403",
+  "trigger": "scripts/quests/quest_desertrescue/scripts/quest_desertrescue.rs2:407",
   "src": "maps/m51_47.jm2:4682"
  },
  {
