@@ -2427,6 +2427,10 @@ export const behindKharidToll = (t: Tile) => t.level === 0 && ((t.x >= 3268 && t
 // account after The Restless Ghost holds 85 coins, and the 10-coin toll to the nearest bank left it short of the
 // Waterfall boats (hosted run 47476371368).
 export const noTollBank = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_NO_TOLL_BANK === '1';
+// QUEST_SWEEP_AFTER_CRASH=1: the last session of the account has no confirmed logout, so a started quest can be one that a
+// crash cut. plan-row-live.ts sets it for the first row after such an end. The journal alone does not tell: the prep step of
+// Regicide takes the letter that starts the quest, so its sweep finds it started in each clean run too.
+export const afterCrash = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_AFTER_CRASH === '1';
 // QUEST_SWEEP_CARRY=<id>:<count>[,...]: ground spawn items that a later quest takes. After its own gathers the sweep picks
 // up each one that the account does not own when its nearest spawn is at most CARRY_REACH tiles away and the pack keeps
 // QUEST_PICKUP_SLOTS free for the quest. A carry is never a sweep failure. The Waterfall sweep ends its gathers at the

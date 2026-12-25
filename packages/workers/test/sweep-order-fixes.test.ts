@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Session } from '../../core/src/inprocess';
 import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
-import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
+import { afterCrash, PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
 import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed } from '../src/quest/sweep';
 import { hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
@@ -560,8 +560,14 @@ describe('the pack slots of a resumed quest', () => {
             expect(leavePickupSlots(eadgar, { ...base, free, fight: 1 })).toBe(eadgar);
         }
         expect(leavePickupSlots(eadgar, { ...base, need: new Map([[SALMON, 3]]) })).toBe(eadgar);
+    });
+
+    // Regicide's prep step takes the letter that starts the quest, so its sweep finds an open journal in each clean run.
+    test('only a row after a crash cuts meals: a quest that an earlier step of the plan started keeps them', () => {
+        expect([{}, { QUEST_SWEEP_AFTER_CRASH: '0' }, { QUEST_SWEEP_AFTER_CRASH: '1' }].map((env) => afterCrash(env))).toEqual([false, false, true]);
         const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
-        expect(src.match(/leavePickupSlots\([^)]*\{ resumed: resumed !== undefined/g)).toHaveLength(1);
+        expect(src.match(/leavePickupSlots\(planned, \{ resumed: resumed !== undefined && afterCrash\(\),/g)).toHaveLength(1);
+        expect(src.match(/= leavePickupSlots\(/g)).toHaveLength(1);
     });
 });
 

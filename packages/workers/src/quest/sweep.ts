@@ -120,6 +120,7 @@ import {
     shopKnownEmpty,
     START_SHOP_REACH,
     noTollBank,
+    afterCrash,
     sweepCarry,
     carryGathers,
     behindKharidToll,
@@ -1062,10 +1063,11 @@ export function hauntedMineExitTelePlan(opts: {
 }
 
 /**
- * The withdrawal of a resumed quest, with fewer meals when they fill the pack. The quest items of the stage stay in the
- * pack, so no deposit can free the MIN_PICKUP_SLOTS of a first pass (slotNeed): Eadgar's Ruse at stage 10 put three Salmon
- * into its last three slots, and the thistle, its next pickup, had no place. One meal always goes along. A quest with a
- * fight keeps all its meals, and so does a first pass. `free` counts the slots that this withdrawal leaves.
+ * The withdrawal of a quest that a crash cut (`resumed`), with fewer meals when they fill the pack. The quest items of the
+ * stage stay in the pack, so no deposit can free the MIN_PICKUP_SLOTS of a first pass (slotNeed): Eadgar's Ruse at stage 10
+ * put three Salmon into its last three slots, and the thistle, its next pickup, had no place. One meal always goes along. A
+ * quest with a fight keeps all its meals, and so does each quest after a clean end (sweep-plan.ts afterCrash). `free` counts
+ * the slots that this withdrawal leaves.
  */
 export function leavePickupSlots(
     withdraw: Item[],
@@ -3029,7 +3031,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 return fail(capacity);
             }
             const planned = p.withdraw;
-            p.withdraw = leavePickupSlots(planned, { resumed: resumed !== undefined, fight, free: 28 - pack().length - inputSlots(s, inputRows()), need });
+            p.withdraw = leavePickupSlots(planned, { resumed: resumed !== undefined && afterCrash(), fight, free: 28 - pack().length - inputSlots(s, inputRows()), need });
             if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
             p.withdraw = coalesceItems(p.withdraw);
             const withdrawRes = await runSweepWithdrawBatch(s, p.withdraw, waitBank, pack, rows);

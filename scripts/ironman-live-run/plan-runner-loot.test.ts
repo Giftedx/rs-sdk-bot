@@ -852,13 +852,13 @@ describe('the first decision of a row after a session with no confirmed logout',
         for (const file of [statusPath, flag]) mkdirSync(join(file, '..'), { recursive: true });
         writeFileSync(statusPath, JSON.stringify({ name: account, bank: [], ...opts.status }));
         const lines: string[] = [], pack = opts.pack ?? [];
-        let logins = 0, asked = 0;
+        let logins = 0, asked = 0, crash: string | undefined;
         const open = () => {
             const { session } = makeFakeSession({ questJournalReady: opts.journal }), state = session.sdk.getState()!;
             Object.assign(session, { name: account });
             Object.assign(session.sdk, {
                 getInventory: () => pack, getSkillXp: () => null, getState: () => ({ ...state, inventory: pack }),
-                getDialog: () => { throw Error(REACHED); },
+                getDialog: () => { crash = process.env.QUEST_SWEEP_AFTER_CRASH; throw Error(REACHED); },
             });
             setEquipmentObserved((session as unknown as { client: object }).client, true);
             return session;
@@ -877,7 +877,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             const result = await runPlanRow(ctx, {
                 row, session, onLine: l => lines.push(l), statusRoot, lastLogout: () => { asked++; return lastLogout; },
             }).then(r => ({ ...r, error: '' }), e => ({ session: null, offline: false, error: (e as Error).message }));
-            return { logins, asked, session, result, said: (tag: string) => lines.filter(l => l.startsWith(`${tag} `)) };
+            return { logins, asked, session, result, crash, said: (tag: string) => lines.filter(l => l.startsWith(`${tag} `)) };
         } finally {
             rmSync(flag, { force: true });
             rmSync(statusRoot, { recursive: true, force: true });
@@ -899,6 +899,8 @@ describe('the first decision of a row after a session with no confirmed logout',
             expect(r.result.error).toContain(REACHED);
             expect(r.logins).toBe(1);
             expect(r.said('PLAN_ROW_UNCLEAN_END')).toHaveLength(end === 'held' ? 1 : 0);
+            // The quest sweep of the row reads this (sweep-plan.ts afterCrash). The clean row after it does not keep it.
+            expect(r.crash).toBe(end === 'held' ? '1' : undefined);
         }
     }, 20_000);
 
