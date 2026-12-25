@@ -523,7 +523,7 @@ _Avoid_: guide (without the name)
 _Source_: [Ironman Master Guide](docs/plans/rs-sdk%28LostCityRev289_25xXP%29Autonomous-Ironman-Master-Guide.md)
 
 **Run lessons**:
-The board-ticks that the Ironman live runs lost, by cause, and the fixes for the next run in order of board-ticks saved. The Master Guide also lists the IrnBru losses. Put a new loss in the run lessons.
+The document of where the ticks of the Ironman live runs go, the open cuts for the next account in order of board-ticks, and the ideas that gave no gain. The Master Guide also lists the IrnBru losses. Put a new loss or a new cut in the run lessons.
 _Avoid_: lessons list, lost wins
 _Source_: `research/ironman-run-lessons.md`
 

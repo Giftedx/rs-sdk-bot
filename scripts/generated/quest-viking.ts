@@ -18,6 +18,7 @@ import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { vikingSeerHouse } from '../../packages/workers/src/quest/resume';
 import { vikingNeedsBeer } from '../../packages/workers/src/quest/sweep-needs';
 
 const ITEM = {
@@ -79,6 +80,7 @@ const LOC = {
     chest: { id: 4167, x: 2635, z: 3660 },
     frozen: { id: 4169, x: 2638, z: 3665 },
     trapdoor: { id: 4174, x: 2636, z: 3663 },
+    trapdoorWest: { id: 4173, x: 2631, z: 3663 },         // level 2, always open
 };
 // Swensen's maze (viking_hallifred.rs2:117-287, level 0 at 2624-2687,9984-10047): portal N moves the bot to the tile
 // beside portal N+1; every other portal sends it to a random spot.
@@ -101,6 +103,8 @@ const RIDDLES: Array<[RegExp, number[]]> = [
     [/first is in water/i, [19, 8, 12, 4]],    // TIME
     [/first is in wizard/i, [22, 8, 13, 3]],   // WIND
 ];
+// The heads of the Seer's house whose disk is in the mural (viking_peer.rs2:487-505).
+export const SEER_HEAD_HOLES = { unicorn: /hole in this unicorn head/i, bull: /hole in this bull head/i } as const;
 const DRAUGEN = 1279;
 const KOSCHEI = [1290, 1291, 1292, 1293];
 // The longest Koschei trial the bot waits for, with its new starts. An account with Attack 7 and the Kick style (a build before the
@@ -372,7 +376,8 @@ try {
                 for (const idx of offence) {
                     if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 }
-                if (!q.prayerGuardOn() && active?.[PFM]) {
+                // The guard flicks a prayer that a holder left on until the session ends, and each flick clears a Make X craft.
+                if (active?.[PFM]) {
                     void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
                 }
                 hold.release();
@@ -769,21 +774,34 @@ try {
         // Peer banks the food and Koschei's first 3 forms cost up to 45 hp; only form 4 ends in the trial's safe death.
         // With Protect from Melee held from KOSCHEI_PROTECT_HP down, a lower start makes form 4 shorter.
         const eatBelow = koscheiEatBelow(q.st()?.skills?.find((k: any) => k.name === 'Prayer')?.baseLevel ?? 1);
-        for (let i = 0; i < 4 && q.hp() < eatBelow; i++) {
+        const room = () => vikingSeerHouse({ x: x(), z: z(), level: lv() });
+        const inside = room() !== undefined;
+        // A stop in the house keeps the trial's items. The first door takes them all (viking_peer.rs2:283-286), and the
+        // riddle stays solved: the bot goes out by it and starts the puzzle again.
+        if (inside && q.inv().length > 0) {
+            if (room() === 'east') await op('seer ladder back', LOC.downLadder, /climb/i, () => lv() === 2, 10);
+            if (room() === 'up') await op('seer trapdoor back', LOC.trapdoorWest, /climb/i, () => lv() === 0, 10);
+            await op('seer door back', LOC.door1, /open/i, () => room() === undefined, 10);
+            await closeDlg();
+        }
+        for (let i = 0; i < 4 && !inside && q.hp() < eatBelow; i++) {
             const f = q.meal();
             if (!f) break;
             await q.s.direct({ type: 'useInventoryItem', slot: f.item.slot, optionIndex: f.opIndex, reason: 'SDK' });
             await q.waitTicks(3);
         }
-        await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));
+        if (!inside) await talk('peer start', 'peer', [BECOME, YES], () => (q.inv().length === 0) && !(q.st()?.equipment ?? []).some((e: any) => e?.id > 0));
         q.milestone('banked');
-        // 20. The door: "Read the riddle"; the lock set from A A A A; "You have solved the riddle!".
-        await q.walk('to seer door', [{ x: LOC.door1.x, z: LOC.door1.z, tol: 0 }]);
+        // 20. The door: "Read the riddle"; the lock set from A A A A; "You have solved the riddle!". Once solved, the door
+        // opens at once.
+        if (!room()) await q.walk('to seer door', [{ x: LOC.door1.x, z: LOC.door1.z, tol: 0 }]);
+        const solved = () => msgs(/solved the riddle/i) > 0 || room() !== undefined;
         const btn = (n: number) => q.s.direct({ type: 'clickComponent', componentId: componentId(`combolockdoor:com_${n}`), reason: 'SDK' });
-        for (let k = 0; k < 3 && msgs(/solved the riddle/i) === 0; k++) {
+        for (let k = 0; k < 3 && !solved(); k++) {
             await q.guard('riddle');
             await q.opLoc(loc(LOC.door1), 1);
-            await q.waitUntil(() => q.dialogOpen(), 10);
+            await q.waitUntil(() => q.dialogOpen() || solved(), 10);
+            if (solved()) break;
             await q.converse([/read the riddle/i], () => !q.dialogOpen() && q.sawText(/what am i/i), 30);
             await q.waitTicks(2);
             const r = RIDDLES.find(([re]) => q.sawText(re));
@@ -801,16 +819,21 @@ try {
             await btn(57);
             await q.waitUntil(() => msgs(/solved the riddle|failed to solve/i) > 0, 4);
         }
-        if (msgs(/solved the riddle/i) === 0) await q.fail('riddle');
+        if (!solved()) await q.fail('riddle');
         q.milestone('riddle');
         await op('seer door in', LOC.door1, /open/i, () => z() <= 3666, 10);
         // 21. Up the ladder (level 2): the coins, the red herring cooked to the red goop, the jug and bucket.
         await op('seer ladder up', LOC.upLadder, /climb/i, () => lv() === 2, 10);
-        await op('unicorn', LOC.unicorn, /study/i, got(ITEM.redCoin), 10);
-        await op('bull', LOC.bull, /study/i, got(ITEM.plainCoin), 10);
-        await op('bookcase', LOC.bookcase, /search/i, got(ITEM.herring), 10);
-        await useLoc('herring', ITEM.herring, LOC.range, got(ITEM.splat));
-        await useItem('red coin', ITEM.splat, ITEM.plainCoin, () => q.cnt(ITEM.redCoin) >= 2);
+        // A disk that an earlier visit put in the mural stays there and is gone from its head (viking_peer.rs2:487-505).
+        const disk1In = () => q.sawText(SEER_HEAD_HOLES.unicorn), disk2In = () => q.sawText(SEER_HEAD_HOLES.bull);
+        await op('unicorn', LOC.unicorn, /study/i, () => q.has(ITEM.redCoin) || disk1In(), 10);
+        await op('bull', LOC.bull, /study/i, () => q.has(ITEM.plainCoin) || disk2In(), 10);
+        if (!disk2In()) {
+            const red = q.cnt(ITEM.redCoin) + 1;
+            await op('bookcase', LOC.bookcase, /search/i, got(ITEM.herring), 10);
+            await useLoc('herring', ITEM.herring, LOC.range, got(ITEM.splat));
+            await useItem('red coin', ITEM.splat, ITEM.plainCoin, () => q.cnt(ITEM.redCoin) >= red);
+        }
         await op('chest open', LOC.chest, /open/i, () => !!q.findLoc((l: any) => l.x === LOC.chest.x && l.z === LOC.chest.z && /search/i.test((l.options ?? []).join(' '))), 10);
         await op('chest search', LOC.chest, /search/i, got(ITEM.jug0), 10);
         await op('cupboard open', LOC.cupboard, /open/i, () => !!q.findLoc((l: any) => l.x === LOC.cupboard.x && l.z === LOC.cupboard.z && /search/i.test((l.options ?? []).join(' '))), 10);
@@ -828,8 +851,9 @@ try {
         // 23. Down the trapdoor to the east room: the 2 red coins in the mural give the lid (:1000-1022).
         await op('trapdoor open', LOC.trapdoor, /open/i, () => !!q.findLoc((l: any) => l.x === LOC.trapdoor.x && l.z === LOC.trapdoor.z && /climb/i.test((l.options ?? []).join(' '))), 10);
         await op('trapdoor down', LOC.trapdoor, /climb/i, () => lv() === 0, 10);
-        await useLoc('mural 1', ITEM.redCoin, LOC.mural, () => q.cnt(ITEM.redCoin) <= 1);
-        await useLoc('mural 2', ITEM.redCoin, LOC.mural, got(ITEM.lid));
+        if (!disk1In()) await useLoc('mural 1', ITEM.redCoin, LOC.mural, () => q.cnt(ITEM.redCoin) <= 1);
+        if (!disk2In()) await useLoc('mural 2', ITEM.redCoin, LOC.mural, got(ITEM.lid));
+        else await op('mural lid', LOC.mural, /study/i, got(ITEM.lid), 10);
         // 24. Up again: the lid on the vase, the frozen table (the key in ice), the range (the key).
         await op('seer ladder up 2', LOC.downLadder, /climb/i, () => lv() === 2, 10);
         await useItem('lid', ITEM.lid, ITEM.vaseWater, got(ITEM.vaseLidWater));

@@ -3,6 +3,7 @@ import { canWear, loadGear, weaponSupportsTrainSkill } from '../../../knowledge/
 import { itemsByDebugname, loadShops, loadSkillTools } from '../../../knowledge/src/runtime-catalog';
 import { SHOP_GATES } from '../../../knowledge/src/shops';
 import type { SessionCore as Session } from '../contracts';
+import { carriedItemId } from '../../../core/src/inventory-count';
 import { questFlags } from '../../../core/src/quest-status';
 import { waitUntil } from '../../../core/src/ticks';
 import { canUseFastBankDirect, depositFastOrBot, equipBatchFastOrBot, withdrawFastOrBot } from './tick-combat';
@@ -1072,7 +1073,8 @@ export async function reconcileCombatLoadout(s: Session, o: ReconcileCombatOptio
     const stop = () => !!o.stop?.();
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
-    const eq = () => s.sdk.getEquipment();
+    // Boots of lightness have another id while worn: the targets, the bank and the pack name them by the carried id.
+    const eq = () => s.sdk.getEquipment().map(i => (carriedItemId(i.id) === i.id ? i : { ...i, id: carriedItemId(i.id) }));
     const held = (id: number) => countPackItems(inv(), id);
     const kit = (): GearCount[] => [...inv(), ...eq()].map(i => ({ id: i.id, count: i.count }));
     const bankNow = (): GearCount[] | undefined => {

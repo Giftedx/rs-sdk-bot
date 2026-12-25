@@ -10,9 +10,11 @@
 // SQUIRE_FROM=<%squire> starts at that stage. On a started journal the quest sweep reads the stage from the journal
 // (packages/workers/src/quest/resume.ts squireJournalStage). With the kit in the pack the script goes on where the account
 // stands (squireInPlace): on the road, under the cliff or on a floor of the castle. Else it starts from the start tile.
+// QUEST_PASSING_STOPS=1 takes three raw meats of Druidic Ritual on the way (passing-stops.ts wydinStop and ratStop).
 import { getWorld } from '../../packages/core/src/bot';
 import { gatherItems, type Gather } from '../../packages/core/src/gather';
 import { chebyshev, chooseStandAway } from '../../packages/core/src/stand-away';
+import { passingStopsOn, ratStop, wydinStop } from '../../packages/workers/src/quest/passing-stops';
 import { openQuest } from './quest-lib';
 
 const SQUIRE = { x: 2977, z: 3342 };
@@ -43,10 +45,12 @@ const WYDIN = { x: 3014, z: 3205 };
 // six seeds and cooked at Rimmington (2970,3209) instead.
 const RANGE_DOOR = { x: 3014, z: 3237 };
 const WYDIN_RESTOCK_TICKS = 110;
+const THURGO_RATS_Z = 3180;
 const FALADOR = { x: 2965, z: 3378 };                      // the landing of the teleport
 const TO_THURGO = [{ x: 3007, z: 3320, tol: 3 }, { x: 3007, z: 3220, tol: 3 }, { x: 3002, z: 3160, tol: 3 }, { x: THURGO.x + 1, z: THURGO.z + 1, tol: 2 }];
 
-const q = await openQuest({ cap: 3000, reservedFood: { [ITEM.pie]: 1 }, burst: true });
+const CHEESE = 1985;
+const q = await openQuest({ cap: 3000, reservedFood: passingStopsOn() ? { [ITEM.pie]: 1, [CHEESE]: 1 } : { [ITEM.pie]: 1 }, burst: true });
 try {
     const FROM = q.stageFrom('SQUIRE_FROM');
     console.log(`SQUIRE_FROM ${FROM}`);
@@ -104,6 +108,7 @@ try {
             await q.s.bot.buyFromShop(names[id]!, 1);
             await q.waitUntil(() => q.cnt(id) > had, 3);
         }
+        await wydinStop(q);
         await q.s.bot.closeShop();
         console.log(`SQUIRE_WYDIN ${JSON.stringify(Object.fromEntries(ids.map(id => [id, q.cnt(id)])))}`);
     };
@@ -159,6 +164,9 @@ try {
         if (!q.has(ITEM.pie)) await q.fail('no redberry pie after 6 cooks');
     };
 
+    // The giant rats stand north of Thurgo's hut: a run that is past them does not walk back.
+    const passRats = async (): Promise<void> => { if (!underCliff() && (q.pos()?.worldZ ?? 0) > THURGO_RATS_Z) await ratStop(q); };
+
     // 1. The squire: "Ok, I'll give it a go." sets 1 (quest_squire.rs2:1-60).
     if (FROM < 1) {
         await q.talk('squire 1', squire, [/how is life as a squire/i, /i can make a new sword/i, /would these dwarves make another/i, /i'll give it a go/i], () => q.sawText(/best place to start should be with reldo/i), SQUIRE, 60);
@@ -183,8 +191,12 @@ try {
         if (FROM < 3 && !q.has(ITEM.pie)) {
             await q.walk('to port sarim', southward(TO_THURGO.slice(0, 2)));
             await bakePie();
+            await passRats();
             await q.walk('to thurgo', southward(TO_THURGO.slice(2)));
-        } else await q.walk('to thurgo', southward(TO_THURGO));
+        } else {
+            await passRats();
+            await q.walk('to thurgo', southward(TO_THURGO));
+        }
         if (FROM < 3) await q.talk('thurgo pie', thurgo, [/would you like (a|some) redberry pie/i], () => !q.has(ITEM.pie) && q.sawText(/that was good pie/i), THURGO, 40);
         await q.talk('thurgo sword', thurgo, [], () => q.sawText(/bring me a picture or something/i), THURGO, 40);
         q.milestone(4);
@@ -262,6 +274,7 @@ try {
             if (!q.has(ITEM.blurite)) await mineBlurite();
             await exitCellar();
         }
+        await passRats();
         await q.walk('to thurgo 2', southward(TO_THURGO));
         if (FROM < 6 || q.has(ITEM.portrait)) await q.talk('thurgo portrait', thurgo, [], () => !q.has(ITEM.portrait), THURGO, 60);
         if (!q.has(ITEM.blurite)) {

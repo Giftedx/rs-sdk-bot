@@ -154,6 +154,8 @@ jobs:
         run: bun tools/checkout-sdk.ts --sparse
       - run: bun tools/check-no-diary.ts --list
       - run: bun tools/check-doc-links.ts
+      # The tables read GLOSSARY.md and research/*.md, so a change of these documents alone can make them old.
+      - run: bun tools/capabilities.ts --check
   # A squash merge pushes the tree that the pull request run tested when no other merge came between. This job then skips
   # the repeat of the linux and windows jobs. It also skips them for a commit that a newer push replaced within seconds:
   # the newer push run covers both. Any error, doubt or manual rerun gives skip=false, and the push run tests everything.

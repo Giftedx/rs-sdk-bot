@@ -428,7 +428,7 @@ export async function setupSaradominMage(
                     current,
                     enemy,
                     walker.plan,
-                    (to) => reach?.({ ...to, level: current.level }, { maxSteps: 4096 }) ?? null,
+                    (to) => reach?.({ ...to, level: current.level }, { maxTiles: 4096 }) ?? null,
                     (a, b) => sight({ ...a, level: current.level }, b),
                 ).find((to) => !used.has(`${to.x},${to.z}`) && (attempt === 0 || to.x !== from.x || to.z !== from.z));
                 if (!goal) break;
@@ -726,7 +726,7 @@ export async function recoverGuardian(s: Session, tele: NativeTeleport, p: { fat
             walker.plan,
             exit,
             (to) => pf.isTileWalkable(at.level, to.x, to.z),
-            (to) => reach?.({ ...to, level: at.level }, { maxSteps: 4096 }) ?? null,
+            (to) => reach?.({ ...to, level: at.level }, { maxTiles: 4096 }) ?? null,
         );
         if (!route) return { ok: false, failure: `guardian legal extraction path unavailable from ${player.worldX},${player.worldZ} to ${exit?.x},${exit?.z}` };
         exit = route.exit;

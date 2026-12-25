@@ -4,9 +4,15 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   The trip buys the elemental, cosmic and nature runes of RUNES_HELD before the laws: a dear law shelf costs laws only.
 //   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
+//   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
+// Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
+// extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
+// extra:early-order-dear-laws finds 95 laws on the shelf.
+import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
     depositAllExcept,
@@ -21,7 +27,7 @@ import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
 import { lundailLawTrip } from './regicide-prep';
-import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
 export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
@@ -65,8 +71,8 @@ export function lundailNaturesShort(
 }
 
 /** One stock line for each rune: the largest shortfall that any list gives it. */
-export function mergeRuneShort(...lists: { id: number; pattern: RegExp; short: number }[][]): { id: number; pattern: RegExp; short: number }[] {
-    const byId = new Map<number, { id: number; pattern: RegExp; short: number }>();
+export function mergeRuneShort(...lists: LundailLine[][]): LundailLine[] {
+    const byId = new Map<number, LundailLine>();
     for (const r of lists.flat()) if ((byId.get(r.id)?.short ?? 0) < r.short) byId.set(r.id, r);
     return [...byId.values()];
 }
@@ -83,7 +89,7 @@ export function lundailTripRunes(
     naturesTo: number | undefined,
     held: Readonly<Record<number, number>>,
     items?: number,
-): { id: number; pattern: RegExp; short: number }[] {
+): LundailLine[] {
     return mergeRuneShort(
         Object.keys(held).length ? [] : lundailRunesShort(bank, presets),
         lundailNaturesShort(bank, magicXp, naturesTo, items),
@@ -153,12 +159,14 @@ if (import.meta.main) {
     let held: Record<number, number>;
     let funded: Record<number, number>;
     let topUp: ReturnType<typeof parseSuperheatTopUp>;
+    let packKeep: ReturnType<typeof parsePackKeep>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
         held = parseRunesHeld(process.env.RUNES_HELD);
         funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
+        packKeep = parsePackKeep(process.env.PACK_KEEP);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -197,7 +205,7 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
             bank = addCounts(bankCounts(q.s), worn());
-        } else if (q.cnt(995) > 0 || hasHeldSelfFund) {
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0)) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
@@ -254,6 +262,11 @@ if (import.meta.main) {
             }
         }
         console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        // A trip that went on after a stop can bank at Gundai, and then no bank is open here.
+        if (!q.st()?.bank?.isOpen && !inLundailCellar(q.pos()) && packKeep.some((k) => q.cnt(k.id) < Math.min(k.amount, bank[k.id] ?? 0))) {
+            await openBankChecked(handle, 'lundail laws pack', ARDOUGNE_NORTH_BANK);
+        }
+        await withdrawPackKeep(q.s as any, packKeep);
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }
 }

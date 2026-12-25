@@ -899,7 +899,8 @@ export function princeJournalStage(body: string): number | undefined {
 
 // The kit's parts by what they make: the soft clay and the bronze bar the key (Keli's print, Osman), the 3 wool and the
 // yellow dye the wig (Ned), the ashes, redberries, flour and water the paste (Aggie); then the beers for Joe (40) and
-// the rope for Keli (50). The prince takes the key and the disguise (100).
+// the rope for Keli. She is back 100 ticks after the rope and the cell door stays shut while she is near, so a resume
+// from 50 brings a rope too. The prince takes the key and the disguise (100).
 const PRINCE_KEY_KIT = [1761, 2349], PRINCE_WIG_KIT = [1759, 1765], PRINCE_PASTE_KIT = [592, 1951, 1933, 1929];
 export function princeSpent(stage: number): readonly number[] {
     if (stage >= 20 && stage < 30) {
@@ -907,7 +908,7 @@ export function princeSpent(stage: number): readonly number[] {
             ...((stage - 20) & PRINCE_HELD.wig ? PRINCE_WIG_KIT : [])];
     }
     if (stage < 30) return [];
-    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 50 ? [954] : []), ...(stage >= 100 ? [1013] : [])];
+    return [...PRINCE_KEY_KIT, ...PRINCE_WIG_KIT, ...PRINCE_PASTE_KIT, ...(stage >= 40 ? [1917] : []), ...(stage >= 100 ? [954, 1013] : [])];
 }
 // The print, the plain wig, the key, the blond wig and the paste: a banked one is taken.
 export function princeHeld(stage: number): readonly number[] {
@@ -1156,8 +1157,10 @@ const EA = { chunks: 2116, vodka: 2015, grain: 1947, chicken: 2138, parrot: 3266
 // The parrot is caught before Sanfew (quest-eadgar.ts start), Eadgar takes the grain and chickens at 60 -> 70
 // (quest_eadgar.rs2:224-357). The logs stay staged: a lost ground thistle needs a fire again. At 71 Eadgar still owes
 // part of the grain or the chickens: the sweep stages the full counts, and Eadgar takes only the part that he owes.
-export function eadgarSpent(stage: number): readonly number[] {
+// A death drops the parrot. Until Eadgar has seen it (50) the script catches one again, with new chunks and vodka.
+export function eadgarSpent(stage: number, held?: (id: number) => number): readonly number[] {
     if (stage >= 70 && stage !== 71) return [EA.chunks, EA.vodka, EA.grain, EA.chicken];
+    if (stage < 50 && held?.(EA.parrot) === 0) return [];
     return stage >= 10 ? [EA.chunks, EA.vodka] : [];
 }
 export function eadgarHeld(stage: number): readonly number[] {
@@ -1941,6 +1944,15 @@ export function vikingFrom(stage: number): number | undefined {
 export const vikingSpent = (stage: number): readonly number[] => stage >= 8 ? VIKING_ALL_PRESET_ITEMS : stage >= 4 ? VIKING_EAST_SPENT : [];
 export const vikingHeld = (stage: number): readonly number[] => VIKING_HELD[stage] ?? [];
 export const vikingStart = (stage: number) => VIKING_START[stage];
+/**
+ * The room of Peer's house that holds the tile (viking_peer.rs2, map square m41_57): two rooms on the ground floor and
+ * the puzzle floor above them. The trial doors are the only ways out, and the walker does not use them.
+ */
+export function vikingSeerHouse(here: { x: number; z: number; level: number } | undefined): 'west' | 'east' | 'up' | undefined {
+    if (!here || here.x < 2629 || here.x > 2638 || here.z < 3659 || here.z > 3666) return undefined;
+    if (here.level === 2) return 'up';
+    return here.level === 0 ? (here.x <= 2633 ? 'west' : 'east') : undefined;
+}
 
 // Plague City: %elenaquest (varp 165), quests/quest_elena/configs/quest_elena.constant and quest.constant:23 (complete
 // 29). The active lines of elena_journal.rs2, from the highest stage down. Some stages share their lines: 3-6 (water on
@@ -2373,7 +2385,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     druid: {
         key: 'druid', title: /Druidic Ritual/i, stage: druidJournalStage, complete: 4,
-        spent: (stage) => (stage >= 3 ? DRUID_RAW_MEATS : []),
+        // At 2 a dipped meat in the pack stands for its raw one.
+        spent: (stage, count) => (stage >= 3 ? DRUID_RAW_MEATS : stage < 2 ? [] : DRUID_RAW_MEATS.filter((_, k) => (count?.(DRUID_ENCHANTED_MEATS[k]!) ?? 0) > 0)),
         held: (stage) => (stage === 2 ? DRUID_ENCHANTED_MEATS : []),
     },
     // The pack has no item that the quest takes: the barman's 5 coins come from the staged 20.
@@ -2519,6 +2532,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: vikingSpent,
         held: vikingHeld,
         start: vikingStart,
+        // In the Seer's trial everything is in the bank, and quest-viking.ts goes on from any room of the house.
+        inPlace: (stage, here) => (stage === 7 && vikingSeerHouse(here) ? 7 : undefined),
     },
     elena: { key: 'elena', title: /Plague City/i, stage: elenaJournalStage, complete: 29, from: elenaFrom, spent: elenaSpent, held: elenaHeld },
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },

@@ -1148,6 +1148,51 @@ describe('R9 Combat Ranged, Magic, Prayer & Batch Banking', () => {
             }
         });
 
+        // equip.rs2 update_weight_equipment: boots of lightness go on as id 89 and come off as id 88.
+        test('boots of lightness count as worn under the id that the server gives them', async () => {
+            const clock = makeTickClock(0);
+            const wearing = (rows: { id: number; slot: number }[]) => {
+                const inv: any[] = [{ id: 88, slot: 0, count: 1, name: 'Boots of lightness', optionsWithIndex: [{ text: 'Wear', opIndex: 2 }] }];
+                const eq: any[] = rows.map(r => ({ ...r, count: 1 }));
+                let sent = 0;
+                const s: any = {
+                    tick: clock.tick,
+                    onTick: clock.onTick,
+                    direct: async (a: any) => {
+                        const row = inv.find(i => i.slot === a.slot);
+                        if (a.type === 'useInventoryItem' && row) {
+                            sent++;
+                            inv.splice(inv.indexOf(row), 1);
+                            eq.push({ id: 89, count: 1, slot: 10 });
+                        }
+                        return { success: true };
+                    },
+                    bot: Object.create({ equipItem: async () => ({ success: true }), closeBank: async () => ({ success: true }) }),
+                    sdk: {
+                        getInventory: () => inv,
+                        getEquipment: () => eq,
+                        getSkill: () => ({ level: 20, baseLevel: 20 }),
+                        getState: () => ({ bank: { isOpen: false, items: [], noteMode: false }, inventory: inv, equipment: eq }),
+                    },
+                };
+                return { s, sent: () => sent };
+            };
+            const timer = setInterval(() => clock.advance(1), 1);
+            try {
+                expect(await equipBatchFastOrBot(wearing([]).s, [88])).toEqual({ ok: true, equipped: [88], missing: [] });
+                const on = wearing([]);
+                const res = await reconcileCombatLoadout(on.s as CombatSession, { style: 'melee', strict: true, only: ['feet'] });
+                expect(res.targets.map(t => t.id)).toEqual([88]);
+                expect([res.worn, res.pending, on.sent()]).toEqual([[88], [], 1]);
+                // Worn already: the pair in the pack stays there.
+                const worn = wearing([{ id: 89, slot: 10 }]);
+                expect((await reconcileCombatLoadout(worn.s as CombatSession, { style: 'melee', strict: true, only: ['feet'] })).pending).toEqual([]);
+                expect(worn.sent()).toBe(0);
+            } finally {
+                clearInterval(timer);
+            }
+        });
+
         test('reconcileCombatLoadout batches withdrawals and 5/t equips in 1 pass on direct sessions', async () => {
             const clock = makeTickClock(0);
             let open = true;

@@ -395,6 +395,8 @@ export interface WalkWeaveSuperheatOptions {
     count: number;
     cap: number;
     recipeName?: string;
+    /** Bars to cast after `count` on the same walk (mode 'weave'): iron after the bronze that gives its Smithing level. */
+    after?: { recipeName: string; count: number };
     members?: boolean;
     look?: number;
     reclickAt?: number;
@@ -426,8 +428,11 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
     if (!Number.isSafeInteger(o.count) || o.count < 1 || o.count > 10000 || !Number.isSafeInteger(o.cap) || o.cap < 1 || o.cap > 100000) {
         throw Error('invalid finite superheat limits');
     }
-    const recipe = itemMagicRecipe(o.recipeName ?? 'superheat:iron');
-    if (recipe.members && !o.members) throw Error('member spell requires explicit member batch scope');
+    let recipe = itemMagicRecipe(o.recipeName ?? 'superheat:iron');
+    const after = o.after?.count ? itemMagicRecipe(o.after.recipeName) : undefined;
+    if (after && o.mode !== 'weave') throw Error('a second batch needs the weave mode');
+    const total = o.count + (after ? o.after!.count : 0);
+    if ((recipe.members || after?.members) && !o.members) throw Error('member spell requires explicit member batch scope');
     const state = () => s.sdk.getState();
     const inv = () => s.sdk.getInventory();
     const counts = () => {
@@ -584,6 +589,13 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
                 canActTick = T + delayTicks + 1;
                 pendingCast = null;
                 castRetries = 0;
+                if (after && casts === o.count) {
+                    if ((s.sdk.getSkill('Smithing')?.level ?? 0) < after.smithing) {
+                        stop = 'spell skill requirement';
+                        break;
+                    }
+                    recipe = after;
+                }
             } else if (effect === 'invalid') {
                 throw Error('item spell effect invalid');
             } else if (T - pendingCast.sentTick >= 2) {
@@ -600,7 +612,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
             }
         }
 
-        if (casts >= o.count && arrived) {
+        if (casts >= total && arrived) {
             stop = 'target';
             break;
         }
@@ -655,7 +667,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
                 } else {
                     walkTargetIdx = clickIdx;
                 }
-            } else if (casts < o.count && T > lastWalkSentTick) {
+            } else if (casts < total && T > lastWalkSentTick) {
                 const ui = state();
                 const onlyContinue = !!ui?.dialog?.isOpen && (ui.dialog.options?.length ?? 0) <= 1 && !ui.interface?.isOpen;
                 if (!onlyContinue && (ui?.dialog?.isOpen || ui?.interface?.isOpen)) {
@@ -685,7 +697,7 @@ export async function runWalkWeaveSuperheat(s: Session, o: WalkWeaveSuperheatOpt
 
     const arrived = atDest();
     return {
-        ok: casts === o.count && arrived,
+        ok: casts === total && arrived,
         mode: 'weave',
         stop,
         casts,

@@ -1748,12 +1748,12 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i mean changes over the many commits and PRs have degraded and lost many lessons and heard earned live run wins from IrnBru", source: "owner, 6 messages on 1 days; owner-ideas audit" }],
         words: ["port lost IrnBru live-run wins back", "knowledge-research"],
         scope: "Every lesson and win from earlier live runs (IrnBru, IronHaggis) and other agents' mining: find what later commits lost and port each back into the live run.",
-        served: "`research/ironman-run-lessons.md` (\"Fixes for the next run\", \"In master for the next run\"), cited by `scripts/ironman-live-run/plan-stages.ts`, `scripts/ironman-live-run/repeat-failure.ts`, `scripts/ironman-live-run/stage-supply.ts`, `packages/workers/src/bank-artisan/druid-site-contest.ts`.",
+        served: "`research/ironman-run-lessons.md` (\"Open cuts for the next account\", \"Checked, no gain\"), cited by `scripts/ironman-live-run/plan-stages.ts`, `scripts/ironman-live-run/repeat-failure.ts`, `scripts/ironman-live-run/stage-supply.ts`, `packages/workers/src/bank-artisan/druid-site-contest.ts`.",
         modules: ["research/ironman-run-lessons.md", "scripts/ironman-live-run/plan-stages.ts", "scripts/ironman-live-run/repeat-failure.ts", "scripts/ironman-live-run/stage-supply.ts", "packages/workers/src/bank-artisan/druid-site-contest.ts"],
         places: [
             { place: "No test ties each lesson to the code or test that keeps it, so a later commit can drop a win unseen", kind: "need-kind", files: [] },
         ],
-        check: "bun tools/brief.ts OI-124", next: "The \"In master for the next run\" rows.",
+        check: "bun tools/brief.ts OI-124", next: "The \"Open cuts for the next account\" table.",
     },
     {
         id: "OI-125", title: "prove the method on helpers before a fresh specialist clock", harm: 14,

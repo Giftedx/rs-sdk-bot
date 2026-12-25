@@ -22,6 +22,19 @@ test('a solid target is reached from a neighbour only with adjacentOk', () => {
     expect(canReachLocal(s, { lx: 0, lz: 0 }, { lx: 2, lz: 2 }, { adjacentOk: true })).toBe(true);
 });
 
+test('a step limit counts the steps of the walk, not the tiles that the search looks at', () => {
+    // The Observatory start: a table on the goal tile, two steps away on open floor.
+    const table = scene(7, [[2, 6]]), from = { lx: 4, lz: 4 }, goal = { lx: 2, lz: 6 };
+    expect(canReachLocal(table, from, goal, { adjacentOk: true, maxSteps: 12 })).toBe(true);
+    expect(canReachLocal(table, from, goal, { adjacentOk: true, maxSteps: 1 })).toBe(false);
+    // The goal behind the wall is 1 tile away and 12 steps through the gap.
+    const round = scene(9), near = { lx: 4, lz: 4 }, behind = { lx: 5, lz: 4 };
+    expect(canReachLocal(round, near, behind, { maxSteps: 10 })).toBe(false);
+    expect(canReachLocal(round, near, behind, { maxSteps: 11 })).toBe(true);
+    expect(canReachLocal(round, near, behind, { maxTiles: 20 })).toBe(false);
+    expect(canReachLocal(scene(null), near, behind, { maxSteps: 400 })).toBe(false);
+});
+
 test('the client probe reads the scene at the build base and refuses tiles outside it', () => {
     const flags = new Int32Array(104 * 104);
     for (let z = 0; z < 104; z++) { flags[4 * 104 + z] = W_E; flags[5 * 104 + z] = W_W; }

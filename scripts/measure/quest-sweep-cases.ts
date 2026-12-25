@@ -120,6 +120,8 @@ const IRONKILT_PLAN61_PACK = [{ id: 329, count: 4 }, { id: 1359, count: 1 }, { i
 //     lockpick in the bank, as live IronKilt started its Yanille druid trip: the chaos druid farm of ensurePrayerPots (Prayer 47 wants 2 ranarrs) at the first site of legendsDruidSiteOrder. The vials and
 //     snape grass of the 2 potions are banked, so the case times the farm, not the Rimmington pick. Practice has no
 //     other player, so the case proves the farm and its site walks, not the contested-site switch (unit tests).
+//   orb: a glassblowing pipe and one molten glass in place of the orb, so the prep blows it at the bank
+//     (makeFromMenu, prep-utils.ts).
 //   druid-ranarr-taverley: druid-ranarr with Agility 56, below the Yanille room's 57, so the farm starts at the Taverley
 //     druids. With no other player the camp counts no refusal and leaves only when done (LEGENDS_CAMP_KILL lines).
 function legendsPrepCases(): BenchCase[] {
@@ -143,16 +145,20 @@ function legendsPrepCases(): BenchCase[] {
       .map(i => i.id === LEGENDS_ITEMS.law ? { id: i.id, count: LEGENDS_BANK_LAWS } : i)),
       pass: (s: string) => atGate(s) && !/lundails-arena-side-rune-shop/.test(s) && Number(s.match(/\bgate=true laws=(\d+)/)?.[1] ?? 0) >= 2 },
     prepCase('troll-stronghold-resume', { x: 2827, z: 10065, level: 1 }, withPots, { 317: 50 }),
+    prepCase('orb', { x: 2615, z: 3332 }, withPots.flatMap(i => i.id === LEGENDS_ITEMS.orb
+      ? [LEGENDS_ITEMS.glassPipe, LEGENDS_ITEMS.moltenGlass].map(id => ({ id, count: 1 })) : [i])),
     prepCase('druid-ranarr', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK),
     prepCase('druid-ranarr-taverley', { x: 2615, z: 3332 }, druidRanarrBank, {}, IRONKILT_PLAN61_PACK, { Agility: 56 }),
     // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
     // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
     // print banked, so Ned, Aggie, Osman and Leela. -40: Joe drunk with the key and the disguise banked, so the rope, the
-    // prince and Hassan. -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
+    // prince and Hassan. -50: Keli tied, so the walk to the jail ends outside at the open door, the prince and Hassan.
+    // -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
     ...([
         ['20-made', 20, 20, 1, []],
         ['20-print', 20, 20, 0, [2423]],
         ['40', 40, 40, 2, [2418, 2419, 2424]],
+        ['50', 50, 50, 2, [2418, 2419, 2424]],
         ['100', 100, 100, 2, []],
     ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],
@@ -687,7 +693,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['85', 85, 7 << 20, 31],
         ['97', 97, 7 << 20, 31],
     ] as const).map(([name, stage, multi, bits]) => ({ key: `extra:sweep-routequest-resume-${name}`, script: 'scripts/aio-quester.ts',
-      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_routequest!, varps: { ...PRESETS.quest_routequest!.varps, 387: stage, 388: multi, 389: bits } },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s)
         && (stage < 52) === /^POUCH /m.test(s) && (stage >= 85 || /^MYREQUE_RUBIES 2$/m.test(s)) } as BenchCase)),
@@ -747,6 +753,15 @@ export function buildQuestSweepCases(): BenchCase[] {
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '')
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) },
+    // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
+    // Rising Sun. The box of that level is no page of the barmaid.
+    { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=5000'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Magic: 45 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 30], [554, 31], [557, 5], [329, 181]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
     // Elemental Workshop next, from Thormac with that coal and the pickaxe.
     { key: 'extra:sweep-coal-elemental', script: 'scripts/aio-quester.ts', preset: 'quest_elemental', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
