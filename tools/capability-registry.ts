@@ -265,8 +265,8 @@ const CORE_CAPABILITIES: readonly Capability[] = [
         id: 'PC-12', title: 'Tick waste reports', owner: 'code audit', source: 'PR #2490',
         words: ['tick waste', 'ledger report', 'idle ticks', 'wasted ticks'],
         scope: 'One report over the LEDGER lines for swarm logs, hosted routes and live stages.',
-        modules: ['tools/tick-waste.ts', 'tools/route-ledger.ts', 'scripts/ironman-live-run/stage-table.ts'],
-        places: [], check: 'bun test tools/tick-waste.test.ts', next: 'One LEDGER reader that the three reports call',
+        modules: ['scripts/ironman-live-run/stage-clock.ts', 'tools/tick-waste.ts', 'tools/route-ledger.ts', 'scripts/ironman-live-run/stage-table.ts'],
+        places: [], check: 'bun test tools/tick-waste.test.ts', next: 'tools/tick-waste.ts and tools/route-ledger.ts call sessionLedger of scripts/ironman-live-run/stage-clock.ts, as the stage reports do',
         copies: { job: 'sums the LEDGER lines into tick waste', members: [{ path: 'tools/tick-waste.ts' }, { path: 'tools/route-ledger.ts' }, { path: 'scripts/ironman-live-run/stage-table.ts' }] },
     },
     {

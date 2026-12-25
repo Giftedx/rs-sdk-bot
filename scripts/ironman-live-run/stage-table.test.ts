@@ -29,7 +29,31 @@ describe('stage table', () => {
             ['plan-01-a', 1, 10, 100, 0],
             ['plan-02-b', 1, 20, 200, 0],
         ]);
-        expect(formatStageTable(rows)).toContain('| **total** | | 30 |');
+        // Both rows are estimates, and the text says so.
+        expect(formatStageTable(rows).split('\n')[0]).toBe('2 stages, 30 ticks + 6 x 0 relogs = 30 on the board clock. 2 rows are estimates, so the clock is one too');
+        expect(formatStageTable(rows)).toContain('| plan-01-a | 10 | - | 22 | 220 | 100 | 2 | the RESULT lines divide its sessions: plan-01-a.log |');
+        expect(formatStageTable(rows)).toContain('| **total** | 30 | 0 |');
+    });
+
+    test('the logs of an account folder give each tick to the stage that took it, and the rows add up to the clock of the race', () => {
+        const own = (stage: string, ticks: number, idle: number) => `STAGE_LEDGER ${JSON.stringify({ stage, bot: 'IronHaggis', ticks, idle, counts: { move: 1 }, idleBy: {} })}`;
+        const health = (tick: number) => `[LIVE_HEALTH] tick=${tick} pos=1,2,0`;
+        const text = {
+            // The RESULT ticks of the first stage are a small part of its ticks: a division by them moves the ticks to the second stage.
+            'plan-01-a': [header('2026-12-09T10:00:00.000Z', 'plan-01-a'), 'START 1 2 0', health(100), 'RESULT ok a ticks=100', receipt('plan-01-a', '2026-12-09T10:15:20.000Z', 5), own('plan-01-a', 2_300, 460)],
+            'plan-02-b': [header('2026-12-09T10:15:30.000Z', 'plan-02-b'), health(2_500), 'RESULT ok b ticks=1000', own('plan-02-b', 1_510, 200), receipt('plan-02-b', '2026-12-09T10:26:00.000Z', 6), ledger(3_822, 9_999, ms('2026-12-09T10:26:10Z'))],
+            // A login after the first one costs 6 ticks on each open board. A session with no end line makes an estimate.
+            'plan-03-c': [header('2026-12-09T11:00:00.000Z', 'plan-03-c'), 'START 1 2 0', health(90)],
+        };
+        const rows = stageTable(Object.entries(text).map(([stage, lines]) => ({ file: `IronHaggis/${stage}.log`, text: lines.join('\n') })), { account: 'IronHaggis' });
+        expect(rows.map(r => [r.stage, r.ticks, r.relogs, r.idle, r.openBefore, r.boardTicks, r.estimate])).toEqual([
+            ['plan-01-a', 2_300, 0, 460, 21, 48_300, undefined],
+            ['plan-02-b', 1_522, 0, 200, 16, 24_352, undefined],
+            ['plan-03-c', 90, 1, null, 15, 1_440, 'a session has no end line'],
+        ]);
+        expect(formatStageTable(rows).split('\n')[0]).toBe('3 stages, 3912 ticks + 6 x 1 relog = 3918 on the board clock. 1 row is an estimate, so the clock is one too');
+        // Another account's folder has no part in the table.
+        expect(stageTable([{ file: 'IrnBru/plan-01-a.log', text: text['plan-01-a'].join('\n') }], { account: 'IronHaggis' })).toEqual([]);
     });
 
     test('a session that ends at a new login with no LEDGER line counts its RESULT ticks', () => {
