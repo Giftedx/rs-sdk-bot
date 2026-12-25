@@ -122,6 +122,10 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
   owned before Heroes' Quest and three have a use. **Evidence.** `extra:knight-coins-diamonds`, 7,648 coins: 268 ticks, sale
   trip 28 ticks included. The same farm without a sale: 408 ticks (hosted route run 51598613287, seed 7). **Gap.** A live
   shelf that holds diamonds of other players pays less.
+- **Claim.** A bank trip of the farm takes trout first, so it can take the food of a later quest. `BANK_FOOD_KEEP=333:10`
+  leaves 10 trout in the bank. **Conditions.** `farmFood` in `packages/workers/src/gather/thieving.ts`. The messenger wait of
+  Regicide sets it, because Tenzing of Death Plateau takes 10 cooked trout. **Evidence.** Hosted run 51783742925, seed 9: the
+  farm took all 12 trout and ate 5, and Death Plateau stopped with `missing 333:3`. **Gap.** No live run.
 - **Claim.** The Magic Guild visit of herb-druids alchs the spare gear (`spareGear` in `packages/workers/src/market/spare-alch.ts`:
   staff of Iban 25,500 coins, rune axe 7,680 and three smaller items) before the bows. **Conditions.** Magic 99, and each
   item's skills at 99 and quests complete. rune-pickaxe then buys without a farm while Runecraft is open, and slayer-99 farms

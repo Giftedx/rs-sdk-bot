@@ -25,7 +25,7 @@ test('the messenger wait steals with the knight farm, which never logs in again'
     };
     const o = { held: 3000, banked: 1900, maxTicks: 1300, until: () => messenger };
     expect(await fundSummonsWait(s, o, farm(() => { messenger = true; }))).toEqual({ again: true, coins: 8850 });
-    expect(runs[0]).toMatchObject({ skill: 'thieving', method: 'knights', env: { TARGET_COINS: '27100', TICKS: '1300', STUN_RELOG: '0' } });
+    expect(runs[0]).toMatchObject({ skill: 'thieving', method: 'knights', env: { TARGET_COINS: '27100', TICKS: '1300', STUN_RELOG: '0', BANK_FOOD_KEEP: '333:10' } });
     expect(await fundSummonsWait(s, o, farm(() => {}))).toEqual({ again: false, coins: 8850 });
     expect(await fundSummonsWait(s, o, async () => { throw Error('travel failed'); })).toEqual({ again: false, coins: 0 });
     expect(closes).toBe(3);
