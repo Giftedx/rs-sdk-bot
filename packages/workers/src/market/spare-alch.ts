@@ -71,6 +71,13 @@ export function spareGear(view: SpareAlchView) {
         && i.skills.every(k => (view.skills[k] ?? 0) >= xp99) && i.quests.every(q => view.completeQuests.has(q)));
 }
 
+/** The worn items that spareGear can sell. The guild visit reads the bank and the pack, so it takes these off first. */
+export function wornSpareGear(worn: readonly number[], view: Pick<SpareAlchView, 'skills' | 'completeQuests'>): number[] {
+    const all = SPARE_ALCH_ITEMS.flatMap(i => [i.id, ...(i.insteadOf ?? [])]);
+    const spare = new Set(spareGear({ ...view, coins: 0, ownedCounts: new Map(all.map(id => [id, 1])) }).map(i => i.id));
+    return worn.filter(id => spare.has(id));
+}
+
 /** The fewest spare items, dearest first, that cover `short` coins, or null when the trip does not pay or cannot start. */
 export function spareAlchPlan(view: SpareAlchView, short: number): SpareAlchPlan | null {
     const own = (id: number) => view.ownedCounts?.get(id) ?? 0;
@@ -324,6 +331,13 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
     const { over, held, walk } = storeTrip(s, stop);
     const worn = (id: number) => s.sdk.getEquipment().some(e => e.id === id);
     if (!s.sdk.getState()?.bank.isOpen) await walk(store.bankSpot!, 4);
+    // Live HaggisNew came here with the dragon dagger in its hand: no cast, and 14,400 coins missing for the laws.
+    if (o.alch && !s.sdk.getState()?.bank.isOpen) {
+        for (const id of wornSpareGear(s.sdk.getEquipment().map(e => e.id), gearView(s, new Map()))) {
+            const item = s.sdk.getEquipment().find(e => e.id === id);
+            if (item && s.sdk.getInventory().length < 28) await s.bot.unequipItem(item);
+        }
+    }
     if (!(await ensureBankOpen(s, { requireObservation: true, stop: over })).ok || over()) throw Error('Guild runes bank unavailable');
     await depositPack(s, i => i.id === COINS);
     const rows = s.bankObservation?.()?.items ?? s.sdk.getState()?.bank.items ?? [];
