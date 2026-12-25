@@ -2688,7 +2688,7 @@ test('Chompy leaves room to remake arrows after Elemental Workshop, even with ba
 // The world router holds the outpost gate shut, so a run that stopped in the yard or on the agility course found no route.
 test('a walk out of the Barbarian Outpost takes the pipe and the gate, and only when the router finds no route',async()=>{
  for(const [from,locs] of [[{x:2552,z:3561},[2116]],[{x:2540,z:3548},[2287,2116]]] as const){
-  const player={worldX:from.x,worldZ:from.z,level:0};
+  const player:{worldX:number;worldZ:number;level:number}={worldX:from.x,worldZ:from.z,level:0};
   let tick=0;
   const listeners=new Set<()=>void>(), clicked:number[]=[], asked:number[]=[];
   const to={x:2522,z:3594,level:0};
