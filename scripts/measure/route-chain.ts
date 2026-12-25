@@ -383,7 +383,7 @@ export async function withinProbeDeadline<T>(deadline: number, run: () => Promis
   const timer = setTimeout(() => { stopping = stop(); }, left);
   try {
     const result = await run();
-    if (stopping || Date.now() >= deadline) throw Error('Probe deadline expired during replay');
+    if (stopping || Date.now() >= deadline) throw Error('Probe deadline expired during replay: a probe plays for 90 s, and for 12 minutes with --live-goods. Play a longer row with --live-goods or in the whole route');
     return result;
   } finally {
     clearTimeout(timer);
