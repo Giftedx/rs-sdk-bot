@@ -69,6 +69,12 @@ export function cairnClimbState(x0: number, x: number, fell: boolean): 'climbed'
 
 export const TBWT_PENINSULA_HOBS = { x: 2912, z: 3280 } as const;
 
+/** Cairn Isle, its log bridge and the foot of the climbing rocks: the tiles that no walk from the shore reaches. */
+export function onCairnIsle(x: number, z: number): boolean {
+    if (x < 2755 || x > 2792) return false;
+    return (x <= 2775 && z >= 2965 && z <= 2992) || (z >= 2978 && z <= 2980) || (x >= 2787 && z >= 2976 && z <= 2982);
+}
+
 /**
  * The log line for a spear first seen on the ground at the hobgoblins. `own` is the loot guard's verdict on that tick:
  * false means no own kill or own drop covers the pile, so the run leaves it (another player's drop).
@@ -357,13 +363,14 @@ try {
         }, () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8 && q.near(2918, 3176, 6), 10, 3);
     };
     // Cairn Isle: the climbing rocks from the east, the log bridge west (an Agility roll can drop the bot on the shore).
-    // On Cairn Isle: set by the climb west, cleared by the climb back or a fall off the log bridge (the fall washes the
-    // bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
+    // On Cairn Isle: set by the climb west or by the tile that a resume starts on, cleared by the climb back or a fall off
+    // the log bridge (the fall washes the bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
     // west of the rocks too.
-    let cairn = false;
-    let cairnFalls = 0;
+    let cairn = onCairnIsle(x(), z());
+    const falls = () => q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+    let cairnFalls = falls();
     const syncCairnFall = () => {
-        const f = q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+        const f = falls();
         if (f > cairnFalls) { cairnFalls = f; cairn = false; }
         if (q.near(2781, 2982, 2)) cairn = false;
     };
@@ -1094,8 +1101,8 @@ try {
         }
         await give('tinsay manual', ITEM.vessel, tin, T.tinsay, [], () => q.has(ITEM.manual), 40);
         q.milestone('tinsay');
-        await fromCairn();
     }
+    await fromCairn();
 
     // 11. Tiadeche: the manual completes the last brother (%tbwt_main 4).
     await stonesNorth();

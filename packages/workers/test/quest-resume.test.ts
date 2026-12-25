@@ -842,7 +842,16 @@ describe('tbwt resume', () => {
         const kit = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 3157, 556, 558];
         expect(tbwtInPlace(3, stones, held(...kit))).toBeUndefined();
         expect(tbwtInPlace(3, stones, held(3130, 3164, 3157, 3159, 3171, 3032, 401, 556, 558))).toBe(3);
-        for (const stage of [0, 4, TBWT_LATE.tinsayIntro]) expect(tbwtInPlace(stage, stones, held(...pack, 3171, 3032, 401, 3166))).toBeUndefined();
+        for (const stage of [0, 4]) expect(tbwtInPlace(stage, stones, held(...pack, 3171, 3032, 401, 3166))).toBeUndefined();
+        // Practice cut of qp-mid-late at 58%: next to Tinsay, who still takes the bones and the vessel.
+        const tinsayTile = { x: 2764, z: 2977, level: 0 };
+        expect(tbwtInPlace(TBWT_LATE.tinsayBones, tinsayTile, held(3130, 3157))).toBe(TBWT_LATE.tinsayBones);
+        expect(tbwtInPlace(TBWT_LATE.tinsayBones, tinsayTile, held(3128, 3157))).toBeUndefined();
+        expect(tbwtInPlace(TBWT_LATE.tinsayIntro, stones, held(3130, 3164, 3157, 3168))).toBe(TBWT_LATE.tinsayIntro);
+        expect(tbwtInPlace(TBWT_LATE.tinsayIntro, stones, held(3130, 3157, 3168))).toBeUndefined();
+        expect(tbwtInPlace(TBWT_LATE.tinsayManual, tinsayTile, held(3157))).toBe(TBWT_LATE.tinsayManual);
+        expect(tbwtInPlace(TBWT_LATE.tiadecheManual, tinsayTile, held(3161))).toBe(TBWT_LATE.tiadecheManual);
+        expect(tbwtInPlace(TBWT_LATE.tiadecheManual, tinsayTile, held(3157))).toBeUndefined();
     });
 
     test('a bank pass takes back what the steps made and does not ask for the kit that they used', () => {

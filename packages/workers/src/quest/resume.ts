@@ -1499,22 +1499,29 @@ export function tbwtStart(stage: number, held: (id: number) => number): typeof T
 }
 
 /**
- * From the village fire to Tiadeche the quest stays on Karamja, which has no bank outside Shilo Village. With the quest
- * items in the pack the run goes on where it stands; any other start takes the bank pass.
+ * From the village fire on the quest stays on Karamja and Cairn Isle, with no bank outside Shilo Village. With the quest
+ * items in the pack the run goes on where it stands; any other start takes the bank pass. From Tinsay on the isle no
+ * walk leads to the start tile: the way back is his climbing rocks.
  */
 export function tbwtInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
     const has = (...ids: readonly number[]) => ids.some(id => held(id) > 0);
     // The box of trip.ts inShiloVillage: the village has a bank, and its way out is the cart.
     const shilo = here.x >= 2818 && here.x <= 2866 && here.z >= 2948 && here.z <= 3002;
     const karamja = here.level === 0 && here.x >= 2740 && here.x <= 2960 && here.z >= 2890 && here.z <= 3240 && !shilo;
-    // The bones, the rum and Tinsay's vessel are ready from the village fire on.
-    if (!karamja || !has(3130, 3128) || !has(3164) || !has(3157)) return undefined;
+    if (!karamja) return undefined;
+    if (stage === TBWT_LATE.tiadecheManual) return has(3161) ? stage : undefined;
+    const late = stage >= TBWT_LATE.tinsayIntro && stage < TBWT_LATE.tiadecheManual;
+    // Tinsay takes the rum, the sandwich and the bones one after the other, then the vessel.
+    const rum = stage >= TBWT_LATE.tinsaySandwich || has(3164);
+    const sandwich = stage >= TBWT_LATE.tinsayBones || has(3168) || (!late && has(3166, 3167) && has(401));
+    const bones = stage >= TBWT_LATE.tinsayManual || has(3130) || (!late && has(3128));
+    if (!rum || !bones || !has(3157)) return undefined;
     if (stage === 3) {
         const monkey = has(3166) || (has(558) && has(556));
         return has(...TBWT_KP_SPEARS) && has(3032) && has(401) && has(3159) && monkey ? 3 : undefined;
     }
-    if (!isTbwtMid(stage) || !(has(3168) || (has(3166, 3167) && has(401)))) return undefined;
-    return stage === TBWT_MID.tiadecheTalk || has(3159) ? stage : undefined;
+    if (!sandwich || !(late || isTbwtMid(stage))) return undefined;
+    return late || stage === TBWT_MID.tiadecheTalk || has(3159) ? stage : undefined;
 }
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
