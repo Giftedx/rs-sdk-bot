@@ -1,6 +1,7 @@
 // The Race panel: the live Iron Man runs as a speedrun timer. One clock, 22 splits, each against the best finished run.
-// Pure functions from the server's `splits` state (scripts/ironman-live-run/race-read.ts) to HTML, so bun tests them. operations.js
-// owns the panel and its clicks; client-shell.js takes the overlay lines. Only the owner's state holds `splits`.
+// Pure functions from the state to HTML, so bun tests them. operations.js owns the panel and its clicks; client-shell.js takes
+// the overlay lines. The owner's state holds `splits` (scripts/ironman-live-run/race-read.ts). A visitor's state holds `race`,
+// the public part of it (publish-relay.ts publicRace).
 (function (global) {
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
     const num = v => Math.round(v).toLocaleString('en-US');
@@ -10,7 +11,7 @@
     const percent = (a, b) => b > 0 ? Math.max(0, Math.min(100, a / b * 100)) : 0;
     const ICON = { overall: 'skill-overall.png', questpoints: 'tab-quests.png' };
     const icon = id => '/client-assets/' + (ICON[id] || 'skill-' + String(id).replace(/[^a-z]/g, '') + '.png');
-    const STATE = { playing: 'in the world', offline: 'offline', held: 'held', done: 'finished' };
+    const STATE = { playing: 'in the world', offline: 'offline', held: 'held', waiting: 'waiting', done: 'finished' };
     // The clock runs on between two reads of the server. It stops after this time without a new read.
     const RUN_ON_MS = 60_000;
     // The server reads the race files every 15 s. Older numbers show their age.
@@ -21,7 +22,27 @@
     const running = (base, run, at, now, tickMs) =>
         run.state === 'playing' && tickMs > 0 ? base + Math.max(0, Math.min(RUN_ON_MS, now - at)) / tickMs : base;
 
-    const runs = state => state?.splits?.runs || [];
+    const label = id => id === 'questpoints' ? 'Quest Points' : id.charAt(0).toUpperCase() + id.slice(1);
+    const visitors = new WeakMap();
+    /** The race of a state. A visitor's race gets the shape of the owner's, and `visitor` says what to leave out: no stage, no forecast, not all runs. */
+    function raceOf(state) {
+        if (state?.splits) return state.splits;
+        const seen = state?.race;
+        if (!Array.isArray(seen?.runs)) return null;
+        if (!visitors.has(seen)) visitors.set(seen, visitorRace(seen));
+        return visitors.get(seen);
+    }
+    function visitorRace(seen) {
+        const sum = times => Object.values(times).reduce((all, t) => all + t, 0), best = seen.best && { ...seen.best, score: sum(seen.best.times) };
+        const run = ({ account, state, clock, times }) => {
+            const splits = Object.entries(times).map(([id, ticks]) => ({ id, label: label(id), state: ticks == null ? 'open' : 'done', ticks, delta: ticks == null || best?.times[id] == null ? null : ticks - best.times[id], rank: null, leader: null }))
+                .sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity) || a.label.localeCompare(b.label));
+            const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times);
+            return { account, state, clock, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: times.overall == null || seen.target == null ? null : times.overall - seen.target };
+        };
+        return { visitor: true, at: seen.at, target: seen.target == null ? null : { name: '', ticks: seen.target }, best, finished: best ? [best] : [], faults: [], runs: seen.runs.map(run) };
+    }
+    const runs = state => raceOf(state)?.runs || [];
     const find = (state, name) => runs(state).find(r => r.account.toLowerCase() === String(name ?? '').toLowerCase()) || null;
     /** The run to show: the chosen account's run, else the first run (the runs in play come first). */
     const shown = (state, name) => find(state, name) || runs(state)[0] || null;
@@ -31,7 +52,7 @@
 
     /** The Overall finish against rank 1, in words: "4,356 ahead". */
     const margin = v => v == null ? '' : v === 0 ? 'level' : `${num(Math.abs(v))} ${v < 0 ? 'ahead' : 'behind'}`;
-    /** The same against a name: "4,356 ahead of DeadHaggis". */
+    /** The same against a name: "4,356 ahead of MoreHaggis". */
     const versus = (v, who) => v == null || !who ? '' : v === 0 ? `level with ${who}` : `${num(Math.abs(v))} ${v < 0 ? 'ahead of' : 'behind'} ${who}`;
     const overall = r => r.splits.find(s => s.id === 'overall');
     /** The lead is smaller than the usual miss of the forecast. */
@@ -41,6 +62,8 @@
     const laneEnd = (race, r) => 1.01 * Math.max(1, r.clock, race.target?.ticks ?? 0, ...r.splits.map(s => s.ticks ?? 0), ...Object.values(race.best?.times ?? {}));
     const share = (v, end) => percent(v, end).toFixed(2) + '%';
     const boards = n => `${n} board${n === 1 ? '' : 's'}`;
+    /** Rank 1 on Overall and its ticks. A visitor's race does not name it. */
+    const rankOne = target => `rank 1 ${target.name || 'at'} ${num(target.ticks)}`;
 
     /**
      * The race in two numbers. Left: the clock, and what one more tick costs: one tick on each open board.
@@ -50,24 +73,25 @@
         const o = overall(r), target = race.target, goal = target && r.toBeat != null && o?.ticks != null, final = o?.state === 'done';
         const cost = r.state === 'playing' ? `+${r.open} a tick, ${boards(r.open)} open` : r.state === 'done' ? `all ${boards(r.splits.length)} done` : `clock stands, ${r.open} open`;
         const sure = final ? 'on Overall, final' : tooClose(r) ? 'too close to call' : r.miss != null ? `give or take ${num(r.miss)}` : 'on Overall, forecast';
-        const say = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(o.ticks)} ticks, ${margin(r.toBeat)}. Rank 1 is ${target.name} at ${num(target.ticks)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
-        const right = goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead' : 'behind'}, ${sure}</span><span>rank 1 ${esc(target.name)} ${num(target.ticks)}</span>`
-            : target ? `<strong>${num(Math.abs(target.ticks - r.clock))}</strong><span>ticks ${target.ticks >= r.clock ? 'left' : 'too late'} to take Overall</span><span>rank 1 ${esc(target.name)} ${num(target.ticks)}</span>` : '';
+        const say = goal ? `${final ? 'Overall finished' : 'Overall forecast'} at ${num(o.ticks)} ticks, ${margin(r.toBeat)}, ${rankOne(target)}.${r.source ? ` The forecast takes the ticks of ${r.source}.` : ''}` : '';
+        const right = goal ? `<strong class="${tooClose(r) ? '' : pace(r.toBeat)}">${num(Math.abs(r.toBeat))}</strong><span>${r.toBeat <= 0 ? 'ahead' : 'behind'}, ${sure}</span><span>${esc(rankOne(target))}</span>`
+            : target ? `<strong data-race-left="${target.ticks}">${num(Math.abs(target.ticks - r.clock))}</strong><span>ticks ${target.ticks >= r.clock ? 'left' : 'too late'} to take Overall</span><span>${esc(rankOne(target))}</span>` : '';
         return `<div class="rc-head ${r.state}"><div>${live(r.clock, 'rc-time')}<span class="rc-cost">${cost}</span><span>${STATE[r.state] || esc(r.state)}</span></div><div title="${esc(say)}">${right}</div></div>`;
     }
 
     function runCard(r, on) {
         const goal = r.toBeat != null;
         return `<button class="rc-run${on ? ' on' : ''}" data-op="race-run" data-value="${esc(r.account)}" aria-pressed="${on}" title="Show and watch ${esc(r.account)}">
-<span class="rc-name"><i class="rc-dot ${r.state}"></i>${esc(r.account)}</span><b>${r.done}<small>/${r.splits.length}</small></b><em class="${tooClose(r) ? '' : pace(goal ? r.toBeat : r.delta)}">${goal ? margin(r.toBeat) : signed(r.delta) || '—'}</em></button>`;
+<span class="rc-name"><i class="rc-dot ${r.state}"></i>${esc(r.account)}</span><b>${r.done}<small>/${r.splits.length}</small></b><em class="${tooClose(r) ? '' : pace(goal ? r.toBeat : r.delta)}">${goal ? margin(r.toBeat) : signed(r.delta) || num(r.clock) + ' ticks'}</em></button>`;
     }
 
     /** The place of a run among all our finished runs, by score: "place 2 of 11 runs". */
-    const placeOf = (race, r) => { const others = race.finished.filter(f => f.account !== r.account); return `place ${1 + others.filter(f => f.score < r.score).length} of ${others.length + 1} runs`; };
+    const placeOf = (race, r) => { if (race.visitor) return ''; const others = race.finished.filter(f => f.account !== r.account); return `place ${1 + others.filter(f => f.score < r.score).length} of ${others.length + 1} runs`; };
 
     function stageCard(race, r) {
         const s = r.stage, waits = (r.waiting || []).map(w => `<p class="rc-wait">${esc(w)}</p>`).join('');
-        if (r.state === 'done') return `<div class="rc-stage"><div class="rc-stage-top"><strong>All ${boards(r.splits.length)} done</strong>${r.score == null ? '' : `<span>${placeOf(race, r)}</span>`}</div></div>`;
+        if (r.state === 'done') return `<div class="rc-stage"><div class="rc-stage-top"><strong>All ${boards(r.splits.length)} done</strong>${r.score == null ? '' : `<span>${race.visitor ? esc(versus(r.delta, race.best?.account)) : placeOf(race, r)}</span>`}</div></div>`;
+        if (race.visitor) return '';
         if (!s) return `<div class="rc-stage"><div class="rc-stage-top"><strong>Between two stages</strong></div>${thenLine(r)}${waits}</div>`;
         const over = s.planned != null && s.ticks > s.planned;
         const part = percent(s.ticks, s.planned || 0);
@@ -82,18 +106,19 @@
      * the row runs from the finish of this run to the finish of our best run: what the run saves or loses.
      */
     function splitRow(s, race, r, end) {
-        const best = race.best?.account, was = race.best?.times?.[s.id], t = s.ticks, value = t == null ? '—' : num(t);
+        const best = race.best?.account, was = race.best?.times?.[s.id], t = s.ticks, value = t == null ? 'open' : num(t);
+        // With no forecast, an open board counts down to the finish of our best run.
+        const left = t == null && was != null ? was - r.clock : null;
         const about = [
-            s.state === 'done' ? `${s.label} is complete at ${value} ticks` : t == null ? `${s.label}: no finish is known` : `${s.label}: forecast finish at ${value} ticks`,
+            s.state === 'done' ? `${s.label} is complete at ${value} ticks` : t == null ? `${s.label} is open` : `${s.label}: forecast finish at ${value} ticks`,
+            left != null ? `${best} finished it at ${num(was)}` : '',
             best && s.delta != null ? `${signed(s.delta)} ticks against ${best}` : '',
             s.rank ? `rank ${s.rank} on the Iron Man board` : '',
             s.leader ? `board leader ${s.leader.name}${s.leader.done ? ` at ${num(s.leader.ticks)}` : ', not complete'}` : '',
         ].filter(Boolean).join('\n');
         const mark = (cls, v) => v == null ? '' : `<i class="${cls}" style="left:${share(v, end)}"></i>`;
         const gap = was != null && t != null && was !== t ? `<i class="rc-gap ${pace(t - was)}" style="left:${share(Math.min(was, t), end)};right:${(100 - percent(Math.max(was, t), end)).toFixed(2)}%"></i>` : '';
-        // With no forecast, an open board counts down to the finish of our best run.
-        const left = t == null && was != null ? was - r.clock : null;
-        const numbers = left == null ? `<em class="${pace(s.delta)}">${signed(s.delta)}</em><b>${value}</b>` : `<em class="${left < 0 ? 'behind' : ''}">${num(Math.abs(left))} ${left < 0 ? 'late' : 'left'}</em><b>—</b>`;
+        const numbers = left == null ? `<em class="${pace(s.delta)}">${signed(s.delta)}</em><b>${value}</b>` : `<em class="rc-left${left < 0 ? ' behind' : ''}">${num(Math.abs(left))} ${left < 0 ? 'late' : 'left'}</em>`;
         return `<li class="rc-split ${s.state}${justClosed(r.account, s.id) ? ' fresh' : ''}" title="${esc(about)}" style="--t:${share(s.state === 'done' ? t : r.clock, end)}"><span class="rc-lane" aria-hidden="true"><i class="rc-burn"></i>${gap || mark('rc-ghost', was)}${s.id === 'overall' ? mark('rc-flag', race.target?.ticks) : ''}</span><img src="${icon(s.id)}" alt=""><span>${esc(s.label)}</span>${numbers}</li>`;
     }
 
@@ -107,22 +132,22 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
 
     function finishedList(race, r) {
         const rows = race.finished.map(f => ({ name: f.account, score: f.score, self: false }));
-        if (r?.score != null) rows.push({ name: r.account, score: r.score, self: true, open: r.state !== 'done' });
+        if (r?.score != null && !race.visitor) rows.push({ name: r.account, score: r.score, self: true, open: r.state !== 'done' });
         if (!rows.length) return '';
         rows.sort((a, b) => a.score - b.score);
-        return `<div class="rc-label"><span>All runs, best score first</span><span>sum of 22 boards</span></div><ol class="rc-finished">${rows.map((f, i) =>
-            `<li class="${f.self ? 'self' : ''}"><i>${i + 1}</i><span>${esc(f.name)}${f.open ? ' <small>forecast</small>' : ''}</span><b>${num(f.score)}</b></li>`).join('')}</ol>`;
+        return `<div class="rc-label"><span>${race.visitor ? 'Our best run' : 'All runs, best score first'}</span><span>sum of 22 boards</span></div><ol class="rc-finished">${rows.map((f, i) =>
+            `<li class="${f.self ? 'self' : ''}"><i>${race.visitor ? '' : i + 1}</i><span>${esc(f.name)}${f.open ? ' <small>forecast</small>' : ''}</span><b>${num(f.score)}</b></li>`).join('')}</ol>`;
     }
 
     /** What the reader must know before the numbers: a file that cannot be read, and the age of old numbers. */
     function notes(state) {
-        const race = state.splits, age = (state.now ?? race.at) - race.at;
-        const old = age > STALE_MS ? [`These numbers are ${age < 7_200_000 ? Math.round(age / 60_000) + ' min' : Math.round(age / 3_600_000) + ' h'} old. The server has read no newer ones.`] : [];
+        const race = raceOf(state), age = (state.now ?? race.at) - race.at;
+        const old = age > STALE_MS ? [`These numbers are ${age < 7_200_000 ? Math.round(age / 60_000) + ' min' : Math.round(age / 3_600_000) + ' h'} old.${race.visitor ? '' : ' The server has read no newer ones.'}`] : [];
         return [...old, ...(race.faults || [])].map(n => `<p class="rc-note" role="status">${esc(n)}</p>`).join('');
     }
 
     function html(state, name) {
-        const race = state?.splits;
+        const race = raceOf(state);
         if (!race) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
         const r = shown(state, name), best = race.best?.account;
         if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>The next run shows here when it starts.</p>${trackButton(state, null)}</div>${finishedList(race, null)}`;
@@ -136,11 +161,12 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
     function tick(root, state, name, now) {
         const r = shown(state, name);
         if (!r) return;
-        const at = base => Math.floor(running(base, r, state.splits.at, now, state.world?.tickMs));
+        const at = base => Math.floor(running(base, r, raceOf(state).at, now, state.world?.tickMs));
         for (const el of root?.querySelectorAll?.('[data-race-ticks]') || []) {
             const text = num(at(Number(el.dataset.raceTicks))) + (el.dataset.raceOf ?? '');
             if (el.textContent !== text) el.textContent = text;
         }
+        for (const el of root?.querySelectorAll?.('[data-race-left]') || []) el.textContent = num(Math.abs(Number(el.dataset.raceLeft) - at(r.clock)));
         for (const el of root?.querySelectorAll?.('[data-race-end]') || []) el.style.setProperty('--now', share(at(r.clock), Number(el.dataset.raceEnd)));
     }
 
@@ -156,6 +182,12 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
         ];
     }
 
+    /** What a run account does, for its row in the list of accounts: "Racing: 15 of 22 boards · 99,876 ticks". */
+    function rowText(state, name) {
+        const r = find(state, name);
+        return r ? `${r.state === 'done' ? 'Race done' : 'Racing'}: ${r.done} of ${r.splits.length} boards · ${num(r.clock)} ticks` : '';
+    }
+
     // ---- The news of the race: a board that closes, and a run that ends ----
 
     const list = words => words.length < 2 ? words.join('') : words.slice(0, -1).join(', ') + ' and ' + words.at(-1);
@@ -168,7 +200,7 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
      * an account is no news. `known` only grows, so a board that a late hiscore row opens again gives its news once.
      */
     function news(state, known) {
-        const race = state?.splits, next = { ...known }, items = [];
+        const race = raceOf(state), next = { ...known }, items = [];
         if (!race) return { known: next, items };
         const best = race.best?.account;
         const look = (account, ids, item) => {
@@ -192,7 +224,7 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
     /** The words of one news item. `away` is true for what closed while the page was not open. */
     function newsText(item, away) {
         const total = BOARDS;
-        if (item.over) return `All ${boards(total)} are done.${item.score == null ? '' : ` The score is ${num(item.score)}, ${item.place}.`}`;
+        if (item.over) return `All ${boards(total)} are done.${item.score == null ? '' : ` The score is ${num(item.score)}${item.place ? ', ' + item.place : ''}.`}`;
         const left = item.open ? ` ${boards(item.open)} still run${item.open === 1 ? 's' : ''}.` : '';
         if (away || item.boards.length > 2) return `${away ? 'Since your last visit ' : ''}${list(item.boards.map(b => b.label))} ${item.boards.length === 1 ? 'is' : 'are'} done.${left}`;
         return item.boards.map(b => `${b.label} is done at ${num(b.ticks)}${b.against ? ', ' + b.against : ''}.`).join(' ') + left;
@@ -204,7 +236,6 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
     // ---- The race track: one lane for each board, and one clock line across all of them ----
     // Each logged-in tick moves every open lane by one tick. The score is the length of all lanes together.
 
-    const label = id => id === 'questpoints' ? 'Quest Points' : id.charAt(0).toUpperCase() + id.slice(1);
     const span = (ticks, tickMs) => { const min = Math.round(ticks * (tickMs || 400) / 60_000); return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`; };
 
     // Speedrunners call this the sum of best: the best time of each board, taken from any run.
@@ -219,7 +250,7 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
         const past = race.finished.filter(f => !live.some(r => r.name === f.account) && Object.keys(f.times).length)
             .map(f => ({ name: f.account, live: null, clock: Math.max(...Object.values(f.times)), done: new Set(Object.keys(f.times)), times: f.times }));
         const all = [...live, ...past];
-        if (all.length < 3) return all;
+        if (all.length < 3 || race.visitor) return all;
         const best = {}, by = {};
         for (const r of all) for (const id of r.done) if (!(best[id] <= r.times[id])) { best[id] = r.times[id]; by[id] = r.name; }
         return [...all, { name: BEST, live: null, clock: Math.max(...Object.values(best)), done: new Set(Object.keys(best)), times: best, by }];
@@ -244,18 +275,21 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
 
     /** What the race track draws for one choice of run and rival: the two runs, the axis and the gap line. */
     function trackModel(state, name, against) {
-        const race = state?.splits, all = race ? entrants(race) : [];
+        const race = raceOf(state), all = race ? entrants(race) : [];
         const named = n => all.find(r => r.name.toLowerCase() === String(n ?? '').toLowerCase());
         const run = named(name) || all[0];
         if (!run) return null;
+        // The gap to a rival counts all 22 of its finishes, so a run with an unknown finish is no rival.
+        const known = r => Object.values(r.times).every(t => t != null), rivals = all.filter(r => r !== run && known(r));
         const byScore = race.finished.map(f => f.account).filter(n => n !== run.name);
-        const rival = [named(against), named(byScore[0]), all.find(r => r !== run)].find(r => r && r !== run) || null;
+        const rival = [named(against), named(byScore[0]), rivals[0]].find(r => rivals.includes(r)) || null;
         const last = Math.max(run.clock, ...[run, rival].filter(Boolean).flatMap(r => Object.values(r.times)).filter(t => t != null));
         const step = gridStep(last), end = Math.ceil(last / (step / 2)) * (step / 2);
         const leaders = Object.fromEntries((race.runs[0]?.splits || []).map(s => [s.id, s.leader]));
         const ids = Object.keys(run.times).sort((a, b) => (run.times[a] ?? Infinity) - (run.times[b] ?? Infinity) || label(a).localeCompare(label(b)));
-        return { all, run, rival, end, step, ids, leaders, target: race.target, tickMs: state.world?.tickMs || 400,
-            ranks: Object.fromEntries((run.live?.splits || []).map(s => [s.id, s.rank])), curve: rival ? gapCurve(run, rival, end) : [] };
+        // With an unknown finish the run has no numbers after its own clock.
+        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best: race.best?.account, target: race.target, tickMs: state.world?.tickMs || 400,
+            ranks: Object.fromEntries((run.live?.splits || []).map(s => [s.id, s.rank])), curve: rival ? gapCurve(run, rival, known(run) ? end : run.clock) : [] };
     }
 
     const at = (m, v) => (Math.max(0, Math.min(1, v / m.end)) * 100).toFixed(3) + '%';
@@ -264,8 +298,8 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
     function laneWords(m, id) {
         const t = m.run.times[id], g = m.rival?.times[id], lead = m.leaders[id];
         return [
-            t == null ? `${label(id)}: no finish is known` : `${label(id)}: ${m.run.done.has(id) ? 'done' : 'forecast'} at ${num(t)}, ${span(t, m.tickMs)}`,
-            t != null && g != null ? `${versus(t - g, m.rival.by?.[id] ?? m.rival.name)} (${num(g)})` : '',
+            t == null ? `${label(id)} is open` : `${label(id)}: ${m.run.done.has(id) ? 'done' : 'forecast'} at ${num(t)}, ${span(t, m.tickMs)}`,
+            g == null ? '' : t == null ? `${m.rival.by?.[id] ?? m.rival.name} finished it at ${num(g)}` : `${versus(t - g, m.rival.by?.[id] ?? m.rival.name)} (${num(g)})`,
             m.ranks[id] ? `rank ${m.ranks[id]}` : '', lead?.done ? `rank 1 is ${lead.name} at ${num(lead.ticks)}` : '',
         ].filter(Boolean).join(' · ');
     }
@@ -280,13 +314,13 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
         const mark = (cls, v) => v == null || v > m.end ? '' : `<i class="${cls}" style="left:${at(m, v)}"></i>`;
         return `<li class="rt-lane${justClosed(m.run.name, id) ? ' fresh' : ''}" data-lane="${esc(id)}" tabindex="${id === m.ids[0] ? 0 : -1}" aria-label="${esc(laneWords(m, id))}" style="--t:${t == null ? '100%' : at(m, t)}">
 <span class="rt-name"><img src="${icon(id)}" alt="">${esc(label(id))}</span><span class="rt-track">${t == null ? '' : '<i class="rt-rope"></i>'}<i class="rt-burn"></i>${delta ? `<i class="rt-gap ${pace(delta)}" style="left:${at(m, Math.min(t, g))};right:${(100 - parseFloat(at(m, Math.max(t, g)))).toFixed(3)}%"></i>` : ''}${mark('rt-rival', g)}${id === 'overall' ? mark('rt-flag', m.target?.ticks) : ''}<i class="rt-flame"></i></span>
-<b>${t == null ? '—' : num(t)}</b><em class="${pace(delta)}">${signed(delta)}</em></li>`;
+<b>${t == null ? 'open' : num(t)}</b><em class="${pace(delta)}">${signed(delta)}</em></li>`;
     }
 
     /** The sum of each column: the score of the run and its gap to the rival, with the forecasts in it. */
     function total(m) {
-        const known = m.ids.every(id => m.run.times[id] != null), sum = scoreAt(m.run, Infinity), gap = m.rival ? sum - scoreAt(m.rival, Infinity) : null;
-        return known ? `<b>${num(sum)}</b><em class="${pace(gap)}">${signed(gap)}</em>` : '<b>—</b><em></em>';
+        const sum = scoreAt(m.run, Infinity), gap = m.rival ? sum - scoreAt(m.rival, Infinity) : null;
+        return m.known ? `<b>${num(sum)}</b><em class="${pace(gap)}">${signed(gap)}</em>` : '<b></b><em></em>';
     }
 
     /** The gap line under the lanes: above the rule the run is ahead of the rival, below it is behind. */
@@ -295,7 +329,7 @@ ${splitTable(state, race, r)}${finishedList(race, r)}`;
         const top = Math.max(1, ...m.curve.map(([, v]) => -v)), low = Math.max(1, ...m.curve.map(([, v]) => v)), all = top + low;
         const x = t => (t / m.end * 1000).toFixed(1), y = v => ((top + v) / all * 100).toFixed(2), zero = y(0);
         const line = m.curve.map(([t, v]) => `${x(t)},${y(v)}`).join(' ');
-        const area = `M0,${zero} L${line.replaceAll(' ', ' L')} L1000,${zero} Z`;
+        const area = `M0,${zero} L${line.replaceAll(' ', ' L')} L${x(m.curve.at(-1)[0])},${zero} Z`;
         return `<div class="rt-graph"><span class="rt-name">Score<small>the gap</small></span><span class="rt-track"><svg viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">
 <clipPath id="rt-up"><rect width="1000" height="${zero}"/></clipPath><clipPath id="rt-low"><rect y="${zero}" width="1000" height="${(100 - zero).toFixed(2)}"/></clipPath>
 <path class="ahead" d="${area}" clip-path="url(#rt-up)"/><path class="behind" d="${area}" clip-path="url(#rt-low)"/><line x1="0" x2="1000" y1="${zero}" y2="${zero}"/><polyline points="${line}"/></svg><i class="rt-dot"></i></span>
@@ -305,7 +339,7 @@ ${total(m)}</div>`;
     /** The two choices of the reader: the run, and the run that it races against. */
     function pickHtml(m) {
         const select = (what, runs, chosen) => `<select data-rt-do="${what}">${runs.map(r => `<option value="${esc(r.name)}"${r === chosen ? ' selected' : ''}>${esc(r.name)}</option>`).join('')}</select>`;
-        return `<label>Run ${select('run', m.all, m.run)}</label>${m.rival ? `<label>against ${select('against', m.all.filter(r => r !== m.run), m.rival)}</label>` : ''}`;
+        return `<label>Run ${select('run', m.all, m.run)}</label>${m.rival ? `<label>against ${select('against', m.rivals, m.rival)}</label>` : ''}`;
     }
 
     function trackHtml(m) {
@@ -323,10 +357,11 @@ ${total(m)}</div>`;
 
     function overallFact(m) {
         const t = m.run.times.overall, target = m.target;
-        if (t == null || !target) return '';
+        if (!target) return '';
+        if (t == null) return `<small>Overall, ${esc(rankOne(target))}</small><strong data-rt="left"></strong><small data-rt="left-say"></small>`;
         const final = m.run.done.has('overall'), miss = m.run.live?.miss, close = !final && miss != null && Math.abs(t - target.ticks) < miss;
         const left = final ? `finished at ${num(t)}` : `forecast ${num(t)}${miss == null ? '' : `, give or take ${num(miss)}`}`;
-        return `<small>Overall against rank 1, ${esc(target.name)}</small><strong class="${close ? '' : pace(t - target.ticks)}">${margin(t - target.ticks)}</strong><small title="Rank 1 is ${esc(target.name)} at ${num(target.ticks)}">${close ? 'too close to call: ' : ''}${left}</small>`;
+        return `<small>Overall against rank 1${target.name ? ', ' + esc(target.name) : ''}</small><strong class="${close ? '' : pace(t - target.ticks)}">${margin(t - target.ticks)}</strong><small title="${esc(rankOne(target))}">${close ? 'too close to call: ' : ''}${left}</small>`;
     }
 
     /** Puts the clock line at `clock` and moves every number, lane and mark that follows it. */
@@ -345,17 +380,18 @@ ${total(m)}</div>`;
         put('flag', num(Math.floor(clock)));
         put('clock', num(Math.floor(clock))); put('time', span(clock, m.tickMs) + ' in the world');
         put('score', num(scoreAt(m.run, clock)));
+        if (m.target) { put('left', num(Math.abs(m.target.ticks - clock))); put('left-say', `ticks ${m.target.ticks >= clock ? 'left' : 'too late'} to take it`); }
         put('open', open.length ? `+${open.length} a tick: ${boards(open.length)} burn${open.length === 1 ? 's' : ''}` : 'all boards done');
         if (!m.rival) return;
         const gap = Math.round(scoreAt(m.run, clock) - scoreAt(m.rival, clock)), last = m.curve.at(-1)[1];
         put('gap', margin(gap), pace(gap));
-        put('gap-end', `at this clock, ${margin(Math.round(last))} at the end`);
+        put('gap-end', 'at this clock' + (m.known ? `, ${margin(Math.round(last))} at the end` : ''));
         const top = Math.max(1, ...m.curve.map(([, v]) => -v)), low = Math.max(1, ...m.curve.map(([, v]) => v)), dot = root.querySelector('.rt-dot');
         if (dot) dot.style.top = ((top + gap) / (top + low) * 100).toFixed(2) + '%';
     }
 
     const legend = m => [
-        ['open', 'open board'], ['done', 'done'], ...(m.run.live ? [['rope', 'forecast']] : []), ...(m.rival ? [['rival', esc(m.rival.name)], ['ahead', 'saved'], ['behind', 'lost']] : []), ...(m.target ? [['flag', 'rank 1 on Overall']] : []),
+        ['open', 'open board'], ['done', 'done'], ...(m.ids.some(id => !m.run.done.has(id) && m.run.times[id] != null) ? [['rope', 'forecast']] : []), ...(m.rival ? [['rival', esc(m.rival.name) + (m.rival.name === m.best ? ', our best run' : '')], ['ahead', 'saved'], ['behind', 'lost']] : []), ...(m.target ? [['flag', 'rank 1 on Overall']] : []),
     ].map(([cls, text]) => `<span><i class="k-${cls}"></i>${text}</span>`).join('') + '<span class="rt-hint">Drag the clock line to go back in time.</span>';
 
     /**
@@ -384,7 +420,7 @@ ${total(m)}</div>`;
         const build = () => {
             const next = trackModel(getState(), name, against), focus = doc.activeElement, lane = view.contains(focus) ? focus.dataset.lane : null, slider = focus?.type === 'range' && view.contains(focus);
             if (!next) return false;
-            model = next; seen = getState().splits.at;
+            model = next; seen = raceOf(getState()).at;
             const list = model.all.map(r => r.name).join() + '|' + model.run.name + '|' + model.rival?.name;
             if (list !== names) { names = list; $('.rt-choice').innerHTML = pickHtml(model); }
             $('.rt-body').innerHTML = trackHtml(model); draw();
@@ -402,12 +438,12 @@ ${total(m)}</div>`;
             };
             held = 0; draw(); global.requestAnimationFrame(step);
         };
+        // With an unknown finish there is nothing to show after the live clock.
+        const hold = clock => { motion++; held = !model.known && clock > liveClock() ? null : clock; draw(); };
         const place = e => {
-            const box = $('.rt-over').getBoundingClientRect();
-            motion++; held = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * model.end;
+            const box = $('.rt-over').getBoundingClientRect(), clock = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * model.end;
             // Near the live clock the line snaps back to it.
-            if (Math.abs(held - liveClock()) < model.end / 120) held = null;
-            draw();
+            hold(Math.abs(clock - liveClock()) < model.end / 120 ? null : clock);
         };
         view.addEventListener('pointerdown', e => {
             if (e.target === view) { view.close(); return; }
@@ -421,7 +457,7 @@ ${total(m)}</div>`;
             const step = { ArrowDown: 'nextElementSibling', ArrowUp: 'previousElementSibling' }[e.key], to = step && e.target.closest?.('.rt-lane')?.[step];
             if (to) { e.preventDefault(); to.focus(); }
         });
-        view.addEventListener('input', e => { if (e.target.type === 'range') { motion++; held = Number(e.target.value); draw(); } });
+        view.addEventListener('input', e => { if (e.target.type === 'range') hold(Number(e.target.value)); });
         view.addEventListener('change', e => {
             const what = e.target.dataset.rtDo;
             if (what === 'run') { name = e.target.value; held = null; motion++; } else if (what === 'against') against = e.target.value; else return;
@@ -435,7 +471,7 @@ ${total(m)}</div>`;
         });
         const timer = global.setInterval(() => {
             if (doc.hidden) return;
-            const at = getState()?.splits?.at;
+            const at = raceOf(getState())?.at;
             if (at != null && at !== seen) build(); else if (held == null) draw();
         }, 200);
         view.addEventListener('close', () => { global.clearInterval(timer); motion++; view.remove(); options.closed?.(); });
@@ -445,5 +481,7 @@ ${total(m)}</div>`;
         return view;
     }
 
-    global.atlasRace = { html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, news, newsText, flash, icon, find, shown, running, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null, has: state => !!state?.splits && (runs(state).length > 0 || state.splits.finished.length > 0 || state.splits.faults?.length > 0) };
+    const has = state => { const race = raceOf(state); return !!race && (race.runs.length > 0 || race.finished.length > 0 || race.faults?.length > 0); };
+
+    global.atlasRace = { race: raceOf, html, tick, open: openTrack, trackModel, trackHtml, trackFrame, lines, rowText, news, newsText, flash, icon, find, shown, running, has, playing: state => runs(state).find(r => r.state === 'playing')?.account ?? null };
 })(globalThis);

@@ -28,7 +28,7 @@
 .rc-head span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rc-head .rc-time, .rc-head strong { font: 32px/33px RSBold, var(--fin-font); color: #fff; text-shadow: 2px 2px #000; }
 .rc-head .rc-cost { color: #ff0; }
-.rc-head:is(.offline, .held) .rc-time { color: #a5a5a5; }
+.rc-head:is(.offline, .held, .waiting) .rc-time { color: #a5a5a5; }
 .rc-note { margin: 0; padding: 7px 9px; background: #3a2f1c; color: #ffd9a0; overflow-wrap: anywhere; }
 
 .rc-stage { display: grid; gap: 5px; padding: 7px 8px; background: #1b1b1b; }
@@ -53,6 +53,9 @@
 .rc-split img { width: 18px; height: 18px; justify-self: center; object-fit: contain; image-rendering: pixelated; filter: drop-shadow(0 0 1px #ffffffb0) drop-shadow(1px 1px #000); }
 .rc-split span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #fff; }
 .rc-split em, .rc-split b { font-style: normal; text-align: right; white-space: nowrap; }
+.rc-split .rc-left { grid-column: 3 / -1; }
+/* The finish marks run behind the numbers of an open board, so each letter has a dark edge. */
+.rc-split:not(.done) :is(em, b) { text-shadow: 1px 0 #1b1b1b, 2px 0 #1b1b1b, -1px 0 #1b1b1b, -2px 0 #1b1b1b, 0 -1px #1b1b1b, 0 1px #1b1b1b, 1px 1px #000; }
 .rc-split.done b { font-family: RSBold, var(--fin-font); color: #fff; }
 .rc-split.next > span:not(.rc-lane) { color: var(--rc-fire); }
 .rc-lane { position: absolute; inset: 0; }
@@ -66,8 +69,8 @@
 .rc-ghost { width: 1px; background: #ffffff70; }
 .rc-flag { width: 2px; background: #ffd23f; }
 .rc-now { position: absolute; top: 0; bottom: 0; left: var(--now); z-index: 1; width: 2px; margin-left: -1px; background: var(--rc-fire); pointer-events: none; }
-.rc-splits:is(.offline, .held) .rc-now { background: #a5a5a5; }
-.rc-splits:is(.offline, .held) .rc-split:not(.done) .rc-burn { background: linear-gradient(90deg, #a5a5a50c, #a5a5a540); }
+.rc-splits:is(.offline, .held, .waiting) .rc-now { background: #a5a5a5; }
+.rc-splits:is(.offline, .held, .waiting) .rc-split:not(.done) .rc-burn { background: linear-gradient(90deg, #a5a5a50c, #a5a5a540); }
 .rc-splits.done .rc-now { display: none; }
 .rc-sum { grid-template-columns: 20px minmax(0, 1fr) auto auto; border: 0; border-top: 1px solid #5a5a5a; margin-top: -8px; }
 .rc-sum b { font-family: RSBold, var(--fin-font); color: #fff; }

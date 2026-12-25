@@ -11,7 +11,7 @@
   window.atlasHousekeeping=text=>/^(?:read-bank|recover-|chain-)/.test(String(text??''));
   window.atlasJobName=text=>String(text??'').replace(/([a-z])-(?=[a-z])/g,'$1 ').replace(/(?:\s+at)?\s+\d{3,4},\s?\d{3,4}\b/g,'');
   // Owner-only: commands, jobs, banks, host resources, the plan (goals) and the private repository's pull requests.
-  const OPERATOR_PLUGINS=['race','operations','dispatch','raw','jobs','machine','stock','goals','prs'];
+  const OPERATOR_PLUGINS=['operations','dispatch','raw','jobs','machine','stock','goals','prs'];
   // One home per fact for a spectator: the open row in Fleet holds the account summary and its last run, so these two
   // plugins stay off the public toolbar.
   const PUBLIC_HIDDEN=['account','activity'];window.atlasPublicHidden=PUBLIC_HIDDEN;
@@ -2498,13 +2498,13 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   const raceNewsBox=hud.querySelector('.race-news');
   raceNewsBox.addEventListener('click',e=>{const what=e.target.closest('button')?.dataset.news;if(!what)return;raceNewsBox.hidden=true;if(what==='track'){showPlugin('race');body.querySelector('[data-op="race-track"]')?.click();}});
   function raceNews(){
-    const R=window.atlasRace;if(!R||!S.splits)return;
+    const R=window.atlasRace,race=R?.race(S);if(!race)return;
     const first=raceKnown===null;
     if(first)try{const v=JSON.parse(localStorage.getItem(RACE_KEY));raceKnown=v&&typeof v==='object'?v:{};}catch{raceKnown={};}
     const {known,items}=R.news(S,raceKnown),text=JSON.stringify(known);
     if(text!==JSON.stringify(raceKnown))try{localStorage.setItem(RACE_KEY,text);}catch{}
     raceKnown=known;
-    for(const r of S.splits.runs){const title=r.stage?.title;if(!title)continue;if(raceStages.has(r.account)&&raceStages.get(r.account)!==title)pushChat({kind:'Game',name:safeName(r.account),text:`stage ${nf(r.stage.place)} of ${nf(r.stage.of)}, ${title}.`,at:Date.now()});raceStages.set(r.account,title);}
+    for(const r of race.runs){const title=r.stage?.title;if(!title)continue;if(raceStages.has(r.account)&&raceStages.get(r.account)!==title)pushChat({kind:'Game',name:safeName(r.account),text:`stage ${nf(r.stage.place)} of ${nf(r.stage.of)}, ${title}.`,at:Date.now()});raceStages.set(r.account,title);}
     for(const item of items){
       const words=R.newsText(item,first);
       pushChat({kind:'Game',name:safeName(item.account),text:words,at:Date.now()});
@@ -2515,7 +2515,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
   function raceBanner(item){
     const n=item.boards.length,one=item.boards[0],was=item.open+n;
     raceNewsBox.innerHTML='<i></i><i></i><i></i>'+(item.over
-      ?`<img src="${window.atlasRace.icon('overall')}" alt=""><strong>${E(safeName(item.account))} is done</strong><span>All 22 boards. Score ${item.score==null?'—':nf(item.score)}, ${E(item.place)}.</span><p><button data-news="track">Race track</button><button data-news="close">Close</button></p>`
+      ?`<img src="${window.atlasRace.icon('overall')}" alt=""><strong>${E(safeName(item.account))} is done</strong><span>All 22 boards.${item.score==null?'':' Score '+nf(item.score)+(item.place?', '+E(item.place):'')+'.'}</span><p><button data-news="track">Race track</button><button data-news="close">Close</button></p>`
       :`<img src="${window.atlasRace.icon(one.id)}" alt=""><strong>${E(n>2?n+' boards':item.boards.map(b=>b.label).join(' and '))} done</strong><span>${E(safeName(item.account))} at ${nf(one.ticks)}${one.against?`, <b class="${one.delta<=0?'ahead':'behind'}">${E(one.against)}</b>`:''}</span><span>+${was} a tick is now +${item.open}</span>`);
     raceNewsBox.hidden=false;clearTimeout(raceNewsTimer);if(!item.over)raceNewsTimer=setTimeout(()=>{raceNewsBox.hidden=true;},9000);
   }
@@ -3281,8 +3281,8 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     const opener=document.activeElement;
     const back=document.createElement('div');back.className='visitor-backdrop';
     const card=document.createElement('div');card.className='visitor-card';card.setAttribute('role','dialog');card.setAttribute('aria-modal','true');card.setAttribute('aria-labelledby','visitor-card-title');card.tabIndex=-1;
-    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots play, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world on the rs-sdk demo server. Gold names are our bot team, climbing the hiscores. Everyone else is another player.</p><p>The arrows in the title bar swap to the next account.</p><div class="visitor-card-actions"><button data-card="tour">Tour the accounts</button><button data-card="boards">See the hiscores</button><button data-card="close">Just watch</button></div>';
-    const dismiss=act=>{const owned=back.contains(document.activeElement);back.remove();if(act==='tour')tourSet(true);else if(act==='boards')showPlugin('boards');if(opener?.isConnected&&(owned||document.activeElement===document.body))opener.focus?.({preventScroll:true});};
+    card.innerHTML='<div class="visitor-card-head"><h2 id="visitor-card-title">Watch our bots race, live</h2><button class="visitor-close" data-card="close" aria-label="Close welcome dialog">×</button></div><p>This is a live game world, and the gold names are our team of bots. They race for 22 public high score boards on one clock. Each game tick costs a tick on every board that is still open.</p><div class="visitor-card-actions">'+(window.atlasRace?.has(S)?'<button data-card="race">See the race</button>':'')+'<button data-card="tour">Tour the accounts</button>'+(window.atlasRace?.has(S)?'':'<button data-card="boards">See the hiscores</button>')+'<button data-card="close">Just watch</button></div>';
+    const dismiss=act=>{const owned=back.contains(document.activeElement);back.remove();if(act==='tour')tourSet(true);else if(act==='boards'||act==='race')showPlugin(act);if(opener?.isConnected&&(owned||document.activeElement===document.body))opener.focus?.({preventScroll:true});};
     back.onclick=e=>{if(e.target===back){dismiss('close');return;}const a=e.target.closest('[data-card]')?.dataset.card;if(a)dismiss(a);};
     back.onkeydown=e=>{
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();dismiss('close');return;}
@@ -3290,7 +3290,7 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     };
     back._dismiss=()=>dismiss('close');
     back.append(card);hud.append(back);
-    (card.querySelector('[data-card="tour"]')||card).focus?.({preventScroll:true});
+    (card.querySelector('[data-card="race"]')||card.querySelector('[data-card="tour"]')||card).focus?.({preventScroll:true});
   }
   function openShot(s,opener){
     if(document.querySelector('.shot-view'))return;
