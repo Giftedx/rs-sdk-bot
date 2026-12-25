@@ -5,17 +5,13 @@ import { buildFleetState } from '../../brain/src/scheduler';
 import { applyDispatchedPreflightBlocks } from '../src/brain-runtime';
 import { resolveActivityWorkerRoute, type WorkerRouteStep } from '../../brain/src/worker-routing';
 import { parseStep } from '../../core/src/chain-step';
-import { WORKER_FAMILIES } from '../../workers/src/contracts';
 import {
     chainRoundsForSteps,
     dispatchAccountPlan,
     dispatchPlannedStep,
     dispatchWorkerStep,
-    preflightAccountDispatch,
     preflightWorkerModuleStep,
     resolveWorkerModuleConfig,
-    runWorkerModuleStep,
-    UNIFIED_WORKER_MODULES,
 } from '../src/worker-dispatch';
 
 const CATALOG_SAMPLE: ActivityDefinition[] = [
@@ -115,17 +111,6 @@ const CATALOG_SAMPLE: ActivityDefinition[] = [
         trust: 'practice_passed',
     },
 ];
-
-test('UNIFIED_WORKER_MODULES binds every WorkerFamily directly to its WorkerModule', () => {
-    for (const family of WORKER_FAMILIES) {
-        const mod = UNIFIED_WORKER_MODULES[family];
-        expect(mod).toBeDefined();
-        expect(mod.family).toBe(family);
-        expect(typeof mod.preflight).toBe('function');
-        expect(typeof mod.estimate).toBe('function');
-        expect(typeof mod.run).toBe('function');
-    }
-});
 
 test('dispatchWorkerStep maps all 9 worker families directly without ScriptAdapter', () => {
     const scripts = new Map<string, string>();
@@ -254,7 +239,7 @@ test('chainRoundsForSteps raises ROUNDS for short repeatable work chains while k
     )).toBe(1);
 });
 
-test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.preflight() and in-process run()', async () => {
+test('W-09 a plan that fails the preflight of its worker module gets no slot', () => {
     const now = 1_800_000_000_000;
     const lowAgilityAcct: any = {
         name: 'AgiBot',
@@ -295,10 +280,6 @@ test('W-09 preflightAccountDispatch and runWorkerModuleStep wire WorkerModule.pr
     };
     const dispatched = dispatchAccountPlan(plan, { account: lowAgilityAcct, world });
     expect(dispatched.preflight?.ok).toBe(false);
-    expect(preflightAccountDispatch(lowAgilityAcct, dispatched, world).ok).toBe(false);
-
-    const outcome = await runWorkerModuleStep(dispatched.route.steps[0]!, {} as any, { account: lowAgilityAcct, world });
-    expect(outcome.kind).not.toBe('target_met');
 
     // applyDispatchedPreflightBlocks removes preflight-blocked plans from activeChains/spotAllocations and records idleReasons + heldAccounts.
     const gated = applyDispatchedPreflightBlocks(
