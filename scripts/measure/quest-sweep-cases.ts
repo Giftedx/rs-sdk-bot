@@ -1692,6 +1692,7 @@ export function buildQuestSweepCases(): BenchCase[] {
     // potion-lost: stage 10 with no magic potion, so the prep stages its parts and the script brews again.
     // The wizard takes the crystals only after 6 shaman kills (%itwatchtower_bits 213, bits 17-19; the ogre tasks, the
     // market and the skavid words below them are 130,038). The quests before Legends pay the row's 78 Quest Points.
+    // Underground Pass (161) stays open, as in the plan: after it the King's messenger comes and gives his summons.
     ...([
       ['crystals', 10, 6, { x: 2548, z: 3117, level: 1 }, [[995, 1_500], [1265, 1], [2376, 1], [2380, 1], [2381, 1], [2382, 1], [2383, 1], [229, 1], [594, 1]], [],
         (s: string) => /^RESULT ok watchtower-prep resume: quest started, kit held/m.test(s)],
@@ -1704,7 +1705,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'watchtower'],
       presetConfig: { ...PRESETS.quest_itwatchtower!, position, coins: 0,
         skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Magic: 87, Herblore: 28, Agility: 82, Prayer: 81 },
-        varps: { ...PRESETS.quest_legends!.varps, 212: stage, 213: 130_038 + (kills << 17), 214: 2 },
+        varps: { ...PRESETS.quest_legends!.varps, 161: 0, 212: stage, 213: 130_038 + (kills << 17), 214: 2 },
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         inventory: [...pack.map(([id, count]) => ({ id, count })), ...Array.from({ length: pack.length ? 10 : 0 }, () => ({ id: 329, count: 1 }))],
         bank: [...bank, [861, 1], [563, 32], [556, 300], [555, 100], [557, 100], [554, 100]].map(([id, count]) => ({ id: id!, count: count! })) },
