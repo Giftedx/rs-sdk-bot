@@ -262,10 +262,10 @@ try {
         await talk.safePoint();
         talk.release();
     }
-    if (S < 90 && !q.has(ITEM.pouchEmpty) && !q.has(ITEM.pouch)) await q.fail('no druid pouch: the grotto gives it one time only');
+    if (S < 105 && !q.has(ITEM.pouchEmpty) && !q.has(ITEM.pouch)) await q.fail('no druid pouch: the grotto gives it one time only');
     // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
-    if (S < 90 && harvest() < 3) {
+    const pickHarvest = async () => {
         if (under()) await q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
         if (inCamp()) await jump('out 2', false);
         await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
@@ -290,6 +290,13 @@ try {
             await q.waitUntil(() => harvest() > h0, 6);
         }
         if (harvest() < 3) await q.fail('harvest');
+    };
+    const fillPouch = async () => {
+        if (harvest() < 3) await pickHarvest();
+        await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+    };
+    if (S < 90 && harvest() < 3) {
+        await pickHarvest();
         reach(85);
     }
     // A charged pouch can turn a hidden ghast into a melee attacker on contact (ghast.rs2).
@@ -300,7 +307,7 @@ try {
             throw Error('ghast melee protection unavailable');
         }
         if (S < 90) {
-            await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+            await fillPouch();
             reach(90);
         }
         // 11. Three ghasts: a ghast that attacks while the pouch holds a charge turns visible (ghast.rs2:24-26,204-216), or
@@ -324,6 +331,12 @@ try {
                 const waitTicks = Math.min(10, Math.max(5, Math.ceil((h.distance ?? 0) / 2) + 4));
                 await q.useOnNpc(ITEM.pouch, h);
                 await q.waitUntil(() => !!visible(), waitTicks);
+                continue;
+            }
+            // No charge is left and a ghast still lives: the server takes a new harvest at each later stage
+            // (quest_druidspirit.rs2:290-330).
+            if (!q.has(ITEM.pouch)) {
+                await fillPouch();
                 continue;
             }
             await q.waitTicks(2);
