@@ -15,7 +15,7 @@ import { guardProtectsMelee, protectedFromMelee } from '../../packages/core/src/
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import { ROUTEQUEST_MET } from '../../packages/workers/src/quest/resume';
-import { bloomDropSlot, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { bloomDropSlot, hellhoundRubyTiles, isMyrequeCutsceneLevel, ROUTEQUEST_RUNG_POST_MOVE_DELAY_TICKS, strikingGhast } from '../../packages/workers/src/quest/prep-utils';
 
 const UNCUT_RUBY = 1619;
 const VANSTROM = { x: 3503, z: 3477 };
@@ -46,9 +46,10 @@ try {
     const z = () => q.pos()?.worldZ ?? 0;
     // One dialog page per tick; on an option page the option matching the LAST pattern in `pats` that matches any
     // option is taken (so a later step beats an earlier one on a page that offers both).
-    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean): Promise<boolean> => {
+    const chat = async (pats: RegExp[], ok: () => boolean, maxTicks: number, pick?: (opts: string[]) => number | undefined, skipClick?: () => boolean, stop?: () => boolean): Promise<boolean> => {
         for (let i = 0; i < maxTicks && !q.stats.died; i++) {
             if (ok()) return true;
+            if (stop?.()) return false;
             const d: any = q.s.sdk.getDialog();
             if (d?.isOpen && !d.isWaiting && !skipClick?.()) {
                 const opts: any[] = d.options ?? [];
@@ -62,12 +63,24 @@ try {
         }
         return ok();
     };
+    const ghast = () => strikingGhast(q.st()?.nearbyNpcs ?? []);
+    const killGhast = async (label: string): Promise<void> => {
+        const t0 = q.T();
+        for (let i = 0, g = ghast(); g && i < 15; i++, g = ghast()) {
+            await q.guard(label);
+            const { index } = g;
+            if (!q.fighting(g)) await q.attack(g);
+            await q.waitUntil(() => ghast()?.index !== index, 8);
+        }
+        if (q.T() > t0) console.log(`ROUTEQUEST_GHAST ${label} ticks=${q.T() - t0} gone=${!ghast()}`);
+    };
     const talkChat = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, home: { x: number; z: number }, maxTicks = 80, pick?: (o: string[]) => number | undefined): Promise<void> => {
         for (let i = 0; i < 3 && !ok(); i++) {
             await q.guard(label);
+            await killGhast(label);
             if (!q.npc(re)) await q.walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 3 }]);
             await q.step(`${label} talk`, () => { const n = q.npc(re); return n ? q.talkTo(n) : q.waitTicks(1); }, () => q.dialogOpen(), 20, 4);
-            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick);
+            await chat(pats, () => ok() && !q.dialogOpen(), maxTicks, pick, undefined, () => !q.dialogOpen() && !!ghast());
         }
         if (!ok()) await q.fail(`talk ${label}`);
     };
