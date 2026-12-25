@@ -1366,8 +1366,19 @@ export function itwatchtowerDirectFrom(stage: number): number | undefined {
 // completed_all_brothers 4). Each brother and Lubufu prints its own lines once its track leaves unknown
 // (tbwt_journal.rs2:92-235). The script gives Tamayu, Tiadeche (who asks for the manual) and Lubufu their parts before
 // Tinsay (quest-tbwt.ts steps 4-8), so a run that stops later leaves a journal with all three done. Those journals
-// name the script's late steps (TBWT_LATE), which the script takes as its FROM value. Any other brother progress is -1,
-// which tbwtFrom refuses. The quest's end is TBWT_COMPLETE, above every late step.
+// name the script's late steps (TBWT_LATE), and a journal with Tamayu or Tiadeche half done names a middle step
+// (TBWT_MID). The script takes both as its FROM value. Any other brother progress is -1, which tbwtFrom refuses. The
+// quest's end is TBWT_COMPLETE, above every late step.
+export const TBWT_MID = {
+    // Tamayu showed his hunt: the potion, the poisoned spear and the hunt that kills the Shaikahan.
+    tamayuHunt: 20,
+    // Tamayu is done: the sandwich with his monkey skin, then Tiadeche from his intro.
+    tiadeche: 30,
+    // Tiadeche waits for his first catch, and his talk no longer gives the intro (tbwt_tiadeche.rs2): the loaded vessel.
+    tiadecheVessel: 31,
+    // Tiadeche has the vessel: the talk that ends with his request for the manual.
+    tiadecheTalk: 32,
+} as const;
 export const TBWT_LATE = {
     // Marinate the bones, then Tinsay from his intro: the rum, the sandwich, the bones and the vessel for the manual.
     tinsayIntro: 40,
@@ -1393,7 +1404,7 @@ export function tbwtJournalStage(body: string): number | undefined {
         const tamayuDone = /Tamayu has slain the Shaikahan/i.test(text);
         const manualAsked = /retrieve crafting instructions for Tiadeche/i.test(text);
         const manualHeld = /retrieved crafting instructions for Tiadeche/i.test(text);
-        if (!tamayuDone || !(manualAsked || manualHeld)) return -1;
+        if (!tamayuDone || !(manualAsked || manualHeld)) return tbwtMidStage(text, tamayuDone);
         if (manualHeld) return TBWT_LATE.tiadecheManual;
         if (/I have given him a burnt Jogre bones marinated in/i.test(text)) return TBWT_LATE.tinsayManual;
         if (/I have given him a seaweed in monkey skin sandwich/i.test(text)) return TBWT_LATE.tinsayBones;
@@ -1404,8 +1415,22 @@ export function tbwtJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+function tbwtMidStage(text: string, tamayuDone: boolean): number {
+    // The script does Lubufu in one go and Tinsay last, so a half-done Lubufu or a met Tinsay has no entry.
+    if (/\bTinsay:/i.test(text) || (/\bLubufu:/i.test(text) && !/I have accepted Lubufu's offer/i.test(text))) return -1;
+    if (tamayuDone) {
+        if (/He has successfully caught a Karambwan/i.test(text)) return TBWT_MID.tiadecheTalk;
+        return /once he has caught a Karambwan/i.test(text) ? TBWT_MID.tiadecheVessel : TBWT_MID.tiadeche;
+    }
+    if (/\bTiadeche:/i.test(text)) return -1;
+    // Before the watched hunt nothing is handed over: the vow talk runs again, and the pack tells what else is done.
+    return /difficulty in the hunt/i.test(text) ? TBWT_MID.tamayuHunt : 3;
+}
+
+const isTbwtMid = (stage: number): boolean => stage >= TBWT_MID.tamayuHunt && stage <= TBWT_MID.tiadecheTalk;
+
 export function tbwtFrom(stage: number): number | undefined {
-    return stage === 0 || stage === 3 || stage === 4 || (stage >= TBWT_LATE.tinsayIntro && stage <= TBWT_LATE.tiadecheManual) ? stage : undefined;
+    return stage === 0 || stage === 3 || stage === 4 || isTbwtMid(stage) || (stage >= TBWT_LATE.tinsayIntro && stage <= TBWT_LATE.tiadecheManual) ? stage : undefined;
 }
 
 const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
@@ -1413,7 +1438,18 @@ const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
 // Timfraku) and, before Tinsay takes the rum, the sliced banana (3162) that a lost rum is made again from.
 const TBWT_LATE_SPENT = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 554, 561, 556, 558];
 
-export function tbwtSpent(stage: number): readonly number[] {
+const TBWT_KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
+
+export function tbwtSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (isTbwtMid(stage)) {
+        return [3142, 233, 1239, 3032, 303, 3125, 554, 561, 556, 558,
+            ...(held(3168) > 0 ? [401] : []), ...(stage === TBWT_MID.tiadecheTalk ? [3159] : [])];
+    }
+    // The village fire turns the raw karambwan and the spear into a poisoned spear, and pastes the jogre bones.
+    if (stage === 3) {
+        return [...(TBWT_KP_SPEARS.some(id => held(id) > 0) ? [3142, 1239] : []),
+            ...(held(3128) + held(3130) > 0 ? [3125, 233, 303, 561] : [])];
+    }
     if (stage >= TBWT_LATE.tinsayIntro) return stage <= TBWT_LATE.tinsayRum ? TBWT_LATE_SPENT : [...TBWT_LATE_SPENT, 3162];
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
 }
@@ -1422,7 +1458,7 @@ export function tbwtSpent(stage: number): readonly number[] {
 // the full run). Only the steps before Tinsay takes the rum can need one: the knife (946) that slices a banana for a banana rum that the customs
 // officer took (live HaggisIron plan-66: "The customs officer confiscates your rum." on the boat from Karamja).
 export function tbwtLateTools(from: number, held: (id: number) => number): readonly number[] | undefined {
-    if (from < TBWT_LATE.tinsayIntro) return undefined;
+    if (from < TBWT_MID.tamayuHunt) return undefined;
     return from <= TBWT_LATE.tinsayRum && held(3164) === 0 && held(3162) === 0 ? [946] : [];
 }
 
@@ -1433,7 +1469,12 @@ export function tbwtHeld(stage: number): readonly number[] {
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
         // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
-        case 3: return [3142, 3159, 3157, 3157, 3150];
+        // The rest is what the village fire makes of the kit, and the monkey corpse.
+        case 3: return [3142, 3159, 3157, 3157, 3150, 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
+        case TBWT_MID.tamayuHunt: return [3032, 3166, 3164, 3130, 3128, 3157, ...TBWT_KP_SPEARS];
+        case TBWT_MID.tiadeche:
+        case TBWT_MID.tiadecheVessel:
+        case TBWT_MID.tiadecheTalk: return [3166, 3167, 3168, 3164, 3130, 3128, 3157];
         case TBWT_LATE.tinsayIntro:
         case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
         case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];
@@ -1455,6 +1496,32 @@ export function tbwtStart(stage: number, held: (id: number) => number): typeof T
     if (stage === 3 && held(3157) > 0 && held(3164) === 0) return TBWT_BANANA;
     if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < 60) return undefined;
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
+}
+
+/**
+ * From the village fire on the quest stays on Karamja and Cairn Isle, with no bank outside Shilo Village. With the quest
+ * items in the pack the run goes on where it stands; any other start takes the bank pass. From Tinsay on the isle no
+ * walk leads to the start tile: the way back is his climbing rocks.
+ */
+export function tbwtInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const has = (...ids: readonly number[]) => ids.some(id => held(id) > 0);
+    // The box of trip.ts inShiloVillage: the village has a bank, and its way out is the cart.
+    const shilo = here.x >= 2818 && here.x <= 2866 && here.z >= 2948 && here.z <= 3002;
+    const karamja = here.level === 0 && here.x >= 2740 && here.x <= 2960 && here.z >= 2890 && here.z <= 3240 && !shilo;
+    if (!karamja) return undefined;
+    if (stage === TBWT_LATE.tiadecheManual) return has(3161) ? stage : undefined;
+    const late = stage >= TBWT_LATE.tinsayIntro && stage < TBWT_LATE.tiadecheManual;
+    // Tinsay takes the rum, the sandwich and the bones one after the other, then the vessel.
+    const rum = stage >= TBWT_LATE.tinsaySandwich || has(3164);
+    const sandwich = stage >= TBWT_LATE.tinsayBones || has(3168) || (!late && has(3166, 3167) && has(401));
+    const bones = stage >= TBWT_LATE.tinsayManual || has(3130) || (!late && has(3128));
+    if (!rum || !bones || !has(3157)) return undefined;
+    if (stage === 3) {
+        const monkey = has(3166) || (has(558) && has(556));
+        return has(...TBWT_KP_SPEARS) && has(3032) && has(401) && has(3159) && monkey ? 3 : undefined;
+    }
+    if (!sandwich || !(late || isTbwtMid(stage))) return undefined;
+    return late || stage === TBWT_MID.tiadecheTalk || has(3159) ? stage : undefined;
 }
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
@@ -1973,6 +2040,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: tbwtSpent,
         held: tbwtHeld,
         start: tbwtStart,
+        inPlace: tbwtInPlace,
     },
     grandtree: {
         key: 'grandtree', title: /The Grand Tree/i, stage: grandtreeJournalStage, complete: 160, held: grandtreeHeld,
