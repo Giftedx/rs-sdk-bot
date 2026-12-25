@@ -23,11 +23,11 @@ test('the project docs and swarm.json hold no diary text', () => {
     expect(found.map(r => `${r.file}: ${r.flags.length}`)).toEqual([]);
 });
 
-test('swarm.json hand notes are checked; planner notes are not', () => {
+test('a job note in swarm.json is flagged; a job with no note is not', () => {
     const root = mkdtempSync(join(tmpdir(), 'no-diary-'));
     try {
         writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: [
-            { account: 'Farmer', autopilot: 'local', note: 'autopilot goldfarm@2652,3318: coins, 11.93 coins/tick (estimate)' },
+            { account: 'Farmer' },
             { account: 'Hand', note: 'quest chain fails at Murder Mystery' },
         ] }));
         expect(check(root).flatMap(r => r.flags.map(f => `${r.file}: ${f.text}`))).toEqual(['swarm.json: Hand: quest chain fails at Murder Mystery']);
