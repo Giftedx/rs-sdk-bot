@@ -689,7 +689,6 @@ export type OperatorCommand =
 // Shared Internal Validation Primitives
 // ============================================================================
 
-const ACCOUNT_NAME = /^[A-Za-z0-9_ -]{1,12}$/;
 const COINS_ITEM_ID = 995;
 // The main account, the specialists that wait for their launch, and the Iron Man run accounts: Fleet Brain plans,
 // assigns and starts no job on any of them. An Iron Man account plays only its live-runner swarm job.

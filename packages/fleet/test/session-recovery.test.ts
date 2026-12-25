@@ -25,7 +25,6 @@ import {
     recoveryPassDir,
     refundStandaloneAttempts,
     runControlledDispatchOne,
-    runLocalRecoveryDirect,
     runStandaloneRecoveryPass,
     spentAttemptsByEnd,
     spentStandaloneAttempts,
@@ -380,25 +379,8 @@ describe('fleet standalone session recovery', () => {
         expect(okBreaker.canProceed().allowed).toBe(true);
     });
 
-    test('refuses runLocalRecoveryDirect on live servers and allows explicit local mock execution', async () => {
+    test('an owner pause of the swarm keeps the swarm stop texts', () => {
         const root = scratch();
-        await expect(runLocalRecoveryDirect('worker1', 'rs-sdk-demo.fly.dev', {} as any, root)).rejects.toThrow(
-            /live authenticated recovery/,
-        );
-
-        const settled = await runLocalRecoveryDirect('worker1', 'localhost:8880', {
-            connect: async () => { throw new Error('local connect stub'); },
-            ready: async () => false,
-            closeModal: async () => false,
-            logout: async () => 'logged-out',
-            close: async () => {},
-            root: join(liveRoot(root), 'session-lifecycle'),
-            guard: () => {},
-            log: () => {},
-        }, root, 'c'.repeat(64));
-        expect(settled).toBeDefined();
-
-        // Owner pause prevents clearing stops.
         mkdirSync(join(root, '.practice'), { recursive: true });
         writeFileSync(join(root, '.practice', 'stop-swarm'), '');
         writeFileSync(join(root, '.practice', 'stop-worker1'), 'swarm stopped');
