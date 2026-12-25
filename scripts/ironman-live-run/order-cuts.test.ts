@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { SPARE_ALCH_ITEMS } from '../../packages/workers/src/market/spare-alch';
+import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/market/spare-alch';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp,
@@ -267,18 +267,18 @@ describe('the cuts of an account order', () => {
 
         test('one Guild visit buys their runes with spare gear, and a second start does not repeat it', () => {
             const steps = (order: string[]) => (planRowSpec('qp-free-late', order, []) as { steps: RowStep[] }).steps;
-            const [sale, visit, ...rest] = steps(NEXT);
+            const [sale, ...rest] = steps(NEXT);
             expect(rest).toEqual(steps(BASE));
             const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
-            expect(parseStep(sale!.text)).toMatchObject({ script: 'scripts/route/spare-alch.ts', args: gear, env: parseStep(visit!.text).env });
+            const { script, args, env } = parseStep(sale!.text);
+            expect({ script, args }).toEqual({ script: 'scripts/route/spare-alch.ts', args: gear });
+            expect(guildRunesOrder(env)).toMatchObject({ alch: false, laws: LATE_QUEST_LAWS, held: LATE_QUEST_RUNES });
             expect(LATE_QUEST_GEAR.map(String)).toEqual(gear);
             // The runes of Horror from the Deep (sweep.ts resolveHorrorCastRunes) stay after the teleports before it.
             for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(LATE_QUEST_RUNES[id]).toBeGreaterThanOrEqual(n);
-            const at = (owned: [number, number][]) => ({ ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) });
-            const runs = (owned: [number, number][]) => [sale!, visit!].map(s => stepDecision(s, at(owned)).run);
-            expect(runs([[1409, 1], [563, 25]])[0]).toBe(true);
-            expect(runs([[563, LATE_QUEST_LAWS]])).toEqual([false, false]);
-            expect(runs([[563, 25]])).toEqual([false, true]);
+            const runs = (owned: [number, number][]) => stepDecision(sale!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) }).run;
+            expect(runs([[1409, 1], [563, 25]])).toBe(true);
+            expect(runs([[563, LATE_QUEST_LAWS]])).toBe(false);
         });
 
         test('the bone yard keeps the 25 bones of Demon Slayer when the quests come next', () => {

@@ -304,11 +304,9 @@ export const LATE_QUEST_RUNES: Readonly<Record<number, number>> = { 554: 140, 55
 /** The gear that pays for it, one High Alchemy cast each (spare-alch.ts SPARE_ALCH_ITEMS): the staff of iban, the rune axe,
  *  the ring of forging, the magic shortbow and the pearls. No row after Legends' Quest needs them. */
 export const LATE_QUEST_GEAR = [1409, 1359, 2568, 861, 413] as const;
-const LATE_QUEST_RUNE_STEPS: readonly RowStep[] = [
-    { text: `scripts/route/spare-alch.ts ${LATE_QUEST_GEAR.join(' ')} ${runeOrder(LATE_QUEST_LAWS, LATE_QUEST_RUNES)}`, needsOwnedId: LATE_QUEST_GEAR[0] },
-    // The same visit without the staff, for a run that sold it or stopped before the runes.
-    { text: guildRunes('', LATE_QUEST_LAWS, LATE_QUEST_RUNES), needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_QUEST_LAWS - 24 },
-];
+const LATE_QUEST_RUNE_STEP: RowStep = {
+    text: `scripts/route/spare-alch.ts ${LATE_QUEST_GEAR.join(' ')} ${runeOrder(LATE_QUEST_LAWS, LATE_QUEST_RUNES)}`, needsOwnedId: LATE_QUEST_GEAR[0],
+};
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -1603,7 +1601,7 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     let spec = movedRowSpec(row, order, cuts);
     if (!spec || !('steps' in spec)) return spec;
     if (questsBeforeRunecraft(order)) {
-        if (row === 'qp-free-late') spec = { ...spec, steps: [...LATE_QUEST_RUNE_STEPS, ...spec.steps] };
+        if (row === 'qp-free-late') spec = { ...spec, steps: [LATE_QUEST_RUNE_STEP, ...spec.steps] };
         // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
         if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
     }
