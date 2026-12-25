@@ -3414,6 +3414,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
+    // The same trip when another miner has emptied the three adamantite rocks: it mines its other ore, waits logged out for
+    // the first rock and still makes the adamant axe.
+    {
+      key: 'extra:steel-nails-12-adamant-axe-bare-rocks',
+      offlineWait: true,
+      script: 'scripts/measure/steel-nails-bare.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3041, z: 9773, level: 0 },
+        skills: { Mining: 70, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+        inventory: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+        bank: [{ id: 995, count: 200 }, { id: 1353, count: 1 }],
+        varps: { 31: 100 },
+      },
+      pass: (s: string) => /^RESULT ok steel-nails-bare \{"axe":"adamant","nails":12,/m.test(s),
+    },
     // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs:
     // with no coins it buys no arrow at Lowe.
     {
