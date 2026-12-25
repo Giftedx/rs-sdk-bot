@@ -299,7 +299,8 @@ export function publicRace(race:Race):PublicRace{
    times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;}),forecast:forecast(r)}))};
 }
 // `skew` is what the clock of this PC is short of the clock of the page's server, in ms (publish.ts serverSkew). The page
-// takes the time from that server, and counts the clock of a run and the age of the file from two times in the file.
+// takes the time from that server, and counts the clock of a run from `race.at`. Each other time stays in the clock of this
+// PC, because the page judges each row against the time of the file (`hosted.at`), and its shortest limit is 20 s.
 export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[],skew=0){
  const s=trimState(state);
  const pick=(o:any,keys:readonly string[])=>{
@@ -395,7 +396,7 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  }
  // An icon entry names an item. The public keeps the icons of items it can see: worn items and lookups.
  if(out.icons&&typeof out.icons==='object')out.icons=usedIcons(out.icons,[out.bots.map((b:any)=>b.equipment),out.lookups]);
- out.hosted={at:Date.now()+skew,kind:'public'};
+ out.hosted={at:Date.now(),kind:'public'};
  return out;
 }
 
