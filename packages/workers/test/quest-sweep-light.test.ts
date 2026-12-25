@@ -1055,40 +1055,34 @@ test('inDimintheisEstate gates Varrock East Bank and north fence through guidorg
     expect(inDimintheisEstate({ x: 3280, z: 3403, level: 1 })).toBe(false);
 });
 
-test('tbwtMonkeyCastTools nets against preset need so melee+Prayer TBWT with 14 Mind runes skips Yanille', async () => {
-    const { tbwtMonkeyCastTools } = await import('../src/quest/sweep');
-    const { toolPlan } = await import('../src/quest/sweep-plan');
+test('Tai Bwo Wannai Trio takes no rune that the account lacks: the bow, the staff of fire and the tinderbox stand in', async () => {
+    const { withTbwtMonkeyKit } = await import('../src/quest/sweep-plan');
+    const item = (rows: [number, number][]) => rows.map(([id, count]) => ({ id, count }));
+    const base = new Map<number, number>([[233, 1], [554, 31], [561, 1], [556, 18], [558, 9]]);
+    const kit = (stock: [number, number][], worn: [number, number][] = [], ranged = 99, from = base) =>
+        [...withTbwtMonkeyKit(from, item(stock), item(worn), ranged)].sort((a, b) => a[0] - b[0]);
 
-    // MoreHaggis plan-67 baseline: preset need already includes 9 Mind + 18 Air + 31 Fire; bank holds 14 Mind + 156 Air + Staff of Fire.
-    const need = new Map<number, number>([[558, 9], [556, 18], [554, 31]]);
-    const tools = tbwtMonkeyCastTools(need, true, true);
-    expect(tools).toEqual([{ id: 558, count: 3 }, { id: 556, count: 6 }]);
+    // Hosted run 51725882558 seed 8: 16 fire runes beside a staff of fire, a shortbow and 368 iron arrows. The kit asked for
+    // 15 more fire runes on Karamja, where no shop sells one.
+    const seed8: [number, number][] = [[554, 16], [556, 33], [558, 14], [1387, 1], [841, 1], [884, 368]];
+    expect(kit(seed8)).toEqual([[233, 1], [841, 1], [884, 15], [1387, 1]]);
+    // A nature rune heats the bones with the staff.
+    expect(kit([...seed8, [561, 3]])).toEqual([[233, 1], [561, 1], [841, 1], [884, 15], [1387, 1]]);
+    // What the account wears is not asked of the bank again, on this bank pass and on the next one.
+    const armed = withTbwtMonkeyKit(base, item(seed8), [], 99);
+    expect(kit([[884, 353]], [[1387, 1], [841, 1], [884, 15]], 99, armed)).toEqual([[233, 1]]);
+    expect(kit([[884, 353]], [[841, 1], [884, 9]])).toEqual([[233, 1], [884, 6]]);
 
-    const bank = [{ id: 558, count: 14 }, { id: 556, count: 156 }, { id: 554, count: 79 }];
-    const baseWithdraw = [{ id: 558, count: 9 }, { id: 556, count: 18 }, { id: 554, count: 31 }];
-    const planned = toolPlan(tools, need, [], [], bank, baseWithdraw);
-    expect(planned.missing).toEqual([]);
-    expect(planned.withdraw).toEqual([{ id: 558, count: 3 }, { id: 556, count: 6 }]);
-
-    // Without Staff of Fire and with empty need, melee+Prayer still brings 12 Mind / 24 Air / 36 Fire for the 6-HP monkey.
-    expect(tbwtMonkeyCastTools(new Map(), false, true)).toEqual([
-        { id: 558, count: 12 },
-        { id: 556, count: 24 },
-        { id: 554, count: 36 },
-    ]);
-
-    // Without melee+Prayer (hobgoblins maged), preserves full Chaos/Mind/Air/Fire combat rune pack.
-    expect(tbwtMonkeyCastTools(need, true, false)).toEqual([
-        { id: 562, count: 60 },
-        { id: 558, count: 150 },
-        { id: 556, count: 400 },
-    ]);
-    expect(tbwtMonkeyCastTools(need, false, false)).toEqual([
-        { id: 562, count: 60 },
-        { id: 558, count: 150 },
-        { id: 556, count: 400 },
-        { id: 554, count: 300 },
-    ]);
+    // No bow, too few arrows or a low Ranged level: 12 Fire Strikes, and the staff gives their fire runes.
+    const strikes = [[233, 1], [556, 24], [558, 12], [1387, 1]];
+    expect(kit([[558, 14], [556, 156], [554, 79], [1387, 1]])).toEqual(strikes);
+    expect(kit([[558, 14], [556, 156], [1387, 1], [841, 1], [884, 5]])).toEqual(strikes);
+    expect(kit(seed8, [], 39)).toEqual(strikes);
+    // No staff: the fire runes of the strikes, and of the heat when a nature rune is owned.
+    expect(kit([])).toEqual([[233, 1], [554, 36], [556, 24], [558, 12]]);
+    expect(kit([[561, 1]])).toEqual([[233, 1], [554, 40], [556, 24], [558, 12], [561, 1]]);
+    expect(kit([[561, 1], [841, 1], [884, 40]])).toEqual([[233, 1], [554, 4], [561, 1], [841, 1], [884, 15]]);
+    expect(kit([[841, 1], [884, 40]])).toEqual([[233, 1], [841, 1], [884, 15]]);
 });
 
 // Live FastHaggis: 4 of 6 planks in the pack, the spawns 4 tiles away, and a sweep that left for Varrock first.
