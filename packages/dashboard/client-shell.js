@@ -2091,15 +2091,16 @@ const skills=['Attack','Hitpoints','Mining','Strength','Agility','Smithing','Def
     if(!isOwner||!S){el.hidden=true;return;}
     const cap=S.capacity||{},diag=S.diagnostics||{},loops=Array.isArray(diag.failLoops)?diag.failLoops:[],leases=Array.isArray(diag.leases)?diag.leases:[];
     const active=cap.fresh===true&&Number.isFinite(cap.active)?cap.active:null,capMax=Number.isFinite(cap.cap)?cap.cap:null,unused=active!==null&&capMax!==null?Math.max(0,capMax-active):null;
-    const headroom=cap.fresh===true&&Number.isFinite(cap.headroomGB)?cap.headroomGB:null;
+    const freeGB=Number.isFinite(cap.freeGB)?cap.freeGB:null,stopGB=S.needs?.stopGB,headroom=cap.fresh===true&&Number.isFinite(cap.headroomGB)?cap.headroomGB:null;
     const staleLeases=leases.filter(l=>l.stale===true&&!l.retired);
     const chips=[];
     if(capMax!=null)chips.push(`<button class="title-chip" data-open-plugin="operations" title="Active / cap bot slots (${unused!=null?unused+' unused':'controller stale'}${cap.queued!=null?', '+cap.queued+' queued':''})">Bots <b>${active??'?'}/${capMax}</b>${unused!=null?' <span class="diag-hide-sm">('+unused+' free)</span>':''}</button>`);
-    if(headroom!=null)chips.push(`<button class="title-chip ${headroom<0?'bad':headroom<1?'warn':'good'}" data-open-plugin="machine" title="RAM headroom above host floor and startup reserves (free ${Number.isFinite(cap.freeGB)?cap.freeGB.toFixed(1):'?'} GiB)">RAM <b>${headroom>=0?'+':''}${headroom.toFixed(1)}G</b></button>`);
-    if(loops.length)chips.push(`<button class="title-chip bad" data-open-plugin="operations" title="${E(loops.slice(0,4).map(l=>safeName(l.name)+' '+l.runs+'×: '+l.error).join('\n'))}"><b>${loops.length}</b> loop${loops.length===1?'':'s'}</button>`);
-    if(staleLeases.length)chips.push(`<button class="title-chip warn" data-open-plugin="operations" title="Stale controller leases: ${E(staleLeases.map(l=>l.side+' ('+ago(l.ageMs)+')').join(', '))}"><b>${staleLeases.length}</b> stale lease${staleLeases.length===1?'':'s'}</button>`);
-    const recovery=typeof window.atlasRecoveryRows==='function'?window.atlasRecoveryRows().filter(r=>r.kind!=='waiting'):[];
-    if(recovery.length)chips.push(`<button class="title-chip bad" data-open-plugin="operations" title="${E(recovery.slice(0,6).map(r=>safeName(r.name)+': '+(r.kind==='orphaned'?'worker gone':'ended '+r.kind+' after '+r.runs+' run'+(r.runs===1?'':'s'))).join('\n'))}"><b>${recovery.length}</b> job${recovery.length===1?'':'s'} to recover</button>`);
+    if(freeGB!=null)chips.push(`<button class="title-chip${freeGB<stopGB?' bad':''}" data-open-plugin="machine" title="${[stopGB?`The run stops at its next stage when less than ${stopGB.toFixed(1)} GB is free.`:'',headroom==null?'':headroom<0?`A new bot waits for ${(-headroom).toFixed(1)} GB.`:`New bots can use ${headroom.toFixed(1)} GB.`].filter(Boolean).join(' ')}">Free memory <b>${freeGB.toFixed(1)} GB</b></button>`);
+    // The list of needs names a loop too (packages/core/src/needs.ts), so the loops have a chip only without that list.
+    const needs=Array.isArray(S.needs?.list)?S.needs.list:null;
+    if(needs?.length)chips.push(`<button class="title-chip bad" data-open-plugin="operations" title="${E(needs.map(x=>x.text).join('\n'))}"><b>${needs.length}</b> need${needs.length===1?'s':''} you</button>`);
+    if(!needs&&loops.length)chips.push(`<button class="title-chip bad" data-open-plugin="operations" title="${E(loops.slice(0,4).map(l=>safeName(l.name)+' '+l.runs+'×: '+l.error).join('\n'))}"><b>${loops.length}</b> loop${loops.length===1?'':'s'}</button>`);
+    if(staleLeases.length)chips.push(`<button class="title-chip warn" data-open-plugin="operations" title="No word from the controller of ${E(staleLeases.map(l=>l.side+' for '+ago(l.ageMs)).join(', '))}"><b>${staleLeases.length}</b> side${staleLeases.length===1?' is':'s are'} silent</button>`);
     const html=chips.join('');
     el.hidden=!html;
     if(el._h!==html){el._h=html;el.innerHTML=html;}

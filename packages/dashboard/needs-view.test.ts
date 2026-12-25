@@ -22,7 +22,7 @@ const reads = (extra: Partial<NeedReads> = {}): NeedReads => ({
 const ids = (s: NeedState, r = reads()) => needsView(s, r, now).list.map(n => n.id);
 
 test('a race that plays on a healthy PC needs nobody, and every subject is read', () => {
-    expect(needsView(state(), reads(), now)).toEqual({ title: 'Nothing needs you.', list: [], unread: [] });
+    expect(needsView(state(), reads(), now)).toEqual({ title: 'Nothing needs you.', list: [], unread: [], stopGB: 4.5 });
 });
 
 test('the facts of a run come from its status, the process list, its swarm job and its stage log', () => {
@@ -64,7 +64,8 @@ test('the newest fault of Fleet Brain, the load, the loops and the pull requests
         host: { cpu: 97, cores: 12, freeGB: 4.5, floorGB: 4 },
         loops: [{ name: 'Smith', runs: 5, error: 'no hammer' }],
     }), reads(), now).list;
-    expect(list.map(n => [n.id, n.panel])).toEqual([['cpu', 'machine'], ['memory', 'machine'], ['defects', 'jobs'], ['loops', 'jobs']]);
+    expect(list.map(n => [n.id, n.panel])).toEqual([['memory', 'machine'], ['cpu', 'machine'], ['defects', 'jobs'], ['loops', 'jobs']]);
+    expect(list[0]!.text).toContain('Racer logs out at its next stage');
     expect(list[2]!.text).toContain('cook_lobster: stuck at the door');
 });
 
@@ -78,7 +79,7 @@ test('only an open pull request of the repository owner shows its title', () => 
 
 test('what the server has not read is named and gives no need', () => {
     const view = needsView(state({ race: null, procs: [], brain: { available: false }, prs: null }), reads({ agentLog: '' }), now);
-    expect(view).toEqual({ title: 'Nothing needs you.', list: [], unread: ['the race', 'the programs of the PC', 'the saves of the fleet data', 'Fleet Brain', 'the pull requests'] });
+    expect(view).toMatchObject({ title: 'Nothing needs you.', list: [], unread: ['the race', 'the programs of the PC', 'the saves of the fleet data', 'Fleet Brain', 'the pull requests'] });
 });
 
 test('a visitor does not get the list', () => {

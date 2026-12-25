@@ -2,12 +2,13 @@
 // those of packages/core/src/needs.ts, so the page and `bun tools/now.ts` give one list. This file turns the state of
 // the page into the facts of that function. A fact that the page does not know is null, and its rule says nothing.
 import { agentWords, idleNow, ownerHold } from '../core/src/need-facts';
-import { needs, needsTitle, type Need, type NeedFacts, type NeedRun } from '../core/src/needs';
+import { needs, needsTitle, RUN_MARGIN_GB, type Need, type NeedFacts, type NeedRun } from '../core/src/needs';
 import { isAutoStopText } from '../core/src/stop-text';
 import type { Race } from '../planner/src/race-splits';
 
-/** `unread`: the subjects that the server has not read, so a short list does not pass for a full one. */
-export interface NeedsView { title: string; list: Need[]; unread: string[] }
+/** `unread`: the subjects that the server has not read, so a short list does not pass for a full one. `stopGB`: a run in
+ *  play logs out at its next stage when less memory than this is free. */
+export interface NeedsView { title: string; list: Need[]; unread: string[]; stopGB: number | null }
 
 /** The parts of the page's state that hold a fact for the list. */
 export interface NeedState {
@@ -74,5 +75,5 @@ export function needsView(s: NeedState, reads: NeedReads, now: number): NeedsVie
     if (!facts.saves) unread.push('the saves of the fleet data');
     if (!facts.brain) unread.push('Fleet Brain');
     if (!facts.prs) unread.push('the pull requests');
-    return { title: needsTitle(list.length), list, unread };
+    return { title: needsTitle(list.length), list, unread, stopGB: s.host.floorGB === null ? null : s.host.floorGB + RUN_MARGIN_GB };
 }

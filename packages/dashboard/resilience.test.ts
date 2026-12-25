@@ -53,7 +53,7 @@ test('the hosted page labels a published file as a snapshot and gives its real a
  const code=source.slice(source.indexOf(' function statusBar(){'),source.indexOf(' const oldRender=render;'));
  const status={innerHTML:'',classList:{toggle:()=>{}}},now=Date.now();
  new Function('S','status','E','age','ago','document',`${code};statusBar();`)({now,hostedAge:420000},status,String,(t:number)=>String(now-t),String,{querySelector:()=>null});
- expect(status.innerHTML).toContain('Published snapshot');expect(status.innerHTML).toContain('420000 old');
+ expect(status.innerHTML).toContain('Published snapshot');expect(status.innerHTML).toMatch(/42000\d old/); // the clock can move by some ms
 });
 
 test('an account in the world whose last action is idle reads idle, not playing',()=>{
