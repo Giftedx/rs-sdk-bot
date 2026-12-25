@@ -78,6 +78,15 @@ test('a carried session gets its eat guard back at a stage with no quest, and ke
     expect(restored).toEqual([sdk]);
 });
 
+test('each step of a stage with no quest gets the eat guard back after a step that ate on its own', () => {
+    expect(restoreGuardForStage(planStageForRow('slayer-99')!, {}, () => true)).toBe(true);
+    const row = readFileSync(join(import.meta.dir, 'plan-row-live.ts'), 'utf8');
+    const runOnce = row.slice(row.indexOf('const runOnce = async (text: string): Promise<string> => {'));
+    const restore = runOnce.indexOf('restoreGuardForStage(stage, activeEnded ? undefined : activeSession?.sdk, restoreSessionEater);');
+    expect(restore).toBeGreaterThan(0);
+    expect(runOnce.indexOf('await runStepInProcess({')).toBeGreaterThan(restore);
+});
+
 test('a carried session goes on with the pinned release until a file of the next row changed, or four stages', () => {
     const quest = planStageForRow('dig-site')!, skill = planStageForRow('slayer-99')!;
     const keep = (stage: StageDef, changed: string[], o: { carried?: boolean; stagesKept?: number; hold?: string } = {}) =>

@@ -1964,6 +1964,9 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             activeEnded = false;
         }
         if (isQuestStep(step)) usedQuest = true;
+        // The knight farm eats on its own, and the guard of its login then sends no eat. A Slayer grind behind such a farm
+        // fought dagannoths at 19 of 99 HP with 13 fish and stopped at 9 HP (hosted run 51775345786 seed 7).
+        restoreGuardForStage(stage, activeEnded ? undefined : activeSession?.sdk, restoreSessionEater);
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
         let borrowed: BorrowedSessionHandle | null = null;
         let releaseStopRoute = () => {};
