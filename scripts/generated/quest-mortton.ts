@@ -15,7 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, morttonDoses, morttonDosesNeeded, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadeLost, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
@@ -224,7 +224,10 @@ try {
             await q.s.direct({ type: 'interactNpc', npcIndex: t.index, optionIndex: q.opIndex(t, /attack/i), reason: 'SDK' });
             const idx = t.index;
             const lootReady = (dist: number) => short() && (q.st()?.groundItems ?? []).some((g: any) => g.distance <= dist && mine(g));
-            await q.waitUntil(() => !(q.st()?.nearbyNpcs ?? []).some((n: any) => n.index === idx && /loar/i.test(n.name) && (n.hp ?? 1) > 0) || lootReady(3), 40);
+            const prey = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.index === idx && /loar/i.test(n.name));
+            await q.waitUntil(() => morttonShadeLost(prey(), onMe) || lootReady(3), 40);
+            const left = prey();
+            if (left && (left.hp ?? 1) > 0 && !lootReady(3)) continue;
             kills++;
             // The remains drop after the death animation (obj_add after npc_death, mortton_shades.rs2:7-13).
             if (short()) await q.waitUntil(() => lootReady(4), 6);
