@@ -10,6 +10,7 @@ import { BotActions } from '../../../../vendor/rs-sdk/sdk/actions';
 import type { Session } from '../../../core/src/inprocess';
 import { readStatusRow } from '../../../core/src/practice-paths';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
+import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { walkPath, sessionWalker, walkRoute, FAR_WALK_TILES, type PathPoint } from '../../../core/src/walk';
@@ -84,6 +85,21 @@ export const TINDER_SHOP = {
 
 export const PACK_LOGS = 27;
 export const LIGHT_TICKS = 120;
+/** The Light option of a log on the ground (firemaking.rs2 opobj4). */
+const LIGHT_OPOBJ = 4;
+
+/**
+ * The click that lights the dropped log again, or null while the player lights it. A prayer button clears the light action
+ * (protectfrommelee.rs2 p_clearpendingaction), so a flick of the prayer guard beside an attacker ends it, and the player
+ * then stands idle on the log. The new click keeps the tick of the next roll (firemaking.rs2 %action_delay).
+ */
+export function relightAction(s: Pick<Session, 'sdk'>, id: number) {
+    const st = s.sdk.getState(), p = st?.player;
+    if (!st || !p || (p.animId ?? -1) !== -1) return null;
+    const log = (st.groundItems ?? []).find(i => i.id === id && i.x === p.worldX && i.z === p.worldZ);
+    if (!log || !canSessionLootGroundItem(s as Session, log)) return null;
+    return { type: 'interactGroundItem', x: log.x, z: log.z, itemId: id, optionIndex: LIGHT_OPOBJ, reason: 'SDK' } as const;
+}
 export const TILE_WAIT_TICKS = 40;
 
 export interface FiremakingOptions {
@@ -767,6 +783,8 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
                 const l = inv().find(i => i.id === L.id);
                 if (t && l) await s.sdk.sendUseItemOnItem(t.slot, l.slot);
             }
+            const again = !guarded && held(L.id) < n0 && hasDirectChannel(s) ? relightAction(s, L.id) : null;
+            if (again) await s.direct(again);
         }
         throw Error(`light effect unobserved ${JSON.stringify({ at: at(), ticks: s.tick() - sent, held: held(L.id), n0 })}`);
     };

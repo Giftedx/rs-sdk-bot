@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { AHEAD_TICKS, BATCH, LOG_XP, assignBatches, batches, mayDrop, pace, planLine } from '../src/bank-artisan/firemaking';
+import { AHEAD_TICKS, BATCH, LOG_XP, assignBatches, batches, mayDrop, pace, planLine, relightAction } from '../src/bank-artisan/firemaking';
 import { LOGS, xpForLevel } from '../src/bank-artisan/firemaking';
 
 const total = (plan: number[]) => plan.reduce((n, id) => n + LOG_XP[id]!, 0);
@@ -52,4 +52,16 @@ test('each batch goes to a helper whose bank holds it, in turn where both do', (
     expect(assignBatches(work, [{ 1521: 56 }, { 1521: 28, 1513: 10 }])).toEqual([0, 1, 1]);
     expect(assignBatches(work, [{ 1521: 60, 1513: 10 }])).toEqual([0, 0, 0]);
     expect(assignBatches(work, [{ 1521: 30 }, { 1521: 20 }])).toBeUndefined();
+});
+
+test('a player who stands idle on the dropped log lights it again', () => {
+    const at = (animId: number, log: { x: number; z: number } | null) => ({ sdk: { getState: () => ({
+        player: { worldX: 3095, worldZ: 3248, level: 0, animId }, groundItems: log ? [{ id: LOGS.normal.id, count: 1, ...log }] : [] }) } }) as any;
+    const own = { x: 3095, z: 3248 };
+    // The prayer guard's button ended the light action: the log lies under the player, who does nothing.
+    expect(relightAction(at(-1, own), LOGS.normal.id)).toEqual({ type: 'interactGroundItem', ...own, itemId: LOGS.normal.id, optionIndex: 4, reason: 'SDK' });
+    // While the player lights it, after the fire pushed him off the tile, and with no log on the ground: no click.
+    expect(relightAction(at(733, own), LOGS.normal.id)).toBeNull();
+    expect(relightAction(at(-1, { x: 3096, z: 3248 }), LOGS.normal.id)).toBeNull();
+    expect(relightAction(at(-1, null), LOGS.normal.id)).toBeNull();
 });
