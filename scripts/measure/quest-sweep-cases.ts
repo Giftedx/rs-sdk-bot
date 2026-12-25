@@ -763,8 +763,9 @@ export function buildQuestSweepCases(): BenchCase[] {
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
     // The plan row's order: Scorpion Catcher before Big Chompy Bird Hunting, from Seers, so the tour buys the Chompy
-    // seasonings at Hudo. -hudo-tomato: no tomato in the bank either, so he sells all three. -hudo-chompybird: Big Chompy
-    // Bird Hunting from Thormac with those seasonings.
+    // seasonings at Hudo. -hudo-tomato: no tomato in the bank either, so he sells all three. The stop's line names the first
+    // item and gives the others only when they were not bought ("why"). -hudo-chompybird: Big Chompy Bird Hunting from
+    // Thormac with those seasonings.
     ...([['', 1], ['-tomato', 0]] as const).map(([name, tomatoes]) => ({ key: `extra:sweep-scorpion-hudo${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
       scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62', 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
@@ -772,7 +773,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [{ id: 995, count: 154 }],
         bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1982, tomatoes], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
           .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => ok(s) && [2128, ...(tomatoes ? [] : [1982])].every(id => new RegExp(`^QUEST_PASSING_STOP .*"stop":"hudo","item":${id},"took":1`, 'm').test(s))
+      pass: (s: string) => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s)
         && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the

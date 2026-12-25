@@ -7,7 +7,8 @@
 // The planner row fletch-10-unlock takes its trees at Lumbridge, and The Tourist Trap then walks back to the Draynor bank for
 // its kit. An account with no knife or axe ends this step with "ok":false, and that row does the job.
 // Bench: extra:fletch-10-row-fold beside extra:fletch-10-row-owned (the row of the plan with the wool owned) and
-// extra:fletch-10-row-live, and extra:fletch-10-row-fold-resume after a stop.
+// extra:fletch-10-row-live, and extra:fletch-10-row-fold-resume after a stop. Both plan orders play the row from Taverley,
+// after Druidic Ritual: extra:druid-to-trap-folded beside extra:druid-to-trap-live.
 // Usage: bun scripts/route/fletch-unlock.ts <account> [level=10]   Env: CAP (default 400 ticks).
 import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
