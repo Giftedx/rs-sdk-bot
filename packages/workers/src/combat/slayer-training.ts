@@ -1542,7 +1542,10 @@ async function askSlayerGem(s: Session, stop: () => boolean) {
     return await readSlayerDialogue(s, true, stop, cursor);
 }
 
-/** Buys an enchanted gem (1 coin, slayershop.inv) from the master beside the account, unless the pack holds one. */
+/**
+ * Buys an enchanted gem (1 coin, slayershop.inv) from the master beside the account, unless the pack holds one.
+ * Cases extra:slayer-lost-gem-turael, extra:slayer-lost-gem-turael-hard and extra:slayer-lost-gem-vannaka.
+ */
 export async function buySlayerGem(s: Session, master: string, stop: () => boolean): Promise<void> {
     const held = () => s.sdk.getInventory().some(i => i.id === GEM);
     if (held()) return;
