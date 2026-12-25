@@ -409,7 +409,8 @@ export function daggerPoisonSlots(pack: readonly { id: number; slot: number }[])
 
 export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
 /** The coins that each upgrade takes. A rune purchase before it leaves them. */
-const WEAPON_COINS = { dragon_dagger: DRAGON_DAGGER_COINS, rune_sword: 21_000, adamant_sword: 2_140 } as const;
+const weaponCoinsOf = (upgrade: SlayerWeaponUpgrade): number =>
+    upgrade === 'dragon_dagger' ? DRAGON_DAGGER_COINS : upgrade === 'rune_sword' ? 21_000 : upgrade === 'adamant_sword' ? 2_140 : 0;
 
 export function chooseSlayerWeaponUpgrade(opts: {
     weaponId: number | undefined;
@@ -2885,7 +2886,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         const atCamp = tasks === 0 && countById(s.sdk.getInventory(), GEM) > 0 && resumesAtCamp(s.sdk.getState()?.player);
         // On full 1-99 runs, observe the bank once so pebble/amulet/shield/coins/runes are known.
         const bankUnknown = !atCamp && remainingXp >= 150_000 && !(s.bankView?.()?.length);
-        const weaponCoins = () => { const upgrade = weaponUpgradeOf(s, remainingXp); return upgrade ? WEAPON_COINS[upgrade] : 0; };
+        const weaponCoins = () => weaponCoinsOf(weaponUpgradeOf(s, remainingXp));
         if (tasks === 0 && !bankUnknown && atGuildStore(s.sdk.getState()?.player)) runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
         await provision(s, walk, stop, bankUnknown || kitBanked, maxCasts, poison);
         kitBanked = false;
