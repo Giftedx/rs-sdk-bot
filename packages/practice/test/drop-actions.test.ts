@@ -18,9 +18,9 @@ const rig = (every: number, seed: number) => {
     return { ask, lines };
 };
 
-test('the first skill action of each window is dropped, and the next one of the same script tells the lost time', () => {
+test('after a drop no action is dropped for the set time, and the next one of the same script tells the lost time', () => {
     const { ask, lines } = rig(100, 0);
-    expect([ask(5, '[label,spin]'), ask(9, '[label,spin]'), ask(60, '[label,spin]'), ask(99, '[label,cook]')]).toEqual([1, 0, 0, 0]);
+    expect([ask(5, '[label,spin]'), ask(9, '[label,spin]'), ask(60, '[label,spin]'), ask(104, '[label,cook]')]).toEqual([1, 0, 0, 0]);
     expect([ask(130, '[label,cook]'), ask(131, '[label,spin]'), ask(142, '[label,cook]')]).toEqual([1, 0, 0]);
     expect(lines).toEqual([
         { t: 5, player: 'aiob1', drop: '[label,spin]', at: [3209, 3213, 1] },
@@ -30,9 +30,9 @@ test('the first skill action of each window is dropped, and the next one of the 
     ]);
 });
 
-test('each account has its own windows, and the seed moves them', () => {
+test('each account has its own drops, and the seed moves the first one', () => {
     const { ask } = rig(100, 1);
-    expect([ask(10, 'a'), ask(10, 'a', 'aiob2'), ask(62, 'a'), ask(63, 'a'), ask(64, 'a')]).toEqual([1, 1, 0, 1, 0]);
+    expect([ask(36, 'a'), ask(90, 'a'), ask(90, 'a', 'aiob2'), ask(131, 'a'), ask(190, 'a'), ask(191, 'a')]).toEqual([0, 1, 1, 0, 1, 0]);
 });
 
 test('the lockstep engine alone gets the drops, and only with a tick count', () => {
