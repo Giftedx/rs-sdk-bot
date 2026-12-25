@@ -392,6 +392,7 @@ export function classifyJobLoop(jobName: string): string {
   if (jobName === 'bench-plan') return 'bench-plan';
   if (jobName.startsWith('bench-cases')) return 'bench-cases';
   if (jobName.startsWith('route-probe s')) return 'route-probe';
+  if (jobName.startsWith('route-cuts s')) return 'route-cuts';
   if (jobName.startsWith('route-chain-guess ')) return 'route-chain-guess';
   const rc = /^route-chain ([a-z0-9-]+) s\d+/.exec(jobName);
   if (rc) return `route-chain:${rc[1]!}`;

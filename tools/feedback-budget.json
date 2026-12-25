@@ -4,6 +4,11 @@
   "default_loop_cap_sec": 120,
   "cache_usage_cap_pct": 85,
   "checks": {
+    "cut-sweep": {
+      "command_match": "tools/cut-sweep.ts --route-args",
+      "linux": 900,
+      "floor_sec": 1
+    },
     "check-pin": {
       "command_match": "bun run check-pin",
       "linux": 2,
@@ -200,6 +205,11 @@
     "route-probe": {
       "wall_cap_sec": 59,
       "boot_cap_sec": 40,
+      "floor_sec": 10
+    },
+    "route-cuts": {
+      "wall_cap_sec": 900,
+      "boot_cap_sec": 60,
       "floor_sec": 10
     },
     "route-chain-plan": {
