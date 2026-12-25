@@ -54,6 +54,35 @@ test('the toll gate passage from 3267,3229 is not done one tile short of its lan
     expect(await through.run()).toMatchObject({ ok: true });
 });
 
+test('on the tile of the guard the passage steps to the free side nearest the gate, then talks', async () => {
+    const toll = npcTravel(records.filter(r => r.id === 'borderguard1:al-kharid-east-of-the-toll-gate'))
+        .find(t => t.from!.x === 3267 && t.from!.z === 3229)!;
+    const play = async (x: number, z: number) => {
+        const f = fixture(toll, null), state = f.s.sdk.getState(), steps: string[] = [];
+        Object.assign(state.player, { worldX: x, worldZ: z });
+        state.nearbyNpcs = [{ index: 7, id: 925, name: 'Border Guard', x: 3267, z: 3229, size: 1, distance: 0 }];
+        // The fence stands east of the guard, and the tile north of him is not free.
+        const flags = new Int32Array(104 * 104).fill(0x280100), base = { x: 3217, z: 3179 };
+        const set = (tx: number, tz: number, flag: number) => { flags[(tx - base.x) * 104 + tz - base.z] = flag; };
+        set(3267, 3229, 0x8); set(3268, 3229, 0x80); set(3266, 3229, 0); set(3267, 3228, 0x8);
+        f.s.client = { collision: [{ flags }], minusedlevel: 0, mapBuildBaseX: base.x, mapBuildBaseZ: base.z };
+        f.s.direct = async (a: any) => {
+            steps.push(a.type === 'walkTo' ? `walk ${a.x},${a.z}` : a.type);
+            if (a.type === 'walkTo') Object.assign(state.player, { worldX: a.x, worldZ: a.z });
+            // Hosted run 51715528836, seed 7: four talks from the guard's own tile got no answer in 25 ticks.
+            else if (state.player.worldX !== 3267 || state.player.worldZ !== 3229) Object.assign(state.player, { worldX: 3268, worldZ: 3227 });
+            return { success: true };
+        };
+        return { result: await f.run(), steps };
+    };
+    const under = await play(3267, 3229);
+    expect(under.steps).toEqual(['walk 3267,3228', 'interactNpc']);
+    expect(under.result).toMatchObject({ ok: true });
+    const beside = await play(3266, 3229);
+    expect(beside.steps).toEqual(['interactNpc']);
+    expect(beside.result).toMatchObject({ ok: true });
+});
+
 test('an NPC passage right after a bank left with no wait waits for the bank to read closed', async () => {
     // bank-trip.ts leaveBank: the bank reads open until the next tick. The guard's loop stops on an open interface, so
     // the passage first waits for the closed state (one tick) instead of failing on the open bank.
