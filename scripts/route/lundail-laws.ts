@@ -4,12 +4,14 @@
 // each teleport: Family Crest walked its 6 (IronHaggis plan-47 log:170-210, about 1,300 ticks) and Biohazard took a
 // spirit tree for its Ardougne Teleport leg (plan-49 log:115-122).
 // Usage: bun scripts/route/lundail-laws.ts <account> <laws to hold in the bank> [RUNES_HELD=<rune id>:<bank count>,...]
+//   The trip buys the elemental, cosmic and nature runes of RUNES_HELD before the laws: a dear law shelf costs laws only.
 //   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
-// extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops.
+// extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops;
+// extra:early-order-dear-laws finds 95 laws on the shelf.
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
@@ -25,7 +27,7 @@ import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { openQuest } from '../generated/quest-lib';
 import { LEGENDS_FOOD_PRIORITY } from '../../packages/workers/src/quest/legends-helpers';
 import { lundailLawTrip } from './regicide-prep';
-import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
+import { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld, type LundailLine } from '../../packages/workers/src/quest/lundail-runes';
 
 export { LUNDAIL_RUNES, lundailHeldShort, parseRunesHeld };
 
@@ -69,8 +71,8 @@ export function lundailNaturesShort(
 }
 
 /** One stock line for each rune: the largest shortfall that any list gives it. */
-export function mergeRuneShort(...lists: { id: number; pattern: RegExp; short: number }[][]): { id: number; pattern: RegExp; short: number }[] {
-    const byId = new Map<number, { id: number; pattern: RegExp; short: number }>();
+export function mergeRuneShort(...lists: LundailLine[][]): LundailLine[] {
+    const byId = new Map<number, LundailLine>();
     for (const r of lists.flat()) if ((byId.get(r.id)?.short ?? 0) < r.short) byId.set(r.id, r);
     return [...byId.values()];
 }
@@ -87,7 +89,7 @@ export function lundailTripRunes(
     naturesTo: number | undefined,
     held: Readonly<Record<number, number>>,
     items?: number,
-): { id: number; pattern: RegExp; short: number }[] {
+): LundailLine[] {
     return mergeRuneShort(
         Object.keys(held).length ? [] : lundailRunesShort(bank, presets),
         lundailNaturesShort(bank, magicXp, naturesTo, items),
