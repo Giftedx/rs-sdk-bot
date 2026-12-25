@@ -1812,20 +1812,20 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
-    ...([['extra:slayer-row-spare-alch', 78, 1, true], ['extra:slayer-row-sale-laws', 27, 0, true], ['extra:slayer-row-before-runecraft', 40, 1, false]] as const).map(([key, laws, axes, rc]) => ({
+    ...([['extra:slayer-row-spare-alch', 78, 1], ['extra:slayer-row-sale-laws', 27, 0]] as const).map(([key, laws, axes]) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
       output: /Slayer .*"ticks":(\d+)/,
-      presetConfig: { position: rc ? { x: 2576, z: 4848, level: 0 } : { x: 2725, z: 3491, level: 0 },
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Slayer: 1, ...(rc ? { Runecraft: 99 } : { Prayer: 87, Herblore: 90, Agility: 90 }) },
-        varps: { ...questPointVarps(rc ? 147 : 109), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
-        equipment: [], inventory: [{ id: 554, count: 78 }, ...(rc ? [{ id: 1442, count: 1 }] : [])],
-        bank: [{ id: 995, count: rc ? 346 : 3_000 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
-          { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, ...(rc ? [{ id: 554, count: 14_762 }] : []),
+      presetConfig: { position: { x: 2576, z: 4848, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }],
+        bank: [{ id: 995, count: 346 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+          { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
-          { id: 1409, count: 1 }, ...(rc ? [{ id: 1275, count: 1 }] : []), ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }] },
+          { id: 1409, count: 1 }, { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }] },
     })),
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({

@@ -1124,11 +1124,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rune-mysteries': { steps: [quester('runemysteries', 'Rune Mysteries Quest')], evidence: 'quest-runemysteries.ts 432-449t' },
     'slayer-99': {
         // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank, and
-        // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis. extra:slayer-row-before-runecraft plays it from the
-        // end of Legends' Quest with Runecraft 1: no rune pickaxe to sell and 78 fire runes.
+        // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
         spareAlch: SLAYER_SALE_RUNES,
         steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
-        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-row-before-runecraft plays the row with Runecraft at 1. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
+        evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
         steps: [
@@ -1265,7 +1264,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
     'rune-pickaxe': {
         fundingBank: 'nearest',
-        // After Slayer 99 the dragon dagger pays 14,400 coins, about 700 ticks of the knight farm.
+        // In an order with Slayer 99 before this row the dragon dagger pays 14,400 coins, about 700 ticks of the knight farm.
         spareAlch: '',
         steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }],
         items: ['Rune pickaxe'],
