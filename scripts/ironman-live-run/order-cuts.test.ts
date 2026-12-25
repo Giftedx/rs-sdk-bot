@@ -208,20 +208,6 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-frem-ikov-misc', ['trials-late', 'horror-scorpion-late', 'pirate-early', 'sheep-herder-early']).join()).not.toContain('prep.ts exit');
     });
 
-    test('an order whose glass row comes with 43 laws and 39 airs still visits the Guild', () => {
-        const visit = (cuts: string[]) => (planRowSpec('craft-flax', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.guildLaws)!;
-        const at = (laws: number, airs: number, guildLaws: number) => ({ ...view({ Magic: xpForLevel(66), Crafting: 228_000 }, [[563, laws], [556, airs]], 3_000), guildLaws }) as AccountView;
-        for (const cut of ['horror-scorpion-late', 'chompy-late']) {
-            expect(stepDecision(visit([cut]), at(43, 39, 1000)).run).toBe(true);
-            // The shelf's price and a stock that needs few laws still decide.
-            expect(stepDecision(visit([cut]), at(43, 39, 134)).run).toBe(false);
-            expect(stepDecision(visit([cut]), at(48, 39, 1000)).run).toBe(false);
-        }
-        expect(stepDecision(visit([]), at(43, 39, 1000)).run).toBe(false);
-        const price = (account: string) => asAccount(account, () => purchaseCost('craft-flax', 99_999, at(43, 39, 1000)));
-        expect(price('HaggisNew')).toBe(0);
-    });
-
     test('the Guild visit of the Slayer row buys the earth runes of the row, and the airs of the Trials when they come after it', () => {
         const spare = (order: string[], cuts: string[]) => (planRowSpec('slayer-99', order, cuts) as { spareAlch?: string }).spareAlch;
         expect(spare(BASE, ['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');

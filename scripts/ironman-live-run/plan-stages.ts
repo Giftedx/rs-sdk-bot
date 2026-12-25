@@ -66,8 +66,6 @@ export interface RowStep {
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
-    /** With guildLaws: the ticks that the visit's air runes save after the row. */
-    guildAirSaves?: number;
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
@@ -1615,12 +1613,6 @@ export const LATE_TRIALS_AIRS = 40;
  *  trip for Horror from the Deep brings them to the other orders. With none, a Slayer task takes 454 ticks outside its fight
  *  against 392 (26 and 51 whole routes). */
 export const SLAYER_ROW_EARTHS = 60;
-/** The Guild visit before the glass of an order that comes with 39 to 47 laws and about 40 airs, because a quest with
- *  teleports waits: 51 to 56 Grabs in place of 22 to 29, for 540 ticks less at the wheel of Entrana, and its airs cast the
- *  Camelot Teleport to the oaks of fletch-40-unlock (190 ticks). A visit from 15 laws short pays. */
-const glassVisit = (spec: StepRow): StepRow => ({
-    ...spec, steps: spec.steps.map(s => (s.guildLaws ? { ...s, skipIfOwnedMin: s.guildLaws - 14, guildAirSaves: 183 } : s)),
-});
 /** Horror from the Deep ends inside the lighthouse. The shark step of the Trials leaves it; before another step the prep does. */
 const lighthouseExit = (spec: StepRow): StepRow => {
     const next = spec.steps.findIndex(s => s.text.includes('sweep horror')) + 1;
@@ -1713,7 +1705,6 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'chompy-late': {
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
         'qp-free-early': spec => ({ ...spec, steps: spec.steps.filter(s => s !== RANGED_30_ARROW_STEP) }),
-        'craft-flax': glassVisit,
         'qp-free-late': lateLaws(10),
         'dwarf-cannon': lateLaws(10, 8),
     },
@@ -1737,7 +1728,6 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The trip buys no runes for the casts of a quest that waits.
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
-        'craft-flax': glassVisit,
         'slayer-99': spec => ({ ...spec, spareAlch: `${spec.spareAlch},557:${SLAYER_ROW_EARTHS}` }),
         'qp-free-late': lateLaws(12),
         'dwarf-cannon': lateLaws(12, 9),

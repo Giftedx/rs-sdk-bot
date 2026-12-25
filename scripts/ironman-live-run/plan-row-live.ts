@@ -546,7 +546,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     if (step.guildLaws && view.guildLaws !== undefined && view.ownedCounts) {
         const laws = view.ownedCounts.get(LAW_RUNE) ?? 0, airs = view.ownedCounts.get(556) ?? 0;
-        const saves = Math.floor(guildLawTicks(step.guildLaws - laws, view.guildLaws, GLASS_GUILD_VISIT.perLaw)) + (step.guildAirSaves ?? 0);
+        const saves = Math.floor(guildLawTicks(step.guildLaws - laws, view.guildLaws, GLASS_GUILD_VISIT.perLaw));
         const costs = GLASS_GUILD_VISIT.ticks - (airs < telegrabAirMin(laws) ? GLASS_GUILD_VISIT.airStopTicks : 0);
         if (saves < costs) return { run: false, why: `${view.guildLaws} laws on the Guild shelf: ${step.guildLaws - laws} more save ${saves} ticks after their price, the visit takes ${costs}` };
     }
@@ -756,10 +756,8 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     if (row === 'craft-flax' && view?.bankObserved) {
         const airs = view.ownedCounts?.get(556) ?? 0;
         // The Guild visit (GLASS_RUNES_STEP) buys the laws and the airs.
-        const spec = planRowSpec(row, planOrder(), planCuts());
-        const visit = (spec && 'steps' in spec && spec.steps.find(s => s.guildLaws)) || GLASS_RUNES_STEP;
-        if (stepDecision(visit, view).run) {
-            return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(visit.text).env)), view.guildLaws) + 100;
+        if (stepDecision(GLASS_RUNES_STEP, view).run) {
+            return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env)), view.guildLaws) + 100;
         }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
     }
