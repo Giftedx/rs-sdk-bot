@@ -12,6 +12,7 @@ import { spawn as spawnChild } from 'node:child_process';
 import { freemem, hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultActivityCatalog, createRateStore, OutcomeClassifier, type AccountActiveJob, type AccountPlan, type PlannedStep } from '../../brain/src/index';
+import { writeActivityView } from '../../brain/src/activity-view';
 import { warmStaticBotTables } from '../../core/src/bot';
 import { DEFAULT_MARKET_COOLDOWN_MS, isClaimHeldResult, shopRestockCooldownMs, shopStockWaitText } from '../../brain/src/outcome-classifier';
 import { fencedInAt, isStrandedPosition } from '../../brain/src/snapshot';
@@ -2109,6 +2110,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
     const knowledgeRoot = existsSync(join(root, 'knowledge', 'items.json')) ? root : repoRoot;
     void warmStaticBotTables().catch(() => {});
     const catalog = defaultActivityCatalog(knowledgeRoot);
+    try { writeActivityView(root, catalog); } catch (e) { console.log(`SWARM the dashboard keeps its old activity list: ${String(e)}`); }
     const getCatalog = () => catalog;
     const rateStore = createRateStore({ catalog, root, persist: true });
     const classifier = new OutcomeClassifier({ rateStore, root, persist: true });

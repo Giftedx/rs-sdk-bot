@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { createOperatorControl } from './operator-control';
+import { readActivityView, writeActivityView } from '../brain/src/activity-view';
 import { defaultActivityCatalog } from '../brain/src/catalog';
 import { GOAL_KINDS } from '../brain/src/contracts';
 
@@ -118,8 +119,11 @@ test('override-account and clear-defect submit validated OperatorCommands idempo
  const f = fixture();
  try {
   mkdirSync(join(f.root, 'vendor/rs-sdk/bots/Worker'), { recursive: true });
-  const activity = defaultActivityCatalog(f.root).list()[0];
+  const catalog = defaultActivityCatalog(f.root), activity = catalog.list()[0];
   expect(activity).toBeDefined();
+  const early = await f.send({ id: randomUUID(), action: 'override-account', account: 'Worker', activityId: activity!.id });
+  expect(await early.json()).toEqual({ error: 'the swarm controller has written no activities yet' });
+  writeActivityView(f.root, catalog);
   const id = randomUUID();
   const payload = { id, action: 'override-account', account: 'Worker', activityId: activity!.id, durationMin: 15, reason: 'Operator focus' };
   expect((await f.send(payload)).status).toBe(200);
@@ -129,7 +133,8 @@ test('override-account and clear-defect submit validated OperatorCommands idempo
   expect(readdirSync(cmdDir).filter(n => n.endsWith('.json'))).toHaveLength(1);
   const meta1 = (await (await f.handler(new Request('http://127.0.0.1:3100/api/control'), '127.0.0.1')).json()) as any;
   expect(meta1.requests.find((r: any) => r.id === id).status).toBe('submitted');
-  expect(meta1.capabilities.length).toBeGreaterThan(0);
+  expect(meta1.capabilities).toEqual([...readActivityView(f.root)]);
+  expect(meta1.capabilities).toHaveLength(catalog.list().length);
 
   mkdirSync(join(cmdDir, 'applied'), { recursive: true });
   writeFileSync(join(cmdDir, 'applied', `${id}.json`), JSON.stringify({ id, at: 1 }));

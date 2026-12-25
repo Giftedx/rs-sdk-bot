@@ -69,7 +69,7 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 
 | Command | What it does |
 |---|---|
-| `bun tools/now.ts` | Prints host headroom, heavy jobs, controllers, fleet state, and checkout status |
+| `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
 | `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run. `--lost` prints the plan rows that cost the most board ticks |
 | `bun tools/typecheck-narrow.ts` | Narrow `< 3 min` TypeScript check on changed files and 1-hop reverse importers (full `bun run typecheck` runs on CI) |
 | `bun test <changed-files>` | Focused `< 3 min` unit tests (full `bun test ./scripts ./packages ./tools` runs via `gh workflow run CI --ref <branch>`) |

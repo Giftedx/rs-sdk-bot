@@ -1,7 +1,7 @@
 // Route results kept per world, so a search for the same trip by an account with the same route rights runs once.
 // A trip plan (trip.ts planTripOutcome) runs up to 18 searches (the direct route and two per bank), and a walk that is
 // planned again (an off-plan landing, a retry, the next run of a script) repeats them all. In one process a repeated
-// plan with a bank takes 2 ms with the cache against 65 to 395 ms without it (tools/measure/route-plan-repeat.ts).
+// plan with a bank takes 2 ms with the cache against 65 to 395 ms without it.
 // The route service also keeps whole plans (plan-cache.ts).
 //
 // The key holds what a route search reads from the account (routeRightsKey). A search that ran out of budget is not

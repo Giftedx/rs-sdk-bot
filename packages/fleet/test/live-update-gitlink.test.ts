@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gitIn } from '../src/live-update/inspect';
+import { gitIn } from '../src/git';
 import { moveVendor, planGitlinkMove, SDK, SDK_PATCH } from '../src/live-update/vendor';
 
 const roots: string[] = [];

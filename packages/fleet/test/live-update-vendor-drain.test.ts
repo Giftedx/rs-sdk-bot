@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { statusReadDirs } from '../../core/src/practice-paths';
 import { RECOVERY_SCRIPT } from '../../core/src/session-recovery-permit';
 import { workerLaunchers } from '../../core/src/worker-release';
-import { gitIn } from '../src/live-update/inspect';
+import { gitIn } from '../src/git';
 import { LIVE_SERVER } from '../src/live-update/plan';
 import { plannedVendorRelease, runLiveUpdateCli } from '../src/live-update/reload';
 import { SDK, SDK_PATCH } from '../src/live-update/vendor';

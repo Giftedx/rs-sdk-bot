@@ -652,6 +652,8 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.axe, 1);
         // A started quest owns these two already, and then the guild has nothing more to give (legendsGuildDone).
         addIfAvail(out, bank, LEGENDS_ITEMS.map, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.comp, 1);
+        addIfAvail(out, bank, LEGENDS_ITEMS.bull, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.machete, 1);
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 5);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 20);
@@ -772,9 +774,22 @@ export function watchGujuoMeditation(texts: readonly string[]) {
     };
 }
 
-/** The guild's part of the quest is done: Radimus gave the notes, and the cupboard the machete. */
+// What a segment fetches from the bank and cannot do without; a list is a choice. The rune wall and the winch keep what they
+// took, so the kits name no placed rune and no rope.
+const LEGENDS_KIT_NEEDS: Readonly<Record<'A' | 'B' | 'C', ReadonlyArray<number | readonly number[]>>> = {
+    A: [LEGENDS_ITEMS.axe, [LEGENDS_ITEMS.map, LEGENDS_ITEMS.comp]],
+    B: [LEGENDS_ITEMS.comp, LEGENDS_ITEMS.machete, LEGENDS_ITEMS.lockpick, MINING_PICKAXES_DESC, LEGENDS_ITEMS.law,
+        [LEGENDS_ITEMS.bowl, LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure, LEGENDS_ITEMS.bar], ...LEGENDS_GEM_PAIRS.map(([cutId]) => cutId)],
+    C: [LEGENDS_ITEMS.comp, LEGENDS_ITEMS.machete, LEGENDS_ITEMS.lockpick, MINING_PICKAXES_DESC, [LEGENDS_ITEMS.bowlBless, LEGENDS_ITEMS.bowlPure],
+        LEGENDS_ITEMS.seedsGerm, LEGENDS_ITEMS.orb, LEGENDS_ITEMS.water, LEGENDS_ITEMS.cosmic],
+};
+/** The pack holds the segment's kit: a run that stopped after the bank trip goes on without a second one. */
+export const legendsKitHeld = (seg: 'A' | 'B' | 'C', has: (id: number) => boolean): boolean =>
+    LEGENDS_KIT_NEEDS[seg].every(need => typeof need === 'number' ? has(need) : need.some(id => has(id)));
+
+/** The guild's part of the quest is done: Radimus gave the notes (the finished map replaces them), and the cupboard the machete. */
 export function legendsGuildDone(has: (id: number) => boolean): boolean {
-    return has(LEGENDS_ITEMS.map) && has(LEGENDS_ITEMS.machete);
+    return (has(LEGENDS_ITEMS.map) || has(LEGENDS_ITEMS.comp)) && has(LEGENDS_ITEMS.machete);
 }
 
 /** Captain Barnaby's quay in Ardougne. */
@@ -910,7 +925,7 @@ export function legendsFightLog(label: string, names: Readonly<Record<number, st
 // Its parts join only through quest locs that the route data has no edge for: the bookcase and crevice, the lock gate,
 // 3 boulders, the strength gate, the jagged wall and the rune wall. A run that stopped inside one part cannot walk out
 // (live HaggisIron plan-61: "no route" from 2788,9296 to Yanille bank in 231 ms, three times).
-export type LegendsCaveStep = 'none' | 'gemWall' | 'jagged' | 'trials' | 'crevice' | 'exit' | 'unknown';
+export type LegendsCaveStep = 'none' | 'winch' | 'gemWall' | 'jagged' | 'trials' | 'crevice' | 'octagram' | 'exit' | 'unknown';
 export const LEGENDS_CAVE_TILES = {
     exit: { x: 2773, z: 9341 },
     runeSide: { x: 2789, z: 9296 },
@@ -921,26 +936,49 @@ export function inLegendsTrialCave(p: { x: number; z: number; level?: number }):
     return (p.level ?? 0) === 0 && p.x >= 2740 && p.x <= 2830 && p.z >= 9280 && p.z <= 9350;
 }
 // The gem room behind the rune wall: the wall's door lands the player at 2774,9301 (quest_legends.rs2 enter_marked_wall).
-export const inLegendsGemRoom = (p: { x: number; z: number }) => p.x <= 2775 && p.z <= 9302;
+// Its north end is the magic gate at 2762,9313, and the winch room lies behind the gate.
+export const inLegendsGemRoom = (p: { x: number; z: number }) => p.x <= 2775 && p.z <= 9315;
+/** Ungadulu's ring of flames (configs/legends_zones.dbrow legends_fire_wall_correct). */
+export const inLegendsOctagram = (p: { x: number; z: number }) => (p.x >= 2789 && p.x <= 2796 && p.z >= 9325 && p.z <= 9332)
+    || (p.x >= 2788 && p.x <= 2797 && p.z >= 9328 && p.z <= 9329) || (p.x >= 2792 && p.x <= 2793 && p.z >= 9324 && p.z <= 9333);
+/** The Kharazi jungle with the rows of its tree belt (z 2937 to 2939). */
+export const inLegendsJungle = (p: { x: number; z: number; level?: number }) =>
+    (p.level ?? 0) === 0 && p.x >= 2752 && p.x <= 2960 && p.z >= 2880 && p.z < 2940;
+/** The Viyeldi caves under the winch, from the ledge at the rope to the pools south of the barrier. */
+export const inLegendsLowerCaves = (p: { x: number; z: number; level?: number }) =>
+    (p.level ?? 0) === 0 && p.x >= 2368 && p.x <= 2431 && p.z >= 4672 && p.z <= 4740;
 // The next step out of the trial cave, from the part the player stands in. `canWalk` answers whether a tile can be walked
 // to from here with no quest loc. The steps are the script's own return path: wall out, jagged back, the trials back
 // (strength gate, boulders, lock gate, crevice), then the cave exit.
 export function legendsCaveEscapeStep(p: { x: number; z: number; level?: number }, canWalk: (x: number, z: number) => boolean): LegendsCaveStep {
     if (!inLegendsTrialCave(p)) return 'none';
     if (inLegendsGemRoom(p)) return 'gemWall';
+    if (inLegendsOctagram(p)) return 'octagram';
     const t = LEGENDS_CAVE_TILES;
-    if (canWalk(t.exit.x, t.exit.z)) return 'exit';
-    if (canWalk(t.runeSide.x, t.runeSide.z)) return 'jagged';
+    // A path to the player's own tile is empty, and an empty path reads as no path.
+    const reach = (to: { x: number; z: number }) => (p.x === to.x && p.z === to.z) || canWalk(to.x, to.z);
+    if (reach(t.exit)) return 'exit';
+    if (reach(t.runeSide)) return 'jagged';
+    if (p.x <= 2770 && p.z >= 9316 && p.z <= 9334) return 'winch';
     // Between the boulders the player stands on no tile that reaches another part.
-    if (canWalk(t.strGate.x, t.strGate.z) || (p.x >= 2805 && p.x <= 2813 && p.z >= 9314 && p.z <= 9331)) return 'trials';
-    if (canWalk(t.creviceIn.x, t.creviceIn.z)) return p.z < 9332 ? 'trials' : 'crevice';
+    if (reach(t.strGate) || (p.x >= 2805 && p.x <= 2813 && p.z >= 9314 && p.z <= 9331)) return 'trials';
+    if (reach(t.creviceIn)) return p.z < 9332 ? 'trials' : 'crevice';
     return 'unknown';
 }
-// A run that stopped inside the trials before the Book of Binding, holding the blessed golden bowl (pure water or empty),
-// resumes at the rune wall instead of segment A: the quest is at stage 10 and the wall keeps the runes already placed
-// (%legends_bits).
-export function legendsWallResume(p: { x: number; z: number; level?: number }, step: LegendsCaveStep, hasBlessedBowl: boolean, hasBook: boolean): boolean {
-    return inLegendsTrialCave(p) && step !== 'none' && step !== 'exit' && hasBlessedBowl && !hasBook;
+/**
+ * How many trials of the cave lie behind the player on the way in: 0 in the entry room, 1 behind the bookcase, 2 behind
+ * the lock gate, 3 behind the strength gate, 4 behind the jagged wall, 5 behind the rune wall, 6 behind the magic gate.
+ * A resumed run starts at the next one.
+ */
+export function legendsCaveDepth(p: { z: number }, step: LegendsCaveStep): number {
+    switch (step) {
+        case 'crevice': return 1;
+        case 'trials': return p.z > 9313 ? 2 : 3;
+        case 'jagged': return 4;
+        case 'gemWall': return 5;
+        case 'winch': return 6;
+        default: return 0;
+    }
 }
 
 // The %legendsquest stage that the journal shows (quests/quest_legends/scripts/legends_journal.rs2). The journal adds a
@@ -948,6 +986,9 @@ export function legendsWallResume(p: { x: number; z: number; level?: number }, s
 // 35-40 reads 35. The script reads the journal when LEG_FROM is unset (benches extra:legends-journal-resume-b2,
 // extra:legends-journal-resume-d2 and extra:legends-journal-resume-e).
 const LEGENDS_JOURNAL_STAGES: ReadonlyArray<readonly [number, RegExp]> = [
+    [65, /I still have one training session/i],
+    [60, /I still have two training session/i],
+    [55, /I still have three training session/i],
     [50, /I've handed the totem pole and map over to Radimus/i],
     [45, /Gujuo gave me a fine gilded totem pole|Perhaps Gujuo can call his people together now/i],
     [35, /I fought Nezikchened and finally defeated him|eventually defeated Nezikchened/i],
@@ -982,14 +1023,15 @@ export function legendsJournalStage(body: string): number | undefined {
     return LEGENDS_JOURNAL_STAGES.find(([, re]) => re.test(text))?.[0];
 }
 
-// The segment that a journal stage starts, and the switch of its later start: the stages where a segment of
-// quest-legends.ts begins (the presets quest_legends_b to _e). Another stage has no entry.
-export type LegendsJournalEntry = { from: 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B_BOWL' | 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
-const LEGENDS_JOURNAL_ENTRIES: Readonly<Record<number, LegendsJournalEntry>> = {
-    5: { from: 'B' }, 8: { from: 'B', env: 'LEG_B_BOWL' }, 11: { from: 'B', env: 'LEG_B2' }, 12: { from: 'C' }, 14: { from: 'C', env: 'LEG_C2' },
-    20: { from: 'D' }, 21: { from: 'D', env: 'LEG_D_WATER' }, 30: { from: 'D', env: 'LEG_D2' }, 32: { from: 'D', env: 'LEG_D2' }, 45: { from: 'E' },
-};
-export const legendsJournalEntry = (stage: number): LegendsJournalEntry | undefined => LEGENDS_JOURNAL_ENTRIES[stage];
+// The segment that plays a journal stage, and the switch of its later start. Every stage has a segment, because a run can
+// stop at each of them: segment A asks Radimus for the notes that a later stage has already traded in. The segments of
+// quest-legends.ts leave out the steps of the earlier stages themselves.
+export type LegendsJournalEntry = { from: 'A' | 'B' | 'C' | 'D' | 'E'; env?: 'LEG_B_BOWL' | 'LEG_B2' | 'LEG_C2' | 'LEG_D2' | 'LEG_D_WATER' };
+const LEGENDS_JOURNAL_ENTRIES: ReadonlyArray<readonly [number, LegendsJournalEntry]> = [
+    [45, { from: 'E' }], [30, { from: 'D', env: 'LEG_D2' }], [21, { from: 'D', env: 'LEG_D_WATER' }], [20, { from: 'D' }], [14, { from: 'C', env: 'LEG_C2' }],
+    [12, { from: 'C' }], [11, { from: 'B', env: 'LEG_B2' }], [10, { from: 'B' }], [8, { from: 'B', env: 'LEG_B_BOWL' }], [5, { from: 'B' }], [0, { from: 'A' }],
+];
+export const legendsJournalEntry = (stage: number): LegendsJournalEntry => LEGENDS_JOURNAL_ENTRIES.find(([first]) => stage >= first)![1];
 
 // boulder_legends is a size=2 NPC with blockwalk=all occupying [bx..bx+1, bz..bz+1] (quest_legends.npc:444-455).
 // LiteClient local pathfinding ignores NPC collision, so walking directly from (2387,4691) to pushStand (2388,4689)

@@ -10,6 +10,7 @@
 // the cached state.
 //
 // One independent stage from a traced session: --probe smith-15-unlock --hydrate-from <seed directory> --seed 9
+// The same stage stopped at logged-in tick n and entered again: --cut-tick <n> [--cut-tasks <k>] (cut-row.ts)
 // Usage: bun scripts/measure/route-chain.ts [route] [--seed n | --seeds 7,8,9 [--seed-jobs n]] [--from <id>] [--to <id>]
 //          [--no-cache] [--verify] [--trace] [--no-speculate] [--fast-sim] [--guess-slice i/n] [--set KEY=value]...
 // --from reruns from that segment on and takes the segments before it from the cache (they must be there); --trace
@@ -356,6 +357,9 @@ export function probeDeadline(start: number, limit = '90000'): number {
   if (!Number.isSafeInteger(ms) || ms <= 0) throw Error('Invalid probe BENCH_TIMEOUT_MS');
   return start + Math.min(ms, 90_000);
 }
+
+// A cut stage plays its first entry, the logout and the whole second entry: slayer-99 at 60% is 72,000 ticks.
+const CUT_PROBE_MS = 12 * 60_000;
 
 export async function withinProbeDeadline<T>(deadline: number, run: () => Promise<T>, stop: () => Promise<void>) {
   const left = deadline - Date.now();
@@ -1161,7 +1165,8 @@ if (import.meta.main) {
   const requestedProbe = argv.includes('--probe');
   const probe = value('--probe');
   const [probeFrom, probeTo] = probe?.split('..') ?? [];
-  const deadline = probe ? probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS) : undefined;
+  const cutTick = value('--cut-tick'), cutTasks = value('--cut-tasks');
+  const deadline = !probe ? undefined : cutTick ? Date.now() + CUT_PROBE_MS : probeDeadline(Date.now(), process.env.BENCH_TIMEOUT_MS);
   if (requestedProbe) {
     // A probe takes two case settings: IRONMAN_ELIGIBLE=1 (the Iron Man guards and the end-save status check) and
     // ROUTE_PLAN_DELAY_MS=<n> (live route-service plan latency, route-plan.ts planDelayMs).
@@ -1170,8 +1175,13 @@ if (import.meta.main) {
     process.env.BENCH_SKIP_PLANNERS = '1';
     if (!/^[a-z0-9-]+(?:\.\.[a-z0-9-]+)?$/.test(probe) || probeFrom === probeTo || process.env.IRONMAN_AUDIT_SAVES === '1' && probeTo)
       throw Error('Expected --probe <stage> or --probe <first>..<last>');
+    if (cutTick) {
+      if (probeTo) throw Error('A cut needs one stage: --probe <stage> --cut-tick <n>');
+      process.env.PRACTICE_CUT_TICK = cutTick;
+      process.env.PRACTICE_CUT_TASKS = cutTasks ?? '';
+    }
     pinProbeSettings(sets, !!probeTo);
-  }
+  } else if (cutTick || cutTasks) throw Error('--cut-tick needs --probe <stage>');
   if (parallelCheckpoints && noCache) throw new Error(PARALLEL_CHECKPOINTS_NO_CACHE);
   if (fastSim && !sets.some(s => s.startsWith('SIM_NPC_NEAR='))) sets.push('SIM_NPC_NEAR=96');
   const name = argv.shift() ?? 'ironman-plan-stages';

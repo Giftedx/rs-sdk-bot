@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
     DAEMONS,
-    LIVE_UPDATE_GIT_TIMEOUT_MS,
+    GIT_TIMEOUT_MS,
     SDK,
     SDK_PATCH,
     addedPreloads,
@@ -226,8 +226,7 @@ describe('fleet live-update facade', () => {
             'HEAD:packages/x/package.json': pkg({}), 'origin/master:packages/x/package.json': pkg({}, { zod: '2' }),
         };
         const fake = (...a: string[]) => {
-            if (a[0] === 'rev-parse') return { ok: true, out: 'master' };
-            if (a[0] === 'rev-list') return { ok: true, out: a[2]!.startsWith('HEAD..') ? '1' : '0' };
+            if (a[0] === 'rev-list') return { ok: true, out: a.at(-1) === 'HEAD...origin/master' ? '0\t1' : '0\t0' };
             if (a[0] === 'diff') return { ok: true, out: 'package.json\0packages/x/package.json\0' };
             if (a[0] === 'status') return { ok: true, out: '' };
             if (a[0] === 'show' && a[1]! in shown) return { ok: true, out: shown[a[1]!]! };
@@ -303,7 +302,7 @@ describe('fleet live-update facade', () => {
     });
 
     test('bounds synchronous git and fleet-agent subprocess calls with timeouts and non-interactive git env', async () => {
-        expect(LIVE_UPDATE_GIT_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
+        expect(GIT_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
         expect(AGENT_SUBPROCESS_TIMEOUT_MS).toBeGreaterThanOrEqual(30_000);
 
         const dir = scratch();
@@ -313,14 +312,14 @@ describe('fleet live-update facade', () => {
         expect(probe.ok).toBe(true);
 
         const seenCalls: Array<{ cmd: readonly string[]; timeout?: number; windowsHide?: boolean; env?: Record<string, string | undefined> }> = [];
-        const spyGit = gitIn(dir, LIVE_UPDATE_GIT_TIMEOUT_MS, ((cmd: readonly string[], opts?: any) => {
+        const spyGit = gitIn(dir, GIT_TIMEOUT_MS, ((cmd: readonly string[], opts?: any) => {
             seenCalls.push({ cmd, timeout: opts?.timeout, windowsHide: opts?.windowsHide, env: opts?.env });
             return { exitCode: null, stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) } as any;
         }) as any);
         const timed = spyGit('status');
-        expect(timed).toEqual({ ok: false, out: `git timed out after ${LIVE_UPDATE_GIT_TIMEOUT_MS}ms` });
+        expect(timed).toEqual({ ok: false, out: `git timed out after ${GIT_TIMEOUT_MS}ms` });
         expect(seenCalls).toHaveLength(1);
-        expect(seenCalls[0]!.timeout).toBe(LIVE_UPDATE_GIT_TIMEOUT_MS);
+        expect(seenCalls[0]!.timeout).toBe(GIT_TIMEOUT_MS);
         expect(seenCalls[0]!.windowsHide).toBe(true);
         expect(seenCalls[0]!.env?.GIT_TERMINAL_PROMPT).toBe('0');
         expect(seenCalls[0]!.env?.GCM_INTERACTIVE).toBe('Never');
@@ -331,14 +330,14 @@ describe('fleet live-update facade', () => {
             spawnSync: ((cmd: readonly string[], opts?: any) => {
                 reloadCalls.push({ cmd, timeout: opts?.timeout, windowsHide: opts?.windowsHide, env: opts?.env });
                 if (cmd.includes('rev-parse')) return { exitCode: 0, stdout: Buffer.from('master\n'), stderr: Buffer.alloc(0) } as any;
-                return { exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from('fetch stopped') } as any;
+                return { exitCode: 1, stdout: Buffer.alloc(0), stderr: Buffer.from('no answer') } as any;
             }) as any,
         });
         expect(cliCode).toBe(1);
-        expect(lines[0]).toContain('live-update fetch:');
+        expect(lines).toEqual(['RESULT fail live-update ls-remote: no answer']);
         expect(reloadCalls.length).toBeGreaterThanOrEqual(2);
         for (const c of reloadCalls) {
-            expect(c.timeout).toBe(LIVE_UPDATE_GIT_TIMEOUT_MS);
+            expect(c.timeout).toBe(GIT_TIMEOUT_MS);
             expect(c.windowsHide).toBe(true);
             expect(c.env?.GIT_TERMINAL_PROMPT).toBe('0');
         }
@@ -427,7 +426,7 @@ describe('fleet live-update facade', () => {
         writeFileSync(join(clone, 'dir'), 'local blocker\n');
         const git = gitIn(clone);
         const collisionCheckout = readCheckout(git, clone, 'origin/master');
-        const collisionPlan = planUpdate({ ...collisionCheckout, holds: [], heldFiles: [] });
+        const collisionPlan = planUpdate({ ...collisionCheckout, branch: 'master', holds: [], heldFiles: [] });
         expect(collisionPlan.action).toBe('wait');
         if (collisionPlan.action === 'wait') expect(collisionPlan.reason).toContain('dir');
 
@@ -437,7 +436,7 @@ describe('fleet live-update facade', () => {
         writeFileSync(join(clone, 'dir', 'child.txt'), 'child\n');
         writeFileSync(join(clone, 'flat.txt'), 'flat\n');
         const cleanCheckout = readCheckout(git, clone, 'origin/master');
-        const cleanPlan = planUpdate({ ...cleanCheckout, holds: [], heldFiles: [] });
+        const cleanPlan = planUpdate({ ...cleanCheckout, branch: 'master', holds: [], heldFiles: [] });
         expect(cleanPlan.action).toBe('update');
         if (cleanPlan.action === 'update') {
             expect(cleanPlan.adopt.map(d => d.path).sort()).toEqual(['dir/child.txt', 'flat.txt']);

@@ -14,6 +14,10 @@ test('dashboard source changes reload its collector or publisher without a fleet
  expect(reloadsFor(['packages/dashboard/client-shell.js'],closures)).toEqual([]);
 });
 
+test('a change of game code restarts neither the dashboard nor its publisher',()=>{
+ for(const name of ['dashboard','dashboard-publish'])expect(importClosure(DAEMONS[name]!,root).filter(f=>/^scripts\/|^packages\/workers\/src\/(?!contracts)/.test(f))).toEqual([]);
+});
+
 test('the collector releases its listener before starting the replacement from its source checkout',async()=>{
  const source=readFileSync(join(root,'packages/dashboard/server.ts'),'utf8');
  const code=source.slice(source.indexOf('const reloadTimer = setInterval('),source.indexOf('// The listening host'));
