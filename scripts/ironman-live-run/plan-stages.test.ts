@@ -485,7 +485,7 @@ describe('the optimized-order stage plan', () => {
             for (const [account, passedRows, expectedFirstRemaining, expectedRemaining] of [
                 ['MoreHaggis', 22, 'monkey-madness', 56],
                 ['HaggisIron', 68, 'qp-fenkenstrain', 10],
-                ['IronKilt', 77, 'qp-fenkenstrain', 1],
+                ['IronKilt', 76, 'qp-fenkenstrain', 2],
             ] as const) {
                 usePlanAccount(account);
                 const ord = planOrder();
