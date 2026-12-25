@@ -89,8 +89,10 @@ function maybeScanProcs() {
 
 // ---------- pull requests: the bot repository's open and lately merged PRs (gh), every 5 minutes ----------
 // The hosted publisher fetches the same list; the local page reads it from here.
-let prRows: any[] = [], prsRefreshing = false;
+let prRows: any[] = [], prsAt = 0, prsRefreshing = false;
 const getPrRows = () => prRows;
+// The time of the last good answer. A failed call keeps the old list, so its age tells if the list is still true.
+const getPrsAt = () => prsAt;
 async function refreshPrs() {
     if (prsRefreshing) return; // a gh call held on a dead socket must not stack a second one
     prsRefreshing = true;
@@ -106,6 +108,7 @@ async function refreshPrs() {
     };
     try {
         prRows = [...await list('open', '50'), ...await list('merged', '15')].map(r => ({ number: r.number, title: String(r.title ?? ''), branch: String(r.headRefName ?? ''), state: String(r.state ?? ''), draft: r.isDraft === true, updatedAt: String(r.updatedAt ?? ''), author: String(r.author?.login ?? ''), url: String(r.url ?? '') }));
+        prsAt = Date.now();
     } catch { /* gh missing or offline: keep the last list */ } finally { prsRefreshing = false; }
 }
 
@@ -114,6 +117,7 @@ export {
     getBuildMs,
     getCpuPct,
     getPrRows,
+    getPrsAt,
     maybeScanProcs,
     procs,
     refreshPrs,

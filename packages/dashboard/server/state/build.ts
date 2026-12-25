@@ -18,6 +18,7 @@ import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, e
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
 import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
+import { pageNeeds } from './needs';
 import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
 import { events, flows, phaseSince, practiceNames, rate, readStatuses, spark } from './statuses';
@@ -366,6 +367,7 @@ function buildState() {
     return {
         now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
         coordination: brainState,
+        needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
         results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name),nativeProof:resultProof(r,proofs) })), scripts: scripts(proofs), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(), mainPlan: haggisPlan(),
         capacity: capacityState(sw,sys.freeGB,now),
