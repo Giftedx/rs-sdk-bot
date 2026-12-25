@@ -2920,7 +2920,8 @@ export type EntranaGlassOptions = {
     waitRespawn: boolean;
     /**
      * Log out at the empty shore until the picked seaweed is back, then fill the batch (SEAWEED_RELOG=1). The loop then
-     * sweeps the shore from its east end and cooks on the range of the open house.
+     * sweeps the shore from its east end and cooks on the range of the open house. Bench: extra:craft-entrana-glass-relog-99
+     * against extra:craft-entrana-glass-99 and extra:craft-entrana-glass-telegrab-99.
      */
     relogRespawn: boolean;
     /** Seaweed a cycle (SEAWEED_BATCH, default BUCKETS). More than the buckets hold goes to the sandpit and the furnace again. */

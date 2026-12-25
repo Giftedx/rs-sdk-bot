@@ -1,8 +1,8 @@
 // A bench run of the Entrana glass loop that is stopped and started again: at each of the STOPS (logged-in ticks of the
 // whole run) the worker gets a stop, the account logs out, and a new login starts the worker with the same settings.
-// The default stops are 25, 50 and 75 percent of the ticks of extra:craft-flax-relog-row.
-// With RIVAL=<bot> a second account makes glass at the same shore for the whole run, with the plain settings. The world
-// runs on with it while the first account is logged out.
+// The default stops are 25, 50 and 75 percent of the ticks of extra:craft-flax-relog-row (extra:craft-flax-relog-stops).
+// With RIVAL=<bot> (extra:craft-flax-relog-rival) a second account makes glass at the same shore for the whole run, with
+// the plain settings. The world runs on with it while the first account is logged out.
 // RESULT ok when the goal is reached and the account came to the island once with one kit (the pipe and the buckets).
 // Usage: bun scripts/measure/entrana-glass-stops.ts <bot> [STOPS=2055,4110,6165] [RIVAL=<bot>] [KEY=value of the glass worker ...]
 import { chainTick, finish, latestSession, openBot, settle } from '../../packages/core/src/bot';
