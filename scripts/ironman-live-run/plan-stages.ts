@@ -52,6 +52,9 @@ export interface RowStep {
     /** With trains: the step also makes these items, so at the level it is skipped only when the account owns each
      *  count (the ids of one entry add up; bank, pack and gear of a status with a bank read). */
     trainsOutputs?: ReadonlyArray<{ ids: readonly number[]; min: number }>;
+    /** With trains: the step ends gnome laps that a stop cut off. It runs only while the account stands on that course, below
+     *  the level or on a platform, which has no way to a bank. */
+    onGnomeCourse?: true;
     /** The step makes one of these item ids: it is skipped when the account holds any of them (pack, bank or worn). */
     skipIfOwnedIds?: number[];
     /** With skipIfOwnedIds: the step is skipped only when the account owns at least this many of them together
@@ -1515,8 +1518,10 @@ const lighthouseExit = (spec: StepRow): StepRow => {
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
 const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_STEP) ? spec : { ...spec, steps: [...spec.steps, AGILITY_99_STEP] });
-/** The Agility that The Grand Tree needs, on the course beside the spirit tree of its stronghold: two laps and four obstacles. */
-export const AGILITY_25_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 25 } };
+/** The rest of the laps of The Grand Tree (quest-grandtree.ts GT_COURSE) after a stop on the course. */
+export const AGILITY_25_STEP: RowStep = {
+    text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000 AGI_END_GROUND=1', trains: { skill: 'Agility', level: 25 }, onGnomeCourse: true,
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1564,10 +1569,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'flax-bowstrings': spec => ({ ...stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), checkSaves: stringCheck(ALL_BOW_STRINGS) }),
     },
     // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
-    // needs Agility 25, and laps of the Wilderness course on the way from Lundail give the rest of the Agility pick.
+    // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.
     'two-smithing-picks': {
         'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
-        'grand-tree': spec => ({ ...spec, steps: [AGILITY_25_STEP, ...spec.steps] }),
+        'grand-tree': spec => { const row = stepSetting(spec, ' sweep grandtree ', 'GT_COURSE=1'); return { ...row, steps: [AGILITY_25_STEP, ...row.steps] }; },
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
         'qp-troll-chain': agilityTo99,
     },

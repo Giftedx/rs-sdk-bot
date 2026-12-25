@@ -114,6 +114,7 @@ export function agilityOptions(
         entryTicks: integer(env.AGI_ENTRY_TICKS, 2000, 100000),
         potion: env.AGI_POTION === '1',
         weave: env.AGI_WEAVE !== '0',
+        ...(env.AGI_END_GROUND === '1' ? { endOnGround: true } : {}),
         ...(env.AGI_ALCH_IDS ? { alchIds: env.AGI_ALCH_IDS.split(',').map(Number).filter(n => Number.isSafeInteger(n) && n > 0) } : {}),
     };
 }
@@ -121,7 +122,7 @@ export function agilityOptions(
 export function agilityPreflight(o: AgilityOptions, base: number, current: number): string | null {
     if (o.course === 'ape-atoll') return 'ape-atoll agility course is unsupported on this rev-289 server';
     if (!Number.isFinite(base) || base < 1 || !Number.isFinite(current) || current < 1) return 'agility state unknown';
-    if (base >= o.target && !o.stopOnMaxLaps) return 'already at target';
+    if (base >= o.target && !o.stopOnMaxLaps && !o.endOnGround) return 'already at target';
     if (o.course === 'barbarian' && (current < 35 || o.barcrawl !== 2)) {
         return 'barbarian requires level 35 and observed completed Barcrawl';
     }

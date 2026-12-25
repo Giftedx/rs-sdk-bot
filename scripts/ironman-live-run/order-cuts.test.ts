@@ -236,9 +236,13 @@ describe('the cuts of an account order', () => {
         const cuts = ['two-smithing-picks'];
         expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));
         expect(parseStep(texts('tourist-trap', cuts)[0]!).env.TOURIST_TRAP_PICKS).toBe('smithing,smithing');
-        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, ...texts('grand-tree', [])]);
-        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) - 1 })).run).toBe(true);
-        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) })).run).toBe(false);
+        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, `${texts('grand-tree', [])[0]} GT_COURSE=1`]);
+        // The quest plays the laps. The step before it runs only after a stop on the course: below the level, or on a platform.
+        const resumes = (xp: number, pos?: { x: number; z: number; level: number }) => stepDecision(AGILITY_25_STEP, { ...view({ Agility: xp }), pos }).run;
+        const below = xpForLevel(25) - 1, platform = { x: 2484, z: 3420, level: 2 }, ground = { x: 2487, z: 3420, level: 0 };
+        expect([resumes(below), resumes(below, { x: 2616, z: 3332, level: 0 }), resumes(below, platform), resumes(below, ground)]).toEqual([false, false, true, true]);
+        expect([resumes(xpForLevel(25), platform), resumes(xpForLevel(25), ground)]).toEqual([true, false]);
+        expect(stepDecision(AGILITY_25_STEP, null).run).toBe(false);
         // The laps count from the Agility XP of the account, and the setting and the last step stand once beside trials-late.
         for (const own of [cuts, ['trials-late', ...cuts]]) {
             const trip = texts('magic-alch-lundail', own).find(t => t.includes('lundail-laws.ts'))!;
