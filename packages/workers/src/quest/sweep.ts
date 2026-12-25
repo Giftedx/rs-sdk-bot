@@ -903,13 +903,13 @@ export function sweepReserveLaws(
     return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
 }
 
-/** Prince Ali Rescue leaves the laws of the chain's next quests: each of its four Lumbridge Teleports saves about 40 ticks,
- *  and the two laws of Clock Tower's Ardougne Teleport about 380. Without a law the quest walks. */
-export function princeLawNeeds(base: Map<number, number>, ownedLaws: number, upcomingQuests: readonly string[], magicLevel: number): void {
-    const free = ownedLaws - reservedUpcomingExitLaws(upcomingQuests, magicLevel);
-    if ((base.get(563) ?? 0) <= free) return;
-    if (free > 0) base.set(563, free);
-    else base.delete(563);
+/** Prince Ali Rescue's four Lumbridge Teleports are optional goods (`food`) and save about 40 ticks each. The two laws of
+ *  Clock Tower's Ardougne Teleport save about 380 and one on the way to the quest saves about 77: these come first. */
+export function princeLawNeeds(food: Map<number, number>, spendableLaws: number): void {
+    const free = spendableLaws - 1;
+    if ((food.get(563) ?? 0) <= free) return;
+    if (free > 0) food.set(563, free);
+    else food.delete(563);
 }
 
 export function fenkRuneHolds(magicLevel: number, env: Readonly<Record<string, string | undefined>> = process.env) {
@@ -2323,7 +2323,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     || shelfShortSinceSeen(account, 'Magic Guild Store', 563, TELE_LAW_TRIM[quest]?.minLaws || 1, GUILD_LAW_RESTOCK_TICKS),
             );
             trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base, lawBuyable);
-            if (quest === 'prince') princeLawNeeds(base, countItems(pack(), 563) + countItems(rows(), 563), upcomingQuests, baseLevel('Magic'));
+            if (quest === 'prince') princeLawNeeds(food, spendableLaws);
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
                 if (spendableLaws > 0) base.set(563, spendableLaws);
                 else base.delete(563);

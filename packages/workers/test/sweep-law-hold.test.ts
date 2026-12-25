@@ -29,15 +29,17 @@ test('a sweep keeps the laws a later row holds out of its teleports', () => {
     expect(Math.max(0, 100 - sweepReserveLaws([], 1, env))).toBe(0);
 });
 
-test('Prince Ali Rescue leaves the two laws of Clock Tower', () => {
-    const left = (owned: number, next = ['cog'], magic = 80) => {
-        const base = new Map([[563, 4], [556, 12]]);
-        princeLawNeeds(base, owned, next, magic);
-        return base.get(563);
+test('Prince Ali Rescue leaves the laws of Clock Tower and one for its own way', async () => {
+    const { needs } = await import('../src/quest/sweep-needs');
+    const { presetFor } = await import('../src/quest/sweep-plan');
+    // The laws of the quest's preset are optional goods, not needs.
+    const optional = needs(presetFor('prince'), true, 'prince');
+    expect(needs(presetFor('prince'), false, 'prince').has(563)).toBe(false);
+    expect(optional.get(563)).toBe(4);
+    const left = (owned: number) => {
+        const food = new Map(optional);
+        princeLawNeeds(food, Math.max(0, owned - sweepReserveLaws(['cog'], 80, { WALK_RESERVE_COUNTS: 'lawrune:1' })));
+        return food.get(563);
     };
-    expect(left(2)).toBeUndefined();
-    expect(left(5)).toBe(3);
-    expect(left(54)).toBe(4);
-    expect(left(4, [])).toBe(4);
-    expect(left(4, ['cog'], 50)).toBe(4);
+    expect([left(2), left(4), left(7), left(54)]).toEqual([undefined, undefined, 3, 4]);
 });
