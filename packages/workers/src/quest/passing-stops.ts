@@ -16,6 +16,12 @@
 // onions and then banks at Draynor, 16 tiles from Aggie. Each stop of this chain runs only when the account owns what
 // the stop before gives, so a missing item costs no walk.
 //
+// Druidic Ritual staged 481 to 866 ticks for a 190-tick quest: a cow, a giant rat, a bear and a chicken, each at its own
+// place. The Knight's Sword opens Wydin's shop, whose shelf holds raw beef, raw chicken and cheese, and passes the rats
+// north of Thurgo. The bears stand on the walk from Falador to Kaqemeex, so the druid sweep kills that one itself.
+// Practice cases: extra:ritual-squire-stops against extra:ritual-squire-no-stops, extra:ritual-door-four-meats, and both
+// orders of the rows in extra:ritual-order.
+//
 // A stop never fails its quest: it logs QUEST_PASSING_STOP and the quest goes on. It does nothing without PASSING_ENV
 // (the plan rows set it), when the consumer quest has started, or when the account owns the items (pack, bank or worn).
 import { accountOf, getWorld } from '../../../core/src/bot';
@@ -270,6 +276,46 @@ export async function hudoStop(q: Handle, keep: number): Promise<void> {
         const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
         return missing.length ? `not bought ${missing.join(',')}` : null;
     });
+}
+
+const RITUAL: Use = { quest: 'Druidic Ritual', count: 1 };
+export const RAW_RAT = 2134;
+/** What the later quests take from Wydin's shelf (port_sarim.inv wydinstore: raw beef 1, raw chicken 1, cheese 3). */
+export const WYDIN_ERRANDS: readonly { id: number; name: RegExp; use: Use }[] = [
+    { id: 2132, name: /^raw beef$/i, use: RITUAL },
+    { id: 2138, name: /^raw chicken$/i, use: RITUAL },
+    { id: 1985, name: /^cheese$/i, use: { quest: "Witch's House", count: 1 } },
+];
+/** The most that the errands cost, and what a pie that burns still needs from the same shop. */
+const WYDIN_ERRAND_COINS = 12, PIE_REMAKE_COINS = 20;
+/** The slots that The Knight's Sword fills after the shop: the blurite, the portrait, the rat meat and a spare. */
+const SQUIRE_PICKUP_SLOTS = 4;
+/** The errands that a quest not yet started needs and the account does not own. */
+export const wydinShort = (flags: Flags, owned: (id: number) => number): typeof WYDIN_ERRANDS =>
+    WYDIN_ERRANDS.filter(i => passingShort(flags, owned(i.id), [i.use]) > 0);
+/** In The Knight's Sword, with Wydin's shop open. An empty shelf is left: the sweep of the later quest kills the animal. */
+export async function wydinStop(q: Handle): Promise<void> {
+    if (!passingStopsOn()) return;
+    const short = wydinShort(flagsOf(q), id => owned(q, id));
+    if (!short.length || freeSlots(q) < short.length + SQUIRE_PICKUP_SLOTS || q.cnt(COINS) < WYDIN_ERRAND_COINS + PIE_REMAKE_COINS) return;
+    await logged('wydin', q, short[0]!.id, async () => {
+        const stock = (id: number): number => ((q.st()?.shop?.shopItems ?? []) as { id: number; count: number }[]).find(i => i.id === id)?.count ?? 0;
+        for (const { id, name } of short) {
+            if (stock(id) === 0) continue;
+            await q.s.bot.buyFromShop(name, 1);
+            await q.waitUntil(() => q.cnt(id) > 0, 4);
+        }
+        const missing = short.filter(i => !q.cnt(i.id)).map(i => i.id);
+        return missing.length ? `not bought ${missing.join(',')}` : null;
+    });
+}
+
+/** Giant rats beside the road from Port Sarim to Thurgo (maps/m46_49.jm2). */
+const THURGO_RATS: Tile = { x: 2999, z: 3194, level: 0 };
+/** On the walk to Thurgo: the rat meat of Druidic Ritual. */
+export async function ratStop(q: Handle): Promise<void> {
+    if (!passingStopsOn() || !passingShort(flagsOf(q), owned(q, RAW_RAT), [RITUAL]) || freeSlots(q) < SQUIRE_PICKUP_SLOTS) return;
+    await logged('thurgo-rat', q, RAW_RAT, () => gatherNear(q, [{ id: RAW_RAT, count: 1, how: 'kill' }], THURGO_RATS, 8));
 }
 
 const COAL = 453;

@@ -76,6 +76,44 @@ function squireCases(): BenchCase[] {
     return [quest('', {}), quest('-runes', runes), quest('-kit', { ...runes, [BUCKET]: 1 }, QUEST_RUNES)];
 }
 
+const RAW_BEEF = 2132, RAW_RAT = 2134, RAW_BEAR = 2136, RAW_CHICKEN = 2138, GLOVES = 1059, CHEESE = 1985;
+const DRUID = 'scripts/aio-quester.ts sweep druid';
+const BALL = `scripts/aio-quester.ts sweep ball ${STRICT_SWEEP_ENV.join(' ')}`;
+/**
+ * Druidic Ritual with the raw meats that The Knight's Sword takes on its way (QUEST_PASSING_STOPS=1, quest/passing-stops.ts
+ * wydinStop and ratStop): the quest itself with the two stops, the ritual from the squire with three meats, from the door of
+ * Witch's House with four, and from the place of the live row with none. The two chains play the rows in both orders.
+ */
+function ritualCases(): BenchCase[] {
+    const levels = { ...LEVELS, Cooking: 99, Magic: 44, Mining: 56 };
+    const bank = { [COINS]: 12_000, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, [LAW]: 86, [AIR]: 200, [WATER]: 20, [FIRE]: 43, 557: 10 };
+    const done = (s: string) => line(s, /RESULT ok herbloreXp=6250 /);
+    const ritual = (name: string, position: { x: number; z: number; level: number }, pack: Readonly<Record<number, number>>, pass: (s: string) => boolean = () => true) =>
+        chain(`extra:ritual-${name}`, [DRUID], {
+            position, skills: { ...levels, Smithing: 82 }, inventory: [...items({ [COINS]: 93, [LAW]: 1, [AIR]: 5, [FIRE]: 1, [BRONZE_PICKAXE]: 1, ...pack }), ...CAKES], bank: items({ ...bank, [BRONZE_PICKAXE]: 0 }).filter(i => i.count > 0),
+        }, s => done(s) && pass(s));
+    const SQUIRE_STOPS = `${SQUIRE} QUEST_PASSING_STOPS=1`;
+    const kit = {
+        position: { x: 3013, z: 3355, level: 0 }, skills: { ...levels, Smithing: 15 }, inventory: items({ ...QUEST_RUNES, [GLOVES]: 1 }),
+        bank: items({ ...bank, [IRON_BAR]: 2, [BUCKET]: 1, 1893: 4 }),
+    };
+    const meats = (s: string) => line(s, /QUEST_PASSING_STOP \{"stop":"wydin","item":2132,"took":1,/) && line(s, /QUEST_PASSING_STOP \{"stop":"thurgo-rat","item":2134,"took":1,/);
+    const stops = chain('extra:ritual-squire-stops', [SQUIRE_STOPS], kit, s => line(s, /MILESTONE 100 /) && meats(s));
+    const door = { x: 2928, z: 3458, level: 0 }, squire = { x: 2977, z: 3343, level: 0 };
+    return [
+        ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 }),
+        ritual('squire-three-meats', squire, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_CHICKEN]: 1 }),
+        // An empty shelf: the sweep kills the cow and the chicken too.
+        ritual('squire-rat-only', squire, { [RAW_RAT]: 1 }),
+        ritual('grand-tree-no-meats', { x: 2482, z: 3481, level: 1 }, {}),
+        chain('extra:ritual-squire-no-stops', [SQUIRE], kit, s => line(s, /MILESTONE 100 /)),
+        stops,
+        ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /)),
+        chain('extra:ritual-order-after-squire', [SQUIRE_STOPS, DRUID, BALL, `${NAILS} GUILD_COAL=1`], kit, s => done(s) && meats(s)),
+        chain('extra:ritual-order-live', [SQUIRE, `${NAILS} GUILD_COAL=1`, BALL], kit),
+    ];
+}
+
 /**
  * The rows in the order of live HaggisNew, with the Lundail trip first, and with the iron of the nail trip mined at the
  * zoo rocks after it. All start at the Ardougne bank after the knights.
@@ -102,4 +140,4 @@ function orderCases(): BenchCase[] {
     ];
 }
 
-export const EARLY_ORDER_BENCH_CASES: readonly BenchCase[] = [...unlockCases(), ...squireCases(), ...orderCases()];
+export const EARLY_ORDER_BENCH_CASES: readonly BenchCase[] = [...unlockCases(), ...squireCases(), ...ritualCases(), ...orderCases()];
