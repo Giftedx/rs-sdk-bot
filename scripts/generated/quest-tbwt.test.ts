@@ -3,7 +3,7 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { cairnClimbState, onCairnIsle, tbwtMeleeChoice } from './quest-tbwt';
+import { cairnClimbState, onCairnIsle, tbwtMeleeChoice, tbwtPutBowAway } from './quest-tbwt';
 
 test('the jogre cave climb needs the message and an observed surface position',async()=>{
  let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
@@ -247,6 +247,20 @@ test('the jogre fight wields the melee weapon that the sweep took (HaggisIron pl
  expect(tbwtMeleeChoice([{ id: 1287, count: 1 }, { id: 841 }], [{ id: 1387 }], lv)).toBe(1287);
  expect(tbwtMeleeChoice([], [{ id: 1333 }], lv)).toBe('worn');
  expect(tbwtMeleeChoice([{ id: 1387 }, { id: 841 }], [], lv)).toBeUndefined();
+});
+
+test('the bow that shot the monkey leaves the hand for the next quests', async () => {
+    // The scimitar in the pack, with the bow and its arrows worn.
+    expect(tbwtMeleeChoice([{ id: 1329 }, { id: 1387 }], [{ id: 841 }, { id: 884, count: 9 }], () => 99)).toBe(1329);
+    const done = async (shot: boolean, blade: boolean) => {
+        const did: string[] = [];
+        await tbwtPutBowAway(shot, async () => { did.push('blade'); return blade; }, async () => { did.push('staff'); });
+        return did;
+    };
+    expect(await done(true, true)).toEqual(['blade']);
+    expect(await done(true, false)).toEqual(['blade', 'staff']);
+    // The strikes came from the staff, which stays.
+    expect(await done(false, true)).toEqual([]);
 });
 
 test('the Cairn Isle climb ends only after the whole 4-tile move west', () => {

@@ -105,6 +105,15 @@ export function tbwtMarinadeDrops(hasVessel: boolean): number[] {
     return hasVessel ? [ITEM.net, ITEM.kji] : [ITEM.pestle];
 }
 
+/**
+ * After the monkey the bow leaves the hand, for the blade of the pack or else the staff. The next quests fight with what is
+ * worn, and the sweep brings 15 arrows: the ghasts of Nature Spirit emptied the quiver (hosted run 51788073570, seeds 7, 8
+ * and 9). Throne of Miscellania gives this bow to Astrid, and it buys another while this one is worn.
+ */
+export async function tbwtPutBowAway(shot: boolean, wieldBlade: () => Promise<boolean>, wieldStaff: () => Promise<void>): Promise<void> {
+    if (shot && !await wieldBlade()) await wieldStaff();
+}
+
 /** Whether Step 5 (Holy Lake fishing + pasting) is still needed after Step 2. */
 export function tbwtNeedsHolyLakeStep(o: { hasVessel: boolean; hasMarinade: boolean; hasJogrePaste: boolean }): boolean {
     return !o.hasVessel || (!o.hasMarinade && !o.hasJogrePaste);
@@ -923,6 +932,7 @@ try {
         }
         if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
         console.log(`TBWT_MONKEY ${JSON.stringify({ by: shoot ? 'bow' : 'strikes', ticks: q.T() - seekFrom })}`);
+        await tbwtPutBowAway(shoot, equipMelee, ensureFireStaff);
     }
     q.milestone('corpse');
     }
