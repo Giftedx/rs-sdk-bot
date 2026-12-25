@@ -2677,7 +2677,7 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  expect(emptyBow([bow], [arrows], 99)).toEqual({ bow, arrows });
  expect(emptyBow([bow], [{ id: 385, count: 1 }], 99)).toEqual({ bow, arrows: undefined });
 
- let tick = 20, equipment: any[] = [], inventory: any[] = [];
+ let tick = 20, equipment: any[] = [], inventory: any[] = [], combat: any = { inCombat: false };
  const sent: string[] = [];
  const ghast = { index: 9, id: 1053, name: 'Ghast', hp: 30, combatLevel: 30, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Attack', opIndex: 2 }] };
  const session: any = {
@@ -2687,7 +2687,7 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
    unequipItem: async (i: any) => { sent.push(`off ${i.id}`); equipment = equipment.filter(k => k !== i); inventory.push(i); return { success: true }; },
   },
   sdk: {
-   getState: () => ({ tick, inGame: true, player: { lifeId: 1, respawnCount: 0, worldX: 3430, worldZ: 3330, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+   getState: () => ({ tick, inGame: true, player: { lifeId: 1, respawnCount: 0, worldX: 3430, worldZ: 3330, level: 0, hp: 99, maxHp: 99, combat },
     skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 998458 }], inventory, equipment, nearbyNpcs: [ghast], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {} }),
    getInventory: () => inventory, getEquipment: () => equipment,
    getDialog: () => ({ isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] }),
@@ -2711,5 +2711,12 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  equipment = []; inventory = [bow, arrows]; sent.length = 0;
  await q.attackNpc(ghast);
  expect(sent[0]).toBe('equip 841');
+ // The ghast hits back, so the client keeps it as the target: only an empty bow asks for a new click.
+ combat = { inCombat: true, targetType: 'npc', targetIndex: 9 };
+ for (const [kit, fights] of [[[bow, worn], true], [[], true], [[bow], false]] as const) {
+  equipment = [...kit]; q.engaged(ghast);
+  expect([q.fighting(ghast), q.engaged(ghast)]).toEqual([fights, fights]);
+ }
+ expect(q.fighting({ index: 8 })).toBe(false);
  await q.dispose();
 });
