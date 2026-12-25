@@ -1,4 +1,4 @@
-// Content-addressed manifest for a route-chain seed run: captures every version tag, harness/patch/vendor digest,
+// Content-addressed manifest for a route-chain seed run: captures every version tag, harness/vendor digest,
 // behavioral environment flag, segment definition signature, and per-segment loaded dependency digest so a later
 // commit or branch can prove input identity in < 1 ms without re-running the chain.
 import { createHash } from 'node:crypto';
@@ -6,7 +6,7 @@ import { SAVE_FINGERPRINT_VERSION } from '../../packages/core/src/player-save';
 import { DEP_CACHE_VERSION, type Deps, type DepSource } from './dep-cache';
 
 export const ROUTE_MANIFEST_FILE = 'route-manifest.json';
-export const ROUTE_MANIFEST_VERSION = 1;
+export const ROUTE_MANIFEST_VERSION = 2;
 
 // Canonical comparable signature for a route-table segment entry (including companion accounts).
 export const segmentSignature = (s: {
@@ -51,7 +51,6 @@ export type RouteManifest = {
   args: string;
   sets: string[];
   harness: Deps;
-  sdkAndPatches: Deps;
   vendorTreeDigest: string;
   env: [string, string][];
   segments: SegmentManifest[];
@@ -86,7 +85,6 @@ export function buildRouteManifest(input: {
   args?: string;
   sets?: readonly string[];
   harness: Deps;
-  sdkAndPatches: Deps;
   vendorTreeDigest: string;
   env?: readonly [string, string][];
   segments: readonly SegmentManifest[];
@@ -94,9 +92,8 @@ export function buildRouteManifest(input: {
   const sets = normalizeSets(input.sets ?? []);
   const env = normalizeEnv(input.env ?? []);
   const harness = sortDeps(input.harness);
-  const sdkAndPatches = sortDeps(input.sdkAndPatches);
   const segments = input.segments.map(s => ({ ...s, deps: sortDeps(s.deps) }));
-  const merged: Deps = { ...harness, ...sdkAndPatches };
+  const merged: Deps = { ...harness };
   for (const seg of segments) {
     for (const [f, d] of Object.entries(seg.deps)) merged[f] = d;
   }
@@ -124,7 +121,6 @@ export function buildRouteManifest(input: {
     args: (input.args ?? '').trim(),
     sets,
     harness,
-    sdkAndPatches,
     vendorTreeDigest: input.vendorTreeDigest,
     env,
     segments,
@@ -141,10 +137,9 @@ export type ManifestCheckTarget = {
   env?: readonly [string, string][];
   segmentSignatures: readonly { key: string; signature: string }[];
   harnessFiles: readonly string[];
-  sdkPatchFiles: readonly string[];
   vendorTreeDigest?: string;
-  // Set true only after proving vendor/rs-sdk submodule gitlink and all sdkPatchFiles match between candidate and target,
-  // so git-blob lookups (which return '-' for paths inside a git submodule) pass for vendor/rs-sdk/ dep entries.
+  // Set true only after proving that candidate and target have the same vendor/rs-sdk gitlink, so git-blob lookups
+  // (which return '-' for paths inside a git submodule) pass for vendor/rs-sdk/ dep entries.
   vendorMatched?: boolean;
   digestOf: (relPath: string) => string;
 };
@@ -152,7 +147,7 @@ export type ManifestCheckTarget = {
 export type ManifestMatchResult = { ok: true } | { ok: false; reason: string };
 
 // Verifies whether a stored passing manifest is provably input-identical to `target`.
-// Fails closed on any version mismatch, failed segment, added/removed harness or patch file,
+// Fails closed on any version mismatch, failed segment, added/removed harness file,
 // segment signature change, env/seed/arg difference, or differing file digest.
 export function manifestMatches(manifest: RouteManifest | null | undefined, target: ManifestCheckTarget): ManifestMatchResult {
   if (!manifest || manifest.manifestVersion !== ROUTE_MANIFEST_VERSION) {
@@ -197,11 +192,6 @@ export function manifestMatches(manifest: RouteManifest | null | undefined, targ
   const haveHarness = Object.keys(manifest.harness).sort();
   if (JSON.stringify(wantHarness) !== JSON.stringify(haveHarness)) {
     return { ok: false, reason: 'harness file set changed' };
-  }
-  const wantSdk = [...new Set(target.sdkPatchFiles)].sort();
-  const haveSdk = Object.keys(manifest.sdkAndPatches).sort();
-  if (JSON.stringify(wantSdk) !== JSON.stringify(haveSdk)) {
-    return { ok: false, reason: 'sdk/patch file set changed' };
   }
   for (const [rel, expected] of Object.entries(manifest.allDeps)) {
     const actual = target.digestOf(rel);

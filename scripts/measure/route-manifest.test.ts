@@ -19,14 +19,13 @@ describe('route-manifest content-addressed verification', () => {
     }
   };
 
-  test('hits when unrelated files change and misses on any dep, harness, patch, signature, seed, env, or version mutation', () => {
+  test('hits when unrelated files change and misses on any dep, harness, SDK, signature, seed, env, or version mutation', () => {
     const dir = mkdtempSync(join(tmpdir(), 'route-manifest-'));
     try {
       mkFiles(dir, {
         'bunfig.toml': 'preload = []\n',
         'harness.ts': 'export const h = 1;',
         'rs-sdk.pin': 'abc123\n',
-        'patches/rs-sdk-working.patch': 'diff1',
         'seg0.ts': 'export const s0 = 1;',
         'seg1.ts': 'export const s1 = 1;',
         'dep-deep.ts': 'export const d = 1;',
@@ -34,15 +33,13 @@ describe('route-manifest content-addressed verification', () => {
         'unrelated.md': 'docs v1',
       });
       const digestOf = (rel: string) => digestFiles(dir, [rel])[rel]!;
-      const harnessFiles = ['bunfig.toml', 'harness.ts'];
-      const sdkPatchFiles = ['patches/rs-sdk-working.patch', 'rs-sdk.pin'];
+      const harnessFiles = ['bunfig.toml', 'harness.ts', 'rs-sdk.pin'];
       const manifest = buildRouteManifest({
         route: 'ironman-plan-stages',
         seed: 7,
         args: '',
         sets: [],
         harness: digestFiles(dir, harnessFiles),
-        sdkAndPatches: digestFiles(dir, sdkPatchFiles),
         vendorTreeDigest: 'vtree-1',
         env: [['SIM_DET', '1']],
         segments: [
@@ -70,7 +67,6 @@ describe('route-manifest content-addressed verification', () => {
           { key: 'extra:route:ironman-plan-stages:01-cook', signature: 'sig1' },
         ],
         harnessFiles,
-        sdkPatchFiles,
         vendorTreeDigest: 'vtree-1',
         digestOf,
       });
@@ -86,7 +82,7 @@ describe('route-manifest content-addressed verification', () => {
       expect(manifestMatches(manifest, { ...baseTarget(), seed: 8 }).ok).toBe(false);
       expect(manifestMatches(manifest, { ...baseTarget(), env: [['SIM_DET', '0']] }).ok).toBe(false);
       expect(manifestMatches(manifest, { ...baseTarget(), vendorTreeDigest: 'vtree-2' }).ok).toBe(false);
-      expect(manifestMatches(manifest, { ...baseTarget(), sdkPatchFiles: [...sdkPatchFiles, 'patches/extra.patch'] }).ok).toBe(false);
+      expect(manifestMatches(manifest, { ...baseTarget(), harnessFiles: [...harnessFiles, 'extra.ts'] }).ok).toBe(false);
       expect(manifestMatches(manifest, {
         ...baseTarget(),
         segmentSignatures: [
@@ -105,6 +101,11 @@ describe('route-manifest content-addressed verification', () => {
       writeFileSync(join(dir, 'data.pack'), '1=coins_mod\n');
       expect(manifestMatches(manifest, baseTarget()).ok).toBe(false);
       writeFileSync(join(dir, 'data.pack'), '1=coins\n');
+
+      // Another SDK pin -> MUST MISS.
+      writeFileSync(join(dir, 'rs-sdk.pin'), 'def456\n');
+      expect(manifestMatches(manifest, baseTarget()).ok).toBe(false);
+      writeFileSync(join(dir, 'rs-sdk.pin'), 'abc123\n');
 
       // Per-segment hydration guard:
       expect(canHydrateSegment(manifest, 'extra:route:ironman-plan-stages:01-cook', 'ch1', 'fp0', digestOf)).not.toBeNull();

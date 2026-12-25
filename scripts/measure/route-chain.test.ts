@@ -398,7 +398,6 @@ describe('cross-branch artifact hydration', () => {
         route: route.name,
         seed: 7,
         harness: digestFiles(repoRoot, ['seg0.ts']),
-        sdkAndPatches: {},
         vendorTreeDigest: 'v1',
         segments: [
           {

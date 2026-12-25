@@ -236,7 +236,7 @@ const OUTPUT_DIR = process.env.BENCH_OUTPUT_DIR ?? '.practice/sim/aio-bench/outp
 const TRACE_DIR = process.env.BENCH_TRACE;
 
 // Kept results: a lockstep case on a fresh engine with one seed gives the same row each time, so the row is stored
-// under a hash of the seed, the fixtures, engine rules, job files, acceptance rules, Q_* environment, vendor patch,
+// under a hash of the seed, the fixtures, engine rules, job files, acceptance rules, Q_* environment, the SDK,
 // and the relative import closures of the bench and worker. The bench closure includes helpers and captured
 // constants used by pass predicates; a function's text alone does not describe its closure. A data file a worker
 // reads at run time (knowledge/, vendor content) is not in the hash: use BENCH_CACHE=0 after such a change.

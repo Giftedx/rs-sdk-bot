@@ -57,9 +57,9 @@ bun tools/worktree-setup.ts --bench
 bun run check-pin
 ```
 
-Setup installs the dependencies, applies the bot's session observer and prepares the practice server. Without it, each command stops with `Cannot find module '../../../vendor/rs-sdk/...'`. The SDK needs LF line endings for the content pack and local accounts.
+Setup installs the dependencies and prepares the practice server. Without it, each command stops with `Cannot find module '../../../vendor/rs-sdk/...'`. The SDK needs LF line endings for the content pack and local accounts.
 
-For an existing clone, preserve any local edits before switching SDK commits. Run `git submodule sync -- vendor/rs-sdk` to use the fork. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
+In an existing clone or worktree, run `bun tools/worktree-setup.ts` after each update that moves the SDK. It moves `vendor/rs-sdk` to the pinned commit and installs its packages again. If a file of the SDK has a local edit, setup names the file and stops. See the [SDK notes](patches/rs-sdk.md) for the upgrade steps.
 
 ## Play your first bot
 
@@ -81,7 +81,7 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun test <changed-files>` | Runs the unit tests of the changed files (CI runs all tests on each pull request) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
-| `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |
+| `bun run check-pin` | Checks that `vendor/rs-sdk` has the commit of `rs-sdk.pin` and of the gitlink, with no local edit |
 | `bun packages/brain/src/shadow-cli.ts` | Full-fleet offline Fleet Brain shadow verification (zero live logins) |
 | `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
@@ -130,13 +130,13 @@ Merge upstream changes into the fork. Keep our optimizations and customizations 
 If a change conflicts with revision 289, resolve the conflict before release.
 
 For each bot build, the Git submodule entry and `rs-sdk.pin` identify the exact SDK commit.
-CI and practice use that commit and the same local patch.
+CI, practice and live play use that commit without a local change. Each change to the SDK goes into the fork.
 Advance both references together when the next SDK build passes its checks.
 
 The [submodule configuration](.gitmodules) identifies the repository that supplies the commit.
-The [SDK notes](patches/rs-sdk.md) describe the local changes.
-Check both before an upgrade. When the fork supplies a local change, remove the duplicate patch after testing it.
-Run `bun run check-pin` to check the selected commit and observer patch.
+The [SDK notes](patches/rs-sdk.md) describe our changes and the upgrade steps.
+Check both before an upgrade.
+Run `bun run check-pin` to check the selected commit.
 Compare the fork with upstream separately to find missing changes.
 
 ## Fleet operations

@@ -91,13 +91,6 @@ export function gitTreeEntry(sha: string, relPath: string, cwd = ROOT): string {
   return r.status === 0 ? r.stdout.trim() : '';
 }
 
-// SDK pin + patch file list at commit `sha` (matches bench-exec.ts sdkAndPatchesFiles() without using HEAD's working tree).
-export function gitSdkPatchFilesAt(sha: string, cwd = ROOT): string[] {
-  const r = spawnSync('git', ['ls-tree', '-r', '--name-only', sha, '--', 'rs-sdk.pin', 'patches'], { cwd, encoding: 'utf8', windowsHide: true });
-  if (r.status !== 0) return [];
-  return lines(r.stdout).filter(f => f === 'rs-sdk.pin' || (f.startsWith('patches/') && f.endsWith('.patch'))).sort();
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The mapping (pure, tested): changed files + closures + route tables -> affected segments.
 
@@ -373,15 +366,13 @@ export async function findModuleRunsAsync(
 // Sound local closure index cache (keyed by HEAD SHA + vendor/rs-sdk gitlink + clean/dirty git status).
 
 export type ClosureCacheSnapshot = {
-  version: 1;
+  version: 2;
   headSha: string;
   vendorGitlink: string;
   closures: Record<string, string[]>;
   entries: Record<string, string[]>;
   caseEntries: string[];
   harness: string[];
-  harnessFiles: string[];
-  sdkPatchFiles: string[];
   routeTableDeps: string[];
   benchCaseLoaderDeps: string[];
   serviceClosure: string[];
@@ -429,7 +420,7 @@ export function planClosureReuse(
   cached: ClosureCacheSnapshot | null,
   state: { headSha: string; vendorGitlink: string; vendorDirty: string; modified: readonly string[]; structural: readonly string[] },
 ): ClosureReusePlan {
-  if (!cached || cached.version !== 1) return { mode: 'miss', reason: 'no valid cache' };
+  if (!cached || cached.version !== 2) return { mode: 'miss', reason: 'no valid cache' };
   if (!state.headSha || cached.headSha !== state.headSha) return { mode: 'miss', reason: 'headSha changed' };
   if (!state.vendorGitlink || cached.vendorGitlink !== state.vendorGitlink) return { mode: 'miss', reason: 'vendor gitlink changed' };
   if (state.vendorDirty.trim().length > 0) return { mode: 'miss', reason: 'vendor working tree dirty' };
@@ -446,8 +437,7 @@ export function planClosureReuse(
   const TOP_LEVEL_SCRIPT_RE = /^scripts\/[^/]+\.ts$/;
   for (const f of state.modified) {
     if (
-      f.startsWith('patches/')
-      || f === 'vendor/rs-sdk'
+      f === 'vendor/rs-sdk'
       || f.startsWith('vendor/rs-sdk/')
       || f.startsWith('packages/core/src/worker-release')
       || structuralSet.has(f)
@@ -473,7 +463,7 @@ function readClosureCache(cacheFile = CLOSURE_CACHE_FILE): ClosureCacheSnapshot 
   if (!existsSync(cacheFile)) return null;
   try {
     const raw = JSON.parse(readFileSync(cacheFile, 'utf8')) as Partial<ClosureCacheSnapshot>;
-    if (raw?.version !== 1 || typeof raw.headSha !== 'string' || !raw.closures || !raw.entries) return null;
+    if (raw?.version !== 2 || typeof raw.headSha !== 'string' || !raw.closures || !raw.entries) return null;
     return raw as ClosureCacheSnapshot;
   } catch {
     return null;
@@ -497,8 +487,6 @@ type LoadedClosures = {
   closures: Map<string, Set<string>>;
   entries: Map<string, Set<string>>;
   harness: Set<string>;
-  harnessFiles: string[];
-  sdkPatchFiles: string[];
   routeTableDeps: Set<string>;
   serviceClosure: Set<string>;
   unreadable: string[];
@@ -515,8 +503,6 @@ async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedCl
       closures: new Map(Object.entries(cached.closures).map(([k, v]) => [k, new Set(v)])),
       entries: new Map(Object.entries(cached.entries).map(([k, v]) => [k, new Set(v)])),
       harness: new Set(cached.harness),
-      harnessFiles: cached.harnessFiles,
-      sdkPatchFiles: cached.sdkPatchFiles,
       routeTableDeps: new Set(cached.routeTableDeps),
       serviceClosure: new Set(cached.serviceClosure),
       unreadable: [],
@@ -524,7 +510,7 @@ async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedCl
     };
   }
 
-  const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles, sdkAndPatchesFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
+  const [{ resolveCaseEntries, benchHarnessFiles, entryClosureFiles }, { releaseFiles }, { benchCases }] = await Promise.all([
     import('../scripts/measure/bench-exec'),
     import('../packages/core/src/worker-release'),
     import('../scripts/measure/aio-bench-cases'),
@@ -560,8 +546,6 @@ async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedCl
       closures,
       entries,
       harness: new Set(cached.harness),
-      harnessFiles: cached.harnessFiles,
-      sdkPatchFiles: cached.sdkPatchFiles,
       routeTableDeps: new Set(cached.routeTableDeps),
       serviceClosure,
       unreadable,
@@ -572,9 +556,7 @@ async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedCl
   const allCases = benchCases();
   const closures = new Map<string, Set<string>>();
   for (const c of allCases) { const cl = closureOf(c.key, resolveCaseEntries(c)); if (cl) closures.set(c.key, cl); }
-  const harnessFiles = benchHarnessFiles().map(rel);
-  const sdkPatchFiles = sdkAndPatchesFiles().map(rel);
-  const harness = new Set([...harnessFiles, ...sdkPatchFiles]);
+  const harness = new Set(benchHarnessFiles().map(rel));
   const serviceClosure = new Set(entryClosureFiles(['packages/core/src/route-service.ts', 'packages/core/src/route-worker.ts']).map(rel));
   const routeTableDeps = new Set(releaseFiles(['scripts/measure/route-cases.ts'], ROOT, memo).map(rel));
   const benchCaseLoaderDeps = new Set(releaseFiles(['scripts/measure/aio-bench-cases.ts'], ROOT, memo).map(rel));
@@ -589,22 +571,20 @@ async function loadClosureData(cacheFile = CLOSURE_CACHE_FILE): Promise<LoadedCl
   // Only persist the baseline cache on a strictly clean working tree with zero unreadable closures.
   if (state.modified.length === 0 && state.structural.length === 0 && state.vendorDirty.length === 0 && unreadable.length === 0) {
     const snapshot: ClosureCacheSnapshot = {
-      version: 1,
+      version: 2,
       headSha: state.headSha,
       vendorGitlink: state.vendorGitlink,
       closures: Object.fromEntries([...closures.entries()].map(([k, s]) => [k, [...s]])),
       entries: Object.fromEntries([...entries.entries()].map(([k, s]) => [k, [...s]])),
       caseEntries: [...caseEntries],
       harness: [...harness],
-      harnessFiles,
-      sdkPatchFiles,
       routeTableDeps: [...routeTableDeps],
       benchCaseLoaderDeps: [...benchCaseLoaderDeps],
       serviceClosure: [...serviceClosure],
     };
     try { writeJsonAtomic(cacheFile, snapshot); } catch { /* cache write is best-effort */ }
   }
-  return { closures, entries, harness, harnessFiles, sdkPatchFiles, routeTableDeps, serviceClosure, unreadable, cacheMode: 'miss' };
+  return { closures, entries, harness, routeTableDeps, serviceClosure, unreadable, cacheMode: 'miss' };
 }
 
 export async function computeImpact(
@@ -841,9 +821,8 @@ export type ReusableRunMatch = {
 };
 
 const TEST_FILE_RE = /\.test\.[cm]?[jt]sx?$/;
-const RUNTIME_OR_DATA_PATH_RE = /^(?:packages\/|scripts\/|knowledge\/|patches\/|vendor\/|rs-sdk\.pin$|bunfig\.toml$|package\.json$|bun\.lock$)/;
-const isPatchOrVendorPath = (f: string) =>
-  f === 'rs-sdk.pin' || f.startsWith('patches/') || f === 'vendor/rs-sdk' || f.startsWith('vendor/rs-sdk/');
+const RUNTIME_OR_DATA_PATH_RE = /^(?:packages\/|scripts\/|knowledge\/|vendor\/|rs-sdk\.pin$|bunfig\.toml$|package\.json$|bun\.lock$)/;
+const isSdkPath = (f: string) => f === 'rs-sdk.pin' || f === 'vendor/rs-sdk' || f.startsWith('vendor/rs-sdk/');
 const isNonTestRuntimePath = (f: string) => RUNTIME_OR_DATA_PATH_RE.test(f) && !TEST_FILE_RE.test(f);
 
 // Content-addressed cross-commit and cross-branch run reuse: finds an existing passing or in-progress plain run of
@@ -852,12 +831,10 @@ const isNonTestRuntimePath = (f: string) => RUNTIME_OR_DATA_PATH_RE.test(f) && !
 //   2. `zero-diff`: in-progress/queued run or pre-manifest completed run whose symmetric git diff against `targetSha`
 //      touches zero files in the conservative static union closure (when `allowCodeZeroDiff` is true, i.e., `targetSha`
 //      is HEAD where `conservativeClosure` was built) OR zero non-test runtime/data paths (when `allowCodeZeroDiff` is
-//      false, e.g., `baseSha` whose closure could contain an import that HEAD removed), and keeps identical vendor/patch
-//      state.
+//      false, e.g., `baseSha` whose closure could contain an import that HEAD removed), and keeps the same SDK.
 //   3. `manifest`: completed passing run whose per-seed route-manifest.json matches `targetSha` via manifestMatches()
-//      (matching DEP_CACHE_VERSION, SAVE_FINGERPRINT_VERSION, harness/SDK/patch sets, vendor submodule gitlink, zero
-//      patch/vendor diff between candSha and targetSha, segment signatures, env, and every loaded/Worker/data file sha256
-//      at `targetSha`).
+//      (matching DEP_CACHE_VERSION, SAVE_FINGERPRINT_VERSION, harness set, vendor submodule gitlink, zero SDK diff
+//      between candSha and targetSha, segment signatures, env, and every loaded/Worker/data file sha256 at `targetSha`).
 export function pickContentAddressedRun(input: {
   runs: readonly RunInfo[];
   route: string;
@@ -865,7 +842,6 @@ export function pickContentAddressedRun(input: {
   targetSha: string;
   segmentSignatures: readonly { key: string; signature: string }[];
   harnessFiles: readonly string[];
-  sdkPatchFiles: readonly string[];
   conservativeClosure: ReadonlySet<string>;
   // True only when `conservativeClosure` was computed at `targetSha` itself (HEAD). When false (e.g., `baseSha`),
   // zero-diff only skips non-runtime diffs (docs/tools/tests) and falls through to manifest verification for code edits.
@@ -931,11 +907,11 @@ export function pickContentAddressedRun(input: {
 
     // Symmetric diff between candSha and targetSha. Required fail-closed for both zero-diff and vendorMatched.
     const diff = input.diffBetween(candSha, input.targetSha);
-    const touchesPatch = diff === null || diff.some(isPatchOrVendorPath);
+    const touchesSdk = diff === null || diff.some(isSdkPath);
 
     // Fast path: symmetric diff touches zero relevant files (works for both completed and in-progress runs without
     // downloading any artifact!).
-    if (diff !== null && !touchesPatch) {
+    if (diff !== null && !touchesSdk) {
       const safe = allowCodeZeroDiff
         ? diff.every(f => !input.conservativeClosure.has(f))
         : diff.every(f => !isNonTestRuntimePath(f));
@@ -946,14 +922,9 @@ export function pickContentAddressedRun(input: {
 
     // Manifest path (completed passing runs): proves input identity against the segment's exact recorded deps even
     // when an unrelated static-closure branch changed or HEAD removed an import that candSha/baseSha still used.
-    if (r.status === 'completed' && !touchesPatch) {
+    if (r.status === 'completed' && !touchesSdk) {
       const manifests = input.manifestsOf(r.id, seedNos);
       if (!manifests || !seedNos.every(s => manifests.has(s))) continue;
-      // Ensure every sdkPatchFile at targetSha also existed identically at candSha (so clean-runner vendorTreeDigest matches).
-      input.prefetchAt?.(candSha, input.sdkPatchFiles);
-      input.prefetchAt?.(input.targetSha, input.sdkPatchFiles);
-      const sdkSame = input.sdkPatchFiles.every(f => input.digestAt(candSha, f) === input.digestAt(input.targetSha, f));
-      if (!sdkSame) continue;
       if (input.prefetchAt) {
         const toFetch = new Set<string>();
         for (const seed of seedNos) {
@@ -971,7 +942,6 @@ export function pickContentAddressedRun(input: {
           env: input.env ?? [],
           segmentSignatures: input.segmentSignatures,
           harnessFiles: input.harnessFiles,
-          sdkPatchFiles: input.sdkPatchFiles,
           vendorMatched: true,
           digestOf: rel => input.digestAt(input.targetSha, rel),
         }).ok;
@@ -990,14 +960,8 @@ export function behindRefusal(behind: number, branch: string, base: string): str
   return behind > 0 ? `rebase ${branch} onto origin/${base} first: it lacks ${behind} commit(s) of ${base}, whose changes would show as its own` : null;
 }
 
-export const DIRTY_TREE_STATUS_ARGS = ['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=dirty'] as const;
-
 export function dirtyTreeRefusal(porcelain: string): string | null {
-  // Lowercase ` m` marks dirty submodule working-tree content with an unchanged submodule commit (`worktree-setup.ts`).
-  const tracked = porcelain
-    .split(/\r?\n/)
-    .filter(line => line.trim().length > 0 && !/^ m /.test(line));
-  return tracked.length > 0 ? 'commit and push local tracked changes first: hosted runs test only the pushed commit' : null;
+  return porcelain.trim() ? 'commit and push local tracked changes first: hosted runs test only the pushed commit' : null;
 }
 
 function buildConservativeRouteClosure(
@@ -1182,7 +1146,7 @@ if (import.meta.main) {
     console.error(fullChainRefusal);
     process.exit(2);
   }
-  const dirty = dirtyTreeRefusal(git([...DIRTY_TREE_STATUS_ARGS]));
+  const dirty = dirtyTreeRefusal(git(['status', '--porcelain', '--untracked-files=no']));
   if (dirty) throw new Error(dirty);
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']).trim();
   const headSha = git(['rev-parse', 'HEAD']).trim();
@@ -1220,8 +1184,6 @@ if (import.meta.main) {
     }
     return v;
   };
-  const baseSdkPatchList = gitSdkPatchFilesAt(baseSha, ROOT);
-  const harnessSet = new Set([...loadedClosures.harnessFiles, ...loadedClosures.sdkPatchFiles, ...baseSdkPatchList]);
   const baseSigMap = signaturesAt(baseSha);
   const headSigMap = routeSignatures(ROUTES as never, segmentKey as never);
 
@@ -1232,18 +1194,16 @@ if (import.meta.main) {
       ? r.segments.map((_, i) => segmentKey(r, i))
       : Object.keys(sigMap).filter(k => k.startsWith(prefix)).sort();
     const conservativeClosure = buildConservativeRouteClosure(
-      segKeys, loadedClosures.closures, harnessSet, loadedClosures.routeTableDeps, loadedClosures.serviceClosure,
+      segKeys, loadedClosures.closures, loadedClosures.harness, loadedClosures.routeTableDeps, loadedClosures.serviceClosure,
     );
     const segmentSignatures = segKeys.map(k => ({ key: k, signature: sigMap[k] ?? '' }));
-    const targetSdkPatches = isHead ? loadedClosures.sdkPatchFiles : baseSdkPatchList;
     return pickContentAddressedRun({
       runs: recentRuns,
       route: routeName,
       seeds,
       targetSha,
       segmentSignatures,
-      harnessFiles: loadedClosures.harnessFiles,
-      sdkPatchFiles: targetSdkPatches,
+      harnessFiles: [...loadedClosures.harness],
       conservativeClosure,
       allowCodeZeroDiff: isHead,
       jobsOf,

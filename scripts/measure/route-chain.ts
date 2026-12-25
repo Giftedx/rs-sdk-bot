@@ -254,7 +254,7 @@ async function chainTools(seed: number, sets: readonly string[]) {
   const { computeCaseHash } = await import('./aio-practice-bench');
   const {
     benchHarnessFiles, caseClosureFiles, entryClosureFiles, isHashableEnvKey, resolveCaseEntries,
-    sdkAndPatchesFiles, vendorWorkingTreeDigest,
+    vendorWorkingTreeDigest,
   } = await import('./bench-exec');
   // The route catalogue is the same source the bench appends to its full suite.
   const cases = new Map(routeCases().map(c => [c.key, c]));
@@ -282,7 +282,6 @@ async function chainTools(seed: number, sets: readonly string[]) {
     });
     return { variantDir, deps, depSource };
   };
-  const rel = (abs: string) => relative(root, abs).replaceAll('\\', '/');
   return {
     cases,
     computeDeps,
@@ -290,7 +289,6 @@ async function chainTools(seed: number, sets: readonly string[]) {
     caseHashOf: (c: Case) => computeCaseHash(c, hashEnv, { closure: false }),
     manifestMeta: () => ({
       harness: digestFiles(root, benchHarnessFiles()),
-      sdkAndPatches: digestFiles(root, sdkAndPatchesFiles().map(rel)),
       vendorTreeDigest: vendorWorkingTreeDigest(),
       env: Object.entries(hashEnv)
         .filter((e): e is [string, string] => e[1] !== undefined && isHashableEnvKey(e[0], setKeys))
@@ -1100,7 +1098,6 @@ async function runChain(route: Route, seed: number, opts: ChainOpts) {
       args: '',
       sets: opts.sets,
       harness: meta.harness,
-      sdkAndPatches: meta.sdkAndPatches,
       vendorTreeDigest: meta.vendorTreeDigest,
       env: meta.env,
       segments: segManifests,

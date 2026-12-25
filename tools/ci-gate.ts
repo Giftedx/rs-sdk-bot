@@ -1,13 +1,13 @@
 // Runs the CI checks of .github/workflows/ci.yml on this PC and can post the result as the `local-gate` commit
 // status, so a PR can merge when hosted runners are out of minutes or slow to start.
-// Usage: bun tools/ci-gate.ts [--post] [--force] [--full]   (vendor/rs-sdk must carry patches/rs-sdk-working.patch, as in CI)
+// Usage: bun tools/ci-gate.ts [--post] [--force] [--full]
 //   --full   run every test file, not only the files that the change since origin/master can reach
 //   --part i/n  run part i of n of each test step; part 1 also runs the other checks (CI runs the parts on n runners; no --post)
 //   --post   post `local-gate` success or failure on HEAD (needs gh, and no changed or untracked files)
 //   --force  run while the local swarm reports running bots (tsc and the suites slow every bot client)
 //   --skip <text>  leave out each step whose command holds the text (repeatable; no --post)
 // The checks are the workflow's single-line `bun run` and `bun test` steps, read from ci.yml, so the two cannot drift.
-// Setup steps (checkout, submodule patch, installs) are not run: this checkout needs vendor/rs-sdk and node_modules.
+// Setup steps (checkout, submodule, installs) are not run: this checkout needs vendor/rs-sdk and node_modules.
 import {existsSync,readFileSync} from 'node:fs';
 import {availableParallelism} from 'node:os';
 import {join} from 'node:path';
@@ -104,11 +104,9 @@ export function statusBody(ok:boolean,results:{name:string;ok:boolean;s:number}[
     return {state:ok?'success':'failure',context:'local-gate',description:(ok?`${results.length} checks passed in ${Math.round(total)} s`:`failed: ${failed.join(', ')}`).slice(0,140)};
 }
 
-// Why this checkout cannot stand for HEAD, or null. `porcelain` is `git status --porcelain --untracked-files=normal
-// --ignore-submodules=dirty`: an untracked file could be imported by committed code, so it counts. The SDK patch edits
-// files inside vendor/rs-sdk, which that flag leaves out; check-pin proves the SDK commit and `patched` the patch.
-export function checkoutProblem(porcelain:string,patched:boolean,post:boolean):string|null{
-    if(!patched)return 'vendor/rs-sdk lacks patches/rs-sdk-working.patch (CI applies it): git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch';
+// Why this checkout cannot stand for HEAD, or null. `porcelain` is `git status --porcelain --untracked-files=normal`:
+// an untracked file could be imported by committed code, so it counts.
+export function checkoutProblem(porcelain:string,post:boolean):string|null{
     if(post&&porcelain.trim())return '--post needs a tree with no changed or untracked files, so the status describes HEAD:\n'+porcelain.trim();
     return null;
 }
@@ -160,13 +158,12 @@ if(import.meta.main){
     if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/ci-gate.ts [--post] [--force] [--full] [--part i/n] [--checks | --no-checks] [--skip <text>]');process.exit(0);}
     const root=join(import.meta.dir,'..'),post=process.argv.includes('--post'),force=process.argv.includes('--force');
     for(const need of ['vendor/rs-sdk/package.json','node_modules'])if(!existsSync(join(root,need))){console.error(`gate: ${need} is missing in ${root}. Init the submodule and install, or link them from the main checkout.`);process.exit(2);}
-    const porcelain=post?sh(['git','-C',root,'status','--porcelain','--untracked-files=normal','--ignore-submodules=dirty']).stdout.toString():'';
-    const patched=sh(['git','-C',join(root,'vendor','rs-sdk'),'apply','--check','-R',join(root,'patches','rs-sdk-working.patch')]).exitCode===0;
+    const porcelain=post?sh(['git','-C',root,'status','--porcelain','--untracked-files=normal']).stdout.toString():'';
     const partAt=process.argv.indexOf('--part'),part=partAt>=0?process.argv[partAt+1]:undefined;
     if(partAt>=0&&!/^\d+\/\d+$/.test(part??'')){console.error(`gate: --part needs i/n, not ${part}`);process.exit(2);}
     const checks:ChecksMode=process.argv.includes('--checks')?'only':process.argv.includes('--no-checks')?'none':'all';
     if(post&&(checks!=='all'||skipArgs(process.argv.slice(2)).length)){console.error('gate: --post needs every check on this PC, so it cannot run with --checks, --no-checks or --skip');process.exit(2);}
-    const problem=postScopeProblem(post,part)??checkoutProblem(porcelain,patched,post);
+    const problem=postScopeProblem(post,part)??checkoutProblem(porcelain,post);
     if(problem){console.error('gate: '+problem);process.exit(2);}
     if(!force&&process.env.CI!=='true'&&!isPortUnbound(3100))try{const s=await (await fetch('http://127.0.0.1:3100/api/state',{signal:AbortSignal.timeout(3000)})).json() as any;const active=s?.capacity?.active;
         if(active>0&&!force){console.error(`gate: ${active} bots run now; tsc and the suites slow their clients. Rerun with --force to run anyway.`);process.exit(2);}}catch{/* no local dashboard: no swarm load to read */}

@@ -6,13 +6,9 @@ import {
     DAEMONS,
     GIT_TIMEOUT_MS,
     SDK,
-    SDK_PATCH,
     addedPreloads,
     applyUpdate,
     gitIn,
-    patchChangedFiles,
-    patchCollisions,
-    patchSections,
     LIVE_SERVER,
     PENDING_MAX_AGE_MS,
     clearPendingUpdate,
@@ -201,9 +197,8 @@ describe('fleet live-update facade', () => {
         expect(drainedFiles({ at: Date.now(), target: 't', files: [smithing, 'docs/not-code.md'] }, ['scripts/aio-skiller.ts'], repo)).toEqual([smithing]);
     }, 120_000);
 
-    test('detects preloads, patch sections, collisions, reloads, and fast-forward update plans', () => {
+    test('detects preloads, reloads, and fast-forward update plans', () => {
         expect(SDK).toBe('vendor/rs-sdk');
-        expect(SDK_PATCH).toBe('patches/rs-sdk-working.patch');
         expect(Object.keys(DAEMONS)).toContain('swarm');
         expect(Object.keys(DAEMONS)).toContain('fleet-agent');
 
@@ -233,32 +228,6 @@ describe('fleet live-update facade', () => {
             return { ok: false, out: `unexpected git ${a.join(' ')}` };
         };
         expect(readCheckout(fake, '/repo', 'origin/master').scriptsOnly).toEqual(['package.json']);
-
-        const diff = [
-            'diff --git a/a.ts b/a.ts',
-            'index 111..222 100644',
-            '--- a/a.ts',
-            '+++ b/a.ts',
-            '@@ -1 +1 @@',
-            '-x',
-            '+y',
-        ].join('\n');
-        expect(patchChangedFiles('', diff)).toEqual(['a.ts']);
-        expect(patchSections(diff).size).toBe(1);
-
-        const root = scratch();
-        mkdirSync(join(root, SDK), { recursive: true });
-        writeFileSync(join(root, SDK, 'new.ts'), '');
-        const newFileDiff = [
-            'diff --git a/new.ts b/new.ts',
-            'new file mode 100644',
-            'index 000..111',
-            '--- /dev/null',
-            '+++ b/new.ts',
-            '@@ -0,0 +1 @@',
-            '+export {};',
-        ].join('\n');
-        expect(patchCollisions(root, '', newFileDiff)).toEqual(['new.ts']);
 
         const closures = {
             'fleet-agent': ['scripts/fleet-agent.ts'],

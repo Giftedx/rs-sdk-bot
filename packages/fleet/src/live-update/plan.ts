@@ -8,7 +8,7 @@ import { liveLogoutRef } from '../../../core/src/session-admission';
 import { readLogoutProof, resolveLifecycleRoot } from '../../../core/src/session-lifecycle';
 import { releaseEntries, releaseFiles, standingAccounts, standingPeer, workerLaunchers, workerSourceRoots } from '../../../core/src/worker-release';
 import { few, touchesIncomingPath, type Dirty, type LiveRun, type UpdateInput } from './inspect';
-import { SDK_PATCH } from './vendor';
+import { SDK } from './vendor';
 
 // drain: a wait that only the end of the live runs that load these incoming files resolves (live-update/pending.ts).
 // others: with a drain, the live runs that hold the update and are not trades (a run whose files are unknown holds it too).
@@ -24,10 +24,14 @@ const QUALIFICATION_ROOTS = [...workerSourceRoots, 'knowledge'];
 
 export function qualificationSource(path: string): boolean {
     if (path.endsWith('.test.ts')) return false;
-    if (path === SDK_PATCH || ['package.json', 'bun.lock', 'tsconfig.json', 'bunfig.toml'].includes(path)) return true;
+    if (path === SDK || ['package.json', 'bun.lock', 'tsconfig.json', 'bunfig.toml'].includes(path)) return true;
     if (path.startsWith('packages/dashboard/')) return false;
     return QUALIFICATION_ROOTS.some(r => path.startsWith(r + '/'));
 }
+
+// A move of vendor/rs-sdk that changes a file of the worker release waits for the end of each live run.
+export const vendorWait = (release: readonly string[], runs: readonly LiveRun[]): string | null =>
+    release.length && runs.length ? `the live run of ${runs[0]!.name} loads ${few(release)}` : null;
 
 export function planUpdate(i: UpdateInput): UpdatePlan {
     if (i.branch !== 'master') return { action: 'none', reason: `checkout is on ${i.branch}` };
@@ -49,7 +53,8 @@ export function planUpdate(i: UpdateInput): UpdatePlan {
             return { action: 'wait', reason: `the live run of ${run.name} loads ${few(loaded)}`, drain: [...i.incoming], others };
         }
     }
-    if (i.vendorRelease?.length && i.liveRuns?.length) return { action: 'wait', reason: `the live run of ${i.liveRuns[0]!.name} loads ${few(i.vendorRelease)} (changed by the SDK patch)` };
+    const vendor = vendorWait(i.vendorRelease ?? [], i.liveRuns ?? []);
+    if (vendor) return { action: 'wait', reason: vendor };
     const collisions = i.dirty.filter(d => !incoming.has(d.path) && touchesIncomingPath(d.path, incoming) && !d.sameAsTarget).map(d => d.path);
     if (collisions.length) return { action: 'wait', reason: `local edit differs from master: ${few(collisions)}` };
     const touched = i.dirty.filter(d => incoming.has(d.path));

@@ -8,7 +8,7 @@ Canonical controller and daemon entrypoints live in `packages/fleet/src/` (`swar
 
 Set `FLEET_SIDE=cloud` in every shell and supply `FLEET_SEED` securely through environment settings. Keep a separate backup of the same seed. The seed derives cloud account passwords; never print it or commit or copy a `bot.env`. Register names on the `fleet-data` branch through `bun packages/fleet/src/fleet-sync.ts` before login. Local-side accounts and `Haggis` remain outside the cloud controller's ownership.
 
-A fresh checkout applies the repository's SDK setup patch with `git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch` after submodule initialization. Do not apply it twice. The patch is setup input; code tasks leave vendor source alone.
+A fresh checkout takes the SDK from the submodule at its pinned commit and changes nothing in it. Code tasks leave vendor source alone.
 
 The cloud runtime uses Bun's explicit WebSocket proxy option for the game host when `HTTPS_PROXY` is present. Fetch and sockets retain normal TLS verification. GitHub PR creation also needs access to `api.github.com`.
 
@@ -33,7 +33,6 @@ The Claude Code cloud environment is the `claude-cloud` side. Its container is f
 ```bash
 git submodule update --init
 git -C vendor/rs-sdk config core.autocrlf false
-git -C vendor/rs-sdk apply ../../patches/rs-sdk-working.patch
 bun install
 (cd vendor/rs-sdk && bun install --frozen-lockfile --production)
 (cd vendor/rs-sdk/server/webclient && bun install --frozen-lockfile)
@@ -114,7 +113,7 @@ Launcher config: a Claude Code side is best started through a scheduled task's A
   { "side": "cloud", "kind": "codex", "env": "<codex environment id>" } ] }
 ```
 
-A launched session spends few tokens: its prompt has it start the one command in the background and start it again when it ends, about thirteen short turns a day, and read nothing. The setup sets `submodule.vendor/rs-sdk.ignore dirty`, so the patched SDK does not read as uncommitted work and a stop hook does not wake the session after each turn.
+A launched session spends few tokens: its prompt has it start the one command in the background and start it again when it ends, about thirteen short turns a day, and read nothing. The checkout has no uncommitted work after the setup, so a stop hook does not wake the session after each turn.
 
 ## Standalone recovery & watchdog
 

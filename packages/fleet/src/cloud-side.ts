@@ -99,7 +99,7 @@ export function worktreeSetupResult(
     output = output.replace(/\b(?:Bearer|Basic)\s+\S+/gi, '[redacted]')
         .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[redacted]@')
         .replace(/\b([A-Za-z0-9_]*(?:TOKEN|PASSWORD|PASSWD|SECRET|SEED|KEY|COOKIE|AUTHORIZATION)[A-Za-z0-9_]*["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1[redacted]');
-    const steps = [...output.matchAll(/^worktree-setup:\s*(submodule|SDK patch|root packages|SDK packages|web client packages|engine packages|hook switch):\s*(MISMATCH|FAILED)\b/gm)]
+    const steps = [...output.matchAll(/^worktree-setup:\s*(submodule|SDK URL|SDK commit|SDK edits|root packages|SDK packages|web client packages|engine packages|hook switch):\s*(MISMATCH|FAILED)\b/gm)]
         .slice(0, 3).map(([, step, state]) => `${step}: ${state}`);
     const detail = `exit=${result.status ?? 'spawn-failed'}; ${steps.join('; ') || 'failed step unknown; inspect retained setup output'}`;
     const bounded = output.length > 8000 ? output.slice(0, 4000) + '\n[truncated]\n' + output.slice(-4000) : output;
@@ -306,7 +306,6 @@ export async function runCloudSideCli(argv: readonly string[] = process.argv.sli
 
     const setup = worktreeSetupResult(spawnSync('bun', ['tools/worktree-setup.ts'], { cwd: root, env, encoding: 'utf8', timeout: 1_200_000, windowsHide: true }), log, env);
     if (!setup.ok) fail('worktree setup failed: ' + setup.detail);
-    run(['git', 'config', 'submodule.vendor/rs-sdk.ignore', 'dirty']);
     for (const d of ['cloud-handoff', 'status', 'swarm-logs']) mkdirSync(join(root, '.practice', d), { recursive: true });
 
     run(['git', ...FETCH_FLEET_DATA]);

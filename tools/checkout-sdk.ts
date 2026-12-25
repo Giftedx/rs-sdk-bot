@@ -2,7 +2,7 @@
 // assets (models, synth, songs, jingles, sprites, textures, fonts, title, wordenc) so CI check and test runners write
 // ~53% fewer files on NTFS/ext4 while keeping every script, map, pack, engine, webclient, and SDK file intact.
 //
-// Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--root <dir>]
+// Usage: bun tools/checkout-sdk.ts [--sparse] [--install] [--root <dir>]
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { readGitlinkSha } from './check-pin';
@@ -117,7 +117,6 @@ export function needsSdkRuntime(manifest: {
 export async function checkoutSdk(opts: {
   repoRoot: string;
   sparse?: boolean;
-  applyPatch?: boolean;
   install?: boolean;
   url?: string;
   sha?: string;
@@ -157,11 +156,6 @@ export async function checkoutSdk(opts: {
   }
   const tCo = performance.now();
   await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD'], env);
-  const tPatch = performance.now();
-  if (opts.applyPatch) {
-    const patch = join(repoRoot, 'patches', 'rs-sdk-working.patch');
-    runGit(vendorDir, ['apply', patch], env);
-  }
   const tInst = performance.now();
   if (opts.install) {
     // Check jobs import client source directly. Bundling and linting belong to the SDK build.
@@ -177,14 +171,14 @@ export async function checkoutSdk(opts: {
   }
   const tEnd = performance.now();
   console.log(
-    `checkout-sdk: sparse=${!!opts.sparse} fetch=${Math.round(tCo - tFetch)}ms checkout=${Math.round(tPatch - tCo)}ms patch=${Math.round(tInst - tPatch)}ms install=${Math.round(tEnd - tInst)}ms total=${Math.round(tEnd - t0)}ms`,
+    `checkout-sdk: sparse=${!!opts.sparse} fetch=${Math.round(tCo - tFetch)}ms checkout=${Math.round(tInst - tCo)}ms install=${Math.round(tEnd - tInst)}ms total=${Math.round(tEnd - t0)}ms`,
   );
 }
 
 if (import.meta.main) {
   const argv = process.argv.slice(2);
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log('Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--install] [--root <dir>]');
+    console.log('Usage: bun tools/checkout-sdk.ts [--sparse] [--install] [--root <dir>]');
     process.exit(0);
   }
   const rootIdx = argv.indexOf('--root');
@@ -192,7 +186,6 @@ if (import.meta.main) {
   await checkoutSdk({
     repoRoot,
     sparse: argv.includes('--sparse'),
-    applyPatch: argv.includes('--apply-patch'),
     install: argv.includes('--install'),
   });
 }
