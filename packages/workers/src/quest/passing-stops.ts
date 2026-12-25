@@ -393,7 +393,8 @@ const CHEESE = 1985, WITCH_CHEESE: Use = { quest: "Witch's House", count: 1 };
 const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonly Tile[] = [{ x: 3084, z: 3261, level: 0 }];
 /**
  * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
- * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The other cheese lies in the Wilderness.
+ * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The sweep of Witch's House walks 62 ticks for it
+ * (extra:sweep-ball-draynor-worn-cheese beside extra:sweep-ball-draynor-worn). The other cheese lies in the Wilderness.
  */
 export async function aggieCheeseStop(q: StopHandle, walk = async (to: Tile): Promise<{ ok: boolean }> =>
     goTo(q.s, await getWorld(), to, accountOf(q.s), { legTimeoutTicks: 100 })): Promise<void> {
