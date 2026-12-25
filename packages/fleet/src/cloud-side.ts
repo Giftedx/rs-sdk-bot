@@ -1,5 +1,5 @@
 // Cloud side supervisor: prepares worktree/fleet-data/credentials, ensures clean controller ownership
-// (swarm + fleet-agent, zero LLM Coordinator / autopilot), handles bounded recovery/inspection modes,
+// (swarm + fleet-agent, no model call), handles bounded recovery/inspection modes,
 // and watches until finite deadline or clean stop-at-end shutdown.
 // Usage: bun packages/fleet/src/cloud-side.ts [--side <side>] [--watch-minutes <n>] [--capacity <n>] [--stop-at-end] [--setup-only]
 import { spawn, spawnSync } from 'node:child_process';
