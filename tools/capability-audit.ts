@@ -27,7 +27,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'Hand restock constants of the Family Crest ruby and the Lundail natures', kind: 'stage-row', files: ['scripts/route/crest-prep.ts', 'scripts/ironman-live-run/plan-row-live.ts'], match: '^(?![\\s\\S]*(?:ARDOUGNE_RUBY_RESTOCK_TICKS|LUNDAIL_NATURE_RESTOCK_TICKS)\\s*=)' },
             { place: 'Restock ticks in core, not only in Fleet Brain (shopRestockTicks)', kind: 'need-kind', files: ['packages/core/src/shop-index.ts'], match: '\\bshopRestockTicks\\b' },
         ],
-        check: 'bun test packages/core/test/shop-stock-wait.test.ts', next: 'shop-buy.ts OFFLINE_WAIT from shopRestockTicks and relogBeatsWait',
+        check: 'bun test ./packages/core/test/shop-stock-wait.test.ts', next: 'shop-buy.ts OFFLINE_WAIT from shopRestockTicks and relogBeatsWait',
     },
     {
         id: 'CA-4', title: 'Fill each planned wait with useful work', rank: 11,
@@ -58,7 +58,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'Route-script buyer of the Morytania prep', kind: 'stage-row', files: ['scripts/route/morytania-prep.ts'], via: ['packages/workers/src/market/shop-buy.ts'] },
             { place: 'The knight food burst of the thieving worker', kind: 'worker', files: ['packages/workers/src/gather/thieving.ts'], via: ['packages/workers/src/market/shop-buy.ts'] },
         ],
-        check: 'bun test packages/core/test/shop-memory.test.ts', next: 'One workers/src/market buyer that prep-utils.ts and the route scripts call',
+        check: 'bun test ./packages/core/test/shop-memory.test.ts', next: 'One workers/src/market buyer that prep-utils.ts and the route scripts call',
     },
     {
         id: 'CA-6', title: 'Every walk through the trip planner', rank: 13,
@@ -72,7 +72,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'Market and logistics walkers as one walk.ts', kind: 'worker', files: ['packages/workers/src/market/walk.ts'], match: '^(?![\\s\\S]*function walkWithFerryFallback\\b)' },
             { place: 'Tour cost of the kill and gather tours on the route graph', kind: 'need-kind', files: ['packages/core/src/gather/execute.ts'], match: '\\bplanTripOutcome\\b' },
         ],
-        check: 'bun test packages/core/test/trip.test.ts', next: 'frem-ikov-misc-prep.ts walks through trip.ts',
+        check: 'bun test ./packages/core/test/trip.test.ts', next: 'frem-ikov-misc-prep.ts walks through trip.ts',
     },
     {
         id: 'CA-7', title: 'Plan every walk before the login', rank: 19,
@@ -101,7 +101,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'Shop buys of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'shop'" },
             { place: 'Bank stops of later rows', kind: 'need-kind', files: ['scripts/ironman-live-run/errand-stack.ts'], match: "kind:\\s*'bank'" },
         ],
-        check: 'bun test scripts/ironman-live-run/errand-stack.test.ts packages/workers/test/passing-stops.test.ts', next: 'errand-stack.ts shop errands from a plan-wide needs source',
+        check: 'bun test ./scripts/ironman-live-run/errand-stack.test.ts ./packages/workers/test/passing-stops.test.ts', next: 'errand-stack.ts shop errands from a plan-wide needs source',
     },
     {
         id: 'CA-9', title: 'One review of each finished stage', rank: 20,
@@ -114,7 +114,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'The frame check in the review', kind: 'tool', files: ['tools/ironman-stage-review.ts'], match: 'ironman-frames' },
             { place: 'The trace-waste check in the review', kind: 'tool', files: ['tools/ironman-stage-review.ts'], match: 'trace-waste' },
         ],
-        check: 'bun test tools/ironman-stage-review.test.ts', next: 'ironman-stage-review.ts takes the trace-waste and receipt checks',
+        check: 'bun test ./tools/ironman-stage-review.test.ts', next: 'ironman-stage-review.ts takes the trace-waste and receipt checks',
     },
     // Single-place methods: a shared method that serves one or two places while others do the same job by hand.
     {
@@ -129,7 +129,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'The ranged worker', kind: 'worker', files: ['packages/workers/src/combat/ranged.ts'] },
             { place: 'The special mobs worker', kind: 'worker', files: ['packages/workers/src/combat/special-mobs.ts'] },
         ],
-        check: 'bun test packages/workers/test/npc-spot.test.ts', next: 'The body-talisman row',
+        check: 'bun test ./packages/workers/test/npc-spot.test.ts', next: 'The body-talisman row',
     },
     {
         id: 'SP-2', title: 'Stand away from an NPC that refuses an action', owner: 'code audit', source: `${AUDIT} 1.6`,
@@ -175,14 +175,14 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         words: ['calibration', 'calibrate', 'reprice', 'bench price', 'stage table'], scope: 'Every planner row is priced from measured ticks with travel removed, from route chains and live stage tables.',
         modules: ['tools/ironman-calibrate.ts', 'scripts/ironman-live-run/stage-table.ts'],
         places: [{ place: 'Live stage tables feed the calibrator', kind: 'tool', files: ['tools/ironman-calibrate.ts'], match: 'stage-table|stageTable' }],
-        check: 'bun test tools/ironman-calibrate.test.ts', next: 'ironman-calibrate.ts --stage-table <account>, then --write-seed for next',
+        check: 'bun test ./tools/ironman-calibrate.test.ts', next: 'ironman-calibrate.ts --stage-table <account>, then --write-seed for next',
     },
     {
         id: 'UF-2', title: 'Fire Bolt shop row out of candidates', rank: 3, owner: 'code audit', source: `${FINDINGS} 2`,
         words: ['fire bolt', 'firebolt', 'magic row', 'candidate row'], scope: 'The magic-firebolt-shop-99 row in the boards and the next order.',
         modules: ['packages/planner/src/ironman-candidates.json'],
         places: [{ place: 'The row in the boards', kind: 'stage-row', files: ['packages/planner/src/ironman-boards.json'], match: '"id":\\s*"magic-firebolt-shop-99"' }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: 'Route chain segment magic-firebolt-shop-99 at seeds 7/8/9',
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: 'Route chain segment magic-firebolt-shop-99 at seeds 7/8/9',
     },
     {
         id: 'UF-3', title: 'One plan-wide item-needs source', rank: 4, owner: 'code audit', source: `${FINDINGS} 3`,
@@ -193,28 +193,28 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'Wait filler tasks from the needs', kind: 'worker', files: ['packages/workers/src/wait-filler.ts'], match: '\\bplanItemNeeds\\b' },
             { place: 'Rune holds and Lundail buys from the needs', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: '\\bplanItemNeeds\\b' },
         ],
-        check: 'bun test scripts/ironman-live-run/stage-supply.test.ts', next: 'The STAGE_SUPPLY count of the next MoreHaggis stage',
+        check: 'bun test ./scripts/ironman-live-run/stage-supply.test.ts', next: 'The STAGE_SUPPLY count of the next MoreHaggis stage',
     },
     {
         id: 'UF-4', title: 'Price herb-druids from the census rate', rank: 7, owner: 'code audit', source: `${FINDINGS} 4`,
         words: ['herb druids', 'herblore rate', 'censusTicksPerHerb'], scope: 'The herb-druids row priced from the live druid census rate.',
         modules: ['packages/workers/src/bank-artisan/druid-site-contest.ts'],
         places: [{ place: 'The herb-druids row of the boards', kind: 'stage-row', files: [] }],
-        check: 'bun test packages/workers/test/druid-site-census.test.ts', next: 'The calibration run of UF-1, or xpPerTick from the live herb stage',
+        check: 'bun test ./packages/workers/test/druid-site-census.test.ts', next: 'The calibration run of UF-1, or xpPerTick from the live herb stage',
     },
     {
         id: 'UF-5', title: 'Grab laws before craft-flax', rank: 5, owner: 'code audit', source: `${FINDINGS} 5`,
         words: ['craft flax', 'telekinetic grab', 'lundail runes', 'law runes'], scope: 'craft-flax carries a lawRunes input, and the lundail-runes step buys Grab runes only when craft-flax comes later.',
         modules: ['packages/planner/src/ironman-boards.json'],
         places: [{ place: 'A lawRunes input on craft-flax', kind: 'stage-row', files: [] }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: 'The planner row input, then the MoreHaggis order',
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: 'The planner row input, then the MoreHaggis order',
     },
     {
         id: 'UF-6', title: 'Adamant axe row', rank: 8, owner: 'code audit', source: `${FINDINGS} 6`,
         words: ['axe tier', 'axe row', 'woodcutting tool row'], scope: 'An adamant-axe row with a route script, priced against the live rune axe.',
         modules: ['scripts/route/rune-axe.ts'],
         places: [{ place: 'The adamant-axe row', kind: 'stage-row', files: ['packages/planner/src/ironman-boards.json'], match: '"id":\\s*"adamant-axe' }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: "MoreHaggis's rune-axe row",
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: "MoreHaggis's rune-axe row",
     },
     {
         id: 'UF-7', title: 'Own law runes after the law talisman', owner: 'code audit', source: `${FINDINGS} 7`,
@@ -252,14 +252,14 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         id: 'UF-13', title: 'rune-pickaxe priced without the full farm', owner: 'code audit', source: `${FINDINGS} 13`,
         words: ['rune pickaxe', 'pickaxe price'], scope: 'The rune-pickaxe row priced from the shortfall-only farm.',
         modules: ['packages/planner/src/ironman-boards.json'], places: [{ place: 'The rune-pickaxe row calibration', kind: 'stage-row', files: [] }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: 'UF-1, or a route-chain segment for the row',
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: 'UF-1, or a route-chain segment for the row',
     },
     {
         id: 'UF-15', title: 'Buy the Varrock adamant sword for the demon rows', owner: 'code audit', source: `${FINDINGS} 15`,
         words: ['adamant sword', 'demon', 'swordshop', 'mithril scimitar'], scope: 'The demon rows wield the adamant sword.',
         modules: ['scripts/ironman-live-run/plan-stages.ts'],
         places: [{ place: 'The fire melee weapon step', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: 'Adamant.sword' }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: 'Trace the swordshop stock-wait in shop-buy.ts',
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: 'Trace the swordshop stock-wait in shop-buy.ts',
     },
     {
         id: 'UF-16', title: 'Cast line of sight with NPCs', rank: 25, owner: 'code audit', source: `${FINDINGS} 16`,
@@ -295,13 +295,13 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         words: ['own output', 'receipt', 'out of order'], scope: 'A row that runs out of order passes on its own outputs.',
         modules: ['scripts/ironman-live-run/run-module.ts'],
         places: [{ place: 'The run-module output check', kind: 'stage-row', files: ['scripts/ironman-live-run/run-module.ts'], match: 'ownOutputs|rowOutputsOnly' }],
-        check: 'bun test scripts/ironman-live-run/run-module.test.ts', next: 'run-module.ts cumulative output check',
+        check: 'bun test ./scripts/ironman-live-run/run-module.test.ts', next: 'run-module.ts cumulative output check',
     },
     {
         id: 'UF-20', title: 'Stuck quest landings', owner: 'code audit', source: `${FINDINGS} 20`,
         words: ['quest landing', 'stuck', 'shortcut parser', 'while loop'], scope: 'Every quest landing has an exit.',
         modules: [], places: [{ place: 'The shortcut builder reads while-loop locs', kind: 'tool', files: [] }],
-        check: 'bun test packages/core/test/quest-landing-exits.test.ts', next: 'The shortcut builder, while-loop locs',
+        check: 'bun test ./packages/core/test/quest-landing-exits.test.ts', next: 'The shortcut builder, while-loop locs',
     },
     {
         id: 'UF-22', title: 'Skip unbankable items in every depositor', rank: 26, owner: 'code audit', source: `${FINDINGS} 22`,
@@ -314,7 +314,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         id: 'UF-23', title: 'The alch row prices a second staff of fire', owner: 'code audit', source: `${FINDINGS} 23`,
         words: ['alch', 'staff of fire'], scope: 'The magic-alch-lundail row prices no staff when an earlier row bought one.',
         modules: ['packages/planner/src/ironman-boards.json'], places: [{ place: 'The alch row price', kind: 'stage-row', files: [] }],
-        check: 'bun test scripts/ironman-live-run/plan-stages.test.ts', next: 'The planner row price',
+        check: 'bun test ./scripts/ironman-live-run/plan-stages.test.ts', next: 'The planner row price',
     },
     {
         id: 'UF-24', title: 'Strike-cast budget counts the staff bonus', owner: 'code audit', source: `${FINDINGS} 24`,
@@ -332,7 +332,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'A Herblore specialist after Jungle Potion', kind: 'account', files: [] },
             { place: 'The bench cases (extra:herb-purse)', kind: 'tool', files: ['scripts/measure/skiller-bench-cases.ts'], match: 'herb-purse\\.ts' },
         ],
-        check: 'bun test packages/workers/test/purse.test.ts', next: 'The herb-druids row of the Iron Man plan',
+        check: 'bun test ./packages/workers/test/purse.test.ts', next: 'The herb-druids row of the Iron Man plan',
     },
     {
         id: 'UF-26', title: 'Runecraft with no bank by the essence wizard and two teleports', owner: 'code audit', source: 'tick audit of the Runecraft rows, checked in teleport.rs2 and wizard_cromperty.rs2',
@@ -359,7 +359,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'The live runner runs the stage audit before each login', kind: 'stage-row', files: ['scripts/ironman-live-run/live-runner.ts'], via: ['tools/ironman-stage-audit.ts'] },
             { place: 'The loop screen shows the saved audits', kind: 'tool', files: ['tools/now.ts'], via: ['tools/ironman-stage-audit.ts'] },
         ],
-        check: 'bun test tools/ironman-stage-review.test.ts', next: 'packages/fleet/src/fleet-agent.ts on a stage receipt',
+        check: 'bun test ./tools/ironman-stage-review.test.ts', next: 'packages/fleet/src/fleet-agent.ts on a stage receipt',
     },
     {
         id: 'DU-2', title: 'Mark each reviewed row ready for MoreHaggis', harm: 70,
@@ -372,7 +372,7 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
             { place: 'The coordinating session adds a row when a review merges (the fleet agent should do it)', kind: 'tool', files: ['packages/fleet/src/fleet-agent.ts'], via: ['scripts/ironman-live-run/ready-gate.ts'] },
             { place: 'An MoreHaggis job in swarm.json', kind: 'account', files: ['swarm.json'], match: 'MoreHaggis' },
         ],
-        check: 'bun test scripts/ironman-live-run/ready-gate.test.ts', next: 'The first reviewed row, cooks-assistant',
+        check: 'bun test ./scripts/ironman-live-run/ready-gate.test.ts', next: 'The first reviewed row, cooks-assistant',
     },
     {
         id: 'DU-3', title: 'Tools that no file names', owner: 'code audit', source: 'tools/unnamed-baseline.json (bun tools/check-reuse.ts)',

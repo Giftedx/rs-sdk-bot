@@ -1,6 +1,6 @@
 # Goldfarm: knights of Ardougne
 
-Worker: `packages/workers/src/gather/thieving.ts`. Planner spots: `KNIGHT_SPOTS` in `packages/planner/src/autopilot.ts`. Server:
+Worker: `packages/workers/src/gather/thieving.ts`. Server:
 rs-sdk-demo.fly.dev, 400 ms ticks.
 
 Evidence folder: `.practice/goldfarm-view/` in the main checkout. It holds the feed recordings and the scripts that
@@ -115,8 +115,6 @@ The log has one `REFUGE` line for the move. The RESULT line has `spot=` (the spo
   before a nearer one on a corner does not help either: 16.56, 15.10, 13.72 on the same seeds (`noopNear` 44, 50,
   47, but `noopFar` 91, 101, 137 against 50, 16, 42: the side knight is often farther). Gap: a step to a side tile
   is not measured.
-- The planner gives each market spot four thieves and the west spot four (`KNIGHT_SHARE`). The refuge rule
-  moves a thief inside its run. The spot list of the planner does not rank the west spot first.
 
 - **Claim.** An Ironman row that farms knights sells its spare cut diamonds first. The Ardougne Gem Merchant (2669,3303) pays
   1,600, 1,540, 1,480 and 1,420 coins for the first four. **Conditions.** `SELL_DIAMONDS=n` (`runGoldfarmKnights`), set by

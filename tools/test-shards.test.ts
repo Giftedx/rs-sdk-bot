@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
-import { affectedTests, failedFiles, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDedicatedChecksPart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
+import { affectedTests, failedFiles, nearestTests, parsePorcelainPaths, runShard, runWindowsPoolPart, scansRepoFiles, shard, shardCount, staggerWindowsStarts, shardFailure, partFiles, parsePart, windowsDedicatedChecksPart, windowsDirectGitEnv, windowsPoolPart, testParts } from './test-shards';
 import { WINDOWS_BATCH, auditedBatch, completeBatch, groupWindowsBatch } from './windows-test-batch';
 
 test('only the complete audited group moves together across Windows parts and worker queues', () => {
@@ -299,6 +299,15 @@ test('a change selects the tests that reach it by import, by a quoted path, or b
         expect(affectedTests(tests, ['research/note.md'], base)).toEqual(['scripts/scans.test.ts']);
         expect(affectedTests(tests, ['packages/dashboard/panel.js'], base)).toEqual(['scripts/scans.test.ts', 'packages/dashboard/panel.test.ts']);
         expect(affectedTests(tests, ['packages/dashboard/index.html'], base)).toEqual(['scripts/scans.test.ts', 'packages/dashboard/panel.test.ts']);
+        // The list for a first local check: the file itself, a test that names it, else a test one file further away.
+        // A test that only scans the folder stays out.
+        expect([...nearestTests(tests, ['scripts/helper.ts', 'scripts/worker.ts', 'scripts/apart.test.ts', 'research/note.md'], base)]).toEqual([
+            ['scripts/helper.ts', ['scripts/imports.test.ts']],
+            ['scripts/worker.ts', ['scripts/spawns.test.ts']],
+            ['scripts/apart.test.ts', ['scripts/apart.test.ts']],
+            ['research/note.md', []],
+        ]);
+        expect(nearestTests(['scripts/imports.test.ts'], ['scripts/worker.ts'], base).get('scripts/worker.ts')).toEqual(['scripts/imports.test.ts']);
         expect(affectedTests(tests, ['package.json'], base)).toBeNull();
         expect(affectedTests(tests, ['patches/rs-sdk-working.patch'], base)).toBeNull();
         // Per-call caches do not leak across calls when a file's imports change on disk.
