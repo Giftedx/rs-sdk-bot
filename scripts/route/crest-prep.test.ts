@@ -10,6 +10,7 @@ import {
     CREST_PREP_ITEMS,
     CREST_PREP_KEEP_LAWS,
     CREST_RUBIES,
+    crestPrepBankNeeds,
     crestPrepEntryBank,
     crestPrepMagicGuildRuneTargets,
     crestPrepStageNeeds,
@@ -1477,27 +1478,31 @@ test('crestPrepEntryBank picks Catherby Bank directly from Camelot teleport land
 test('crestPrepStageNeeds skips already-spent items on resumed Family Crest stages', () => {
     expect(crestPrepStageNeeds(0)).toEqual({ complete: false, needFish: true, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
     expect(crestPrepStageNeeds(3)).toEqual({ complete: false, needFish: false, needBars: true, needRubies: true, needMoulds: true, needAntiCount: 2 });
+    expect(crestPrepStageNeeds(5, true)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
     expect(crestPrepStageNeeds(6)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 2 });
     expect(crestPrepStageNeeds(10)).toEqual({ complete: false, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 1 });
     expect(crestPrepStageNeeds(11)).toEqual({ complete: true, needFish: false, needBars: false, needRubies: false, needMoulds: false, needAntiCount: 0 });
 });
 
-test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank without mining rubies or fishing', async () => {
+const CREST_RUNES = [
+    { id: CREST_PREP_ITEMS.law, name: 'Law rune', count: 20 },
+    { id: CREST_PREP_ITEMS.air, name: 'Air rune', count: 120 },
+    { id: CREST_PREP_ITEMS.water, name: 'Water rune', count: 20 },
+    { id: CREST_PREP_ITEMS.earth, name: 'Earth rune', count: 20 },
+    { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 90 },
+    { id: CREST_PREP_ITEMS.death, name: 'Death rune', count: 30 },
+];
+type FakeItem = { id: number; name: string; count: number };
+
+// Runs the prep for a started quest beside a bank. `journal` is the active line of the quest journal.
+async function resumedPrep(o: { journal: string; at: { worldX: number; worldZ: number; level: number }; pack: FakeItem[]; bank: FakeItem[] }) {
     const crestDef = questDefinitions().find(d => d.name === 'Family Crest')!;
     let bankOpen = false;
     let bankGen = 1;
-    let openedAt: { x: number; z: number; level?: number } | undefined;
     const travels: string[] = [];
-    const inv = [{ id: CREST_PREP_ITEMS.chisel, name: 'Chisel', count: 1, slot: 0 }];
-    const bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
-        { id: CREST_PREP_ITEMS.antipoison3, name: 'Antipoison(3)', count: 1, slot: 0 },
-        { id: CREST_PREP_ITEMS.law, name: 'Law rune', count: 20, slot: 1 },
-        { id: CREST_PREP_ITEMS.air, name: 'Air rune', count: 120, slot: 2 },
-        { id: CREST_PREP_ITEMS.water, name: 'Water rune', count: 20, slot: 3 },
-        { id: CREST_PREP_ITEMS.earth, name: 'Earth rune', count: 20, slot: 4 },
-        { id: CREST_PREP_ITEMS.fire, name: 'Fire rune', count: 90, slot: 5 },
-        { id: CREST_PREP_ITEMS.death, name: 'Death rune', count: 30, slot: 6 },
-    ];
+    const inv = o.pack.map((item, slot) => ({ ...item, slot }));
+    const bankItems = o.bank.map((item, slot) => ({ ...item, slot }));
+    const booth = { id: 2213, name: 'Bank booth', x: o.at.worldX, z: o.at.worldZ - 1, distance: 1 };
     let ticks = 0;
     const client = {
         ingame: true,
@@ -1505,11 +1510,10 @@ test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank w
         ifType: (id: number) => {
             if (id === crestDef.id) return { colour: 0xf8f800 };
             if (id === 8144) return { text: 'Family Crest' };
-            if (id === 8145) return { text: 'Johnathon lost his piece of the family crest to a demon' };
+            if (id === 8145) return { text: o.journal };
             return undefined;
         },
     };
-    const shiloPos = { worldX: 2852, worldZ: 2955, level: 0 };
     const fakeQ: CrestPrepHandle = {
         s: {
             tick: () => ticks++,
@@ -1526,6 +1530,15 @@ test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank w
                     const row = inv.find(i => i.slot === act.slot);
                     if (row) { bankItems.push({ ...row, slot: bankItems.length }); inv.splice(inv.indexOf(row), 1); bankGen++; }
                 }
+                if (act?.type === 'bankWithdraw') {
+                    const row = bankItems.find(i => i.slot === act.slot);
+                    if (row) {
+                        const slot = Array.from({ length: 28 }, (_, i) => i).find(i => !inv.some(held => held.slot === i))!;
+                        inv.push({ ...row, count: 1, slot });
+                        row.count--;
+                        bankGen++;
+                    }
+                }
                 return { success: true };
             },
             bot: {
@@ -1541,10 +1554,10 @@ test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank w
             },
             sdk: {
                 getState: () => ({
-                    player: shiloPos,
+                    player: o.at,
                     inventory: inv,
-                    bank: { isOpen: bankOpen, items: bankItems },
-                    nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 2852, z: 2954, distance: 1 }],
+                    bank: { isOpen: bankOpen, items: bankItems.filter(i => i.count > 0) },
+                    nearbyLocs: [booth],
                     nearbyNpcs: [],
                     skills: [{ name: 'Magic', level: 99, baseLevel: 99 }],
                 }),
@@ -1554,22 +1567,22 @@ test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank w
                 sendClickDialog: async () => ({ success: true }),
             },
         } as any,
-        st: () => ({ player: shiloPos, inventory: inv, bank: { isOpen: bankOpen, items: bankItems }, nearbyLocs: [{ id: 2213, name: 'Bank booth', x: 2852, z: 2954, distance: 1 }], nearbyNpcs: [], dialog: { isOpen: false, options: [] } }),
-        pos: () => shiloPos,
+        st: () => ({ player: o.at, inventory: inv, bank: { isOpen: bankOpen, items: bankItems.filter(i => i.count > 0) }, nearbyLocs: [booth], nearbyNpcs: [], dialog: { isOpen: false, options: [] } }),
+        pos: () => o.at,
         inv: () => inv,
         hp: () => 99,
         xp: () => 0,
         cnt: (id: number) => inv.filter(i => i.id === id).reduce((a, b) => a + b.count, 0),
         has: (id: number) => inv.some(i => i.id === id),
         slot: (id: number) => inv.find(i => i.id === id)?.slot,
-        cheb: (x: number, z: number) => Math.max(Math.abs(shiloPos.worldX - x), Math.abs(shiloPos.worldZ - z)),
-        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(shiloPos.worldX - x), Math.abs(shiloPos.worldZ - z)) <= tol,
+        cheb: (x: number, z: number) => Math.max(Math.abs(o.at.worldX - x), Math.abs(o.at.worldZ - z)),
+        near: (x: number, z: number, tol = 2) => Math.max(Math.abs(o.at.worldX - x), Math.abs(o.at.worldZ - z)) <= tol,
         lvl: () => 0,
         dialogOpen: () => false,
         milestone: () => {},
         guard: async () => {},
         walk: async (label) => { travels.push(label); },
-        travel: async (label, to) => { travels.push(label); if (/bank/i.test(label)) openedAt = to; },
+        travel: async (label) => { travels.push(label); },
         opLoc: async () => ({}),
         findLoc: () => undefined,
         talkTo: async () => ({}),
@@ -1589,8 +1602,44 @@ test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank w
     } finally {
         shiloGemMiner.mine = origMine;
     }
-    expect(mined).toBe(false);
-    expect(travels.some(t => /shilo gem|hajedy|catherby|witchaven|jiminua/i.test(t))).toBe(false);
-    expect(bankOpen).toBe(false);
-    void openedAt;
+    return { mined, travels, bankOpen, pack: inv.map(i => i.id).sort((a, b) => a - b) };
+}
+const GATHER_TRIP = /shilo gem|hajedy|catherby|witchaven|jiminua|ardougne|dommik/i;
+
+test('ensureCrestPrep at stage 10 in Shilo Village exits cleanly at Shilo Bank without mining rubies or fishing', async () => {
+    const run = await resumedPrep({
+        journal: 'Johnathon lost his piece of the family crest to a demon',
+        at: { worldX: 2852, worldZ: 2955, level: 0 },
+        pack: [{ id: CREST_PREP_ITEMS.chisel, name: 'Chisel', count: 1 }],
+        bank: [{ id: CREST_PREP_ITEMS.antipoison3, name: 'Antipoison(3)', count: 1 }, ...CREST_RUNES],
+    });
+    expect(run.mined).toBe(false);
+    expect(run.travels.some(t => GATHER_TRIP.test(t))).toBe(false);
+    expect(run.bankOpen).toBe(false);
+    expect(run.pack).toEqual([]);
+});
+
+test('ensureCrestPrep at stage 5 with the ring and the necklace made gathers no ruby or bar and carries both to the sweep', async () => {
+    const jewellery = [{ id: 773, name: "'perfect' ring", count: 1 }, { id: 774, name: "'perfect' necklace", count: 1 }];
+    const piece = { id: 779, name: 'Crest part', count: 1 };
+    const bank = [{ id: CREST_PREP_ITEMS.antipoison3, name: 'Antipoison(3)', count: 2 }, ...CREST_RUNES];
+    for (const [pack, banked] of [[[piece, ...jewellery], bank], [[piece], [...bank, ...jewellery]]] as const) {
+        const run = await resumedPrep({
+            journal: 'The Al-Kharid Gem Trader told me that Avan is wearing a',
+            at: { worldX: 3269, worldZ: 3167, level: 0 },
+            pack: [...pack],
+            bank: [...banked],
+        });
+        expect(run.mined).toBe(false);
+        expect(run.travels.some(t => GATHER_TRIP.test(t))).toBe(false);
+        expect(run.pack).toEqual([773, 774]);
+    }
+});
+
+test('crestPrepBankNeeds asks the last bank pass only for what the stage still needs', () => {
+    const { shrimp, bass, tuna, swordfish, perfectBar } = CREST_PREP_ITEMS;
+    expect(crestPrepBankNeeds(crestPrepStageNeeds(0))).toEqual([[shrimp, 1], [bass, 1], [tuna, 1], [swordfish, 1], [perfectBar, 2]]);
+    expect(crestPrepBankNeeds(crestPrepStageNeeds(3))).toEqual([[perfectBar, 2]]);
+    expect(crestPrepBankNeeds(crestPrepStageNeeds(5, true))).toEqual([]);
+    expect(crestPrepBankNeeds(crestPrepStageNeeds(10))).toEqual([]);
 });

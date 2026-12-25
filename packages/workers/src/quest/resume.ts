@@ -21,7 +21,8 @@ export type QuestResume = {
     // The varp stage at completion: a journal at this stage or higher has nothing to resume.
     readonly complete: number;
     // Items of the start preset that the quest takes before a stage: the sweep does not stage them for that stage.
-    readonly spent?: (stage: number) => readonly number[];
+    // `count` gives the items that the account holds at entry (pack and worn), for a stage that the journal does not split.
+    readonly spent?: (stage: number, count?: (id: number) => number) => readonly number[];
     // The script's FROM value for a varp stage (default: the stage itself). Undefined: the script cannot go on from the
     // start tile at that stage (the account stands in a cell, an arena or a cutscene), and the sweep refuses by name.
     readonly from?: (stage: number) => number | undefined;
@@ -240,16 +241,23 @@ export function crestJournalStage(body: string): number | undefined {
 
 // Caleb takes the 5 cooked fish at 2 -> 3 (crest_caleb.rs2:64-79). quest-crest.ts makes the ring and necklace from the
 // 2 'perfect' gold bars and 2 rubies after the gem trader (5) and before Avan's first talk (6), so they are spent from 6.
-// At 5 the journal does not tell whether the jewellery is made, so the bars and rubies are staged. Johnathon takes one
+// At 5 the journal does not tell whether the jewellery is made: the pack tells (`count`), and without both pieces in it
+// the bars and rubies are staged. Johnathon takes one
 // of the 2 antipoisons (crest_johnathon.rs2:21) and the script drinks the other, so neither is in `spent`.
 const CREST_FISH = [373, 365, 361, 329, 315]; // swordfish, bass, tuna, salmon, shrimp
 const CREST_BAR = 2365, CREST_RUBY = 1603;
 // The server names Caleb's piece avan_crest (779) and Avan's piece caleb_crest (780) (crest_caleb.rs2:79, crest_man.rs2:59).
 const CREST_PIECE_CALEB = 779, CREST_PIECE_AVAN = 780, CREST_PIECE_JOHNATHON = 781, FAMILY_CREST = 782;
 const CREST_RING = 773, CREST_NECKLACE = 774;
+export const CREST_JEWELLERY: readonly number[] = [CREST_RING, CREST_NECKLACE];
 
-export function crestSpent(stage: number): readonly number[] {
-    return [...(stage >= 3 ? CREST_FISH : []), ...(stage >= 6 ? [CREST_BAR, CREST_RUBY] : [])];
+export function crestJewelleryMade(count: (id: number) => number): boolean {
+    return CREST_JEWELLERY.every((id) => count(id) > 0);
+}
+
+export function crestSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const made = stage >= 6 || (stage === 5 && count !== undefined && crestJewelleryMade(count));
+    return [...(stage >= 3 ? CREST_FISH : []), ...(made ? [CREST_BAR, CREST_RUBY] : [])];
 }
 
 // The quest items of a stage that quest-crest.ts needs: Caleb's piece from 3 (crest_caleb.rs2:79); the 'perfect' ring
@@ -2034,7 +2042,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
-    return { kind: 'resume', from, spent: resume.spent?.(stage) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage) ?? [] };
+    return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage) ?? [] };
 }
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again

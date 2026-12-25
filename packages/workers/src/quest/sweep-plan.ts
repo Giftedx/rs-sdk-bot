@@ -700,14 +700,16 @@ export function squirePieNeeds(base: ReadonlyMap<number, number>, pack: readonly
 }
 
 // Family Crest needs 2 regular antipoisons (one given to Johnathon, one drunk at Chronozon); superantipoison is refused.
+// Johnathon has his from journal stage 10.
 export function crestAntipoisonNeeds(
     base: ReadonlyMap<number, number>,
     pack: readonly Item[],
     bank: readonly Item[],
+    stage = 0,
 ): Map<number, number> {
     const need = new Map(base);
     for (const id of CREST_ANTIPOISONS) need.delete(id);
-    let left = 2;
+    let left = stage >= 10 ? 1 : 2;
     for (const id of CREST_ANTIPOISONS) {
         if (left <= 0) break;
         const owned = countItems(pack, id) + countItems(bank, id);
