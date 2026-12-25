@@ -109,6 +109,13 @@ export function tbwtBuyRumBeforeLubufu(usedPeninsula: boolean): boolean {
     return usedPeninsula;
 }
 
+/**
+ * The knife goes home when the pack has 4 slots to spare: the pack holds one item more than here at most. With a log it
+ * cuts the swing of a bronze pickaxe from 9 ticks to 3 (gather/execute.ts), and the nails for In Search of the Myreque
+ * need 24 ores (morytania-prep.ts).
+ */
+export const tbwtKeepsKnife = (packItems: number): boolean => packItems <= 24;
+
 /** Coins that send the spear hunt to the hobgoblins of the Crafting Guild peninsula: the ship there and back. */
 export const TBWT_PENINSULA_COINS = 60;
 
@@ -470,7 +477,7 @@ try {
                 return tr ? q.opLoc(tr, 1) : q.waitTicks(1);
             }, () => q.has(ITEM.bananaRaw), 10, 4);
             await q.step('slice banana', () => q.useOnItem(ITEM.knife, ITEM.bananaRaw), () => q.has(ITEM.banana), 6, 3);
-            await dropIds('drop knife', [ITEM.knife]);
+            if (!tbwtKeepsKnife(q.inv().length)) await dropIds('drop knife', [ITEM.knife]);
         }
         if (!q.has(ITEM.bananaRum)) {
             await q.walk('to zambo', [{ x: T.zambo.x + 1, z: T.zambo.z, tol: 2 }]);
