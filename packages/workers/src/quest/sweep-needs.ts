@@ -72,6 +72,9 @@ export function biohazardMissingGowns(has: (id: number) => boolean, isWorn: (id:
     return QUEST_OPTIONAL.biohazard!.filter(id => !has(id) && !isWorn(id));
 }
 
+/** Guidor's room in Varrock (maps/m51_52.jm2). The fancy dress shop (3283,3396) is as far east, so x alone does not tell them apart. */
+export const inGuidorsRoom = (at: { x: number; z: number }): boolean => at.x >= 3283 && at.x <= 3286 && at.z >= 3380 && at.z <= 3384;
+
 /** Whether Black Knights' Fortress still needs to buy Bronze med helm (1139) from Peksa on the way north. */
 export function blackknightNeedsHelm(has: (id: number) => boolean, isWorn: (id: number) => boolean): boolean {
     return !has(1139) && !isWorn(1139);

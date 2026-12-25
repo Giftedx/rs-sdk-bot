@@ -32,7 +32,7 @@ import {
     safeSpawnWalk,
     tripSize,
 } from '../src/gather';
-import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, selectFeatherChicken, shouldPreClearSpawnPack, spawnClearKeep, spawnDepositMiss, spawnNearWalk, spawnPackFullMiss, spawnWaitOffline } from '../src/gather/foraging';
+import { chickenTakenByOther, chickenTargetingSelf, parseTileArg, runFeathers, runSpawn, selectFeatherChicken, shouldPreClearSpawnPack, spawnClearKeep, spawnDepositMiss, spawnNearWalk, spawnPackFullMiss, spawnWaitOffline } from '../src/gather/foraging';
 
 // --- Crystal chest (formerly crystal-chest.test.ts) ---
 test('planCrystalChest sizes key combination and bounded opens cleanly', () => {
@@ -270,6 +270,20 @@ test('standalone feather gathering installs the missing Iron Man guard and keeps
     expect(canSessionLootGroundItem(s, foreign)).toBe(false);
     await enter();
     expect(ownKillLootGuardOf(s)).toBe(guard);
+});
+
+// Without the guard, a session with the ground gate leaves the tomato on its spawn (extra:first-rows-plan with
+// IRONMAN_LIVE_STAGE=1).
+test('the ground spawn gather installs the missing Iron Man guard', async () => {
+    const client = { executeBotAction: () => ({ success: true }) }, tomato = { id: 1982, x: 3209, z: 3210, reachable: true };
+    installIronmanGroundGate(client, { account: 'Spawn' });
+    const s = {
+        name: 'Spawn', client, tick: () => 100, onTick: () => () => {}, ended: new Promise(() => {}), direct: async () => client.executeBotAction(),
+        sdk: { getInventory: () => [], getState: () => ({ player: { worldX: 3209, worldZ: 3214, level: 0 }, inventory: [], nearbyNpcs: [], nearbyPlayers: [], groundItems: [tomato] }) },
+    } as unknown as Session;
+    expect(ownKillLootGuardOf(s)).toBeFalsy();
+    expect(await runSpawn(s, { id: tomato.id, target: 1, stop: () => true })).toMatchObject({ ok: false, banked: 0 });
+    expect(ownKillLootGuardOf(s)).toBeTruthy();
 });
 
 test('feather combat keeps the wounded chicken through boosted XP and respects the last hit cooldown', async () => {

@@ -1482,16 +1482,12 @@ const LATE_QUEST_RUNES_STEP: RowStep = {
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
 
-/** ASHES=1 takes a tinderbox and two logs before it counts the free slots for the wool. The order with the quests before
- *  Runecraft comes to the bank at Draynor with four stacks, and the 24 free slots then do not hold the kit too. */
-const WOOL_FIRE_KIT_SLOTS = 3;
-
 /**
  * The free quests after Slayer, with Sheep Shearer in the wool visit of Prince Ali Rescue. 20 more balls and Fred take about 300
  * ticks there, and a row of its own took 598 to 730 (hosted runs 51783233724 and 51784369973). Prince Ali Rescue ends 35 tiles
  * from Dommik, who sells the sickle mould of the Morytania prep.
  */
-function lateFreeQuestSteps(steps: readonly RowStep[], fireKitSlots = 0): RowStep[] {
+function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     const at = steps.findIndex(s => s.text === 'scripts/route/strict-wool.ts 3'), end = steps.findIndex(s => s.text === 'scripts/aio-quester.ts sweep prince');
     if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
     const quest = 'Sheep Shearer', balls = 23;
@@ -1499,7 +1495,8 @@ function lateFreeQuestSteps(steps: readonly RowStep[], fireKitSlots = 0): RowSte
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1),
-        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + fireKitSlots },
+        // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
+        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),
@@ -1735,7 +1732,7 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
     const moves = questMoves(order, cuts);
     const at = order.indexOf(row), slayer = order.indexOf('slayer-99');
     const spec = !questsLate(order) ? listed
-        : row === 'qp-free-late' && order.indexOf('sheep-shearer') > at ? { ...listed, steps: lateFreeQuestSteps(listed.steps, questsBeforeRunecraft(order) ? WOOL_FIRE_KIT_SLOTS : 0) }
+        : row === 'qp-free-late' && order.indexOf('sheep-shearer') > at ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
         : row === 'dwarf-cannon' && slayer >= 0 && slayer < at ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps] } : listed;
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;

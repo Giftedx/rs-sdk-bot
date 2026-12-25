@@ -254,7 +254,7 @@ export interface OwnKillLootGuard {
      * (the overflow of a quest give into a full pack, packages/workers/src/quest/overflow-pickup.ts).
      */
     expectScriptSpawn?(x: number, z: number, level: number, tick: number, itemId: number | undefined, piles: number, windowTicks?: number): void;
-    recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number): void;
+    recordPendingDrop?(slot: number, itemId: number, count: number, level: number, tick: number, windowTicks?: number): void;
     recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex?: number, npcId?: number, seenKeysBefore?: Map<string, number> | Set<string>): void;
     /** The client got ObjReveal for this pile: another player's drop turned public on the tile. */
     noteRevealed?(id: number, x: number, z: number, level: number, tick: number): void;
@@ -362,7 +362,7 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
     // A contested target clears its shot history, but its arrows can still merge with public death drops.
     const firedAmmoIds = new Set<number>();
     const publicAmmoTiles = new Set<string>();
-    const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number }[] = [];
+    const pendingDrops: { slot: number; itemId: number; count: number; level: number; tick: number; windowTicks: number }[] = [];
     const contestedDeaths: { minX: number; maxX: number; minZ: number; maxZ: number; level: number; killedAtTick: number; seenBefore: Map<string, number>; windowTicks?: number }[] = [];
     const dyingContested = new Map<number, { rec: TrackedNpcEngagement; diedAtTick: number }>();
     const npcByIndexScratch = new Map<number, any>();
@@ -518,16 +518,20 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 for (const item of st.inventory ?? []) {
                     if (typeof item?.slot === 'number') invBySlot.set(item.slot, item);
                 }
+                // The server takes five drops in one tick, and each slot that it empties is one pile (the six logs that wait
+                // outside Glarial's tomb). So the piles of one item are counted together: the guard names no more than that.
+                const dropped = new Map<number, { piles: number; windowTicks: number }>();
                 for (let i = pendingDrops.length - 1; i >= 0; i--) {
                     const d = pendingDrops[i]!;
                     if (level !== d.level) continue;
                     const cur = invBySlot.get(d.slot);
                     if (!cur || cur.id !== d.itemId || (cur.count ?? 1) < d.count) {
                         selfTiles.push({ x: curX, z: curZ, level, createdAtTick: nowTick, itemId: d.itemId });
-                        own?.expectDrop(curX, curZ, nowTick, [d.itemId], defaultMaxSelfAge);
+                        dropped.set(d.itemId, { piles: (dropped.get(d.itemId)?.piles ?? 0) + 1, windowTicks: d.windowTicks });
                         pendingDrops.splice(i, 1);
                     }
                 }
+                for (const [id, d] of dropped) own?.expectArea({ minX: curX, maxX: curX, minZ: curZ, maxZ: curZ }, nowTick, [id], d.windowTicks, d.piles);
             }
 
             const combat = st.player.combat;
@@ -809,11 +813,11 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
             selfTiles.push({ x, z, level, createdAtTick: tick, itemId });
             own?.expectArea({ minX: x, maxX: x, minZ: z, maxZ: z }, tick, itemId === undefined ? undefined : [itemId], windowTicks, piles);
         },
-        recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number): void {
+        recordPendingDrop(slot: number, itemId: number, count: number, level: number, tick: number, windowTicks = defaultMaxSelfAge): void {
             for (let i = pendingDrops.length - 1; i >= 0; i--) {
                 if (pendingDrops[i]!.slot === slot) pendingDrops.splice(i, 1);
             }
-            pendingDrops.push({ slot, itemId, count, level, tick });
+            pendingDrops.push({ slot, itemId, count, level, tick, windowTicks });
         },
 
         recordKillAt(x: number, z: number, size: number, level: number, tick: number, npcIndex = -1, npcId = -1, seenKeysBefore: Map<string, number> | Set<string> = new Map()): void {
@@ -1181,6 +1185,11 @@ export function attachOwnKillLootGuard(
                 if (typeof px === 'number' && typeof pz === 'number') {
                     guard.recordSelfTile(px, pz, level, now, ASHES);
                 }
+                // The server drops the log before it lights it (firemaking.rs2 light_logs_inv), and a click on a prayer ends the
+                // light. The log then lies there as the account's own (firemaking.ts relightAction). It shows with the tick that
+                // empties its slot, or never when the light comes at once.
+                const log = src.id === TINDERBOX ? dst : src;
+                guard.recordPendingDrop?.(log.slot, log.id, log.count ?? 1, level, now, 1);
             }
             if (src && dst && ((src.id === TINDERBOX && dst.id === JOGRE_BONES) || (dst.id === TINDERBOX && src.id === JOGRE_BONES))) {
                 const px = st.player.worldX ?? st.player.x;

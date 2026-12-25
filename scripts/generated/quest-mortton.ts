@@ -19,6 +19,7 @@ import {
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
+import { razmireVisitPlanks } from '../../packages/workers/src/quest/horror';
 
 const ITEM = {
     book: 3395, remains: 3396, serum: [3414, 3412, 3410, 3408], tarromin: 253, vial: 227, ashes: 592, unf: 95,
@@ -506,7 +507,9 @@ try {
 
     // Razmire sells the planks of In Search of the Myreque: the next plank spawns are at the Barbarian Outpost.
     const nextQuestPlanks = async () => {
-        const planks = razmirePlanks(questFlags((q.s as any).client)?.find(f => /^in search of the myreque$/i.test(f.name))?.state === 'complete', q.inv(), q.s.bankView?.());
+        const complete = (quest: RegExp) => questFlags((q.s as any).client)?.find(f => quest.test(f.name))?.state === 'complete';
+        const planks = razmireVisitPlanks(razmirePlanks(complete(/^in search of the myreque$/i), q.inv(), q.s.bankView?.()),
+            complete(/^horror from the deep$/i), 28 - q.inv().length, q.cnt(ITEM.coins));
         if (!planks || (q.T() >= curedUntil.razmire && !serum())) return;
         const had = q.cnt(ITEM.plank);
         await open('Myreque planks', 'razmire', 4);
