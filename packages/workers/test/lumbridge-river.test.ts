@@ -3,7 +3,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, lumbridgeKitLack, lumbridgeLoad, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking } from '../src/gather/fishing';
+import { gerrantCoins, lumbridgeKitLack, lumbridgeLoad, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
 import { xpForLevel } from '../../core/src/xp-curve';
 
 const FISHING_LEFT = xpForLevel(99) - xpForLevel(74), COOKING_LEFT = xpForLevel(99) - xpForLevel(33);
@@ -153,6 +153,37 @@ describe('Gerrant', () => {
         expect(out.resultLine).toContain('(wait_offline=398)');
         // The next login buys only the rest.
         expect(lumbridgeKitLack(w.held, FISHING_LEFT)).toEqual({ rod: false, feathers: 398, knife: false, log: false });
+    });
+});
+
+describe('the box of a level', () => {
+    /** A click that lands `lands` ticks after it, or that long after the box closes. The box is open from tick `from` to `to`. */
+    const world = (from: number, to: number, lands: number) => {
+        let tick = 0, held = 0, closes = 0;
+        const listeners = new Set<() => void>();
+        const open = () => tick >= from && tick < to && closes === 0;
+        const timer = setInterval(() => { tick++; if (open()) held++; for (const cb of [...listeners]) cb(); }, 1);
+        const s: any = {
+            name: 'LevelBoxFixture', tick: () => tick, ended: new Promise(() => {}),
+            onTick: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+            direct: async (a: { type: string }) => { if (a.type === 'closeModal') closes++; },
+            sdk: { getState: () => ({ tick, dialog: { isOpen: open() } }) },
+        };
+        return { s, landed: () => !open() && tick >= lands + held, end: () => { clearInterval(timer); return { tick, closes }; } };
+    };
+
+    test('is closed once when it opens after the click, so the click lands and no wait runs out', async () => {
+        const w = world(1, 1_000, 6);
+        await waitPastLevelBox(w.s, w.landed, 32);
+        const { tick, closes } = w.end();
+        expect(closes).toBe(1);
+        expect(tick).toBeLessThan(12);
+    });
+
+    test('of the action before the click is left to the click, which closes it', async () => {
+        const w = world(0, 1, 6);
+        await waitPastLevelBox(w.s, w.landed, 32);
+        expect(w.end().closes).toBe(0);
     });
 });
 

@@ -5304,6 +5304,18 @@ export function parseKitOnly(text: string | undefined): { x: number; z: number; 
 }
 
 /**
+ * Waits for the effect of a click on a loc. The box of a level from the catch before the click opens one tick after it: the
+ * walk goes on, but the server holds the click until the box is closed.
+ */
+export async function waitPastLevelBox(s: Session, landed: () => boolean, timeoutTicks: number): Promise<void> {
+    const sent = s.tick(), box = () => s.tick() > sent && !!s.sdk.getState()?.dialog?.isOpen;
+    await waitUntil(s, () => landed() || box(), { timeoutTicks });
+    if (landed() || !box()) return;
+    await s.direct({ type: 'closeModal', reason: 'SDK' });
+    await waitUntil(s, landed, { timeoutTicks });
+}
+
+/**
  * Fly fishing at the Lumbridge river with the cooks on the permanent fire beside it (FISH_BANK=lumbridge). It needs no
  * quest, no bank trip, no fire log and no tinderbox. A pack of 23 raw fish goes 10 steps to the fire and takes 3 ticks a
  * fish, and the cooked fish are dropped; the last load stays in the pack as food. The kit is a fly rod, feathers, a
@@ -5448,7 +5460,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const door = shutFireDoor();
             if (!door) return true;
             await s.sdk.sendInteractLoc(door.x, door.z, door.id, door.op);
-            await waitUntil(s, () => over() || !shutFireDoor(), { timeoutTicks: 24 });
+            await waitPastLevelBox(s, () => over() || !shutFireDoor(), 24);
         }
         return !shutFireDoor();
     };
@@ -5510,18 +5522,10 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const had = rawHeld(), xp = cookingLeft();
             // A drop clears the pending action, so the drops of the last cook go out before the next one.
             await Promise.all([...spent().map(drop), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: LUMBRIDGE_FIRE.x, z: LUMBRIDGE_FIRE.z, locId: LUMBRIDGE_FIRE.id, reason: 'SDK' })]);
-            const cookEnded = () => {
+            await waitPastLevelBox(s, () => {
                 const me = pos();
                 return over() || rawHeld() < had || (outside && !!me && !inFireHouse(me) && !!shutFireDoor());
-            };
-            // A level of the last catch opens its box one tick after this click. The walk goes on, but the server holds the
-            // cook until the box is closed.
-            const sent = s.tick(), levelBox = () => outside && s.tick() > sent && !!s.sdk.getState()?.dialog?.isOpen;
-            await waitUntil(s, () => cookEnded() || levelBox(), { timeoutTicks: outside ? 32 : 6 });
-            if (!cookEnded() && levelBox()) {
-                await s.direct({ type: 'closeModal', reason: 'SDK' });
-                await waitUntil(s, cookEnded, { timeoutTicks: 32 });
-            }
+            }, outside ? 32 : 6);
             if (rawHeld() < had) {
                 miss = 0;
                 if (cookingLeft() < xp) got.cooked++;
