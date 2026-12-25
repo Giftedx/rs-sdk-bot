@@ -143,6 +143,27 @@ describe('the cuts of an account order', () => {
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
     });
 
+    test('horror-scorpion-late plays the Barcrawl and Horror from the Deep together, and the alch row casts for its Magic XP', () => {
+        const cuts = ['horror-scorpion-late', 'pirate-early'];
+        expect(texts('qp-mid-skilling', cuts).some(t => t.includes('scorpion'))).toBe(false);
+        expect(texts('qp-frem-ikov-misc', cuts).some(t => /horror/.test(t))).toBe(false);
+        const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
+        // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the nails and the ring come before the walk north.
+        expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([4, 5, 6, 7, 9]);
+        const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
+        expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
+        expect(trip).not.toHaveProperty('RUNES_IF_FUNDED');
+        expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env).toHaveProperty('RUNES_IF_FUNDED');
+        expect(qpAfter(cuts, 'qp-mid-skilling')).toBeGreaterThanOrEqual(55);
+        expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('an early Horror from the Deep leaves the lighthouse before the magic log when the Trials wait', () => {
+        const row = texts('qp-frem-ikov-misc', ['trials-late', 'pirate-early']);
+        expect(row[row.findIndex(t => t.includes('sweep horror')) + 1]).toBe('scripts/route/frem-ikov-misc-prep.ts exit');
+        expect(texts('qp-frem-ikov-misc', ['trials-late', 'horror-scorpion-late', 'pirate-early', 'sheep-herder-early']).join()).not.toContain('prep.ts exit');
+    });
+
     test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {
         const late = asAccount('HardRockCafe', () => alchLundailStep().late);
         expect([...late]).toEqual(lateQuests(NEXT, loadIronmanAccountCuts('HardRockCafe')));

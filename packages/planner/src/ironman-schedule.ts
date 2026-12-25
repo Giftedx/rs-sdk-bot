@@ -1652,6 +1652,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         rows: { 'magic-alch-lundail': row => ({ ...moreXp('agility', TRIALS_XP)(row),
             setupTicks: { ...row.setupTicks!, floor: row.setupTicks!.floor + WILD_LAPS_TICKS, realistic: row.setupTicks!.realistic + WILD_LAPS_TICKS } }) },
     },
+    // Horror from the Deep takes Gunnjorn's key inside the Barbarian Outpost, whose gate needs the Barcrawl of Scorpion
+    // Catcher, so both wait. The alch row casts for the Magic XP of Horror, and the bow hunt and the camp give the Ranged XP.
+    'horror-scorpion-late': {
+        moves: [
+            { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', xp: { strength: 165_625 } },
+            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
+        ],
+    },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.

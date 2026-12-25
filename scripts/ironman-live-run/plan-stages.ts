@@ -494,6 +494,7 @@ export const ALCH_TRIP_RUNES: Readonly<Record<number, number>> = { ...Object.fro
 export const HORROR_TRIP_RUNES: Readonly<Record<number, number>> = {
     555: 102 + ALCH_TRIP_RUNES[555]!, 556: LUNDAIL_SHELF[556]!.base, 557: 111 + ALCH_TRIP_RUNES[557]!, 562: 50,
 };
+const HORROR_TRIP_SETTING = `RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}`;
 /** The alch row's Guild visit after its Lundail trip, for an account that Lundail sold too few laws. A full Lundail shelf
  *  serves the whole row in one trip: 1,973 to 2,021 ticks, against 2,570 to 2,689 with the Guild visit first (bench
  *  extra:alch-row-farm, runs 51361072866 and its base). The shelf gains one rune in 300 ticks, and five runs take 107 each. */
@@ -501,6 +502,8 @@ export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
     needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
+/** That visit in an order that plays Horror from the Deep later. */
+const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, ALCH_TRIP_RUNES) };
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
@@ -1184,7 +1187,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: 'nearest',
         steps: [
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy magic_guild 3000', skipIfOwnedIds: FIRE_STAVES },
-            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} RUNES_IF_FUNDED=${runeArg(HORROR_TRIP_RUNES)}` },
+            { text: `scripts/route/lundail-laws.ts ${ALCH_TRIP_LAWS} NATURES_TO_LEVEL=99 MAGIC_PENDING_XP=quests RUNES_HELD=${runeArg(ALCH_TRIP_RUNES)} ${HORROR_TRIP_SETTING}` },
             ALCH_GUILD_STEP,
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=iron_platebody ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: IRON_PLATEBODY },
             { text: 'scripts/aio-skiller.ts magic alch-train 99 6000 ALCH_ITEM=willow_longbow ALCH_ALLOW_EMPTY=1', trains: { skill: 'Magic', level: 99 }, needsOwnedId: WILLOW_LONGBOW },
@@ -1487,6 +1490,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'camp-99': {
         // The arrows of the kills to Ranged 99, without those of the bones.
         'ranged-dragons': spec => stepTexts(spec, { [CAMP_ARROW_STEP]: `${CAMP_ARROW_STEP} CAMP_BONES=0`, [PRAYER_DRAGON_STEP]: CAMP_99_STEP }),
+    },
+    'horror-scorpion-late': {
+        // The trip buys no runes for the casts of a quest that waits.
+        'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
+            : { ...s, text: s.text.replace(` ${HORROR_TRIP_SETTING}`, '') })) }),
     },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
