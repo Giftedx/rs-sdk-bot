@@ -1924,7 +1924,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // The plan row slayer-99 through the live path (plan-row-live.ts: funding bank read, coins for the 55,000 budget, then the
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
-    ...([['extra:slayer-row-spare-alch', 78, 1], ['extra:slayer-row-sale-laws', 27, 0]] as const).map(([key, laws, axes]) => ({
+    ...([['extra:slayer-row-spare-alch', 78, 1, 346, 1], ['extra:slayer-row-sale-laws', 27, 0, 346, 1],
+      // Live HaggisNew after the Runecraft row: 203 coins, no Staff of Iban. With 40 coins the knights pay the first nature rune.
+      ['extra:slayer-row-sale-low-coins', 100, 1, 203, 0], ['extra:slayer-row-sale-no-coins', 100, 1, 40, 0]] as const).map(([key, laws, axes, coins, iban]) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
       pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
@@ -1933,11 +1935,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
         varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }],
-        bank: [{ id: 995, count: 346 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
-          { id: 1409, count: 1 }, { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
+          ...(iban ? [{ id: 1409, count: iban }] : []), { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
           // For the games necklace: a chisel, the mould and the cosmic runes. Legends' Quest took the gold bars and the sapphire.
           { id: 1755, count: 1 }, { id: 1597, count: 1 }, { id: 564, count: 10 }] },
     })),
