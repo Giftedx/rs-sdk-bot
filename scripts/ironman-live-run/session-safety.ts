@@ -197,12 +197,14 @@ function isNpcTargetingMe(st: any, npc: any, selfSlot?: number): boolean {
     return false;
 }
 
+// A banker or a shopkeeper who served the player also faces the player. Only an NPC with an Attack option is an attacker.
+const hasAttackOption = (npc: any): boolean => (npc?.optionsWithIndex ?? []).some((op: any) => /^attack$/i.test(op?.text ?? ''));
+
 function targetedByAttacker(s: Session): boolean {
     const st = s.sdk.getState();
     const slot = (s as any).client?.selfSlot;
     return !!st?.player && !st.player.isDead && (st.nearbyNpcs ?? []).some(n =>
-        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot)
-        && n.optionsWithIndex?.some(op => /^attack$/i.test(op.text)));
+        n.hp !== 0 && n.distance <= 12 && isNpcTargetingMe(st, n, slot) && hasAttackOption(n));
 }
 
 function chooseEmergencyProtectionPrayer(st: any, selfSlot?: number): number | null {
@@ -293,16 +295,20 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
     const selfSlot = (s as any).client?.selfSlot;
     const inWildy = typeof p.worldX === 'number' && typeof p.worldZ === 'number' && p.worldX >= 2944 && p.worldX < 3392
         && ((p.worldZ >= 3520 && p.worldZ < 6400) || (p.worldZ >= 9920 && p.worldZ < 12800));
-    const hostileNear = (st.nearbyNpcs ?? []).some(
+    const attacker = (st.nearbyNpcs ?? []).find(
         (n: any) =>
             n
             && n.hp !== 0
             && (n.distance ?? 99) <= 12
-            && (isNpcTargetingMe(st, n, selfSlot)
-                || (inWildy && (n.distance ?? 99) <= 8 && (n.optionsWithIndex ?? []).some((o: any) => /attack/i.test(o.text ?? '')))),
+            && hasAttackOption(n)
+            && (isNpcTargetingMe(st, n, selfSlot) || (inWildy && (n.distance ?? 99) <= 8)),
     );
-    const inDanger = !!p.combat?.inCombat || recentHit || hostileNear;
-    if (!inDanger) return;
+    const why = p.combat?.inCombat ? 'in combat' : recentHit ? 'recent hit' : attacker ? 'attacker near' : null;
+    if (!why) return;
+    console.log('ESCAPE_COMBAT ' + JSON.stringify({
+        account: s.name, why, npc: attacker ? { id: attacker.id, name: attacker.name, distance: attacker.distance } : null,
+        at: [p.worldX, p.worldZ, p.level], sinceHit: recentHit ? now - lastDmg : null,
+    }));
 
     await s.direct({ type: 'closeModal', reason: 'SDK safeEscapeCombat clear ui' }).catch(() => {});
 

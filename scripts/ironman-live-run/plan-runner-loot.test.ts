@@ -266,6 +266,21 @@ describe('Druidic Ritual combat logout', () => {
             expect(walked).toBe(npc === cow);
         }
     });
+    // At the end of a row the banker still faces the player. A teleport there sends the next row off from Camelot.
+    test('a banker who faces the player causes no escape, and an attacker on the same tile does', async () => {
+        const banker = { id: 494, name: 'Banker', x: 2852, z: 2953, index: 77, distance: 2, hp: null, targetIndex: 32768 + 3, inCombat: true,
+            optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Bank', opIndex: 3 }] };
+        const sent = async (npc: any) => {
+            const inputs: string[] = [];
+            const { session } = makeFakeSession({ onDirect: async (action: any) => { inputs.push(action.type); return { success: true, message: 'sent' }; } });
+            Object.assign(session.client!, { selfSlot: 3 });
+            session.sdk.getState = () => ({ player: { ...at, worldX: 2852, worldZ: 2955 }, nearbyNpcs: [npc], skills: [], inventory: [] }) as any;
+            await safeEscapeCombat(session, { leaveFn: async () => { inputs.push('leave'); return true as any; } });
+            return inputs;
+        };
+        expect(await sent(banker)).toEqual([]);
+        expect(await sent({ ...banker, name: 'Jungle spider', optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] })).toContain('leave');
+    });
     for (const reason of ['logged-out', 'disconnected', 'timeout']) test(`new target interrupts the first click window and preserves ${reason}`, async () => {
         const events: string[] = [];
         let targeted = false;
