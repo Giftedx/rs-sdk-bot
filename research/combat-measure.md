@@ -1565,18 +1565,19 @@ Shilo Village does not buy the vials yet.
 
 **Claim:** the "Fungus covered Cavern wall" of the Pothole cave on Karamja gives one Rogue's Purse for each Search and never
 empties, so Herblore trains at 62.3 XP a tick at the wall. From the Legends' Guild, Herblore 70 to 99 (865,250 XP) takes
-14,147 ticks with all travel. The ticks of a run are its herbs (62.5 XP each), 1 for each level-up, and 275 of travel from
-the Legends' Guild or 217 from the Ardougne south bank.
+14,128 ticks with all travel. The ticks of a run are its herbs (62.5 XP each), 1 for each level-up, and 256 of travel from
+the Legends' Guild or 199 from the Ardougne south bank, with a teleport out of the cave.
 **Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:herb-purse*` (`scripts/measure/skiller-bench-cases.ts`): Druidic
 Ritual and Jungle Potion complete, combat 113 or 100, no lag. `scripts/route/herb-purse.ts` needs Herblore 3, 60 coins and
 two free pack slots. Each tick identifies one purse, drops the one before it and searches again
 (`packages/workers/src/bank-artisan/purse.ts`).
-**Evidence:** hosted run 51696134695: 14,147, 14,147 and 14,146 ticks for `extra:herb-purse-legends`, with 28 ticks
+**Evidence:** hosted run 51699913338: 14,128, 14,129 and 14,128 ticks for `extra:herb-purse-legends`, with 28 ticks
 without XP for 28 level-ups; 1,155 ticks for 69,125 XP from the cave entrance on each seed. `[oploc2,rogues_purse_cave_full]`
 (`quest_junglepotion.rs2`) passes `null` for the empty loc, so `junglepotion_pick_herb` changes no loc. A level-up opens
-its message before the Search of that tick can run (`levelup.rs2`). Jogres (level 53) hunt players of combat 106 or less
-(`Npc.ts` checkNotTooStrong). They cannot reach the wall at 2850,9476: at combat 100 the runs lost 0 to 5 Hitpoints, none
-of them at the wall.
+its message before the Search of that tick can run (`levelup.rs2`). The teleport out takes 4 ticks. On foot the climb
+takes 23, and the way from there to the Ardougne bank about 165 (`extra:herb-purse-from-full`). Jogres (level 53) hunt
+players of combat 106 or less (`Npc.ts` checkNotTooStrong). They cannot reach the wall at 2850,9476: at combat 100 the runs
+lost 0 to 5 Hitpoints, none of them at the wall (run 51697684175).
 **Gap:** no live run yet. Lag can lose a Search, and one lost Search costs one tick. The rule that leaves the wall at 40%
 Hitpoints has a unit test only.
 
