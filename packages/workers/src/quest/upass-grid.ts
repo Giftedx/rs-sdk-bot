@@ -140,21 +140,29 @@ export async function crossSpikeGrid(q: GridSession, climbOut: () => Promise<voi
         return fell();
     };
     const east = async (zz: number) => {
-        if (fell()) await climbOut();
-        for (let k = 0; k < 6 && !at(2477, zz); k++) { await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' }); await q.waitUntil(() => at(2477, zz), 8); }
+        for (let k = 0; k < 6 && !at(2477, zz); k++) {
+            // A run that goes east from a tile of the grid can fall on its way.
+            if (fell()) await climbOut();
+            await q.s.direct({ type: 'walkTo', x: 2477, z: zz, running: false, reason: 'SDK' });
+            await q.waitUntil(() => at(2477, zz) || fell(), 8);
+        }
         if (!at(2477, zz)) await q.fail('grid alignment');
     };
     const seg = spikeGridColumnTiles;
     let path: number[] = [];
     if (valid(savedGridPath)) {
-        await east(band(savedGridPath[0]!));
-        if (!await tread(buildSpikeGridReplayTiles(savedGridPath), true)) {
+        const tiles = buildSpikeGridReplayTiles(savedGridPath);
+        // A run that stands on a tile of the path walks what is left of it.
+        const here = tiles.findIndex(([tx, tz]) => at(tx, tz));
+        if (here < 0) await east(band(savedGridPath[0]!));
+        if (!await tread(tiles.slice(here + 1), true)) {
             path = [...savedGridPath];
             console.log(`GRID replay ${path.join(',')} crossed`);
         } else {
             console.log(`GRID replay ${savedGridPath.join(',')} fell; falling back to trial`);
         }
     }
+    if (!path.length && !fell() && x() < 2477) await east(z());
     for (let col = 0; col < 3 && path.length < 3; col++) {
         const prev = path[col - 1];
         let found = 0;
