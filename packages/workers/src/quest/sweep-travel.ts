@@ -2497,7 +2497,7 @@ export const inHauntedMineGrid = (p: { worldX: number; worldZ: number; level: nu
     p.level === 0 && p.worldX >= 2680 && p.worldX <= 2830 && p.worldZ >= 4410 && p.worldZ <= 4620;
 const inNatureGrotto = (p: { worldX: number; worldZ: number; level: number }) =>
     (p.level === 0 || p.level === 1) && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 9725 && p.worldZ <= 9755;
-const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
+export const inGrottoIsland = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3430 && p.worldX <= 3455 && p.worldZ >= 3330 && p.worldZ <= 3350;
 const inPaterdomusCellar = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 3398 && p.worldX <= 3445 && p.worldZ >= 9880 && p.worldZ <= 9920;

@@ -42,8 +42,9 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
     const stops = options.gloves || options.logs ? import('../../packages/workers/src/quest/passing-stops') : undefined;
     try {
     const inBasement = () => (q.pos()?.worldZ ?? 0) > 9000;
-    // Line 139 of restless_ghost.rs2 runs strictly after %prieststart = ^priest_spoken_ghost at line 138.
-    const ghostState = () => q.sawText(/so dull being a ghost/i);
+    // Line 139 of restless_ghost.rs2 runs strictly after %prieststart = ^priest_spoken_ghost at line 138. A ghost that told
+    // his problem before asks for his skull (:52-56), so a run that goes on after that talk does not wait for the page again.
+    const ghostState = () => q.sawText(/so dull being a ghost|finding my skull|somewhere in the tower south west/i);
     const state=()=>questFlags(q.s.client)?.find(f=>f.name==='The Restless Ghost')?.state??'unknown';
     await waitUntil(q.s,()=>state()!=='unknown',{timeoutTicks:20});
     const retained=retainedGhostSkull(state(),q.inv(),q.s.sdk.getEquipment());

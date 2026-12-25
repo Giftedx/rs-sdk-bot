@@ -70,6 +70,9 @@ export const cookJobRuntime = {
     leaveMorytania,
 };
 
+/** The least Hitpoints at the entry: 10, or half of a lower maximum. A rat of the swamp leaves a new account at 9 of 10. */
+export const questEntryHitpoints = (maxHp = 20): number => Math.min(10, Math.ceil(maxHp / 2));
+
 /** The planned walks of these jobs refuse a route with a trapdoor or a teleport, and Morytania has no other way west. */
 export async function leaveMorytaniaFirst(s: Session): Promise<void> {
     const p = s.sdk.getState()?.player;
@@ -443,7 +446,8 @@ export async function runQuestCookJob(
         life = p.lifeId;
         respawns = p.respawnCount;
         if (!matchesLogin(p.name, name)) throw Error('Cook account identity mismatch');
-        if (p.hp < 10 || p.isDead) throw Error('Cook entry needs at least 10 HP');
+        const least = questEntryHitpoints(p.maxHp);
+        if (p.hp < least || p.isDead) throw Error(`Cook entry needs at least ${least} HP`);
         if (flag(s) === 'complete') throw Error('quest already complete');
         const entry = observeCookJobSnapshot(s, false);
         console.log('QUEST_COOK_JOB_OBSERVED_ENTRY ' + JSON.stringify(entry));
@@ -944,7 +948,8 @@ export async function runQuestHettyJob(
         life = entry.lifeId;
         respawns = entry.respawns;
         if (!matchesLogin(entry.account, name)) throw Error('Hetty identity mismatch');
-        if (entry.hp < 10) throw Error('Hetty entry needs at least 10 HP');
+        const least = questEntryHitpoints(s.sdk.getState()?.player?.maxHp);
+        if (entry.hp < least) throw Error(`Hetty entry needs at least ${least} HP`);
         if (entry.quest === 'complete') throw Error('quest already complete');
         if (routeCheckpoint && s.lifecycle?.domain !== 'practice') throw Error('Hetty route checkpoint needs a practice session');
         // The pickaxe is in the pack (strict route), worn in righthand (guide route) or in the bank; the gather and

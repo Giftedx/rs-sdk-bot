@@ -29,7 +29,7 @@ import {
     smithBatchClickOption,
     smithBatchTimeoutTicks,
 } from '../../packages/workers/src/bank-artisan/smithing';
-import { inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
+import { exitMorytaniaPocketsToSurface, inGrottoIsland, inHauntedMineGrid, inMorytania, leaveMorytania, onMorytaniaSurface, reachCanifisBank, walkFar } from '../../packages/workers/src/quest/sweep-travel';
 import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { needs } from '../../packages/workers/src/quest/sweep-needs';
 import { fightMeals, mealPlan, MEALS, morttonBrewKit, morttonDoses, morttonDosesNeeded, nearestBanks, presetFor, withFightMeals } from '../../packages/workers/src/quest/sweep-plan';
@@ -1206,9 +1206,9 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
 }
 
 const SHARK = 385;
-// The most that one Treus fight took: 12 of 12 fights with salmon alone (extra:sweep-hauntedmine-resume-8-boss) ate 0 to 8
-// salmon (heal 9) and kept 45 hitpoints or more of 99 (research/quest-points-board.md, Haunted Mine findings).
-export const TREUS_WORST_DAMAGE = 8 * 9 + (99 - 45);
+// The most that one Treus fight takes. Two hosted fights took 131 and 134 while the ghost lost 81 of its 100 hitpoints
+// (cut sweep 51837585403, seed 9), so about 165 to its end.
+export const TREUS_WORST_DAMAGE = 165;
 
 /**
  * The sharks to fish so that the Haunted Mine pack survives the worst measured Treus fight without the script's
@@ -1438,6 +1438,11 @@ async function prepStays(s: Session, start: number, mode: SilverMode): Promise<P
     if (p && inMorytania(p) && !onMorytaniaSurface(p)) {
         const left = inHauntedMineGrid(p) ? await reachCanifisBank(s) : await leaveMorytania(s);
         if (!left.ok) throw Error(left.detail ?? 'the way out of Morytania failed');
+        p = here();
+    } else if (p && inGrottoIsland(p)) {
+        // The island is under the open sky, but the walker has no way over its bridge.
+        const left = await exitMorytaniaPocketsToSurface(s);
+        if (!left.ok) throw Error(left.detail ?? 'the way off the grotto island failed');
         p = here();
     }
     const bank = p ? prepCheckBank(p) : null;

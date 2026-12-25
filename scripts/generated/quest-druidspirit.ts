@@ -54,11 +54,9 @@ try {
     const filliman = /^filliman tarlock$|^nature spirit$/i;
     const drezel = /^drezel$/i;
 
-    const pickup = async (label: string, id: number, at: { x: number; z: number }): Promise<void> => {
-        await q.step(label, () => {
-            const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === id);
-            return q.s.direct({ type: 'pickupItem', x: g?.x ?? at.x, z: g?.z ?? at.z, itemId: id, reason: 'SDK' });
-        }, () => q.has(id), 10, 6);
+    const takeFrom = (id: number, at: { x: number; z: number }) => {
+        const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === id);
+        return q.s.direct({ type: 'pickupItem', x: g?.x ?? at.x, z: g?.z ?? at.z, itemId: id, reason: 'SDK' });
     };
     const useItem = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
     const closeDialog = async (): Promise<void> => { await q.converse([/^ok,? thanks/i], () => !q.dialogOpen(), 30); };
@@ -141,9 +139,14 @@ try {
         q.milestone('camp');
     }
     if (S < 25) {
-        // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it (quest_druidspirit.rs2:63-78).
-        await pickup('bowl', ITEM.bowl, BOWL);
-        await pickup('mirror', ITEM.mirror, BOWL);
+        // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it for 200 ticks (quest_druidspirit.rs2:63-78). A run that
+        // goes on with an earlier bowl in the pack finds no mirror there, so it takes the bowl again (respawnrate 3).
+        if (!q.has(ITEM.mirror)) {
+            const bowls = q.cnt(ITEM.bowl);
+            const mirrorLies = () => (q.st()?.groundItems ?? []).some((o: any) => o.id === ITEM.mirror);
+            await q.step('bowl', () => takeFrom(ITEM.bowl, BOWL), () => q.cnt(ITEM.bowl) > bowls || mirrorLies(), 10, 6);
+            await q.step('mirror', () => takeFrom(ITEM.mirror, BOWL), () => q.has(ITEM.mirror), 10, 6);
+        }
         // 4. The grotto: Filliman appears; "How long have you been a ghost?" (20, filliman.rs2:255-261).
         await enterDoor('door 1', () => q.dialogOpen());
         await q.converse([/how long have you been a ghost/i], () => q.sawText(/pull one over on me/i), 60);
@@ -248,15 +251,21 @@ try {
             await closeDialog();
             reach(70);
         }
+        // The stage moves to 75 before the pages that end with the pouch, and no later talk gives one
+        // (filliman.rs2:185-194): a stop in these pages loses the quest for good, so a planned one waits for the pouch.
+        const talk = await q.holdStop({ calm: true });
         await q.step('grotto search 2', search, () => q.dialogOpen(), 12, 4);
         await q.converse([], () => q.has(ITEM.pouchEmpty), 60);
         await q.converse([], () => !q.dialogOpen(), 20);
         if (!q.has(ITEM.blessed)) await q.fail('no blessed sickle');
         reach(75);
+        await talk.safePoint();
+        talk.release();
     }
+    if (S < 105 && !q.has(ITEM.pouchEmpty) && !q.has(ITEM.pouch)) await q.fail('no druid pouch: the grotto gives it one time only');
     // 10. Out, the bridge, the sickle's bloom by the log and the bush (80); three harvests picked (85); the pouch (90).
     const harvest = () => q.cnt(ITEM.mushroom) + q.cnt(ITEM.stem) + q.cnt(ITEM.pear);
-    if (S < 90 && harvest() < 3) {
+    const pickHarvest = async () => {
         if (under()) await q.step('rootwall', () => { const r = q.findLoc(l => l.id === ROOTWALL.id && l.distance <= 12) ?? ROOTWALL; return q.opLoc(r, q.opIndex(r, /exit/i)); }, () => !under(), 12, 4);
         if (inCamp()) await jump('out 2', false);
         await q.walk('to bloom 2', [{ x: BLOOM.x, z: BLOOM.z, tol: 0 }]);
@@ -281,6 +290,13 @@ try {
             await q.waitUntil(() => harvest() > h0, 6);
         }
         if (harvest() < 3) await q.fail('harvest');
+    };
+    const fillPouch = async () => {
+        if (harvest() < 3) await pickHarvest();
+        await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+    };
+    if (S < 90 && harvest() < 3) {
+        await pickHarvest();
         reach(85);
     }
     // A charged pouch can turn a hidden ghast into a melee attacker on contact (ghast.rs2).
@@ -291,7 +307,7 @@ try {
             throw Error('ghast melee protection unavailable');
         }
         if (S < 90) {
-            await q.step('fill pouch', () => useItem(ITEM.pouchEmpty, 1), () => q.has(ITEM.pouch), 6, 4);
+            await fillPouch();
             reach(90);
         }
         // 11. Three ghasts: a ghast that attacks while the pouch holds a charge turns visible (ghast.rs2:24-26,204-216), or
@@ -315,6 +331,12 @@ try {
                 const waitTicks = Math.min(10, Math.max(5, Math.ceil((h.distance ?? 0) / 2) + 4));
                 await q.useOnNpc(ITEM.pouch, h);
                 await q.waitUntil(() => !!visible(), waitTicks);
+                continue;
+            }
+            // No charge is left and a ghast still lives: the server takes a new harvest at each later stage
+            // (quest_druidspirit.rs2:290-330).
+            if (!q.has(ITEM.pouch)) {
+                await fillPouch();
                 continue;
             }
             await q.waitTicks(2);
