@@ -63,3 +63,17 @@ test('Nature Spirit scales hidden-ghast pouch wait with NPC distance so approach
     expect(slice).toContain('Math.min(10, Math.max(5, Math.ceil((h.distance ?? 0) / 2) + 4))');
     expect(slice).toContain('await q.waitUntil(() => !!visible(), waitTicks);');
 });
+
+test('a run that goes on with the washing bowl takes the bowl again, because each new bowl brings the mirror', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(resolve(import.meta.dir, 'quest-druidspirit.ts'), 'utf8');
+    const block = src.slice(src.indexOf('if (!q.has(ITEM.mirror)) {'), src.indexOf("await enterDoor('door 1'"));
+    expect(block).toContain("await q.step('bowl', () => takeFrom(ITEM.bowl, BOWL), () => q.cnt(ITEM.bowl) > bowls || mirrorLies(), 10, 6);");
+    expect(block.indexOf("await q.step('mirror'")).toBeGreaterThan(block.indexOf("await q.step('bowl'"));
+    const quest = resolve(import.meta.dir, '../../vendor/rs-sdk/server/content/scripts/quests/quest_druidspirit');
+    const server = readFileSync(resolve(quest, 'scripts/quest_druidspirit.rs2'), 'utf8');
+    const taken = server.slice(server.indexOf('[opobj3,bowl_empty_filliman]'), server.indexOf('[oploc1,grotto_druidicspirit]'));
+    expect(taken.indexOf('obj_takeitem(inv);')).toBeGreaterThan(0);
+    expect(taken.indexOf('obj_add(obj_coord, mirror, 1, 200);')).toBeGreaterThan(taken.indexOf('obj_takeitem(inv);'));
+    expect(/\[bowl_empty_filliman\][^[]*respawnrate=3\s/.test(readFileSync(resolve(quest, 'configs/quest_druidspirit.obj'), 'utf8'))).toBe(true);
+});
