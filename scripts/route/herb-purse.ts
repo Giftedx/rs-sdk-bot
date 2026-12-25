@@ -9,7 +9,7 @@ import { countById } from '../../packages/core/src/inventory-count';
 import { journalText, readQuestJournalStage } from '../../packages/core/src/quest-journal';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { waitUntil } from '../../packages/core/src/ticks';
-import { inKaramjaIsland, KARAMJA_SHIP_FARE } from '../../packages/core/src/walk/karamja-fare';
+import { inKaramjaIsland, KARAMJA_SHIP_FARE } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import {
     CLEAN_PURSE, inPurseCave, JOGRE_IGNORES_ABOVE, PURSE_SLOTS, PURSE_XP, purseRefusal, purseSlots, purseStageOpen, purseWall,
