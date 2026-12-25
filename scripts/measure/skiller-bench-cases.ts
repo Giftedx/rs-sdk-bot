@@ -186,6 +186,14 @@ export const GE_BLOCKED_ROUTES = [
   'market:ge-buy',
 ] as const;
 
+// The Entrana glass loop with 18 seaweed a cycle and a logged-out wait at the empty shore.
+const ENTRANA_RELOG_ARGS = ['ENTRANA=1', 'MEMBERS=1', 'TARGET_LEVEL=99', 'CAP=40000', 'BUCKETS=9', 'SEAWEED_BATCH=18', 'SEAWEED_RELOG=1'];
+const FLAX_RELOG_PRESET = {
+  position: { x: 2808, z: 3441, level: 0 },
+  skills: { Crafting: 66, Magic: 65, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 },
+  bank: [{ id: 995, count: 500 }, { id: 1925, count: 10 }],
+};
+
 export function buildSkillerAndWorkerCases(): BenchCase[] {
   return [
     skiller('fishing', 'cage', 'gather_fish_catherby', ['cage', '1500'], { output: /totalCaught=(\d+)/ }),
@@ -1431,6 +1439,37 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b/.test(s),
     }),
+    // SEAWEED_RELOG=1 (crafting.ts entranaEmptyShore): 8 seaweed, a logged-out wait until they are back, then the next 8, up to
+    // SEAWEED_BATCH. 18 seaweed and 9 buckets go to the sandpit and the furnace two times a cycle.
+    // extra:craft-entrana-glass-relog-99 starts as extra:craft-entrana-glass-99 does and buys its buckets.
+    // extra:craft-flax-relog-row starts as extra:craft-flax-row does, with no laws in the bank.
+    // extra:craft-flax-relog-stops is that row with a stop and a new start at 25, 50 and 75 percent (entrana-glass-stops.ts).
+    // extra:craft-flax-relog-rival is that row with a second account that makes glass at the same shore all the time.
+    skiller('crafting', 'glass', 'fresh_lumbridge', ENTRANA_RELOG_ARGS, {
+      key: 'extra:craft-entrana-glass-relog-99', offlineWait: true, timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: { position: { x: 2808, z: 3441, level: 0 }, skills: { Crafting: 52, Hitpoints: 50, Defence: 40, Attack: 40, Strength: 40 }, bank: [{ id: 995, count: 500 }] },
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b.*"relogs":[1-9]/.test(s),
+    }),
+    skiller('crafting', 'glass', 'fresh_lumbridge', ENTRANA_RELOG_ARGS, {
+      key: 'extra:craft-flax-relog-row', offlineWait: true, timeoutMs: 900_000,
+      output: /"xpPerTick":([\d.]+)/,
+      presetConfig: FLAX_RELOG_PRESET,
+      pass: s => ok(s) && /GLASS_ENTRANA_RESULT .*"ok":true,.*"level":99\b.*"relogs":[1-9]/.test(s),
+    }),
+    {
+      key: 'extra:craft-flax-relog-stops', script: 'scripts/measure/entrana-glass-stops.ts', preset: 'fresh_lumbridge', scriptArgs: ENTRANA_RELOG_ARGS,
+      offlineWait: true, timeoutMs: 900_000, presetConfig: FLAX_RELOG_PRESET,
+      output: /"boardTicks":(\d+)\}/,
+      pass: s => /^RESULT ok entrana-glass-stops \{/m.test(s),
+    },
+    {
+      key: 'extra:craft-flax-relog-rival', script: 'scripts/measure/entrana-glass-stops.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['RIVAL={bot:b}', 'STOPS=', ...ENTRANA_RELOG_ARGS], companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: FLAX_RELOG_PRESET }],
+      offlineWait: true, timeoutMs: 900_000, presetConfig: FLAX_RELOG_PRESET,
+      output: /"boardTicks":(\d+),"rivalSeaweed"/,
+      pass: s => /^RESULT ok entrana-glass-stops \{.*"rivalSeaweed":[1-9]\d{2}/m.test(s),
+    },
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Fletching: 40, Agility: 50 }, inventory: [{ id: 946, count: 1 }], bank: [{ id: 1519, count: 169 }] },
@@ -1926,17 +1965,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // training) from the fire altar that ends rc-fire-yanille, with the coins, runes and spare gear of live DeadHaggis there.
     // The second case has the bank of live FastHaggis: 27 laws and no rune axe. The sale visit buys the laws of the row.
     ...([['extra:slayer-row-spare-alch', 78, 1, 346, 1], ['extra:slayer-row-sale-laws', 27, 0, 346, 1],
-      // Live HaggisNew after the Runecraft row: 203 coins, no Staff of Iban. With 40 coins the knights pay the first nature rune.
+      // Live HaggisNew after the Runecraft row: 203 coins, no Staff of Iban, one uncut diamond and a chisel for the market door.
+      // With 40 coins the knights pay the first nature rune.
       ['extra:slayer-row-sale-low-coins', 100, 1, 203, 0], ['extra:slayer-row-sale-no-coins', 100, 1, 40, 0]] as const).map(([key, laws, axes, coins, iban]) => ({
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
-      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s),
+      // Each of them buys the dragon dagger and puts the owned poison on it (1231). None falls back to the rune sword (1289).
+      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && / weapon=1231 /.test(s) && !/ weapon=1289 /.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2576, z: 4848, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
         varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [], inventory: [{ id: 554, count: 78 }, { id: 1442, count: 1 }],
-        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
+        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, { id: iban ? 1601 : 1617, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },

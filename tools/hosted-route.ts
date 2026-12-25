@@ -2,13 +2,19 @@
 // seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed.
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
-//          [--account <name>] [--fast-sim] [--run <id>] [--no-wait]
+//          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
 //   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
 //           account of the run that it hydrates from.
+//   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
+//           --probe <present row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { mainCheckout } from '../packages/core/src/heavy-admission';
+import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
 import { parseHostedProbe, parseProbeArgs } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
@@ -127,6 +133,25 @@ export function probeResults(log: string, seed: number) {
   return row;
 }
 
+/** One line for each row of the probes, one column for each seed. */
+export function formatProbeRows(rows: readonly { seed: number; id: string; ticks: number | null; rows?: readonly { row: string; ticks: number }[] }[]): string {
+  const ids = [...new Set(rows.flatMap(r => (r.rows ?? []).map(x => x.row)))];
+  const table = [['row', ...rows.map(r => `seed ${r.seed}`)], ...ids.map(id => [id, ...rows.map(r => String(r.rows?.find(x => x.row === id)?.ticks ?? '-'))]), ['total', ...rows.map(r => String(r.ticks))]];
+  const w = table[0]!.map((_, i) => Math.max(...table.map(line => line[i]!.length)));
+  return table.map(line => line.map((x, i) => (i ? x.padStart(w[i]!) : x.padEnd(w[i]!))).join('  ')).join('\n');
+}
+
+// Lines of a worker that say nothing about its failure, and the longest part of a line that a reader needs.
+const LOG_NOISE = /^(STAGE_STATE|STAGE_RECEIPT|PRAYER_GUARD|EAT_GUARD|EVENTS|NOTE|LEDGER|LOGOUT) /, LOG_WIDTH = 300;
+
+/** The rows that a failed probe finished, and the last lines of its worker. */
+export function probeFailure(log: string): string {
+  const lines = log.split('\n').map(l => l.replace(/^[^\t]*\t[^\t]*\t\S+Z /, '').trimEnd());
+  const partial = lines.find(l => l.startsWith('ROUTE_CHAIN_PARTIAL ')), at = lines.findIndex(l => l.startsWith('ROUTE_CHAIN_FAIL '));
+  const end = lines.findIndex((l, i) => i > at && l.startsWith('AUDIT_STAGE '));
+  return [partial, ...(at < 0 ? lines.filter(l => /error/i.test(l)).slice(-5) : lines.slice(at, end < 0 ? undefined : end).filter(l => !LOG_NOISE.test(l)).slice(-25))].filter(Boolean).map(l => l!.slice(0, LOG_WIDTH)).join('\n');
+}
+
 // A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
 // route must be a ROUTES key, and --from/--to take a bare segment id of that route (route-chain matches `s.id`).
 export function routeArgsError(route: string, args: string, routes: Readonly<Record<string, { segments: readonly { id: string }[] }>>): string | null {
@@ -217,6 +242,13 @@ export async function readRouteLogAsync(
   runGh: (args: string[]) => Promise<string> = ghAsync,
 ): Promise<ReturnType<typeof parseRouteLog>> {
   return parseRouteLog(await runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
+}
+
+/** Reads one log for each job. The first read runs alone: gh stores the logs of the whole run then, and a second gh that
+ * opens this file too early ends with `opening cache entry: EOF`. */
+export async function readEach<J, L>(jobs: readonly J[], read: (job: J) => Promise<L>): Promise<L[]> {
+  const first = await Promise.all(jobs.slice(0, 1).map(read));
+  return [...first, ...await Promise.all(jobs.slice(1).map(read))];
 }
 
 /** Picks the newest workflow_dispatch run matching `title` created at or after `sinceMs` (descending timestamp/id). */
@@ -319,7 +351,10 @@ if (import.meta.main) {
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
   const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
-  const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : ''].filter(Boolean).join(' ');
+  const liveGoods = has('--live-goods');
+  if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <present row>..<last row> --hydrate-run <run id>"');
+  const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
+  const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : '', goods && `--goods ${goodsId(goods)}`].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
@@ -332,6 +367,8 @@ if (import.meta.main) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
       parseHostedProbe(effectiveArgs);
     }
+    // The route table builds the order of this account when it loads (plan-stages.ts).
+    if (account) process.env.IRONMAN_PLAN_ACCOUNT = account;
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
     else {
@@ -345,6 +382,7 @@ if (import.meta.main) {
     const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${effectiveArgs}`];
     if (parallelCheckpoints) dispatchArgs.push('-f', 'inputs[route_mode]=parallel-checkpoints');
     if (account) dispatchArgs.push('-f', `inputs[plan_account]=${account}`);
+    if (goods) dispatchArgs.push('-f', `inputs[route_goods]=${goods}`);
     gh(dispatchArgs);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
     // title (ci.yml run-name) names this route, these seeds and these arguments.
@@ -363,10 +401,12 @@ if (import.meta.main) {
   const allJobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs;
   const probes = allJobs.filter(j => /^route-probe s\d+$/.test(j.name));
   if (probes.length) {
-    const rows = await Promise.all(probes.map(async job => {
-      if (job.conclusion !== 'success') throw Error(job.name + ' ' + job.conclusion);
-      return probeResults(await ghAsync(['run', 'view', run, '--repo', repo, '--job', String(job.id), '--log']), Number(job.name.slice(13)));
-    }));
+    const logs = await readEach(probes, job => ghAsync(['run', 'view', run!, '--repo', repo, '--job', String(job.id), '--log']));
+    const failed = probes.filter(job => job.conclusion !== 'success');
+    for (const job of failed) console.log(`${job.name} ${job.conclusion}\n${probeFailure(logs[probes.indexOf(job)]!)}\n`);
+    const rows = probes.flatMap((job, i) => (failed.includes(job) ? [] : [probeResults(logs[i]!, Number(job.name.slice(13)))])).sort((a, b) => a.seed - b.seed);
+    if (rows.some(r => r.rows)) console.log(formatProbeRows(rows));
+    if (failed.length) process.exit(1);
     if (!runArg && (rows.some(r => r.id !== parseProbeArgs(args).id) ||
         rows.map(r => r.seed).sort().join() !== seeds.split(',').sort().join())) throw Error('probe stage or seeds differ');
     console.log('HOSTED_PROBE ' + JSON.stringify({ run, scope: 'independent practice only', rows }));
@@ -385,13 +425,13 @@ if (import.meta.main) {
       });
     if (guessJobs.length) {
       console.log(formatGuessSlices(guessJobs));
-      const logs = await Promise.all(guessJobs.map(async j => {
+      const logs = await readEach(guessJobs, async j => {
         try { return await readSpeculateLogAsync(repo, run, j.id); }
         catch (e) {
           console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
           return [] as SpeculateSegment[];
         }
-      }));
+      });
       const segments = logs.flat();
       const seedsFound = [...new Set(guessJobs.map(j => j.seed))].sort((a, b) => a - b);
       if (segments.length) console.log(formatParallelSegments(segments, seedsFound));
@@ -408,14 +448,14 @@ if (import.meta.main) {
     }
     throw new Error(`run ${run} has no jobs for route ${route}`);
   }
-  const rows = (await Promise.all(jobs.map(async j => {
+  const rows = (await readEach(jobs, async j => {
     const row = { seed: j.seed, conclusion: j.conclusion ?? '?' };
     try { return { ...row, ...(await readRouteLogAsync(repo, run, j.id)) }; }
     catch (e) {
       console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
       return { ...row, segments: [], result: undefined };
     }
-  }))).sort((a, b) => a.seed - b.seed);
+  })).sort((a, b) => a.seed - b.seed);
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);
