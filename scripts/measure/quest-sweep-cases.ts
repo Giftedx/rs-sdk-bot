@@ -34,11 +34,13 @@ const KITCHEN_PACK = [...[1351, 590, 303, 2309, 1265, 1205, 1277, 1171, 841, 946
 const AMULET_WORN = { id: 552, count: 1, slot: 2 }, GLOVES_WORN = { id: 1059, count: 1, slot: 9 }, SWORD_WORN = { id: 1277, count: 1, slot: 3 };
 const LOGS_OF = (count: number) => Array.from({ length: count }, () => ({ id: 1511, count: 1 }));
 // The settings of fm-30-unlock for the six logs of Tree Gnome Village and the pack of the next rows (route/fm-unlock.ts).
-const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_CASTLE_LOGS=1 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277';
+const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277';
 // After Fight Arena: the pack without the logs and without what the Draynor bank keeps in the carry plan.
 const ARENA_END_PACK = [{ id: 296, count: 1 }, { id: 995, count: 1117 }, { id: 954, count: 1 }, { id: 292, count: 1 }, { id: 1601, count: 1 }, { id: 1601, count: 1 },
   { id: 294, count: 1 }, { id: 2309, count: 1 }, { id: 556, count: 19 }, { id: 2357, count: 1 }, { id: 2357, count: 1 }, { id: 1265, count: 1 }, { id: 76, count: 1 },
   { id: 946, count: 1 }, { id: 293, count: 1 }, { id: 299, count: 40 }];
+// What the pack still holds there today and the sorted pack leaves in the bank.
+const ARENA_JUNK = [{ id: 1171, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }];
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 // Live HaggisAgain at its stop in Varrock after the temple: the levels, the pack and the bank that the quest uses.
 const MM_VARROCK_SKILLS = { Attack: 99, Defence: 50, Strength: 85, Hitpoints: 76, Prayer: 47, Magic: 62, Agility: 82, Thieving: 99,
@@ -457,23 +459,22 @@ export function buildQuestSweepCases(): BenchCase[] {
         && (mode === 'logs') === /^QUEST_PASSING_STOP \{"stop":"tower-logs","item":1511,"took":3,/m.test(s),
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 107: 0 } } } as BenchCase)),
     // The rows fm-30-unlock and dorics-quest in one piece from the kitchen where Cook's Assistant ends. 'plain' is today's
-    // pack and row. 'spare' also leaves the six logs of Tree Gnome Village and sorts the pack at the Draynor bank. 'carry' starts
-    // with the three logs of the Wizards' Tower and the worn gloves, and takes the four logs of the castle on the way.
-    ...([['plain', '', 0], ['spare', FM_CARRY.replace('FM_UNLOCK_CASTLE_LOGS=1 ', ''), 3], ['carry', FM_CARRY, 3]] as const).map(([mode, flags, logs]) => ({
+    // pack and row. 'spare' starts with the three logs of the Wizards' Tower and the worn gloves, leaves the six logs of Tree
+    // Gnome Village and sorts the pack at the Draynor bank. The first quest turned auto retaliate off (varp 172).
+    ...([['plain', '', 0], ['spare', FM_CARRY, 3]] as const).map(([mode, flags, logs]) => ({
       key: `extra:fm-30-kitchen-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
       scriptArgs: [`scripts/route/fm-unlock.ts 30 ${flags}`.trim(), 'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1'],
-      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0 }, skills: KITCHEN_SKILLS,
+      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
-      pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s)
-        && (mode === 'carry') === /QUEST_PASSING_STOP \{"stop":"castle-logs","item":1511,"took":4,/.test(s) } as BenchCase)),
+      pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
     // The carry row after a stop: 'chop' at the trees with 7 of the 14 logs, 'burn' on the burn line with 3 logs left to burn
     // over the six (Firemaking 25). No log is cut twice.
     ...([['chop', { x: 3192, z: 3234, level: 0 }, 1, 7], ['burn', { x: 3080, z: 3246, level: 0 }, 25, 9]] as const).map(([mode, position, level, logs]) => ({
       key: `extra:fm-30-resume-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
       scriptArgs: [`scripts/route/fm-unlock.ts 30 ${FM_CARRY}`],
-      presetConfig: { position, varps: { 107: 5, 29: 2, 31: 0 }, skills: { ...KITCHEN_SKILLS, Firemaking: level }, equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }],
+      presetConfig: { position, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: { ...KITCHEN_SKILLS, Firemaking: level }, equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }],
         inventory: [...KITCHEN_PACK.filter(i => i.id !== 1277 && i.id !== 1171), ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
-      pass: (s: string) => /ok=1 failed=0/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,"coins":25,/.test(s) && !/castle-logs/.test(s)
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,"coins":25,/.test(s)
         && (mode === 'burn') === !/FM_UNLOCK_CHOP /.test(s) } as BenchCase)),
     // Doric's Quest from the Draynor bank with the whole pack of the live row: 'live' banks four tools and takes the log and the
     // coins out, 'carry' starts with the pack that fm-30-unlock sorted and opens no bank.
@@ -486,13 +487,15 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: ok } as BenchCase)),
     // Tree Gnome Village where Fight Arena ends, with the levels, the prayer points and the pack of live HaggisNew. 'short' is
     // the row's first part today: one log, the three of the spawns, and a stop for the respawn. 'rest' goes on after that
-    // wait. 'logs' holds the six logs of the first rows.
+    // wait. 'logs' holds the six logs of the first rows. The account has seen its bank, so the sweep goes to it only for a
+    // missing item.
     ...([['short', 1, { x: 2567, z: 3197, level: 0 }, 22], ['rest', 4, { x: 2458, z: 3191, level: 0 }, 17], ['logs', 6, { x: 2567, z: 3197, level: 0 }, 22]] as const).map(([mode, logs, position, points]) => ({
-      key: `extra:sweep-tree-arena-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_tree', timeoutMs: 900_000,
-      scriptArgs: ['sweep', 'tree', ...STRICT_SWEEP_CASE_ENV],
-      presetConfig: { position, varps: { 111: 1 }, skills: { Attack: 93, Strength: 83, Hitpoints: 31, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Mining: 51, Thieving: 57 },
+      key: `extra:sweep-tree-arena-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_tree', timeoutMs: 900_000, bankSeen: true,
+      scriptArgs: ['sweep', 'tree', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { position, varps: { 111: 1, 172: 1 }, skills: { Attack: 93, Strength: 83, Hitpoints: 31, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Mining: 51, Thieving: 57 },
         current: { Prayer: points }, equipment: [{ id: 74, count: 1, slot: 0 }, AMULET_WORN, SWORD_WORN, { id: 75, count: 1, slot: 4 }, ...(mode === 'logs' ? [GLOVES_WORN] : [])],
-        inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : [{ id: 1171, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }])] },
+        inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : ARENA_JUNK)],
+        bank: [1351, 590, 303, 1205].map(id => ({ id, count: 1 })).concat(mode === 'logs' ? ARENA_JUNK : [{ id: 1982, count: 1 }, { id: 1985, count: 1 }]) },
       pass: (s: string) => mode === 'short' ? /spawn depleted item=1511 held=4 wait_offline=/.test(s) : ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).

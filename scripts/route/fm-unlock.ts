@@ -6,13 +6,14 @@
 // A normal log gives 1,000 Firemaking XP (firemaking.obj productexp 400 tenths, at the server's 25x), so Firemaking 30
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
 // Tree Gnome Village asks for six logs, and the spawns near it held two or three for each live account, which then
-// waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS), take four on the top floor of Lumbridge
-// Castle before the trees (FM_UNLOCK_CASTLE_LOGS), and end with the pack of the next rows at the Draynor bank (FM_UNLOCK_KEEP).
-// Bench: extra:fm-30-kitchen-carry and extra:fm-30-kitchen-spare (no castle) beside extra:fm-30-kitchen-plain,
-// extra:sweep-doric-row-carry beside extra:sweep-doric-row-live for the sorted pack, and a start after a
-// stop: extra:fm-30-resume-chop, extra:fm-30-resume-burn.
+// waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS) and end with the pack of the next rows
+// at the Draynor bank (FM_UNLOCK_KEEP). The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65
+// ticks and four chopped logs 57 (hosted run 51753653882).
+// Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside
+// extra:sweep-doric-row-live for the sorted pack, and a start after a stop: extra:fm-30-resume-chop,
+// extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
-//   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_CASTLE_LOGS=1, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP).
+//   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP).
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -21,7 +22,6 @@ import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
 import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
-import { castleLogsStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -68,10 +68,6 @@ export interface ChopZone {
 
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) =>
     Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
-
-/** The keep of Lumbridge Castle on every floor: Cook's Assistant ends in its kitchen. */
-export const inLumbridgeCastle = (p?: { worldX: number; worldZ: number } | null): boolean =>
-    !!p && p.worldX >= 3203 && p.worldX <= 3217 && p.worldZ >= 3206 && p.worldZ <= 3231;
 
 // When starting east of Draynor (e.g. Lumbridge graveyard after The Restless Ghost), chop on the direct road west
 // instead of walking past Draynor Bank and wandering north of Draynor for 8 sparse trees.
@@ -135,15 +131,13 @@ export const chopGoal = (want: number, knifeHeld: boolean, spare = 0): number =>
 export interface FmUnlockKit {
     /** Logs that stay in the pack after the burn. */
     spareLogs: number;
-    /** A start in Lumbridge Castle takes the four logs of its top floor first. */
-    castleLogs: boolean;
     /** What the pack keeps at the Draynor bank after the burn; null leaves the pack as it is. */
     keep: ReadonlyMap<number, number> | null;
 }
 export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = process.env): FmUnlockKit {
     const spareLogs = Number(env.FM_UNLOCK_SPARE_LOGS ?? 0);
     if (!Number.isSafeInteger(spareLogs) || spareLogs < 0 || spareLogs > 14) throw Error('invalid FM_UNLOCK_SPARE_LOGS');
-    return { spareLogs, castleLogs: env.FM_UNLOCK_CASTLE_LOGS === '1', keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null };
+    return { spareLogs, keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null };
 }
 
 /** The starter sword and shield: worn, they free two slots for logs. */
@@ -174,7 +168,6 @@ async function prepare(s: Session, want: number, kit: FmUnlockKit) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
     if (kit.spareLogs) for (const id of starterWear(short(), s.sdk.getInventory(), s.sdk.getEquipment()))
         await s.direct({ type: 'useInventoryItem', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, optionIndex: 2, reason: 'SDK' });
-    if (kit.castleLogs && inLumbridgeCastle(s.sdk.getState()?.player)) await castleLogsStop(routeHandle(s), want - held(s, LOGS.normal.id));
     if (kit.spareLogs) await waitUntil(s, () => short() === 0, { timeoutTicks: 2 });
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
@@ -212,8 +205,7 @@ async function prepare(s: Session, want: number, kit: FmUnlockKit) {
 export async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
     const p0 = s.sdk.getState()?.player;
-    // The upper floors of the castle stand over the Lumbridge zone.
-    const zone = selectChopZone(p0 && inLumbridgeCastle(p0) ? { ...p0, level: 0 } : p0);
+    const zone = selectChopZone(p0);
     if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
         await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : 'Draynor trees');
     }

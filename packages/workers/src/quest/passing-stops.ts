@@ -361,12 +361,3 @@ export async function towerLogsStop(q: StopHandle): Promise<void> {
     const count = Math.min(TOWER_LOGS.length, passingShort(flagsOf(q), owned(q, LOGS), [MONTAI_LOGS]), freeSlots(q) - 1);
     if (count > 0) await logged('tower-logs', q, LOGS, () => takeInView(q, LOGS, TOWER_LOGS, { count, needed: 0, wait: 0 }));
 }
-
-/** The top floor of Lumbridge Castle, in the order of a walk from the south stairs to the north stairs. */
-const CASTLE_LOGS: readonly Tile[] = [{ x: 3209, z: 3224, level: 2 }, { x: 3208, z: 3225, level: 2 }, { x: 3205, z: 3226, level: 2 }, { x: 3205, z: 3224, level: 2 }];
-/** From the kitchen of the castle, up to `count` logs (extra:fm-30-kitchen-carry). A new account cuts one in about 18 ticks. */
-export async function castleLogsStop(q: StopHandle, count: number): Promise<void> {
-    const want = Math.min(CASTLE_LOGS.length, count, freeSlots(q));
-    const take = q.st()?.player?.level === 2 ? takeInView : takeSpawns;
-    if (want > 0) await logged('castle-logs', q, LOGS, () => take(q, LOGS, CASTLE_LOGS, { count: want, needed: 0, wait: 0 }));
-}
