@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
+import { buySlayerGem, trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerHuntEnded, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -486,6 +486,23 @@ test('a burst of confirmed hits can bridge a dry streak, without counting stale 
     expect(stalled(37869, [events[3]!, { ...events[2]!, sourceType: 'other_player' }])).toBe(true);
 });
 
+test('the wait for a respawn does not use up the time to kill, and a camp without credit still ends the hunt', () => {
+    const budget = slayerStallBudget('kalphite');
+    const hunt = { since: 24_914, victim: 6946, victimSince: 24_995 };
+    // extra:slayer-kalphite-pursuit: all workers in reach were dead for 81 ticks.
+    expect(slayerCreditStalled(24_999, hunt.since, hunt.victim, [], budget.maxTicks, budget.minTicks)).toBe(true);
+    expect(slayerHuntEnded({ ...hunt, now: 24_999 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ ...hunt, now: hunt.victimSince + budget.minTicks }, [], budget)).toBe(true);
+    // Without a target: longer than the 180 ticks of a wolf.
+    expect(slayerHuntEnded({ now: 1180, since: 1000, victim: undefined, victimSince: -1 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ now: 1200, since: 1000, victim: undefined, victimSince: -1 }, [], budget)).toBe(true);
+    // A new target for each click gives no endless hunt.
+    expect(slayerHuntEnded({ now: 1324, since: 1000, victim: 7, victimSince: 1320 }, [], budget)).toBe(false);
+    expect(slayerHuntEnded({ now: 1325, since: 1000, victim: 7, victimSince: 1320 }, [], budget)).toBe(true);
+    // A target since the last kill: the old limit.
+    expect(slayerHuntEnded({ now: 1085, since: 1000, victim: 7, victimSince: 1000 }, [], budget)).toBe(true);
+});
+
 test('a gem resume spends one attack on the assigned mob and exits on confirmed Slayer XP', async () => {
     let tick = 0, xp = 0, attacks = 0;
     const pages = [
@@ -648,6 +665,31 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
     // A short shelf sells what it holds. An empty shelf stops the task.
     expect(await supplies(50, [], 2)).toEqual([2]);
     await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
+});
+
+test('a poisoned account drinks one of the doses that it bought before it walks back to the crawlers', async () => {
+    const trip = async (poisoned: boolean, ids: number[] = []) => {
+        let tick = 0;
+        const cash = { id: 995, slot: 0, count: 15_000 };
+        const bottle = (id: number, slot: number) => ({ id, slot, count: 1, optionsWithIndex: [{ text: 'Drink', opIndex: 1 }] });
+        const inventory: { id: number; slot: number; count: number }[] = [cash, ...ids.map((id, i) => bottle(id, i + 1))];
+        const item = { id: 175, count: 10, buyPrice: 432 };
+        const session = { tick: () => tick, onTick(cb: () => void) { const timer = setInterval(() => { tick++; cb(); }, 0); return () => clearInterval(timer); },
+            sdk: { getInventory: () => inventory, getState: () => ({ player: { hp: 35 }, shop: { shopItems: [item] } }),
+                sendUseItem: async (slot: number) => { inventory.find(i => i.slot === slot)!.id += 2; return { success: true }; } },
+            bot: { openShop: async () => ({ success: true }), closeShop: async () => {},
+                buyFromShop: async (_item: unknown, amount: number) => {
+                    cash.count -= amount * item.buyPrice;
+                    for (let i = 0; i < amount; i++) inventory.push(bottle(item.id, inventory.length));
+                } } } as unknown as Session;
+        const poison = { seenTick: -1, poisoned, immuneUntil: -Infinity };
+        await slayerSupplies(session, 'cave crawlers', async () => {}, () => false, 4, poison);
+        return [inventory.slice(1).map(i => i.id), poison.poisoned];
+    };
+    expect(await trip(true)).toEqual([[177, 175, 175, 175], false]);
+    expect(await trip(false)).toEqual([[175, 175, 175, 175], false]);
+    // Enough doses in the pack: no trip, and the camp drinks at low Hitpoints.
+    expect(await trip(true, [175])).toEqual([[175], true]);
 });
 
 test('a troll task keeps off the arena path when the pack or the bank holds the Trollheim Teleport', () => {
