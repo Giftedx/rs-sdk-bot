@@ -19,7 +19,7 @@
 // from a planner that keeps every shortest path between two waypoints off those tiles (scratchpad up/tir.ts).
 // RG_FROM=<stage> starts at a debug preset (packages/practice/src/presets-long.ts).
 import { openQuest, resolveQuestFood } from './quest-lib';
-import { foodTotalHeal, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
+import { foodTotalHeal, oneBiteFood, selectQuestFood, totalAvailableHeal } from '../../packages/core/src/sustain';
 import { openBankOrChest } from '../../packages/core/src/bank-trip';
 import { depositPack } from '../../packages/core/src/deposit';
 import { openBankChecked, closeBankChecked, withdrawIdsChecked, prepHandle } from '../../packages/workers/src/quest/prep-utils';
@@ -382,9 +382,9 @@ try {
                     if (!q.has(ITEM.arrow)) await q.fail(`no iron arrow for the bridge ${n}`);
                     if (!q.has(DAMP_CLOTH)) await q.talk(`koftik ${n}`, /^koftik$/i, [], () => q.has(DAMP_CLOTH), KOFTIK, 40);
                     // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
-                    // eat one meal, or at full HP drop one.
+                    // eat one meal that frees its slot, or drop one.
                     if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                        const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999 });
+                        const meal = selectQuestFood(q.st(), { food: oneBiteFood(q.food), eatAt: 999 });
                         const before = q.inv().length;
                         if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
                         else {

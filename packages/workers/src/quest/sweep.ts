@@ -112,6 +112,7 @@ import {
     ikovExcessMeals,
     itemIdOf,
     mealsOptional,
+    princeKitNeeds,
     emptyShopIds,
     emptySteps,
     gatherSeller,
@@ -900,6 +901,15 @@ export function sweepReserveLaws(
     env: Readonly<Record<string, string | undefined>> = process.env,
 ): number {
     return reservedUpcomingExitLaws(upcomingQuests, magicLevel) + (envReserveCounts(env)?.lawrune ?? 0);
+}
+
+/** Prince Ali Rescue's four Lumbridge Teleports are optional goods (`food`) and save about 40 ticks each. The two laws of
+ *  Clock Tower's Ardougne Teleport save about 380 and one on the way to the quest saves about 77: these come first. */
+export function princeLawNeeds(food: Map<number, number>, spendableLaws: number): void {
+    const free = spendableLaws - 1;
+    if ((food.get(563) ?? 0) <= free) return;
+    if (free > 0) food.set(563, free);
+    else food.delete(563);
 }
 
 export function fenkRuneHolds(magicLevel: number, env: Readonly<Record<string, string | undefined>> = process.env) {
@@ -2297,7 +2307,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
-            if (quest === 'demon') base = demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws);
+            if (quest === 'demon') base = princeKitNeeds(demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws), pack(), rows(), upcomingQuests);
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).
@@ -2313,6 +2323,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                     || shelfShortSinceSeen(account, 'Magic Guild Store', 563, TELE_LAW_TRIM[quest]?.minLaws || 1, GUILD_LAW_RESTOCK_TICKS),
             );
             trimUnder66TeleRunes(quest, baseLevel('Magic'), spendableLaws, base, lawBuyable);
+            if (quest === 'prince') princeLawNeeds(food, spendableLaws);
             if (reserveLaws > 0 && TELE_LAW_TRIM[quest]?.minLaws === 0 && (base.get(563) ?? 0) > spendableLaws) {
                 if (spendableLaws > 0) base.set(563, spendableLaws);
                 else base.delete(563);
@@ -2526,8 +2537,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);
-            // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits.
-            if (gather.gathers.some((g) => g.how === 'mine') && gather.tools.length <= 16) {
+            // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits. One or two ores take one or
+            // two rolls, and the cut log is then missed by a later step.
+            if (gather.gathers.some((g) => g.how === 'mine' && g.count > 2) && gather.tools.length <= 16) {
                 const ownedToolCount = (id: number) => countItems(pack(), id) + countItems(rows(), id);
                 if (ownedToolCount(946) > 0 && ownedToolCount(1511) > 0) {
                     if (!gather.tools.some((t) => t.id === 946)) gather.tools.push({ id: 946, count: 1 });
