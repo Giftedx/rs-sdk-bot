@@ -322,6 +322,18 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         modules: [], places: [{ place: 'The strike-cast budget', kind: 'worker', files: [] }],
         check: 'bun test packages/workers/test', next: 'The strike-cast budget',
     },
+    {
+        id: 'UF-25', title: "Herblore on the Rogue's Purse wall", owner: 'code audit', source: 'tick audit of the Herblore and Prayer rows, checked in quest_junglepotion.rs2',
+        words: ["rogue's purse", 'rogues purse', 'purse wall', 'fungus covered cavern wall', 'pothole cave', 'jungle potion herbs', 'herblore training', 'herb-druids'],
+        scope: 'Herblore for each account with Druidic Ritual and Jungle Potion: one herb of the endless wall a tick, 62.3 XP a tick at the wall.',
+        modules: ['packages/workers/src/bank-artisan/purse.ts', 'scripts/route/herb-purse.ts'],
+        places: [
+            { place: 'The herb-druids row of the Iron Man plan', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: 'herb-purse\\.ts' },
+            { place: 'A Herblore specialist after Jungle Potion', kind: 'account', files: [] },
+            { place: 'The bench cases (extra:herb-purse)', kind: 'tool', files: ['scripts/measure/skiller-bench-cases.ts'], match: 'herb-purse\\.ts' },
+        ],
+        check: 'bun test packages/workers/test/purse.test.ts', next: 'The herb-druids row of the Iron Man plan',
+    },
     // Duties that are built and that no controller runs. Each place names the controller that should run the duty: it is
     // served when that controller calls the duty.
     {

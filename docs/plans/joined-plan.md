@@ -131,6 +131,7 @@ Each row is a shared method that serves one or two places while other places do 
 | UF-22 | code audit (code audit, .practice/owner-ideas-audit/code-audit-data/unused-findings.md 22) | Every depositor skips the items that the bank refuses. | `packages/core/src/deposit.ts` | none | burst.ts depositItemsBatchFast (`packages/workers/src/bank-artisan/burst.ts`) | burst.ts depositItemsBatchFast |
 | UF-23 | code audit (code audit, .practice/owner-ideas-audit/code-audit-data/unused-findings.md 23) | The magic-alch-lundail row prices no staff when an earlier row bought one. | `packages/planner/src/ironman-boards.json` | none | The alch row price | The planner row price |
 | UF-24 | code audit (code audit, .practice/owner-ideas-audit/code-audit-data/unused-findings.md 24) | The strike-cast rune budget counts the magic attack bonus of the staff. |  | none | The strike-cast budget | The strike-cast budget |
+| UF-25 | code audit (tick audit of the Herblore and Prayer rows, checked in quest_junglepotion.rs2) | Herblore for each account with Druidic Ritual and Jungle Potion: one herb of the endless wall a tick, 62.3 XP a tick at the wall. | `packages/workers/src/bank-artisan/purse.ts`, `scripts/route/herb-purse.ts` | The bench cases (extra:herb-purse) (`scripts/measure/skiller-bench-cases.ts`) | The herb-druids row of the Iron Man plan (`scripts/ironman-live-run/plan-stages.ts`); A Herblore specialist after Jungle Potion | The herb-druids row of the Iron Man plan |
 <!-- /capabilities:findings -->
 
 ## Parallel copies

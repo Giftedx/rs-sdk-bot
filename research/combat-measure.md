@@ -1561,6 +1561,25 @@ almost all looks. Live DeadHaggis paid 2,530 ticks for 40 vials in 7 guild trips
 **Gap:** the shelf gives one vial back per 200 ticks, so a second visit waits 4,800 ticks. An earlier stage that stands in
 Shilo Village does not buy the vials yet.
 
+### Rogue's Purse wall
+
+**Claim:** the "Fungus covered Cavern wall" of the Pothole cave on Karamja gives one Rogue's Purse for each Search and never
+empties, so Herblore trains at 62.3 XP a tick at the wall. From the Legends' Guild, Herblore 70 to 99 (865,250 XP) takes
+14,147 ticks with all travel. The ticks of a run are its herbs (62.5 XP each), 1 for each level-up, and 275 of travel from
+the Legends' Guild or 217 from the Ardougne south bank.
+**Conditions:** hosted lockstep, seeds 7, 8, 9, `extra:herb-purse*` (`scripts/measure/skiller-bench-cases.ts`): Druidic
+Ritual and Jungle Potion complete, combat 113 or 100, no lag. `scripts/route/herb-purse.ts` needs Herblore 3, 60 coins and
+two free pack slots. Each tick identifies one purse, drops the one before it and searches again
+(`packages/workers/src/bank-artisan/purse.ts`).
+**Evidence:** hosted run 51696134695: 14,147, 14,147 and 14,146 ticks for `extra:herb-purse-legends`, with 28 ticks
+without XP for 28 level-ups; 1,155 ticks for 69,125 XP from the cave entrance on each seed. `[oploc2,rogues_purse_cave_full]`
+(`quest_junglepotion.rs2`) passes `null` for the empty loc, so `junglepotion_pick_herb` changes no loc. A level-up opens
+its message before the Search of that tick can run (`levelup.rs2`). Jogres (level 53) hunt players of combat 106 or less
+(`Npc.ts` checkNotTooStrong). They cannot reach the wall at 2850,9476: at combat 100 the runs lost 0 to 5 Hitpoints, none
+of them at the wall.
+**Gap:** no live run yet. Lag can lose a Search, and one lost Search costs one tick. The rule that leaves the wall at 40%
+Hitpoints has a unit test only.
+
 ### Contested respawns
 
 **Claim:** at a contested NPC spawn the first attack wins only from beside the spawn tile and only when it goes out
