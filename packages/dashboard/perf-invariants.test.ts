@@ -13,7 +13,7 @@ import { buildItemPrices, itemPrice, priceItemKey } from './item-prices';
 import { isLocalServer } from '../core/src/localserver';
 import { createOperatorControl } from './operator-control';
 import { readReceipts } from './publish-commands';
-import { cached, cachedOwnerOf, createLiveAccountsScanner, shortPhase } from './server/config';
+import { cached, cachedOwnerOf, createLiveAccountsScanner, pageEvents, shortPhase } from './server/config';
 import { createOpenFleetOrderReader } from './fleet-order-reader';
 import { itemSources, npcDrops } from './gen-map-data';
 import { huntKinds, npcDefence, npcHunters } from './gen-npc-defence';
@@ -460,6 +460,13 @@ describe('dashboard perf invariants', () => {
         expect(meta.requests[0].status).toBe('refused');
         expect(meta.requests[0].note).toBe('after-backdate');
         expect(readReceipts(root).find((r) => r.id === newestId)?.note).toBe('after-backdate');
+    });
+
+    test('the events of the page leave out the step codes of a run before the cut', () => {
+        const run = Array.from({ length: 300 }, (_, i) => ({ at: 1000 - i, name: 'HaggisNew', text: `totem ${i}` }));
+        const other = { at: 1, name: 'Kilo', text: 'banked 2 Shark, 3 Lobster' };
+        expect(pageEvents([...run, other], new Set(['Kilo']))).toEqual([{ ...other, text: 'banked 5 fish', full: other.text, practice: true }]);
+        expect(pageEvents(run.map(e => ({ ...e, name: 'Kilo' })), new Set())).toHaveLength(160);
     });
 
     test('shortPhase, gen-npc-loot, and gen-npc-defence preserve exact formatting and variant parity', () => {

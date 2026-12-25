@@ -265,8 +265,9 @@ export const SLAYER_ROW_LAWS = 56;
 export const SLAYER_ROW_AIRS = 300;
 export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:${SLAYER_ROW_AIRS}`;
 /** The bill of the Runecraft loop: three laws a trip to level 54, three air runes a trip to 99, a staff of water for the trips,
- *  and for each Falador Teleport of the law batch one water rune (extra:rc-body-loop-99: 41,456 ticks with none, 876 more). */
-export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 660, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
+ *  and for each Falador Teleport of the law batch one water rune (extra:rc-body-loop-99: 41,456 ticks with none, 876 more).
+ *  The row spends 645 air runes and makes 49 on its first trips. */
+export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 620, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
 /** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
 export const RUNECRAFT_KEEP_LAWS = 100;
 export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;

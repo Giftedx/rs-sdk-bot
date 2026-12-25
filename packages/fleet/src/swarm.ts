@@ -117,7 +117,6 @@ export {
 };
 
 export type Job = {
-    autopilot?: string;
     template?: string;
     account?: string;
     accounts?: string[];

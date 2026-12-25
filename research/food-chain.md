@@ -130,7 +130,7 @@ margin of 1.4x to 2.3x.
 ## The chain
 
 ```
-Mightyrod (packages/workers/src/bank-artisan/cooking.ts)                      Bigpackage (scripts/foodcourier.ts)          farmers (goldfarm.ts)
+Mightyrod (packages/workers/src/bank-artisan/cooking.ts)                      Bigpackage (role food-courier)               farmers (goldfarm.ts)
 fly spot (3239,3251) -> fireplace (3214,3249)        Ardougne -> Brimhaven -> Musa -> Port Sarim  FOOD_FROM=Bigpackage
   -> Draynor bank (3092,3243) -> fly spot              (Gerrant: feathers) -> Draynor bank        FOOD_ONLY_TRADE=1
   each bank visit: GIVE_TO=Bigpackage in range?  ->  notes (trade), feathers back                 serve one trade at
@@ -156,7 +156,7 @@ fly spot (3239,3251) -> fireplace (3214,3249)        Ardougne -> Brimhaven -> Mu
 Steady pack, from the three runs (pack 2 -> pack 3): fish about 80 ticks, cook about 100, walk about 255, bank about 10.
 Walking is 48% of all ticks (`walkTicks` 841-846 of 1,724-1,779).
 
-### 2. Bigpackage: `scripts/foodcourier.ts`
+### 2. Bigpackage: `food-courier` of `scripts/aio-logistics.ts`
 
 - Boat legs and gangplanks copied from `scripts/generated/gecourier.ts` (that route ran live). Four fares of 30.
 - `FEATHERS=<n>`: buys n feathers at Gerrant on the way out, in chunks of 50, keeping 60 coins for the fares home.
@@ -202,7 +202,7 @@ ends after its last bank trip.
 
 Hand-off at Ardougne, farmer preset Thieving 99 with no food at (2654,3283), courier with 60 noted trout;
 `bun scripts/measure/food-chain.ts handoff` (goldfarm `FOOD_FROM=<courier> FOOD_ONLY_TRADE=1 TICKS=1200`, courier
-`GIVE=Trout:60 bun scripts/give-to-banker.ts <courier> <farmer>`):
+`GIVE=Trout:60 bun scripts/aio-logistics.ts <courier> give-to-banker <farmer>`):
 
 ```
 courier | RESULT ok trades=1 slots=1 coins=200 left=0
@@ -249,11 +249,11 @@ events, a live run of any part.
    It bootstraps Cooking with chickens, then fishes; with 27 feathers it reaches the chicken top-up after about one
    pack, so start the courier soon.
 2. Bigpackage (live: Ardougne south bank, 1,505 coins): `DEMO_OK=1 FROM=Mightyrod FEATHERS=300 WAIT=1500
-   bun scripts/foodcourier.ts Bigpackage`. 300 feathers cost about 1,000 coins (ESTIMATE; Gerrant's live stock is
+   bun scripts/aio-logistics.ts Bigpackage food-courier`. 300 feathers cost about 1,000 coins (ESTIMATE; Gerrant's live stock is
    shared). It waits at Draynor up to 1,500 ticks for Mightyrod's next bank visit (one pack is about 450 ticks).
 3. When Bigpackage prints `MILESTONE ardougne`, start each farmer with
    `DEMO_OK=1 FOOD_FROM=Bigpackage FOOD_ONLY_TRADE=1 bun packages/workers/src/gather/thieving.ts <farmer>` and give its share with
-   `DEMO_OK=1 GIVE=Trout:<n>,Salmon:<m> bun scripts/give-to-banker.ts Bigpackage <farmer>` (the proved path), or
+   `DEMO_OK=1 GIVE=Trout:<n>,Salmon:<m> bun scripts/aio-logistics.ts Bigpackage give-to-banker <farmer>` (the proved path), or
    run step 2 with `FARMERS=Pocketpython,Pocketrocket,mmtha0205,mmthv2350` while the farmers serve.
 4. Repeat step 2 once per farm run (about 50 fish per farmer per 9,000 ticks).
 
@@ -270,7 +270,7 @@ events, a live run of any part.
 
 MEASURED live.
 
-- Recovery from Lumbridge: `HOME_ONLY=1 bun scripts/foodcourier.ts <bot>` on the lane north of the jail guards
+- Recovery from Lumbridge: `HOME_ONLY=1 bun scripts/aio-logistics.ts <bot> food-courier` on the lane north of the jail guards
   (`courier-route.ts LUMBRIDGE_TO_DRAYNOR`, route-danger 0 spawns). Four runs, none hit: `ticks=403 hpMin=10`,
   `ticks=406 hpMin=11`, `ticks=400 hpMin=10`, `ticks=398`. The Karamja resume finishes a courier disconnected on
   Karamja (2829,3190): `RESULT ok ticks=107 ... legs=received0@0,ardougne@107`.
