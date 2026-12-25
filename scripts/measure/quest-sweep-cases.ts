@@ -1645,14 +1645,12 @@ export function buildQuestSweepCases(): BenchCase[] {
     // Biohazard stopped after the chemist (%biohazard 12, varp 68), which the sweep refused: "Biohazard journal stage 12
     // has no resume from the start tile". boys: the errand boys hold the vials (%bioerrand 69 = 126, every given and
     // correct bit, quest_biohazard.constant:14-19), the sample and the touch paper in the pack at Rimmington. vials: the
-    // pack holds the three vials. shop: the same pack at the east counter of the fancy dress shop, as far east as
-    // Guidor's room. elena: the boys hold the vials, the sample is lost, at the East Ardougne north bank with 3 sharks
-    // banked (the sweep stages 3 meals for the fight); the sweep stages in Elena's house, she replaces the sample and the
-    // vials, and each boy keeps his own vial.
+    // pack holds the three vials. elena: the boys hold the vials, the sample is lost, at the East Ardougne north bank
+    // with 3 sharks banked (the sweep stages 3 meals for the fight); the sweep stages in Elena's house, she replaces the
+    // sample and the vials, and each boy keeps his own vial.
     ...([
       ['boys', { 69: 126 }, [418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
       ['vials', {}, [415, 416, 417, 418, 419], { x: 2933, z: 3216, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
-      ['shop', {}, [415, 416, 417, 418, 419], { x: 3283, z: 3396, level: 0 }, /^QUEST_SWEEP_RESUME \{[^\n]*"stage":12[^\n]*"inPlace":true/m],
       ['elena', { 69: 126 }, [419], { x: 2615, z: 3332, level: 0 }, /^QUEST_SWEEP_RESUME \{"quest":"biohazard","stage":12,"spent":\[\],"from":12,"held":\[419\],"extra":\[\]\}$/m],
     ] as const).map(([name, bits, add, position, resumed]) => ({
       key: `extra:sweep-biohazard-resume-12-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['sweep', 'biohazard'], timeoutMs: 900_000,
@@ -1660,6 +1658,12 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))], ...(name === 'elena' ? { bank: [{ id: 385, count: 3 }] } : {}) },
       pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
         && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
+    // Biohazard at the inn with the vials and no gown. The shop owner can stand as far east as Guidor's room.
+    { key: 'extra:biohazard-gown-shop', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard', 'BH_FROM=12'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 3271, z: 3390, level: 0 }, varps: { ...PRESETS.quest_biohazard!.varps, 68: 12 },
+        equipment: PRESETS.quest_biohazard!.equipment!.filter(i => i.id !== 426 && i.id !== 428),
+        inventory: [...PRESETS.quest_biohazard!.inventory!.filter(i => i.id !== 426 && i.id !== 428), ...[415, 416, 417, 418, 419].map(id => ({ id, count: 1 })), { id: 995, count: 20 }] },
+      pass: s => ok(s) && /^SHOP_SEEN \{[^\n]*"fancy-clothes-store"/m.test(s) && /^MILESTONE 14 /m.test(s) },
     // Biohazard from Yanille at Magic 93 with 0 and 4 Law runes owned: live HaggisBTW plan-52, where other players empty
     // the Magic Guild shelf. Without laws the quest walks.
     ...[0, 4].map(laws => ({ key: `extra:sweep-biohazard-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', timeoutMs: 900_000,

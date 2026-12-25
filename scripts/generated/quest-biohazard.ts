@@ -54,7 +54,8 @@ try {
     });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
-    // Guidor's room is 3283-3286,3380-3384 (maps/m51_52.jm2). The counter of the fancy dress shop (3283,3396) is as far east.
+    // Guidor's room is 3283-3286,3380-3384 (maps/m51_52.jm2). The counter of the fancy dress shop (3283,3396) is as far
+    // east (extra:biohazard-gown-shop).
     const inGuidorsRoom = () => x() > GUIDOR_DOOR.x && Math.abs(z() - GUIDOR_DOOR.z) <= 2;
     const sawMsg = (re: RegExp) => q.msgCount(re) > 0;
     const canArdougneTele = (): boolean => !ardyScrollLocked && q.canCast('magic:ardougne_teleport');
@@ -109,8 +110,8 @@ try {
     const stageFrom = q.stageFrom('BH_FROM');
     // At 12 (resume.ts biohazardFrom) an account with the sample on the land from Rimmington to Varrock walks on from
     // where it stands; one that the sweep staged in Elena's house, or that lost the sample, goes on from 10.
-    // Benches: extra:sweep-biohazard-resume-12-boys, extra:sweep-biohazard-resume-12-vials,
-    // extra:sweep-biohazard-resume-12-shop and extra:sweep-biohazard-resume-12-elena.
+    // Benches: extra:sweep-biohazard-resume-12-boys, extra:sweep-biohazard-resume-12-vials and
+    // extra:sweep-biohazard-resume-12-elena.
     const onFoot12 = stageFrom === 12 && q.has(ITEM.sample) && biohazardMainland({ x: x(), z: z(), level: q.lvl() });
     const from = stageFrom === 12 && !onFoot12 ? 10 : stageFrom;
     if (!q.has(ITEM.distillator) && from <= 7) {
