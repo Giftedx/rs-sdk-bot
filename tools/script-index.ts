@@ -322,10 +322,8 @@ export function sourceCounts(lines: readonly ScriptLine[]): Record<DescriptionSo
 }
 
 // The table readers, the search and the registry live in tools/capabilities.ts; these names stay for their callers.
-export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
+export { OWNER_WORDS_FILE, OWNER_WORDS_HEADING, TABLES_FILE as OWNER_IDEAS_FILE, tableRows, TASK_MAP_FILE, TASK_MAP_HEADING } from './capabilities';
 
-// The owner ideas table: generated from tools/capability-registry.ts by bun tools/capabilities.ts --write.
-export const OWNER_IDEAS_FILE = 'docs/plans/joined-plan.md';
 export const OWNER_IDEAS_HEADING = 'Owner ideas';
 
 // The rows of the table under the heading (the task map by default) that hold a query word, a plural or stem of it,
