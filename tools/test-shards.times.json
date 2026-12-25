@@ -1031,6 +1031,7 @@
   "tools/test-shards.test.ts": 0.1,
   "tools/test-times.test.ts": 0,
   "tools/tick-waste.test.ts": 0,
+  "tools/typecheck-narrow-daemon.test.ts": 4.1,
   "tools/typecheck-narrow.test.ts": 0.6,
   "tools/worktree-setup.test.ts": 0.7
  },
@@ -2066,6 +2067,7 @@
   "tools/test-shards.test.ts": 2.7,
   "tools/test-times.test.ts": 0.1,
   "tools/tick-waste.test.ts": 0.1,
+  "tools/typecheck-narrow-daemon.test.ts": 7,
   "tools/typecheck-narrow.test.ts": 0.9,
   "tools/worktree-setup.test.ts": 3.7
  }

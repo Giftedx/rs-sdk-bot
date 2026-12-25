@@ -1,12 +1,11 @@
 // Bot session login, world/account binding, monitor attachment, tick loop, and death recovery.
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { DeathSnapshot } from '../death-recovery';
 import { accountForSdk, registerRouteActor } from '../door-policy';
 import type { Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
-import { appendLog } from '../log-rotate';
 import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
@@ -268,7 +267,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         () => randomEvents.get(s)?.lastAction() ?? null,
         Math.max(stallLimit, 300),
         { script: scriptId, phase: () => activeStatusPhase(name), fromLogin: true,
-            trace: trace ? block => { appendLog(trace, block); } : undefined },
+            trace: trace ? block => appendFileSync(trace, block) : undefined },
     );
     attachLedger(s, led);
     // Random events (dryad, genie, lost axe...) and valuable ground items share one watcher (packages/core/src/randomevents.ts,

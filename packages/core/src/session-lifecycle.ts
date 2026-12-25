@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { access, readdir, readFile } from 'node:fs/promises';
-import { hostname } from 'node:os';
 import { isAbsolute,relative,join,resolve } from 'node:path';
 import { sleepSync } from './atomic-file';
 import { isLocalServer } from './localserver';
@@ -22,7 +21,7 @@ export const SIM_LIFECYCLE_ROOT = simLifecycleRoot(repoRoot);
 export type LifecycleDomain = 'practice' | 'live';
 export type LifecycleEventKind = 'connecting' | 'connected' | 'connect-failed' | 'ready' | 'ready-failed' | 'ended' | 'logout' | 'closed';
 export type LifecycleEvent = { at: number; kind: LifecycleEventKind; detail?: string };
-export type LifecycleOwner = { pid: number; machine?: string; coordinatorRunId: string | null; workerRelease: string | null; script: string; role: string | null; participants: string[] | null; sharedClaimNonce?: string;
+export type LifecycleOwner = { pid: number; coordinatorRunId: string | null; workerRelease: string | null; script: string; role: string | null; participants: string[] | null; sharedClaimNonce?: string;
     specialistAuthorization?: {ticket: string; mission: string} };
 export type AttemptReceipt = {
     schema: typeof LIFECYCLE_SCHEMA; attemptId: string; account: string; server: string; domain: LifecycleDomain;
@@ -47,15 +46,18 @@ export function accountDir(account: string, server: string, root = lifecycleRoot
 
 function writeAtomic(path: string, text: string, exclusive = false): void {
     const temporary = `${path}.tmp-${process.pid}-${++sequence}`;
+    writeFileSync(temporary, text);
+    if (exclusive) {
+        try { linkSync(temporary, path); }
+        finally { try { rmSync(temporary, { force: true }); } catch { /* temporary cleanup is best-effort after link */ } }
+        return;
+    }
     try {
-        writeFileSync(temporary, text);
-        if (!exclusive) { replaceFile(temporary, path); return; }
-        linkSync(temporary, path);
+        replaceFile(temporary, path);
     } catch (e) {
         try { rmSync(temporary, { force: true }); } catch { /* keep the original error */ }
         throw e;
     }
-    try { rmSync(temporary, { force: true }); } catch { /* temporary cleanup is best-effort after link */ }
 }
 // Windows refuses a rename over a file that another process (antivirus, indexer, a reader) holds open for a moment
 // (EPERM/EACCES/EBUSY). Standalone processes retry up to 200 ms; shared host pools cap synchronous retries at 150 ms so a
@@ -108,8 +110,6 @@ function clean(detail: string | undefined, secret: string | undefined): string |
 }
 
 const producerArgv=[...process.argv],producerCwd=process.cwd(),producerRepo=resolve(import.meta.dir,'../../..');
-/** The machine whose process ids an owner names. WSL has the name of its Windows host, but process ids of its own. */
-export const ownerMachine = (): string => `${hostname()}/${process.platform}`;
 export function lifecycleOwner(env: Record<string, string | undefined> = process.env, argv = producerArgv): LifecycleOwner {
     let participants: string[] | null = null;
     try { const p = JSON.parse(env.COORDINATOR_PARTICIPANTS || 'null'); if (Array.isArray(p) && p.every(a => typeof a === 'string')) participants = p; } catch { /* absent */ }
@@ -130,7 +130,7 @@ export function lifecycleOwner(env: Record<string, string | undefined> = process
         }
         script=entry(selected);
     }
-    return { pid: process.pid, machine: ownerMachine(), coordinatorRunId: env.FLEET_RUN_ID || env.COORDINATOR_RUN_ID || null, workerRelease: env.WORKER_RELEASE || null,
+    return { pid: process.pid, coordinatorRunId: env.FLEET_RUN_ID || env.COORDINATOR_RUN_ID || null, workerRelease: env.WORKER_RELEASE || null,
         script, role: env.BOT_ROLE || null, participants };
 }
 

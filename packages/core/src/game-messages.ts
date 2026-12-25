@@ -10,9 +10,8 @@ export interface MessageLike {
 
 /**
  * True for a message from the game (system text), false for player chat (public or private).
- * Decisions use only game text: any player can type "You have been poisoned" or "cured".
- * The state of a session holds no player chat (inprocess/shim.ts deliverState); `sdk.getChat()` gives it.
- * A tick record keeps it in the list.
+ * Decisions use only game text: any nearby player can type "You have been poisoned" or "cured".
+ * Bots still receive player chat in their state for handoffs between bots.
  */
 export function isGameText(m: MessageLike | null | undefined): boolean {
     return !!m && !isPlayerChat(m.type ?? 0);

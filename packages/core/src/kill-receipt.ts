@@ -1,6 +1,6 @@
-import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { writeAtomicFile } from './atomic-file';
+import { sleepSync } from './atomic-file';
 import { isLocalServer } from './localserver';
 
 // Player-kill receipts. The fight loop (scripts/pk.ts fightPlayer) writes one file in the tick in which the server
@@ -66,6 +66,19 @@ export function killDomain(session: KillSession): KillDomain {
     return session && SERVER.test(session.server) && !isLocalServer(session.server) ? 'live' : 'practice';
 }
 
+function writeAtomic(path: string, text: string): void {
+    const temporary = `${path}.tmp-${process.pid}-${++sequence}`;
+    writeFileSync(temporary, text);
+    // Windows refuses a rename over a file that a reader holds open for a moment: short retries, then the error.
+    for (let attempt = 0; ; attempt++) {
+        try { renameSync(temporary, path); return; }
+        catch (e: any) {
+            if (!['EPERM', 'EACCES', 'EBUSY'].includes(e?.code) || attempt >= 20) { try { rmSync(temporary, { force: true }); } catch { /* keep the first error */ } throw e; }
+            sleepSync(10 * (attempt + 1));
+        }
+    }
+}
+
 // Writes the receipt of one kill and returns its file. It throws when the identity is not valid or the file cannot be
 // written. The caller decides what a failed write means for its run.
 export function writeKillReceipt(input: KillInput, opts: { root?: string; now?: () => number; env?: Record<string, string | undefined>; script?: string | null } = {}): { file: string; receipt: KillReceipt } {
@@ -85,7 +98,7 @@ export function writeKillReceipt(input: KillInput, opts: { root?: string; now?: 
     const dir = join(opts.root ?? DEFAULT_KILL_ROOT, domain, serverKey(server), accountKey(body.account));
     mkdirSync(dir, { recursive: true });
     const file = join(dir, `${id}.json`);
-    writeAtomicFile(file, JSON.stringify(receipt, null, 1) + '\n');
+    writeAtomic(file, JSON.stringify(receipt, null, 1) + '\n');
     return { file, receipt };
 }
 
@@ -105,7 +118,7 @@ export function amendKillReceipt(file: string, patch: { loot?: readonly KillItem
     }
     if (patch.feed) receipt.feed = patch.feed;
     if (patch.ground) receipt.ground = patch.ground;
-    writeAtomicFile(file, JSON.stringify(receipt, null, 1) + '\n');
+    writeAtomic(file, JSON.stringify(receipt, null, 1) + '\n');
     return receipt;
 }
 

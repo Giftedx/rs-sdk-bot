@@ -55,13 +55,9 @@ export async function renameRetryAsync(
     }
 }
 
-type Content = string | Uint8Array;
-type WriteSettings = { mode?: number; flag?: string };
-
 export interface AtomicWriteOptions {
     mode?: number;
     ensureDir?: boolean;
-    write?: (file: string, content: Content, settings: WriteSettings) => void;
     rename?: (a: string, b: string) => void;
     maxRetries?: number;
 }
@@ -69,24 +65,18 @@ export interface AtomicWriteOptions {
 export interface AsyncAtomicWriteOptions {
     mode?: number;
     ensureDir?: boolean;
-    write?: (file: string, content: Content, settings: WriteSettings) => Promise<void>;
     rename?: (a: string, b: string) => Promise<void>;
     maxRetries?: number;
     /** Checked right before renaming tmp -> target; returning false aborts cleanly and unlinks tmp. */
     shouldCommit?: () => boolean;
 }
 
-const settingsOf = (mode: number | undefined): WriteSettings => mode !== undefined ? { mode } : {};
-
-/**
- * Writes `content` to a unique temporary file, atomically replaces `file` via `renameRetry`, and unlinks temp files on
- * error. The write is inside the try, as in the two functions below: a full disk leaves an empty temporary file.
- */
-export function writeAtomicFile(file: string, content: Content, opts: AtomicWriteOptions = {}): void {
+/** Writes `content` to a unique temporary file, atomically replaces `file` via `renameRetry`, and unlinks temp files on error. */
+export function writeAtomicFile(file: string, content: string | Uint8Array, opts: AtomicWriteOptions = {}): void {
     if (opts.ensureDir) mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, content, opts.mode !== undefined ? { mode: opts.mode } : undefined);
     try {
-        (opts.write ?? writeFileSync)(tmp, content, settingsOf(opts.mode));
         renameRetry(tmp, file, opts.rename, opts.maxRetries);
     } catch (error) {
         try { unlinkSync(tmp); } catch { /* retain original error */ }
@@ -95,11 +85,16 @@ export function writeAtomicFile(file: string, content: Content, opts: AtomicWrit
 }
 
 /** Non-blocking atomic file write using `fs/promises` and async rename retries without `Atomics.wait`. */
-export async function writeAtomicFileAsync(file: string, content: Content, opts: AsyncAtomicWriteOptions = {}): Promise<void> {
+export async function writeAtomicFileAsync(file: string, content: string | Uint8Array, opts: AsyncAtomicWriteOptions = {}): Promise<void> {
     if (opts.shouldCommit && !opts.shouldCommit()) return;
     if (opts.ensureDir) await mkdir(dirname(file), { recursive: true });
     if (opts.shouldCommit && !opts.shouldCommit()) return;
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    await writeFile(tmp, content, opts.mode !== undefined ? { mode: opts.mode } : undefined);
+    if (opts.shouldCommit && !opts.shouldCommit()) {
+        try { await unlink(tmp); } catch { /* already removed */ }
+        return;
+    }
     const baseRename = opts.rename ?? renameAsync;
     const rename = opts.shouldCommit
         ? async (a: string, b: string) => {
@@ -108,7 +103,6 @@ export async function writeAtomicFileAsync(file: string, content: Content, opts:
         }
         : opts.rename;
     try {
-        await (opts.write ?? writeFile)(tmp, content, settingsOf(opts.mode));
         await renameRetryAsync(tmp, file, rename, opts.maxRetries);
     } catch (error) {
         try { await unlink(tmp); } catch { /* retain original error */ }
@@ -172,13 +166,13 @@ export function createCoalescedAtomicWriter(
 /** Publishes `content` only when `file` does not exist, linking from a complete temporary file so readers never see partial bytes. */
 export function createExclusiveAtomic(
     file: string,
-    content: Content,
-    opts: Pick<AtomicWriteOptions, 'mode' | 'ensureDir' | 'write'> = {},
+    content: string | Uint8Array,
+    opts: { mode?: number; ensureDir?: boolean } = {},
 ): boolean {
     if (opts.ensureDir) mkdirSync(dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(tmp, content, { flag: 'wx', ...(opts.mode !== undefined ? { mode: opts.mode } : {}) });
     try {
-        (opts.write ?? writeFileSync)(tmp, content, { flag: 'wx', ...settingsOf(opts.mode) });
         linkSync(tmp, file);
         return true;
     } catch (error) {

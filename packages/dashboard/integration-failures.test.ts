@@ -62,34 +62,6 @@ test('an account with no hiscore page is read, with no ranks, and is not asked f
  expect(ranks.get('Worker')!.rows).toHaveLength(1);expect(calls).toBe(2);
 });
 
-test('the race is read within 15 s of news, each 45 s without news, and never twice at once',async()=>{
- const plans=readFileSync(new URL('./server/state/plans.ts',import.meta.url),'utf8');
- const code=transpile(plans.slice(plans.indexOf('const SPLITS_NEWS_MS'),plans.indexOf('// Readiness report only')));
- const times=new Map<string,number>(),watched=new Set<string>();let reads=0,exitCode=0,exited:Promise<unknown>=Promise.resolve();
- const spawn=()=>({stdout:`{"read":${++reads},"faults":[]}`,stderr:'Error: broken',exited,exitCode});
- const read=new Function('Bun','readdirSync','mt','join','leanBunEnv','console',`const practice='p',root='r',sourceRoot='s',IRONMAN_HISCORES_FILE='hiscores.json';${code};return raceSplits;`)
-  ({spawn},()=>['state-Racer-Alt.json','logs'],(file:string)=>{watched.add(file);return times.get(file)??1;},(...parts:string[])=>parts.join('/'),()=>({}),{error(){}}) as (now:number)=>any;
- const at=async(second:number)=>{read(second*1000);await Bun.sleep(0);return read(second*1000);};
- expect((await at(100)).read).toBe(1);
- times.set('p/ironman-live-run/state-Racer-Alt.json',2);
- expect((await at(114)).read).toBe(1);expect((await at(115)).read).toBe(2);
- expect((await at(159)).read).toBe(2);expect((await at(160)).read).toBe(3);
- // The files that an account in play writes all the time are no news.
- expect([...watched]).toEqual(['r/swarm.json','p/live/specialist-launch/hiscores.json','p/ironman-live-run/state-Racer-Alt.json']);
- let end!:(value?:unknown)=>void;exited=new Promise(resolve=>{end=resolve;});
- await at(205);await at(300);expect(reads).toBe(4);end();await Bun.sleep(0);
- // A failed read keeps the last numbers with the reason, and the next one does not wait for news.
- exited=Promise.resolve();exitCode=1;
- const failed=await at(301);expect(failed.read).toBe(4);expect(failed.faults).toEqual(['No new race numbers. Error: broken']);
- exitCode=0;expect((await at(316)).read).toBe(6);
-});
-
-test('each program that the server starts has a time limit',()=>{
- const dir=join(import.meta.dir,'server'),calls=[...new Bun.Glob('**/*.ts').scanSync(dir)].flatMap(file=>readFileSync(join(dir,file),'utf8').split('Bun.spawn(').slice(1));
- expect(calls.length).toBeGreaterThan(4);
- for(const call of calls)expect(call.slice(0,call.indexOf(';'))).toMatch(/\btimeout: /);
-});
-
 test('a failed market page cannot publish fresh prices or partial data',async()=>{
  const code=transpile(market.slice(market.indexOf('async function refreshPrices()'),market.indexOf('const priceOf =')));
  const marketIds=new Map([['old',1]]),marketById=new Map(),prices=new Map([['old',10]]);let calls=0;

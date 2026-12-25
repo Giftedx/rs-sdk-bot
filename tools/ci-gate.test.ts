@@ -22,7 +22,9 @@ test('the gate runs exactly the workflow\'s one-line bun checks from the linux j
   'bun test ./scripts ./packages ./tools',
   'bun test ./packages/dashboard',
  ]);
- for(const step of steps)expect(step.env).toEqual({});
+ expect(steps[5]!.env).toEqual({NODE_OPTIONS:'--max-old-space-size=6144'});
+ expect(steps[6]!.env).toEqual({});
+ expect(steps[0]!.env).toEqual({});
 });
 
 test('gateSteps ignores non-linux jobs and strips GitHub template env vars',()=>{

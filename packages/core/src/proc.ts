@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { uptime } from 'node:os';
 
 // A PowerShell read that hangs ends after this time. The exit code is then null, and the readers below report "not known":
 // commandLine gives null and processStartTimes gives null. A controller loop must not wait on a hung read for good.
@@ -315,13 +314,6 @@ export function laterProcessHolds(pid: number, savedAt: number, starts: Readonly
     const start = starts?.get(pid);
     return start !== undefined && Number.isFinite(savedAt) && start > savedAt + PID_START_SLACK_MS;
 }
-
-/** The start of this PC, from its uptime counter. A start that keeps the counter (Windows Fast Startup) gives an older
- * time, which proves less and never more. */
-export const bootedAt = (): number => Date.now() - uptime() * 1000;
-
-/** Whether `at` lies before the start of this PC. Each process that ran then has ended, whatever process holds its id. */
-export const beforeBoot = (at: number, boot = bootedAt()): boolean => Number.isFinite(at) && at < boot - PID_START_SLACK_MS;
 
 // laterProcessHolds with its own read of the process table: one PowerShell start on Windows. A failed read proves
 // nothing and gives false.

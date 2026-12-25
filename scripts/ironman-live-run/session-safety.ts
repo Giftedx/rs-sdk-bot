@@ -9,7 +9,6 @@ import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloor
 import type { Session } from '../../packages/core/src/inprocess';
 import { otherTargetedNpcIndices } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
-import { isDiskFull, noteWrite } from '../../packages/core/src/log-rotate';
 import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
@@ -523,8 +522,6 @@ let shutdownInFlight: Promise<void> | null = null;
 /**
  * Installs signal and unhandled-error hooks once per process so abnormal exits still escape combat and confirm logout.
  * `watchAbortFor` names the account whose anomaly abort flag (live-flags.ts) ends the process.
- * An error that nothing caught ends the process, with one exception: a write that a full disk refused is a lost line of
- * a log, a status or a trace (log-rotate.ts), and the run goes on.
  */
 export function installSafeProcessHooks(getSessions: () => Session[], opts: { watchAbortFor?: string } = {}): void {
     if (processHooksInstalled) return;
@@ -554,10 +551,8 @@ export function installSafeProcessHooks(getSessions: () => Session[], opts: { wa
 
     process.on('SIGINT', () => cleanupAndExit('SIGINT'));
     process.on('SIGTERM', () => cleanupAndExit('SIGTERM'));
-    for (const label of ['uncaughtException', 'unhandledRejection'] as const) process.on(label, (err: unknown) => {
-        if (isDiskFull(err)) noteWrite((err as NodeJS.ErrnoException).path ?? 'an open stream', err);
-        else cleanupAndExit(label, err);
-    });
+    process.on('uncaughtException', err => cleanupAndExit('uncaughtException', err));
+    process.on('unhandledRejection', err => cleanupAndExit('unhandledRejection', err));
     if (opts.watchAbortFor) {
         const flag = abortFlagPath(opts.watchAbortFor);
         const timer = setInterval(() => {

@@ -133,14 +133,3 @@ Helper rotation estimate (not measured):
 
 **Evidence:** `.practice/hosted-bench/47486777492/`.
 **Gap:** the fire-ruins-to-Yanille walk has no route in the walker. The cause is not traced.
-
-## Solo loop with no bank
-
-**Claim:** a solo account trains Runecraft from 1 to 99 in about 40,600 ticks with no bank between the trips, against 47,403 to 48,588 ticks for the Distentor and the Fire altar on foot (`extra:rc-fire-ring-burst` holds that route's bank burst).
-**Conditions:** hosted CI lockstep, seeds 7, 8, 9, Magic 99, Mining 99, a rune pickaxe, the body and law talismans.
-- One trip: Wizard Cromperty to the mine, 24 essence, Falador Teleport, the Body altar, Ardougne Teleport. It takes 709 to 713 ticks for 4 trips (`extra:rc-body-teleport-loop`) and gives 4,500 XP.
-- A trip spends 3 law, 3 air and 3 water runes. A worn staff of water pays the water runes. The pickaxe then takes their slot, so the load stays 24.
-- One batch of 575 essence at the Law altar from level 54 makes the laws of all later trips.
-
-**Evidence:** hosted runs 51696955163, 51701920097 and 51704461876; `packages/workers/src/runecraft/teleport-loop.ts`.
-**Gap:** no live run.

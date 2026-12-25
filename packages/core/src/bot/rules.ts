@@ -75,12 +75,11 @@ export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen
     return { died: false, born: alive ? now : born, seen: !alive, announce: !seen };
 }
 
-// The reason that a tick ends the session, or null: a death, a lost fleet lease, a stop file or no progress. The checks of
-// the lease and the stop file run every 25 ticks and the stall check every 50. A controller that loses its lease also
-// writes a stop file for each account, so the lease goes first: its end is no owner stop.
+// The reason that a tick ends the session, or null: a death, a stop file, a lost fleet lease or no progress. The checks of
+// the stop file and the lease run every 25 ticks and the stall check every 50.
 export function stopReasonOf(o: { died: boolean; stopTicks: number; stopFile: () => boolean; leaseLost: () => boolean; stalled: () => boolean; stallTicks: number }): string | null {
-    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.leaseLost() ? 'fleet controller lease unavailable'
-        : o.stopTicks % 25 === 0 && o.stopFile() ? 'stop file'
+    return o.died ? 'died' : o.stopTicks % 25 === 0 && o.stopFile() ? 'stop file'
+        : o.stopTicks % 25 === 0 && o.leaseLost() ? 'fleet controller lease unavailable'
         : o.stopTicks % 50 === 0 && o.stalled() ? `no progress: ${o.stallTicks} ticks without xp, items, a new dialog or a journey` : null;
 }
 

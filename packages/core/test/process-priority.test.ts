@@ -16,7 +16,7 @@ test('the swarm controller and the route service raise their own priority at sta
     const cli = swarm.slice(swarm.indexOf('export async function runSwarmCli('));
     const cliBody = cli.slice(0, cli.indexOf('\n}\n'));
     expect(cliBody).toMatch(/\n {4}ensureLiveProcessPriority\(\);\n/);
-    expect(cliBody.indexOf('ensureLiveProcessPriority();')).toBeLessThan(cliBody.indexOf('setInterval(guardedTick'));
+    expect(cliBody.indexOf('ensureLiveProcessPriority();')).toBeLessThan(cliBody.indexOf('setInterval(tick'));
 
     const service = source('packages/core/src/route-service.ts');
     const main = service.slice(service.indexOf('\nif (import.meta.main) {'));

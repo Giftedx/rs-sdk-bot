@@ -1,9 +1,8 @@
 import {expect,test} from 'bun:test';
-import {existsSync,mkdtempSync,mkdirSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
+import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,runNarrowCheckAsync,tsFiles} from './typecheck-narrow';
+import {mkdtempSync,mkdirSync,rmSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {collisionStub} from './fast-tsc.mjs';
-import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,runNarrowCheck,takeTurn,tsFiles} from './typecheck-narrow';
 
 test('a deleted file reaches mixed barrel and direct consumers but not consumers of unrelated imports',()=>{
     const root=mkdtempSync(join(tmpdir(),'narrow-edges-'));
@@ -19,73 +18,22 @@ test('a deleted file reaches mixed barrel and direct consumers but not consumers
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-const modules=join(import.meta.dir,'..','node_modules');
-// Numbers and functions only: no DOM and host libraries, so a run of the compiler is short.
-const OPTIONS={target:'ESNext',lib:['ES5'],module:'ESNext',moduleResolution:'bundler',strict:true,noEmit:true,skipLibCheck:true,types:[] as string[]};
-const project=(prefix:string,files:Record<string,string>,options:object=OPTIONS)=>{
-    const root=mkdtempSync(join(tmpdir(),prefix));
-    const put=(rel:string,text:string)=>{mkdirSync(join(root,rel,'..'),{recursive:true});writeFileSync(join(root,rel),text);};
-    put('tsconfig.json',JSON.stringify({compilerOptions:options,include:['scripts/**/*.ts']}));
-    for(const [rel,text] of Object.entries(files))put(rel,text);
-    const check=async(listed:string[],noCache=false)=>{
-        let text='';
-        const run=await runNarrowCheck({root,listed,modules,noCache,onDiagnosticText:t=>{text+=t;}});
-        return {...run,text};
-    };
-    return {root,put,check,done:()=>rmSync(root,{recursive:true,force:true})};
-};
-
-test('a wrong type fails in the changed file and in its importer, and the stand-in for the collision data goes each time',async()=>{
-    const p=project('narrow-native-',{
-        // The JSON has a wrong shape, so only the stand-in can give the type.
-        'vendor/rs-sdk/sdk/collision-data.json':'{"wrong":true}',
-        'vendor/rs-sdk/sdk/pathfinding.ts':"import data from './collision-data.json';\nexport const zone:[number,number,number]=data.zones[0]!;\n",
-        'scripts/leaf.ts':'export const n:number=1;\n',
-        'scripts/user.ts':"import {n} from './leaf';\nimport {zone} from '../vendor/rs-sdk/sdk/pathfinding';\nexport const out:number=n*2+zone[0];\n",
-    });
+test('native checks report real diagnostics and recheck repaired files independently of JS cache',async()=>{
+    const root=mkdtempSync(join(tmpdir(),'native-ts-'));
     try{
-        const clean=await p.check(['scripts/leaf.ts']);
-        expect(clean,clean.text).toMatchObject({exitCode:0,cached:false,files:['scripts/leaf.ts','scripts/user.ts'],text:''});
-        expect(existsSync(collisionStub(p.root))).toBe(false);
-        p.put('scripts/leaf.ts','export const n:number="bad";\n');
-        const own=await p.check(['scripts/leaf.ts']);
-        expect(own.exitCode).toBe(2);
-        expect(own.text).toMatch(/^scripts\/leaf\.ts\(1,14\): error TS2322:/);
-        p.put('scripts/leaf.ts','export const n:string="bad";\n');
-        const importer=await p.check(['scripts/leaf.ts']);
-        expect(importer.exitCode).toBe(2);
-        expect(importer.text).toMatch(/^scripts\/user\.ts\(3,25\): error TS2362:/);
-        expect(existsSync(collisionStub(p.root))).toBe(false);
-    }finally{p.done();}
-},20_000);
-
-test('a project with no install of its own gets the Bun and Node types of the given modules',async()=>{
-    const p=project('narrow-types-',{'scripts/spec.ts':"import {expect,test} from 'bun:test';\nimport {join} from 'node:path';\nexport const version:string=Bun.version,path:string=join('a',7);\nexport {expect,test};\n"},
-        {...OPTIONS,lib:undefined,types:['bun']});
-    try{
-        const run=await p.check(['scripts/spec.ts']);
-        expect(run.text.trim().split('\n')).toEqual([expect.stringMatching(/^scripts\/spec\.ts\(3,\d+\): error TS2345:/)]);
-    }finally{p.done();}
-},20_000);
-
-test('beside a live fleet one check runs at a time, and only when it leaves the memory of the live run free',async()=>{
-    const root=mkdtempSync(join(tmpdir(),'narrow-turn-'));
-    try{
-        mkdirSync(join(root,'.git'));
-        mkdirSync(join(root,'.practice'));
-        // No swarm on the machine: nothing to wait for.
-        expect(typeof await takeTurn(root,1.5,{swarm:false,free:()=>0,waitMs:0})).toBe('function');
-        expect(await takeTurn(root,1.5,{swarm:true,free:()=>5.9,waitMs:0})).toBe('5.9 GiB is free, and beside the live fleet the check needs 6 GiB');
-        const end=await takeTurn(root,1.5,{swarm:true,free:()=>6,waitMs:0});
-        if(typeof end==='string')throw Error(end);
-        const lock=join(root,'.practice','typecheck-narrow.lock');
-        expect(existsSync(lock)).toBe(true);
-        // The lock of a different process that runs.
-        writeFileSync(lock,String(process.ppid));
-        expect(await takeTurn(root,1.5,{swarm:true,free:()=>16,waitMs:0})).toBe('a different check runs');
-        writeFileSync(lock,String(process.pid));
-        end();
-        expect(existsSync(lock)).toBe(false);
+        mkdirSync(join(root,'tools'));
+        writeFileSync(join(root,'tsconfig.json'),JSON.stringify({compilerOptions:{noEmit:true,strict:true,types:[],lib:['ES5']}}));
+        const target=join(root,'tools','fixture.ts');
+        const modules=join(import.meta.dir,'..','node_modules');
+        let diagnostics='';
+        const check=()=>runNarrowCheckAsync({root,modules,listed:['tools/fixture.ts'],native:true,
+            onDiagnosticText:text=>{diagnostics=text;}});
+        writeFileSync(target,'export const n: number = "bad";');
+        expect((await check()).exitCode).not.toBe(0);
+        expect(diagnostics).toContain('TS2322');
+        writeFileSync(target,'export const n: number = 7;');
+        expect(await check()).toMatchObject({exitCode:0,cached:false});
+        expect(diagnostics).toBe('');
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
@@ -93,8 +41,8 @@ test('explicit-file workspace uses its installed compiler without Git metadata',
     const root=mkdtempSync(join(tmpdir(),'narrow-no-git-'));
     try{
         const modules=join(root,'node_modules');
-        mkdirSync(join(modules,'typescript-native'),{recursive:true});
-        writeFileSync(join(modules,'typescript-native','package.json'),'{}');
+        mkdirSync(join(modules,'typescript','lib'),{recursive:true});
+        writeFileSync(join(modules,'typescript','lib','tsc.js'),'');
         expect(await compilerModules(root,()=>{throw Error('workspace has no .git');})).toBe(modules);
     }finally{rmSync(root,{recursive:true,force:true});}
 });
@@ -103,8 +51,8 @@ test('worktree without a compiler uses the main checkout compiler', async () => 
     const root=mkdtempSync(join(tmpdir(),'narrow-main-'));
     try{
         const main=join(root,'main'),modules=join(main,'node_modules');
-        mkdirSync(join(modules,'typescript-native'),{recursive:true});
-        writeFileSync(join(modules,'typescript-native','package.json'),'{}');
+        mkdirSync(join(modules,'typescript','lib'),{recursive:true});
+        writeFileSync(join(modules,'typescript','lib','tsc.js'),'');
         expect(await compilerModules(join(root,'worktree'),async()=>main)).toBe(modules);
     }finally{rmSync(root,{recursive:true,force:true});}
 });
@@ -121,6 +69,13 @@ test('narrowConfig checks only the named files and takes the options of the root
     expect(c.files).toHaveLength(1);
     expect(c.files[0]!.endsWith('/repo/scripts/b.ts')).toBe(true);
     expect(c.compilerOptions).toEqual({typeRoots:['F:/main/node_modules/@types']});
+
+    const inc=narrowConfig('F:/repo',['scripts/b.ts'],'F:/main/node_modules/@types','F:/repo/.practice/typecheck-narrow/tsconfig.tsbuildinfo');
+    expect(inc.compilerOptions).toEqual({
+        typeRoots:['F:/main/node_modules/@types'],
+        incremental:true,
+        tsBuildInfoFile:'F:/repo/.practice/typecheck-narrow/tsconfig.tsbuildinfo',
+    });
 });
 
 test('reverseImporters discovers 1-hop callers across relative imports, index barrels, and dynamic imports', () => {
@@ -152,6 +107,9 @@ test('reverseImporters discovers 1-hop callers across relative imports, index ba
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
+import {runNarrowCheck} from './typecheck-narrow';
+import {utimesSync} from 'node:fs';
+
 test('a deleted module puts its remaining importers in the check, and the deleted path itself is not checked', () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-deleted-'));
     try{
@@ -164,43 +122,82 @@ test('a deleted module puts its remaining importers in the check, and the delete
     }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('a kept pass is used only for the same content: a 2-hop edit with the same time, the config, a new file and a deleted file each start the compiler',async()=>{
-    const p=project('narrow-cache-',{
-        'scripts/c.ts':'export const val: number = 1;\n',
-        'scripts/b/index.ts':"export { val } from '../c';\n",
-        'scripts/a.ts':"import { val } from './b';\nexport const doubled: number = val * 2;\n",
-    });
-    const c=join(p.root,'scripts','c.ts'),stamp=new Date('2026-01-01T00:00:00Z');
-    const check=async(file='scripts/a.ts')=>{const {exitCode,cached}=await p.check([file]);return {exitCode,cached};};
-    const pass={exitCode:0,cached:false},kept={exitCode:0,cached:true},fail={exitCode:2,cached:false};
+test('narrow digest cache hits on unchanged inputs and catches 2-hop same-mtime transitive edits, tsconfig changes, and deletions', () => {
+    const repoRoot=join(import.meta.dir,'..');
+    const modules=join(repoRoot,'node_modules');
+    const root=mkdtempSync(join(tmpdir(),'narrow-cache-'));
     try{
-        utimesSync(c,stamp,stamp);
-        expect(await check()).toEqual(pass);
-        expect(await check()).toEqual(kept);
-
-        // The same length and the same file time.
-        const same='export const val:string="a"; \n';
-        expect(same.length).toBe('export const val: number = 1;\n'.length);
-        writeFileSync(c,same);
-        utimesSync(c,stamp,stamp);
-        expect(await check()).toEqual(fail);
+        mkdirSync(join(root,'scripts'),{recursive:true});
+        const a=join(root,'scripts','a.ts'),b=join(root,'scripts','b.ts'),c=join(root,'scripts','c.ts');
+        const tsconfig=join(root,'tsconfig.json'),cacheDir=join(root,'.practice','tc');
+        const check=(file='scripts/a.ts')=>runNarrowCheck({root,listed:[file],modules,cacheDir,inProcess:true});
+        const stamp=new Date('2026-01-01T00:00:00Z');
+        // This import graph only uses numbers and functions. Avoid parsing DOM and host libraries
+        // on every cold compiler invocation. The daemon integration test loads the real Bun types.
+        const setStrict=(strict:boolean)=>writeFileSync(tsconfig,JSON.stringify({
+            compilerOptions:{target:'ESNext',lib:['ES5'],module:'ESNext',moduleResolution:'bundler',strict,noEmit:true,skipLibCheck:true,types:[]},
+            include:['scripts/**/*.ts'],
+        }));
+        setStrict(true);
         writeFileSync(c,'export const val: number = 1;\n');
-        expect(await check()).toEqual(kept);
+        writeFileSync(b,"export { val } from './c';\n");
+        writeFileSync(a,"import { val } from './b';\nexport const doubled: number = val * 2;\n");
+        utimesSync(c,stamp,stamp);
 
-        // A new file takes the place of the folder that the import named.
-        p.put('scripts/b.ts','export const val: string = "a";\n');
-        expect(await check()).toEqual(fail);
-        rmSync(join(p.root,'scripts','b.ts'));
-        expect(await check()).toEqual(kept);
+        const first=check();
+        expect(first.exitCode).toBe(0);
+        expect(first.cached).toBe(false);
 
-        p.put('tsconfig.json',JSON.stringify({compilerOptions:{...OPTIONS,noUnusedParameters:true}}));
-        expect(await check()).toEqual(pass);
+        const second=check();
+        expect(second.exitCode).toBe(0);
+        expect(second.cached).toBe(true);
 
-        // The deleted file is no target, but its importers are.
+        // Adversarial: mutate 2-hop transitive dep c.ts with identical byte length and identical mtime!
+        const cSameLen='export const val:string="a"; \n'; // exact same 30 bytes as 'export const val: number = 1;\n'
+        expect(cSameLen.length).toBe('export const val: number = 1;\n'.length);
+        writeFileSync(c,cSameLen);
+        utimesSync(c,stamp,stamp);
+        const transFail=check();
+        expect(transFail.cached).toBe(false);
+        expect(transFail.exitCode).toBe(2);
+
+        // Restore exact previous clean c.ts -> content-addressed cache hits!
+        writeFileSync(c,'export const val: number = 1;\n');
+        const reverted=check();
+        expect(reverted.exitCode).toBe(0);
+        expect(reverted.cached).toBe(true);
+        // Edit c.ts to a new valid value -> digest changes -> misses and passes.
+        writeFileSync(c,'export const val: number = 2;\n');
+        const recovered=check();
+        expect(recovered.exitCode).toBe(0);
+        expect(recovered.cached).toBe(false);
+        expect(check().cached).toBe(true);
+
+        // Adversarial: mutate tsconfig.json so untyped implicit-any in a.ts becomes an error.
+        writeFileSync(a,"import { val } from './b';\nexport const fn = (x) => val + x;\n");
+        setStrict(false);
+        expect(check().exitCode).toBe(0);
+        expect(check().cached).toBe(true);
+        setStrict(true);
+        const strictFail=check();
+        expect(strictFail.cached).toBe(false);
+        expect(strictFail.exitCode).toBe(2);
+
+        // Adversarial: delete transitive dependency c.ts -> listing deleted c.ts expands to importer b.ts and fails with TS2307.
+        writeFileSync(a,"import { val } from './b';\nexport const doubled: number = val * 2;\n");
+        expect(check().exitCode).toBe(0);
         rmSync(c);
-        expect(await check('scripts/c.ts')).toEqual(fail);
-    }finally{p.done();}
-},30_000);
+        const deletedFail=check('scripts/c.ts');
+        expect(deletedFail.cached).toBe(false);
+        expect(deletedFail.exitCode).toBe(2);
+
+        // Adversarial: delete direct dependency b.ts while checking importer a.ts -> cache misses and fails with TS2307.
+        rmSync(b);
+        const directDeletedFail=check();
+        expect(directDeletedFail.cached).toBe(false);
+        expect(directDeletedFail.exitCode).toBe(2);
+    }finally{rmSync(root,{recursive:true,force:true});}
+}, 45_000);
 
 test('BUG-C1 & BUG-C2: transitive re-export barrels, require(), ".", tsconfig, .d.mts, and json imports are expanded soundly', () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-sound-'));
@@ -214,8 +211,6 @@ test('BUG-C1 & BUG-C2: transitive re-export barrels, require(), ".", tsconfig, .
         put('packages/core/src/mid.ts',"export { n } from './leaf';\n");
         put('packages/core/src/index.ts',"export * from './mid';\n");
         put('packages/core/src/sibling.ts',"import { n } from '.';\nexport const s = n;\n");
-        put('packages/core/src/two.ts',"import { n } from './leaf';\nexport { n };\n");
-        put('scripts/two-caller.ts',"import { n } from '../packages/core/src/two';\nexport const t = n;\n");
         put('scripts/caller.ts',"import { n } from '../packages/core/src';\nexport const c = n;\n");
         put('scripts/req-caller.ts',"const m = require('../packages/core/src/leaf');\nexport const r = m;\n");
         put('scripts/data.json','{"x":1}\n');
@@ -227,26 +222,21 @@ test('BUG-C1 & BUG-C2: transitive re-export barrels, require(), ".", tsconfig, .
             'packages/core/src/mid.ts',
             'packages/core/src/index.ts',
             'packages/core/src/sibling.ts',
-            'packages/core/src/two.ts',
             'scripts/caller.ts',
             'scripts/req-caller.ts',
-            'scripts/two-caller.ts',
             'scripts/uses-json.ts',
             'tools/other.ts',
         ];
 
-        // Changing leaf.ts expands through 2 barrel hops (mid -> index) to caller.ts, sibling.ts ('.'), and req-caller.ts ('require'),
-        // and through the barrel that imports and exports in two statements (two.ts) to two-caller.ts.
+        // Changing leaf.ts expands through 2 barrel hops (mid -> index) to caller.ts, sibling.ts ('.'), and req-caller.ts ('require').
         const expanded=expandWithReverseImporters(['packages/core/src/leaf.ts'],root,candidates);
         expect(expanded).toEqual([
             'packages/core/src/index.ts',
             'packages/core/src/leaf.ts',
             'packages/core/src/mid.ts',
             'packages/core/src/sibling.ts',
-            'packages/core/src/two.ts',
             'scripts/caller.ts',
             'scripts/req-caller.ts',
-            'scripts/two-caller.ts',
         ]);
 
         // Changing imported .json expands to its TS importer.

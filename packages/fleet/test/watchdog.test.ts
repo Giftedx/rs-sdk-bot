@@ -145,6 +145,7 @@ describe('fleet watchdog', () => {
 
     test('restarts down controllers from saved launch record and invokes standalone recovery with zero coordinator source reference', async () => {
         const root = scratch();
+        mkdirSync(join(root, '.practice', 'autopilot'), { recursive: true });
         mkdirSync(join(root, '.practice', 'fleet'), { recursive: true });
         writeFileSync(join(root, '.practice', 'fleet-agent.launch.json'), JSON.stringify({ args: [], env: { FLEET_SIDE: 'local' } }));
         utimesSync(join(root, '.practice', 'fleet-agent.launch.json'), new Date(1_000_000), new Date(1_000_000));

@@ -186,19 +186,6 @@ const rosterSource=html.slice(html.indexOf('function hasStopProof('),html.indexO
 function rosterFunctions(){return new Function('S','E','ago','sel','ocIcon',rosterSource+';return{offlineGoal,offWhy,rowOff,operationPhase,hasStopProof,resultKind,nativeProofPanel,boundedLabel,controllerEvidence,cleanupBadge};')({now:600000},escape,()=> '1m','',()=>'<i>raw outcome</i>');}
 const stopProof={kind:'host-stop-cleanup',outcome:'proved',level:'local-native',workerOutcome:'fail',goalMet:false,scope:'four sent inputs settled; assets banked'};
 
-test('goal cards use current plan actions while preserving evidence metrics and unknown-plan fallback',()=>{
- const code=html.slice(html.indexOf('function goalPlanFor('),html.indexOf('function goalCards(){'));
- const titles=['Fleet & wealth','Collection & gear','Quests · unlocks · 99s','Specialist hiscores','Main Overall','Tick efficiency'];
- const planTitles=['Wealth / logistics / GE','Gear / collection','Coverage','Specialist hiscores','Main Overall','Efficiency / visibility'];
- const progress=titles.map((title,i)=>({title,metric:`evidence${i}`,next:'historical action'}));
- const run=new Function('S',code+';return goalMetrics();');
- const state={objectives:{available:true,progress,lanes:planTitles.map((title,i)=>({title,next:`current${i}`}))}};
- expect(run(state).map((g:any)=>g.next)).toEqual(progress.map((_,i)=>`current${i}`));
- expect(run(state).map((g:any)=>g.metric)).toEqual(progress.map(g=>g.metric));
- state.objectives.available=false;expect(run(state)[0].next).toBe('historical action');
- expect(progress[0]!.next).toBe('historical action');
-});
-
 test('dashboard commerce policy matches authorized GE use',()=>{
  expect(html).toContain('GE ENABLED · LIMIT ORDERS');expect(html).not.toContain('OWNED ONLY · NO GE');
 });
@@ -298,8 +285,8 @@ test('2D mode unloads the hidden WebGL viewer instead of retaining its scene in 
     expect(f($,()=>{})).toEqual({mode:'2d',rswFor:null});expect(removed).toEqual(['#rsw:src']);
 });
 
-test('goal summaries distinguish recent ranks, old stock, model gates and skill-account pairs',()=>{
-    const source=html.slice(html.indexOf('function specialistRows(){'),html.indexOf('function goalCards(){'));
+test('the best rank of a board is a recent one of an own live account',()=>{
+    const source=html.slice(html.indexOf('function specialistRows(){'),html.indexOf('function pagedRows('));
     const S:any={now:1000000,bots:[
         {name:'Worker',at:999000,ranksAt:999000,skills:[{name:'Mining',level:99},{name:'Stat18',level:99}],ranks:[{board:'Mining',rank:2}]},
         {name:'Old',at:100,ranksAt:100,skills:[],ranks:[{board:'Mining',rank:1}]},
@@ -307,15 +294,14 @@ test('goal summaries distinguish recent ranks, old stock, model gates and skill-
         {name:'Practice',practice:true,at:999000,ranksAt:999000,skills:[{name:'Mining',level:99}],ranks:[{board:'Mining',rank:1}]}
     ],boards:[{board:'Mining'},{board:'Equipment'}],collection:{distinct:84},capacity:{fresh:false},gates:{valid:false,gates:[{pass:true}]}};
     const key=(s:string)=>s.toLowerCase().replace(/^lava maze /,'').replace(/[^a-z]/g,'');
-    const f=new Function('S','liveBots','observedAt','skills','ledger','boardKey',source+';return {specialistRows,goalMetrics};')(S,()=>S.bots.filter((b:any)=>!b.practice&&!b.reserved),(at:number,limit=300000)=>at>0&&at<=S.now&&S.now-at<limit,(b:any)=>b.skills.filter((s:any)=>!/^Stat\d+$/.test(s.name)),()=>null,key);
+    const f=new Function('S','liveBots','observedAt','skills','ledger','boardKey',source+';return {specialistRows};')(S,()=>S.bots.filter((b:any)=>!b.practice&&!b.reserved),(at:number,limit=300000)=>at>0&&at<=S.now&&S.now-at<limit,(b:any)=>b.skills.filter((s:any)=>!/^Stat\d+$/.test(s.name)),()=>null,key);
     expect(f.specialistRows()[0].best.name).toBe('Worker');expect(f.specialistRows()[1].best).toBeUndefined();
-    const goals=f.goalMetrics();expect(goals).toHaveLength(6);expect(goals[0].metric).toBe('? active');expect(goals[1].metric).toBe('84 types');expect(goals[2].metric).toBe('1 × 99');expect(goals[3].metric).toBe('0 #1');expect(goals[4].metric).toBe('No check');expect(goals[5].metric).toBe('Unknown');
     expect(f.specialistRows()[0].top).toMatchObject({name:'Old',rank:1,recent:false});
     S.bots[0].ranksAt=S.now+1;expect(f.specialistRows()[0].best.recent).toBe(false);
 });
 
 test('the board grid shows the best rank of all, with the board best of an account outside the list',()=>{
-    const source=html.slice(html.indexOf('function specialistRows(){'),html.indexOf('function goalCards(){'));
+    const source=html.slice(html.indexOf('function specialistRows(){'),html.indexOf('function pagedRows('));
     const S:any={now:1000000,bots:[
         {name:'Fresh',at:999000,ranksAt:999000,ranks:[{board:'Ranged',rank:55},{board:'Overall',rank:1426}]},
         {name:'Parked',at:100,ranksAt:100,ranks:[{board:'Overall',rank:574}]}

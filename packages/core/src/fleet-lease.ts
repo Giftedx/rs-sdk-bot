@@ -1,11 +1,12 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
-import { join } from 'node:path';
-import { createExclusiveAtomic, sleepSync, writeAtomicFile } from './atomic-file';
+import { dirname, join } from 'node:path';
+import { createExclusiveAtomic, sleepSync } from './atomic-file';
 import { LEASE_MAX_AGE_MS, SIDE_NAME } from './fleet';
 import { keepTreePriority } from './process-priority';
+import { renameRetry } from './status';
 import { maskUrlCredentials } from './url-mask';
 
 export const FLEET_LEASE_TTL_MS = 10 * 60_000;
@@ -302,10 +303,22 @@ export function fleetLeaseAllowsWorker(root: string, holder = process.env.SWARM_
     }
 }
 
-export function writeFence(root: string, holder: string, until: number, rename?: (from: string, to: string) => void) {
-    const path = fenceFile(root);
-    writeAtomicFile(path, JSON.stringify({ holder, until }), { ensureDir: true, rename });
-    fenceCache.delete(path);
+export function writeFence(
+    root: string,
+    holder: string,
+    until: number,
+    rename: (from: string, to: string) => void = renameSync,
+) {
+    const path = fenceFile(root), tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(tmp, JSON.stringify({ holder, until }));
+    try {
+        renameRetry(tmp, path, rename);
+        fenceCache.delete(path);
+    } catch (error) {
+        try { unlinkSync(tmp); } catch { /* retain original error */ }
+        throw error;
+    }
 }
 
 function deadLocalPid(pid: number): boolean {
@@ -452,7 +465,7 @@ export async function recoveryHostLeaseAsync(git: FleetGitAsync, side: string, c
 // The remote ref is the authority. A contender writes a child of the exact head it read.
 // An ordinary fast-forward push lets only one child of that head win. No local branch,
 // worktree, remote-tracking ref, or fleet-data index is changed by an acquisition or renewal.
-// `window` makes the Git runner of the acquisition and of its ref check; tests pass one that fails on purpose.
+// `window` makes the Git runner of each acquisition, renewal and ref check; tests pass one that fails on purpose.
 export function acquireFleetLease(root: string, side: string, now = Date.now, window: typeof fleetGitWindow = fleetGitWindow) {
     if (!SIDE_NAME.test(side)) throw Error('invalid fleet lease side');
     const holder = fleetCheckoutId(root), host = hostname(), pid = process.pid;
@@ -490,120 +503,75 @@ export function acquireFleetLease(root: string, side: string, now = Date.now, wi
             }
         }
     }
-    const workerHolder = side + ':' + epoch, at = now(), deadline = performance.now() + FLEET_LEASE_TTL_MS - DRAIN_MS;
+    const workerHolder = side + ':' + epoch;
     const tree = git(['hash-object', '-w', '-t', 'tree', '--stdin'], '');
-    const record: RemoteLease = { side, host, holder, epoch, pid, at };
-    const commit = commitFleetGitRecord(git, head, tree, JSON.stringify(record));
-    try { pushFleetGitRecord(git, ref, commit); }
-    catch (error) {
-        // A lost push reply is not a lost acquisition when the authority names this exact record.
-        let remote: string | undefined;
-        try { remote = readFleetGitRefs(window(root, undefined, REF_CHECK_MS), [ref]).get(ref); } catch { /* unconfirmed */ }
-        if (remote !== commit) throw error;
+    let at = 0, deadline = 0, lost = false;
+    type Proposal = { at: number; deadline: number; commit: string };
+    const propose = (runGit: FleetGit): Proposal => {
+        const proposed = now(), proposedDeadline = performance.now() + FLEET_LEASE_TTL_MS - DRAIN_MS;
+        const record: RemoteLease = { side, host, holder, epoch, pid, at: proposed };
+        return { at: proposed, deadline: proposedDeadline, commit: commitFleetGitRecord(runGit, head, tree, JSON.stringify(record)) };
+    };
+    const confirm = (p: Proposal) => {
+        writeFence(root, workerHolder, p.at + FLEET_LEASE_TTL_MS - DRAIN_MS);
+        head = p.commit;
+        at = p.at;
+        deadline = p.deadline;
+    };
+    {
+        const first = propose(git);
+        try { pushFleetGitRecord(git, ref, first.commit); }
+        catch (error) {
+            // A lost push reply is not a lost acquisition when the authority names this exact proposal.
+            let remote: string | undefined;
+            try { remote = readFleetGitRefs(window(root, undefined, REF_CHECK_MS), [ref]).get(ref); } catch { /* unconfirmed */ }
+            if (remote !== first.commit) throw error;
+        }
+        confirm(first);
     }
-    writeFence(root, workerHolder, at + FLEET_LEASE_TTL_MS - DRAIN_MS);
-    return {
-        holder: workerHolder, at, commit,
-        allows: () => performance.now() < deadline && now() < at + FLEET_LEASE_TTL_MS - DRAIN_MS && fleetLeaseAllowsWorker(root, workerHolder, now()),
-    };
-}
-
-// On a full CPU one lease push takes 31 s (gh.exe, which gives Git the credential, starts twice). A renewal blocks no
-// loop, and the lease deadline still ends it, so the long budget costs nothing.
-export const FLEET_LEASE_GIT_BUDGET_MS = 60_000;
-// A read of the ref starts gh.exe too. The last look starts early enough to end before the lease does.
-const LOOK_BUDGET_MS = 30_000;
-const LAST_LOOK_MS = LOOK_BUDGET_MS + 5_000;
-
-export type AsyncFleetLease = {
-    readonly holder: string;
-    readonly consecutiveFailures: number;
-    allows(): boolean;
-    /** Puts the next record on the ref. After a failure `allows` tells whether the lease still stands. */
-    renewAsync(): Promise<void>;
-    /** Shortly before the lease ends: a read of the ref for a record that was sent and not seen to land, else null. It
-     *  gives true when that record is there and the lease goes on from it. */
-    lastLook(): Promise<boolean> | null;
-};
-
-/**
- * The lease of a running controller; no call blocks its loop. A renewal that does not land is not a lost lease. Another
- * checkout may take the lease only ten minutes after this controller's last record, and this controller stops at eight,
- * so until then the ref decides. A push that was given up can still land, also after a look at the ref. So the ref is
- * read again before the next record is sent and once more before the lease ends: a record of this controller there counts
- * from its own time and is the parent of the next one. A record of another controller ends the lease at once. A ref that
- * cannot be read says nothing, and the deadline stands.
- */
-export async function acquireAsyncFleetLease(root: string, side: string, opts: {
-    now?: () => number;
-    perfNow?: () => number;
-    window?: typeof fleetGitWindowAsync;
-    acquireInitial?: typeof acquireFleetLease;
-    fence?: typeof writeFence;
-} = {}): Promise<AsyncFleetLease> {
-    const now = opts.now ?? Date.now, perfNow = opts.perfNow ?? (() => performance.now()), window = opts.window ?? fleetGitWindowAsync, fence = opts.fence ?? writeFence;
-    // The default budget of a sync window is 11 s: on a full CPU the first push failed and the controller stayed down.
-    const startWindow: typeof fleetGitWindow = (dir, authority, budgetMs = FLEET_LEASE_GIT_BUDGET_MS, run) => fleetGitWindow(dir, authority, budgetMs, run);
-    const first = (opts.acquireInitial ?? acquireFleetLease)(root, side, now, startWindow);
-    const workerHolder = first.holder, ref = 'refs/heads/fleet-lease/' + side;
-    const owner = { side, host: hostname(), holder: fleetCheckoutId(root), epoch: workerHolder.slice(workerHolder.indexOf(':') + 1), pid: process.pid };
-    const tree = await window(root, undefined, FLEET_LEASE_GIT_BUDGET_MS)(['hash-object', '-w', '-t', 'tree', '--stdin'], '');
-    let head = first.commit, at = first.at, lost = false, failures = 0;
-    let deadline = perfNow() + at + FLEET_LEASE_TTL_MS - DRAIN_MS - now();
-    // Each record of this controller. An older one than `head` on the ref is the answer of a replica that lags.
-    const mine = new Map([[head, { at, deadline }]]);
-    let sent = head;
-
-    const left = () => lost ? 0 : Math.min(deadline - perfNow(), at + FLEET_LEASE_TTL_MS - DRAIN_MS - now());
-    const allows = () => left() > 0 && fleetLeaseAllowsWorker(root, workerHolder, now());
-    // The fence comes first: a record that the workers cannot see extends nothing, and the next look takes it up again.
-    const confirm = (commit: string): void => {
-        const record = mine.get(commit)!;
-        if (lost || commit === head || record.at < at) return;
-        fence(root, workerHolder, record.at + FLEET_LEASE_TTL_MS - DRAIN_MS);
-        head = commit;
-        ({ at, deadline } = record);
-        failures = 0;
-    };
+    const allows = () => !lost && performance.now() < deadline && now() < at + FLEET_LEASE_TTL_MS - DRAIN_MS
+        && fleetLeaseAllowsWorker(root, workerHolder, now());
+    // Records sent whose push was not seen to land. One of them can turn up on the ref later, when the remote applied
+    // the push after the check read the ref; it is then this controller's own record, not a takeover.
+    const unseen = new Map<string, Proposal>();
     const lose = () => {
         lost = true;
         // A failed invalidation leaves the previous conservative deadline in place.
-        try { fence(root, workerHolder, 0); } catch { /* expiry remains the fence */ }
-    };
-    const look = async (): Promise<boolean> => {
-        let remote: string | undefined;
-        try { remote = (await readFleetGitRefsAsync(window(root, undefined, LOOK_BUDGET_MS), [ref])).get(ref); } catch { return false; }
-        if (!remote) return false;
-        if (mine.has(remote)) {
-            const before = head;
-            confirm(remote);
-            return head !== before;
-        }
-        lose();
-        throw Error('fleet controller lease authority unavailable or changed: the ref shows a record of another controller');
+        try { writeFence(root, workerHolder, 0); } catch { /* expiry remains the fence */ }
     };
     return {
         holder: workerHolder,
         allows,
-        get consecutiveFailures() { return failures; },
-        async renewAsync() {
+        // A renewal that does not land is not a lost lease. Another checkout may take the lease only ten minutes after
+        // this controller's last record, and this controller stops at eight, so until then the ref decides: it still
+        // ends in this controller's last record (nothing landed, renew again), it ends in the record just sent (the
+        // push landed and its answer was lost), or it shows another record (lost). An unreadable ref says nothing, and
+        // the deadline stands. Live claude-cloud: one renewal failed beside a `git pull`, and every account logged out.
+        renew() {
             if (!allows()) { lose(); throw Error('fleet controller lease expired'); }
-            let next: string | undefined, cause: unknown;
+            let sent: Proposal | undefined;
             try {
-                if (sent !== head) await look();
-                const git = window(root, undefined, FLEET_LEASE_GIT_BUDGET_MS);
-                const record = { at: now(), deadline: perfNow() + FLEET_LEASE_TTL_MS - DRAIN_MS };
-                sent = next = await commitFleetGitRecordAsync(git, head, tree, JSON.stringify({ ...owner, at: record.at }));
-                mine.set(next, record);
-                await pushFleetGitRecordAsync(git, ref, next);
-                return confirm(next);
-            } catch (error) { cause = error; }
-            if (!lost) try { await look(); } catch (error) { cause = error; }
-            if (head === next) return;
-            failures++;
-            if (!allows()) { lose(); throw cause; }
-            throw Error('fleet controller lease renewal did not land; the lease stands until its deadline: ' + String((cause as Error)?.message ?? cause));
+                const runGit = window(root);
+                sent = propose(runGit);
+                pushFleetGitRecord(runGit, ref, sent.commit);
+                confirm(sent);
+                unseen.clear();
+            } catch (error) {
+                let remote: string | undefined | null;
+                try { remote = readFleetGitRefs(window(root, undefined, REF_CHECK_MS), [ref]).get(ref); } catch { remote = null; }
+                const pending = Error('fleet controller lease renewal did not land; the lease stands until its deadline');
+                if (sent && remote === sent.commit) {
+                    try { confirm(sent); unseen.clear(); return; } catch { /* the fence could not be written: lost, below */ }
+                } else if (typeof remote === 'string' && unseen.has(remote)) {
+                    // An earlier record landed late. It becomes the head; the record just sent was its sibling.
+                    try { confirm(unseen.get(remote)!); unseen.clear(); if (allows()) throw pending; } catch (e) { if (e === pending) throw e; }
+                } else if (allows() && (remote === null || remote === head)) {
+                    if (sent) unseen.set(sent.commit, sent);
+                    throw pending;
+                }
+                lose();
+                throw error;
+            }
         },
-        lastLook: () => sent !== head && allows() && left() < LAST_LOOK_MS ? look() : null,
     };
 }

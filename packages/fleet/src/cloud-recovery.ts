@@ -26,7 +26,7 @@ export function boundedRecoveryPlan(plan: any, targets: RecoveryTarget[], owned:
     const seen = new Set<string>();
     for (const job of plan.jobs) {
         const accounts = jobAccounts(job), key = accounts[0]?.toLowerCase() ?? '';
-        if (accounts.length !== 1 || !names.has(key) || seen.has(key) || job.standing || job.host || job.orchestrate || job.repeat !== false) {
+        if (accounts.length !== 1 || !names.has(key) || seen.has(key) || job.autopilot || job.standing || job.host || job.orchestrate || job.repeat !== false) {
             throw Error('bounded recovery assignment changed');
         }
         seen.add(key);

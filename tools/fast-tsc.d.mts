@@ -1,24 +1,22 @@
+export declare const COLLISION_DATA_SUFFIX: string;
+export declare const COLLISION_DATA_STUB: string;
 export declare const COLLISION_DATA_DTS: string;
 
-export interface TypecheckResult {
-    /** 0, or 2 for a type error and for a compiler that did not run. */
-    exitCode: number;
-    diagnosticsText: string;
-    files: string[];
-}
-
-export declare function collisionStub(root: string): string;
-export declare function withCollisionStub<T>(root: string, run: () => T): T;
-export declare function runNative(opts: {
-    root: string;
-    project: { compilerOptions?: Record<string, unknown>; [key: string]: unknown };
-    modulesDir: string;
-    pretty?: boolean;
-    listFiles?: boolean;
-}): Promise<TypecheckResult>;
-export declare function runTypecheck(opts: {
+export interface FastTypecheckOptions {
     tsconfigPath: string;
+    targetFiles?: readonly string[];
     modulesDir?: string;
     pretty?: boolean;
     buildInfoFile?: string;
-}): Promise<TypecheckResult>;
+}
+
+export interface FastTypecheckResult {
+    exitCode: number;
+    diagnosticsText: string;
+    diagnosticCount: number;
+    loadedFiles: string[];
+    totalFiles: number;
+}
+
+export declare function runTypecheck(opts: FastTypecheckOptions): FastTypecheckResult;
+export declare function runNativeTypecheck(opts: Omit<FastTypecheckOptions, 'targetFiles'>): Promise<FastTypecheckResult>;

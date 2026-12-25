@@ -55,34 +55,23 @@ export interface RaceRun {
     source: string | null;
     /** One plain sentence for each row that waits. */
     waiting: string[];
-    /** The rows that cost the most board ticks against the best clean pass (`Race.gold`), the most expensive first. */
-    lost: LostRow[];
     /** The sum of the 22 board times; null while a board has no time. */
     score: number | null;
     delta: number | null;
 }
-
-/** A row, or a block of rows, that took a run more ticks than the best clean pass. `cost` is the lost ticks times the `open` boards: each open board pays for them. */
-export interface LostRow { row: string; title: string; ticks: number; best: number; bestBy: string; open: number; cost: number }
-
-/**
- * The best clean pass of each row of the plan, and the sum of them. The key of a block joins its row ids with `+`. A row
- * that no run has passed clean has no entry, and the sum does not hold it.
- */
-export interface Gold { ticks: number; rows: Record<string, { ticks: number; account: string }> }
 
 /**
  * Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time.
  * `target` is rank 1 of the Overall board: the time to beat. `faults` says in plain words which file could not be read
  * and what is missing for that reason.
  */
-export interface Race { at: number; snapshotAt: number | null; target: Target | null; best: FinishedRun | null; gold: Gold | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
+export interface Race { at: number; snapshotAt: number | null; target: Target | null; best: FinishedRun | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
 
 /** The account that finished Overall first, and its board time. */
 export interface Target { name: string; ticks: number }
 
-/** `rank` is the place on the Iron Man Overall board; null for an account that is not on the Iron Man boards. `lost` is as in RaceRun. */
-export interface FinishedRun { account: string; score: number; times: Record<string, number>; rank?: number | null; lost?: LostRow[] }
+/** `rank` is the place on the Iron Man Overall board; null for an account that is not on the Iron Man boards. */
+export interface FinishedRun { account: string; score: number; times: Record<string, number>; rank?: number | null }
 
 export interface RunInput {
     account: string;
@@ -97,7 +86,6 @@ export interface RunInput {
     settled: Readonly<Record<string, number>>;
     source?: string | null;
     waiting?: string[];
-    lost?: LostRow[];
 }
 
 /** The number of boards of a run: Overall, 20 skills, Quest Points. */
@@ -136,82 +124,6 @@ export function rowTitle(id: string, label: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The Quest Points and the XP of each skill that a run got in a row. XP above 99 does not count. */
-export interface RowWork { qp: number; xp: Readonly<Record<string, number>> }
-/**
- * One pass of a plan row by one of our runs: its ticks plus 6 for each relog in it, the time at which it passed, the
- * boards that were open in it, and its work by the receipts. A pass is `clean` when its log misses no tick. The row that
- * a run plays now is `running`: its work is what the plan gives it, so far as the plan tells it.
- */
-export interface RowPass { account: string; row: string; ticks: number; at: number; open: number; clean: boolean; work: RowWork | null; running?: boolean }
-
-/**
- * Rows that share work: what one run does in the first row, another run does in the next one. Only a whole block compares.
- * The least ticks of each of its rows would add up to a run that does the shared work nowhere.
- */
-const BLOCKS: readonly { title: string; rows: readonly string[] }[] = [
-    { title: 'Thieving: knights', rows: ['knight-coins', 'thieve-knights'] },
-    { title: "The Knight's Sword and Mining", rows: ['knights-sword', 'mine-zoo-iron'] },
-    { title: 'Fishing and Cooking', rows: ['fish-3t-shilo', 'cook-catherby'] },
-    { title: 'Holy Grail and Dragon Slayer', rows: ['holy-grail', 'dragon-slayer'] },
-    { title: 'Fletching: willows', rows: ['fletch-40-unlock', 'fletch-banked-willows', 'fletch-willow'] },
-    { title: 'Flax, alchemy and Watchtower', rows: ['craft-flax', 'magic-alch-lundail', 'watchtower'] },
-    { title: 'Fremennik quests and Ranged', rows: ['qp-frem-ikov-misc', 'arrows-own', 'ranged-dragons'] },
-    { title: "Legends' Quest, Prayer and Herblore", rows: ['legends-quest', 'pray-finish', 'herb-druids'] },
-];
-const blockKey = (rows: readonly string[]) => rows.join('+');
-const blockOf = (row: string): string => blockKey(BLOCKS.find(b => b.rows.includes(row))?.rows ?? [row]);
-
-/** The passes of one run, with the rows of a block as one pass. A block with a row that runs gives none. */
-export function blockPasses(passes: readonly RowPass[]): RowPass[] {
-    return [...Map.groupBy(passes, p => blockOf(p.row))].flatMap(([row, list]) => {
-        if (list.every(p => p.row === row)) return list;
-        if (list.some(p => p.running)) return [];
-        const xp: Record<string, number> = {};
-        for (const p of list) for (const [skill, n] of Object.entries(p.work?.xp ?? {})) xp[skill] = (xp[skill] ?? 0) + n;
-        return [{
-            account: list[0]!.account, row, ticks: list.reduce((n, p) => n + p.ticks, 0), at: Math.max(...list.map(p => p.at)), open: Math.min(...list.map(p => p.open)),
-            clean: list.every(p => p.clean), work: list.every(p => p.work) ? { qp: list.reduce((n, p) => n + p.work!.qp, 0), xp } : null,
-        }];
-    });
-}
-
-/** The XP by which two passes with the same work can differ in a skill, when a tenth of the XP is less than this. */
-const SAME_WORK_XP = 25_000;
-function sameWork(a: RowWork | null, b: RowWork | null, skills = Object.keys({ ...a?.xp, ...b?.xp })): boolean {
-    return !!a && !!b && a.qp === b.qp && skills.every(skill => {
-        const x = a.xp[skill] ?? 0, y = b.xp[skill] ?? 0;
-        return Math.abs(x - y) <= Math.max(SAME_WORK_XP, 0.1 * Math.max(x, y));
-    });
-}
-
-/** The best pass of each row or block of the plan: the least clean one with the work that most runs did in that row. `passes` come from blockPasses. */
-export function goldPasses(plan: readonly string[], passes: readonly RowPass[]): Map<string, RowPass> {
-    const byRow = Map.groupBy(passes.toSorted((a, b) => a.ticks - b.ticks), p => p.row);
-    return new Map([...new Set(plan.map(blockOf))].flatMap(row => {
-        const list = byRow.get(row) ?? [];
-        const usual = list.map(p => list.filter(q => sameWork(p.work, q.work))).reduce((most, l) => l.length > most.length ? l : most, []);
-        const best = usual.find(p => p.clean);
-        return best ? [[row, best] as const] : [];
-    }));
-}
-
-export function goldSplits(gold: ReadonlyMap<string, RowPass>): Gold | null {
-    const list = [...gold.values()];
-    return list.length ? { ticks: list.reduce((n, p) => n + p.ticks, 0), rows: Object.fromEntries(list.map(p => [p.row, { ticks: p.ticks, account: p.account }])) } : null;
-}
-
-const LOST_ROWS = 8;
-/** The rows of one run that cost the most board ticks against the best clean pass of the same work. `passes` come from blockPasses. */
-export function lostRows(passes: readonly RowPass[], gold: ReadonlyMap<string, RowPass>, labels: ReadonlyMap<string, string> = new Map()): LostRow[] {
-    return passes.flatMap(p => {
-        const best = gold.get(p.row), lost = best ? p.ticks - best.ticks : 0;
-        if (!best || lost <= 0 || !p.open || !sameWork(p.work, best.work, p.running ? Object.keys(p.work?.xp ?? {}) : undefined)) return [];
-        const title = BLOCKS.find(b => blockKey(b.rows) === p.row)?.title ?? rowTitle(p.row, labels.get(p.row) ?? '');
-        return [{ row: p.row, title, ticks: p.ticks, best: best.ticks, bestBy: best.account, open: p.open, cost: lost * p.open }];
-    }).sort((a, b) => b.cost - a.cost).slice(0, LOST_ROWS);
-}
-
 type Row = { level: number; ticks: number; rank: number };
 /** The hiscore rows of an account by board id: the Iron Man boards, else its all-players rows (`others`), with no rank. */
 function rowsOf(snapshot: IronSnapshot | null, account: string): Map<string, Row> {
@@ -228,21 +140,17 @@ function rowsOf(snapshot: IronSnapshot | null, account: string): Map<string, Row
     return out;
 }
 
-/** The times of the boards that an account has completed, by board id. */
-export function completeBoards(snapshot: IronSnapshot | null, account: string): Map<string, number> {
-    const rows = rowsOf(snapshot, account);
-    return new Map(ironmanBoards().flatMap(({ category }) => {
-        const id = boardIdOf(category)!, row = rows.get(id);
-        return row && row.level >= boardMax(category) ? [[id, row.ticks] as const] : [];
-    }));
-}
-
 /** The board times of an account that has completed all boards; null for a run that has not. */
 export function finishedRun(snapshot: IronSnapshot | null, account: string): FinishedRun | null {
-    const times = completeBoards(snapshot, account);
-    if (times.size < BOARD_COUNT) return null;
-    const score = [...times.values()].reduce((n, ticks) => n + ticks, 0);
-    return { account, score, times: Object.fromEntries(times), rank: rowsOf(snapshot, account).get(boardIdOf(OVERALL_CATEGORY)!)!.rank || null };
+    const rows = rowsOf(snapshot, account), times: Record<string, number> = {};
+    let score = 0;
+    for (const { category } of ironmanBoards()) {
+        const id = boardIdOf(category)!, row = rows.get(id);
+        if (!row || row.level < boardMax(category)) return null;
+        times[id] = row.ticks;
+        score += row.ticks;
+    }
+    return { account, score, times, rank: rows.get(boardIdOf(OVERALL_CATEGORY)!)!.rank || null };
 }
 
 /** The boards of a finished run in the order that it completed them, each against the best finished run. */
@@ -338,6 +246,5 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         miss: overall.state !== 'done' && overall.ticks !== null ? usualMiss(input.clock, overall.ticks) : null,
         source: input.source ?? null,
         waiting: input.waiting ?? [],
-        lost: input.lost ?? [],
     };
 }

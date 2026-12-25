@@ -530,6 +530,7 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
                 Balls: { side: 'local', server: DEFAULT_LIVE_SERVER },
                 WeeQuickie: { side: 'local', server: DEFAULT_LIVE_SERVER },
                 HandHold: { side: 'local', server: DEFAULT_LIVE_SERVER },
+                AutoBot: { side: 'local', server: DEFAULT_LIVE_SERVER },
             },
         });
         writeJson(join(tempRoot, 'swarm.json'), {
@@ -539,6 +540,7 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
                 { name: 'pvp', account: 'Mightyrod', script: '', enabled: false, role: 'pvp' },
                 { name: 'rehearsal', accounts: ['Balls', 'WeeQuickie'], script: '', enabled: false },
                 { name: 'hand', account: 'HandHold', script: 'scripts/manual.ts', enabled: false },
+                { name: 'auto', account: 'AutoBot', script: '', enabled: false, autopilot: 'local' },
             ],
         });
 
@@ -548,6 +550,7 @@ describe('WorldSnapshot loader & AccountLifecycle', () => {
         expect(snapshot.accounts.balls?.lifecycle).toBe('paused_owner');
         expect(snapshot.accounts.weequickie?.lifecycle).toBe('paused_owner');
         expect(snapshot.accounts.handhold?.lifecycle).toBe('paused_owner');
+        expect(snapshot.accounts.autobot?.lifecycle).toBe('idle');
         expect(accountDiags.mightyrod?.reason).toBe('swarm.json owner hold');
     });
 

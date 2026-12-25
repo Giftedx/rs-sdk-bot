@@ -62,6 +62,7 @@ const CLAIM_POOLS = [
 // Compiler and nested-Git checks that hit startup timeouts beside heavy shards get their own dedicated
 // concurrent Windows runner so they neither delay the claim pools nor contend with general shards.
 const WINDOWS_DEDICATED_CHECKS = [
+    'tools/typecheck-narrow-daemon.test.ts',
     'packages/core/test/fleet-swarm-claim-refusal.test.ts',
     'tools/fast-tsc.test.ts',
     'tools/typecheck-narrow.test.ts',
@@ -122,7 +123,7 @@ export function shardCount(wanted: number, free: number, floor: number, cpu: num
 }
 
 // A change to one of these can reach any test, so every test runs.
-const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc))/;
+const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc|tsc-daemon))/;
 // A test (or helper it imports) with one of these reads a set of files it does not name, so it runs for every change.
 const SCANS = /readdir(?:Sync)?\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
 const REPO_ANCHOR = /import\.meta\.(?:dir|url)|__dirname|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
@@ -605,8 +606,8 @@ if (import.meta.main) {
         process.env.FLEET_CLAIM_SLOTS = String(shards);
     }
     if (shards < count) console.log(`test-shards: ${shards} shards in place of ${count}: CPU capacity ${cpu}, memory allows ${memory} (${free.toFixed(1)} GiB free, ${floor} GiB floor; tools/heavy-admission.ts)`);
-    // Pool heads own every admitted slot alone; the dedicated compiler/Git checks part runs its first check alone, then
-    // the others in up to 2 shards to avoid startup retries.
+    // Pool heads own every admitted slot alone; the dedicated compiler/Git checks part runs its daemon head
+    // (typecheck-narrow-daemon.test.ts) alone first, then its remaining 3 checks in up to 2 shards to avoid startup retries.
     const work = serial || dedicated ? [] : shard(files, shards, seconds);
     const order = part && process.platform === 'win32' ? groupWindowsBatch(staggerWindowsStarts(work, seconds)) : work;
     const results = !files.length

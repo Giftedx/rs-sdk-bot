@@ -22,7 +22,7 @@
 // Limits: only the script file itself is rewritten. A helper module that calls finish() or reads process.argv[2]
 // for the bot name sees the host values, not the bot's. Scripts that call process.exit() directly stop there (the
 // rest of that script does not run), as in a real exit.
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { appendFile } from 'node:fs/promises';
 import { pinnedSource } from './release-pin-load';
 import { dirname, join, resolve } from 'node:path';
@@ -36,7 +36,6 @@ import {
 } from './host-rewrite';
 import type { Session } from './inprocess';
 import { isLocalServer } from './localserver';
-import { appendLog, noteWrite } from './log-rotate';
 import { createLiveLagSink, startLoopWatchdog } from './loop-watchdog';
 import { ensureLiveProcessPriority } from './process-priority';
 import { hasStopFile } from './practice-paths';
@@ -201,9 +200,7 @@ function install(out: (line: string) => void, guard: boolean): void {
     }
     const exit = process.exit.bind(process);
     process.exit = ((code?: number) => { const hosted = currentHostedScope(); return hosted ? hosted.exit(code) : exit(code); }) as typeof process.exit;
-    // One bot's stray error must not end the other bots' sessions. The two handlers write to stdout, which is the log file
-    // of the host: a line that a full disk refuses raises an error event, and with no listener that event calls them again.
-    if (guard) for (const stream of [process.stdout, process.stderr]) stream.on('error', () => {});
+    // One bot's stray error must not end the other bots' sessions.
     if (guard) process.on('unhandledRejection', e => { if (!(e instanceof HostExit)) out(`[host] unhandled rejection: ${fmt([e])}`); });
     if (guard) process.on('uncaughtException', e => { if (!(e instanceof HostExit)) out(`[host] uncaught exception: ${fmt([e])}`); });
 }
@@ -227,7 +224,7 @@ const logQueues = new Map<string, Promise<void>>();
 function enqueueLogAppend(logPath: string, chunk: string): Promise<void> {
     const key = resolve(logPath).toLowerCase();
     const prev = logQueues.get(key) ?? Promise.resolve();
-    const next = prev.then(() => appendFile(logPath, chunk)).then(() => { noteWrite(logPath); }, error => { noteWrite(logPath, error); });
+    const next = prev.then(() => appendFile(logPath, chunk)).catch(() => { /* log file is optional */ });
     logQueues.set(key, next);
     void next.finally(() => { if (logQueues.get(key) === next) logQueues.delete(key); });
     return next;
@@ -258,7 +255,7 @@ export function createBufferedLogWriter(logPath: string, flushMs = 75): Buffered
         const chunk = buffer.join('');
         buffer = [];
         bufferedChars = 0;
-        appendLog(logPath, chunk);
+        try { appendFileSync(logPath, chunk); } catch { /* log file is optional */ }
     };
 
     const onExit = () => { flushSync(); };

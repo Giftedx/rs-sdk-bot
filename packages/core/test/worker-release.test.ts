@@ -113,13 +113,9 @@ test('a status file of null bytes (a power cut) names no peer once the lost-sess
   writeFileSync(join(root,'.practice/status/Torn.json'),'{"name":"Torn","at":');
   expect(()=>assertLiveWorkerRelease('rs-sdk-demo.fly.dev',env,root)).toThrow('unreadable status evidence');
   const now=1_000_000_000;
-  const boot=now-2*LOST_SESSION_DROP_MS;
-  expect(crashResidue(new Uint8Array(3),now-LOST_SESSION_DROP_MS,now,boot)).toBe(true);
-  expect(crashResidue(new Uint8Array(3),now-LOST_SESSION_DROP_MS+1,now,boot)).toBe(false);
-  expect(crashResidue(new Uint8Array([0,123,0]),0,now,boot)).toBe(false);
-  // The writer of a file from before the start of this PC ended with it: no wait.
-  expect(crashResidue(new Uint8Array(3),now-60_000,now,now-30_000)).toBe(true);
-  expect(crashResidue(new Uint8Array(3),now-31_000,now,now-30_000)).toBe(false);
+  expect(crashResidue(new Uint8Array(3),now-LOST_SESSION_DROP_MS,now)).toBe(true);
+  expect(crashResidue(new Uint8Array(3),now-LOST_SESSION_DROP_MS+1,now)).toBe(false);
+  expect(crashResidue(new Uint8Array([0,123,0]),0,now)).toBe(false);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

@@ -275,7 +275,7 @@ const BIS_POTION_DOSE_CHECKS = Object.entries(TRIBRID_POTION_DOSE_IDS)
 const armour = (g: Gear) => (g.bonuses.stabDefence ?? 0) + (g.bonuses.slashDefence ?? 0) + (g.bonuses.crushDefence ?? 0);
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 // West Ardougne behind its wall (x 2558): the city doors stay shut until Biohazard is complete, and the walker has no
-// route across the wall.
+// route across the wall (packages/planner/src/autopilot.ts inWestArdougne).
 export const inWestArdougne = (p: { x: number; z: number }) => p.x >= 2496 && p.x <= 2557 && p.z >= 3264 && p.z <= 3335;
 
 export const maxed = (a: Account) => COMBAT.every(s => (a.levels[s.toLowerCase()] ?? 1) >= 99);

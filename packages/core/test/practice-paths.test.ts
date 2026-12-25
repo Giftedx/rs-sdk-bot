@@ -123,7 +123,7 @@ test('backwards-compatible owner stop lookup honors .practice/stop-* and .practi
         mkdirSync(join(root, '.practice', 'sim', 'stops'), { recursive: true });
 
         for (const flag of [
-            'coordinator', 'swarm', 'dashboard-publish',
+            'coordinator', 'swarm', 'autopilot', 'dashboard-publish',
             'pk-squad', 'runite-radar', 'BraveHardon', 'UnloadMe',
         ]) {
             writeFileSync(join(root, '.practice', `stop-${flag}`), `owner pause ${flag}`);

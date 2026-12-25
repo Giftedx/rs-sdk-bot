@@ -3,7 +3,7 @@
 // points for a sweep, Runecraft and the other loop skills at 99 for a loop, and for a planner row (plan-stages.ts) its
 // quests, levels and items as well. The exit code alone never passes a stage.
 // This module makes no game calls, so the resume and pass rules are testable without a login.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 
@@ -434,23 +434,13 @@ export function isReleaseHoldStageEnd(exitCode: number, text: string): boolean {
  */
 export function isServerLogout(exitCode: number, text: string): boolean {
     if (exitCode === 0 || /LIVE_ANOMALY_ABORT/.test(text)) return false;
-    return /^RESULT fail session ended: logged-out\b/.test(lastResultLine(text));
+    return /^RESULT fail session ended: logged-out\b/.test(text.match(/^RESULT .*$/gm)?.at(-1) ?? '');
 }
-
-/**
- * True when the lease of the fleet controller ended and the step logged out on that (core bot/rules.ts stopReasonOf). A
- * lost lease is a fault of the controller's Git, not of the stage, so it does not count toward a repeated failure.
- */
-export function isLeaseEnd(exitCode: number, text: string): boolean {
-    return exitCode !== 0 && /^RESULT fail fleet controller lease unavailable\b/.test(lastResultLine(text));
-}
-
-const lastResultLine = (text: string): string => text.match(/^RESULT .*$/gm)?.at(-1) ?? '';
 
 export function isTransientStageFailure(exitCode: number, text: string): boolean {
     if (exitCode === 0) return false;
-    // Each can come after play, so the play markers below do not make it a gameplay failure.
-    if (isReleaseHoldStageEnd(exitCode, text) || isServerLogout(exitCode, text) || isLeaseEnd(exitCode, text)) return true;
+    // Both can come after play, so the play markers below do not make them a gameplay failure.
+    if (isReleaseHoldStageEnd(exitCode, text) || isServerLogout(exitCode, text)) return true;
     if (/LIVE_ANOMALY|CHECKPOINT_S|STAGE_STATE|LOOP_[A-Z]/.test(text)) return false;
     return /fleet swarm claim authority unavailable|ETIMEDOUT|ECONNREFUSED|ECONNRESET|GitCredentialManager|game socket failed before the session opened/i.test(text);
 }
@@ -494,4 +484,32 @@ export function stageDrift(
         if (typeof before === 'number' && xp > before) skills[name] = xp - before;
     }
     return Object.keys(skills).length ? { since: prev.stage, skills } : undefined;
+}
+
+/**
+ * Writes `data` to a sibling temp file and renames it over `filePath` so ENOSPC or a crash
+ * never truncates an existing state file or leaves a 0-byte receipt file behind.
+ */
+export function writeFileAtomic(
+    filePath: string,
+    data: string,
+    ops: {
+        writeFileSync?: (path: string, content: string) => void;
+        renameSync?: (from: string, to: string) => void;
+        rmSync?: (path: string, options: { force: boolean }) => void;
+    } = {},
+): void {
+    const write = ops.writeFileSync ?? ((path: string, content: string) => writeFileSync(path, content));
+    const rename = ops.renameSync ?? ((from: string, to: string) => renameSync(from, to));
+    const remove = ops.rmSync ?? ((path: string, options: { force: boolean }) => rmSync(path, options));
+    const tmpPath = `${filePath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+        write(tmpPath, data);
+        rename(tmpPath, filePath);
+    } catch (err) {
+        try {
+            remove(tmpPath, { force: true });
+        } catch { /* best-effort temp cleanup */ }
+        throw err;
+    }
 }

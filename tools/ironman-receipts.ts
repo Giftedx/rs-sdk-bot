@@ -1,7 +1,7 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
 // Append --qualify to check the full three-seed rehearsal against this clean, patched checkout (using either a measured IRONMAN_PUBLIC_PLAN or --account <name>).
-// Add --account <name> to audit or qualify a run of that live account's 79-stage order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
+// Add --account <name> to audit or qualify a run of that live account's 80-stage order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
 // Add --workflow-sha <40-hex> when workflow artifact names use github.sha distinct from the checked-out bench_ref SHA.
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -54,7 +54,7 @@ export function resolvePlanRoute() {
 }
 
 export function checkPublicRoute(order: readonly string[], sessions: readonly string[], receipts: readonly string[]) {
-  ok(order.length === 78 && new Set(order).size === order.length && !order.includes(START_ROW)
+  ok(order.length === 79 && new Set(order).size === order.length && !order.includes(START_ROW)
     && order.includes('slayer-99') && order.includes('qp-fenkenstrain'), 'incomplete public order');
   const expected = [START_ROW, ...order].map((row, i) => stageIdFor(i, row));
   deepStrictEqual(sessions, expected, 'public sessions differ from planner');

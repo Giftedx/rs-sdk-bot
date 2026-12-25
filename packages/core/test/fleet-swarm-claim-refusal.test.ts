@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { acquireFleetSwarmClaimAsync, acquireFleetTradeClaimAsync, fleetSwarmClaimRefusalAsync, readFleetAccountClaim } from '../src/fleet-trade-claim';
 import { lifecycleRootForServer } from '../src/practice-paths';
-import { beginSessionAttempt, lifecycleOwner, ownerMachine } from '../src/session-lifecycle';
+import { beginSessionAttempt, lifecycleOwner } from '../src/session-lifecycle';
 import { rejection } from './fixtures/rejection';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', timeout: 5000, windowsHide: true });
@@ -140,32 +140,27 @@ runRefusalTest('a dropped session hands its claim to the next login of its own c
     });
 }, 30_000);
 
-runRefusalTest('a protected Iron Man account reclaims its own dead post-ready claim: at once on the machine of the session, else past SERVER_SESSION_DROP_MS', async () => {
+runRefusalTest('a protected Iron Man account reclaims its own dead post-ready claim past SERVER_SESSION_DROP_MS', async () => {
     await withRepos(async (a, b) => {
+        const target = { account: 'DeadHaggis', server, side: 'local' };
         const alive = { ownerAlive: async () => true };
         const dead = { ownerAlive: async () => false };
         const t0 = Date.now() - 250_000;
-        const crashed = async (account: string, machine: string) => {
-            const target = { account, server, side: 'local' };
-            const claim = await acquireFleetSwarmClaimAsync(a, target, { ...alive, now: () => t0 });
-            const attempt = beginSessionAttempt(
-                { account, server, secret: 'fixture-pass' },
-                { root: lifecycleRootForServer(server, a), owner: { ...lifecycleOwner(), machine, sharedClaimNonce: claim.nonce } },
-            );
-            claim.armNetwork();
-            attempt.record('connected');
-            attempt.record('ready', '2951 3450 0');
-            return target;
-        };
-        const here = await crashed('DeadHaggis', ownerMachine());
-        // Refused while the owner is alive, and from another checkout.
-        expect(await fleetSwarmClaimRefusalAsync(a, here, { ...alive, now: () => Date.now() + 250_000 })).toEndWith('; logout held)');
-        expect(await fleetSwarmClaimRefusalAsync(b, here, { ...dead, now: () => Date.now() + 250_000 })).toStartWith('fleet account claim held by swarm (deadhaggis ');
-        expect(await fleetSwarmClaimRefusalAsync(a, here, dead)).toBeUndefined();
+        const claim = await acquireFleetSwarmClaimAsync(a, target, { ...alive, now: () => t0 });
+        const attempt = beginSessionAttempt(
+            { account: target.account, server, secret: 'fixture-pass' },
+            { root: lifecycleRootForServer(server, a), owner: { ...lifecycleOwner(), sharedClaimNonce: claim.nonce } },
+        );
+        claim.armNetwork();
+        attempt.record('connected');
+        attempt.record('ready', '2951 3450 0');
 
-        // The pid of another machine (WSL shares this checkout) proves nothing: both claim and receipt must be past the drop.
-        const elsewhere = await crashed('FastHaggis', 'other-pc/linux');
-        expect(await fleetSwarmClaimRefusalAsync(a, elsewhere, { ...dead, now: () => Date.now() + 10_000 })).toEndWith('; logout held)');
-        expect(await fleetSwarmClaimRefusalAsync(a, elsewhere, { ...dead, now: () => Date.now() + 250_000 })).toBeUndefined();
+        // Refused while owner is alive, before SERVER_SESSION_DROP_MS, or from another checkout.
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...alive, now: () => Date.now() + 250_000 })).toEndWith('; logout held)');
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...dead, now: () => Date.now() + 10_000 })).toEndWith('; logout held)');
+        expect(await fleetSwarmClaimRefusalAsync(b, target, { ...dead, now: () => Date.now() + 250_000 })).toStartWith('fleet account claim held by swarm (deadhaggis ');
+
+        // Admitted on its own checkout once owner is dead and both claim & receipt are past SERVER_SESSION_DROP_MS.
+        expect(await fleetSwarmClaimRefusalAsync(a, target, { ...dead, now: () => Date.now() + 250_000 })).toBeUndefined();
     });
 }, 30_000);

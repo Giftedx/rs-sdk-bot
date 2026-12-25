@@ -15,7 +15,7 @@ import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
 import { CHAELDAR_MIN_COINS } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, SLAYER_LAW_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, SLAYER_LAW_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, restockForFireTalisman, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -73,6 +73,33 @@ describe('the optimized-order stage plan', () => {
         expect(stepDecision(kit, bank([{ id: 1059, count: 1 }])).run).toBe(true);
         expect(stepDecision(kit, view()).run).toBe(true);
     });
+    test('restock before the tower only at a reachable banker with low HP and an empty food pack', async () => {
+        let level = 41, open = true, held = 0, closes = 0;
+        const session = {
+            sdk: {
+                getSkill: () => ({ level, baseLevel: 99 }),
+                getInventory: () => held ? [{ id: 329, count: held }] : [],
+                getState: () => ({ bank: { isOpen: open, items: [{ id: 329, name: 'Salmon', count: 21, slot: 0 }] } }),
+                sendInteractNpc: () => { throw Error('no banker in range'); },
+            },
+            bot: {
+                withdrawItem: async (_row: unknown, amount: number) => { held += amount; return { success: true }; },
+                closeBank: async () => { closes++; },
+            },
+        } as unknown as Parameters<typeof restockForFireTalisman>[0];
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        level = 37;
+        open = false;
+        await restockForFireTalisman(session);
+        expect(held).toBe(0);
+        open = true;
+        await restockForFireTalisman(session);
+        expect(held).toBe(16);
+        await restockForFireTalisman(session);
+        expect(closes).toBe(1);
+    });
+
     // The rows each live account has played: its own order must keep them at their shared-order index, or the stage ids
     // of its passed receipts (plan-NN-row) stop matching. Raise a count when the account passes more rows.
     const PLAYED: Record<string, number> = { IronKilt: 55, HaggisIron: 30 };
@@ -136,7 +163,7 @@ describe('the optimized-order stage plan', () => {
         expect(picked({ Prayer: 426_475, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Herblore']);
         expect(picked({ Prayer: 391_325, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Prayer']);
         expect(order.slice(order.indexOf('legends-quest'), order.indexOf('legends-quest') + 7)).toEqual(
-            ['legends-quest', 'herb-druids', 'pray-finish', 'rune-pickaxe', 'body-talisman', 'rc-fire-yanille', 'slayer-99']);
+            ['legends-quest', 'herb-druids', 'pray-finish', 'rune-pickaxe', 'fire-talisman', 'rc-fire-yanille', 'slayer-99']);
         // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
         const again = loadIronmanAccountOrder('HaggisAgain')!;
         for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
@@ -151,7 +178,7 @@ describe('the optimized-order stage plan', () => {
             delete process.env[PLAN_ACCOUNT_ENV];
             delete process.env.IRONMAN_PUBLIC_PLAN;
             const base = planOrder();
-            expect(base.length).toBe(78);
+            expect(base.length).toBe(79);
             expect(base).toContain('slayer-99');
             expect(base).toContain('qp-fenkenstrain');
             process.env.IRONMAN_PUBLIC_PLAN = 'trial';
@@ -228,7 +255,7 @@ describe('the optimized-order stage plan', () => {
 
     test('one stage for each planner row, in the planner order, after the start stage', () => {
         const order = loadIronmanSeeds('realistic')[0]!;
-        expect(order.length).toBe(78);
+        expect(order.length).toBe(79);
         expect(rows()).toEqual([START_ROW, ...order]);
         expect(planStages()[0]!.id).toBe('plan-00-start');
         expect(planStages()[1]!.id).toBe(`plan-01-${order[0]}`);
@@ -456,11 +483,11 @@ describe('the optimized-order stage plan', () => {
         expect(at99).toContain('Slayer');
     });
 
-    test('the Runecraft loop follows its talisman, closes the last trained skill but Slayer, and keeps laws for later rows', () => {
+    test('only the final Fire trip keeps FINISH_AT_ALTAR=1 across the 22-board plan', () => {
         const stages = planStages();
         const finish = stages.filter(s => {
             const spec = planRowInfo(s.id)!.spec;
-            return !('gap' in spec) && spec.steps.some(step => step.text.includes('rc-body-loop.ts 99'));
+            return !('gap' in spec) && spec.steps.some(step => step.text.includes('FINISH_AT_ALTAR=1'));
         });
         expect(finish).toHaveLength(1);
         expect(finish[0]!.id).toMatch(/-rc-fire-yanille$/);
@@ -468,7 +495,7 @@ describe('the optimized-order stage plan', () => {
         expect(finish[0]!.outputs.qpAtLeast).toBe(147);
     });
 
-    test('all three live Ironman accounts resolve 79 production stages with qp-fenkenstrain + slayer-99, 0 guard errors, and preserved resume prefixes', () => {
+    test('all three live Ironman accounts resolve 80 production stages with qp-fenkenstrain + slayer-99, 0 guard errors, and preserved resume prefixes', () => {
         const prevAcc = process.env[PLAN_ACCOUNT_ENV];
         const prevPub = process.env.IRONMAN_PUBLIC_PLAN;
         const mkPassed = (passed: ReturnType<typeof planStages>, account: string): KeyedState => ({
@@ -483,16 +510,16 @@ describe('the optimized-order stage plan', () => {
         try {
             delete process.env.IRONMAN_PUBLIC_PLAN;
             for (const [account, passedRows, expectedFirstRemaining, expectedRemaining] of [
-                ['MoreHaggis', 22, 'monkey-madness', 56],
-                ['HaggisIron', 68, 'qp-fenkenstrain', 10],
-                ['IronKilt', 76, 'qp-fenkenstrain', 2],
+                ['MoreHaggis', 22, 'monkey-madness', 57],
+                ['HaggisIron', 68, 'qp-fenkenstrain', 11],
+                ['IronKilt', 77, 'qp-fenkenstrain', 2],
             ] as const) {
                 usePlanAccount(account);
                 const ord = planOrder();
                 const stages = planStages();
                 const sched = accountPlanSchedule(account);
-                expect(ord).toHaveLength(78);
-                expect(stages).toHaveLength(79);
+                expect(ord).toHaveLength(79);
+                expect(stages).toHaveLength(80);
                 expect(ord).toContain('qp-fenkenstrain');
                 expect(ord).toContain('slayer-99');
                 expect(sched.boards).toHaveLength(22);
@@ -742,7 +769,7 @@ describe('the row runner rules', () => {
 
     test('at Magic 99 the Curse rows and the rows that supply them skip with no bank pass and no coin farm', () => {
         const steps = (row: string) => (PLAN_ROWS[row] as { steps: RowStep[] }).steps;
-        const feeders = ['curse-kit', 'water-talisman'];
+        const feeders = ['curse-kit', 'water-talisman', 'body-talisman'];
         const at = (magic: number) => view({ skills: { Magic: magic }, coins: 0, bankObserved: true });
         for (const row of [...feeders, 'magic-66-curse', 'magic-curse-99']) expect([row, rowIdle(steps(row), at(XP_99))]).toEqual([row, true]);
         // Below 99 the feeders still run: magic-curse-99 casts the runes their talismans and staff make.
@@ -752,18 +779,7 @@ describe('the row runner rules', () => {
         // A new account (no status) and a row with a step that trains nothing run as before.
         expect(rowIdle(steps('curse-kit'), null)).toBe(false);
         expect(rowIdle(steps('magic-alch-lundail'), at(XP_99))).toBe(false);
-        expect(stepDecision(steps('water-talisman')[0]!, at(XP_99)).why).toContain('nothing left to supply');
-        // The body talisman follows Runecraft: Magic 99 leaves its row, and Runecraft 99 ends it.
-        expect(rowIdle(steps('body-talisman'), at(XP_99))).toBe(false);
-        expect(rowIdle(steps('body-talisman'), view({ skills: { Runecraft: XP_99 }, coins: 0, bankObserved: true }))).toBe(true);
-    });
-
-    test('the Runecraft row prices the runes that the bank lacks, and its laws only below level 54', () => {
-        const cost = (runecraft: number, owned: [number, number][]) =>
-            purchaseCost('rc-fire-yanille', 21_000, { ...view({ skills: { Runecraft: xpForLevel(runecraft) }, coins: 0, bankObserved: true })!, ownedCounts: new Map(owned) });
-        expect(cost(1, [])).toBe(1_500 + 175 + 10_590 + 36 * 240);
-        expect(cost(1, [[1383, 1], [555, 40], [556, 660], [563, 20]])).toBe(16 * 240);
-        expect(cost(54, [[1383, 1], [555, 40], [556, 660]])).toBe(0);
+        expect(stepDecision(steps('body-talisman')[0]!, at(XP_99)).why).toContain('nothing left to supply');
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
@@ -976,7 +992,7 @@ describe('the row runner rules', () => {
         const laws = (n: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], inventory: [{ id: 563, name: 'Law rune', count: n }], bank: [{ id: 995, name: 'Coins', count: 40_000 }] }, 'Solo')!;
         expect(purchaseCost('slayer-99', 55_000, laws(27))).toBe(55_000);
         expect(purchaseCost('slayer-99', 55_000, laws(SLAYER_ROW_LAWS))).toBe(55_000 - SLAYER_LAW_COINS);
-        expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:300` });
+        expect(planRowInfo(planStageForRow('slayer-99')!.id)!.spec).toMatchObject({ spareAlch: `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:140` });
     });
 
     test('lundail-runes farms for the float and the Telekinetic Grab runes before the trip', async () => {

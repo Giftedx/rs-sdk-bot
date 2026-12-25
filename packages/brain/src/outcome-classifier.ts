@@ -2,9 +2,8 @@
 // updates RateStore, market (item, venue) TTL cooldowns, location/logout recovery holds,
 // global infra circuit breaker (without account penalties), defect quarantine, and non-expiring death.
 import { LIVE_TICK_MS } from '../../core/src/websocket-proxy';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { atomicJson } from '../../core/src/plan-lock';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import { isWorkerReleaseHold } from '../../core/src/worker-release';
 import { isClaimHeldResult, isStopResult, SHOP_STOCK_WAIT_RE, shopStockWaitText } from './outcome-text';
@@ -176,6 +175,13 @@ function isPlainRecord(v: unknown): v is Record<string, unknown> {
 
 function nonEmpty(v: unknown): string | undefined {
     return typeof v === 'string' && v.trim().length > 0 ? v.trim() : undefined;
+}
+
+function writeJsonAtomic(filePath: string, value: unknown): void {
+    mkdirSync(dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(value, null, 2), 'utf8');
+    renameSync(tmpPath, filePath);
 }
 
 function normalizeFaultSignature(raw: string): string {
@@ -631,7 +637,7 @@ export class OutcomeClassifier {
     }
 
     save(now = Date.now()): void {
-        atomicJson(this.filePath, this.snapshotState(now));
+        writeJsonAtomic(this.filePath, this.snapshotState(now));
     }
 
     private saveIfEnabled(now: number): void {

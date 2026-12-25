@@ -334,18 +334,6 @@ export const AUDIT_CAPABILITIES: readonly Capability[] = [
         ],
         check: 'bun test packages/workers/test/purse.test.ts', next: 'The herb-druids row of the Iron Man plan',
     },
-    {
-        id: 'UF-26', title: 'Runecraft with no bank by the essence wizard and two teleports', owner: 'code audit', source: 'tick audit of the Runecraft rows, checked in teleport.rs2 and wizard_cromperty.rs2',
-        words: ['runecraft loop', 'teleport loop', 'body runes', 'runecraft training', 'cromperty', 'essence mine', 'rc-fire-yanille'],
-        scope: 'Runecraft for each account with Rune Mysteries, Plague City and a body talisman: 26 XP a tick, and a Law altar batch makes the laws.',
-        modules: ['packages/workers/src/runecraft/teleport-loop.ts', 'scripts/route/rc-body-loop.ts'],
-        places: [
-            { place: 'The rc-fire-yanille row of the Iron Man plan', kind: 'stage-row', files: ['scripts/ironman-live-run/plan-stages.ts'], match: 'rc-body-loop\\.ts' },
-            { place: 'A Runecraft specialist (packages/workers/src/runecraft/bank-craft.ts trains from a bank)', kind: 'account', files: [] },
-            { place: 'The bench cases (extra:rc-body-teleport-loop, extra:rc-body-loop-99)', kind: 'tool', files: ['scripts/measure/skiller-bench-cases.ts'], match: 'rc-body-loop\\.ts' },
-        ],
-        check: "bun run bench 'extra:rc-body-teleport-loop$'", next: 'A Runecraft specialist',
-    },
     // Duties that are built and that no controller runs. Each place names the controller that should run the duty: it is
     // served when that controller calls the duty.
     {

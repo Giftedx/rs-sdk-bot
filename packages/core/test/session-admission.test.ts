@@ -1,15 +1,14 @@
 import {test,expect} from 'bun:test';
-import {mkdtempSync,mkdirSync,utimesSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {PID_START_SLACK_MS,bootedAt} from '../src/proc';
-import {beginSessionAttempt,lifecycleOwner} from '../src/session-lifecycle';
+import {beginSessionAttempt} from '../src/session-lifecycle';
 import {SERVER_SESSION_DROP_MS,SessionAdmissionError,deadProtectedIronmanSession,isReclaimableProtectedIronmanReason,liveAccountServer,liveLogoutRef,readAdmissionStatus,withSessionAdmission} from '../src/session-admission';
 const server='rs-sdk-demo.fly.dev';
 function fixture(){
  const base=mkdtempSync(join(tmpdir(),'launch-session-')),root=join(base,'.practice/session-lifecycle');
  mkdirSync(join(base,'.practice/status'),{recursive:true});
- return {base,attempt:(account:string,owner:Partial<ReturnType<typeof lifecycleOwner>>={})=>beginSessionAttempt({account,server},{root,owner:{...lifecycleOwner(),...owner}}),
+ return {base,attempt:(account:string)=>beginSessionAttempt({account,server},{root}),
   status:(account:string,value:any)=>writeFileSync(join(base,'.practice/status',account+'.json'),JSON.stringify({name:account,server,...value}))};
 }
 test('launch rereads the latest producer after earlier admission and never invokes spawn on a partial connection',()=>{
@@ -201,12 +200,10 @@ test('only a start that asks for it admits a session that the server dropped; ev
  expect(launches).toBe(1);
 });
 
-// The session of another machine: a pid that is dead here proves nothing about it, so the whole wait is due.
-const ELSEWHERE={machine:'other-pc/win32'};
-test('deadProtectedIronmanSession admits a protected Iron Man session of another machine only past SERVER_SESSION_DROP_MS with a dead owner and no recent heartbeat',()=>{
+test('deadProtectedIronmanSession admits only a protected Iron Man session past SERVER_SESSION_DROP_MS with a dead owner and no recent heartbeat',()=>{
  const f=fixture();
  const root=join(f.base,'.practice/session-lifecycle');
- const iron=f.attempt('DeadHaggis',ELSEWHERE);
+ const iron=f.attempt('DeadHaggis');
  iron.record('connected');
  iron.record('ready','2951 3450 0');
  const now=Date.now();
@@ -239,43 +236,9 @@ test('deadProtectedIronmanSession admits a protected Iron Man session of another
  expect(()=>liveLogoutRef('Open',f.base,false,later,dead,{dropped:true})).toThrow('not confirmed');
 });
 
-test('a dead owner of this PC lets the next login take its player over at once; the pid must be dead and the heartbeat its own',()=>{
- const f=fixture(),root=join(f.base,'.practice/session-lifecycle'),iron=f.attempt('DeadHaggis');
- iron.record('connected');
- iron.record('ready','2951 3450 0');
- const now=Date.now(),soon=now+1000,ref={kind:'producer' as const,attemptId:iron.attemptId};
- expect(deadProtectedIronmanSession('DeadHaggis',server,root,null,dead,soon)).toEqual(ref);
- f.status('DeadHaggis',{at:now,result:'',sessionAttemptId:iron.attemptId});
- expect(liveLogoutRef('DeadHaggis',f.base,false,soon,dead,{dropped:true})).toEqual(ref);
- expect(()=>liveLogoutRef('DeadHaggis',f.base,false,soon,alive,{dropped:true})).toThrow('not confirmed');
- // A start that did not ask for it, and a repair, stay on the recovery path.
- for(const required of [true,false])expect(()=>liveLogoutRef('DeadHaggis',f.base,required,soon,dead,{dropped:required})).toThrow('not confirmed');
- // A fresh heartbeat of a login that this receipt does not name keeps the whole wait.
- for(const sessionAttemptId of [undefined,'9999999999999-1-1'])expect(deadProtectedIronmanSession('DeadHaggis',server,root,{server,at:now,sessionAttemptId},dead,soon)).toBeNull();
- // A receipt that names no machine keeps the whole wait.
- const old=f.attempt('FastHaggis',{machine:undefined});old.record('ready');
- expect(deadProtectedIronmanSession('FastHaggis',server,root,null,dead,Date.now()+SERVER_SESSION_DROP_MS-1000)).toBeNull();
- expect(deadProtectedIronmanSession('FastHaggis',server,root,null,dead,Date.now()+SERVER_SESSION_DROP_MS+1000)).toEqual({kind:'producer',attemptId:old.attemptId});
-});
-
-test('a start of this PC after the last sign of life ends its session, though another process holds the pid',()=>{
- const f=fixture(),root=join(f.base,'.practice/session-lifecycle'),iron=f.attempt('DeadHaggis');
- iron.record('ready','2951 3450 0');
- const seen=Date.now(),boot=seen+60_000,now=boot+25_000,ref={kind:'producer' as const,attemptId:iron.attemptId};
- const status=(at:number)=>({server,at,sessionAttemptId:iron.attemptId});
- expect(deadProtectedIronmanSession('DeadHaggis',server,root,status(seen),alive,now,boot)).toEqual(ref);
- // A PC that started before the session, and a heartbeat after the start, name a process that can still run.
- expect(deadProtectedIronmanSession('DeadHaggis',server,root,status(seen),alive,now,seen-60_000)).toBeNull();
- expect(deadProtectedIronmanSession('DeadHaggis',server,root,status(boot+20_000),alive,now,boot)).toBeNull();
- // The start of this PC says nothing about a session of another machine.
- f.attempt('NotHaggis',ELSEWHERE).record('ready');
- expect(deadProtectedIronmanSession('NotHaggis',server,root,null,alive,now,boot)).toBeNull();
- expect(deadProtectedIronmanSession('NotHaggis',server,root,null,dead,now,boot)).toBeNull();
-});
-
 test('dead protected Iron Man logout timeout reclaims only when dead, stale, and dropped=true',()=>{
  const f=fixture();
- const iron=f.attempt('DeadHaggis',ELSEWHERE);
+ const iron=f.attempt('DeadHaggis');
  iron.record('connected');
  iron.record('ready','2853 9636 0');
  iron.record('logout','timeout');
@@ -296,7 +259,7 @@ test('dead protected Iron Man logout timeout reclaims only when dead, stale, and
  expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});
 });
 
-test('power-cut null status files are treated as null past SERVER_SESSION_DROP_MS, or at once when they are older than the start of this PC',()=>{
+test('power-cut null status files are treated as null only past SERVER_SESSION_DROP_MS',()=>{
  const f=fixture();
  const iron=f.attempt('DeadHaggis');
  iron.record('connected');
@@ -308,12 +271,6 @@ test('power-cut null status files are treated as null past SERVER_SESSION_DROP_M
  // Fresh NUL residue stays unreadable and blocks admission until the server drop window elapses.
  expect(()=>readAdmissionStatus('DeadHaggis',f.base,now+SERVER_SESSION_DROP_MS-1000)).toThrow();
  expect(()=>liveLogoutRef('DeadHaggis',f.base,false,now+SERVER_SESSION_DROP_MS-1000,dead,{dropped:true})).toThrow();
- // The power cut ended the writer of a file from before the start of this PC.
- const cut=(bootedAt()-2*PID_START_SLACK_MS)/1000;
- utimesSync(statusFile,cut,cut);
- expect(readAdmissionStatus('DeadHaggis',f.base,cut*1000+1000)).toBeNull();
- expect(liveLogoutRef('DeadHaggis',f.base,false,Date.now(),dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});
- utimesSync(statusFile,now/1000,now/1000);
  // Past SERVER_SESSION_DROP_MS, NUL residue is treated as null so the dead protected session can be reclaimed.
  expect(readAdmissionStatus('DeadHaggis',f.base,later)).toBeNull();
  expect(liveLogoutRef('DeadHaggis',f.base,false,later,dead,{dropped:true})).toEqual({kind:'producer',attemptId:iron.attemptId});

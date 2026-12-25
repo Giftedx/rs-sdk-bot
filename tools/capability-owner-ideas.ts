@@ -177,7 +177,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "this is a multi hiscore ironman speedrun, meaning ALL hiscores are being timed seperately finishing times all from the same single tick clock, every tick logged in counts on all hiscores until that board is completed (aka level 99 or all quests done)", source: "owner, 32 messages on 10 days; owner-ideas audit" }],
         words: ["multi-hiscore speedrun: 21 boards timed separately on one logged-in clock", "ironman-route"],
         scope: "All three Iron Man runs, the planner objective and every stage report.",
-        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `tools/race.ts --lost` (the rows that cost a run the most board ticks: its ticks over our best clean pass, times the open boards); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
+        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
         modules: ["packages/planner/src/race-splits.ts", "tools/race-read.ts", "tools/live-rows.ts", "tools/race.ts", "packages/dashboard/race.js", "packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-schedule.ts", "packages/planner/src/ironman-hiscores.ts", "packages/planner/src/ironman-cli.ts", "packages/planner/src/rates.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"],
         places: [
             { place: "stage in play: tools/ironman-now.ts prints its board ticks, the finished boards of the run and the Overall forecast from the race", kind: "tool", files: ["tools/ironman-now.ts"], via: ["tools/race-read.ts"] },
@@ -2102,7 +2102,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we are still trying to beat the IrnBru's hiscores on all boards for the NEXT ironman run.", source: "owner, 8 messages on 4 days; owner-ideas audit" }],
         words: ["beat IrnBru on every board; compare runs end to end", "ironman-route"],
         scope: "Every Iron Man run against the finished runs' board times.",
-        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; `tools/race.ts --lost` compares each row of a live or finished run with the best clean pass of all our runs; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
+        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
         modules: ["docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md", "packages/planner/src/race-splits.ts", "tools/race.ts", "packages/planner/src/ironman-hiscores.ts"],
         places: [
             { place: "rg \"IrnBru/IronHaggis\" in packages/planner/src and tools finds only tools/route-prewarm.ts", kind: "tool", files: ["tools/route-prewarm.ts"], via: ["packages/planner/src/ironman-hiscores.ts"] },
@@ -2733,8 +2733,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "fix the next ironman run plan to use fire on foot", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["craft fire runes on foot", "skilling-methods"],
         scope: "The Runecraft rows of the Ironman plan.",
-        served: "`packages/workers/src/runecraft/strict-fire.ts` (47,403 to 48,588 ticks to 99). The plan row uses the faster loop of UF-26 (about 41,000).",
-        modules: ["packages/workers/src/runecraft/strict-fire.ts"],
+        served: "`packages/workers/src/runecraft/strict-fire.ts`, used by `scripts/ironman-live-run/plan-stages.ts`.",
+        modules: ["packages/workers/src/runecraft/strict-fire.ts", "scripts/ironman-live-run/plan-stages.ts"],
         places: [
             { place: "none named by the audit", kind: "need-kind", files: ["packages/workers/src/runecraft/strict-fire.ts"] },
         ],

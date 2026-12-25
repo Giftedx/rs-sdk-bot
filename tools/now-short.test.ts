@@ -8,14 +8,14 @@ const overall = (over = {}) => ({ id: 'overall', label: 'Overall', state: 'open'
 const run = (over: Partial<RaceRun & NeedRun> = {}): RaceRun & NeedRun => ({
     account: 'HaggisNew', state: 'playing', note: null, clock: 113_715, done: 16, open: 6, toBeat: -34_932, miss: 14_000, source: null, score: null, delta: null,
     stage: { row: 'rune-mysteries', title: 'Rune Mysteries', detail: '', place: 55, of: 79, ticks: 1_759, planned: 2_076, idlePct: 7.1 },
-    next: ['Rune axe', 'Family Crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], lost: [], runner: true, ...over,
+    next: ['Rune axe', 'Family Crest'], splits: [overall(), ...Array.from({ length: 21 }, (_, k) => overall({ id: `b${k}` }))], waiting: [], runner: true, ...over,
 });
 const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead: 0, patch: 'applied' };
 /** A calm state. `facts.runs` follows `race.runs`, as in tools/now.ts. */
 function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
     const finished = Array.from({ length: 9 }, (_, k) => ({ account: `Done${k}`, score: 2_000_000 + k, times: {} }));
     return {
-        race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, best: null, gold: null, finished, faults: [], runs },
+        race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, best: null, finished, faults: [], runs },
         firsts: [{ board: 'Quest Points', name: 'Done0' }], control: [{ name: 'swarm.ts', up: 10 * MIN }, { name: 'fleet-agent.ts', up: 48 * MIN }], heavy: [], up: 72 * 60 * MIN,
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
         brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },

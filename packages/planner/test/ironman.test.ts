@@ -404,9 +404,9 @@ test('calibrated ironman-boards.json skill rates match the strict route chain se
     expect(byId.get('cook-catherby')?.train?.xpPerTick).toMatchObject({ floor: 624.23, realistic: 613.82, evidence: 'MEASURED' });
     expect(strictRate('cook-catherby', [917750, 918250, 917000])).toBe(613.82);
     expect(byId.get('cook-catherby')!.train!.xpPerTick.floor).toBeLessThan(750);
-    // 24-essence trips from Wizard Cromperty to the Body altar by teleport, with one law batch.
-    expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 24.41, realistic: 24.24, evidence: 'MEASURED' });
-    expect(Math.floor(xpForLevel(99) / Math.max(...byId.get('rc-fire-yanille')!.strict!.ticks) * 100) / 100).toBe(24.24);
+    // 28-essence Distentor trips and the fire craft on foot from Al Kharid.
+    expect(byId.get('rc-fire-yanille')?.train?.xpPerTick).toMatchObject({ floor: 20.05, realistic: 20.01, evidence: 'MEASURED' });
+    expect(strictRate('rc-fire-yanille', [920325, 917000, 918400])).toBe(20.01);
     // Zoo iron with the knife reset to Mining 99 (1,030 ores, 901,250 XP).
     expect(byId.get('mine-zoo-iron')?.train?.xpPerTick).toMatchObject({ floor: 267.83, realistic: 267.7, evidence: 'MEASURED' });
     // Steel axe, Woodcutting to 99 at Draynor with the willows burnt beside the trees; the 190-tick walk from Lumbridge

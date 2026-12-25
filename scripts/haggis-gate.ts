@@ -1,7 +1,7 @@
 // Readiness is read-only with --check. Default writes a non-authorizing report.
 // Only --authorize can issue login permission after all evidence passes.
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
-import {readFileSync,readdirSync,existsSync} from 'node:fs';
+import {readFileSync,readdirSync,existsSync,writeFileSync,renameSync,mkdirSync} from 'node:fs';
 import {join,resolve,relative} from 'node:path';
 import {applyLevers,haggisActivities,haggisTravel,loadSnapshot,scheduleOverall,overallRequirementsFor,TRICKS,type Activity,type ScheduleResult} from '../packages/planner/src/haggis';
 import {idsFor} from '../packages/planner/src/supply-bill';
@@ -9,7 +9,6 @@ import {FLEET} from './fleet';
 import {loadOwners} from '../packages/core/src/fleet';
 import {launchContext,readBound,sha,fresh,validateSupplies,validateRehearsals,type Binding,type SupplyRequirement} from '../packages/core/src/launch-evidence';
 import { FREE_FLOOR_GB } from '../packages/core/src/memory';
-import {atomicJson} from '../packages/core/src/plan-lock';
 import {liveFleetDataDir,resolveFleetDataDir} from '../packages/core/src/practice-paths';
 import {RESERVED_ACCOUNTS} from '../packages/core/src/specialist-boards';
 
@@ -115,7 +114,8 @@ if(import.meta.main){
  const snapshot=arg?relative(root,resolve(arg)).replaceAll('\\','/'):'research/hiscores-live.json';
  const report=evaluateLaunch(root,snapshot,Date.now(),process.argv.includes('--authorize'));
  if(!process.argv.includes('--check')){
-  atomicJson(join(root,process.argv.includes('--authorize')?'.practice/haggis-go.json':'.practice/haggis-readiness.json'),report);
+  mkdirSync(join(root,'.practice'),{recursive:true});const file=join(root,process.argv.includes('--authorize')?'.practice/haggis-go.json':'.practice/haggis-readiness.json'),tmp=file+'.'+process.pid+'.tmp';
+  writeFileSync(tmp,JSON.stringify(report,null,2));renameSync(tmp,file);
  }
  for(const g of report.gates)console.log(`${g.pass?'PASS':'FAIL'}  ${g.name}: ${g.detail}`);
  console.log(report.go?'GO: evidence-bound main login authorized':report.ready?'READY: not authorized; explicit --authorize required':'NO-GO: main remains offline');

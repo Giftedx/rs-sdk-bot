@@ -1,12 +1,12 @@
-// One rule for the size of a heavy tool job (test shards, a bench): it takes the memory that is free above a floor, and
-// it never takes the floor. A job gets smaller when memory is short. It is not refused, and no flag overrides the rule:
-// one test process still starts. A type check cannot get smaller, so it waits for its turn (tools/typecheck-narrow.ts).
+// One rule for the size of a heavy tool job (test shards, a type check): it takes the memory that is free above a
+// floor, and it never takes the floor. A job gets smaller when memory is short. It is not refused, and no flag
+// overrides the rule: one test process, or a small compiler heap, still starts.
 //
 // The floor is the fleet's floor (FREE_FLOOR_GB, packages/core/src/memory.ts) on a machine where a swarm runs: the
 // swarm starts a bot only while that much memory is free, so a tool that takes it stops the fleet's starts.
 // On a machine with no swarm (a cloud container, a hosted runner) the floor is TOOL_FLOOR_GB.
 // This file is tooling. Runtime code does not import it, so a change here does not change a worker release.
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import * as os from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { FREE_FLOOR_GB } from './memory';
@@ -19,6 +19,8 @@ export const SWARM_FRESH_MS = 30_000;
 // with 46 processes at one time. That is 0.74 GiB for each shard. One `bun test` process alone is far less (85 MB
 // for 1 file, 277 MB for the 32 router files): the child processes of the tests are the larger part.
 export const TEST_SHARD_GB = 0.75;
+// The smallest compiler heap that is of use. A check that needs more fails with a heap error and takes no more.
+export const MIN_HEAP_MB = 768;
 
 export const freeGB = (): number => os.freemem() / 2 ** 30;
 
@@ -89,8 +91,6 @@ export function mainCheckout(root: string): string {
                 if (parent === dir) return root;
                 dir = parent;
             }
-            // A worktree has a `.git` file. A `.git` folder makes this folder the main checkout: no Git process is needed.
-            if (statSync(join(dir, '.git'), { throwIfNoEntry: false })?.isDirectory()) return dir;
         } catch { /* Let Git resolve unusual paths. */ }
     }
     const r = Bun.spawnSync(['git', '-C', root, 'rev-parse', '--git-common-dir'], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
@@ -122,3 +122,11 @@ export function unitsThatFit(wanted: number, perUnitGB: number, free: number, fl
     const fit = Math.floor((free - floor) / perUnitGB);
     return Math.max(1, Math.min(wanted, Number.isFinite(fit) ? fit : 1));
 }
+// The compiler heap in MB: `wanted` at most, the memory above the floor when that is less, and MIN_HEAP_MB at least.
+export function heapThatFits(wantedMB: number, free: number, floor: number): number {
+    const fit = Math.floor((free - floor) * 1024);
+    return Math.min(wantedMB, Math.max(MIN_HEAP_MB, Number.isFinite(fit) ? fit : MIN_HEAP_MB));
+}
+// One line for the log of a tool that took less than it wanted.
+export const sizedNote = (tool: string, got: string, wanted: string, free: number, floor: number): string =>
+    `${tool}: ${got} in place of ${wanted}: ${free.toFixed(1)} GiB is free and the floor is ${floor} GiB (tools/heavy-admission.ts)`;

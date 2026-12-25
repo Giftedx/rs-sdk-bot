@@ -16,7 +16,7 @@ describe('ready gate', () => {
         expect(Object.keys(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows)).toEqual(rows);
     });
 
-    test('MoreHaggis production 79-stage 22-board order has contiguous 79/79 ready-rows.json coverage', () => {
+    test('MoreHaggis production 80-stage 22-board order has contiguous 80/80 ready-rows.json coverage', () => {
         const prevAcc = process.env[PLAN_ACCOUNT_ENV];
         const prevPub = process.env.IRONMAN_PUBLIC_PLAN;
         try {
@@ -25,11 +25,11 @@ describe('ready gate', () => {
             const stages = planStages();
             const ready = loadReadyRows(READY_ROWS_FILE);
             const cut = readyCut(stages, ready);
-            expect(stages).toHaveLength(79);
+            expect(stages).toHaveLength(80);
             expect(ready.has('qp-fenkenstrain')).toBe(true);
             expect(ready.has('slayer-99')).toBe(true);
             expect(cut.stop).toBeNull();
-            expect(cut.run).toHaveLength(79);
+            expect(cut.run).toHaveLength(80);
         } finally {
             if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
             else usePlanAccount(prevAcc);

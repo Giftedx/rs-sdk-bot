@@ -142,8 +142,6 @@ function findGameMsg(s: Session, baselineObsId: number, startTick: number, re: R
     const msgs = s.sdk.getState()?.gameMessages ?? [];
     for (let i = msgs.length - 1; i >= 0; i--) {
         const m = msgs[i]!;
-        // Only the server's own text counts: any player can type "Accepted trade.".
-        if (m.type !== 0) continue;
         const fresh = m.observationId !== undefined ? m.observationId > baselineObsId : (m.tick ?? 0) >= startTick;
         if (fresh && re.test(m.text)) return m.text;
     }

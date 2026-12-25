@@ -1,8 +1,7 @@
 // RateStore combines ActivityCatalog baseline rates with persisted live/practice RateSample observations.
 // Overrides modeled rates automatically once sample count and tick thresholds accumulate.
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { atomicJson } from '../../core/src/plan-lock';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import {
     validateRateEstimate,
@@ -43,6 +42,13 @@ interface PersistedRateStore {
 
 function isPlainRecord(v: unknown): v is Record<string, unknown> {
     return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function writeJsonAtomic(filePath: string, value: unknown): void {
+    mkdirSync(dirname(filePath), { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmpPath, JSON.stringify(value, null, 2), 'utf8');
+    renameSync(tmpPath, filePath);
 }
 
 export class RateStore {
@@ -106,7 +112,7 @@ export class RateStore {
             updatedAt: Date.now(),
             samples: serialized,
         };
-        atomicJson(this.filePath, payload);
+        writeJsonAtomic(this.filePath, payload);
     }
 
     recordSample(sample: RateSample, opts?: { readonly save?: boolean }): RateSample {

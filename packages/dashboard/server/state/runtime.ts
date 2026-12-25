@@ -165,8 +165,8 @@ function getLatest() {
 }
 function startStateBackground() {
     setInterval(sampleCpu, 4000);
-    setInterval(() => void scanProcs(), 60_000);
     setInterval(() => {
+        void scanProcs();
         // Release stale multi-MB serialized state when no browser client is connected.
         if (!clients.size && latest.json && Date.now() - latest.at >= FIRST_STATE_MAX_AGE_MS) {
             latest = { at: 0, json: '', tag: '' };

@@ -31,7 +31,7 @@ test('the public proof includes start and every scheduled activity in order', ()
     const order = planOrder();
     const ids = planStages().map(s => s.id);
     const grouped = sessionGroups(planStages()).flat().map(s => s.id);
-    expect(ids).toHaveLength(79);
+    expect(ids).toHaveLength(80);
     expect(ids[0]).toBe('plan-00-start');
     expect(checkPublicRoute(order, grouped, ids)).toEqual(ids);
     for (const wrong of [baseline, ids.slice(1), ids.slice(0, -1), [...ids, ids[0]!],
@@ -68,7 +68,7 @@ test('resolveQualificationMode strictly separates named account and measured pub
   if (mh.kind === 'account') {
     expect(mh.account).toBe('MoreHaggis');
     expect(mh.order).toEqual(loadIronmanAccountOrder('MoreHaggis')!);
-    expect(mh.order).toHaveLength(78);
+    expect(mh.order).toHaveLength(79);
     expect(mh.order).toContain('slayer-99');
     expect(mh.order).toContain('qp-fenkenstrain');
   }
@@ -826,7 +826,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
   };
 }
 
-test('known-good 79-stage qualification fixture passes verifyPractice + auditFrames and rejects every single-property mutation', () => {
+test('known-good 80-stage qualification fixture passes verifyPractice + auditFrames and rejects every single-property mutation', () => {
   const fx = buildKnownGood80StageFixture();
   const mutateFile = (file: string, edit: (orig: string) => string, pattern: RegExp | string) => {
     const orig = readFileSync(file, 'utf8');
@@ -847,10 +847,10 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     }
   };
   try {
-    // Positive control: distinct workflowSha (artifact folder) vs testedSha (checkout + receipts), explicit RANDOM_EVENTS=0, all 79 stages, plus 1 reconnect/takeover login.
+    // Positive control: distinct workflowSha (artifact folder) vs testedSha (checkout + receipts), explicit RANDOM_EVENTS=0, all 80 stages, plus 1 reconnect/takeover login.
     const verified = verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha);
-    expect(verified.receipts).toBe(79);
-    expect(verified.stages).toHaveLength(79);
+    expect(verified.receipts).toBe(80);
+    expect(verified.stages).toHaveLength(80);
     expect(verified.stages[0]).toBe('plan-00-start');
     expect(verified.packetAudit).toBe('verified');
     expect(verified.logins).toBe(4); // 1 + 1 + 2 (1 extra non-relog reconnect/takeover in seg 2)
@@ -1111,7 +1111,7 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
       .toThrow('workflow SHA mismatch');
 
     // Positive control passes again once every mutation is restored.
-    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(79);
+    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(80);
   } finally {
     fx.cleanup();
   }
@@ -1145,7 +1145,7 @@ test('multi-relog segment brackets questPublication at transition relogs and seg
   const fxSeg1 = buildKnownGood80StageFixture({ seg1Skill99: true });
   try {
     // Positive control: skill 11 reaches 99 in segment 1 stage 0 with levelRelogs=1 (>= startRelogs=1).
-    expect(verifyPractice(fxSeg1.parent, fxSeg1.testedSha, fxSeg1.seed, fxSeg1.target, fxSeg1.workflowSha).receipts).toBe(79);
+    expect(verifyPractice(fxSeg1.parent, fxSeg1.testedSha, fxSeg1.seed, fxSeg1.target, fxSeg1.workflowSha).receipts).toBe(80);
     // Corrupt skill 11's levelRelogs to 0 (prevSegRelogs) in BOTH seg1 and seg2 saves (and re-sign fingerprints) so only segment-start under-stamping catches it.
     const seg1Path = join(fxSeg1.seedDir, '01-' + fxSeg1.segments[1]!.id + '.sav');
     const seg2Path = join(fxSeg1.seedDir, '02-' + fxSeg1.segments[2]!.id + '.sav');
@@ -1192,7 +1192,7 @@ test('multi-relog segment brackets questPublication at transition relogs and seg
   }
 });
 
-test('named-account 79-stage MoreHaggis qualification fixture passes verifyPractice + auditFrames and rejects account/env/hash/stage mutations', () => {
+test('named-account 80-stage MoreHaggis qualification fixture passes verifyPractice + auditFrames and rejects account/env/hash/stage mutations', () => {
   const fx = buildKnownGood80StageFixture({ planAccount: 'MoreHaggis' });
   const mutateFile = (file: string, edit: (orig: string) => string, pattern: RegExp | string) => {
     const orig = readFileSync(file, 'utf8');
@@ -1205,9 +1205,9 @@ test('named-account 79-stage MoreHaggis qualification fixture passes verifyPract
   };
   try {
     const expectedStages = ['start', ...loadIronmanAccountOrder('MoreHaggis')!].map((row, i) => stageIdFor(i, row));
-    expect(expectedStages).toHaveLength(79);
+    expect(expectedStages).toHaveLength(80);
     const verified = verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha);
-    expect(verified.receipts).toBe(79);
+    expect(verified.receipts).toBe(80);
     expect(verified.stages).toEqual(expectedStages);
     expect(verified.packetAudit).toBe('verified');
     expect(auditFrames(fx.seedDir, { strict: true }).every(g => g.sessions.every(s => s.complete))).toBe(true);
@@ -1289,9 +1289,9 @@ test('named-account 79-stage MoreHaggis qualification fixture passes verifyPract
     // 7. Incomplete packet evidence rejected
     mutateFile(join(fx.seedDir, 'trace', seg0Name, 'seg.actions'), t => t.replace('opcode=181', 'opcode=77'), /incomplete packet evidence/);
 
-    // 8. 77-stage order (dropping slayer-99 and qp-fenkenstrain) rejected
+    // 8. 78-stage order (dropping slayer-99 and qp-fenkenstrain) rejected
     const truncated = loadIronmanAccountOrder('MoreHaggis')!.filter(r => r !== 'slayer-99' && r !== 'qp-fenkenstrain');
-    expect(truncated).toHaveLength(76);
+    expect(truncated).toHaveLength(77);
     expect(() => checkPublicRoute(truncated, [], [])).toThrow(/incomplete public order/);
 
     // 9. Switching ambient IRONMAN_PLAN_ACCOUNT to HaggisIron while auditing MoreHaggis artifacts rejected
@@ -1301,7 +1301,7 @@ test('named-account 79-stage MoreHaggis qualification fixture passes verifyPract
     process.env.IRONMAN_PLAN_ACCOUNT = 'MoreHaggis';
 
     // Positive control passes again after restoring all mutations.
-    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(79);
+    expect(verifyPractice(fx.parent, fx.testedSha, fx.seed, fx.target, fx.workflowSha).receipts).toBe(80);
   } finally {
     fx.cleanup();
   }

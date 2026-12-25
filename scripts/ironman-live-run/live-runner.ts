@@ -3,24 +3,21 @@
 // watches each stage for anomalies, and records a stage receipt (stage-receipt.ts) for each stage.
 
 import { accountServer, fetchIronmanStatus, ironmanStatusUrl, ironmanVerdict, type IronmanStatus } from '../../packages/core/src/ironman-status';
-import { ironmanShopLedgerPath, writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
+import { writeIronmanShopSaving } from '../../packages/workers/src/market/ironman-shop-guard';
 import { LIVE_SERVER } from '../../packages/core/src/websocket-proxy';
 import { IRONMAN_RUN_ACCOUNT_ENV, retryRepeatMark } from '../../packages/core/src/ironman-accounts';
 import { readLogoutProof } from '../../packages/core/src/session-lifecycle';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { constants as osConstants, freemem, setPriority } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ledgerOf, setSessionLog, warmStaticBotTables } from '../../packages/core/src/bot';
 import { EMPTY_LEDGER_READING, readLedger, stageLedgerLine } from '../../packages/core/src/ledger';
-import { writeAtomicFile } from '../../packages/core/src/atomic-file';
-import { createBufferedLogWriter } from '../../packages/core/src/host';
-import { appendLog, optionalWrite } from '../../packages/core/src/log-rotate';
 import { anyPlannedLowHp } from '../../packages/core/src/hp-floor';
-import { FREE_FLOOR_GB, waitFreeMemory } from '../../packages/core/src/memory';
+import { FREE_FLOOR_GB } from '../../packages/core/src/memory';
 import { pathfindingDataKey } from '../../packages/core/src/pathcache';
 import {
-    checkoutRev, launchService, NO_ENV_FILE, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
+    checkoutRev, launchService, readServiceInfo, routeServiceEnv, routeServiceRev, usableService,
 } from '../../packages/core/src/route-service';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { stageRowId } from '../../packages/core/src/tick-record';
@@ -36,7 +33,7 @@ import { liveHold, livePair, partnerClaimHold, partnerPrestages, prestageStageEn
 import { canRestoreSessionEater } from '../../packages/core/src/sustain';
 import { RETRY_REPEAT_FLAG, attemptProgress, isRepeatFailure, nextFailureStreak, repeatFailureBlock, repeatFailureResult, stageFailureText, type FailureStreak } from './repeat-failure';
 import {
-    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor,
+    EXIT_TRANSIENT, STALL_RERUNS, buildReceipt, isDroppedSession, isServerStall, isSessionStand, isTransientStageFailure, loadKeyedState, parseStageState, resumeStages, sourceRevisionAsync, stateFileFor, writeFileAtomic,
     type SourceRevision, type StageDef, type StageReceipt,
 } from './stage-receipt';
 import { listStageLogFiles, stageLogDir, stageLogPath, stageLogsRoot } from './stage-logs';
@@ -203,7 +200,7 @@ export async function ensureLiveRouteServiceAndPrewarm(
         ...(opts.account ? ['--bot', opts.account] : []), ...(opts.rows?.length ? ['--rows', opts.rows.join(',')] : [])];
     const prewarmEnv = routeServiceEnv({ ...env, ROUTE_SERVICE: '1' });
     const runPrewarm = d.runPrewarm ?? (async (args, procEnv, timeoutMs) => {
-        const proc = Bun.spawn(['bun', NO_ENV_FILE, ...args], {
+        const proc = Bun.spawn(['bun', ...args], {
             cwd: root,
             env: procEnv,
             stdout: 'inherit',
@@ -224,33 +221,6 @@ export async function ensureLiveRouteServiceAndPrewarm(
     // The last walk may start just before the budget ends and run to its client timeout (route-plan.ts planClientTimeoutMs).
     const code = await runPrewarm(prewarmArgs, prewarmEnv, budgetMs + 45_000).catch(() => 1);
     return { serviceReady, prewarmed: code === 0, ...(code === 0 ? {} : { skipped: `exit-${code}` }) };
-}
-
-const STAGE_FREE_GB = FREE_FLOOR_GB + 0.5;
-const LOW_MEMORY_WAIT_MS = 10 * 60_000;
-const LOW_MEMORY_READ_MS = 5_000;
-
-/**
- * The free memory in GiB before a stage. Under the floor the account logs out and this process waits for the memory: a
- * short dip (a type check, a browser) then costs the relog, and not a new process with its own start. Logged-out time
- * costs no board tick. It throws when the memory stays low, or when a hold comes.
- */
-export async function freeMemoryForStage(
-    stage: string, logOut: () => Promise<void>, held: () => string | null,
-    read: () => number = () => freemem() / 2 ** 30, pause: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms),
-): Promise<number> {
-    const first = read();
-    if (first >= STAGE_FREE_GB) return first;
-    await logOut();
-    const say = (event: string, freeGB: number) =>
-        console.log(`[live-runner] ${event} ${JSON.stringify({ stage, freeGB: Number(freeGB.toFixed(2)), needGB: STAGE_FREE_GB, maxWaitSec: LOW_MEMORY_WAIT_MS / 1000 })}`);
-    say('LOW_MEMORY_WAIT', first);
-    const freeGB = await waitFreeMemory(STAGE_FREE_GB, read, pause, LOW_MEMORY_WAIT_MS, LOW_MEMORY_READ_MS, () => !!held());
-    say('LOW_MEMORY_WAIT_END', freeGB);
-    const hold = held();
-    if (hold) throw new Error(`Aborted before ${stage}: ${hold}`);
-    if (freeGB < STAGE_FREE_GB) throw new Error(`Aborted before ${stage}: free RAM ${freeGB.toFixed(2)} GiB < ${STAGE_FREE_GB.toFixed(2)} GiB`);
-    return freeGB;
 }
 
 // A healthy HTTP listener can still have a cold route worker. Exercise the first
@@ -321,19 +291,17 @@ function loadState(account: string, alt: string, acceptLegacy: boolean): RunnerS
     return state as RunnerState;
 }
 
-// Each save writes the whole state, with the receipts in it, so the next save repairs one that a full disk refused.
-// main() makes one more save at the run end when the last one was lost.
-let stateLost = false;
 function saveState(state: RunnerState): void {
     state.updatedAt = new Date().toISOString();
-    const file = stateFileFor(LIVE_DIR, state.account, state.alt);
-    stateLost = !optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(state, null, 2) + '\n'));
+    writeFileAtomic(stateFileFor(LIVE_DIR, state.account, state.alt), JSON.stringify(state, null, 2) + '\n');
 }
 
 function writeReceipt(receipt: StageReceipt): string {
-    const file = join(RECEIPTS_DIR, receipt.account, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
-    optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(receipt, null, 2) + '\n', { ensureDir: true }));
-    appendLog(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
+    const dir = join(RECEIPTS_DIR, receipt.account);
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${receipt.stage}-${receipt.finishedAt.replace(/[:.]/g, '-')}.json`);
+    writeFileAtomic(file, JSON.stringify(receipt, null, 2) + '\n');
+    appendFileSync(join(RECEIPTS_DIR, 'receipts.jsonl'), JSON.stringify(receipt) + '\n');
     return file;
 }
 
@@ -413,21 +381,22 @@ async function runPartnerPrestage(
 ): Promise<{ code: number; text: string }> {
     const line = `PARTNER_PRESTAGE start ${JSON.stringify(pre)}`;
     console.log(`[live-runner] ${line}`);
-    appendLog(logPath, `\n=== [${new Date().toISOString()}] ${line} ===\n`);
+    appendFileSync(logPath, `\n=== [${new Date().toISOString()}] ${line} ===\n`);
     try {
         const proc = Bun.spawn(['bun', resolve(ROOT, pre.argv[0]!), ...pre.argv.slice(1)], {
             cwd: ROOT, env, stdout: 'pipe', stderr: 'pipe', windowsHide: true,
         });
         const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
-        appendLog(logPath, out + err);
+        appendFileSync(logPath, out + err);
         return { code, text: out + err };
     } catch (e) {
-        appendLog(logPath, `PARTNER_PRESTAGE error ${String(e)}\n`);
+        appendFileSync(logPath, `PARTNER_PRESTAGE error ${String(e)}\n`);
         return { code: -1, text: String(e) };
     }
 }
 
-export async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: string): Promise<{ code: number; text: string }> {
+async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, logPath: string): Promise<{ code: number; text: string }> {
+    const stream = createWriteStream(logPath, { flags: 'a' });
     const chunks: string[] = [];
     const pump = async (readable: ReadableStream<Uint8Array> | null, prefix: string, target: NodeJS.WriteStream) => {
         if (!readable) return;
@@ -439,13 +408,13 @@ export async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, log
                 if (done) break;
                 const text = dec.decode(value, { stream: true });
                 chunks.push(text);
-                appendLog(logPath, text);
+                stream.write(text);
                 target.write(prefix ? text : text);
             }
             const tail = dec.decode();
             if (tail) {
                 chunks.push(tail);
-                appendLog(logPath, tail);
+                stream.write(tail);
                 target.write(tail);
             }
         } finally {
@@ -457,6 +426,7 @@ export async function waitForChildOutput(proc: ReturnType<typeof Bun.spawn>, log
         pump(proc.stderr as ReadableStream<Uint8Array> | null, '', process.stderr),
         proc.exited,
     ]);
+    await new Promise<void>(r => stream.end(r));
     return { code, text: chunks.join('') };
 }
 
@@ -544,7 +514,7 @@ function startAnomalyWatch(
                 overrunWritten = true;
                 const line = `[live-runner][${stageId}] WARN ${overrun}`;
                 process.stdout.write(line + '\n');
-                appendLog(logPath, line + '\n');
+                appendFileSync(logPath, line + '\n');
             }
             if (role === 'carried' && !prevWatch) {
                 prevWatch = analyzeLiveStatus(raw, null).snapshot;
@@ -558,9 +528,8 @@ function startAnomalyWatch(
                 consecutiveAnomalies++;
                 const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                 process.stdout.write(line + '\n');
-                appendLog(logPath, line + '\n');
+                appendFileSync(logPath, line + '\n');
                 if (abortEnabled && !abortWritten && shouldAbortForAnomalies(report, consecutiveAnomalies, { plannedLowHp: existsSync(plannedLowHpPath(account)) || anyPlannedLowHp() })) {
-                    writeFileSync(abortFlagPath(account), report.summaryLine + '\n');
                     abortWritten = true;
                     const snap = report.snapshot;
                     const posStr = snap.pos ? `${snap.pos.x},${snap.pos.z},${snap.pos.level}` : '?,?,?';
@@ -572,17 +541,18 @@ function startAnomalyWatch(
                     const anomaliesStr = report.anomalies.map(a => `${a.code}(${a.detail})`).join(' | ');
                     const detailLine = `[live-runner][${stageId}] ANOMALY_ABORT_SUMMARY anomalies=[${anomaliesStr}] tick=${snap.tick} hp=${hpStr} pos=${posStr} progressTick=${snap.progressTick} combos=[${combosStr}]`;
                     process.stdout.write(detailLine + '\n');
-                    appendLog(logPath, detailLine + '\n');
+                    appendFileSync(logPath, detailLine + '\n');
+                    writeFileSync(abortFlagPath(account), report.summaryLine + '\n');
                     const msg = `[live-runner][${stageId}] Wrote ${abortFlagPath(account)}: ${report.summaryLine}`;
                     process.stdout.write(msg + '\n');
-                    appendLog(logPath, msg + '\n');
+                    appendFileSync(logPath, msg + '\n');
                 }
             } else {
                 consecutiveAnomalies = 0;
                 if (pollCount % 3 === 0) {
                     const line = `[live-runner][${stageId}] ${report.summaryLine}`;
                     process.stdout.write(line + '\n');
-                    appendLog(logPath, line + '\n');
+                    appendFileSync(logPath, line + '\n');
                 }
             }
         } catch {
@@ -604,7 +574,7 @@ export function restoreInProcessEnv(
     }
 }
 
-export async function runInProcessStage(
+async function runInProcessStage(
     stage: StageDef,
     account: string,
     alt: string,
@@ -616,11 +586,11 @@ export async function runInProcessStage(
     source?: Promise<SourceRevision>,
 ): Promise<{ code: number; text: string; session: Session | null; usedQuest: boolean }> {
     installLiveStepArgvGetter();
-    const log = createBufferedLogWriter(logPath);
+    const stream = createWriteStream(logPath, { flags: 'a' });
     const lines: string[] = [];
     const onLine = (line: string) => {
         lines.push(line);
-        log.write(line);
+        stream.write(line + '\n');
         process.stdout.write(line + '\n');
     };
     // The settlement lines of a carried session (LOGOUT, LEDGER, RESULT) go to the stage that settles it.
@@ -666,11 +636,10 @@ export async function runInProcessStage(
         // A session that crosses a stage edge: its LEDGER line at the session end holds more than this stage.
         const endLedger = (nextSession ? ledgerOf(nextSession) : undefined) ?? startLedger;
         if (endLedger) onLine(stageLedgerLine(stage.id, account, endLedger === startLedger ? before : EMPTY_LEDGER_READING, readLedger(endLedger)));
-        await log.flush();
-        log.close();
-        // The stage's log writer is closed now. A session kept open past the stage writes to its log file until the next
+        await new Promise<void>(r => stream.end(r));
+        // The stage stream is closed now. A session kept open past the stage writes to its log file until the next
         // stage takes it, so a settlement between stages (settleCarried) still lands in a stage log.
-        if (nextSession) setSessionLog(nextSession, line => { appendLog(logPath, line + '\n'); process.stdout.write(line + '\n'); });
+        if (nextSession) setSessionLog(nextSession, line => { appendFileSync(logPath, line + '\n'); process.stdout.write(line + '\n'); });
     }
     return { code, text: lines.join('\n'), session: nextSession, usedQuest };
 }
@@ -777,8 +746,7 @@ async function main(): Promise<void> {
     const ironmanNow = async (when: string): Promise<IronmanStatus | null> => {
         const status = ironServer ? await fetchIronmanStatus(ironmanStatusUrl(ironServer, account)) : null;
         console.log(`[live-runner] IRONMAN_STATUS ${when} ${JSON.stringify(status)}`);
-        // The next stage end reads the server's count again. A buy that cannot write its own saving is refused (ironman-shop-guard.ts).
-        if (status && status.shopAdvantageGp > 0) optionalWrite(ironmanShopLedgerPath(account), () => writeIronmanShopSaving(account, status.shopAdvantageGp));
+        if (status && status.shopAdvantageGp > 0) writeIronmanShopSaving(account, status.shopAdvantageGp);
         return status;
     };
     const ironAtStart = await ironmanNow('start');
@@ -880,12 +848,16 @@ async function main(): Promise<void> {
             if (repeatBlock) {
                 await settleCarried(true, `repeat failure before ${stage.id}`);
                 console.log(repeatBlock);
-                appendLog(stageLogPath(LIVE_DIR, account, stage.id), `${repeatBlock}\n`);
+                appendFileSync(stageLogPath(LIVE_DIR, account, stage.id), `${repeatBlock}\n`);
                 throw new StageFailure(`Stopped before ${stage.id}: ${repeatBlock}`, false);
             }
 
-            const freeGB = await freeMemoryForStage(stage.id,
-                () => settleCarried(true, `low free RAM before ${stage.id}`), () => liveHold(account, altOf(stage)));
+            const freeGB = freemem() / 2 ** 30;
+            const requiredGB = FREE_FLOOR_GB + 0.5;
+            if (freeGB < requiredGB) {
+                await settleCarried(true, `low free RAM before ${stage.id}`);
+                throw new Error(`Aborted before ${stage.id}: free RAM ${freeGB.toFixed(2)} GiB < ${requiredGB.toFixed(2)} GiB`);
+            }
 
             // A pull since the start: the stages so far ran the pinned release, and the next one runs the new release in a new
             // runner process. The runner logs out here and ends; the supervisor's next start refuses on the moved release
@@ -967,7 +939,7 @@ async function main(): Promise<void> {
             const startMs = Date.now();
             // The revision of the code this stage loads, read now without blocking a carried session's event loop.
             const sourceAtStart = sourceRevisionAsync(ROOT);
-            appendLog(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
+            appendFileSync(logPath, `\n=== [${new Date(startMs).toISOString()}] START ${stage.id} account=${account} release=${release.slice(0, 12)} freeGB=${freeGB.toFixed(2)} ===\n`);
 
             state.stages[stage.id] = {
                 status: 'running',
@@ -1051,12 +1023,12 @@ async function main(): Promise<void> {
             if (ironmanVerdict(ironAtStart, ironNow) === 'lost') {
                 const line = `IRONMAN_LOST ${JSON.stringify({ stage: stage.id, reason: ironNow!.reason, pvpXp: ironNow!.pvpXp, shopAdvantageGp: ironNow!.shopAdvantageGp })}`;
                 console.log(line);
-                appendLog(logPath, `${line}\n`);
+                appendFileSync(logPath, `${line}\n`);
                 await settleCarried(false, `stage ${stage.id} lost Iron Man status`);
                 throw new StageFailure(`Stage ${stage.id}: ${line}`, false);
             }
 
-            appendLog(
+            appendFileSync(
                 TELEMETRY_PATH,
                 JSON.stringify({
                     timestamp: finishedAt,
@@ -1102,7 +1074,7 @@ async function main(): Promise<void> {
                     saveState(state);
                     const line = `[live-runner] STALL_RERUN ${stage.id} ${reruns + 1}/${STALL_RERUNS}: a server stall, a dropped session or a session stand, not a stage fault`;
                     console.log(line);
-                    appendLog(logPath, `${line}\n`);
+                    appendFileSync(logPath, `${line}\n`);
                     idx--;
                     continue;
                 }
@@ -1119,7 +1091,7 @@ async function main(): Promise<void> {
                 if (!transient && isRepeatFailure(streak)) {
                     const line = repeatFailureResult(stage.id, streak!);
                     console.log(line);
-                    appendLog(logPath, `${line}\n`);
+                    appendFileSync(logPath, `${line}\n`);
                     throw new StageFailure(`Stage ${stage.id} failed (${why}); ${line}`, false);
                 }
                 throw new StageFailure(
@@ -1143,7 +1115,6 @@ async function main(): Promise<void> {
             console.log(`[live-runner] <<< Stage ${stage.id} PASSED.`);
         }
     } finally {
-        if (stateLost) saveState(state);
         await settleCarried(true, 'live-runner complete');
     }
 

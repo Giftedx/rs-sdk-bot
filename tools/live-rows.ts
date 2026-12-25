@@ -6,7 +6,6 @@
 // The file lies in tools/, which no worker release holds (packages/core/src/worker-release.ts): an edit restarts no run.
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeAtomicFile } from '../packages/core/src/atomic-file';
 import { RUNNER_SCRIPT } from '../packages/planner/src/ironman-hiscores';
 import { liveHold, stopped } from '../scripts/ironman-live-run/owner-hold';
 import { planRowTicks } from '../scripts/ironman-live-run/plan-stages';
@@ -123,16 +122,12 @@ export function holdText(hold: string | null, firstLine: (file: string) => strin
 
 /**
  * A part of a stage log in one login session: the first and the last session tick that its lines gave. `relogs` is set
- * when the part holds more sessions than one: the logins after its first login. `own` is the number of ticks that the
- * stage added to this session (its STAGE_LEDGER line). It tells the tick at which a stage hands its session on.
+ * when the part holds more sessions than one: the logins after its first login.
  */
-export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean; relogs?: number; own?: number }
-/**
- * The spans of one stage log, read line by line, so a later read takes only the new bytes. `size` and `time` are those of
- * the file at the last read. `step` holds the spans at the start of the plan step that runs.
- */
-export interface LogCount { size: number; time: number; rest: string; account: string | undefined; spans: LogSpan[]; step: { spans: number; last: LogSpan | undefined } }
-export const emptyCount = (): LogCount => ({ size: 0, time: 0, rest: '', account: undefined, spans: [], step: { spans: 0, last: undefined } });
+export interface LogSpan { at: number; login: boolean; first: number | undefined; last: number; closed: boolean; relogs?: number }
+/** The spans of one stage log, read line by line, so a later read takes only the new bytes. `step` holds the spans at the start of the plan step that runs. */
+export interface LogCount { size: number; rest: string; account: string | undefined; spans: LogSpan[]; step: { spans: number; last: LogSpan | undefined } }
+export const emptyCount = (): LogCount => ({ size: 0, rest: '', account: undefined, spans: [], step: { spans: 0, last: undefined } });
 
 const HEALTH = /\[LIVE_HEALTH\] tick=(\d+)\b/;
 // The last line of a session: its ticks from the login to the logout.
@@ -141,8 +136,6 @@ const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
 // scripts/route/retry-safe-stop.ts writes this line after each run of its worker. The worker logs in again and again, and
 // most of its sessions leave no line in the log.
 const WRAPPED = /^RETRY_SAFE_STOP attempt=\d+ RESULT .*?\bticks=(\d+)\b(?:.*?\brelogs=(\d+)\b)?/;
-// packages/core/src/ledger.ts stageLedgerLine writes this line when a stage ends.
-const STAGE_TOTAL = /^STAGE_LEDGER \{"stage":"[^"]*","bot":"([^"]*)","ticks":(\d+)\b/;
 // A new session has a health line well before this tick.
 const FIRST_LINE_TICKS = 400;
 // A health line can come this many ticks late: after the LEDGER line of its own session.
@@ -184,15 +177,6 @@ export function countLog(count: LogCount, text: string): void {
             else if (span.first === undefined) span.login = true;
             continue;
         }
-        const total = STAGE_TOTAL.exec(line);
-        if (total) {
-            if (count.account && total[1] !== count.account) continue;
-            if (!spans.length) open(0, false);
-            // After the end of its last session the line tells of the session that the stage took over.
-            const span = spans.at(-1)!;
-            if (!span.closed) span.own = Number(total[2]);
-            continue;
-        }
         const ledger = LEDGER.exec(line);
         if (ledger?.[2] && count.account && ledger[2] !== count.account) continue;
         const tick = ledger?.[1] ?? HEALTH.exec(line)?.[1];
@@ -223,15 +207,11 @@ export function countLog(count: LogCount, text: string): void {
 export const countedTicks = (count: LogCount): number => count.spans.reduce((n, s) => n + s.last - (s.login ? 0 : s.first ?? s.last), 0);
 
 const counts = new Map<string, LogCount>();
-/** The counts that a run of the tool before this one left. */
-let kept: Readonly<Record<string, LogCount | undefined>> = {};
 /** The count of a stage log, with only the bytes read that a call before did not read. */
 export function countFile(file: string): LogCount {
-    const { size, mtimeMs: time } = statSync(file), old = kept[file];
-    let count = counts.get(file) ?? (old?.size === size && old.time === time ? old : undefined);
-    if (!count || size < count.size) count = emptyCount();
-    counts.set(file, count);
-    count.time = time;
+    const size = statSync(file).size;
+    let count = counts.get(file);
+    if (!count || size < count.size) counts.set(file, count = emptyCount());
     if (size === count.size) return count;
     const fd = openSync(file, 'r');
     try {
@@ -242,30 +222,6 @@ export function countFile(file: string): LogCount {
         count.size += read;
     } finally { closeSync(fd); }
     return count;
-}
-
-/** A log with no new line for this long is finished. */
-const FINISHED_MS = 10 * 60_000;
-/**
- * Runs `use` with the log counts that the run of the tool before this one left in `file`, and leaves the counts of the
- * finished logs there for the next run. A reader counts more than 500 logs, and only that of the current stage grows. A
- * log counts again when its size or its time is not the same, and all logs count again after an edit of this source file.
- */
-export function withKeptCounts<T>(file: string, now: number, use: () => T): T {
-    const source = Bun.hash(readFileSync(import.meta.path)).toString(36);
-    let before: Record<string, LogCount> = {};
-    try {
-        const old = JSON.parse(readFileSync(file, 'utf8')) as { source?: string; counts: Record<string, LogCount> };
-        if (old.source === source) before = old.counts;
-    } catch { /* the first run, or a damaged file: each log counts again */ }
-    kept = before;
-    counts.clear();
-    const out = use();
-    const next = Object.fromEntries([...counts].filter(([, count]) => now - count.time > FINISHED_MS)), names = Object.keys(next);
-    if (names.length !== Object.keys(before).length || names.some(name => next[name] !== before[name])) {
-        try { writeAtomicFile(file, JSON.stringify({ source, counts: next }), { ensureDir: true, maxRetries: 0 }); } catch { /* the next run counts them again */ }
-    }
-    return out;
 }
 
 function readTail(file: string, bytes: number): string {

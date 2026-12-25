@@ -721,6 +721,15 @@
    "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1833/2048/1940 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
    "method": "KEEP: shop-buy nurmof 3000 (32k gp reserved by regicide-prep) with tick-bound bank stops (#2937); 1833-2048 t against planner 2968 t."
   },
+  "fire-talisman": {
+   "reviews": [
+    "#2622",
+    "#2982",
+    "#3117"
+   ],
+   "practice": "hosted route chain 50772888427 (master 336eb410b9, SDK c67c6f8c0e, plan_account=MoreHaggis, IRONMAN_ELIGIBLE=1, RANDOM_EVENTS=0, seeds 7/8/9): 3/3 pass, 1915/803/326 t (protectableTaken=0, eats=0, IRONMAN_REFUSED=0, .sav IRON eligible=true); strict --account MoreHaggis --qualify (240/240 receipts) + ironman-frames.ts (626/626 sessions, 1,286,377/1,286,377 frames, bad=0) pass",
+   "method": "KEEP: aio-fighter dark_wizard UNTIL_ITEM=fire talisman under strict own-kill ground-pile tracking (#2982, #3117); 326-1915 t against planner 1755 t."
+  },
   "rc-fire-yanille": {
    "reviews": [
     "#2622",

@@ -72,9 +72,11 @@ async function scanProcs(force = false) {
         const cmd = windows
             ? ['powershell', '-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='bun.exe'\" | ForEach-Object { '{0}|{1}|{2}|{3}' -f $_.ProcessId, $_.CreationDate.ToString('o'), $_.WorkingSetSize, $_.CommandLine }"]
             : ['ps', '-eo', 'pid=,etimes=,rss=,args='];
-        const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: 20_000 });
-        const [text, exitCode] = await Promise.all([new Response(p.stdout).text(), p.exited]);
-        if (exitCode !== 0) return;
+        const p = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+        let timedOut = false;
+        const hung = setTimeout(() => { timedOut = true; try { p.kill(); } catch { /* exited */ } }, 20_000);
+        const [text, exitCode] = await Promise.all([new Response(p.stdout).text(), p.exited]).finally(() => clearTimeout(hung));
+        if (timedOut || exitCode !== 0) return;
         const next = parseProcLines(text, windows, Date.now(), liveAccounts());
         procs.length = 0;
         procs.push(...next);
@@ -96,10 +98,13 @@ async function refreshPrs() {
     prsRefreshing = true;
     const fields = 'number,title,headRefName,state,isDraft,updatedAt,author,url';
     const list = async (state: string, limit: string) => {
-        const p = Bun.spawn(['gh', 'pr', 'list', '--repo', 'Giftedx/rs-sdk-bot', '--state', state, '--limit', limit, '--json', fields], { stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: 60_000 });
-        const [text, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
-        if (code !== 0) throw Error(`gh pr list ${state} failed`);
-        return JSON.parse(text) as any[];
+        const p = Bun.spawn(['gh', 'pr', 'list', '--repo', 'Giftedx/rs-sdk-bot', '--state', state, '--limit', limit, '--json', fields], { stdout: 'pipe', stderr: 'ignore', windowsHide: true });
+        const hung = setTimeout(() => { try { p.kill(); } catch { /* exited */ } }, 60_000);
+        try {
+            const [text, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
+            if (code !== 0) throw Error(`gh pr list ${state} failed`);
+            return JSON.parse(text) as any[];
+        } finally { clearTimeout(hung); }
     };
     try {
         prRows = [...await list('open', '50'), ...await list('merged', '15')].map(r => ({ number: r.number, title: String(r.title ?? ''), branch: String(r.headRefName ?? ''), state: String(r.state ?? ''), draft: r.isDraft === true, updatedAt: String(r.updatedAt ?? ''), author: String(r.author?.login ?? ''), url: String(r.url ?? '') }));

@@ -5,8 +5,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
-    closeSync, existsSync, mkdirSync, openSync,
-    readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync, writeFileSync,
+    appendFileSync, closeSync, existsSync, mkdirSync, openSync,
+    readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { freemem } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,8 +16,7 @@ import { FLEET_WORKTREE, SIDE_NAME } from '../../core/src/fleet';
 import { withFleetDataWrite } from '../../core/src/fleet-owner-claim';
 import { putCredential, restoreCredential, vaultKey } from '../../core/src/fleet-vault';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
-import { appendLog } from '../../core/src/log-rotate';
-import { atomicJson, withPlanWrite } from '../../core/src/plan-lock';
+import { withPlanWrite } from '../../core/src/plan-lock';
 import { liveRoot, repoRoot } from '../../core/src/practice-paths';
 import { commandLine } from '../../core/src/proc';
 import { clearSwarmStops, prepareBoundedRecovery, releaseForBoundedInspection } from './cloud-recovery';
@@ -166,7 +165,10 @@ export async function prepareNormalPlan(base: string, plan: string, capacity: nu
         }
         const next = existsSync(plan) ? JSON.parse(readFileSync(plan, 'utf8')) : newPlan(capacity);
         if (next.boundedRecovery || next.boundedInspection) throw Error('normal swarm controller refuses a bounded plan');
-        atomicJson(plan, next);
+        mkdirSync(resolve(plan, '..'), { recursive: true });
+        const temporary = plan + '.' + process.pid + '.tmp';
+        writeFileSync(temporary, JSON.stringify(next, null, 2) + '\n');
+        renameSync(temporary, plan);
     }, join(base, '.practice/live'));
 }
 
@@ -286,7 +288,7 @@ export async function runCloudSideCli(argv: readonly string[] = process.argv.sli
     try { o = parseOptions([...argv]); } catch (e) { console.log(`RESULT fail ${String(e)}`); process.exit(2); }
     const dir = join(root, '.practice', 'cloud-side', o.side), logFile = join(dir, 'run.log');
     mkdirSync(dir, { recursive: true });
-    const log = (line: string) => { appendLog(logFile, `${new Date().toISOString()} ${line}\n`); };
+    const log = (line: string) => appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`);
     const bounded = !!(o.recover || o.inspect);
     const env = cloudSideEnv(o.side, bounded, process.env);
     const run = (cmd: string[], cwd = root, timeoutMs = 900_000) => {
@@ -480,7 +482,9 @@ export async function runCloudSideCli(argv: readonly string[] = process.argv.sli
                         return existsSync(file) && ownerStop(readFileSync(file, 'utf8'));
                     }))) throw Error('bounded inspection owner pause appeared');
                     for (const j of next.jobs) if (recoveryTargets.some(t => t.account === j.account)) j.enabled = true;
-                    atomicJson(plan, next);
+                    const temporary = plan + '.enable-' + process.pid;
+                    writeFileSync(temporary, JSON.stringify(next, null, 2));
+                    renameSync(temporary, plan);
                 }, join(root, '.practice/live'));
             } catch {
                 inspectionStartupError = true; log('bounded inspection enable refused; draining controller');

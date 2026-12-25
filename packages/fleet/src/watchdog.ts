@@ -3,11 +3,10 @@
 // Usage: bun packages/fleet/src/watchdog.ts
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CONTROLLERS, controllerState, readLaunch, type Controller, type Launch } from '../../core/src/controllers';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
-import { appendLog } from '../../core/src/log-rotate';
 import { hasStopFile } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
 import { ensureHostedQualification, type QualifyDeps } from './recovery-qualify';
@@ -114,7 +113,7 @@ export async function runWatchdogPass(base = root, deps: WatchdogDeps = {}): Pro
     const now = (deps.now ?? Date.now)();
     const baseLogDir = join(base, '.practice', 'fleet');
     mkdirSync(baseLogDir, { recursive: true });
-    const log = deps.log ?? ((line: string) => { appendLog(join(baseLogDir, 'watchdog.log'), `${new Date(now).toISOString()} ${line}\n`); });
+    const log = deps.log ?? ((line: string) => appendFileSync(join(baseLogDir, 'watchdog.log'), `${new Date(now).toISOString()} ${line}\n`));
     const stopped = deps.hasStop ?? (flag => hasStopFile(flag, base));
     const prac = join(base, '.practice'), clone = join(prac, 'fleet-command', 'repo'), pubLock = join(prac, 'dashboard-publish.lock');
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serverFromEnv } from '../../core/src/bot';
-import { fleet, floorGB } from '../../core/src/heavy-admission';
+import { fleet, floorGB, freeGB } from '../../core/src/heavy-admission';
 import { simBotsDir, simRoot } from '../../core/src/practice-paths';
 import { canBind } from './ports';
 import { playerSavePath } from './save-library';
@@ -247,9 +247,26 @@ export async function startGeProofStack(
     return createIsolatedProofStack('ge', { endpoints: p, tickMs: 150, readyTimeoutMs: 60_000, preserveDb: opts.preserveDb, start });
 }
 
-export { HEADROOM_WAIT_MS, waitFreeMemory } from '../../core/src/memory';
+// One low free-memory sample between two child runs must not stop a proof that has headroom at the next check.
+// Only a floor breach that lasts the whole bounded wait stops the proof.
+export const HEADROOM_WAIT_MS = 60000;
 
 export function proofFloorGB(floorGb: number, root: string = REPO_ROOT): number {
     const live = fleet(root);
     return Math.max(floorGb, floorGB(root) + (live?.reserveGB ?? 0));
+}
+
+/** Polls free system memory until it meets floorGb or the bounded wait window expires. */
+export async function waitFreeMemory(
+    floorGb: number,
+    read: () => number = freeGB,
+    pause: (ms: number) => Promise<unknown> = ms => Bun.sleep(ms),
+    waitMs = HEADROOM_WAIT_MS,
+) {
+    let free = read();
+    for (let waited = 0; free < floorGb && waited < waitMs; waited += 250) {
+        await pause(250);
+        free = read();
+    }
+    return free;
 }

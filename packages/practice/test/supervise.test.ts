@@ -1,7 +1,7 @@
 import { test, expect } from 'bun:test';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import {supervisorParticipants,workerCommand,participantsStopped,participantsHaveStopFile,lineKeeper,keepOutput,madeProgress,MAX_KEPT_LINE,supervisorStdoutMatch} from '../src/supervise';
 
 test('lineKeeper keeps the last line of each key across chunk splits, CRLF and an unended last line', () => {
@@ -718,18 +718,3 @@ test.concurrent('a status write keeps a quiet worker alive past the stall limit'
         rmSync(root, { recursive: true, force: true });
     }
 }, 30_000);
-
-test('an account log that takes no line ends neither the supervisor nor its worker', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'supervise-log-lost-')), log = join(dir, 'Bot.log'), finished = join(dir, 'finished');
-    writeFileSync(log, '');
-    writeFileSync(join(dir, 'worker.ts'), `for (let i = 0; i < 5; i++) { console.log('line ' + i); await Bun.sleep(40); }
-require('node:fs').writeFileSync(${JSON.stringify(finished)}, ''); console.log('RESULT ok');`);
-    // A read-only handle refuses each write, as a full disk does.
-    const out = openSync(log, 'r');
-    try {
-        const { DEMO_OK: _demo, SWARM_LEASE_HOLDER: _holder, COORDINATOR_PARTICIPANTS: _participants, ...env } = process.env;
-        const p = Bun.spawn(['bun', resolve(import.meta.dir, '../src/supervise.ts'), 'Bot', join(dir, 'worker.ts'), '0'], { cwd: dir, env, stdin: 'ignore', stdout: out, stderr: out, windowsHide: true });
-        expect(await p.exited).toBe(0);
-        expect(existsSync(finished)).toBe(true);
-    } finally { closeSync(out); rmSync(dir, { recursive: true, force: true }); }
-}, 20_000);

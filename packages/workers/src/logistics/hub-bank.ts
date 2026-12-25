@@ -1,12 +1,11 @@
 // Stationed hub banking, banker payouts/receipts, supply holder staging, and wine-stock preservation.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { depositBatchFast, ensureBankOpen, fastBankWaitUntil, hasFastBankDirect, withdrawBatchFast } from '../../../core/src/bank-trip';
 import { countItems, serverFromEnv } from '../../../core/src/bot';
 import { exactItem } from '../../../core/src/cargo';
 import { depositObserved } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
-import { appendLog } from '../../../core/src/log-rotate';
 import { resolveBotEnvPath } from '../../../core/src/practice-paths';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
@@ -160,7 +159,7 @@ export async function runBanker(
             const t = order ? { gave: want } : r?.trades.find(tr => tr.success);
             if (t) {
                 const items = t.gave.map(i => ({ name: i.name, count: i.count }));
-                appendLog(logFile, JSON.stringify({ at: Date.now(), from: s.name, to: bot, items }) + '\n');
+                appendFileSync(logFile, JSON.stringify({ at: Date.now(), from: s.name, to: bot, items }) + '\n');
                 console.log(`MILESTONE paid ${bot} ${items.map(i => `${i.count} ${i.name}`).join(', ')}`);
                 rmSync(file);
             } else {
@@ -198,7 +197,7 @@ export async function runBanker(
         for (const t of r.trades.filter(tr => tr.success)) {
             trades++;
             const items = t.received.map(i => ({ name: i.name, count: i.count }));
-            appendLog(logFile, JSON.stringify({ at: Date.now(), from: t.partner ?? '?', to: s.name, items }) + '\n');
+            appendFileSync(logFile, JSON.stringify({ at: Date.now(), from: t.partner ?? '?', to: s.name, items }) + '\n');
             console.log(`MILESTONE got ${items.map(i => `${i.count} ${i.name}`).join(', ')}`);
         }
         await bankAll();

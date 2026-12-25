@@ -1,7 +1,6 @@
 import { test, expect } from 'bun:test';
 import { join, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { botWrapper, hostedEntrySource, hostedOpenOptions, rewriteScript, runHost } from '../src/host';
 import type {Session} from '../src/inprocess';
@@ -368,27 +367,3 @@ await new Promise(() => {});\n`);
         rmSync(dir, { recursive: true, force: true });
     }
 });
-
-test('a host whose own log takes no line does not answer each lost line with another line', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'host-log-lost-')), log = join(dir, 'host.log'), counted = join(dir, 'writes');
-    writeFileSync(log, '');
-    writeFileSync(join(dir, 'child.ts'), `
-        import { writeFileSync } from 'node:fs';
-        import { runHost } from ${JSON.stringify(resolve(import.meta.dir, '../src/host.ts'))};
-        let writes = 0;
-        const write = process.stdout.write.bind(process.stdout);
-        process.stdout.write = ((text: string) => { writes++; return write(text); }) as typeof process.stdout.write;
-        await runHost([], { logDir: ${JSON.stringify(dir)} });
-        process.stdout.write('one line');
-        await Bun.sleep(300);
-        writeFileSync(${JSON.stringify(counted)}, String(writes));
-        process.exit(0);
-    `);
-    // A read-only handle refuses each write, as a full disk does.
-    const out = openSync(log, 'r');
-    try {
-        const child = spawn('bun', [join(dir, 'child.ts')], { stdio: ['ignore', out, out], windowsHide: true });
-        expect(await new Promise(done => child.on('exit', done))).toBe(0);
-        expect(readFileSync(counted, 'utf8')).toBe('1');
-    } finally { closeSync(out); rmSync(dir, { recursive: true, force: true }); }
-}, 20_000);

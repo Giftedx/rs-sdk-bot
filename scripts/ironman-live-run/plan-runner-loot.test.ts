@@ -1095,14 +1095,14 @@ describe('Track 2B: canShareLiveSession & ensureLiveRouteServiceAndPrewarm', () 
         const fm30 = planStageForRow('fm-30-unlock')!;
         const runePickaxe = planStageForRow('rune-pickaxe')!;
         const seaSlug = planStageForRow('sea-slug')!;
-        const bodyTalisman = planStageForRow('body-talisman')!;
+        const fireTalisman = planStageForRow('fire-talisman')!;
         const herbDruids = planStageForRow('herb-druids')!;
 
         expect(canShareLiveSession(knightsCoins, thieveKnights, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
         expect(canShareLiveSession(fm30, thieveKnights, { releaseMatches: true, sessionUsedQuest: false })).toBe(false);
         // rune-pickaxe spawns no child (its coins come from coinFarmStep), so it keeps the herb-druids login.
         expect(canShareLiveSession(herbDruids, runePickaxe, { releaseMatches: true, sessionUsedQuest: false })).toBe(true);
-        expect(canShareLiveSession(seaSlug, bodyTalisman, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
+        expect(canShareLiveSession(seaSlug, fireTalisman, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
         expect(canShareLiveSession(seaSlug, herbDruids, { releaseMatches: true, sessionUsedQuest: true })).toBe(false);
     });
 

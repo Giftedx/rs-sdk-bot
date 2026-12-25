@@ -1,8 +1,7 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { gateView, requestEvidence } from '../../evidence';
 import { applyLevers, haggisActivities, haggisTravel, loadSnapshot, overallRequirementsFor, scheduleOverall, TRICKS } from '../../../planner/src/haggis';
-import { IRONMAN_HISCORES_FILE } from '../../../planner/src/ironman-hiscores';
 import type { Race } from '../../../planner/src/race-splits';
 import { append, cached, FILES, NL, practice, root, sourceRoot, tailJsonl } from '../config';
 import { leanBunEnv } from '../../../core/src/lean-bun-env';
@@ -58,7 +57,7 @@ let changesCache: { mtime: number; value: ReqChange[] } = { mtime: -1, value: []
 let changesRefreshing = false;
 let changesAttemptedMtime = -1;
 async function spawnText(cmd: string[]): Promise<string> {
-    const p = Bun.spawn(cmd, { cwd: root, stdout: 'pipe', stderr: 'ignore', windowsHide: true, timeout: 60_000 });
+    const p = Bun.spawn(cmd, { cwd: root, stdout: 'pipe', stderr: 'ignore', windowsHide: true });
     const text = p.stdout ? await new Response(p.stdout).text() : '';
     await p.exited;
     return text;
@@ -235,18 +234,9 @@ function race() {
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
 }
 // The live Iron Man runs as splits (packages/planner/src/race-splits.ts). The reader needs the stage plan of scripts/, so
-// it runs as its own process, about 0.7 s of CPU for each read. A failed read keeps the last good race.
-// News is a new stage or a closed board (the state file of a run), a changed job, or new hiscores: it is read within
-// SPLITS_NEWS_MS. The status and the stage log of an account in play change all the time, but they move only its clock.
-// The page runs that clock on for 60 s (race.js RUN_ON_MS), so a read each SPLITS_MS keeps it going.
-const SPLITS_NEWS_MS = 15_000, SPLITS_MS = 45_000, SPLITS_LIMIT_MS = 60_000;
-const RUN_DIR = join(practice, 'ironman-live-run');
-const splitsNews = (): string => {
-    let runs: string[] = [];
-    try { runs = readdirSync(RUN_DIR).filter(f => /^state-.*\.json$/.test(f)).map(f => join(RUN_DIR, f)); } catch { /* no run yet */ }
-    return runs.length ? [join(root, 'swarm.json'), join(practice, 'live', 'specialist-launch', IRONMAN_HISCORES_FILE), ...runs].map(mt).join() : '';
-};
-let splits: Race | null = null, splitsAt = 0, splitsSeen = '', splitsReading = false;
+// it runs as its own process, about 0.4 s of CPU for each read. A failed read keeps the last good race.
+const SPLITS_MS = 15_000, SPLITS_LIMIT_MS = 60_000;
+let splits: Race | null = null, splitsAt = 0, splitsReading = false;
 async function readSplits(): Promise<void> {
     const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
         { cwd: sourceRoot, stdout: 'pipe', stderr: 'pipe', env: leanBunEnv(process.env), windowsHide: true, timeout: SPLITS_LIMIT_MS });
@@ -257,16 +247,13 @@ async function readSplits(): Promise<void> {
     splits = JSON.parse(text) as Race;
 }
 function raceSplits(now: number): Race | null {
-    const news = splitsReading || now - splitsAt < SPLITS_NEWS_MS ? '' : splitsNews();
-    if (news && (news !== splitsSeen || now - splitsAt >= SPLITS_MS)) {
+    if (!splitsReading && now - splitsAt >= SPLITS_MS && existsSync(join(practice, 'ironman-live-run'))) {
         splitsReading = true;
         splitsAt = now;
-        splitsSeen = news;
         void readSplits().catch(e => {
-            splitsSeen = '';
             console.error(`race splits not read: ${String(e)}`);
             // The page keeps the last numbers with their own time, and says why no newer ones come.
-            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
+            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
         }).finally(() => { splitsReading = false; });
     }
     return splits;
@@ -274,7 +261,7 @@ function raceSplits(now: number): Race | null {
 // Readiness report only: no --authorize here. A dashboard refresh must never authorize login.
 async function runGate() {
     if (process.env.DASH_READ_ONLY === '1') return;
-    try { await Bun.spawn([process.execPath, '--smol', join(root, 'scripts', 'haggis-gate.ts')], { stdout: 'ignore', stderr: 'ignore', cwd: root, env: leanBunEnv(process.env), windowsHide: true, timeout: 60_000 }).exited; } catch { /* next round */ }
+    try { await Bun.spawn([process.execPath, '--smol', join(root, 'scripts', 'haggis-gate.ts')], { stdout: 'ignore', stderr: 'ignore', cwd: root, env: leanBunEnv(process.env), windowsHide: true }).exited; } catch { /* next round */ }
 }
 // Gate details name files by absolute path; the page shows only the file name.
 const gateReport = (file:string) => gateView(cached<{ go: boolean; at: number; gates: { name: string; pass: boolean; detail: string }[] } | null>(file, t => {
