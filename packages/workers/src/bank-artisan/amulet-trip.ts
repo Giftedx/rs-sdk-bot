@@ -9,6 +9,7 @@ import { jewelleryMenu, jewelleryRecipes, PVP_JEWELLERY_PIPELINES } from './craf
 
 export type AmuletWalk = (to: { x: number; z: number; level: number }, label: string) => Promise<void>;
 export type MeleeAmulet = 'amulet_of_strength' | 'amulet_of_power';
+export type FurnaceJewel = MeleeAmulet | 'games_necklace';
 
 export const DOMMIK_SHOP = { x: 3322, z: 3193, level: 0 };
 export const AL_KHARID_FURNACE = { x: 3274, z: 3186, level: 0 };
@@ -19,25 +20,31 @@ const LUMBRIDGE_SOUTH_STAIRS = { x: 3206, z: 3209 } as const;
 const GOLD_ROCK_IDS: readonly number[] = [2098, 2099];
 const WOOLLY_SHEEP_NPC_ID = 43;
 export const GOLD_ORE = 444, GOLD_BAR = 2357, AMULET_MOULD = 1595, SHEARS = 1735, WOOL = 1737, BALL_OF_WOOL = 1759;
-export const CHISEL = 1755, COSMIC_RUNE = 564;
+export const CHISEL = 1755, COSMIC_RUNE = 564, NECKLACE_MOULD = 1597;
 export const FAMILY_CREST_EARTH_RESERVE = 15;
 const LEGENDS_COSMIC_RESERVE = 3;
 const RC_DUELING_COSMIC_RESERVE = 1;
 
-/** magic_spells.dbrow: enchant level 3 takes 5 fire runes, level 4 takes 10 earth runes. Both take one cosmic rune. */
+/** magic_spells.dbrow: enchant level 1 takes 1 water rune, level 3 takes 5 fire runes, level 4 takes 10 earth runes. Each takes
+ *  one cosmic rune. */
 const ENCHANT = {
     amulet_of_strength: { spell: 'magic:enchant_lvl3', rune: 554, runes: 5 },
     amulet_of_power: { spell: 'magic:enchant_lvl4', rune: 557, runes: 10 },
 } as const;
 
-export function amuletSpec(kind: MeleeAmulet) {
+/** A sapphire necklace takes no ball of wool, so its moulded item is the one that the spell takes. */
+const GAMES_NECKLACE = { spell: 'magic:enchant_lvl1', rune: 555, runes: 1, gem: 1607, uncut: 1623, moulded: 1656, strung: 1656, product: 3853,
+    recipe: 'sapphire_necklace', craftLevel: 20, magicLevel: 7 } as const;
+
+export function amuletSpec(kind: FurnaceJewel) {
+    if (kind === 'games_necklace') return GAMES_NECKLACE;
     const p = PVP_JEWELLERY_PIPELINES[kind];
     return { ...ENCHANT[kind], gem: p.cutGem, uncut: p.uncutGem, moulded: p.mouldedItem, strung: p.enchantTargetId, product: p.productId,
         recipe: p.jewelleryRecipe, craftLevel: p.craftLevel, magicLevel: p.magicLevel };
 }
 
-/** Make 1 on the gem's slot of crafting_jewelry:amulets_inv (jewellery.rs2:152-154). */
-export function amuletMenu(kind: MeleeAmulet) {
+/** Make 1 on the gem's slot of crafting_jewelry:amulets_inv or necklaces_inv (jewellery.rs2:152-154). */
+export function amuletMenu(kind: FurnaceJewel) {
     const recipe = jewelleryRecipes().find(r => r.name === amuletSpec(kind).recipe);
     if (!recipe) throw Error(`no ${amuletSpec(kind).recipe} jewellery recipe`);
     return jewelleryMenu(recipe, {}, true);
@@ -255,8 +262,9 @@ export async function smeltGoldOre(s: Session, deadlineTick: number) {
     }
 }
 
-/** Moulds, strings and enchants one amulet at the furnace in view. The pack holds the gold bar, gem, mould, wool and runes. */
-export async function makeAmuletAtFurnace(s: Session, kind: MeleeAmulet, deadlineTick: number): Promise<boolean> {
+/** Moulds, strings and enchants one amulet at the furnace in view. The pack holds the gold bar, gem, mould, wool and runes.
+ *  A games necklace needs no wool. */
+export async function makeAmuletAtFurnace(s: Session, kind: FurnaceJewel, deadlineTick: number): Promise<boolean> {
     const spec = amuletSpec(kind);
     const useOn = async (a: number, b: number, made: number) => {
         const x = inv(s).find(i => i.id === a), y = inv(s).find(i => i.id === b);

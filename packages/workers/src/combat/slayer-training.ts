@@ -30,7 +30,8 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
-import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
+import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
+import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
 import { createMeleeBossFlick } from '../quest/mm-helpers';
@@ -391,6 +392,11 @@ export function canTeleportOutOfMorytania(inv: Stock, magic: number): boolean {
 
 /** Runes and level for a Trollheim Teleport. The spell also needs Eadgar's Ruse. */
 export const canCastTrollheim = (inv: Stock, magic: number): boolean => magic >= 61 && countById(inv, 563) >= 2 && countById(inv, 554) >= 2;
+/** True when the route planner takes the Trollheim Teleport: with the runes of the pack, or after a bank stop on the way. The
+ *  teleport lands behind Dad's arena, so a walk to the arena's west gate then crosses it backwards and stops at the gate
+ *  (hosted run 51730926751, extra:slayer-row-spare-alch seed 11). Two laws more pay for the way to the bank. */
+export const trollheimRunes = (pack: Stock, bank: Stock, magic: number): boolean => canCastTrollheim(pack, magic)
+    || (countById(pack, 563) + countById(bank, 563) >= 4 && canCastTrollheim([...pack, ...bank], magic));
 
 /** Runes and level for a Camelot Teleport, which lands 32 tiles from the Seers bank. */
 export const canCastCamelot = (inv: Stock, magic: number): boolean => magic >= 45 && countById(inv, 563) >= 1 && countById(inv, 556) >= 5;
@@ -977,7 +983,9 @@ async function travel(s: Session, dest: Point, radius: number, stop: () => boole
                 return;
             } finally { edge.close(); }
         }
-        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal });
+        // The 8 charges are for the way to Turael. The planner also rubbed on the way to the crawlers, 24 ticks slower than on foot.
+        const noJewelry = holdsGamesNecklace(s.sdk.getInventory()) && dest.x !== MASTERS.turael.pos.x;
+        const step = await goTo(s, world, dest, accountOf(s), { legTimeoutTicks: 160, signal: ac.signal, ...(noJewelry ? { noJewelry } : {}) });
         if (stop()) throw Error('Slayer travel stopped');
         if (!step.ok && !near(s, dest, radius)) throw Error('Slayer travel failed at ' + dest.x + ',' + dest.z + ': ' + step.reason + ' ' + (step.detail ?? ''));
     } finally { off(); guard?.release(); }
@@ -1913,10 +1921,10 @@ async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<bool
 export const daggerCoins = (held: number, banked: number): number => Math.max(0, Math.min(banked, DRAGON_DAGGER_COINS + SLAYER_PACK_COINS - held));
 
 /** Takes the staff, the diamond, the poison and the coins of the dagger. True when the pack holds what the market asks for. */
-async function packDragonDagger(s: Session, walk: Walk, stop: () => boolean): Promise<boolean> {
+async function packDragonDagger(s: Session, walk: Walk, stop: () => boolean, extra: readonly { id: number; amount: number }[] = []): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
-    const reqs: { id: number; amount: number }[] = [];
+    const reqs = extra.filter(r => !held(r.id));
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
     if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
     if (!held(WEAPON_POISON) && countById(s.bankView?.() ?? [], WEAPON_POISON) > 0) reqs.push({ id: WEAPON_POISON, amount: 1 });
@@ -2090,6 +2098,79 @@ async function maybeMakeAmulet(s: Session, remainingXp: number, walk: Walk, stop
     }
     console.log('SLAYER_AMULET ' + JSON.stringify({ ...plan, made, ticks: s.tick() - from, ...(why ? { why } : {}) }));
     return true;
+}
+
+// The rub of a games necklace lands 47 tiles from Turael, and the Falador Teleport 180. A whole row of 1.0 million Slayer XP
+// skips 5 to 15 tasks, and the necklace holds 8 charges.
+const NECKLACE_TICKS_PER_SKIP = 50, NECKLACE_XP_PER_SKIP = 130_000, NECKLACE_CHARGES = 8;
+/** Ticks that the necklace adds to the way to Chaeldar, by the parts that the bank lacks. */
+const NECKLACE_COST = { parts: 14, gem: 38, bar: 28 } as const;
+const HERQUIN = { x: 2945, z: 3335, level: 0 }, FALADOR_FURNACE = { x: 2974, z: 3369, level: 0 };
+/** The gold bar in the vault under Varrock West Bank (m49_153.jm2). A spell passes the gate north of it (blockrange=no). */
+const VAULT_BAR = { x: 3192, z: 9822 }, VAULT_GATE = { x: 3192, z: 9826, level: 0 };
+export const holdsGamesNecklace = (items: Stock): boolean => GAMES_NECKLACE_IDS.some(id => countById(items, id) > 0);
+
+export interface NecklacePlan {
+    gem: 'bank' | 'shop';
+    bar: 'bank' | 'vault';
+    /** The bank stop before it takes these. */
+    parts: { id: number; amount: number }[];
+    ticks: number;
+}
+
+/** The parts of one games necklace when its charges pay for them. The shop and the vault give the sapphire and the gold bar that
+ *  the bank lacks; the mould and the cosmic rune must be owned. */
+export function planGamesNecklace(o: { remainingXp: number; crafting: number; magic: number; count: (id: number) => number }): NecklacePlan | null {
+    const { count } = o, spec = amuletSpec('games_necklace');
+    // Falador Teleport is Magic 37. The way takes at most five laws.
+    if (GAMES_NECKLACE_IDS.some(id => count(id) > 0) || o.crafting < spec.craftLevel || o.magic < 37 || count(563) < 12 || count(556) < 40 || count(555) < 8) return null;
+    if (count(NECKLACE_MOULD) < 1 || count(COSMIC_RUNE) < 1) return null;
+    const cut = count(spec.gem) > 0, gem = cut || (count(spec.uncut) > 0 && count(CHISEL) > 0) ? 'bank' : 'shop', bar = count(GOLD_BAR) > 0 ? 'bank' : 'vault';
+    const ticks = NECKLACE_COST.parts + (gem === 'shop' ? NECKLACE_COST.gem : 0) + (bar === 'vault' ? NECKLACE_COST.bar : 0);
+    if (Math.min(NECKLACE_CHARGES, o.remainingXp / NECKLACE_XP_PER_SKIP) * NECKLACE_TICKS_PER_SKIP < 1.5 * ticks) return null;
+    const ids = [NECKLACE_MOULD, COSMIC_RUNE, ...(bar === 'bank' ? [GOLD_BAR] : []), ...(cut ? [spec.gem] : []),
+        ...(!cut && gem === 'bank' ? [spec.uncut] : []), ...(!cut && count(CHISEL) > 0 ? [CHISEL] : [])];
+    return { gem, bar, parts: ids.map(id => ({ id, amount: 1 })), ticks };
+}
+
+/** Makes the games necklace on the way to Chaeldar. A part that is not there costs its walk and no more. */
+async function makeGamesNecklace(s: Session, plan: NecklacePlan, walk: Walk, stop: () => boolean): Promise<boolean> {
+    const spec = amuletSpec('games_necklace'), from = s.tick();
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    let made = false, why: string | undefined;
+    try {
+        const missing = plan.parts.filter(r => !held(r.id));
+        if (s.sdk.getInventory().length + missing.length > 26) throw Error('pack ' + s.sdk.getInventory().length);
+        if (!(await withdrawFromNearestBank(s, walk, stop, missing, 'Slayer games necklace'))) throw Error('withdrawal failed');
+        if (plan.gem === 'shop') {
+            await walk(HERQUIN, 3);
+            if (!(await openShopAgain(s, /^Herquin$/i, stop)).success) throw Error('gem shop closed');
+            const shelf = s.sdk.getState()?.shop.shopItems ?? [];
+            const gem = [spec.gem, ...(held(CHISEL) ? [spec.uncut] : [])].map(id => shelf.find(i => i.id === id && i.count > 0)).find(Boolean);
+            if (!gem) throw Error('no sapphire on the shelf');
+            await s.bot.buyFromShop(gem, 1);
+            await waitUntil(s, () => held(gem.id) > 0, { timeoutTicks: 8 });
+            await s.bot.closeShop();
+        }
+        if (plan.bar === 'vault') {
+            await walk(VAULT_GATE, 0);
+            const lies = () => (s.sdk.getState()?.groundItems ?? []).some(i => i.id === GOLD_BAR && i.x === VAULT_BAR.x && i.z === VAULT_BAR.z);
+            if (!await waitUntil(s, lies, { timeoutTicks: 4 })) throw Error('no gold bar in the vault');
+            await s.sdk.sendSpellOnGroundItem(VAULT_BAR.x, VAULT_BAR.z, GOLD_BAR, componentId('magic:telekinetic_grab'));
+            if (!await waitUntil(s, () => held(GOLD_BAR) > 0, { timeoutTicks: 12 })) throw Error('no gold bar from the vault');
+            await waitUntil(s, st => !st.player?.delayed, { timeoutTicks: 3 });
+        }
+        await walk(FALADOR_FURNACE, 1);
+        made = await makeAmuletAtFurnace(s, 'games_necklace', s.tick() + 40);
+    } catch (e) {
+        if (stop()) throw e;
+        why = e instanceof Error ? e.message : String(e);
+        if (s.sdk.getState()?.shop?.isOpen) await s.bot.closeShop();
+    }
+    const mould = s.sdk.getInventory().find(i => i.id === NECKLACE_MOULD);
+    if (made && mould) await s.sdk.sendDropItem(mould.slot);
+    console.log('SLAYER_NECKLACE ' + JSON.stringify({ gem: plan.gem, bar: plan.bar, planned: plan.ticks, made, ticks: s.tick() - from, ...(why ? { why } : {}) }));
+    return made;
 }
 
 /** Beside the Magic Guild store, where the sale of the row's spare gear ends (spare-alch.ts). */
@@ -2275,7 +2356,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
         } else {
             await leaveCamp(s, walk, stop, isEdgeDest(site), true);
             const eadgar = (questFlags(s.client) ?? []).some(f => /eadgar/i.test(f.name) && f.state === 'complete');
-            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && canCastTrollheim(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1))) {
+            if (trolls && !stop() && !near(s, site, 60) && !(eadgar && trollheimRunes(s.sdk.getInventory(), s.bankView?.() ?? [], s.sdk.getSkill('Magic')?.level ?? 1))) {
                 // The SDK walk opens the arena gates only on the way back (actions-helpers.ts isPassage). walkPath opens them.
                 await walk(TROLL_ARENA_WEST, 1);
                 if (!stop()) await walkLocal(s, TROLL_ARENA_NORTH, 1, stop, 60);
@@ -2662,6 +2743,8 @@ export function slayerWithdrawals(pack: Stock, bank: Stock, magic = 1, maxCasts 
     };
     take(995, SLAYER_PACK_COINS - have(995));
     for (const id of [GEM, ROPE, PASS, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF]) take(id, 1 - have(id));
+    const necklace = holdsGamesNecklace(pack) ? undefined : GAMES_NECKLACE_IDS.find(id => countById(bank, id) > 0);
+    if (necklace) take(necklace, 1);
     const antiReqs = antidoteWithdrawals(pack, bank, 2 * bottle, Math.max(0, 2 - antidotes.reduce((n, d) => n + countById(pack, d.id), 0)));
     for (const r of antiReqs) { requests.push(r); usedSlots += r.amount; }
     // Camelot and Falador share the same law and air stacks. Load up to maxCasts
@@ -2723,7 +2806,8 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     const packOutOfTele = magic >= 25 && countById(inv(), 563) === 0 && countById(bankSnap, 563) >= 4
         && countById(inv(), 556) + countById(bankSnap, 556) >= 12;
     const lowFoodOrPoisoned = !!poison?.poisoned || foodCount === 0 || (foodCount < 2 && hp < 60);
-    if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= 22 && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
+    const packLimit = holdsGamesNecklace(inv()) ? 23 : 22;
+    if (!forceBank && !lowFoodOrPoisoned && !packOutOfTele && armed(s) && inv().length <= packLimit && countById(inv(), 995) >= slayerMinCoinReserve(ownedIds())) return;
     const cavernTeleport = inLighthouseCavern(s.sdk.getState()?.player) && canCastCamelot(inv(), magic);
     if (!cavernTeleport) await leaveCamp(s, walk, stop);
     const p = s.sdk.getState()?.player;
@@ -2733,7 +2817,7 @@ async function provision(s: Session, walk: Walk, stop: () => boolean, forceBank 
     if (!(await ensureBankOpen(s, { requireObservation: true, stop })).ok || stop()) throw Error('Slayer bank unavailable');
     let observedBank: Stock = s.bankView?.() ?? [];
     try {
-        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id));
+        await depositPack(s, i => [995, GEM, EARMUFFS, NOSE_PEG, MIRROR_SHIELD, LEAF_BLADED_SPEAR, GLARIAL_AMULET, DRAMEN_STAFF, DUSTY_KEY, ROPE, PASS, 554, 555, 556, 557, 563].includes(i.id) || BOOST_POTION_IDS.has(i.id) || (GAMES_NECKLACE_IDS as readonly number[]).includes(i.id));
         const trainSkill = slayerTrainSkill(skill => s.sdk.getSkill(skill)?.baseLevel ?? 1);
         await reconcileCombatLoadout(s, { style: 'melee', trainSkill, bankOpen: true,
             leaveBankOpen: true, strict: true, label: 'Slayer', stop, loadout: { requireWeapon: true } });
@@ -2839,10 +2923,14 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         } else if (!weaponChecked) {
             weaponChecked = true;
             const upgrade = weaponUpgradeOf(s, remainingXp);
-            // The market door leads from the dagger to Chaeldar, so the runes come before it.
-            if (upgrade === 'dragon_dagger' && !runesBought && await packDragonDagger(s, walk, stop)) {
+            const owned = [...s.sdk.getInventory(), ...s.sdk.getEquipment(), ...(s.bankView?.() ?? [])];
+            const necklace = planGamesNecklace({ remainingXp, count: id => countById(owned, id),
+                crafting: s.sdk.getSkill('Crafting')?.level ?? 1, magic: s.sdk.getSkill('Magic')?.level ?? 1 });
+            // The market door leads from the dagger to Chaeldar, so the runes and the necklace come before it.
+            if (upgrade === 'dragon_dagger' && (necklace || !runesBought) && await packDragonDagger(s, walk, stop, necklace?.parts) && !runesBought) {
                 runesBought = await maybeBuyTeleportRunes(s, remainingXp, walk, stop, weaponCoins());
             }
+            if (necklace) await makeGamesNecklace(s, necklace, walk, stop);
             await maybeUpgradeWeapon(s, upgrade, walk, stop);
             const crafted = await maybeMakeAmulet(s, amuletXp ?? remainingXp, walk, stop);
             if (!runesBought && await maybeBuyTeleportRunes(s, remainingXp, walk, stop) || crafted) {
