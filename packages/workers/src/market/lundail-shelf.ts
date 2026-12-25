@@ -66,8 +66,8 @@ export function lundailAlchCasts(magicXp: number, toLevel: number): number {
 
 /** Banked alchables cast inside the Mage Arena cellar (Gundai bank + Lundail) to self-fund a Lundail trip, highest HA value first. */
 export const SELF_FUND_ALCH_ITEMS = [
-    { id: 1115, name: 'iron_platebody', alchGp: 336 },
-    { id: 847, name: 'willow_longbow', alchGp: 192 },
+    { id: 1115, note: 1116, name: 'iron_platebody', alchGp: 336 },
+    { id: 847, note: 848, name: 'willow_longbow', alchGp: 192 },
 ] as const;
 export const SELF_FUND_FIRE_STAVES = [1387, 1393, 1401] as const;
 export const SELF_FUND_SEED_NATURES = 20;
@@ -100,10 +100,15 @@ export function lundailMaxAffordableNatures(coins: number, shelfStock: number, r
     return bought;
 }
 
+const COINS = 995;
+
 export interface LundailSelfFundPlan {
     eligible: boolean;
     seedCoins: number;
+    /** The natures to buy. */
     naturesNeeded: number;
+    /** The natures in the pack of a trip that stopped: it casts them before its next buy. */
+    naturesHeld: number;
     alchPlan: Array<{ id: number; name: string; count: number }>;
     rounds: number;
     endCoins: number;
@@ -114,6 +119,9 @@ export interface LundailSelfFundPlan {
  * buy Nature runes from Lundail in greedy rounds funded by High Alch proceeds, buy remaining laws/preset runes, and
  * deposit everything at Gundai before exiting the Wilderness). Returns `eligible: false` whenever prerequisites or
  * alch proceeds cannot cover the full nature + other-rune buy cleanly, falling back to upfront coin farming.
+ *
+ * Notes of the alchables in `bank` (all that the account owns) are the pack of a trip that stopped. It goes on with the
+ * coins and natures it holds: right after a buy it has almost no coins, and its casts pay for the next one.
  */
 export function lundailSelfFundPlan(o: {
     magicXp: number;
@@ -122,49 +130,50 @@ export function lundailSelfFundPlan(o: {
     otherRunesCost: number;
     fireStaffOwned?: boolean;
 }): LundailSelfFundPlan {
-    const naturesNeeded = Math.max(0, lundailAlchCasts(o.magicXp, o.toLevel) - (o.bank[NATURE_RUNE] ?? 0));
+    const casts = lundailAlchCasts(o.magicXp, o.toLevel);
+    const natures = o.bank[NATURE_RUNE] ?? 0, owned = o.bank[COINS] ?? 0;
+    const naturesNeeded = Math.max(0, casts - natures);
+    const seed = lundailNatureCostRange(0, Math.min(SELF_FUND_SEED_NATURES, naturesNeeded)) + SELF_FUND_SEED_BUFFER_GP;
+    const onTrip = SELF_FUND_ALCH_ITEMS.some((it) => (o.bank[it.note] ?? 0) > 0) && (natures > 0 || owned >= seed);
+    const naturesHeld = onTrip ? Math.min(casts, natures) : 0;
+    const none = { eligible: false, seedCoins: 0, naturesNeeded, naturesHeld, alchPlan: [], rounds: 0, endCoins: 0 };
     const hasStaff = o.fireStaffOwned ?? SELF_FUND_FIRE_STAVES.some((id) => (o.bank[id] ?? 0) > 0);
-    if (o.magicXp < xpForLevel(55) || !hasStaff || naturesNeeded < SELF_FUND_MIN_NATURES) {
-        return { eligible: false, seedCoins: 0, naturesNeeded, alchPlan: [], rounds: 0, endCoins: 0 };
-    }
-    const seedNatures = Math.min(SELF_FUND_SEED_NATURES, naturesNeeded);
-    const seedCoins = lundailNatureCostRange(0, seedNatures) + SELF_FUND_SEED_BUFFER_GP;
+    if (o.magicXp < xpForLevel(55) || !hasStaff || (!onTrip && naturesNeeded < SELF_FUND_MIN_NATURES)) return none;
     const base = LUNDAIL_SHELF[NATURE_RUNE]!.base;
-    let coins = seedCoins;
+    let coins = onTrip ? owned : seed;
     let shelfStock = base;
     let remNatures = naturesNeeded;
     let rounds = 0;
-    const avail = SELF_FUND_ALCH_ITEMS.map((it) => ({ ...it, left: Math.max(0, o.bank[it.id] ?? 0), used: 0 }));
-    while (remNatures > 0 && rounds < 16) {
+    const avail = SELF_FUND_ALCH_ITEMS.map((it) => ({ ...it, left: (o.bank[it.id] ?? 0) + (o.bank[it.note] ?? 0), used: 0 }));
+    const cast = (toCast: number): boolean => {
+        for (const a of avail) {
+            const n = Math.min(toCast, a.left);
+            a.left -= n;
+            a.used += n;
+            coins += n * a.alchGp;
+            toCast -= n;
+        }
+        return toCast === 0;
+    };
+    let allCast = cast(naturesHeld);
+    while (allCast && remNatures > 0 && rounds < 16) {
         const chunk = lundailMaxAffordableNatures(coins, shelfStock, remNatures);
         if (chunk < 1) break;
-        const cost = lundailNatureCostRange(base - shelfStock, chunk);
-        coins -= cost;
+        coins -= lundailNatureCostRange(base - shelfStock, chunk);
         shelfStock -= chunk;
         remNatures -= chunk;
-        let toCast = chunk;
-        for (const a of avail) {
-            if (toCast <= 0) break;
-            const n = Math.min(toCast, a.left);
-            if (n > 0) {
-                a.left -= n;
-                a.used += n;
-                coins += n * a.alchGp;
-                toCast -= n;
-            }
-        }
+        allCast = cast(chunk);
         rounds++;
-        if (toCast > 0) break;
     }
-    const totalUsed = avail.reduce((s, a) => s + a.used, 0);
-    const eligible = remNatures === 0 && totalUsed === naturesNeeded && coins >= o.otherRunesCost;
+    if (!allCast || remNatures > 0 || coins < o.otherRunesCost) return none;
     return {
-        eligible,
-        seedCoins: eligible ? seedCoins : 0,
+        eligible: true,
+        seedCoins: onTrip ? Math.min(owned, seed) : seed,
         naturesNeeded,
-        alchPlan: eligible ? avail.filter((a) => a.used > 0).map((a) => ({ id: a.id, name: a.name, count: a.used })) : [],
-        rounds: eligible ? rounds : 0,
-        endCoins: eligible ? coins - o.otherRunesCost : 0,
+        naturesHeld,
+        alchPlan: avail.filter((a) => a.used > 0).map((a) => ({ id: a.id, name: a.name, count: a.used })),
+        rounds,
+        endCoins: coins - o.otherRunesCost,
     };
 }
 
