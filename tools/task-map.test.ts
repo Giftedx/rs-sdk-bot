@@ -91,7 +91,7 @@ test('the glossary owner words: each row names a glossary entry and a start that
 
 // An owner idea row, generated from tools/capability-registry.ts: ID, owner words, whole scope, modules, the places
 // that the code serves now and does not serve yet (computed), next consumer.
-test('the plan owner ideas: each row names modules that exist, owner words for an OI row, and a place it is not used yet or "none"', () => {
+test('the owner ideas table: each row names modules that exist, owner words for an OI row, and a place it is not used yet or "none"', () => {
     const rows = tableRows(read(OWNER_IDEAS_FILE), OWNER_IDEAS_HEADING);
     expect(rows.length).toBeGreaterThan(0);
     const problems: string[] = [];

@@ -30,6 +30,7 @@ import {
     LEGENDS_RUNE_WALL,
     missingLegendsSupplies,
     shiloSwapLoadout,
+    legendsOrbSpell,
     legendsBoulderApproachWaypoints,
     legendsRockPocket,
     LEGENDS_DRIVE_POST_DIALOG_TICKS,
@@ -46,7 +47,7 @@ import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGu
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
-import { acquireUnpoweredOrb, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
+import { acquireUnpoweredOrb, soloOrbForCaves, exitYanilleAgilityDungeon, inYanilleDruidRoom, inYanilleStairsCell, inYanilleTownDungeon, prepSoloSegA } from '../src/quest/legends-prep';
 import { CAMP_CONTEST_FAST_REFUSALS, CAMP_CONTEST_SAMPLE_TICKS, CAMP_IDLE_LEAVE_TICKS, campKitTeleportRunes, campLeaveReason, legendsDruidSiteOrder, orderLegendsDruidSites, shouldLeaveContestedDruidSite } from '../src/quest/legends-helpers';
 import { classifyDruidRefusal, druidRefusalStep } from '../src/bank-artisan/druid-loop-steps';
 import { DRUID_CENSUS_SITES } from '../src/bank-artisan/druid-site-census';
@@ -439,6 +440,27 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
         const mapping = shiloSwapLoadout('A', { [id]: stock }).find(i => i.id === id)!.amount;
         const atGate = stock - mapping - 2 * 2;
         expect(shiloSwapLoadout('C', { [id]: atGate }).find(i => i.id === id)?.amount).toBe(30);
+    });
+
+    test('the second way into the caves pays the magic gate with the runes that are left', () => {
+        const spell = (bank: Record<number, number>, magic: number) => legendsOrbSpell(id => bank[id] ?? 0, magic)?.spell;
+        const spent = { [LEGENDS_ITEMS.water]: 26, [LEGENDS_ITEMS.earth]: 99, [LEGENDS_ITEMS.fire]: 80, [LEGENDS_ITEMS.air]: 40 };
+        expect(spell({ ...spent, [LEGENDS_ITEMS.water]: 30 }, 99)).toBe('magic:water_orb');
+        expect(spell(spent, 99)).toBe('magic:earth_orb');
+        expect(spell(spent, 59)).toBeUndefined();
+        expect(spell({ ...spent, [LEGENDS_ITEMS.earth]: 29 }, 99)).toBe('magic:fire_orb');
+        expect(shiloSwapLoadout('C', spent, false, 99)).toContainEqual({ id: LEGENDS_ITEMS.earth, amount: 30 });
+        expect(shiloSwapLoadout('C', { ...spent, [LEGENDS_ITEMS.water]: 30 }, false, 99).some(i => i.id === LEGENDS_ITEMS.earth)).toBe(false);
+    });
+
+    test('the kit of the caves takes the crystals out of the bank, for a hero gives each one once', () => {
+        const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.daggerDone]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.daggerDone, amount: 1 });
+        const kit = shiloSwapLoadout('C', bank);
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalA, amount: 1 });
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalB, amount: 1 });
+        // The pieces take the place of food, so the kit needs no more slots.
+        expect(kit).toContainEqual({ id: LEGENDS_ITEMS.shark, amount: 6 });
     });
 
     test('the Shilo fight restock keeps an evaporated blessed bowl for the refill at the pool', () => {
@@ -1299,21 +1321,14 @@ describe('Legends journal', () => {
 });
 
 describe('acquireUnpoweredOrb Entrana contraband check', () => {
-    test('unequips and banks worn goldsmith gauntlets before leaving the bank for Entrana', async () => {
-        // Qualification 50678483750 s7 & s9 failed plan-59-legends-quest at 3044,3236: acquireGoldBars left
-        // goldsmith gauntlets (776, armour_hands) equipped, post-gold bank skipped unequipAll, and
-        // acquireUnpoweredOrb called unequipAll AFTER closeBankChecked — carrying 776 into inv so the
-        // Monk of Entrana rejected both sail attempts (monk_of_entrana.rs2:27).
+    // A quest handle that stands at an open bank. A stack of the bank with a count is one row, as on the server.
+    const atBank = (owned: Array<{ id: number; name: string; count: number }>, equipment: Array<{ id: number; name: string; slot: number }>) => {
         let tick = 0;
-        const bankItems: Array<{ id: number; name: string; count: number; slot: number }> = [
-            { id: LEGENDS_ITEMS.glassPipe, name: 'Glassblowing pipe', count: 1, slot: 0 },
-            { id: LEGENDS_ITEMS.bucket, name: 'Bucket', count: 12, slot: 1 },
-            { id: LEGENDS_ITEMS.coins, name: 'Coins', count: 32895, slot: 2 },
-        ];
+        const bankItems = owned.map((i, slot) => ({ ...i, slot }));
         const state: any = {
             player: { worldX: 3269, worldZ: 3167, level: 0 },
             inventory: [] as Array<{ id: number; name: string; count: number; slot: number }>,
-            equipment: [{ id: LEGENDS_ITEMS.goldsmithGauntlets, name: 'Goldsmith gauntlets', slot: 9 }],
+            equipment,
             bank: { isOpen: true, items: bankItems },
             nearbyLocs: [
                 { id: 2213, name: 'Bank booth', x: 3269, z: 3166, distance: 1, optionsWithIndex: [{ text: 'Use-quickly', opIndex: 2 }] },
@@ -1442,14 +1457,77 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             waitUntil: async (pred: () => boolean) => { tick++; return pred(); },
             fail: async (msg: string) => { throw new Error(msg); },
         };
+        return { q, state, bankItems, addInv, rmInv, sail: () => ({ inv: sailCheckInv, worn: sailCheckWorn }), end: () => listeners.clear() };
+    };
+
+    test('unequips and banks worn goldsmith gauntlets before leaving the bank for Entrana', async () => {
+        // Qualification 50678483750 s7 & s9 failed plan-59-legends-quest at 3044,3236: acquireGoldBars left
+        // goldsmith gauntlets (776, armour_hands) equipped, post-gold bank skipped unequipAll, and
+        // acquireUnpoweredOrb called unequipAll AFTER closeBankChecked — carrying 776 into inv so the
+        // Monk of Entrana rejected both sail attempts (monk_of_entrana.rs2:27).
+        const { q, bankItems, sail, end } = atBank([
+            { id: LEGENDS_ITEMS.glassPipe, name: 'Glassblowing pipe', count: 1 },
+            { id: LEGENDS_ITEMS.bucket, name: 'Bucket', count: 12 },
+            { id: LEGENDS_ITEMS.coins, name: 'Coins', count: 32895 },
+        ], [{ id: LEGENDS_ITEMS.goldsmithGauntlets, name: 'Goldsmith gauntlets', slot: 9 }]);
         const bank = { [LEGENDS_ITEMS.glassPipe]: 1, [LEGENDS_ITEMS.bucket]: 12, [LEGENDS_ITEMS.coins]: 32895 };
         try {
             await expect(acquireUnpoweredOrb(q, bank)).rejects.toThrow('SAIL_CLEAN_REACHED');
-            expect(sailCheckWorn).toEqual([]);
-            expect(sailCheckInv).not.toContain(LEGENDS_ITEMS.goldsmithGauntlets);
+            expect(sail().worn).toEqual([]);
+            expect(sail().inv).not.toContain(LEGENDS_ITEMS.goldsmithGauntlets);
             expect(bankItems.find((b) => b.id === LEGENDS_ITEMS.goldsmithGauntlets)?.count).toBe(1);
         } finally {
-            listeners.clear();
+            end();
+        }
+    });
+
+    test('a stop past the magic gate makes a second orb, and the gear is on again after it', async () => {
+        const scimitar = { id: LEGENDS_ITEMS.scim, name: 'Rune scimitar', count: 1 };
+        const { q, state, bankItems, addInv, rmInv, end } = atBank([
+            { id: LEGENDS_ITEMS.glassPipe, name: 'Glassblowing pipe', count: 1 },
+            { id: LEGENDS_ITEMS.moltenGlass, name: 'Molten glass', count: 1 },
+            { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
+            scimitar,
+        ], []);
+        q.useOnItem = async () => { state.modalInterface = 1; };
+        const direct = q.s.direct;
+        q.s.direct = async (cmd: any) => {
+            if (cmd.type === 'clickComponent' && state.modalInterface === 1) {
+                state.modalInterface = -1;
+                rmInv(LEGENDS_ITEMS.moltenGlass, 1);
+                addInv(LEGENDS_ITEMS.orb, 1, 'Unpowered orb');
+            }
+            return direct(cmd);
+        };
+        q.s.sdk.getSkill = () => ({ baseLevel: 99, level: 99 });
+        q.s.bot.equipItem = async (item: any) => {
+            rmInv(item.id, 1);
+            state.equipment.push({ id: item.id, name: item.name, slot: 3 });
+            return { success: true };
+        };
+        const held = (id: number) => state.inventory.filter((i: any) => i.id === id).length;
+        try {
+            await soloOrbForCaves(q);
+            expect(held(LEGENDS_ITEMS.orb)).toBe(1);
+            expect(state.equipment.map((e: any) => e.id)).toEqual([scimitar.id]);
+            expect(state.bank.isOpen).toBe(false);
+            // With the orb in the pack and the gear on there is nothing left to do.
+            const before = JSON.stringify([state.inventory, bankItems]);
+            await soloOrbForCaves(q);
+            expect(JSON.stringify([state.inventory, bankItems])).toBe(before);
+        } finally {
+            end();
+        }
+    });
+
+    test('a banked orb needs no second one', async () => {
+        const { q, state, end } = atBank([{ id: LEGENDS_ITEMS.orb, name: 'Unpowered orb', count: 1 }], [{ id: LEGENDS_ITEMS.scim, name: 'Rune scimitar', slot: 3 }]);
+        try {
+            await soloOrbForCaves(q);
+            expect(state.inventory).toEqual([]);
+            expect(state.bank.isOpen).toBe(false);
+        } finally {
+            end();
         }
     });
 

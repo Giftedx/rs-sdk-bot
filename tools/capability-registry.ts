@@ -114,7 +114,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             { place: 'The capability search', kind: 'tool', files: ['tools/script-index.ts'] },
             { place: 'The loop screen', kind: 'tool', files: ['tools/now.ts'] },
             { place: 'Every agent brief', kind: 'tool', files: ['AGENTS.md'], match: 'tools/brief\\.ts' },
-            { place: 'The Owner ideas table of the plan', kind: 'tool', files: ['docs/plans/joined-plan.md'], match: 'capabilities:owner-ideas' },
+            { place: 'The Owner ideas table', kind: 'tool', files: ['research/capability-tables.md'], match: 'capabilities:owner-ideas' },
             { place: 'The search finds the owner words: plurals and paraphrase', kind: 'tool', files: ['tools/script-index.ts'], via: ['tools/capabilities.ts'] },
             { place: 'Codex briefs name the gate result', kind: 'tool', files: [] },
             { place: 'The rows of the older request register', kind: 'tool', files: ['research/owner-requests.md'], match: 'capabilities:owner-ideas-all' },

@@ -11,7 +11,7 @@ function containsItems(output:string,items= [green,black,note],size=32){for(cons
 const empty=()=>'',E=String,nf=String,gp=String,age=()=> '1m';
 
 test('held inventory and equipment render raw variant and noted IDs through the shared icon helper',()=>{
- const cell=html.slice(html.indexOf('function cell('),html.indexOf('function goalOf('));
+ const cell=html.slice(html.indexOf('function cell('),html.indexOf('function put('));
  const renderCell=run(`${cell};return cell;`,{icon,E,nf,qty:(n:number)=>['y',String(n)]});
  const itemCell=shell.slice(shell.indexOf('  function itemCell('),shell.indexOf('  // The combat level line'));
  const renderItem=run(`${itemCell};return itemCell;`,{icon,E,invTag:empty,statTip:empty,priceTip:empty,qty:empty,chargeTag:empty,idTag:empty});

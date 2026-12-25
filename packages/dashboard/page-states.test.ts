@@ -55,7 +55,7 @@ test('the Fleet page shows a waiting state, not zero counts, until the first sna
 });
 
 test('the connection label reads CONNECTING only before the first state and in the first 15 seconds',()=>{
- const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
+ const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#latest-gain').onclick"));
  const label=(state:unknown,lastReceived:number,now:number)=>{
   const hidden={textContent:'',className:'',title:''},visible={textContent:'',className:'connection',title:''};
   new Function('connected','lastReceived','S','document','$','performance',code+';connectionState();')(false,lastReceived,state,{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden,{now:()=>now});

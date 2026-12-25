@@ -43,8 +43,8 @@ export interface NeedFacts {
     stops?: readonly { file: string; text: string; owner: boolean }[] | null;
     /** The accounts whose open session refuses every live login (loginBlockers of worker-release.ts). */
     loginsRefusedBy?: readonly string[] | null;
-    /** `top`: the programs that use most of the CPU, each with its cores. */
-    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; floorGB?: number | null } | null;
+    /** `top`: the programs that use most of the CPU, each with its cores. `drive`: the drive of the main checkout, where the live runs write. */
+    host?: { cpu?: number | null; cores?: number; top?: readonly { name: string; cores: number }[]; freeGB?: number | null; floorGB?: number | null; drive?: { name: string; freeGB: number } | null } | null;
     /** `slow`: the dashboard runs, but it gave no answer in PAGE_WAIT_MS. */
     page?: 'up' | 'slow' | 'down' | null;
     /** The commits on master that the main checkout does not hold. `why`: the last word of the fleet agent on it. */
@@ -75,6 +75,8 @@ export const LIVE_MS = 15 * MIN, LIVE_AFTER_RUN_MS = 120 * MIN;
 export const CPU_HIGH = 90, FREE_MARGIN_GB = 1, PAGE_WAIT_MS = 3_000;
 /** The live runner starts a stage only with this much memory above the floor (live-runner.ts). With less, the run logs out. */
 export const RUN_MARGIN_GB = 0.5;
+/** The fleet writes about 0.5 GB a day and one worktree takes up to 1 GB, so this leaves days and not hours. */
+export const DRIVE_LOW_GB = 20;
 /** CI takes 82 s at the median, so an open pull request that rests this long waits for a person. */
 export const PR_RESTS_MS = 30 * MIN;
 
@@ -123,9 +125,12 @@ export function needs(f: NeedFacts, now: number): Need[] {
     const out: Need[] = [], add = (id: string, panel: NeedPanel, text: string) => out.push({ id, text, panel });
     const runs = runsInPlay(f.runs ?? []), playing = runs.find(r => r.state === 'playing');
     for (const r of runs) out.push(...runNeeds(r));
-    const { cpu, cores, top = [], freeGB, floorGB } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
+    const { cpu, cores, top = [], freeGB, floorGB, drive } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
     const low = freeGB != null && floorGB != null && freeGB < floorGB + FREE_MARGIN_GB, stopsAt = (floorGB ?? 0) + RUN_MARGIN_GB;
     if (low && playing) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free. ${playing.account} logs out at its next stage if that ${freeGB < stopsAt ? 'stays' : 'falls'} under ${stopsAt.toFixed(1)} GiB. Start nothing, and stop what you started and no longer need.`);
+
+    // The write of a log or a state file fails on a full drive, and a run that meets it can end.
+    if (drive && drive.freeGB < DRIVE_LOW_GB) add('drive', 'machine', `Drive ${drive.name} has only ${drive.freeGB.toFixed(1)} GiB free. A full drive can end each live run. Delete the worktrees of merged pull requests, by the rule in AGENTS.md.`);
 
     // Under a stop of the whole swarm the watchdog starts no controller, so these two rules then say nothing.
     const stopped = !!f.stops?.length, down = stopped ? [] : (f.controllers ?? []).filter(c => !c.up), saver = !stopped && !down.some(c => c.name === 'fleet-agent.ts');

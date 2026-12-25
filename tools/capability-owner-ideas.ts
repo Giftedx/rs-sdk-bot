@@ -27,11 +27,10 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "brother, why are you asking me. you have all the tools and abilities to find out the lowest tick way to the top of all the hiscore boards at the same time. your job is to find out and do it.", source: "owner, 56 messages on 14 days; owner-ideas audit" }],
         words: ["act boldly; decide and act without asking the owner", "agent-behaviour"],
         scope: "Every agent in every area: find the answer and act, run commands and accounts itself, ask only for a decision that changes the result.",
-        served: "`AGENTS.md` \"Complete authorized work\" and \"Ask only for a decision that changes the result\"; GLOSSARY.md \"Standing rule\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-mock-run-cut-then-continue.md`; `C:/Users/aggis/.claude/CLAUDE.md` \"Finish the whole task\"; `.claude/settings.json` allow list.",
+        served: "`AGENTS.md` \"Complete authorized work\" and \"Ask only for a decision that changes the result\"; GLOSSARY.md \"Standing rule\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-mock-run-cut-then-continue.md`; `~/.claude/CLAUDE.md` \"Finish the whole task\"; `.claude/settings.json` allow list.",
         modules: ["AGENTS.md", "GLOSSARY.md"],
         places: [
             { place: "Codex desktop sessions: approval prompts and questions (owner said it to Codex)", kind: "need-kind", files: [] },
-            { place: "Subagent briefs: no rule", kind: "need-kind", files: [] },
             { place: "No check flags a turn that ends with an answerable question", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-3", next: "Codex session config",
@@ -45,15 +44,12 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "research/ironman-run-lessons.md", "scripts/ironman-live-run/ready-gate.ts"],
         places: [
             { place: "no automatic review on a stage receipt: the review tool is run by hand", kind: "stage-row", files: [] },
-            { place: "ready-rows.json has 0 rows, so no reviewed stage is marked for MoreHaggis", kind: "stage-row", files: [] },
             { place: "savings for stages a run already passed have no queue to the next run (no file or tool found)", kind: "stage-row", files: [] },
             { place: "luck below 5%: no check (the audit prints odds but never flags low luck)", kind: "stage-row", files: [] },
             { place: "idle: no audit check", kind: "stage-row", files: [] },
             { place: "online waits: no audit check", kind: "stage-row", files: [] },
             { place: "contested resources: no audit check", kind: "stage-row", files: [] },
             { place: "faster methods: no audit check", kind: "stage-row", files: [] },
-            { place: "ready-rows.json \"rows\": {}: all 77 rows from cooks-assistant on are not ready, so MoreHaggis has no stage to play", kind: "stage-row", files: [] },
-            { place: "no MoreHaggis job in swarm.json (rg -i caber swarm.json finds none)", kind: "account", files: ["swarm.json"], via: ["tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "scripts/ironman-live-run/ready-gate.ts"] },
         ],
         check: "bun tools/brief.ts OI-4", next: "The next stage HaggisIron finishes.",
     },
@@ -109,7 +105,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "That's things that we've talked about or you've talked about, we mentioned in passing perhaps, that didn't ever get actioned. That's chat vapor. Please find and action all of them.", source: "owner, 43 messages on 6 days; owner-ideas audit" }],
         words: ["no chat vapour: action or close every item named in passing", "agent-behaviour"],
         scope: "Every item named in any session by the owner or the agent: actioned, delegated or closed with a cause.",
-        served: "Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-no-chat-vapor.md`; `research/owner-requests.md`; GLOSSARY.md \"chat vapor\" row; `C:/Users/aggis/.claude/scripts/owner-requests.py`.; `C:/Users/aggis/.claude/scripts/owner-requests.py`; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-audit-requests-from-transcript.md`.",
+        served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-no-chat-vapor.md`; `research/owner-requests.md`; GLOSSARY.md \"chat vapor\" row; `~/.claude/scripts/owner-requests.py`.; `~/.claude/scripts/owner-requests.py`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-audit-requests-from-transcript.md`.",
         modules: ["research/owner-requests.md", "GLOSSARY.md"],
         places: [
             { place: "Items the agent itself named: owner-requests.py lists owner messages only", kind: "need-kind", files: [] },
@@ -127,7 +123,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "push pull commit merge etc to get all changes and work sync'd on all possible platforms - then closing branches and deleting worktrees so we can start fresh with all work cleanly neatly tidily in order without losing work", source: "owner, 37 messages on 15 days; owner-ideas audit" }],
         words: ["no stranded work: sync, merge, then prune branches and worktrees", "dev-workflow-ci"],
         scope: "rs-sdk-bot branches, worktrees and stashes on every machine and side, and the branches of rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command.",
-        served: "No pruning tool in the repo. Rules only: AGENTS.md \"Several agents\" (worktree junction-safe delete steps); Owner decision OD-15 (prune merged-identical branches under M-39). `packages/core/src/worktree-setup.ts` sets up worktrees but does not clean them.; User skill `C:/Users/aggis/.claude/skills/catch-up` (read-only triage of a cold branch or PR). No project tool.",
+        served: "No pruning tool in the repo. Rules only: AGENTS.md \"Several agents\" (worktree junction-safe delete steps); Owner decision OD-15 (prune merged-identical branches under M-39). `packages/core/src/worktree-setup.ts` sets up worktrees but does not clean them.; User skill `~/.claude/skills/catch-up` (read-only triage of a cold branch or PR). No project tool.",
         modules: ["AGENTS.md", "packages/core/src/worktree-setup.ts"],
         places: [
             { place: "rs-sdk-bot now: 893 remote branches, 365 worktrees, 8 stashes (git branch -r, git worktree list, git stash list)", kind: "tool", files: [] },
@@ -146,7 +142,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i give you full permission to talk with the auto sessions", source: "owner, 35 messages on 13 days; owner-ideas audit" }],
         words: ["sessions coordinate directly; the owner never relays", "agent-behaviour"],
         scope: "Every local and cloud session, Claude and Codex, parent and child: message, brief and ask each other directly, share findings with the session that uses them, check what others already know.",
-        served: "Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-own-cross-session-coordination.md`; `AGENTS.md` \"Several agents\" (gh pr list, now.ts); `tools/now.ts` (open PRs line). Messaging is a harness feature (SendMessage, send_message), not project code.",
+        served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-own-cross-session-coordination.md`; `AGENTS.md` \"Several agents\" (gh pr list, now.ts); `tools/now.ts` (open PRs line). Messaging is a harness feature (SendMessage, send_message), not project code.",
         modules: ["AGENTS.md", "tools/now.ts"],
         places: [
             { place: "Codex sessions: no channel to Claude sessions", kind: "need-kind", files: [] },
@@ -173,11 +169,11 @@ export const OWNER_IDEAS: readonly Capability[] = [
         check: "bun tools/brief.ts OI-11", next: "scripts/measure/pk-spar-climb.ts: call the bench-budget estimate and refuse a climb over 10 minutes.",
     },
     {
-        id: "OI-12", title: "multi-hiscore speedrun: 21 boards timed separately on one logged-in clock", harm: 46,
+        id: "OI-12", title: "multi-hiscore speedrun: 22 boards timed separately on one logged-in clock", harm: 46,
         owner: [{ words: "this is a multi hiscore ironman speedrun, meaning ALL hiscores are being timed seperately finishing times all from the same single tick clock, every tick logged in counts on all hiscores until that board is completed (aka level 99 or all quests done)", source: "owner, 32 messages on 10 days; owner-ideas audit" }],
-        words: ["multi-hiscore speedrun: 21 boards timed separately on one logged-in clock", "ironman-route"],
-        scope: "All three Iron Man runs, the planner objective and every stage report.",
-        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
+        words: ["multi-hiscore speedrun: 22 boards timed separately on one logged-in clock", "ironman-route"],
+        scope: "Every Iron Man run, the planner objective and every stage report.",
+        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `tools/race.ts --lost` (the rows that cost a run the most board ticks: its ticks over our best clean pass, times the open boards); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
         modules: ["packages/planner/src/race-splits.ts", "tools/race-read.ts", "tools/live-rows.ts", "tools/race.ts", "packages/dashboard/race.js", "packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-schedule.ts", "packages/planner/src/ironman-hiscores.ts", "packages/planner/src/ironman-cli.ts", "packages/planner/src/rates.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"],
         places: [
             { place: "stage in play: tools/ironman-now.ts prints its board ticks, the finished boards of the run and the Overall forecast from the race", kind: "tool", files: ["tools/ironman-now.ts"], via: ["tools/race-read.ts"] },
@@ -192,10 +188,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i want YOU to be doing them yourself without me approving, you know what i will approve as the goals are clear.", source: "owner, 26 messages on 10 days; owner-ideas audit" }],
         words: ["delegate parallel subagents and sessions unasked", "agent-behaviour"],
         scope: "All project work by every agent (Claude main sessions, Codex, cloud sessions, Antigravity): split independent work into parallel subagents and sessions that do not overlap, start them without approval cards, gather context in parallel, and keep the controller as the one that watches, verifies and merges.",
-        served: "Memory note `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-delegate-sessions-unasked.md` (Claude main sessions only). `AGENTS.md` \"Several agents\": one branch and one worktree per change, lanes in `docs/plans/joined-plan.md`. No code dispatches agent work: the Codex and Claude task queue in packages/router was deleted in #1378 (commit 00f57381fb).",
+        served: "Memory note `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-delegate-sessions-unasked.md` (Claude main sessions only). `AGENTS.md` \"Several agents\": one branch and one worktree per change, lanes in `docs/plans/joined-plan.md`. No code dispatches agent work: the Codex and Claude task queue in packages/router was deleted in #1378 (commit 00f57381fb).",
         modules: ["AGENTS.md", "docs/plans/joined-plan.md"],
         places: [
-            { place: "AGENTS.md has no rule on subagents or delegation (rg subagent/start_session AGENTS.md docs/script-contract.md docs/fleet-operations.md GLOSSARY.md: 0 lines)", kind: "need-kind", files: [] },
             { place: "Codex sessions: they do not read Claude memory", kind: "need-kind", files: [] },
             { place: "0 of 125 Codex spawn_agent briefs name a gate item (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md))", kind: "need-kind", files: [] },
             { place: "Coordinator start_session and Agent briefs: no generated brief, so a brief narrows the scope (spotter brief, why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) C1)", kind: "need-kind", files: [] },
@@ -260,7 +255,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "everything must be optimized across the whole project", source: "owner, 22 messages on 11 days; owner-ideas audit" }],
         words: ["optimize everything, bench rival methods, keep cutting", "tick-efficiency"],
         scope: "All routes, scripts, tools and systems; for the Iron Man run every row's method against its rivals.",
-        served: "Bench cases `scripts/measure/aio-bench-cases.ts`; `packages/planner/src/haggis-cli.ts --levers`; row evidence strings in `scripts/ironman-live-run/plan-stages.ts`; the master guide the Autonomous Ironman Master Guide.; `scripts/measure/aio-bench-cases.ts`, `tools/hosted-bench.ts`, `tools/experiment-ledger.ts`; `AGENTS.md` look-before-you-build item 3; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-measure-then-take-wins.md`.; `tools/tick-waste.ts` (waste per script family from ledger lines); `tools/feedback-budget.ts` (CI telemetry); BENCH_TRACE in `scripts/measure/bench-exec.ts`; `tools/route-impact.ts`.",
+        served: "Bench cases `scripts/measure/aio-bench-cases.ts`; `packages/planner/src/haggis-cli.ts --levers`; row evidence strings in `scripts/ironman-live-run/plan-stages.ts`; the master guide the Autonomous Ironman Master Guide.; `scripts/measure/aio-bench-cases.ts`, `tools/hosted-bench.ts`, `tools/experiment-ledger.ts`; `AGENTS.md` look-before-you-build item 3; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-measure-then-take-wins.md`.; `tools/tick-waste.ts` (waste per script family from ledger lines); `tools/feedback-budget.ts` (CI telemetry); BENCH_TRACE in `scripts/measure/bench-exec.ts`; `tools/route-impact.ts`.",
         modules: ["scripts/measure/aio-bench-cases.ts", "packages/planner/src/haggis-cli.ts", "scripts/ironman-live-run/plan-stages.ts", "docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md", "tools/hosted-bench.ts", "tools/experiment-ledger.ts", "AGENTS.md", "tools/tick-waste.ts", "tools/feedback-budget.ts", "scripts/measure/bench-exec.ts", "tools/route-impact.ts"],
         places: [
             { place: "rows whose evidence is a research note or board file, not a bench: plague-city and biohazard (research/quest-points-board.md), underground-pass, dwarf-cannon and sea-slug (haggis-boards.json)", kind: "need-kind", files: ["research/quest-points-board.md"], via: ["scripts/measure/aio-bench-cases.ts", "packages/planner/src/haggis-cli.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/hosted-bench.ts", "tools/experiment-ledger.ts", "tools/tick-waste.ts", "tools/feedback-budget.ts", "scripts/measure/bench-exec.ts", "tools/route-impact.ts"] },
@@ -280,7 +275,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Trust tiers (experimental, practice_passed, live_proven) in `packages/brain/src/catalog.ts` (trustMeetsMinimum filters Fleet Brain activities); the ready gate `scripts/ironman-live-run/ready-gate.ts` with `scripts/ironman-live-run/ready-rows.json` (live-runner.ts --ready-only, read by `tools/ironman-stage-review.ts` and `scripts/ironman-live-run/chain.ts`); `packages/practice/src/rehearse.ts`; `packages/practice/src/prove.ts`.; `scripts/measure/route-chain.ts` with IRONMAN_PLAN_STAGES (`scripts/measure/route-cases.ts`); `scripts/ironman-live-run/session-plan.ts` (same edge decisions live and practice); STAGE_GUARDS in `scripts/ironman-live-run/plan-stages.ts`; bench check in `tools/ironman-stage-audit.ts`; the practice field of `scripts/ironman-live-run/ready-rows.json`.",
         modules: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"],
         places: [
-            { place: "scripts/ironman-live-run/ready-rows.json has 0 rows, so no plan row is marked practice-proved", kind: "tool", files: [] },
             { place: "MoreHaggis has no swarm.json job that runs live-runner.ts --ready-only", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"] },
             { place: "HaggisIron and IronKilt live-runner jobs in swarm.json run without the ready gate", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/catalog.ts", "scripts/ironman-live-run/ready-gate.ts", "tools/ironman-stage-review.ts", "scripts/ironman-live-run/chain.ts", "packages/practice/src/rehearse.ts", "packages/practice/src/prove.ts", "scripts/measure/route-chain.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/session-plan.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"] },
             { place: "live-runner.ts prints \"trace and repair on practice before a retry\" but does not check for a practice proof before the retry", kind: "tool", files: [] },
@@ -310,7 +304,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "keep watching both and fix anything that wastes ticks", source: "owner, 25 messages on 3 days; owner-ideas audit" }],
         words: ["keep watching the live Iron Man runs and fix tick waste", "agent-behaviour"],
         scope: "Every live Iron Man run (HaggisIron, IronKilt, MoreHaggis) at all times: watch, find tick waste and fix it without more waste.",
-        served: "`tools/ironman-now.ts` (now.ts line), `tools/ironman-stage-audit.ts`, `scripts/ironman-live-run/live-watch.ts`, `scripts/ironman-live-run/repeat-failure.ts`, `packages/fleet/src/live-repair.ts`; GLOSSARY.md \"keep watching both\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md`.",
+        served: "`tools/ironman-now.ts` (now.ts line), `tools/ironman-stage-audit.ts`, `scripts/ironman-live-run/live-watch.ts`, `scripts/ironman-live-run/repeat-failure.ts`, `packages/fleet/src/live-repair.ts`; GLOSSARY.md \"keep watching both\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md`.",
         modules: ["tools/ironman-now.ts", "tools/ironman-stage-audit.ts", "scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/repeat-failure.ts", "packages/fleet/src/live-repair.ts", "GLOSSARY.md"],
         places: [
             { place: "A run that does not log in: no alert reaches the agent (owner caught HaggisIron not logging in)", kind: "need-kind", files: [] },
@@ -324,7 +318,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "perfect actions, perfect ticks, perfect packets. deep and wide tick manipulation as often as possible and always optimized.", source: "owner, 19 messages on 7 days; owner-ideas audit" }],
         words: ["perfect ticks, actions and packets in every stage", "tick-efficiency"],
         scope: "Every stage of every Iron Man run, and the shared workers they use.",
-        served: "`packages/core/src/tick-record.ts` (per-tick record); action combos on the `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-watch.ts`; `tools/learn.ts`; `packages/core/src/bank-fast.ts`; `tools/ironman-stage-review.ts`.; `tools/ironman-stage-audit.ts` (waste in open stages, shown by `tools/now.ts`), `tools/tick-waste.ts`; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md` (standing stage checklist).",
+        served: "`packages/core/src/tick-record.ts` (per-tick record); action combos on the `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-watch.ts`; `tools/learn.ts`; `packages/core/src/bank-fast.ts`; `tools/ironman-stage-review.ts`.; `tools/ironman-stage-audit.ts` (waste in open stages, shown by `tools/now.ts`), `tools/tick-waste.ts`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md` (standing stage checklist).",
         modules: ["packages/core/src/tick-record.ts", "scripts/ironman-live-run/live-watch.ts", "tools/learn.ts", "packages/core/src/bank-fast.ts", "tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "tools/now.ts", "tools/tick-waste.ts"],
         places: [
             { place: "no packet count per stage in tools/ironman-stage-review.ts or tools/ironman-stage-audit.ts", kind: "need-kind", files: [] },
@@ -352,7 +346,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we have a LOT of existing scripts they might not be named what you expect but we have most of the game now scripted - please always check existing scripts", source: "owner, 18 messages on 10 days; owner-ideas audit" }],
         words: ["check existing scripts and research first; reuse, do not reinvent", "agent-behaviour"],
         scope: "Every agent (Claude, Codex, cloud, Antigravity, subagents) before any script, bench case, route, tool, brief or plan: search existing and ported scripts and research and start from them.",
-        served: "`AGENTS.md` \"Look before you build\"; `tools/script-index.ts` (--capability); `tools/task-map.test.ts`; `research/INDEX.md`, `research/project-use-map.md`; `tools/check-architecture.ts` (CI); memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-check-existing-scripts-first.md`; user skill `C:/Users/aggis/.claude/skills/explore-then-scope`.; `tools/script-index.ts` (--capability prints Owner words and task map rows); `tools/task-map.test.ts`; GLOSSARY.md Owner words; docs/script-contract.md \"Choose and reuse\"; `tools/check-architecture.ts` (scripts/route files must be named by code).; `scripts/ironman-live-run/plan-stages.ts`, `scripts/measure/route-cases.ts` (canonical ironman-plan-stages), `scripts/ironman-live-run/live-runner.ts`, `tools/route-impact.ts`; `AGENTS.md` look-before-you-build item 2.",
+        served: "`AGENTS.md` \"Look before you build\"; `tools/script-index.ts` (--capability); `tools/task-map.test.ts`; `research/INDEX.md`, `research/project-use-map.md`; `tools/check-architecture.ts` (CI); memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-check-existing-scripts-first.md`; user skill `~/.claude/skills/explore-then-scope`.; `tools/script-index.ts` (--capability prints Owner words and task map rows); `tools/task-map.test.ts`; GLOSSARY.md Owner words; docs/script-contract.md \"Choose and reuse\"; `tools/check-architecture.ts` (scripts/route files must be named by code).; `scripts/ironman-live-run/plan-stages.ts`, `scripts/measure/route-cases.ts` (canonical ironman-plan-stages), `scripts/ironman-live-run/live-runner.ts`, `tools/route-impact.ts`; `AGENTS.md` look-before-you-build item 2.",
         modules: ["AGENTS.md", "tools/script-index.ts", "tools/task-map.test.ts", "research/INDEX.md", "research/project-use-map.md", "tools/check-architecture.ts", "GLOSSARY.md", "docs/script-contract.md", "scripts/ironman-live-run/plan-stages.ts", "scripts/measure/route-cases.ts", "scripts/ironman-live-run/live-runner.ts", "tools/route-impact.ts"],
         places: [
             { place: "--capability ran in 3 of 30 main sessions and 4 of 208 subagents since #2123 (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md))", kind: "need-kind", files: [] },
@@ -474,7 +468,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-30", title: "every logged-in tick does something (no idle, no waste)", harm: 35,
         owner: [{ words: "each and every single tick spent logged in MUST be spent wisely", source: "owner, 18 messages on 8 days; owner-ideas audit" }],
         words: ["every logged-in tick does something (no idle, no waste)", "tick-efficiency"],
-        scope: "All three Iron Man runs (MoreHaggis, HaggisIron, IronKilt), every one of the 77 rows of the planner order, and (owner) every logged-in fleet account on every plan.",
+        scope: "Every Iron Man run, every row of the planner order, and (owner) every logged-in fleet account on every plan.",
         served: "`scripts/ironman-live-run/live-watch.ts` computes the idle share and the STALL_HIGH_IDLE code on each `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-runner.ts` (every live Iron Man stage). `tools/ironman-now.ts` shows the idle share of each live stage on the `bun tools/now.ts` line. `packages/core/src/wait-offline.ts` moves waits longer than a relog off line (called through `scripts/ironman-live-run/plan-row-live.ts`). `packages/core/src/walk/early-walk.ts` walks while a plan searches. `packages/workers/src/wait-filler.ts` fills waits.",
         modules: ["scripts/ironman-live-run/live-watch.ts", "scripts/ironman-live-run/live-runner.ts", "tools/ironman-now.ts", "tools/now.ts", "packages/core/src/wait-offline.ts", "scripts/ironman-live-run/plan-row-live.ts", "packages/core/src/walk/early-walk.ts", "packages/workers/src/wait-filler.ts"],
         places: [
@@ -491,7 +485,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "how else can you self improve, find other flaws with the way you work and fix them foucus on meta improvements and improving existing rules, guides and procedures", source: "owner, 20 messages on 4 days; owner-ideas audit" }],
         words: ["self-improve the agents' workflow, rules and setup", "agent-behaviour"],
         scope: "Every agent's way of working: rules, guides, tools, harness and setup for Claude Code, Codex and Antigravity; each fix proved by a real workflow.",
-        served: "`scripts/claude-settings.test.ts` (tests `.claude/settings.json`); `tools/check-architecture.ts` in CI; user skills `C:/Users/aggis/.claude/skills/reflect` and the setup-audit plugin; `C:/Users/aggis/.claude/SCAFFOLDING-GUIDE.md`.",
+        served: "`scripts/claude-settings.test.ts` (tests `.claude/settings.json`); `tools/check-architecture.ts` in CI; user skills `~/.claude/skills/reflect` and the setup-audit plugin; `~/.claude/SCAFFOLDING-GUIDE.md`.",
         modules: ["scripts/claude-settings.test.ts", "tools/check-architecture.ts"],
         places: [
             { place: "No check measures whether a rule is followed: gate use was counted only once, in a.practice scan (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) table A)", kind: "need-kind", files: [] },
@@ -552,7 +546,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "speed is they key. learn more so you can do more, fast.", source: "owner, 19 messages on 6 days; owner-ideas audit" }],
         words: ["speed is the key", "agent-behaviour"],
         scope: "All agent loops, checks, benches and account progress; the time from an owner request to its useful result.",
-        served: "CI latency caps: `tools/feedback-budget.ts` with `tools/feedback-budget.json` in `.github/workflows/ci.yml`; per-test caps `tools/test-budget.json` (`tools/test-budget.ts`). `AGENTS.md` \"Keep the loop fast\". Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-bench-ten-minute-max.md`, `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-fast-dev-loop-tests.md`.",
+        served: "CI latency caps: `tools/feedback-budget.ts` with `tools/feedback-budget.json` in `.github/workflows/ci.yml`; per-test caps `tools/test-budget.json` (`tools/test-budget.ts`). `AGENTS.md` \"Keep the loop fast\". Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-bench-ten-minute-max.md`, `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-fast-dev-loop-tests.md`.",
         modules: ["tools/feedback-budget.ts", ".github/workflows/ci.yml", "tools/test-budget.ts", "AGENTS.md"],
         places: [
             { place: "Time from an owner request to its merged and live result: no tool measures it", kind: "need-kind", files: [] },
@@ -600,7 +594,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "so we have what like 30 minutes of just waiting now, seems like you could be doing something else thats worthwhile whilst that runs in the background, no?", source: "owner, 15 messages on 8 days; owner-ideas audit" }],
         words: ["never idle; do other work while a job runs", "agent-behaviour"],
         scope: "Every agent turn and every wait on a hosted run, bench, CI job or session: start the next useful work at once, notice a finished job at once, no blind wait timers.",
-        served: "Rules only: `AGENTS.md` \"Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-always-improving.md`; `C:/Users/aggis/.claude/CLAUDE.md` \"Finish the whole task\". No code.",
+        served: "Rules only: `AGENTS.md` \"Start a slow hosted step once and work on another item until it finishes. Collect results with bounded harness waits\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-always-improving.md`; `~/.claude/CLAUDE.md` \"Finish the whole task\". No code.",
         modules: ["AGENTS.md"],
         places: [
             { place: "Coordinator wait timers: a 31-minute wait timer (owner: \"that wait timer ran for 31mins thats why i reprompted you\")", kind: "need-kind", files: [] },
@@ -700,7 +694,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i want codex and claude continuously working together, taking jobs from the same queue and making actual game progress without waiting for me", source: "owner, 19 messages on 3 days; owner-ideas audit" }],
         words: ["hands-off coordinator loop with one shared Codex and Claude queue", "agent-behaviour"],
         scope: "Plan, build, test and combine scripts, create accounts and pick the next best task by whole-game thinking, for bots and for Codex and Claude agents, without the owner.",
-        served: "Bots: Fleet Brain `packages/brain/src/scheduler.ts`, `packages/fleet/src/brain-runtime.ts`, `packages/fleet/src/swarm.ts`, `packages/fleet/src/fleet-agent.ts`. Agents: built as packages/router (the director with one claimed task queue) and deleted in #1378; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-planner-refusal-rate.md` says the LLM planner is retired.",
+        served: "Bots: Fleet Brain `packages/brain/src/scheduler.ts`, `packages/fleet/src/brain-runtime.ts`, `packages/fleet/src/swarm.ts`, `packages/fleet/src/fleet-agent.ts`. Agents: built as packages/router (the director with one claimed task queue) and deleted in #1378; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-planner-refusal-rate.md` says the LLM planner is retired.",
         modules: ["packages/brain/src/scheduler.ts", "packages/fleet/src/brain-runtime.ts", "packages/fleet/src/swarm.ts", "packages/fleet/src/fleet-agent.ts"],
         places: [
             { place: "Codex and Claude agent work: no shared queue now", kind: "need-kind", files: [] },
@@ -742,7 +736,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "Memory note feedback-gold-is-replaceable.md. GE buyer: `packages/workers/src/market/ge-buy.ts`. Acquire resolver: `packages/brain/src/acquire.ts`.; Goal rule: AGENTS.md goals (\"Gold and helper levels count only when they supply a route, unlock, kit, or specialist win\"). Coin float per account: `packages/brain/src/acquire.ts` (DEFAULT_OPERATING_COIN_FLOAT). Gear payback by acquisition ticks: `packages/brain/src/planner.ts`.",
         modules: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "AGENTS.md", "packages/brain/src/planner.ts"],
         places: [
-            { place: "AGENTS.md has no \"gold is replaceable\" rule", kind: "need-kind", files: [] },
             { place: "only a memory note holds it (other agents and Codex do not read it)", kind: "need-kind", files: [] },
             { place: "gang squad kit gaps (scripts/squad-ready.ts) are not bought", kind: "need-kind", files: ["scripts/squad-ready.ts"], via: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "packages/brain/src/planner.ts"] },
             { place: "army roster accounts in swarm.json have no kit purchase job", kind: "account", files: ["swarm.json"], via: ["packages/workers/src/market/ge-buy.ts", "packages/brain/src/acquire.ts", "packages/brain/src/planner.ts"] },
@@ -801,7 +794,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/brain/src/planner.ts", "packages/brain/src/acquire.ts", "packages/core/src/owner-goals.ts", "tools/gear.ts"],
         places: [
             { place: "no code ranks collection targets by item value or rarity (rg -i \"high.?value/rare\" packages/brain/src: no hit)", kind: "need-kind", files: [] },
-            { place: "swarm.json enables only IronHaggis, IronKilt and HaggisIron", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/planner.ts", "packages/brain/src/acquire.ts", "packages/core/src/owner-goals.ts", "tools/gear.ts"] },
             { place: "no fleet account has a collection job", kind: "need-kind", files: [] },
             { place: "the 10 swarm.json army accounts (Bigchopper, Masterbaiter, Mightyrod, NabTheKnob, Wandwaver, mmsmk1232, TrouserSnake, Knightstick, Deeppockets, UnderMyKilt) have no job", kind: "account", files: ["swarm.json"], via: ["packages/brain/src/planner.ts", "packages/brain/src/acquire.ts", "packages/core/src/owner-goals.ts", "tools/gear.ts"] },
             { place: "no worker in packages/workers/src targets rare drops (for example dragon items) as a collection goal", kind: "need-kind", files: [] },
@@ -828,7 +820,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i keep telling you its approved and to do it all", source: "owner, 12 messages on 3 days; owner-ideas audit" }],
         words: ["standing approval means do it all", "agent-behaviour"],
         scope: "Every owner approval of a list: every item done, not re-listed or handed back.",
-        served: "Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-standing-approval-do-it-all.md`; `AGENTS.md` \"Carry forward explicit authorization\"; GLOSSARY.md \"Standing rule\".",
+        served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-standing-approval-do-it-all.md`; `AGENTS.md` \"Carry forward explicit authorization\"; GLOSSARY.md \"Standing rule\".",
         modules: ["AGENTS.md", "GLOSSARY.md"],
         places: [
             { place: "Codex sessions: memory note does not reach them", kind: "need-kind", files: [] },
@@ -842,7 +834,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "if we actually had done it properly to start with and you updated where ever it is you check (maybe you never check it feels like that anyway) so that you dont act like a goldfish with learning disabi", source: "owner, 6 messages on 2 days; owner-ideas audit" }],
         words: ["build each owner idea for its whole scope and record it where agents look", "agent-behaviour"],
         scope: "Every owner idea in every area: designed with no gaps, built for its whole scope the first time, a better method found for one place applied everywhere it fits, and the scope kept where every agent looks before work.",
-        served: "`docs/plans/joined-plan.md` \"Owner ideas\" table (one row, OI-1; PR #2643 merged); `tools/task-map.test.ts` (rows name code that exists); `tools/script-index.ts` --capability; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-forgotten-ideas.md`.; GLOSSARY.md \"Owner words\" table, `tools/script-index.ts` (--capability; reads the Owner ideas table as OWNER_IDEAS_FILE), `tools/task-map.test.ts`, `docs/script-contract.md` \"Choose and reuse\", AGENTS.md \"Look before you build\".",
+        served: "`research/capability-tables.md` \"Owner ideas\" table; `tools/task-map.test.ts` (rows name code that exists); `tools/script-index.ts` --capability; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-forgotten-ideas.md`.; GLOSSARY.md \"Owner words\" table, `tools/script-index.ts` (--capability; reads the Owner ideas table as OWNER_IDEAS_FILE), `tools/task-map.test.ts`, `docs/script-contract.md` \"Choose and reuse\", AGENTS.md \"Look before you build\".",
         modules: ["docs/plans/joined-plan.md", "tools/task-map.test.ts", "tools/script-index.ts", "GLOSSARY.md", "docs/script-contract.md", "AGENTS.md"],
         places: [
             { place: "The table has 1 row (OI-1)", kind: "need-kind", files: [] },
@@ -851,7 +843,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "tools/task-map.test.ts checks one direction only (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) R6)", kind: "need-kind", files: [] },
             { place: "tools/script-index.ts --capability matches literal substrings: \"spotters\", \"busy resources\", \"contested\" give 0 rows (why-fixes-failed (.practice/owner-ideas-audit/why-fixes-failed.md) C2)", kind: "need-kind", files: [] },
             { place: "Coordinator and Codex briefs: no generated brief carries the row", kind: "need-kind", files: [] },
-            { place: "tools/now.ts shows no unserved places", kind: "tool", files: ["tools/now.ts"], via: ["tools/task-map.test.ts", "tools/script-index.ts"] },
             { place: "The Owner ideas table is only on branch claude/owner-ideas, not on master", kind: "need-kind", files: [] },
             { place: "No gate runs script-index before a build: user hooks exit early in this project (memory reference-hooks-off-in-project.md) and tools/check-architecture.ts has no such rule", kind: "tool", files: ["tools/check-architecture.ts"], via: ["tools/task-map.test.ts", "tools/script-index.ts"] },
             { place: "Memory notes that carry this rule are not loaded by Codex or cloud agents", kind: "need-kind", files: [] },
@@ -957,7 +948,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "im going to bed but i want you to KEEP going on doing important meaningful tasks while i sleep", source: "owner, 12 messages on 7 days; owner-ideas audit" }],
         words: ["keep working and monitoring while the owner sleeps", "agent-behaviour"],
         scope: "Every unattended period: agents keep doing useful work; every system, account, bot and script is watched and repaired.",
-        served: "`packages/fleet/src/watchdog.ts`, `packages/fleet/src/watchdog-install.ts`, `packages/fleet/src/live-repair.ts`; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-heartbeats-cost-weekly-limit.md`.",
+        served: "`packages/fleet/src/watchdog.ts`, `packages/fleet/src/watchdog-install.ts`, `packages/fleet/src/live-repair.ts`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-heartbeats-cost-weekly-limit.md`.",
         modules: ["packages/fleet/src/watchdog.ts", "packages/fleet/src/watchdog-install.ts", "packages/fleet/src/live-repair.ts"],
         places: [
             { place: "Agent work while the owner is away: no queue drives it", kind: "need-kind", files: [] },
@@ -1082,10 +1073,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "i want you to action all the problems it highlighted after you confirmed them yourself.", source: "owner, 10 messages on 2 days; owner-ideas audit" }],
         words: ["confirm review findings before acting on them", "agent-behaviour"],
         scope: "Every outside review or agent audit (Gemini waves, subagent findings): confirm each in the code, then fix it.",
-        served: "User skill `C:/Users/aggis/.claude/skills/verify-findings`; `C:/Users/aggis/.claude/CLAUDE.md` names /verify-findings.",
+        served: "User skill `~/.claude/skills/verify-findings`; `~/.claude/CLAUDE.md` names /verify-findings.",
         modules: [],
         places: [
-            { place: "AGENTS.md: no rule", kind: "need-kind", files: [] },
             { place: "Codex sessions", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-72", next: "The next review wave",
@@ -1123,7 +1113,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "you are not doing much actual checking of what the project covered and worked so hard to optimize when it comes to end to end ironman runs", source: "owner, 7 messages on 6 days; owner-ideas audit" }],
         words: ["read the code, history and current state before claims", "agent-behaviour"],
         scope: "Every agent claim, plan or report: read the code, commits, PRs and current state (closed apps, finished sessions) first.",
-        served: "`tools/now.ts` (current state); `AGENTS.md` \"Verify current state before acting\"; `C:/Users/aggis/.claude/CLAUDE.md` \"Abstain before guessing\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-evidence-before-claims.md`.",
+        served: "`tools/now.ts` (current state); `AGENTS.md` \"Verify current state before acting\"; `~/.claude/CLAUDE.md` \"Abstain before guessing\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-evidence-before-claims.md`.",
         modules: ["tools/now.ts", "AGENTS.md"],
         places: [
             { place: "Project history: no tool prints earlier commits and PRs on a topic", kind: "need-kind", files: [] },
@@ -1158,7 +1148,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "AGENTS.md: no restate rule", kind: "need-kind", files: [] },
             { place: "Codex sessions", kind: "need-kind", files: [] },
         ],
-        check: "bun tools/brief.ts OI-77", next: "docs/plans/joined-plan.md \"Owner ideas\" rows",
+        check: "bun tools/brief.ts OI-77", next: "research/capability-tables.md \"Owner ideas\" rows",
     },
     {
         id: "OI-78", title: "GE smart merchant with market data (low bids, beat rival merchants)", harm: 21,
@@ -1265,7 +1255,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "why have you stopped when you have full access, full permission and a clear goal?", source: "owner, 9 messages on 5 days; owner-ideas audit" }],
         words: ["never stop while the goal is clear; finish every batch", "agent-behaviour"],
         scope: "Every agent and every multi-item task (all batches, all accounts, all routes): keep working to the end, never stop after the first successes or at a list of blockers.",
-        served: "Rules only: `C:/Users/aggis/.claude/CLAUDE.md` \"Finish the whole task\"; `AGENTS.md` \"Complete authorized work\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-mock-run-cut-then-continue.md`.",
+        served: "Rules only: `~/.claude/CLAUDE.md` \"Finish the whole task\"; `AGENTS.md` \"Complete authorized work\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-mock-run-cut-then-continue.md`.",
         modules: ["AGENTS.md"],
         places: [
             { place: "Codex sessions: the user CLAUDE.md and memory do not reach them (owner to Codex: \"don't stop after one batch\")", kind: "need-kind", files: [] },
@@ -1333,7 +1323,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "can you make it as few words as possible only whats needed to be a short paragraph of information rich dense elegant goal", source: "owner, 8 messages on 5 days; owner-ideas audit" }],
         words: ["short, dense goals and reports in simple words", "agent-behaviour"],
         scope: "Goal prompts, briefs, rules and every report to the owner.",
-        served: "`tools/check-no-diary.ts` (CI); `AGENTS.md` \"Knowledge\"; `C:/Users/aggis/.claude/CLAUDE.md` \"Brevity over ceremony\" and \"Writing\"; user skill `C:/Users/aggis/.claude/skills/technical-english`.",
+        served: "`tools/check-no-diary.ts` (CI); `AGENTS.md` \"Knowledge\"; `~/.claude/CLAUDE.md` \"Brevity over ceremony\" and \"Writing\"; user skill `~/.claude/skills/technical-english`.",
         modules: ["tools/check-no-diary.ts", "AGENTS.md"],
         places: [
             { place: "Chat reports to the owner: no check", kind: "need-kind", files: [] },
@@ -1707,13 +1697,13 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "make the joined plan then start executing it.", source: "owner, 4 messages on 3 days; owner-ideas audit" }],
         words: ["one joined plan, then execute it", "knowledge-research"],
         scope: "All goals in one plan that every agent reads, follows in order and executes.",
-        served: "`docs/plans/joined-plan.md` (AGENTS.md first paragraph points every agent to it; `tools/script-index.ts` reads its Owner ideas section as OWNER_IDEAS_FILE).",
-        modules: ["docs/plans/joined-plan.md", "AGENTS.md", "tools/script-index.ts"],
+        served: "`docs/plans/joined-plan.md` (the first paragraph of AGENTS.md points every agent to it).",
+        modules: ["docs/plans/joined-plan.md", "AGENTS.md"],
         places: [
-            { place: "Separate plan files beside it: `docs/plans/project-goal.md`, `docs/plans/fleet-brain-architecture.md`, `docs/plans/collection-plan.json`", kind: "need-kind", files: ["docs/plans/project-goal.md", "docs/plans/fleet-brain-architecture.md"], via: ["tools/script-index.ts"] },
+            { place: "Separate plan files beside it: `docs/plans/fleet-brain-architecture.md`, `docs/plans/collection-plan.json`", kind: "need-kind", files: ["docs/plans/fleet-brain-architecture.md"] },
             { place: "Fleet Brain demand priorities in `packages/brain/` are a second priority source that does not read the plan", kind: "need-kind", files: [] },
         ],
-        check: "bun tools/brief.ts OI-118", next: "Merge the Owner ideas table from branch claude/owner-ideas into docs/plans/joined-plan.md on master.",
+        check: "bun tools/brief.ts OI-118", next: "docs/plans/joined-plan.md: one plan for the agents and the Fleet Brain.",
     },
     {
         id: "OI-119", title: "share items and gold across fleet sides", harm: 15,
@@ -1860,7 +1850,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "it passed and it is green... but you have not done anything, why lie? merge it now.", source: "owner, 3 messages on 2 days; owner-ideas audit" }],
         words: ["no false claims of progress or timing", "agent-behaviour"],
         scope: "Every agent report and promise (progress, timings, proofs).",
-        served: "Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-evidence-before-claims.md`; `AGENTS.md` step 5; `C:/Users/aggis/.claude/CLAUDE.md` \"Verify your work\" and \"Evidence levels\".",
+        served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-evidence-before-claims.md`; `AGENTS.md` step 5; `~/.claude/CLAUDE.md` \"Verify your work\" and \"Evidence levels\".",
         modules: ["AGENTS.md"],
         places: [
             { place: "No check on report claims", kind: "need-kind", files: [] },
@@ -2102,7 +2092,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we are still trying to beat the IrnBru's hiscores on all boards for the NEXT ironman run.", source: "owner, 8 messages on 4 days; owner-ideas audit" }],
         words: ["beat IrnBru on every board; compare runs end to end", "ironman-route"],
         scope: "Every Iron Man run against the finished runs' board times.",
-        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
+        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; `tools/race.ts --lost` compares each row of a live or finished run with the best clean pass of all our runs; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
         modules: ["docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md", "packages/planner/src/race-splits.ts", "tools/race.ts", "packages/planner/src/ironman-hiscores.ts"],
         places: [
             { place: "rg \"IrnBru/IronHaggis\" in packages/planner/src and tools finds only tools/route-prewarm.ts", kind: "tool", files: ["tools/route-prewarm.ts"], via: ["packages/planner/src/ironman-hiscores.ts"] },
@@ -2142,10 +2132,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/core/src/ironman-ground-gate.ts` (`PROTECTED_IRONMAN_ACCOUNTS` includes morehaggis); `packages/core/src/ironman-sentinel.ts`; `scripts/ironman-live-run/register-owner.ts`.",
         modules: ["packages/core/src/ironman-ground-gate.ts", "packages/core/src/ironman-sentinel.ts", "scripts/ironman-live-run/register-owner.ts"],
         places: [
-            { place: "MoreHaggis is in no owner list and no swarm.json job", kind: "account", files: ["swarm.json"], via: ["packages/core/src/ironman-ground-gate.ts", "packages/core/src/ironman-sentinel.ts", "scripts/ironman-live-run/register-owner.ts"] },
-            { place: "no MoreHaggis order in packages/planner/src/ironman-seeds.json", kind: "need-kind", files: [] },
+            { place: "rank 1 on the Iron Man Overall board, which a rival holds (bun tools/race.ts)", kind: "account", files: [] },
         ],
-        check: "bun tools/brief.ts OI-152", next: "MoreHaggis registration and swarm.json job.",
+        check: "bun tools/brief.ts OI-152", next: "The run in play (bun tools/race.ts).",
     },
     {
         id: "OI-153", title: "SDK fork tracks Max upstream with our changes on top", harm: 11,
@@ -2189,7 +2178,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "think macro and think micro. bigger picture understanding and tick to tick understanding of everything.", source: "owner, 3 messages on 2 days; owner-ideas audit" }],
         words: ["think macro and micro: whole system and tick level", "agent-behaviour"],
         scope: "All planning, especially the Iron Man runs: the whole-run order and the tick-level detail.",
-        served: "`packages/planner/src/ironman-cli.ts` (21-board order); `tools/tick-waste.ts`; `tools/ironman-frames.ts`; `tools/ironman-stage-audit.ts`.",
+        served: "`packages/planner/src/ironman-cli.ts` (22-board order); `tools/tick-waste.ts`; `tools/ironman-frames.ts`; `tools/ironman-stage-audit.ts`.",
         modules: ["packages/planner/src/ironman-cli.ts", "tools/tick-waste.ts", "tools/ironman-frames.ts", "tools/ironman-stage-audit.ts"],
         places: [
             { place: "Agent planning outside the Iron Man run: no rule", kind: "need-kind", files: [] },
@@ -2280,7 +2269,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`tools/check-no-diary.ts` (docs, plans, research, configs; date rule for TypeScript comments), run in the seconds tier and the CI document checks; AGENTS.md Knowledge \"No diary\".",
         modules: ["tools/check-no-diary.ts", "AGENTS.md"],
         places: [
-            { place: "Memory notes outside the repo (C:/Users/aggis/.claude/projects/.../memory/*.md, for example MEMORY.md \"idle since 2026-11-14\") are not checked", kind: "need-kind", files: [] },
+            { place: "Memory notes outside the repo (~/.claude/projects/.../memory/*.md, for example MEMORY.md \"idle since 2026-11-14\") are not checked", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-163", next: "Run tools/check-no-diary.ts over the memory folder when a memory note is written.",
     },
@@ -2289,7 +2278,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we need to find a delete all things even remotly holding us back, NO restrictions, remove them all now", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["remove every self-imposed restriction", "agent-behaviour"],
         scope: "Every trick exclusion and self-imposed limit in code, guides and plans.",
-        served: "`AGENTS.md` \"All gameplay techniques are authorized ... A missing supply is acquisition work, never a route ban\"; memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-strategy-specialists.md`.",
+        served: "`AGENTS.md` \"All gameplay techniques are authorized ... A missing supply is acquisition work, never a route ban\"; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-strategy-specialists.md`.",
         modules: ["AGENTS.md"],
         places: [
             { place: "No check finds a new trick ban in code or docs", kind: "need-kind", files: [] },
@@ -2483,7 +2472,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-180", title: "the planner orders rows from fresh measured costs and is never worse; the live run plays its order", harm: 8,
         owner: [{ words: "always produces the best possible", source: "owner, 5 messages on 4 days; owner-ideas audit" }],
         words: ["the planner orders rows from fresh measured costs and is never worse; the live run plays its order", "ironman-route"],
-        scope: "Every planner (the 21-board planner and Fleet Brain) and every run that plays its order.",
+        scope: "Every planner (the Ironman planner and Fleet Brain) and every run that plays its order.",
         served: "`packages/planner/src/ironman-model.ts` (optimizeIronmanSchedule), `packages/planner/src/ironman-schedule.ts`, `tools/ironman-calibrate.ts` (measured row work), `packages/planner/src/ironman-seeds.json`; planOrder in `scripts/ironman-live-run/plan-stages.ts` feeds `scripts/ironman-live-run/live-runner.ts` and `scripts/measure/ironman-plan-route.ts`.",
         modules: ["packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-schedule.ts", "tools/ironman-calibrate.ts", "scripts/ironman-live-run/plan-stages.ts", "scripts/ironman-live-run/live-runner.ts", "scripts/measure/ironman-plan-route.ts"],
         places: [
@@ -2744,7 +2733,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-201", title: "each board at its highest possible rank at every stage", harm: 5,
         owner: [{ words: "every hiscore board must be highest possible rank, be smart in how you do this at every single stage.", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["each board at its highest possible rank at every stage", "specialists-hiscores"],
-        scope: "All 21 boards of the Ironman runs.",
+        scope: "All 22 boards of the Ironman runs.",
         served: "`packages/planner/src/ironman-cli.ts` (minimizes the sum of 21 board times); `tools/ironman-boards.ts`; `tools/ironman-now.ts`.",
         modules: ["packages/planner/src/ironman-cli.ts", "tools/ironman-boards.ts", "tools/ironman-now.ts"],
         places: [
@@ -2819,7 +2808,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "can you stop everything locally cleanly while codex works", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["stop local work cleanly before a restart", "agent-behaviour"],
         scope: "All local background work of every session (bots, controllers, background shells) before an app restart.",
-        served: "`packages/fleet/src/swarm-stop.ts`, `packages/fleet/src/worker-stop.ts`; `AGENTS.md` (Windows background work: list processes by command line and stop the leftover); memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-resources.md`.",
+        served: "`packages/fleet/src/swarm-stop.ts`, `packages/fleet/src/worker-stop.ts`; `AGENTS.md` (Windows background work: list processes by command line and stop the leftover); memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-resources.md`.",
         modules: ["packages/fleet/src/swarm-stop.ts", "packages/fleet/src/worker-stop.ts", "AGENTS.md"],
         places: [
             { place: "Agent background shells: no tool lists the processes a session started", kind: "need-kind", files: [] },
@@ -3013,7 +3002,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "update the master guide", source: "owner, 1 messages on 1 days; owner-ideas audit" }],
         words: ["keep the Master Guide current", "knowledge-research"],
         scope: "The Ironman Master Guide document: up to date with the planner and the runs.",
-        served: "the Autonomous Ironman Master Guide; `packages/planner/src/ironman-cli.ts` compares the guide order with the 21-board schedule.",
+        served: "the Autonomous Ironman Master Guide; `packages/planner/src/ironman-cli.ts` compares the guide order with the 22-board schedule.",
         modules: ["docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md", "packages/planner/src/ironman-cli.ts"],
         places: [
             { place: "No check that the guide board times match research/ironman-run-lessons.md \"Result\" or the planner output", kind: "need-kind", files: ["research/ironman-run-lessons.md"], via: ["packages/planner/src/ironman-cli.ts"] },
@@ -3049,7 +3038,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "so all those automatic claude session things that used like alot of my usage, can you prevent them running again and wasting more as im awake now", source: "owner, 1 messages on 1 days; owner-ideas audit" }],
         words: ["no wasted subscription usage on automatic sessions", "agent-behaviour"],
         scope: "Every automatic or scheduled agent session and heartbeat loop.",
-        served: "Memory `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-heartbeats-cost-weekly-limit.md`, `C:/Users/aggis/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-plan-weekly-limit.md`. Fleet Brain plans with no model calls (packages/router deleted in #1378).",
+        served: "Memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-heartbeats-cost-weekly-limit.md`, `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/project-plan-weekly-limit.md`. Fleet Brain plans with no model calls (packages/router deleted in #1378).",
         modules: [],
         places: [
             { place: "Scheduled tasks and wake loops: no usage check in code", kind: "need-kind", files: [] },
@@ -3085,7 +3074,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         id: "OI-229", title: "planner always produces the best possible plan", harm: 4,
         owner: [{ words: "please think about how to fix, improve and make sure the planner prompt always produces the best possible", source: "owner, 1 messages on 1 days; owner-ideas audit" }],
         words: ["planner always produces the best possible plan", "fleet-accounts"],
-        scope: "Every planner (Fleet Brain, 21-board planner, Haggis planner).",
+        scope: "Every planner (Fleet Brain, Ironman planner, Haggis planner).",
         served: "`packages/brain/src/planner.ts`; `packages/planner/src/ironman-cli.ts`; `packages/planner/src/haggis-cli.ts`.",
         modules: ["packages/brain/src/planner.ts", "packages/planner/src/ironman-cli.ts", "packages/planner/src/haggis-cli.ts"],
         places: [

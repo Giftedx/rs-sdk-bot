@@ -4,8 +4,10 @@
 // those counts: the step's other effects (XP, unlocks) stay with the account. The receipt holds the inputs that were
 // already stocked as well as the items the step added, so a later quest that spent any of them makes the step run
 // again. A step that added no observed item is run again.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { writeAtomicFile } from '../../packages/core/src/atomic-file';
+import { optionalWrite } from '../../packages/core/src/log-rotate';
 import type { RowStep } from './plan-stages';
 
 export interface ProvisionEntry {
@@ -40,11 +42,9 @@ export function loadProvision(file: string, account: string, stage: string): Pro
     }
 }
 
+/** The row holds the whole receipt, so a lost write costs a step again only after a restart, and the next save repairs it. */
 export function saveProvision(file: string, r: ProvisionReceipt): void {
-    mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.tmp.${process.pid}`;
-    writeFileSync(tmp, JSON.stringify(r, null, 1));
-    renameSync(tmp, file);
+    optionalWrite(file, () => writeAtomicFile(file, JSON.stringify(r, null, 1), { ensureDir: true }));
 }
 
 const COINS = 995;

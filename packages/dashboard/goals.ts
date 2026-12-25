@@ -2,6 +2,7 @@ import { COST_RECEIPTS,netCosts } from './net-costs';
 import { gearProgress,questProgress,batchCosts } from './goal-details';
 import { SKILLS } from '../planner/src/haggis';
 import { xpForLevel } from '../planner/src/curve';
+import type { Race } from '../planner/src/race-splits';
 import { COMBAT_SKILLS, type GoalEvidence, type OwnerGoals } from '../core/src/owner-goals';
 
 export {
@@ -25,7 +26,11 @@ export function goalPlan(text: string) {
 
 import type { GoalRow } from './goal-types';
 export type { GoalRow } from './goal-types';
-type Lane = { title:string; metric:string; meta:string; level:string; blocker:string; next:string; rows:GoalRow[] };
+/**
+ * One goal in words: how far it is (`metric`, the lines of `meta`), what is missing (`blocker`) and what comes next.
+ * `share` is the part that is done, 0 to 1. `opens` is the panel that shows more.
+ */
+type Lane = { title:string; metric:string; meta:string; share?:number; blocker:string; next:string; rows:GoalRow[]; opens?:string };
 export type GoalInputs = { requirements:{item:string;count:number;itemId?:number}[]|null; items:any[]; quests:any[]; questConstants:string; receipts:Record<string,any> };
 const validAt=(at:any,now:number)=>Number.isFinite(at)&&at>0&&at<=now;
 const fresh=(at:any,now:number,limit=300000)=>validAt(at,now)&&now-at<limit;
@@ -111,6 +116,25 @@ export const GOAL_RECEIPTS={
  rune:'.practice/recovery-20261025/MineYourBiz-qualification/native-reset-quest-proof.json',
 };
 
+const some=(names:readonly string[],max=3)=>names.slice(0,max).join(', ')+(names.length>max?` and ${names.length-max} more`:'');
+const lines=(...parts:(string|false|null|undefined)[])=>parts.filter(Boolean).join('\n');
+const RUN_STATE={playing:'plays',held:'is on hold',offline:'is offline',done:'is finished'};
+
+/** The race in a few lines. The numbers are those of the race reader (packages/planner/src/race-splits.ts); the Race panel shows the rest. */
+function raceCard(race:Race|null|undefined):Lane{
+ const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),best=race?.best,target=race?.target;
+ const card={title:'Iron Man race',opens:'race',rows:(race?.finished??[]).map((f):GoalRow=>({label:f.account,value:`score ${num(f.score)}${f.rank?` · Overall rank ${f.rank}`:''}`,source:'packages/planner/src/race-splits.ts'}))};
+ if(!run)return{...card,metric:'No run is in play',meta:best?`Our best run is ${best.account}, with a score of ${num(best.score)}.`:'',blocker:'',next:'A new run shows here when it starts.'};
+ const off=(n:number)=>`${num(Math.abs(n))} ticks ${n<0?'ahead of':'behind'} rank 1`,near=run.miss==null?'':`, give or take ${num(run.miss)}`;
+ const close=run.toBeat!=null&&run.miss!=null&&Math.abs(run.toBeat)<run.miss,closing=run.splits.find(x=>x.state==='next'),open=run.splits.filter(x=>x.state!=='done').map(x=>x.label);
+ return{...card,metric:`${run.done} of ${run.splits.length} boards`,share:run.done/run.splits.length,
+  meta:lines(`${run.account} ${RUN_STATE[run.state]}.`,
+   run.toBeat!=null&&target&&(close?`Overall is too close to call: the forecast is ${off(run.toBeat)}${near}.`:`The forecast for Overall is ${off(run.toBeat)}${near}.`),
+   run.delta!=null&&best&&`The forecast score is ${num(Math.abs(run.delta))} ${run.delta<0?'better':'worse'} than our best run, ${best.account}.`),
+  blocker:open.length?`${some(open,4)}${open.length>4?' boards':''}.`:'',
+  next:closing?`${closing.label} closes${closing.ticks==null?'':` at about ${num(closing.ticks)} ticks`}.`:''};
+}
+
 function ownerGoalCards(state:any):Lane[]|null{
  const g=state.scoreboard?.goals as OwnerGoals|undefined,now=state.now;
  if(g?.version!==1||!validAt(g.at,now)||!g.main||!Array.isArray(g.specialists?.targets)||!Array.isArray(g.specialists.rank1s)
@@ -122,40 +146,46 @@ function ownerGoalCards(state:any):Lane[]|null{
   return list.length>6?`${list.slice(0,4).join('; ')}; +${list.length-4} more`:list.join('; ');
  };
  const at=(e:GoalEvidence[]|undefined)=>(e??[]).find(e=>validAt(e.at,now))?.at;
- const evidenceRows=(e:GoalEvidence[]|undefined)=>(e??[]).map((e,i)=>row(`Evidence ${i+1}`,e.gap??(e.ageMs===null?'Observation date unknown':`${num(e.ageMs)} ms old at ledger build`),e.source,e.at,e.gap?'warn':'dm'));
- const pause=state.objectives?.paused?'After resume: ':'';
- const n=(value:number|null)=>value===null?'unknown':num(value);
- const observed=validAt(g.main.rankAt,now)&&fresh(g.main.rankAt,now,3_600_000);
- const mainMetric=observed?g.main.rank1===true?'#1 observed':g.main.rank===null?'Rank unknown':`Rank #${g.main.rank}`:g.main.rank===null?'Rank unknown':'Rank stale';
+ // What a file behind a card does not prove, and one row for the files that have no gap.
+ const proof=(e:GoalEvidence[]|undefined)=>{
+  const read=(e??[]).filter(x=>!x.gap),age=Math.max(0,...read.flatMap(x=>validAt(x.at,now)?[now-x.at!]:[]));
+  return[...(e??[]).filter(x=>x.gap).map(x=>row(x.gap!,'',x.source,x.at,'warn')),...(read.length?[row(read.length===1?'1 file read':`${read.length} files read`,age<36e5?'':`${read.length===1?'':'the oldest is '}${age<1296e5?`${Math.round(age/36e5)} hours`:`${Math.round(age/864e5)} days`} old`,source(read))]:[])];
+ };
+ const named=new Map<string,string>((state.bots??[]).map((b:any)=>[String(b.name).toLowerCase(),b.name])),who=(name:string)=>named.get(name.toLowerCase())??name;
+ const pause=state.objectives?.paused?'After the pause: ':'';
+ const mainAccount=(state.bots??[]).find((b:any)=>b.main),name=mainAccount?.name??'Haggis',m=g.main;
+ const seen=validAt(m.rankAt,now)&&m.rank!==null,recent=seen&&fresh(m.rankAt!,now,3_600_000),won=recent&&m.rank1===true;
  const held=g.specialists.rank1s.filter(r=>fresh(r.at,now,3_600_000)),boardsHeld=new Set(held.map(r=>r.board.toLowerCase())).size;
- const supplyRows=g.collection.missing.map(s=>row(s.item,`${num(s.owned)}/${num(s.need)} recent${s.verifyOwned?` · ${num(s.verifyOwned)} need verification`:''}`,s.consumer,undefined,'warn'));
- const nextSupply=g.collection.missing[0];
- const nextSupplyAction=nextSupply?nextSupply.verifyOwned?`Refresh the held ${nextSupply.item} for ${nextSupply.consumer}.`:`Stage ${num(Math.max(0,nextSupply.need-nextSupply.owned))} ${nextSupply.item} for ${nextSupply.consumer}.`:'Keep exact reservations and delivery proof for each named consumer.';
- const nextArmy=g.army.accounts.find(a=>!a.maxed),nextSkill=nextArmy?COMBAT_SKILLS.find(skill=>nextArmy.levels[skill]!==99):undefined;
+ const targets=g.specialists.targets,ready=targets.filter(t=>(t.marginTicks??0)>0).sort((a,b)=>b.marginTicks!-a.marginTicks!)[0],noPlan=targets.filter(t=>t.marginTicks===null).length;
+ // The closest one that is too slow, by its share of the record.
+ const behind=targets.filter(t=>t.marginTicks!==null&&t.marginTicks<=0).sort((a,b)=>b.marginTicks!/(b.recordTicks||1)-a.marginTicks!/(a.recordTicks||1));
+ const short=g.collection.missing,old=short.filter(s=>s.verifyOwned).length,supply=short[0];
+ const use=(consumer:string)=>{const [kind,account,kit]=consumer.split(';')[0]!.trim().split(':');return kind==='army'&&account?`the ${kit?kit+' ':''}kit of ${who(account)}`:kind==='main Overall'?`the Overall route of ${name}`:consumer;};
+ const levels=(a:OwnerGoals['army']['accounts'][number])=>COMBAT_SKILLS.filter(skill=>a.levels[skill]!==99).map(skill=>a.levels[skill]===null?`${skill} not read`:`${skill} ${a.levels[skill]}`).join(', ');
+ const nextArmy=g.army.accounts.filter(a=>!a.maxed).sort((a,b)=>a.missingLevels-b.missingLevels)[0];
  return[
-  {title:'Main Overall rank 1',metric:mainMetric,meta:`${n(g.main.modelTicks)} model ticks · ${n(g.main.gapTicks)} to launch margin`,level:observed?'LIVE OBSERVATION':'MODEL / UNKNOWN',
-   blocker:g.main.rank1===true&&observed?'A saved rank observation proves first place at its source time.':'The route model and launch readiness do not prove a recorded Overall win.',
-   next:pause+(g.main.rank1===true&&observed?'Keep current rank evidence and advance the remaining owner goals.':g.main.gapTicks===null?'Restore the Overall record and route model.':g.main.gapTicks>0?`Cut ${num(g.main.gapTicks)} model ticks, then qualify the full route.`:'Check rehearsal, staging and fresh targets before the scored run.'),
-   rows:[row('Recorded Overall rank',observed?g.main.rank===null?'Unknown':`#${g.main.rank}`:'Unknown or stale',source(g.main.evidence),g.main.rankAt),row('Model / launch target',`${n(g.main.modelTicks)} / ${n(g.main.launchTargetTicks)} ticks`,source(g.main.evidence),at(g.main.evidence)),row('Record',`${n(g.main.recordTicks)} ticks`,source(g.main.evidence),at(g.main.evidence)),...evidenceRows(g.main.evidence)]},
-  {title:'Specialist board wins',metric:`${boardsHeld} board${boardsHeld===1?'':'s'} held`,meta:`${g.specialists.targets.length} formal candidates · priced routes remain separate`,level:'LIVE / MODEL',
-   blocker:g.specialists.scopeKnown?'Each target still needs a priced route and a current recorded win.':'The winnable specialist target set is incomplete; estimates and rehearsals are separate from recorded wins.',
-   next:pause+'Price the next specialist route against a fresh record and its exact staged supplies.',
-   rows:[...held.map(r=>row(`${r.board} · ${r.account}`,'#1 observed',r.source,r.at,'good')),...g.specialists.targets.map(t=>row(`${t.board} · ${t.account}`,`plan ${n(t.planTicks)} · rehearsal ${n(t.rehearsalTicks)} · record ${n(t.recordTicks)} ticks · margin ${n(t.marginTicks)}`,source(t.evidence),at(t.evidence))),...evidenceRows(g.specialists.evidence)]},
-  {title:'All quests',metric:`${g.quests.complete}/${g.quests.total} complete`,meta:`implemented journal targets · ${g.quests.observedAccounts} account observations`,level:'LIVE JOURNAL',
-   blocker:g.quests.remaining.length?`${g.quests.remaining.length} implemented quests lack a live completion observation.`:g.quests.total?'Every listed quest has a live journal completion observation.':'The implemented quest target list is unavailable.',
-   next:pause+(g.quests.remaining[0]?`Finish ${g.quests.remaining[0]} and record its journal flag.`:'Keep journal evidence for the complete implemented target list.'),
-   rows:[row('Implemented quests',`${g.quests.complete}/${g.quests.total}`,source(g.quests.evidence),at(g.quests.evidence)),...g.quests.remaining.map(name=>row(name,'Live completion not proved',source(g.quests.evidence),undefined,'warn')),...evidenceRows(g.quests.evidence)]},
-  {title:'Useful items & best gear',metric:g.collection.scopeKnown?`${g.collection.held}/${g.collection.targets} held`:'Scope unknown',meta:'route supplies and declared kits are a supported subset',level:'OBSERVED / UNKNOWN',
-   blocker:g.collection.scopeKnown?'Holdings still need exact item identity and current observations.':'The full useful-item and best-in-slot target set is undefined; supported supply coverage cannot prove collection completion.',
-   next:pause+'Map the full useful-item and best-in-slot targets from the item and gear catalogues.',
-   rows:[row('Supported subset',`${g.collection.held}/${g.collection.targets} named supply lines`,source(g.collection.evidence),at(g.collection.evidence)),row('Full useful-item / best-in-slot scope',g.collection.scopeKnown?'Defined':'Unknown',source(g.collection.evidence),undefined,g.collection.scopeKnown?'dm':'warn'),...evidenceRows(g.collection.evidence)]},
-  {title:'Maxed PK army',metric:g.army.roster.length?`${g.army.maxed}/${g.army.roster.length} maxed`:'Roster unknown',meta:`seven combat skills at 99 on each account · ${g.army.missingLevels} target levels unverified or missing`,level:'LIVE / UNKNOWN',
-   blocker:'Maxed levels, credited player kills and Wilderness control each need their own proof.',
-   next:pause+(nextArmy&&nextSkill?`${nextArmy.levels[nextSkill]===null?'Observe':'Train'} ${nextArmy.account} · ${nextSkill} toward 99.`:'Bind credited player kills and Wilderness control to live evidence.'),
-   rows:[...g.army.accounts.flatMap(a=>COMBAT_SKILLS.map(skill=>row(`${a.account} · ${skill}`,a.levels[skill]===null?'Unknown / 99':`${a.levels[skill]}/99`,source(g.army.evidence),a.at,a.levels[skill]===99?'good':'warn'))),row('Credited player kills',g.army.creditedKills===null?'Unknown':g.army.creditedKills,source(g.army.evidence),undefined,'warn'),row('Wilderness control',g.army.wildernessControl===null?'Unknown':g.army.wildernessControl,source(g.army.evidence),undefined,'warn'),...evidenceRows(g.army.evidence)]},
-  {title:'Named supply support',metric:`${g.collection.held}/${g.collection.targets} lines`,meta:'finite route and kit demand · current stock only',level:'SUPPORT',
-   blocker:g.collection.missing.length?'Current stock is short or needs a fresh observation; gold counts only against a named consumer.':'Stock coverage still requires reservations, staging and delivery proof.',next:pause+nextSupplyAction,
-   rows:[...supplyRows,row('Support scope','Supplies serve the owner goals; wealth and coin rate are not separate goals.',source(g.collection.evidence)),...evidenceRows(g.collection.evidence)]},
+  raceCard(state.splits),
+  {title:'Rank 1 in Overall',metric:seen?`${name} is rank ${num(m.rank!)}`:validAt(mainAccount?.at,now)?`${name} has no rank yet`:`${name} has not started`,
+   meta:lines(seen&&!recent&&'That rank is old.',m.recordTicks!==null&&`Rank 1 is ${num(m.recordTicks)} ticks. The target is ${num(m.launchTargetTicks!)}, 2% better.`),
+   blocker:won?'':m.recordTicks===null?'The time of rank 1 is not read.':m.modelTicks===null?'The plan has no time for Overall, because it does not cover every skill yet.':m.gapTicks?`The plan takes ${num(m.modelTicks)} ticks, ${num(m.gapTicks)} too many.`:'',
+   next:pause+(won?'Keep the rank.':m.recordTicks===null?'Read the high scores again.':m.modelTicks===null?'Add the missing skills to the plan.':m.gapTicks?`Cut ${num(m.gapTicks)} ticks from the plan, then play the whole route on practice.`:'Play the whole route on practice, then start the run.'),
+   rows:[...(m.recordTicks===null?[]:[row('Rank 1',`${num(m.recordTicks)} ticks`,source(m.evidence),at(m.evidence))]),...(m.modelTicks===null?[]:[row('Plan',`${num(m.modelTicks)} ticks`,source(m.evidence),at(m.evidence))]),...proof(m.evidence)]},
+  {title:'Skill boards',metric:boardsHeld?`${boardsHeld} at rank 1`:'None at rank 1 yet',meta:targets.length?`${targets.length===1?'One account goes':`${targets.length} accounts each go`} for one skill board.`:'',opens:'boards',
+   blocker:!targets.length?'No account is named for a board.':ready?'':lines('No plan beats its record yet.',behind.length>0&&`${behind.length===1?'One is':`${behind.length} are`} too slow${noPlan?`, ${noPlan} have no plan`:''}.`).replace('\n',' '),
+   next:!targets.length?'':pause+(ready?`${who(ready.account)} on ${ready.board}: the plan is ${num(ready.marginTicks!)} ticks under the record. Prove it on practice.`:behind[0]?`${who(behind[0].account)} on ${behind[0].board} is the closest, ${num(-behind[0].marginTicks!)} ticks over the record. Cut its plan.`:'Make a plan for the first board.'),
+   rows:[...held.map(r=>row(`${r.board} · ${who(r.account)}`,'rank 1',r.source,r.at,'good')),...targets.map(t=>row(`${t.board} · ${who(t.account)}`,[t.planTicks===null?'no plan':`plan ${num(t.planTicks)}`,t.rehearsalTicks!==null&&`practice ${num(t.rehearsalTicks)}`,t.recordTicks!==null&&`record ${num(t.recordTicks)}`].filter(Boolean).join(' · '),source(t.evidence),at(t.evidence),t.marginTicks!==null&&t.marginTicks>0?'good':'dm')),...proof(g.specialists.evidence)]},
+  {title:'Every quest',metric:g.quests.total?`${g.quests.complete} of ${g.quests.total}`:'No quest list',...(g.quests.total?{share:g.quests.complete/g.quests.total}:{}),meta:g.quests.total&&!g.quests.remaining.length?'Each quest is done by at least one of our accounts.':'',
+   blocker:g.quests.remaining.length?`${some(g.quests.remaining)}.`:'',next:g.quests.remaining[0]?`${pause}Finish ${g.quests.remaining[0]}.`:'',
+   rows:[...g.quests.remaining.map(quest=>row(quest,'not done',source(g.quests.evidence),undefined,'warn')),...proof(g.quests.evidence)]},
+  {title:'Items and gear',metric:`${g.collection.held} of ${g.collection.targets} supplies`,...(g.collection.targets?{share:g.collection.held/g.collection.targets}:{}),meta:'These are the supplies that our routes and kits name.',opens:'stock',
+   blocker:[short.length&&`${short.length===1?'One supply is':`${short.length} supplies are`} short${old?`, and ${old===short.length?'all':old} of them stood in a bank at the last look`:''}.`,!g.collection.scopeKnown&&'The full list of useful items and best gear is not made yet.'].filter(Boolean).join(' '),
+   next:!supply?'':pause+(supply.verifyOwned?`Check that the ${num(supply.verifyOwned)} ${supply.item} still stand in the bank, for ${use(supply.consumer)}.`:`Get ${num(Math.max(0,supply.need-supply.owned))} ${supply.item} for ${use(supply.consumer)}.`),
+   rows:[...short.map(s=>row(s.item,`${num(s.owned)} of ${num(s.need)}${s.verifyOwned?` · ${num(s.verifyOwned)} at the last look`:''}`,s.consumer,undefined,'warn')),...proof(g.collection.evidence)]},
+  {title:'PK army',metric:g.army.roster.length?`${g.army.maxed} of ${g.army.roster.length} maxed`:'No account is named',...(g.army.roster.length?{share:g.army.maxed/g.army.roster.length}:{}),
+   meta:lines('Maxed is 99 in the seven combat skills.',g.army.creditedKills!==null&&`The army has ${num(g.army.creditedKills)} proved player kills.`),
+   blocker:g.army.wildernessControl===null?'Nothing measures yet who holds the Wilderness.':'',
+   next:nextArmy?`${pause}${who(nextArmy.account)} is the closest: ${levels(nextArmy)}.`:'',
+   rows:[...g.army.accounts.map(a=>row(who(a.account),a.maxed?'maxed':levels(a),source(g.army.evidence),a.at,a.maxed?'good':'warn')),...proof(g.army.evidence)]},
  ];
 }
 
@@ -266,11 +296,11 @@ export function goalProgress(state:any,input:GoalInputs):Lane[]{
  const mainRows=[row('Overall model',overall?`${num(overall.real.finish)} / ${num(overall.deadline)} ticks`:'unavailable','packages/planner/src/haggis.ts',race?.sourceAt,'warn'),row('Model wins',`${race?.wins??'?'}/${race?.rows?.length??'?'} · not recorded wins`,'packages/planner/src/haggis.ts',race?.sourceAt),row('Unmeasured inputs',race?.unmeasured??'?','packages/planner/src/haggis-boards.json'),row('Route supply coverage',`${covered.length}/${supply.length} recent · not reserved`,'packages/planner/src/haggis-boards.json'),...(gates?.gates??[]).map((g:any)=>row(g.name,g.detail,'.practice/haggis-readiness.json',gates?.at,g.pass?'good':'warn'))];
  const efficiencyRows=[...net.rows,...(net.valid?[]:costs.rows),row('Saved gross coin rate',rate!==null?`${num(rate)} coins / tick`:'unknown',GOAL_RECEIPTS.production,p?.at,rate!==null?'good':'warn'),row('Recorded bank output',productionOK?`${num(banked!)} coins · ${num(ticks!)} ticks`:'unknown',GOAL_RECEIPTS.production,p?.at),...bots.filter((b:any)=>fresh(b.at,now,20000)&&b.operation==='observed'&&b.ledger).map((b:any)=>{const t=Object.values(b.ledger).reduce((n:number,v:any)=>n+(Number(v)||0),0);return row(b.name,t?`${num(100*(b.ledger.idle??0)/t)}% unchanged / ${num(t)} ticks`:'no ledger',statusPath(b),b.at);}),row('Matched comparison','No matched baseline linked in current plan','docs/plans/joined-plan.md',undefined,'warn')];
  return [
-  {title:'Fleet & wealth',metric:net.valid?`${net.net!>=0?'+':''}${num(net.net!)}`:delivered===null?'No proof':`${num(delivered)} fish`,meta:net.valid?'saved net cash · food cost unknown':matchedDelivery?`${recipients.length} recipients · saved live proof`:'Delivery evidence missing',level:'LIVE RECORD',blocker:net.valid?`Opening food cost unknown; ${Math.abs(net.eaten!-net.fishUsed!)} eat event differs from stock depletion.`:'Net resources counted; food/support costs unallocated; full refill cycle unproved.',next:net.valid?'Trace opening food acquisition and the one-item depletion mismatch.':paused+'Bind food lot, NPC spend and support ticks to one refill cycle.',rows:fleetRows},
-  {title:'Collection & gear',metric:input.requirements?`${covered.length}/${supply.length}`:'Unknown',meta:`route inputs · gear ${gearTarget.held}/${gearTarget.total} recent`,level:'OBSERVED',blocker:`${unresolved.length} input IDs unresolved; full collection target undefined; scoring set mapped, combat fit unproved.`,next:unresolved.length?`Resolve ${unresolved[0]!.item} to exact item IDs.`:short.length?`Plan ${num(short[0]!.missing)} ${short[0]!.item}; reserve operating stock first.`:'Define the useful/rare item target set and gear requirements.',rows:collectionRows},
-  {title:'Quests · unlocks · 99s',metric:`${maxed.length}/${SKILLS.length} at 99`,meta:`best skill levels · journals ${questFlags.observed}/${bots.length}`,level:'MIXED',blocker:`${questFlags.observed}/${bots.length} account journals observed; live guild unproved. ${sourceQPCount?'Reward extract omits '+Math.max(0,sourceQPCount-input.quests.length)+' rules.':'Quest source unavailable.'}`,next:questFlags.observed?'Review unknown quest flags and blocked unlocks.':'Passive journal capture is ready; keep existing sessions untouched.',rows:questRows},
-  {title:'Specialist hiscores',metric:known.length?`${first.length} #1`:'Unknown',meta:`${known.length}/${specialist.length} recent owned board ranks`,level:'OBSERVED',blocker:'Tie acceptance unverified.',next:contender?`Assess ${contender.best.account} on ${contender.board} (#${contender.best.rank}); plan a matched practice route.`:'Refresh owned rank coverage before choosing a contender.',rows:[row('Candidate by current rank',contender?`${contender.board} · #${contender.best.rank}`:'unknown','hiscore snapshot',contender?.best.at),...rankRows]},
-  {title:'Main Overall',metric:overall?.real.slack<0?`${num(-overall.real.slack)} late`:passes===null?'No check':`${passes}/5 checks`,meta:overall?.real.slack<0?'model ticks · not a measured run':'launch checks · not goal completion',level:'MODEL',blocker:`${race?.unmeasured??'?'} unmeasured inputs; staging/rehearsals must pass the gate.`,next:race?.unmeasured?'Plan measurement of the largest unresolved shared-clock input.':'Inspect failed launch checks; keep main offline.',rows:mainRows},
-  {title:'Tick efficiency',metric:rate===null?'Unknown':`${num(rate)} c/t`,meta:'saved cash rate · supply costs unallocated',level:'LIVE RECORD',blocker:net.valid?'Cash costs reconciled; opening food cost and full producer time unknown.':'Net-cost allocation incomplete: food lot and support work not linked.',next:net.valid?'Reconcile the opening food lot; keep full net profit unknown.':'Link consumed food to producer spend and courier receipt; exclude owned transfers.',rows:efficiencyRows}
+  {title:'Fleet & wealth',metric:net.valid?`${net.net!>=0?'+':''}${num(net.net!)}`:delivered===null?'No proof':`${num(delivered)} fish`,meta:net.valid?'saved net cash · food cost unknown':matchedDelivery?`${recipients.length} recipients · saved live proof`:'Delivery evidence missing',blocker:net.valid?`Opening food cost unknown; ${Math.abs(net.eaten!-net.fishUsed!)} eat event differs from stock depletion.`:'Net resources counted; food/support costs unallocated; full refill cycle unproved.',next:net.valid?'Trace opening food acquisition and the one-item depletion mismatch.':paused+'Bind food lot, NPC spend and support ticks to one refill cycle.',rows:fleetRows},
+  {title:'Collection & gear',metric:input.requirements?`${covered.length}/${supply.length}`:'Unknown',meta:`route inputs · gear ${gearTarget.held}/${gearTarget.total} recent`,blocker:`${unresolved.length} input IDs unresolved; full collection target undefined; scoring set mapped, combat fit unproved.`,next:unresolved.length?`Resolve ${unresolved[0]!.item} to exact item IDs.`:short.length?`Plan ${num(short[0]!.missing)} ${short[0]!.item}; reserve operating stock first.`:'Define the useful/rare item target set and gear requirements.',rows:collectionRows},
+  {title:'Quests · unlocks · 99s',metric:`${maxed.length}/${SKILLS.length} at 99`,meta:`best skill levels · journals ${questFlags.observed}/${bots.length}`,blocker:`${questFlags.observed}/${bots.length} account journals observed; live guild unproved. ${sourceQPCount?'Reward extract omits '+Math.max(0,sourceQPCount-input.quests.length)+' rules.':'Quest source unavailable.'}`,next:questFlags.observed?'Review unknown quest flags and blocked unlocks.':'Passive journal capture is ready; keep existing sessions untouched.',rows:questRows},
+  {title:'Specialist hiscores',metric:known.length?`${first.length} #1`:'Unknown',meta:`${known.length}/${specialist.length} recent owned board ranks`,blocker:'Tie acceptance unverified.',next:contender?`Assess ${contender.best.account} on ${contender.board} (#${contender.best.rank}); plan a matched practice route.`:'Refresh owned rank coverage before choosing a contender.',rows:[row('Candidate by current rank',contender?`${contender.board} · #${contender.best.rank}`:'unknown','hiscore snapshot',contender?.best.at),...rankRows]},
+  {title:'Main Overall',metric:overall?.real.slack<0?`${num(-overall.real.slack)} late`:passes===null?'No check':`${passes}/5 checks`,meta:overall?.real.slack<0?'model ticks · not a measured run':'launch checks · not goal completion',blocker:`${race?.unmeasured??'?'} unmeasured inputs; staging/rehearsals must pass the gate.`,next:race?.unmeasured?'Plan measurement of the largest unresolved shared-clock input.':'Inspect failed launch checks; keep main offline.',rows:mainRows},
+  {title:'Tick efficiency',metric:rate===null?'Unknown':`${num(rate)} c/t`,meta:'saved cash rate · supply costs unallocated',blocker:net.valid?'Cash costs reconciled; opening food cost and full producer time unknown.':'Net-cost allocation incomplete: food lot and support work not linked.',next:net.valid?'Reconcile the opening food lot; keep full net profit unknown.':'Link consumed food to producer spend and courier receipt; exclude owned transfers.',rows:efficiencyRows}
  ];
 }

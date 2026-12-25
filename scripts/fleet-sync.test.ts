@@ -210,10 +210,19 @@ test('a snapshot shares observed skill, gear and quest detail with original obse
         bank: [{ id: 995, name: 'Coins', count: 50 }], inventory: [], inventoryIds: 'raw',
         equipment: [{ id: 1387, name: 'Staff of fire', count: 1, slot: 3 }], equipmentObserved: true,
         skills: [{ name: 'Magic', level: 60, currentLevel: 65, xp: 300_001 }],
-        combat: 80, pos: { x: 2618, z: 3333, level: 0 }, guildFacts: { varps: { qp: 35 } },
+        combat: 80, guildFacts: { varps: { qp: 35 } },
         quests: ["Cook's Assistant"], questJournal: quests.map(({ privateText: _private, ...q }) => q),
     });
     expect(JSON.stringify(account)).not.toContain('private-');
+});
+
+test('a snapshot holds no position: the branch is public', () => {
+    const owners = new Map(['fresh', 'kept', 'carried'].map(name => [name, { side: 'cloud', server: 's' }])) as any;
+    const pos = { x: 2618, z: 3333, level: 0 }, row = (name: string) => ({ name, server: 's', at: 1_000, pos });
+    const prior = carriedPrior([row('Kept')], [{ side: 'local', at: 1_000, accounts: [row('Carried')] }], 'cloud', owners);
+    const saved = snapshot([row('Fresh')], 'cloud', owners, 2_000, prior);
+    expect(saved.accounts.map(a => a.name).sort()).toEqual(['Carried', 'Fresh', 'Kept']);
+    expect(JSON.stringify(saved)).not.toContain('3333');
 });
 
 test('unknown containers and journals stay unknown while observed empty containers stay empty', () => {

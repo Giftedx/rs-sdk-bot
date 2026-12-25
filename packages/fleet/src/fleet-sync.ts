@@ -77,6 +77,7 @@ export function readClaimsForSave(git: ReturnType<typeof fleetGitWindow>): Retur
     return claims;
 }
 
+// The `fleet-data` branch is public, so a snapshot holds no position. A position in an earlier save goes too.
 // `prior` is the last save. An account that the owner list does not name is saved only with its claim. When the claims
 // cannot be read, that says nothing about the account: it keeps its row of the last save, and `unread` tells how many do.
 export function snapshot(statuses: readonly any[], side = mySide(), owners = loadOwners(), now = Date.now(), prior: readonly any[] = [],
@@ -107,7 +108,7 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
             && s.sessionAttemptId && localSwarmObservation(local.base, s, claimOf(lower), local.host))) continue;
         const kept = by.get(lower);
         if (kept && Number.isFinite(kept.at) && !(Number(s.at) >= kept.at)) continue;
-        const incomingBank = rows(s.bank), bank = incomingBank ?? rows(kept?.bank), equipment = rows(s.equipment, 'equipment'), inventory = rows(s.inventory, 'inventory'), p = s.pos;
+        const incomingBank = rows(s.bank), bank = incomingBank ?? rows(kept?.bank), equipment = rows(s.equipment, 'equipment'), inventory = rows(s.inventory, 'inventory');
         const incomingJournal = journalRows(s.quests), journal = incomingJournal ?? journalRows(kept?.questJournal);
         const incomingLegacyQuests = kept?.questJournal == null ? legacyJournalNames(s.quests) : undefined;
         const legacyQuests = incomingLegacyQuests ?? (kept?.questJournal == null && Array.isArray(kept?.quests)
@@ -140,8 +141,6 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
             ...(typeof s.equipmentObserved === 'boolean' ? { equipmentObserved: equipment !== null && s.equipmentObserved } : {}),
             skills,
             ...(Number.isSafeInteger(s.combat) && s.combat > 0 ? { combat: s.combat } : {}),
-            ...(p && nonnegativeInteger(p.x) && nonnegativeInteger(p.z) && nonnegativeInteger(p.level) && p.level <= 3
-                ? { pos: { x: p.x, z: p.z, level: p.level } } : {}),
             ...(guildFacts ? { guildFacts } : {}),
             questJournal: journal,
             questsAt: incomingJournal || incomingLegacyQuests !== undefined ? observationAt(s.questsAt, s.at)
@@ -155,7 +154,7 @@ export function snapshot(statuses: readonly any[], side = mySide(), owners = loa
         by.set(lower, r);
         unread.kept++;
     }
-    return { side, at: now, accounts: [...by.values()], ...(unread ? { unread } : {}) };
+    return { side, at: now, accounts: [...by.values()].map(({ pos: _position, ...row }) => row), ...(unread ? { unread } : {}) };
 }
 
 export function carriedPrior(prior: readonly any[], files: readonly SnapshotFile[], side: string, owners: ReturnType<typeof loadOwners>): any[] {

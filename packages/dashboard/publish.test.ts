@@ -4,7 +4,8 @@ import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlin
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {checkPages,clearDeadMaintenanceLock,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,MAINTENANCE_LOCK_MS,ourNamesFile,PACK_BATCH,packLooseObjects,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {NAMES} from '../core/src/names';
+import {checkPages,clearDeadMaintenanceLock,clearStaleGitIndexLock,ensureDashboardWith,isRepoPrivate,MAINTENANCE_LOCK_MS,ourNamesFile,PACK_BATCH,packLooseObjects,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush,IMPORT_PAGE_FILES} from './publish';
 import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
@@ -610,4 +611,16 @@ test('ensureDashboardWith retries once after a timeout before spawning and spawn
  });
  expect(refusedSpawns).toBe(1);
  expect(refusedSleeps).toEqual([1000]);
+});
+
+// The page files go to a public copy of the dashboard, and its privacy check refuses a file that names one of our accounts.
+// A hit shows its file and line only, so the output of a failed run holds no name.
+test('no file of the page names one of our accounts, not in a comment either',()=>{
+ const owned=Object.keys(JSON.parse(readFileSync(join(dashDir,'../../fleet/owners.json'),'utf8')).accounts),names=[...new Set([...owned,...Object.values(NAMES).flat(),'IronKilt','AFKnight'])];
+ expect(owned.length).toBeGreaterThan(10);
+ const account=new RegExp('(?<![A-Za-z0-9])(?:'+names.map(n=>n.replace(/[^A-Za-z0-9]/g,c=>'\\'+c)).join('|')+'|\\w+haggis\\w*|haggis\\w+)(?![A-Za-z0-9])','i');
+ const files=[...IMPORT_PAGE_FILES,'runelite-chrome.css',...readdirSync(SHARED_ASSETS_DIR).filter(f=>/\.(json|txt|css|js)$/.test(f)).map(f=>'client-assets/'+f)];
+ const hits=files.flatMap(f=>readFileSync(join(dashDir,f),'utf8').split('\n').flatMap((line,i)=>account.test(line)?[f+':'+(i+1)]:[]));
+ expect(account.test('4,356 ahead of '+owned[0]+'.')).toBe(true);
+ expect(hits).toEqual([]);
 });

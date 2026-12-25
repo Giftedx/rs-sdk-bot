@@ -17,9 +17,9 @@
 // environment. The watchdog starts a controller only from its record, with the same plan, side and login permission.
 // A one-shot pass writes no record, so it never becomes a daemon.
 import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { sleepSync } from './atomic-file';
+import { createExclusiveAtomic, sleepSync, writeAtomicFile } from './atomic-file';
 import { hasStopFile } from './practice-paths';
 import { pidAlive } from './proc';
 
@@ -40,15 +40,6 @@ type Seen = { text: string; at: number };
 // The content and the time of a file: together they name one exact file, also when a later file has the same content.
 function seen(file: string): Seen | null {
     try { return { text: readFileSync(file, 'utf8'), at: statSync(file).mtimeMs }; } catch { return null; }
-}
-// Creates `file` with `text` in one step, or returns false when the file is there. The link publishes the whole
-// content, so no reader finds an empty file.
-function createExclusive(file: string, text: string): boolean {
-    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-    writeFileSync(tmp, text, { flag: 'wx' });
-    try { linkSync(tmp, file); return true; }
-    catch (e) { if (errno(e) !== 'EEXIST') throw e; return false; }
-    finally { unlinkSync(tmp); }
 }
 // Removes `file` only when it is still the file in `was`. A rename moves one file one time, so two processes cannot
 // both remove it. A different file that took its place goes back, unless a third file is there already.
@@ -127,7 +118,7 @@ export function takeLease(file: string, pid = process.pid, deps: LeaseDeps = {})
             if (holder !== null && now - lease.at < (deps.staleMs ?? LEASE_STALE_MS) && alive(holder) && !deps.reused?.(holder, lease.at)) return false;
             if (!removeExact(file, lease)) return false;                 // its holder changed it in this instant
         }
-        return createExclusive(file, String(pid));
+        return createExclusiveAtomic(file, String(pid));
     }) ?? false;
 }
 
@@ -156,11 +147,11 @@ export const LAUNCH_ENV = ['FLEET_SIDE', 'SWARM_PLAN', 'FLEET_DIR', 'CYCLE', 'LE
 export type Launch = { args: string[]; env: Record<string, string> };
 const plain = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && !v.includes('\0');
 
+// Atomic: a full disk leaves the earlier record, and the watchdog starts no controller without one.
 export function saveLaunch(file: string, args: readonly string[], env: Record<string, string | undefined> = process.env): void {
     const kept: Record<string, string> = {};
     for (const key of LAUNCH_ENV) if (plain(env[key])) kept[key] = env[key]!;
-    mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ args, env: kept }));
+    writeAtomicFile(file, JSON.stringify({ args, env: kept }), { ensureDir: true });
 }
 // Null when the record is absent or does not have this exact form. A setting outside LAUNCH_ENV makes it invalid.
 export function readLaunch(file: string): Launch | null {

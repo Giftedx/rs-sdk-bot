@@ -77,6 +77,7 @@ describe("Shades of Mort'ton resume", () => {
         expect(resume.held!(5)).toEqual([3395]);
         const SERUM = [3414, 3412, 3410, 3408];
         expect(resume.held!(30)).toEqual([...SERUM, 3396]);
+        expect(resume.held!(55)).toEqual([960, 3420, 1941, 3424, 3422, 3426, 3428, ...SERUM, 3396]);
         expect(resume.held!(75)).toEqual([...SERUM, 3396, 3432, 3430, 3434, 3436, 3438]);
         expect(resume.held!(80)).toEqual(SERUM);
     });

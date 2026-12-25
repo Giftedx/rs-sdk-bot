@@ -6,13 +6,12 @@ import {
     lstatSync,
     readdirSync,
     readFileSync,
-    renameSync,
     rmSync,
     statSync,
-    writeFileSync,
 } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { CONTROLLERS, GATE_STALE_MS, LEASE_STALE_MS, leaseHolder, readLease } from '../../core/src/controllers';
+import { atomicJson } from '../../core/src/plan-lock';
 import {
     fleetStateFile,
     listStopEntries,
@@ -670,9 +669,7 @@ export function applyPhase0Hygiene(
             const filtered = parsed.filter(entry => isHoldPreserved(entry, now, holdMaxAgeMs).keep);
             const removed = parsed.length - filtered.length;
             if (removed > 0) {
-                const tmp = `${holdsFile}.hygiene-${process.pid}.tmp`;
-                writeFileSync(tmp, JSON.stringify(filtered, null, 2));
-                renameSync(tmp, holdsFile);
+                atomicJson(holdsFile, filtered);
                 report.applied += removed;
             }
         } catch (err) {

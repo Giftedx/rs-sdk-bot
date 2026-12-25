@@ -136,7 +136,7 @@ export const PARALLEL_COPIES_RATCHET: Readonly<Record<string, number>> = {
     'PC-1': 3, 'PC-2': 12, 'PC-3': 6, 'PC-4': 2, 'PC-5': 2, 'PC-6': 3, 'PC-7': 2, 'PC-8': 3,
     'PC-9': 2, 'PC-10': 2, 'PC-11': 2, 'PC-12': 3, 'PC-13': 3, 'PC-14': 2, 'PC-15': 3, 'PC-16': 2,
     'PC-17': 8, 'PC-18': 6, 'PC-19': 7, 'PC-20': 3, 'PC-21': 1, 'PC-22': 5, 'PC-23': 6, 'PC-24': 11,
-    'PC-25': 9, 'PC-26': 5, 'PC-27': 6, 'PC-28': 7, 'PC-29': 8, 'PC-30': 12,
+    'PC-25': 9, 'PC-26': 5, 'PC-27': 6, 'PC-28': 7, 'PC-29': 8, 'PC-30': 8,
 };
 
 // The ratchet errors of the parallel copies under rootDir.

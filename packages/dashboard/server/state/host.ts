@@ -1,5 +1,5 @@
 import { cpus } from 'node:os';
-import { liveAccounts, NL } from '../config';
+import { liveAccounts } from '../config';
 
 // ---------- machine: memory, CPU load, bun processes, pull requests, SSE clients ----------
 let cpuPrev = cpus().map(c => c.times);
@@ -24,7 +24,6 @@ type ProcRow = { pid: number; script: string; started: number; mb: number; accou
 const procs: ProcRow[] = [];
 let procsAt = 0, procsScanning = false;
 const clients = new Set<ReadableStreamDefaultController>();
-const viewerTimings: { at: number; mode: string; ms: number; tiles: number; frames: number; blankFrames: number; holdFrames: number }[] = [];
 
 function parseProcLines(text: string, windows: boolean, now: number, accounts: readonly string[]): ProcRow[] {
     const out: ProcRow[] = [];
@@ -119,5 +118,4 @@ export {
     sampleCpu,
     scanProcs,
     setBuildMs,
-    viewerTimings,
 };

@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { writeAtomicFile } from './atomic-file';
 
 // Shared drained-shop shelf cooldown memory across live quest and prep workers so depleted shops are not retried in tight loops.
 // Persists across process restarts when SHOP_MEMORY_FILE or configureShopMemoryFile is set.
@@ -85,14 +85,12 @@ function saveToDisk(nowMs: number): void {
     const file = activeMemoryFile();
     if (!file) return;
     try {
-        mkdirSync(dirname(file), { recursive: true });
         const out: Record<string, number> = {};
         for (const [k, v] of drainedShopItems) {
             if (nowMs - v < DEFAULT_SHOP_DRAINED_COOLDOWN_MS) out[k] = v;
         }
-        const tmp = `${file}.tmp.${process.pid}`;
-        writeFileSync(tmp, JSON.stringify(out));
-        renameSync(tmp, file);
+        // One retry: a longer pause stops the bot's own ticks.
+        writeAtomicFile(file, JSON.stringify(out), { ensureDir: true, maxRetries: 1 });
     } catch { /* disk persistence is advisory */ }
 }
 

@@ -32,6 +32,7 @@ import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
+import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
 import { unwrapGuarded } from '../../packages/core/src/worker-execution';
@@ -581,6 +582,8 @@ const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
 export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
 /** The part of the Slayer cost that buys law and air runes: live, 28 laws at 240 coins from a shelf that others emptied. */
 export const SLAYER_LAW_COINS = 6_500;
+/** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS). */
+export const SLAYER_DAGGER_COINS = 30_500;
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
@@ -595,13 +598,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     }
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
-    // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
-    // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
-    if (row === 'slayer-99' && (view?.skills.Slayer ?? 0) > 0 && DRAGON_DAGGERS.some(id => (view!.ownedCounts?.get(id) ?? 0) > 0)) {
-        return Math.min(cost, SLAYER_RESUME_COINS + ((view!.ownedCounts!.get(MIRROR_SHIELD) ?? 0) > 0 ? 0 : SLAYER_MIRROR_COINS));
+    if (row === 'slayer-99' && view) {
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0, dagger = DRAGON_DAGGERS.some(id => have(id) > 0);
+        // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
+        // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
+        if (dagger && (view.skills.Slayer ?? 0) > 0) return Math.min(cost, SLAYER_RESUME_COINS + (have(MIRROR_SHIELD) > 0 ? 0 : SLAYER_MIRROR_COINS));
+        // With the dagger owned before the first task, its coins farmed 16,005 for 750 to 820 ticks and 11 to 19 relogs, and the
+        // row ended with 40,000 coins (hosted run 51704214176). The visit that sells the spare gear buys the laws.
+        const laws = view.bankObserved && have(LAW_RUNE) >= SLAYER_ROW_LAWS - 6;
+        return Math.max(0, cost - (dagger ? SLAYER_DAGGER_COINS : 0) - (laws ? SLAYER_LAW_COINS : 0));
     }
-    // The visit that sells the spare gear buys the laws, so the coins for them are already spent.
-    if (row === 'slayer-99' && view?.bankObserved && (view.ownedCounts?.get(563) ?? 0) >= SLAYER_ROW_LAWS - 6) return cost - SLAYER_LAW_COINS;
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
@@ -1996,7 +2002,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 const { start, tick } = await practiceOfflineWait(port, wait);
                 emit(`PLAN_ROW_WORLD_WAIT ${start}..${tick}`);
             } else {
-                if (lostSite) writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) });
+                if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
                 await restOffline(result, offlineWaitMs(wait));

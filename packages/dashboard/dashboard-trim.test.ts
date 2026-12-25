@@ -80,7 +80,7 @@ test('a push waits while only clocks change, and goes after the heartbeat',()=>{
  expect(pushDue(doc(1,1),null,1)).toBe(true);
 });
 
-test("the collector reads logs from their tail, keeps 5000 results, caches the vault tail and the proof scan",()=>{
+test("the collector reads logs from their tail, keeps 5000 results and caches the vault tail",()=>{
  const stateFiles=readdirSync(join(import.meta.dir,'server','state')).filter(f=>f.endsWith('.ts')).sort().map(f=>join('server','state',f));
  const server=['server.ts','server/config.ts','server/market.ts','server/world.ts','server/state.ts','server/routes.ts',...stateFiles].map(f=>readFileSync(join(import.meta.dir,f),'utf8')).join('\n');
  expect(server).toContain("tailJsonlFile<T>(file, n)");
@@ -88,7 +88,6 @@ test("the collector reads logs from their tail, keeps 5000 results, caches the v
  expect(server).toContain("cached<Transfer[]>(FILES.vault, parseVaultLog, [])");
  expect(server).toContain("readVaultLog()");
  expect(server).not.toContain("tailJsonl<any>(FILES.vault");
- expect(server).toContain("proofStamp");
  expect(server).toContain("await bindRetry(");
  expect(readFileSync(join(import.meta.dir,"publish.ts"),"utf8")).not.toContain("'pr','list'");
 });

@@ -865,7 +865,7 @@ export function morttonInPlace(stage: number, here: { x: number; z: number; leve
 }
 
 export function morttonHeld(stage: number): readonly number[] {
-    return [...(stage === 5 ? [3395] : []), ...(stage >= 10 && stage < 85 ? [3414, 3412, 3410, 3408] : []),
+    return [...(stage >= 50 && stage < 60 ? [960, 3420, 1941, 3424, 3422, 3426, 3428] : []), ...(stage === 5 ? [3395] : []), ...(stage >= 10 && stage < 85 ? [3414, 3412, 3410, 3408] : []),
         ...(stage >= 10 && stage < 80 ? [3396] : []), ...(stage >= 60 && stage < 65 ? [3424, 3422, 3426, 3428] : []),
         ...(stage >= 65 && stage < 80 ? [3432, 3430, 3434, 3436] : []), ...(stage >= 70 && stage < 80 ? [3438] : [])];
 }

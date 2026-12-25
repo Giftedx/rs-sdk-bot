@@ -16,7 +16,7 @@ export interface NeedState {
     race: Race | null;
     /** The bun processes of the PC. Empty before the first scan, because the server is one of them. */
     procs: readonly { script: string; accounts: readonly string[] }[];
-    host: { cpu: number; cores: number; freeGB: number; floorGB: number | null };
+    host: { cpu: number; cores: number; freeGB: number; floorGB: number | null; drive?: { name: string; freeGB: number } | null };
     brain: { available: boolean; defects?: number; infraOpen?: boolean; tasks?: readonly any[] };
     loops: NonNullable<NeedFacts['loops']>;
     /** Null when the last good answer of GitHub is old. */
