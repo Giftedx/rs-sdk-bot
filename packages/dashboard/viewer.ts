@@ -1,8 +1,9 @@
 // Adapter for the reviewed rs-world build. The build runs as it is: the page talks to it by URL and message.
-export const VIEWER_MANIFEST_SHA256='2D013BC9477613987C4F91AD6888041033FC7661DEA81F9189926DE25AB0F5E2';
+export const VIEWER_MANIFEST_SHA256='80608DC476126B84D8CDA0C5019CDB060B95C58808793FB77ED5CE44EF736733';
 // Keep the reviewed local installation usable until its owner replaces it. Exports require the current build.
 export function reviewedLocalViewer(hash: string): boolean {
     return hash === VIEWER_MANIFEST_SHA256
+        || hash === '2D013BC9477613987C4F91AD6888041033FC7661DEA81F9189926DE25AB0F5E2'
         || hash === '11672C9DE919813E979434CC789FA471154E3B365958E6BDCC240B786D3E9C71'
         || hash === 'BD5183ACCBC2842ACB41DC9B93938060E3DCB40B626AC6CEC32E4C092225634E'
         || hash === '190852C21BF43EDCBA157B46B03F331365A987C06E95341BCC0D387AEA78DFAE'
@@ -70,6 +71,8 @@ export const VIEWER_FEATURES: [what: string, text: string][] = [
     ['stale square loads dropped', 'finishLoad('],                          // a square load from before clearMaps() adds nothing
     ['content that the cache lacks', 'which this game cache does not hold'], // an unknown id draws nothing and logs one line
     ['connections to the hosts of its address only', '"connect-src "'],     // the second content policy; index.html holds the first
+    ['report of a view with no world', 'atlasNoWorld'],                     // no WebGL2, or data that did not load
+    ['own keys only', 'Arrow keys turn the camera'],                        // the view names its keys and leaves all others to the page
 ];
 export function checkViewerBundle(text: string) {
     for (const [what, feature] of VIEWER_FEATURES) if (!text.includes(feature)) throw Error(`${what}: the rs-world build lacks ${feature}`);
@@ -94,18 +97,22 @@ export function installViewerBridge(host:any) {
     let publishedFollow:string|null=null,publishedWorldMap=false,publishedCamera='',freeCameraPolls=0;
     const undo:(()=>void)[]=[];
     // The loading text names the step still open: the first drawn frame.
-    const emit=(detail=!renderReady?'Loading the 3D world… drawing the first frame.':'3D world ready.')=>{
+    const emit=(detail=!renderReady?'Loading the 3D world… drawing the first frame.':'3D world ready.',reason?:string)=>{
         if(host.parent===host)return;
         const state=failed?'error':renderReady?'ready':'loading';
         if(state==='ready'&&heldRoster){const send=heldRoster;heldRoster=null;if(Date.now()-heldRosterAt<30_000)send();}
-        host.parent.postMessage({viewerState:{state,renderReady,feedConnected,detail}},host.location.origin);
+        host.parent.postMessage({viewerState:{state,renderReady,feedConnected,detail,...(reason&&{reason})}},host.location.origin);
         if(state==='ready'&&!announced){announced=true;if(!watch)unpatchDraws();}
     };
-    const fail=(detail:string)=>{failed=true;emit(detail);};
+    const fail=(detail:string,reason?:string)=>{failed=true;emit(detail,reason);};
     const url=new host.URL(host.location.href),cacheRoot=new host.URL('caches/',host.location.href).pathname;
-    const glType=host.WebGL2RenderingContext;
-    if(!glType){fail('WebGL2 is unavailable; use the 2D map.');return;}
+    // Without WebGL2 no later try can help, so the page gets the reason. A browser can know WebGL2 and give no context.
+    const glType=host.WebGL2RenderingContext,probe=glType&&host.document.createElement('canvas').getContext('webgl2');
+    if(!probe){fail('WebGL2 is unavailable; use the 2D map.','webgl2');return;}
+    probe.getExtension('WEBGL_lose_context')?.loseContext();
     emit('Loading a rendered geometry frame.');
+    // The viewer shows a text in place of the world, so no frame will come. Its reason is 'webgl2' or 'load'.
+    host.addEventListener('atlasNoWorld',(event:any)=>fail(String(event.detail?.text??'The 3D view has no world.'),event.detail?.reason));
     const fetch=host.fetch.bind(host);
     host.fetch=async(input:any,init:any)=>{
         let target:any;try{target=new host.URL(typeof input==='string'?input:input?.url??String(input),host.location.href);}catch{return fetch(input,init);}
@@ -440,8 +447,10 @@ export function installViewerBridge(host:any) {
     }
     // The page owns the account order: [ and ] step through its accounts, not through every online player.
     // While the wall is open its keys go to the page and not to the viewer's camera: arrows and h j k l, Enter, Space,
-    // 1 to 9, f, ? and Escape. The \ key opens and closes the wall.
+    // 1 to 9, f, ? and Escape. The \ key opens and closes the wall. F5 loads the page again: no later listener in this
+    // frame gets it, also not the page's own key handler, which the hosted copy binds here.
     host.addEventListener('keydown',(event:any)=>{
+        if(event.key==='F5'){event.stopImmediatePropagation();return;}
         const plain=!event.ctrlKey&&!event.altKey&&!event.metaKey&&!/^(?:INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName??'');
         const wallKey=plain&&typeof event.key==='string'&&(event.key==='\\'||multiAsked.length>0&&/^(?:Arrow(?:Left|Right|Up|Down)|[hjklfHJKLF1-9? ]|Enter|Escape)$/.test(event.key));
         // [ and ] with a modifier, or typed into a field, stay with the viewer, as on the page.
@@ -452,6 +461,16 @@ export function installViewerBridge(host:any) {
         if(wallKey)host.parent.postMessage({atlasWallKey:{key:event.key,shift:!!event.shiftKey}},host.location.origin);
         else host.parent.postMessage({atlasStep:event.key===']'?1:-1},host.location.origin);
     },true);
+    // Each other key that the viewer did not take goes to the page's own listeners, as if it was pressed on the frame:
+    // Ctrl+K, Escape, /, the function keys, Alt with an arrow. A key that the page takes does nothing more here, and the
+    // browser goes on with all others. Tab is the browser's. A key typed into a field goes only with Ctrl or Meta.
+    host.addEventListener('keydown',(event:any)=>{
+        const frame=host.frameElement,{key,code,shiftKey,ctrlKey,altKey,metaKey,repeat}=event;
+        const typed=/^(?:INPUT|SELECT|TEXTAREA)$/.test(event.target?.tagName??'')&&!ctrlKey&&!metaKey;
+        if(!frame||event.defaultPrevented||typed||key==='Tab')return;
+        const copy=new host.parent.KeyboardEvent('keydown',{key,code,shiftKey,ctrlKey,altKey,metaKey,repeat,bubbles:true,cancelable:true});
+        if(!frame.dispatchEvent(copy))event.preventDefault();
+    });
     // A ResizeObserver that skips a frame reports "ResizeObserver loop ..." as a window error: the view still works.
     host.addEventListener('error',(event:any)=>{if(!/^ResizeObserver loop/.test(String(event?.message??'')))watchFrames();});
     host.addEventListener('unhandledrejection',(event:any)=>{if(event.reason?.name!=='AbortError')watchFrames();});
