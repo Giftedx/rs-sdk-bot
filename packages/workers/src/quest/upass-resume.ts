@@ -80,6 +80,52 @@ export function upassArea2Step(t: Tile): UpassArea2Step | undefined {
     return undefined;
 }
 
+// A crossing of the finished pass from West Ardougne to Tirannwn (quest-regicide.ts), step by step. A step starts in the
+// walk area where the one before it lands, so the tile names the step.
+export const PASS_STEPS = [
+    'city', 'slide 1', 'slide 2', 'slide 3', 'bridge', 'swing', 'slide 4', 'slide 5', 'grid', 'well', 'cell', 'ledge', 'cage 1', 'cage 2', 'pipe',
+    'unicorn', 'skull', 'north', 'temple 1', 'temple 2', 'temple', 'voyage', 'exit',
+] as const;
+export type PassStep = (typeof PASS_STEPS)[number];
+/** True while a crossing that goes on at `from` still has the step `step` before it. */
+export const passTakes = (from: PassStep, step: PassStep): boolean => PASS_STEPS.indexOf(from) <= PASS_STEPS.indexOf(step);
+
+const ENTRANCE: readonly Box[] = [[2467, 2500, 9716, 9720], [2469, 2500, 9710, 9715], [2478, 2500, 9721, 9726]];
+const PAST_SLIDE_1: readonly Box[] = [[2468, 2477, 9721, 9726]];
+const PAST_SLIDE_2: readonly Box[] = [[2460, 2467, 9720, 9726]];
+const KOFTIK_SIDE: readonly Box[] = [[2445, 2459, 9709, 9726], [2460, 2466, 9709, 9719], [2467, 2468, 9709, 9715]];
+// The spike grid: slide 5 lands east of it, and a fall ends in the pit by 2395,9559, whose hand hold leads back there.
+const GRID: readonly Box[] = [[2465, 2482, 9670, 9685], [2393, 2399, 9555, 9564]];
+// The unicorn's door lands at 2371,9666. North of the well the halls of the paladins reach east to x 2428.
+const PALADINS: readonly Box[] = [[2365, 2378, 9664, 9688], [2365, 2405, 9689, 9698], [2365, 2430, 9699, 9730]];
+const AREA2_STEP: Readonly<Record<UpassArea2Step, PassStep>> = { cell: 'cell', ledge: 'ledge', cage1: 'cage 1', cage2: 'cage 2', pipe: 'pipe', railing: 'unicorn', horn: 'unicorn' };
+
+/**
+ * The step where a crossing goes on from the tile `t`, or undefined outside the pass. In the dwarves' cave (a fall from a
+ * bridge) and in the main cavern before the temple bridges it is 'north': the tunnel up leads there.
+ */
+export function passStep(t: Tile): PassStep | undefined {
+    if (t.level === 1) {
+        if (inBox(t, 1, 2000, 2020, 4705, 4720)) return 'voyage';
+        if (inBox(t, 1, 2143, 2164, 4636, 4654)) return 'temple';
+        if (inBox(t, 1, 2158, 2164, 4655, 4662)) return 'temple 2';
+        if (inBox(t, 1, 2126, 2166, 4664, 4716) || inBox(t, 1, 2124, 2125, 4684, 4688)) return 'temple 1';
+        return inUpassMain(t) && !inUpassTemple(t) ? 'north' : undefined;
+    }
+    if (inUpassLower(t)) return 'north';
+    if (inBox(t, 0, 2310, 2355, 9610, 9640)) return 'exit';
+    if (inBoxes(t, ENTRANCE)) return 'slide 1';
+    if (inBoxes(t, PAST_SLIDE_1)) return 'slide 2';
+    if (inBoxes(t, PAST_SLIDE_2)) return 'slide 3';
+    if (inBoxes(t, KOFTIK_SIDE)) return 'bridge';
+    if (inUpassSwing(t)) return t.x <= 2463 ? 'swing' : t.z >= 9691 ? 'slide 4' : 'slide 5';
+    if (inBoxes(t, GRID)) return 'grid';
+    if (inUpassOrbs(t)) return 'well';
+    const step = upassArea2Step(t);
+    if (step !== undefined) return AREA2_STEP[step];
+    return inBoxes(t, PALADINS) ? 'skull' : undefined;
+}
+
 /**
  * The block of quest-upass.ts that goes on where the account stands, from the tile and the items that it holds
  * (pack and worn), or undefined when no block can go on there. Only journal stage 2 (%upass 2-9) reads the tile.
