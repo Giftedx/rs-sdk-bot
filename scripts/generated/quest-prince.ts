@@ -312,7 +312,9 @@ try {
         }
         // Joe may have taken the beers outside the door; the rope goes on Keli in a shut jail (hosted run 47446200521, seed
         // 8: six ropes refused at the open door under guard hits).
-        if (FROM < 50) {
+        // Keli is back 100 ticks after the rope (draynor.npc respawnrate), and the cell door stays shut while she is within
+        // 10 tiles (quest_prince.rs2 [oplocu,alidoor]). So a resume from 50 ties her again.
+        if (FROM < 50 || q.npc(/^lady keli$/i)) {
             await shutJail([/^lady keli$/i]);
             const ropes = q.cnt(ITEM.rope);
             const tied = () => q.cnt(ITEM.rope) < ropes;

@@ -130,11 +130,13 @@ function legendsPrepCases(): BenchCase[] {
     // Prince Ali Rescue from a started journal (resume.ts princeJournalStage), %princequest is varp 273 and
     // %prince_keystatus 274. -20-made: Osman made the key, so Leela gives it and no Keli or Osman. -20-print: Keli's
     // print banked, so Ned, Aggie, Osman and Leela. -40: Joe drunk with the key and the disguise banked, so the rope, the
-    // prince and Hassan. -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
+    // prince and Hassan. -50: Keli tied, so the walk to the jail ends outside at the open door, the prince and Hassan.
+    // -100: Hassan only. Before the reader, the sweep refused any started Prince Ali Rescue.
     ...([
         ['20-made', 20, 20, 1, []],
         ['20-print', 20, 20, 0, [2423]],
         ['40', 40, 40, 2, [2418, 2419, 2424]],
+        ['50', 50, 50, 2, [2418, 2419, 2424]],
         ['100', 100, 100, 2, []],
     ] as const).map(([name, stage, from, keystatus, bank]) => ({ key: `extra:sweep-prince-resume-${name}`, script: 'scripts/aio-quester.ts',
       preset: 'quest_prince', timeoutMs: 900_000, scriptArgs: ['sweep', 'prince', ...STRICT_SWEEP_CASE_ENV],

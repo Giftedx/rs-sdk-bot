@@ -65,7 +65,8 @@ describe('Prince Ali Rescue resume', () => {
         expect(resume.spent!(20 + PRINCE_HELD.key)).toEqual([1761, 2349]);
         expect(resume.spent!(20 + PRINCE_HELD.wig)).toEqual([1759, 1765]);
         expect(resume.spent!(30)).toEqual([1761, 2349, 1759, 1765, 592, 1951, 1933, 1929]);
-        expect(resume.spent!(50)).toEqual([1761, 2349, 1759, 1765, 592, 1951, 1933, 1929, 1917, 954]);
+        // Keli is back 100 ticks after the rope and shuts the cell door again (quest_prince.rs2 [oplocu,alidoor]).
+        expect(resume.spent!(50)).toEqual([1761, 2349, 1759, 1765, 592, 1951, 1933, 1929, 1917]);
         expect(resume.held!(20)).toEqual([2423, 2421, 2418, 2419, 2424]);
         expect(resume.held!(40)).toEqual([2418, 2419, 2424]);
         expect(resume.held!(100)).toEqual([]);

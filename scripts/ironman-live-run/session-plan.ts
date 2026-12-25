@@ -153,8 +153,7 @@ export const partnerWaitLogsOut = (carried: boolean, prestageDone: boolean): boo
 
 /**
  * Gives a carried session its eat guard back when it enters a stage with no quest: a quest worker holds the guard with
- * no release, and canShareLiveSession keeps such a login only on this promise. The row calls it before each step too: a
- * step that eats on its own ends the guard for the rest of its login (eat-guard.ts). True when it restored the guard.
+ * no release, and canShareLiveSession keeps such a login only on this promise. True when it restored the guard.
  */
 export function restoreGuardForStage(stage: StageDef, sdk: object | undefined, restore: (sdk: object) => boolean): boolean {
     return !!sdk && !stageUsesQuest(stage) && restore(sdk);

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 function runPrinceAtCombat75(
     prayerGuard: '0' | '1',
     interruptions = 0,
-    opts?: { initialBeers?: number; coins?: number; combatLevel?: number; attackLevel?: number; canTeleport?: boolean; from?: number; keliOutside?: boolean },
+    opts?: { initialBeers?: number; coins?: number; combatLevel?: number; attackLevel?: number; canTeleport?: boolean; from?: number; keliOutside?: boolean; keliGone?: boolean },
 ) {
     const root = resolve(import.meta.dir, '../..');
     const library = pathToFileURL(resolve(root, 'scripts/generated/quest-lib.ts')).href;
@@ -98,11 +98,11 @@ function runPrinceAtCombat75(
             if (loc?.x === 3268 && loc?.z === 3227) wx = 3268;
         },
         opIndex: () => 1,
-        npc: (re) => npcs.find((n) => re.test(n.name)) ?? null,
+        npc: (re) => npcs.find((n) => re.test(n.name) && !(n.index === 1 && (${opts?.keliGone ?? false} || counts[954] === 0))) ?? null,
         talkTo: async (n) => { lastNpc = n?.name ?? ''; if (n) { wx = n.x; wz = n.z; } dlgOpen = true; return { success: true }; },
         useOnNpc: async (item, n) => {
             lastNpc = n?.name ?? '';
-            if (item === 954) { counts[954] = 0; if (${opts?.keliOutside ?? false}) { wx = 3132; wz = 3242; doorOpen = false; } }
+            if (item === 954) { events.push({ type: 'rope' }); counts[954] = 0; if (${opts?.keliOutside ?? false}) { wx = 3132; wz = 3242; doorOpen = false; } }
             if (item === 1917) {
                 events.push({ type: 'offer', beers: counts[1917], doorOpen });
                 const hit = interrupted-- > 0;
@@ -205,4 +205,11 @@ test('quest-prince goes back into the jail for the cell door after Keli took the
     expect(outside.events.slice(last - 2, last).map(e => [e.type, e.label])).toEqual([['openDoor', 'jail door'], ['walk', 'into jail to the cell']]);
     // Inside the jail the step needs no walk.
     expect(runPrinceAtCombat75('1').events.some(e => e.label === 'into jail to the cell')).toBe(false);
+});
+
+// Bench extra:sweep-prince-resume-50: the cell door refused the key on 12 of 12 seeds, "You'd better get rid of Lady Keli".
+test('a resume after the rope ties Keli again when she is back, and goes to the cell door when she is not', () => {
+    const order = (run: ReturnType<typeof runPrinceAtCombat75>) => run.events.filter(e => e.type === 'rope' || e.type === 'cell door').map(e => e.type);
+    expect(order(runPrinceAtCombat75('1', 0, { from: 50 }))).toEqual(['rope', 'cell door']);
+    expect(order(runPrinceAtCombat75('1', 0, { from: 50, keliGone: true }))).toEqual(['cell door']);
 });

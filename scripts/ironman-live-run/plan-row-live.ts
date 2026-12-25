@@ -40,7 +40,7 @@ import { unwrapGuarded } from '../../packages/core/src/worker-execution';
 const RAW_TARGET = Symbol.for('rsbot.workerExecution.rawTarget');
 import { questFlags } from '../../packages/core/src/quest-status';
 import { lastResult } from '../../packages/core/src/run-child';
-import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stepReleaseHold, stepSpawnsChild } from './session-plan';
+import { isMixedReleaseError, loadedRelease, restoreGuardForStage, stageUsesQuest, stepReleaseHold, stepSpawnsChild } from './session-plan';
 import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
@@ -1031,8 +1031,11 @@ export interface BorrowedSessionHandle {
 /**
  * Wraps an active `Session` so one in-process step can call `onTick`, `direct`, `close`, `finish`, or `settle`
  * (including `workerExecution.bind()` property overrides) without logging out, closing, or mutating the real session.
+ * With `restoreEater` the step starts with the eat guard on. A script that eats by itself switches the guard off, and that
+ * script ended with its step: a coin farm of two bites left the fights of the next step to the HP floor (hp-floor.ts).
  */
-export function borrowSession(real: Session, opts: { logoutComponentId?: number } = {}): BorrowedSessionHandle {
+export function borrowSession(real: Session, opts: { logoutComponentId?: number; restoreEater?: boolean } = {}): BorrowedSessionHandle {
+    if (opts.restoreEater && real.sdk) restoreSessionEater(real.sdk);
     const tickUnsubs = new Set<() => void>();
     const localOverrides = new Map<PropertyKey, unknown>();
     let released = false;
@@ -1964,9 +1967,6 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             activeEnded = false;
         }
         if (isQuestStep(step)) usedQuest = true;
-        // The knight farm eats on its own, and the guard of its login then sends no eat. A Slayer grind behind such a farm
-        // fought dagannoths at 19 of 99 HP with 13 fish and stopped at 9 HP (hosted run 51775345786 seed 7).
-        restoreGuardForStage(stage, activeEnded ? undefined : activeSession?.sdk, restoreSessionEater);
         const watch = abortWatch(ABORT_FLAG, stopFilesFor(ctx.account), `plan-row-live: graceful abort during ${stage.id}`);
         let borrowed: BorrowedSessionHandle | null = null;
         let releaseStopRoute = () => {};
@@ -1994,7 +1994,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 }
                 const real = activeSession;
                 const release = adoptStopRoute(real, openOpts);
-                const handle = borrowSession(real);
+                const handle = borrowSession(real, { restoreEater: !stageUsesQuest(stage) });
                 const prevRelease = releaseStopRoute;
                 releaseStopRoute = () => { prevRelease(); release(); };
                 borrowed = handle;
