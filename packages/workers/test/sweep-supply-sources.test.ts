@@ -363,6 +363,18 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
 });
 
+test('Tribal Totem takes the coins of the Agility potion step from its own bank stop', async () => {
+    const { prestageBankHubItems } = await sweep();
+    const bank = [{ id: 995, count: 3_380 }, { id: 303, count: 1 }], at = { x: 2443, z: 3425, level: 1 };
+    const coins = (pack: { id: number; count: number }[], rows = bank) =>
+        prestageBankHubItems('totem', ['tbwt', 'misc'], at, pack, rows, pack.length ? [] : [{ id: 995, count: 90 }], 12).filter(i => i.id === 995);
+    // 90 for the quest and 600 for the potion step, which refuses the way around Karamja below 320.
+    expect(coins([])).toEqual([{ id: 995, count: 600 }]);
+    expect(coins([{ id: 995, count: 3_000 }])).toEqual([]);
+    // An owned potion needs no arena.
+    expect(coins([], [...bank, { id: 3032, count: 1 }])).toEqual([]);
+});
+
 test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {
     const { prestageBankHubItems } = await sweep();
     const bank = [{ id: 2357, count: 4 }, { id: 1759, count: 1 }];
