@@ -3,7 +3,7 @@ import {existsSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {claimOrderJournal,settleOrderJournal} from '../packages/core/src/order-journal';
-import {defaultEatAt,questFoodDefinitions,selectQuestFood,expandFoodStages,totalAvailableHeal} from '../packages/core/src/sustain';
+import {defaultEatAt,questFoodDefinitions,selectQuestFood,expandFoodStages,oneBiteFood,totalAvailableHeal} from '../packages/core/src/sustain';
 import {bankTravelTolerance,fittingBankBatch,validateBankRouteJob,planBankTripSchedule} from '../packages/core/src/bank-trip';
 import {capabilityRevision,type ReleaseMemo} from '../packages/core/src/worker-release';
 import {
@@ -155,6 +155,8 @@ describe('Step 2 & 3: 7 All-In-One Bot Engines & Unified Dispatcher', () => {
   // Sustain stage cache & total heal math
   expect([...expandFoodStages([1891])]).toEqual([1891, 1893, 1895]);
   expect(totalAvailableHeal([{ id: 1891, count: 2 }, { id: 385, count: 1 }], [1891, 385], { 1891: 1 })).toBe(12 + 20);
+  // One bite frees the slot of a slice of cake, a salmon and a shark. A cake, a pie and a pizza leave a piece or the dish.
+  expect(oneBiteFood([1891, 1893, 1895, 2327, 2331, 2293, 2295, 329, 385])).toEqual([1895, 2295, 329, 385]);
 
   // Bank trip schedule pre-flight
   const sched = planBankTripSchedule({

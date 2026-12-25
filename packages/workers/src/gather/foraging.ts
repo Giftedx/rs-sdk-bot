@@ -1542,6 +1542,9 @@ export async function runSpawn(
         id: number; target?: number; ticks?: number; allowWilderness?: boolean; stop?: () => boolean; deps?: GatherExternalDeps;
         /** Where the run goes next (a stacked errand's planned source): the gather takes the source on the way there. */
         near?: Tile;
+        /** The items stay in the pack for the next step. The run takes what the route passes, so a miss is no failure: the
+         *  quest that needs the item has its own source. */
+        hold?: boolean;
     },
 ) {
     const id = opts.id;
@@ -1646,7 +1649,7 @@ export async function runSpawn(
                 last = (await gatherItems(s, world, gathers, walkSpawn, opts.near ? { destination: opts.near, near: opts.near } : {})) ?? '';
             }
             const got = held();
-            if (!got) break;
+            if (!got || opts.hold) break;
             // TICKS bounds the gathering. The deposit of a held item runs past it: a stop there left the item in the
             // pack and asked for a relog (live HaggisIron plan-33, ticks=445 of TICKS=400 on the bank walk).
             const deposited = await openNearestBank(async () => {
@@ -1677,20 +1680,20 @@ export async function runSpawn(
     } catch (e) {
         failed = String(e);
     }
-    const targetMet = banked >= target;
-    const waitOffline = spawnWaitOffline({
+    const targetMet = banked + (opts.hold ? held() : 0) >= target;
+    const waitOffline = opts.hold ? null : spawnWaitOffline({
         failed: !!failed,
         targetMet,
         held: failed ? 0 : held(),
         gathered: triedGather && !blockedBeforeGather && !last.startsWith(NEAR_BLOCKED),
     });
     return {
-        ok: !failed && targetMet,
+        ok: !failed && (targetMet || !!opts.hold),
         item: id,
         banked,
         target,
         targetMet,
-        remaining: Math.max(0, target - banked),
+        remaining: Math.max(0, target - banked - (opts.hold ? held() : 0)),
         trips,
         ticks: s.tick() - start,
         waitOffline,
@@ -2110,7 +2113,7 @@ export async function runForagingSession(s: Session, cfg: NormalizedGatherConfig
             const ticks = cfg.target?.capTicks ?? Number(env.TICKS ?? env.CAP ?? 6000);
             const allowWilderness = env.ALLOW_WILDERNESS === '1';
             const near = parseTileArg(env.NEAR);
-            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps, ...(near ? { near } : {}) });
+            const r = await runSpawn(s, { id, target, ticks, allowWilderness, stop, deps: cfg.deps, ...(near ? { near } : {}), ...(env.HOLD === '1' ? { hold: true } : {}) });
             const line = `item=${r.item} banked=${r.banked} target=${r.target} targetMet=${r.targetMet} remaining=${r.remaining} trips=${r.trips} ticks=${r.ticks}${r.waitOffline ? ` ${r.waitOffline}` : ''} ${r.last}`;
             return {
                 ok: r.ok,

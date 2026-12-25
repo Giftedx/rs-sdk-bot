@@ -133,13 +133,16 @@ describe('the optimized-order stage plan', () => {
         expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
         // One wool visit serves Sheep Shearer and Prince Ali Rescue, who ends beside Dommik.
         const free = texts('qp-free-late'), wool = free.indexOf('scripts/route/strict-wool.ts 23 ASHES=1');
-        expect(free.slice(wool + 1, wool + 6)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
+        expect(free.slice(wool + 1, wool + 7)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3', 'scripts/aio-skiller.ts foraging spawn 1957 2 TICKS=100 HOLD=1',
             'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
         expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
         // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
         expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
-        expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
+        // A short stock of laws is filled before the first quest, for the laws of the later visit too.
+        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=41 ');
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedMin: 13, extra: true });
+        expect(free.slice(1, 4)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));

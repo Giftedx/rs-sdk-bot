@@ -441,6 +441,12 @@ test('open-bank creditSpawnInputs withdraws banked nested spawn inputs once with
  const tight=creditSpawnInputs([{id:1925,count:3,how:'spawn' as const},{id:1925,count:2,how:'spawn' as const}],new Map([[1791,1]]),[{id:1925,count:1}],[{id:1925,count:3}],[{id:1925,count:1}]);
  expect(tight.remaining).toEqual([{id:1925,count:2,how:'spawn'}]);
  expect(tight.withdraw).toEqual([{id:1925,count:2}]);
+ // Prince Ali Rescue's onions and clay, held or banked, are not picked and mined again for the dye and the soft clay.
+ const onions={id:1957,count:2,how:'pick' as const},dye={id:1765,count:1,how:'npc' as const};
+ const held=creditSpawnInputs([onions,dye,clay],new Map([[1765,1],[1761,1]]),[{id:1957,count:2}],[{id:434,count:1}],[]);
+ expect(held.remaining).toEqual([dye]);
+ expect([...held.keep]).toEqual([1957,434]);
+ expect(held.withdraw).toEqual([{id:434,count:1}]);
  // Top-level quest needs are still untouched even when banked.
  expect(creditSpawnInputs([bucket],new Map([[1925,1]]),[],[{id:1925,count:5}],[]).withdraw).toEqual([]);
 });

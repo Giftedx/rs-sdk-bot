@@ -302,7 +302,8 @@ export function planErrandRows(stageId: string, view: {
                 const how: How = LOC_SOURCES[id] ? 'loc' : PICK_SOURCES[id] ? 'pick' : 'spawn';
                 const src = groundSources(id, how, last ?? { x: 3222, z: 3218, level: 0 })[0];
                 if (src) last = src;
-                return { anchors: src ? [src] : [], gives: { id, count: Number(forage[2]) } };
+                // A step that keeps its item in the pack (HOLD=1) makes no bank stop, so it is no place for an errand that needs one.
+                return { anchors: src && !/\bHOLD=1\b/.test(step.text) ? [src] : [], gives: { id, count: Number(forage[2]) } };
             }
             // The Entrana glass row keeps one molten glass (crafting.ts entranaGlassOptions keepMoltenGlass).
             if (/\bcrafting glass\b.*\bENTRANA=1\b/.test(step.text) && !step.text.includes('KEEP_MOLTEN_GLASS=0')
