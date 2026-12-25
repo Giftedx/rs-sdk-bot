@@ -1533,6 +1533,12 @@ const lighthouseExit = (spec: StepRow): StepRow => {
     if (!next || spec.steps[next]?.text.endsWith('frem-ikov-misc-prep.ts sharks')) return spec;
     return { ...spec, steps: spec.steps.toSpliced(next, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
 };
+/** The steel nails before the other steps of the row. Scorpion Catcher can end with 87 damage of poison to come and no dose
+ *  (scorpion-poison.ts). The next quest takes 12 salmon at its bank and eats them, and the nail trip carries no food. */
+const nailsFirst = (spec: StepRow): StepRow => {
+    const nails = (s: RowStep) => s.text.includes('steel-nails.ts');
+    return { ...spec, steps: [...spec.steps.filter(nails), ...spec.steps.filter(s => !nails(s))] };
+};
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -1573,7 +1579,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
         'craft-flax': glassVisit,
-        'qp-mid-late': lighthouseExit,
+        'qp-mid-late': spec => lighthouseExit(nailsFirst(spec)),
     },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),

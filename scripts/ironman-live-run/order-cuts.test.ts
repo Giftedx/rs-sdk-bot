@@ -155,8 +155,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-skilling', cuts).some(t => t.includes('scorpion'))).toBe(false);
         expect(texts('qp-frem-ikov-misc', cuts).some(t => /horror/.test(t))).toBe(false);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
-        // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the nails and the ring come before the walk north.
-        expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
+        // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the ring comes before the walk north. The nail trip
+        // has no food for the poison that Scorpion Catcher can leave.
+        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
         // The waters and airs of the teleports, without the chaos and earth runes of Horror's casts.

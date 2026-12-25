@@ -18,6 +18,18 @@ export const loggedOutOnce = (s: string) => {
 export const skiller = (skill: string, method: string, preset: string, args: string[] = [], extra: Partial<BenchCase> = {}): BenchCase =>
   ({ key: `skiller:${skill}:${method}`, script: 'scripts/aio-skiller.ts', preset, scriptArgs: [skill, method, ...args], pass: ok, ...extra });
 
+/** The same case with a live stop at each logged-in tick, and the step started again (scripts/measure/cut-step.ts). For a
+ *  case of scripts/chain.ts with one step, `pass` reads the lines of that step. */
+export const stoppedAt = (c: BenchCase, ticks: readonly number[], pass: (s: string) => boolean = c.pass): BenchCase[] => ticks.map(tick => ({
+    ...c, key: `${c.key}-stop-${tick}`, script: 'scripts/measure/cut-step.ts',
+    scriptArgs: [String(tick), c.script === 'scripts/chain.ts' ? c.scriptArgs[0]! : `${c.script} -- ${c.scriptArgs.join(' ')}`],
+    pass: (s: string) => pass(s) && /^RESULT ok cut-step /m.test(s), output: /"ticks":(\d+)/,
+}));
+
+/** The log of a stop case with the lines of its first entry as that entry printed them (cut-row.ts firstEntryLine). A
+ *  condition on what the step did reads these. The stop itself makes the first entry print failures too. */
+export const bothEntries = (s: string): string => s.replace(/^CUT1\| /gm, '');
+
 const kitItemsCache = new Map<string, ReturnType<typeof rawKitItems>>();
 export const kitItems = (kit: string): ReturnType<typeof rawKitItems> => {
   let tpl = kitItemsCache.get(kit);
