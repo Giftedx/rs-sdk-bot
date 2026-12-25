@@ -264,7 +264,9 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
         if (r?.score != null && !race.visitor) rows.push({ name: r.account, score: r.score, self: true, open: r.state !== 'done' });
         if (!rows.length) return '';
         rows.sort((a, b) => a.score - b.score);
-        return `<div class="rc-label"><span>${race.visitor ? 'Our best run' : 'All runs, best score first'}</span><span>sum of 22 boards</span></div><ol class="rc-finished">${rows.map((f, i) =>
+        // A run that ends with a lower score is itself our best run, and the list of a visitor holds the one before it.
+        const title = !race.visitor ? 'All runs, best score first' : r?.score != null && r.score < rows[0].score ? 'Our best run before this one' : 'Our best run';
+        return `<div class="rc-label"><span>${title}</span><span>sum of 22 boards</span></div><ol class="rc-finished">${rows.map((f, i) =>
             `<li class="${f.self ? 'self' : ''}"><i>${race.visitor ? '' : i + 1}</i><span>${esc(f.name)}${f.open ? ' <small>forecast</small>' : ''}</span><b>${num(f.score)}</b></li>`).join('')}</ol>`;
     }
 
