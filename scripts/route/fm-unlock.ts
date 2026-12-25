@@ -5,7 +5,14 @@
 // tinderbox from the pack or the bank.
 // A normal log gives 1,000 Firemaking XP (firemaking.obj productexp 400 tenths, at the server's 25x), so Firemaking 30
 // (7,345 XP, packages/core/src/xp-curve.ts) is 8 logs from none.
-// Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn).
+// Tree Gnome Village asks for six logs, and the spawns near it held two or three for each live account, which then
+// waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS), take four on the top floor of Lumbridge
+// Castle before the trees (FM_UNLOCK_CASTLE_LOGS), and end with the pack of the next rows at the Draynor bank (FM_UNLOCK_KEEP).
+// Bench: extra:fm-30-kitchen-carry and extra:fm-30-kitchen-spare (no castle) beside extra:fm-30-kitchen-plain,
+// extra:sweep-doric-row-carry beside extra:sweep-doric-row-live for the sorted pack, and a start after a
+// stop: extra:fm-30-resume-chop, extra:fm-30-resume-burn.
+// Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
+//   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_CASTLE_LOGS=1, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP).
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -13,12 +20,15 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
+import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
+import { castleLogsStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
 import { walk } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
 export const NORMAL_LOG_XP = 1000;
 export const KNIFE = 946;
+const COINS = 995;
 // Bronze to rune (axes.obj); the best one held is the one the server uses (woodcut.rs2 woodcutting_axe_checker).
 export const AXES = [1351, 1349, 1353, 1361, 1355, 1357, 1359];
 export const DRAYNOR_BANK = { x: 3092, z: 3243, level: 0 };
@@ -58,6 +68,10 @@ export interface ChopZone {
 
 const cheb = (a: { x: number; z: number }, b: { x: number; z: number }) =>
     Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+
+/** The keep of Lumbridge Castle on every floor: Cook's Assistant ends in its kitchen. */
+export const inLumbridgeCastle = (p?: { worldX: number; worldZ: number } | null): boolean =>
+    !!p && p.worldX >= 3203 && p.worldX <= 3217 && p.worldZ >= 3206 && p.worldZ <= 3231;
 
 // When starting east of Draynor (e.g. Lumbridge graveyard after The Restless Ghost), chop on the direct road west
 // instead of walking past Draynor Bank and wandering north of Draynor for 8 sparse trees.
@@ -112,11 +126,56 @@ export const freeSlotsShort = (
 // One Draynor bank stop, only when it is needed: it banks what the chop and the burn do not use when the pack is too
 // full for the logs (the knight thieving stint before this row fills it: route run 47656663895 seed 9 stopped "pack full
 // at 6 of 8 logs"), and it takes the best axe when the pack and the worn items hold none.
-/** Logs to hold before the burn: with a knife one log stays for the 3-tick mining of the next row (knife-reset.ts). */
-export const chopGoal = (want: number, knifeHeld: boolean): number => want + (knifeHeld ? 1 : 0);
+/**
+ * Logs to hold before the burn: with a knife one log stays for the 3-tick mining of the next row (knife-reset.ts), which
+ * does not use it up, so it is one of the spare logs of a later quest.
+ */
+export const chopGoal = (want: number, knifeHeld: boolean, spare = 0): number => want + Math.max(spare, knifeHeld ? 1 : 0);
 
-async function prepare(s: Session, want: number) {
+export interface FmUnlockKit {
+    /** Logs that stay in the pack after the burn. */
+    spareLogs: number;
+    /** A start in Lumbridge Castle takes the four logs of its top floor first. */
+    castleLogs: boolean;
+    /** What the pack keeps at the Draynor bank after the burn; null leaves the pack as it is. */
+    keep: ReadonlyMap<number, number> | null;
+}
+export function fmUnlockKit(env: Readonly<Record<string, string | undefined>> = process.env): FmUnlockKit {
+    const spareLogs = Number(env.FM_UNLOCK_SPARE_LOGS ?? 0);
+    if (!Number.isSafeInteger(spareLogs) || spareLogs < 0 || spareLogs > 14) throw Error('invalid FM_UNLOCK_SPARE_LOGS');
+    return { spareLogs, castleLogs: env.FM_UNLOCK_CASTLE_LOGS === '1', keep: env.FM_UNLOCK_KEEP ? parseStageKeep(env.FM_UNLOCK_KEEP) : null };
+}
+
+/** The starter sword and shield: worn, they free two slots for logs. */
+const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }];
+/** The starter sword and shield that a pack `short` slots too full puts on, none on an occupied slot. */
+export const starterWear = (short: number, pack: readonly { id: number }[], worn: readonly { slot: number }[]): number[] =>
+    short > 0 ? STARTER_WEAR.filter(w => pack.some(i => i.id === w.id) && !worn.some(e => e.slot === w.slot)).map(w => w.id).slice(0, short) : [];
+
+/** The Draynor bank stop after the burn: the pack keeps `keep` and takes the coins and the spare logs that the bank holds. A
+ *  closed bank costs no row its result. */
+async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs: number) {
+    const t0 = s.tick();
+    for (const e of s.sdk.getEquipment()) if (STARTER_WEAR.some(w => w.id === e.id) && !keep.has(e.id)) await s.direct({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' });
+    const open = await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4, requireObservation: true });
+    if (!open.ok) return console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: false, why: open.message ?? 'bank closed', ticks: s.tick() - t0 })}`);
+    const banked = await depositPack(s, i => keep.has(i.id));
+    for (const [id, target] of [[COINS, Infinity], [LOGS.normal.id, spareLogs]] as const) {
+        const row = s.sdk.getState()?.bank?.items.find(i => i.id === id), had = held(s, id), take = Math.min(row?.count ?? 0, target - had);
+        if (!keep.has(id) || !row || take <= 0) continue;
+        await s.bot.withdrawItem(row, take);
+        await waitUntil(s, () => held(s, id) >= had + take, { timeoutTicks: 4 });
+    }
+    await s.bot.closeBank();
+    console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: true, banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
+}
+
+async function prepare(s: Session, want: number, kit: FmUnlockKit) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
+    if (kit.spareLogs) for (const id of starterWear(short(), s.sdk.getInventory(), s.sdk.getEquipment()))
+        await s.direct({ type: 'useInventoryItem', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, optionIndex: 2, reason: 'SDK' });
+    if (kit.castleLogs && inLumbridgeCastle(s.sdk.getState()?.player)) await castleLogsStop(routeHandle(s), want - held(s, LOGS.normal.id));
+    if (kit.spareLogs) await waitUntil(s, () => short() === 0, { timeoutTicks: 2 });
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
@@ -152,8 +211,9 @@ async function prepare(s: Session, want: number) {
 // tick it opens and clicks the tree again (bot.chopTree waits 30 s for a log that the open dialog stops).
 export async function chop(s: Session, want: number) {
     if (held(s, LOGS.normal.id) >= want) return;
-    const zone = selectChopZone(s.sdk.getState()?.player);
     const p0 = s.sdk.getState()?.player;
+    // The upper floors of the castle stand over the Lumbridge zone.
+    const zone = selectChopZone(p0 && inLumbridgeCastle(p0) ? { ...p0, level: 0 } : p0);
     if (!p0 || p0.level !== zone.stand.level || cheb({ x: p0.worldX, z: p0.worldZ }, zone.stand) > 10) {
         await walk(s, zone.stand, zone.name === 'lumbridge-west' ? 'Lumbridge west trees' : 'Draynor trees');
     }
@@ -188,13 +248,14 @@ export async function chop(s: Session, want: number) {
     }
 }
 
-export async function fmUnlock(s: Session, level = 30, cap = 2000) {
+export async function fmUnlock(s: Session, level = 30, cap = 2000, kit = fmUnlockKit()) {
     const start = s.tick(), xp0 = fmXp(s);
     let burnt = 0;
     for (let round = 0; round < ROUNDS && logsFor(fmXp(s), level) > 0; round++) {
         const want = logsFor(fmXp(s), level);
-        const goal = chopGoal(want, held(s, KNIFE) > 0);
-        await prepare(s, goal);
+        // Spare logs in the bank come out at the stop after the burn (bankKit).
+        const goal = chopGoal(want, held(s, KNIFE) > 0, kit.spareLogs - (kit.keep ? countById(s.bankView?.() ?? [], LOGS.normal.id) : 0));
+        await prepare(s, goal, kit);
         await chop(s, goal);
         const p = s.sdk.getState()?.player;
         if (p && (p.level !== DRAYNOR_BURN_START.level || cheb({ x: p.worldX, z: p.worldZ }, DRAYNOR_BURN_START) > 16)) {
@@ -205,11 +266,12 @@ export async function fmUnlock(s: Session, level = 30, cap = 2000) {
                 await walk(s, DRAYNOR_BURN_START, 'Draynor burn line');
             }
         }
-        const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap) });
+        const o = firemakingOptions({ TARGET_LEVEL: String(level), LOG: 'normal', TOOL_BUDGET: '0', PACK_ONLY: '1', CAP: String(cap), ...(kit.spareLogs ? { MAX_LOGS: String(want), KEEP_LOGS: '1' } : {}) });
         const r = await runFiremaking(s, o, DRAYNOR_SITE);
         burnt += r.logsBurnt ?? 0;
         console.log(`FM_UNLOCK_BURN ${JSON.stringify({ round, want, ok: r.ok, stop: r.stop, level: r.level, logs: r.logsBurnt, failure: r.failure, refused: r.refused })}`);
     }
+    if (kit.keep && burnt > 0) await bankKit(s, kit.keep, kit.spareLogs);
     const lvl = s.sdk.getSkill('Firemaking')?.baseLevel ?? 0;
     return { ok: lvl >= level, firemaking: lvl, xp: fmXp(s) - xp0, logsBurnt: burnt, ticks: s.tick() - start };
 }

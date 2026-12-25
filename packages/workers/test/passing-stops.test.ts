@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, urhneyGlovesStop } from '../src/quest/passing-stops';
+import { castleLogsStop, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -142,12 +142,12 @@ describe('passing stops', () => {
 
 // A session whose takes land on the tick after the send. The quest list has every quest at one state (quest-status.ts colours).
 const NOT_STARTED = 0xf80000, COMPLETE = 0x00f800;
-function roadside(o: { colour?: number; worn?: number[]; ground: { id: number; x: number; z: number }[] }) {
+function roadside(o: { colour?: number; worn?: number[]; pack?: number[]; level?: number; ground: { id: number; x: number; z: number }[] }) {
     let tick = 100;
-    const pack: number[] = [], ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
+    const pack: number[] = [...(o.pack ?? [])], ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
     const inventory = () => pack.map((id, slot) => ({ id, name: String(id), count: 1, slot }));
     const state = () => ({
-        tick, player: { worldX: 3234, worldZ: 3157, level: 0 }, inventory: inventory(), equipment: (o.worn ?? []).map(id => ({ id, count: 1 })),
+        tick, player: { worldX: 3234, worldZ: 3157, level: o.level ?? 0 }, inventory: inventory(), equipment: (o.worn ?? []).map(id => ({ id, count: 1 })),
         groundItems: ground.map(g => ({ ...g, count: 1, reachable: true })), dialog: { isOpen: false, options: [] },
     });
     const s = {
@@ -181,6 +181,26 @@ describe('the stops of the first rows', () => {
             r.end();
             expect(r.sent).toEqual([]);
             expect(r.ticks()).toBeLessThanOrEqual(4);
+        }
+    });
+
+    const LOG = 1511, tower = [[3106, 3160], [3106, 3159], [3105, 3159]].map(([x, z]) => ({ id: LOG, x: x!, z: z! }));
+    test('the tower gives three of the six logs of Montai, and one slot stays free for the skull', async () => {
+        for (const [o, takes] of [[{ ground: tower }, 3], [{ ground: tower, pack: Array(4).fill(LOG) }, 2], [{ ground: tower, pack: Array(6).fill(LOG) }, 0],
+            [{ ground: tower, pack: Array(26).fill(946) }, 1], [{ ground: tower, pack: Array(27).fill(946) }, 0], [{ ground: tower, colour: COMPLETE }, 0]] as const) {
+            const r = roadside({ ...o, ground: [...o.ground], pack: [...('pack' in o ? o.pack as number[] : [])] });
+            await towerLogsStop(r.q);
+            r.end();
+            expect(r.sent.filter(a => a.type === 'pickupItem')).toHaveLength(takes);
+        }
+    });
+    test('the top floor of the castle gives up to four logs, one a tick', async () => {
+        const ground = [[3209, 3224], [3208, 3225], [3205, 3226], [3205, 3224]].map(([x, z]) => ({ id: LOG, x: x!, z: z! }));
+        for (const [want, takes] of [[11, 4], [2, 2], [0, 0]] as const) {
+            const r = roadside({ ground, level: 2 });
+            await castleLogsStop(r.q, want);
+            r.end();
+            expect(r.sent.filter(a => a.type === 'pickupItem')).toHaveLength(takes);
         }
     });
 });

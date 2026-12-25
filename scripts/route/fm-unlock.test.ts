@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, freeSlotsShort, logsFor, pickChopTree, selectChopZone } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, inLumbridgeCastle, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -133,4 +133,38 @@ test('every chop stand the zones allow and the north corridor lie outside the re
 test('a held knife keeps one log for the 3-tick mining of the next row', () => {
     expect(chopGoal(8, true)).toBe(9);
     expect(chopGoal(8, false)).toBe(8);
+});
+
+test('the spare logs of a later quest hold the log of the 3-tick mining', () => {
+    expect(chopGoal(8, true, 6)).toBe(14);
+    expect(chopGoal(8, false, 6)).toBe(14);
+    expect(chopGoal(1, true, 6)).toBe(7);
+    // The bank holds the six: only the log of the next row is cut.
+    expect(chopGoal(8, true, 6 - 6)).toBe(9);
+    expect(chopGoal(8, false, 6 - 9)).toBe(8);
+});
+
+test('the kit settings are off without the environment of the row', () => {
+    expect(fmUnlockKit({})).toEqual({ spareLogs: 0, castleLogs: false, keep: null });
+    const kit = fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '6', FM_UNLOCK_CASTLE_LOGS: '1', FM_UNLOCK_KEEP: '946,1511,995' });
+    expect(kit).toMatchObject({ spareLogs: 6, castleLogs: true });
+    expect([...kit.keep!.keys()]).toEqual([946, 1511, 995]);
+    expect(() => fmUnlockKit({ FM_UNLOCK_SPARE_LOGS: '28' })).toThrow('invalid FM_UNLOCK_SPARE_LOGS');
+});
+
+test('a full pack wears the starter sword and shield for the logs', () => {
+    const pack = [{ id: 1277 }, { id: 1171 }, { id: 1511 }];
+    // 16 items after Cook's Assistant and 3 logs of the Wizards' Tower: 11 more logs are 2 slots short.
+    expect(freeSlotsShort(19, 3, 14, true)).toBe(2);
+    expect(starterWear(2, pack, [])).toEqual([1277, 1171]);
+    expect(starterWear(1, pack, [])).toEqual([1277]);
+    expect(starterWear(2, pack, [{ slot: 3 }])).toEqual([1171]);
+    expect(starterWear(0, pack, [])).toEqual([]);
+});
+
+test('the castle logs are on the way only from the castle', () => {
+    expect(inLumbridgeCastle({ worldX: 3208, worldZ: 3214 })).toBe(true);
+    expect(inLumbridgeCastle({ worldX: 3205, worldZ: 3226 })).toBe(true);
+    expect(inLumbridgeCastle({ worldX: 3192, worldZ: 3234 })).toBe(false);
+    expect(inLumbridgeCastle(null)).toBe(false);
 });

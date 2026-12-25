@@ -349,3 +349,24 @@ export async function urhneyGlovesStop(q: StopHandle): Promise<void> {
     const slot = q.s.sdk.getInventory().find(i => i.id === GLOVES)?.slot;
     if (slot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
 }
+
+/** Montai of Tree Gnome Village asks for six logs (area_gnome). The three spawns near him respawn too slowly for one visit
+ *  (extra:sweep-tree-arena-short, extra:sweep-tree-arena-rest); extra:sweep-tree-arena-logs starts with the six. */
+const MONTAI_LOGS: Use = { quest: 'Tree Gnome Village', count: 6 };
+/** The nook south of the ladder in the Wizards' Tower. */
+const TOWER_LOGS: readonly Tile[] = [{ x: 3106, z: 3160, level: 0 }, { x: 3106, z: 3159, level: 0 }, { x: 3105, z: 3159, level: 0 }];
+/** On The Restless Ghost's way to the tower's ladder: three of the six logs (extra:ghost-fresh-logs). One slot stays free for
+ *  the skull. */
+export async function towerLogsStop(q: StopHandle): Promise<void> {
+    const count = Math.min(TOWER_LOGS.length, passingShort(flagsOf(q), owned(q, LOGS), [MONTAI_LOGS]), freeSlots(q) - 1);
+    if (count > 0) await logged('tower-logs', q, LOGS, () => takeInView(q, LOGS, TOWER_LOGS, { count, needed: 0, wait: 0 }));
+}
+
+/** The top floor of Lumbridge Castle, in the order of a walk from the south stairs to the north stairs. */
+const CASTLE_LOGS: readonly Tile[] = [{ x: 3209, z: 3224, level: 2 }, { x: 3208, z: 3225, level: 2 }, { x: 3205, z: 3226, level: 2 }, { x: 3205, z: 3224, level: 2 }];
+/** From the kitchen of the castle, up to `count` logs (extra:fm-30-kitchen-carry). A new account cuts one in about 18 ticks. */
+export async function castleLogsStop(q: StopHandle, count: number): Promise<void> {
+    const want = Math.min(CASTLE_LOGS.length, count, freeSlots(q));
+    const take = q.st()?.player?.level === 2 ? takeInView : takeSpawns;
+    if (want > 0) await logged('castle-logs', q, LOGS, () => take(q, LOGS, CASTLE_LOGS, { count: want, needed: 0, wait: 0 }));
+}

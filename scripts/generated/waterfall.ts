@@ -1033,14 +1033,14 @@ try {
         await walk('coffin', [[LOC.coffin.x, LOC.coffin.z - 1, 0]]);
         await step('coffin', () => opLoc(LOC.coffin), () => has(ITEM.urn), 30, 3);
         await climb('tomb ladder', 2556, 9844, /climb-up/i, () => (pos()?.worldZ ?? 0) < 4000);
-        // One pickup per tick, the next one sent as soon as the last stack lands.
+        // One pickup per tick, the next one sent as soon as the last stack lands, or the last one of several logs.
         for (let i = 0; i < Math.max(25, tombHoldIds.length * 4) && tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1)); i++) {
             await guard('pick runes');
             const id = tombHoldIds.find(r => cnt(r) < (tombTargetCount.get(r) ?? 1))!;
-            const need = tombTargetCount.get(id) ?? 1;
+            const need = tombTargetCount.get(id) ?? 1, had = cnt(id);
             const g = (st()?.groundItems ?? []).filter((x: any) => x.id === id && (!MIGHTY || x.x === runeDrop.x && x.z === runeDrop.z && x.count === 6)).sort((a: any, b: any) => a.distance - b.distance)[0];
             if (g) await s.direct({ type: 'pickupItem', x: g.x, z: g.z, itemId: id, reason: 'SDK' });
-            await waitUntil(s, () => cnt(id) >= need || died, { timeoutTicks: 3 });
+            await waitUntil(s, () => cnt(id) >= need || (g?.count === 1 && cnt(id) > had) || died, { timeoutTicks: 3 });
         }
         if (tombHoldIds.some(id => cnt(id) < (tombTargetCount.get(id) ?? 1))) await fail(`runes not picked up: ${tombHoldIds.map(cnt).join('/')}`);
         console.log(`WARN runes back after ${T() - dropTick} ticks on the ground`);

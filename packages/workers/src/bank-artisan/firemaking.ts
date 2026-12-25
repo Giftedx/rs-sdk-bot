@@ -99,6 +99,8 @@ export interface FiremakingOptions {
     burnOnly?: boolean;
     clearPack?: boolean;
     packOnly?: boolean;
+    /** The logs left in the pack at the end stay there: the caller has a use for them. */
+    keepLogs?: boolean;
     returnToBank?: boolean;
     stop?: () => boolean;
 }
@@ -127,6 +129,7 @@ export function firemakingOptions(env: Record<string, string | undefined> = proc
             : {}),
         ...(env.CLEAR_PACK === '1' ? { clearPack: true } : {}),
         ...(env.PACK_ONLY === '1' ? { packOnly: true } : {}),
+        ...(env.KEEP_LOGS === '1' ? { keepLogs: true } : {}),
     };
 }
 
@@ -934,7 +937,7 @@ export async function runFiremaking(s: Session, o: FiremakingOptions, selectedSi
             trace('bank-open');
             if (o.progressive && held(L.id) > 0) await deposit(L.id);
         }
-        if (held(L.id) > 0) {
+        if (held(L.id) > 0 && !o.keepLogs) {
             await openBank();
             await deposit(L.id);
         }

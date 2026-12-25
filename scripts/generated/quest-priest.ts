@@ -8,7 +8,7 @@ import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
 import {leaveGhostBasement,retainedGhostSkull,takeLumbridgeKnife,takesLumbridgeKnife} from '../../packages/workers/src/quest/helpers';
-import {urhneyGlovesStop} from '../../packages/workers/src/quest/passing-stops';
+import {towerLogsStop,urhneyGlovesStop} from '../../packages/workers/src/quest/passing-stops';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {readSkullResume,validateSkullResume,SKULL_WAIT_TICKS} from '../ghost-skull-entry';
 
@@ -36,7 +36,7 @@ export const COFFIN_COMPLETE_PLAN = ['R', 'R', 'R'] as const;
 // Hetty then skips the Rimmington field (Wydin -> field -> range 129 against 58).
 const FRED_ONIONS = { x: 3189, z: 3267, tol: 1 };
 const ONION = 1957;
-export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean; gloves?: boolean } = {}) {
+export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean; gloves?: boolean; logs?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
     try {
@@ -115,6 +115,8 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
     if (!q.near(3109, 3167, 5)) await q.walk('tower', [{ x: 3109, z: 3167, tol: 5 }]);
     await q.openDoor('tower north door', 3109, 3166);
     await q.openDoor('tower inner door', 3107, 3162);
+    // GHOST_ROUTE_LOGS=1: three logs of Tree Gnome Village lie beside the ladder.
+    if (options.logs) await towerLogsStop(q);
     await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, inBasement);
     await q.dash('corridor', 3109, 9560, 7);
     await q.openDoor('skull door', 3111, 9559);
@@ -159,7 +161,7 @@ if (import.meta.main || (globalThis as { QUEST_SESSION?: Session }).QUEST_SESSIO
     const q = await openQuest({ cap: 1500, lumbridgeOk: true, burst: true, preserveAutoRetaliate: aereckOnly });
     try {
         const on = (name: string) => process.env[name] === '1' || process.argv.includes(`${name}=1`);
-        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: on('GHOST_ROUTE_KNIFE'), gloves: on('GHOST_ROUTE_GLOVES') });
+        const done = await executePriest(q, { aereckOnly, onionFirst: !handed && process.argv.slice(3).includes('--onion-first'), knife: on('GHOST_ROUTE_KNIFE'), gloves: on('GHOST_ROUTE_GLOVES'), logs: on('GHOST_ROUTE_LOGS') });
         await q.end(done, aereckOnly ? 'ironman-aereck' : 'qp=1');
     } catch (e) {
         await q.fail(String(e));
