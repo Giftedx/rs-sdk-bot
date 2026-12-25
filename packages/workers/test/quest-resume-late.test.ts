@@ -157,6 +157,10 @@ describe('nature spirit resume', () => {
             [], [2967], [2968, 2969], [2970, 2969, 2968], [], [2963, 2957], [2963, 2957, 2970, 2972, 2974], [2963, 2958],
         ]);
         const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-druidspirit.ts'), 'utf8');
+        // The pouch comes after the stage and one time only, so a planned stop waits from the Search to the pouch.
+        const order = ['holdStop({ calm: true })', "'grotto search 2'", 'q.has(ITEM.pouchEmpty), 60', 'reach(75)', 'talk.safePoint()', 'no druid pouch'].map(part => script.indexOf(part));
+        expect(order).toEqual(order.toSorted((a, b) => a - b));
+        expect(order[0]).toBeGreaterThan(0);
         expect(script).toContain("const S = q.stageFrom('NS_FROM');");
     });
 });

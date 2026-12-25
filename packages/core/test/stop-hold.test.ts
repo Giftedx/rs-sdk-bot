@@ -112,6 +112,22 @@ describe('a script holds the stop of its session', () => {
         expect(stopWaits(f.s, STOP)).toBe(false);
     });
 
+    test('a calm hold needs no food, and a danger reason still ends it', async () => {
+        const f = session(), { at, ask } = stops(f);
+        f.account.safe = false;
+        const talk = holdSessionStop(f.s.sdk, { calm: true });
+        ask();
+        await f.run(5);
+        expect(at[STOP]).toBeUndefined();
+        talk.release({ stay: true });
+        await f.run(1);
+        expect(at[STOP]).toBeDefined();
+        expect(stopStays(f.s.sdk)).toBe(true);
+        const g = session();
+        holdSessionStop(g.s.sdk, { calm: true });
+        expect(stopWaits(g.s, 'died')).toBe(false);
+    });
+
     test('a session with no Hitpoints floor, no tick clock or a loan does not wait', () => {
         const { s } = session();
         holdSessionStop(s.sdk);
