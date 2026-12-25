@@ -1031,7 +1031,9 @@ try {
             q.milestone('magic gate');
         }
         await walk('winch', { x: 2760, z: 9328 }, 2);
-        await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope), [], 20, 4);
+        // The winch keeps the first rope and takes no second one.
+        const atWinch = mark();
+        await useUntil('rope', ITEM.rope, LOC.winch, () => !q.has(ITEM.rope) || seen(/already thrown a rope around/i, atWinch), [], 20, 4);
         await opUntil('winch', LOC.winchRope, 1, () => x() < 2500, [/shimmy down/i], 40, 8, [2934, 2935]);
         await shut();
         q.milestone('caves');
@@ -1099,6 +1101,8 @@ try {
     };
     const segD = async () => {
         if (process.env.LEG_D2 === '1') { await segDFinal(); return; }
+        // The sacred water (stage 25) is the last step in the lower caves. Before it, a teleport out of them leaves the way in.
+        if (AT && AT < 25 && !inLowerCaves()) await toLowerCaves();
         // Echned's boulder is the nearest one after segment C; a resumed run stands anywhere.
         const boulderAt = AT >= 20 ? { x: 2386, z: 4689 } : [{ x: 2373, z: 4692 }, { x: 2386, z: 4689 }, { x: 2392, z: 4678 }].sort((a, b) => q.cheb(a.x, a.z) - q.cheb(b.x, b.z))[0]!;
         const skipViyeldi = process.env.LEG_D_WATER === '1' || q.has(ITEM.daggerDone);

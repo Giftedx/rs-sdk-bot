@@ -733,9 +733,10 @@ export function shiloSwapLoadout(
         addIfAvail(out, bank, LEGENDS_ITEMS.law, 15);
         addIfAvail(out, bank, LEGENDS_ITEMS.air, 45);
         addIfAvail(out, bank, LEGENDS_ITEMS.coins, 250);
-        // A hero gives no second crystal while the first one is in the bank (obj_gettotal).
-        const pieces = [LEGENDS_ITEMS.crystalA, LEGENDS_ITEMS.crystalB, LEGENDS_ITEMS.crystalC, LEGENDS_ITEMS.heart, LEGENDS_ITEMS.heartGlow]
-            .filter(id => (bank[id] ?? 0) > 0);
+        // What the caves gave before a teleport out of them. A hero gives no second crystal while the first one is in the
+        // bank (obj_gettotal).
+        const pieces = [LEGENDS_ITEMS.crystalA, LEGENDS_ITEMS.crystalB, LEGENDS_ITEMS.crystalC, LEGENDS_ITEMS.heart, LEGENDS_ITEMS.heartGlow,
+            LEGENDS_ITEMS.dagger, LEGENDS_ITEMS.daggerDone].filter(id => (bank[id] ?? 0) > 0);
         for (const id of pieces) addIfAvail(out, bank, id, 1);
         // Leave the last potion at Shilo for the final summon.
         if (LEGENDS_PRAYER_POTS.reduce((n, id) => n + (bank[id] ?? 0), 0) > 1) addPrayerPot(out, bank, 1);

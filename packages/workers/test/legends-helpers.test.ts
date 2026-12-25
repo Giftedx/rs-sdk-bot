@@ -455,6 +455,7 @@ describe('missingLegendsSupplies & shiloSwapLoadout', () => {
 
     test('the kit of the caves takes the crystals out of the bank, for a hero gives each one once', () => {
         const bank = { [LEGENDS_ITEMS.crystalA]: 1, [LEGENDS_ITEMS.crystalB]: 1, [LEGENDS_ITEMS.shark]: 20 };
+        expect(shiloSwapLoadout('C', { [LEGENDS_ITEMS.daggerDone]: 1 })).toContainEqual({ id: LEGENDS_ITEMS.daggerDone, amount: 1 });
         const kit = shiloSwapLoadout('C', bank);
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalA, amount: 1 });
         expect(kit).toContainEqual({ id: LEGENDS_ITEMS.crystalB, amount: 1 });
