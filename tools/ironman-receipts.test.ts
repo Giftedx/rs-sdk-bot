@@ -646,6 +646,7 @@ function buildKnownGood80StageFixture(opts: { seg2LateRelog?: boolean; seg1Skill
         writeFileSync(join(traceDir, `${actorInfo.name}-1000-2.ticks`), '[1,"idle","3222,3222","login",false,null,null]\n');
       }
       for (let sNum = 1; sNum <= actorInfo.sessions; sNum++) {
+        logLines.push(`PRAYER_DAMAGE {"damage":2,"reason":"worn"} bot=${actorInfo.name}`, `PRAYER_DAMAGE {"damage":1,"reason":"fall"} bot=${actorInfo.name}`);
         logLines.push(`PRAYER_GUARD {"taken":3,"protectableTaken":0} bot=${actorInfo.name}`);
         const pktText = [
           JSON.stringify({ kind: 'start', version: 1, actor: actorInfo.actor, at: 1000 + i * 100 + aIdx * 10 + sNum }),
@@ -850,6 +851,8 @@ test('known-good 79-stage qualification fixture passes verifyPractice + auditFra
     expect(verified.stages).toHaveLength(79);
     expect(verified.stages[0]).toBe('plan-00-start');
     expect(verified.packetAudit).toBe('verified');
+    // Six sessions (four of the account, two of partners), each with 2 damage under the right prayer and 1 from a fall.
+    expect(Object.entries(verified.damageByReason)).toEqual([['worn', 12], ['fall', 6]]);
     expect(verified.logins).toBe(4); // 1 + 1 + 2 (1 extra non-relog reconnect/takeover in seg 2)
     expect(verified.relogs).toBe(2); // 2 chargeable segment-boundary relogs (reconnect/takeover adds 0)
     expect(verified.reconnectOrTakeoverLogins).toBe(1);
