@@ -195,6 +195,35 @@ test('spell teleport leg never clicks a stale pre-cast dialog on the cast tick (
     }
 });
 
+// Hosted run 51803622409: the knight farm left Falador bank open and asked for Ardougne. The server dropped three casts of 12
+// ticks each on the open bank, and the walk then went on foot.
+test('a teleport from a bank that nobody closed shuts the bank first and casts once', async () => {
+    const { walkRoute } = await import('../src/walk');
+    const g = bankOpenGame({ x: 2946, z: 3368, level: 0 });
+    g.state.skills = [{ name: 'Magic', level: 88, baseLevel: 88, experience: 4_500_000 }];
+    g.state.inventory = [{ id: 556, slot: 0, count: 10 }, { id: 554, slot: 1, count: 10 }, { id: 563, slot: 2, count: 10 }];
+    const sent: string[] = [];
+    const origDirect = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'closeModal') {
+            sent.push('close');
+            const off = g.onTick(() => { g.state.bank = { isOpen: false, items: [] }; off(); });
+            return { success: true };
+        }
+        if (a?.type === 'clickComponent') {
+            sent.push(g.state.bank.isOpen ? 'dropped cast' : 'cast');
+            if (!g.state.bank.isOpen) Object.assign(g.state.player, { worldX: varrock.to.x, worldZ: varrock.to.z });
+            return { success: true };
+        }
+        return origDirect(a);
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel: varrock, to: varrock.to } as any], { noHarmCheck: true, legTimeoutTicks: 20 });
+        expect(r.ok).toBe(true);
+    } finally { g.stop(); }
+    expect(sent).toEqual(['close', 'cast']);
+});
+
 test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh dialog on the next tick', async () => {
     const { walkRoute } = await import('../src/walk');
     const dueling = travels.find(t => t.run.how === 'rub' && t.run.items.includes('ring_of_dueling_8'))!;

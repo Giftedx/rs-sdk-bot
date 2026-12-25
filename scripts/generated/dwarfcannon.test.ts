@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {cannonRunes,castsToCommander,dwarfcannonJournal,GIVE_RAILINGS,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
+import {talkApproach,cannonRunes,castsToCommander,dwarfcannonJournal,GIVE_RAILINGS,needsDwarfCannonTeleRunes,needsWorldRoute,railingCut,railingRefusal,railingsGiven,runeBankFor} from './dwarfcannon';
 
 test('the commander pages that end the first talk, for a new and a resumed account', () => {
  // lawgof2.rs2: the first talk, and the later talk of an account that took the railings in an earlier run.
@@ -19,6 +19,14 @@ test('the first commander talk is done when railings came, not only when 6 fit i
  expect(railingsGiven(2,2,false)).toBe(false);
 });
 
+test('a commander behind the shut gate is walked to; one with a route gets the click at once', () => {
+ const home = {x: 2571, z: 3463};
+ expect(talkApproach(undefined, home)).toEqual({...home, tol: 6});
+ // Cut sweep 51797546247, seed 8: at 2572,3454 the commander is 9 tiles away and has no route.
+ expect(talkApproach({reachable: false}, home)).toEqual({...home, tol: 1});
+ expect(talkApproach({reachable: true}, home)).toBeUndefined();
+ expect(talkApproach({}, home)).toBeUndefined();
+});
 test('a failed railing roll cuts a tenth of the base hitpoints, 1 to 3', () => {
  expect(railingCut(10)).toBe(1);
  expect(railingCut(5)).toBe(1);

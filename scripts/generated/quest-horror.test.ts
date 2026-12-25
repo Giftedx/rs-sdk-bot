@@ -120,6 +120,19 @@ test('Hazeel Cult cupboard plan matches exact 28 RS2 pages and Gertrude start cl
     expect(fluffsSrc).toContain('chooseFluffsBoy(');
 });
 
+test("Hazeel Cult reads its stage from Ceril's answer", async () => {
+    const { cerilStage } = await import('./quest-hazeelcult');
+    const at = (...pages: string[]) => cerilStage(re => pages.some(p => re.test(p)));
+    // ceril_carnillean.rs2:33 (start), :45-48 (2 and 3), :49-60 (4), :69-76 (6 without the armour), :85-88 (7).
+    expect(at("Ok. I'll see what I can do.")).toBe(2);
+    expect(at("That's SIR Ceril to you, you impudent scamp. Show a bit of respect to your betters. And shouldn't you be recovering my armour?")).toBe(2);
+    expect(at('Have you had any luck yet?')).toBe(4);
+    expect(at("I'm fine. Where's my armour?")).toBeUndefined();
+    expect(at("I'm fine. Where's my armour?", "Well what are you waiting for? I'm not paying you to blooming sight see you know!")).toBe(6);
+    expect(at('You owe me money.', "I owe you nothing you scoundrel! Now get out or I'll have Jones throw you out!")).toBe(7);
+    expect(at('Hello there.')).toBeUndefined();
+});
+
 test('chooseFluffsBoy picks the boy with directional line of sight around the Varrock oak tree and rotates on retry', () => {
     const shilop = { name: 'Shilop', x: 3223, z: 3433, distance: 1 };
     const wilough = { name: 'Wilough', x: 3222, z: 3434, distance: 2 };

@@ -1130,9 +1130,33 @@ test('a run resumed in the Hazeel cave climbs its stairs before the bank walk; a
   clicks.length=0;walks.length=0;
   expect(await leaveHazeelCave(s,async(to)=>{walks.push(to);return{ok:true};})).toEqual({ok:true});
   expect(clicks).toEqual([]);expect(walks).toEqual([]);
-  player={worldX:2606,worldZ:9692,level:0};
+  player={worldX:2570,worldZ:9676,level:0};
   const stuck=await leaveHazeelCave(s,async()=>({ok:true}));
-  expect(stuck).toEqual({ok:false,detail:'hazeel cave stairs foot 2570,9682,0 unobserved at 2606,9692,0'});
+  expect(stuck).toEqual({ok:false,detail:'hazeel cave stairs foot 2570,9682,0 unobserved at 2570,9676,0'});
+ }finally{timer();}
+});
+
+test('a run resumed in the Hazeel hideout takes the raft back before the stairs; a raft that does not move is told',async()=>{
+ const {leaveHazeelCave}=await import('../src/quest/sweep');
+ let player={worldX:2610,worldZ:9670,level:0},tick=0,drifts=true;
+ const clicks:any[]=[],walks:unknown[]=[];
+ const listeners=new Set<()=>void>();
+ const s={sdk:{getState:()=>({player})},tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+  direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
+ const timer=startTickPump(()=>{tick++;
+  const last=clicks[clicks.length-1];
+  if(drifts&&last?.locId===2849&&player.worldX>2585)player={worldX:2567,worldZ:9680,level:0};
+  if(last?.locId===2853&&player.worldZ>9000)player={worldX:2587,worldZ:3237,level:0};
+  for(const cb of listeners)cb();});
+ const approach=async(to:readonly any[])=>{walks.push(to);const t=to[to.length-1]!;player={worldX:t.x,worldZ:t.z,level:t.level};return{ok:true};};
+ try{
+  expect(await leaveHazeelCave(s,approach)).toEqual({ok:true});
+  expect(walks).toEqual([[{x:2606,z:9692,level:0}],[{x:2570,z:9682,level:0}]]);
+  expect(clicks.map(c=>[c.locId,c.x,c.z])).toEqual([[2849,2606,9693],[2853,2570,9683]]);
+  expect(player).toEqual({worldX:2587,worldZ:3237,level:0});
+  drifts=false;clicks.length=0;player={worldX:2606,worldZ:9692,level:0};
+  expect(await leaveHazeelCave(s,approach)).toEqual({ok:false,detail:'hazeel hideout raft to 2567,9680,0 unobserved at 2606,9692,0'});
  }finally{timer();}
 });
 
@@ -2661,6 +2685,37 @@ test('Chompy leaves room to remake arrows after Elemental Workshop, even with ba
  expect(deps.every(d=>prior.includes(d.id))).toBe(true);
 });
 
+// The world router holds the outpost gate shut, so a run that stopped in the yard or on the agility course found no route.
+test('a walk out of the Barbarian Outpost takes the pipe and the gate, and only when the router finds no route',async()=>{
+ for(const [from,locs] of [[{x:2552,z:3561},[2116]],[{x:2540,z:3548},[2287,2116]]] as const){
+  const player:{worldX:number;worldZ:number;level:number}={worldX:from.x,worldZ:from.z,level:0};
+  let tick=0;
+  const listeners=new Set<()=>void>(), clicked:number[]=[], asked:number[]=[];
+  const to={x:2522,z:3594,level:0};
+  const s:any={sdk:{getState:()=>({tick,player,inventory:[],equipment:[],skills:[],nearbyNpcs:[],nearbyLocs:[],gameMessages:[]}),getEquipment:()=>[],getInventory:()=>[]},
+   client:{},bot:{},tick:()=>tick,onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+   direct:async(a:any)=>{
+    if(a.type==='walkTo'){player.worldX=a.x;player.worldZ=a.z;}
+    if(a.type==='interactLoc'){
+     clicked.push(a.locId);
+     if(a.locId===2287&&player.worldZ<=3558)player.worldZ=3561;
+     if(a.locId===2116&&player.worldX===2546)player.worldX=2545;
+    }
+    return {success:true};
+   }};
+  const router=async(tile:{x:number;z:number})=>{
+   asked.push(player.worldX);
+   if(player.worldX>=2546||player.worldZ<3560)return {ok:false,reason:'precondition',detail:'no route to 2522,3594,0'} as any;
+   player.worldX=tile.x;player.worldZ=tile.z;return {ok:true} as any;
+  };
+  const stop=startTickPump(()=>{tick++;for(const cb of listeners)cb();});
+  try{expect(await walkFar(s,{} as any,to,150,{router})).toMatchObject({ok:true});}finally{stop();}
+  expect(clicked).toEqual([...locs]);
+  expect(asked[0]).toBe(from.x);
+  expect(player).toMatchObject({worldX:2522,worldZ:3594});
+ }
+},30000);
+
 test('a cold Karamja crossing keeps the mainland origin for offline planning',async()=>{
  for(const to of [{x:2793,z:3188,level:0},{x:2824,z:2959,level:0}]){
   const player={worldX:2613,worldZ:3094,level:0};
@@ -4022,6 +4077,41 @@ test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHo
     }
 });
 
+test('a stop on the basalt rocks goes on from that rock: south to the shore, or north to the lighthouse', async () => {
+    const { crossBasaltRocks, leaveLighthouse } = await import('../src/quest/sweep-travel');
+    const jumps: Record<number, [number, number]> = { 4553: [2522, 3599], 4551: [2522, 3594], 4554: [2515, 3611], 4556: [2514, 3616], 4558: [2514, 3620] };
+    // The bridge that is not mended yet: a slip in its gap (4615) ends on 2598, from where no click reaches the west half.
+    jumps[4615] = [2598, 3608];
+    for (const [way, clicks] of [['south', [4553, 4551]], ['north', [4554, 4556, 4558]], ['bridge', [4615]]] as const) {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        const player = way === 'bridge' ? { worldX: 2595, worldZ: 3608, level: 0 } : { worldX: 2519, worldZ: 3609, level: 0 };
+        const sent: number[] = [];
+        const act = async (id: number) => { sent.push(id); [player.worldX, player.worldZ] = jumps[id]!; return { success: true }; };
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            client: {},
+            bot: { interactLoc: (l: { id: number }) => act(l.id) },
+            sdk: { getState: () => ({ tick, player: { ...player }, nearbyLocs: [], nearbyNpcs: [], gameMessages: [], inventory: [], equipment: [], skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }), getInventory: () => [], getEquipment: () => [] },
+            direct: async (a: any) => {
+                if (a.type === 'interactLoc') return act(a.locId);
+                if (a.type === 'walkTo') { player.worldX = a.x; player.worldZ = a.z; }
+                return { success: true };
+            },
+            ended: new Promise(() => {}),
+        } as any;
+        const stop = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+        try {
+            if (way !== 'north') expect(await leaveLighthouse(s)).toEqual({ ok: true });
+            else await crossBasaltRocks(s, { route: () => { throw Error('no far walk from a rock'); } } as any, { x: 2506, z: 3633 });
+        } finally { stop(); }
+        expect(sent).toEqual([...clicks]);
+        if (way === 'north') expect(player.worldZ).toBeGreaterThan(3620);
+        else expect([player.worldX, player.worldZ]).toEqual(way === 'south' ? [2522, 3594] : [2598, 3608]);
+    }
+}, 30_000);
+
 test('trimUnder66TeleRunes trims optional laws for fishingcompo, vampire, and dig when live Law shelves are empty', async () => {
     const { trimUnder66TeleRunes } = await import('../src/quest/sweep');
     for (const q of ['fishingcompo', 'vampire', 'dig'] as const) {
@@ -4030,8 +4120,6 @@ test('trimUnder66TeleRunes trims optional laws for fishingcompo, vampire, and di
         expect(base.has(563)).toBe(false);
         expect(base.get(554)).toBe(1);
     }
-    const { horrorFrom } = await import('../src/quest/resume');
-    expect(horrorFrom(5)).toBe(4);
     const horrorSrc = readFileSync(resolve(import.meta.dir, '../../../scripts/generated/quest-horror.ts'), 'utf8');
     expect(horrorSrc).toContain("if (from('mother'))");
 });

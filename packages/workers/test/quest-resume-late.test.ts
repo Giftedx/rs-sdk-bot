@@ -227,6 +227,9 @@ describe('fishing contest resume', () => {
         expect([1, 2, 3, 4].map(fishingcompoFrom)).toEqual([1, undefined, undefined, 4]);
         const fc = QUEST_RESUME.fishingcompo!;
         expect(resumeStart(fc, 'Fishing Contest', 1)).toEqual({ kind: 'resume', from: 1, spent: [], held: [27], extra: [] });
+        // At 1 the run goes on outside the loose railing of McGrubor's Wood, with the worm that it dug.
+        expect(fc.held!(1, (id) => (id === 25 ? 1 : 0))).toEqual([27, 25]);
+        expect([fc.start!(1, () => 0), fc.start!(4, () => 0)]).toEqual([{ x: 2660, z: 3505, level: 0 }, undefined]);
         expect(resumeStart(fc, 'Fishing Contest', 4)).toEqual({ kind: 'resume', from: 4, spent: [952, 307, 313, 1550, 995], held: [26], extra: [] });
     });
 });

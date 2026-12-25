@@ -724,6 +724,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_drunkmonk!, varps: { ...PRESETS.quest_drunkmonk!.varps, 30: stage },
         inventory: (PRESETS.quest_drunkmonk!.inventory ?? []).filter(i => stage < 50 || i.id !== 1937) },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage === 60 ? 50 : stage},`, 'm').test(s) } as BenchCase)),
+    // Hazeel Cult from a started journal: Ceril's answer gives the stage (quest-hazeelcult.ts cerilStage). At 4 Clivet
+    // took the raft, at 6 Alomone is dead and his armour is lost, at 7 only the cupboard is left. The valves stand right.
+    ...([4, 6, 7] as const).map(stage => ({ key: `extra:sweep-hazeelcult-resume-${stage}`, script: 'scripts/aio-quester.ts', preset: 'quest_hazeelcult',
+      timeoutMs: 600_000, scriptArgs: ['sweep', 'hazeelcult', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_hazeelcult!, varps: { ...PRESETS.quest_hazeelcult!.varps, 223: stage, 224: 31 } },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_ENTRY \{"quest":"hazeelcult","journal":"started"/m.test(s) && (stage < 6) === /^MILESTONE valves /m.test(s) } as BenchCase)),
     // Vampire Slayer from Draynor bank with no hammer and no garlic, as live IronKilt plan-65: with the garlic gather
     // after it, the hammer spawn ranks nearest first, and the nearest lies in the Crafting Guild (2934,3286), whose door
     // asks a worn brown apron (sources.ts SKILL_GATED_AREAS). The gather takes an open spawn on its first walk.
