@@ -14,8 +14,8 @@ import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_DAGGER_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS, SLAYER_XP_PER_LAW, chooseSlayerWeaponUpgrade } from '../../packages/workers/src/combat/slayer-training';
+import { SLAYER_LAW_XP, SLAYER_RESUME_COINS, SLAYER_RESUME_LAWS, SLAYER_DAGGER_COINS, SLAYER_DAGGER_XP, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -967,11 +967,17 @@ describe('the row runner rules', () => {
         const price = (view: ReturnType<typeof at>) => purchaseCost('slayer-99', 55_000, view), farm = (view: ReturnType<typeof at>) => coinFarmStep(price(view), view);
         // The live stop of DeadHaggis: 20,420 coins, the dagger worn, no laws. The planner's 55,000 farmed 34,580 coins.
         const live = at(28_300, true, 20_420);
-        expect(price(live)).toBe(3_300 + 3_401 + 75 * 240 + 2_850);
-        expect(farm(live)).toMatchObject({ short: 7_131 });
-        // A row with no dagger prices it, started or not. The shield never adds a farm. A finished row needs no laws.
-        expect(price(at(28_300, false, 20_420))).toBe(Math.min(55_000, price(live) + DRAGON_DAGGER_COINS));
+        expect(price(live)).toBe(3_300 + (75 - SLAYER_RESUME_LAWS) * 240);
+        expect(farm(live)).toBeNull();
+        // Live NotHaggis at Slayer 94: 21 laws short and 11,121 coins. A row with too few coins for its laws still farms.
+        expect(farm(at(XP_99 - 269_018, true, 11_121))).toBeNull();
+        expect(farm(at(XP_99 - 500_000, true, 3_500))).toMatchObject({ short: 3_300 + 29 * 240 - 3_500 });
+        // The shield never adds a farm. A row with no dagger prices it, until the XP left no longer pays for it.
         expect(price(at(28_300, true, 0, true))).toBe(price(at(28_300, true, 0)));
+        expect(price(at(28_300, false, 20_420))).toBe(price(live) + DRAGON_DAGGER_COINS);
+        const buys = (remainingXp: number) => chooseSlayerWeaponUpgrade({ weaponId: 1287, remainingXp, totalCoins: 40_000, ownedIds: new Set([772, 1601]), attackLevel: 99, questPoints: 200, hasLostCity: true });
+        expect([buys(SLAYER_DAGGER_XP), buys(SLAYER_DAGGER_XP - 1)]).toEqual(['dragon_dagger', null]);
+        expect(price(at(XP_99 - SLAYER_DAGGER_XP + 1, false, 0))).toBe(3_300 + 2 * 240);
         expect(price(at(XP_99, true, 0))).toBe(SLAYER_RESUME_COINS);
         // HaggisNew before the row, with no dagger: the sale of the spare gear buys its laws up to 56, and the rest still needs 21.
         const owns = (laws: number, airs: number, coins: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }],

@@ -582,8 +582,11 @@ const DRAGON_DAGGERS = [1215, 1231, 5698];
 export const SLAYER_RESUME_COINS = 3_300, SLAYER_CRAWLER_COINS = 3_500;
 /** Slayer XP a law rune serves (slayer-training.ts SLAYER_XP_PER_LAW). */
 export const SLAYER_LAW_XP = 13_000;
-/** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS). */
-export const SLAYER_DAGGER_COINS = 30_500;
+/** Laws that a started row may lack with no farm: the trip leaves the camp of the task and walks back to it. */
+export const SLAYER_RESUME_LAWS = 10;
+/** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS), and the least XP left
+ *  with which the worker buys it (chooseSlayerWeaponUpgrade). */
+export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
@@ -599,15 +602,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
     if (row === 'slayer-99' && view) {
-        const have = (id: number) => view.ownedCounts?.get(id) ?? 0, dagger = DRAGON_DAGGERS.some(id => have(id) > 0);
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
         // The dagger gives 1.22 times the Slayer XP a fight tick of an adamant sword (14 matched tasks, hosted run 51714785110,
         // cases extra:slayer-row-no-dagger and extra:slayer-row-no-dagger-own-weapon): about 10,000 ticks of a whole row for
         // 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for 240 coins. The mirror shield gets no
         // farm: its 5,000 coins are 300 ticks and save less.
-        const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), lawsNeeded = Math.ceil(rest / SLAYER_LAW_XP);
-        const airs = Math.max(0, Math.min(SLAYER_ROW_AIRS, lawsNeeded * 5) - have(556));
-        return Math.min(cost, (dagger ? 0 : SLAYER_DAGGER_COINS) + SLAYER_RESUME_COINS + Math.ceil(SLAYER_CRAWLER_COINS * rest / xpForLevel(99))
-            + Math.max(0, lawsNeeded - have(LAW_RUNE)) * EMPTY_SHELF_LAW_COINS + guildRunesCost([{ id: 556, short: airs }]));
+        const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), started = rest < xpForLevel(99);
+        const weapon = rest < SLAYER_DAGGER_XP || DRAGON_DAGGERS.some(id => have(id) > 0) ? 0 : SLAYER_DAGGER_COINS;
+        const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
+        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost([{ id: 556, short: Math.max(0, SLAYER_ROW_AIRS - have(556)) }]);
+        return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
