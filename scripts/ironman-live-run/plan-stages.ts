@@ -1413,6 +1413,18 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
     return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * GIANT_PRAYER_XP_PER_TICK;
 }
 
+/**
+ * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the Clock Tower to the last
+ * quest the sweeps cast 18 to 21 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56 laws and
+ * 51782529436 with 19). The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * dragon dagger of the Slayer row.
+ */
+export const LATE_QUEST_LAWS = 24;
+const LATE_QUEST_RUNES_STEP: RowStep = {
+    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 16,
+};
+
 export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
 export const STAGED_HELPER: Readonly<Record<string, string>> = {
@@ -1476,6 +1488,7 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     if (!spec || !('steps' in spec)) return spec;
     const moves = questMoves(order);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
+    if (moves.length && row === 'dwarf-cannon') return { ...spec, steps: [LATE_QUEST_RUNES_STEP, ...spec.steps] };
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
         const from = PLAN_ROWS[m.from]!;

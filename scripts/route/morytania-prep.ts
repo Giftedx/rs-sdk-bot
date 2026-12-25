@@ -1607,7 +1607,7 @@ export async function morytaniaPrep(s: Session, mode?: SilverMode) {
             throw Error('Draynor axe withdrawal unobserved');
         }
     }
-    const needFaladorTele = (!haveSickle || silver.smelts) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
+    const needFaladorTele = (!haveSickle || silver.smelts > 0) && (needMace || needNails || smithWarhammer || (axeId !== undefined && logsToChop > 0));
     const silverFalador = silverByFalador(needSickleMould, needFaladorTele);
     const fallyTeleRows = needFaladorTele ? morytaniaTeleRunes(id => bankCount(s, id), s.sdk.getSkill('Magic')?.baseLevel ?? 1, ['falador']) : [];
     if (fallyTeleRows.length) {
