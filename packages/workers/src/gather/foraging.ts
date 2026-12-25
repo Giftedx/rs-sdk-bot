@@ -3,10 +3,11 @@ import { sendTalkPlan } from '../../../core/src/boat';
 import { resolve } from 'node:path';
 import { loadNpcs } from '../../../knowledge/src/runtime-catalog';
 import { accountOf, countItems, finish, getWorld, openBot, randomEventsOf, sessionDied } from '../../../core/src/bot';
+import { openBankFast, withdrawManyFast } from '../../../core/src/bank-fast';
 import { bankCargo, courierWaiting } from '../../../core/src/cargo';
 import { depositObserved, depositPack, UNBANKABLE } from '../../../core/src/deposit';
 import { openBankOrChest, walkFromBank } from '../../../core/src/bank-trip';
-import { gatherItems, KILL_SOURCES, LOC_SOURCES, NEAR_BLOCKED, PICK_SOURCES, raceObjTake } from '../../../core/src/gather';
+import { FIRE_TICKS, gatherItems, KILL_SOURCES, LOC_SOURCES, LOGS, NEAR_BLOCKED, PICK_SOURCES, raceObjTake, TINDERBOX } from '../../../core/src/gather';
 import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
@@ -455,11 +456,61 @@ export async function takeGroundShears(s: Session, stop: () => boolean): Promise
     throw Error(last ? `ground shears pickup unobserved (${last})` : 'ground shears unavailable');
 }
 
+const ASHES = 592;
+/** The two log spawns north of the Draynor bank (maps/m48_51.jm2), on the way to the shears. */
+const DRAYNOR_LOGS = { x: 3089, z: 3266 };
+
+/** Takes a tinderbox from the Draynor bank and two logs of the spawn: one for the fire in the pen, one for Monk's Friend. */
+export async function takeFireKit(s: Session, stop: () => boolean): Promise<boolean> {
+    const held = (id: number) => countById(s.sdk.getInventory(), id);
+    if (!held(TINDERBOX)) {
+        if (!(await openBankFast(s)).success) return false;
+        await withdrawManyFast(s, [{ id: TINDERBOX, amount: 1 }]);
+        await waitUntil(s, () => stop() || held(TINDERBOX) > 0, { timeoutTicks: 4 });
+        await s.bot.closeBank();
+    }
+    if (!held(TINDERBOX)) return false;
+    const walk = await walkPath(await sessionWalker(s), [{ ...DRAYNOR_LOGS, tol: 2 }], { stop });
+    for (let tries = 0; walk.ok && tries < 3 && held(LOGS) < 2 && !stop(); tries++) {
+        const raced = await raceObjTake(s, {
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[])
+                .filter(i => i.id === LOGS && Math.abs(i.x - DRAYNOR_LOGS.x) <= 2 && Math.abs(i.z - DRAYNOR_LOGS.z) <= 2),
+            held: state => countById(state?.inventory, LOGS), stop, timeoutTicks: 8, settleTicks: 5,
+        });
+        if (raced.kind === 'timeout') break;
+    }
+    return held(LOGS) > 0;
+}
+
+/** Lights the logs on the player's tile. The ashes lie there 100 to 199 ticks later, for 100 ticks (firemaking.rs2). */
+export async function lightFire(s: Session, stop: () => boolean): Promise<{ x: number; z: number; tick: number } | undefined> {
+    const inv = s.sdk.getInventory(), tinder = inv.find(i => i.id === TINDERBOX), logs = inv.find(i => i.id === LOGS);
+    const p = s.sdk.getState()?.player;
+    if (!tinder || !logs || !p) return undefined;
+    const at = { x: p.worldX, z: p.worldZ };
+    await s.direct({ type: 'useItemOnItem', sourceSlot: tinder.slot, targetSlot: logs.slot, reason: 'SDK' });
+    // A step before the fire catches ends the attempt and leaves the logs on the ground.
+    const lit = await waitUntil(s, st => stop() || (st?.nearbyLocs ?? []).some((l: { name: string; x: number; z: number }) => /^fire$/i.test(l.name) && l.x === at.x && l.z === at.z), { timeoutTicks: 16 });
+    return lit && !stop() ? { ...at, tick: s.tick() } : undefined;
+}
+
+/** Waits for the ashes of a fire that this account lit, and takes them. */
+export async function takeAshes(s: Session, fire: { x: number; z: number; tick: number }, stop: () => boolean): Promise<boolean> {
+    const from = s.tick();
+    const raced = await raceObjTake(s, {
+        items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z),
+        held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 20 - from), settleTicks: 6,
+    });
+    console.log(`WOOL_ASHES ${JSON.stringify({ result: raced.kind, waited: s.tick() - from, lit: from - fire.tick })}`);
+    return raced.kind === 'taken';
+}
+
 export async function runWool(
     s: Session,
     // questBalls: a finite order. Wool and balls in the pack count for it, so a run after a stop makes only the rest.
     // dukeTalisman: collects Duke Horacio's Air talisman on castle L1 after spinning and descends North stairs.
-    opts: { cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; dukeTalisman?: boolean; returnToFred?: boolean } = {},
+    // ashes: a fire in the pen burns out while the sheep are shorn. Its ashes go into the skin paste of Prince Ali Rescue.
+    opts: { ashes?: boolean; cap?: number; maxTrips?: number; stop?: () => boolean; deps?: GatherExternalDeps; questBalls?: number; dukeTalisman?: boolean; returnToFred?: boolean } = {},
 ) {
     const CAP = opts.cap ?? 15000;
     const MAX_TRIPS = opts.maxTrips ?? Infinity;
@@ -490,7 +541,7 @@ export async function runWool(
         const farOrCrossZone = !p || p.level !== level || (p.worldZ >= 6400) !== (z >= 6400) || Math.abs(p.worldX - x) + Math.abs(p.worldZ - z) > 80;
         if (useRouter || farOrCrossZone) {
             const to = { x, z, level };
-            const bridge = opts.questBalls === 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
+            const bridge = (opts.questBalls ?? 0) >= 20 && process.env.IRONMAN_LIVE_STAGE === '1' ? woolBridgePlan(p, to) : undefined;
             const r = await goTo(s, await getWorld(), to, accountOf(s),
                 bridge ? { precomputedPlan: bridge } : farOrCrossZone ? undefined : { legTimeoutTicks: 100 });
             if (!r.ok) throw new Error(`route ${x},${z},${level}: ${r.detail}`);
@@ -538,6 +589,8 @@ export async function runWool(
         await enterPenOverStile();
         if (!inSheepPen(s.sdk.getState()?.player)) await walk(SHEEP_PEN_GATE_ENTRY.x, SHEEP_PEN_GATE_ENTRY.z, 0);
         let misses = 0;
+        let fire: Awaited<ReturnType<typeof lightFire>>;
+        let fireTries = opts.ashes && !countById(inv(), ASHES) ? 3 : 0;
         while (gathered < target && inv().length < 28 && !over()) {
             const npcs = s.sdk.getState()?.nearbyNpcs ?? [];
             const stayInside = target - gathered > 1
@@ -622,6 +675,8 @@ export async function runWool(
                 misses = 0;
                 shornAt.set(sheep.index, s.tick());
                 escapedAt.delete(sheep.index);
+                // The first shear stands the bot inside the pen, off the tiles of the stile and the gate.
+                if (!fire && fireTries-- > 0 && inSheepPen(s.sdk.getState()?.player)) fire = await lightFire(s, over);
             } else {
                 const escaped = (s.sdk.getState()?.gameMessages ?? []).some(
                     (m: { tick: number; text: string }) => m.tick > messageTick && /sheep manages to get away/i.test(m.text),
@@ -632,6 +687,7 @@ export async function runWool(
                 }
             }
         }
+        if (fire && !over()) await takeAshes(s, fire, over);
         console.log(`MILESTONE shear t=${s.tick() - t0} gathered=${gathered} held=${cnt(/^wool$/i)}`);
     };
     const spinSingles = async () => {
@@ -832,6 +888,7 @@ export async function runWool(
             spun = cnt(/^ball of wool$/i);
             gathered = spun + cnt(/^wool$/i);
             const toShear = Math.max(0, questBalls - gathered), held = cnt(/^shears$/i);
+            if (opts.ashes && toShear && !countById(inv(), ASHES)) console.log(`WOOL_FIRE_KIT ${JSON.stringify({ ok: await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
             if (28 - inv().length < toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.

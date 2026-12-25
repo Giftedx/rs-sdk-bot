@@ -2118,6 +2118,18 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       presetConfig: { position: { x: 2946, z: 3368, level: 0 }, skills: { Attack: 75, Strength: 75, Defence: 70, Hitpoints: 75, Prayer: 60 },
         varps: { 394: 12, 395: 2 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 1200 }, { id: 385, count: 6 }] },
     },
+    // An open task and no gem, as after a death. Only a gem names the task, so the master sells one: Turael with a task of his
+    // own table, Turael with a harder task that he offers to replace, and Vannaka, who only sends the account away.
+    ...([['turael', 'Turael', 'goblins', 2, 2], ['turael-hard', 'Turael', 'hill giants', 14, 2], ['vannaka', 'Vannaka', 'hill giants', 14, 20]] as const).map(([name, master, monster, task, target]): BenchCase => ({
+      key: 'extra:slayer-lost-gem-' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [String(target), 'CAP=3000'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && s.includes(`SLAYER_GEM {"master":"${master}","bought":true}`) && s.includes(`MILESTONE slayer task=${monster} credited=`),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: master === 'Turael' ? { x: 2931, z: 3536, level: 0 } : { x: 3145, z: 9914, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
+        varps: { 43: 1, 394: 12, 395: task }, equipment: [{ id: 1333, count: 1, slot: 3 }],
+        inventory: [{ id: 995, count: 4000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }] },
+    })),
     // Multi-trip strict ranged-dragons loop (Falador west bank <-> Taverley safespot, Rapid MSB + iron arrows, walk home).
     {
       key: 'extra:ranged-dragons-strict', script: 'scripts/route/ranged-dragons.ts', preset: 'fresh_lumbridge',

@@ -432,9 +432,11 @@ export function wornKitPlan(
 // The worn stacks (the ammo slot) that the quest needs in the pack beyond what the pack holds: the sweep takes them off
 // at the bank before its plan, so the plan buys or withdraws no second stack. Quest scripts count arrows in the pack
 // (quest-upass.ts fightArrows, the cloth on an iron arrow), so worn arrows do not count as held until they come off.
-export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readonly Item[], equipment: readonly Item[]): number[] {
+// A gift in GIFT_ITEMS comes off too: the bow that shot the monkey of Tai Bwo Wannai Trio is the bow for Astrid.
+const GIFT_ITEMS: Readonly<Record<string, readonly number[]>> = { misc: [841] };
+export function wornStacksToPack(need: ReadonlyMap<number, number>, pack: readonly Item[], equipment: readonly Item[], quest = ''): number[] {
     const out: number[] = [];
-    for (const [id, n] of need) if (STACKS.has(id) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
+    for (const [id, n] of need) if ((STACKS.has(id) || GIFT_ITEMS[quest]?.includes(id)) && countItems(pack, id) < n && countItems(equipment, id) > 0) out.push(id);
     return out;
 }
 
@@ -3196,6 +3198,19 @@ export function prestageRouteBuys(o: {
     return { buys: out, extraCoins };
 }
 
+/**
+ * The coins that the Agility potion step takes along from the bank stop before it: 200 for the arena, two cart fares and
+ * two vials. With under 320 it leaves for a bank first and ends off Karamja (tbwt-agility-potion.ts), 1,590 ticks
+ * against 1,310 (hosted runs 51785782861 and 51784858866).
+ */
+export const POTION_STEP_COINS = 600;
+
+/** Runes of a teleport from the end of a quest to the start of the next one. The quest ends far from a bank, so its own
+ *  bank stop brings them. Camelot Teleport out of the jungle to the boat of Rellekka: the stop at Ardougne took 124 ticks. */
+const NEXT_START_RUNES: Readonly<Record<string, { next: string; magic: number; items: readonly Item[] }>> = {
+    tbwt: { next: 'misc', magic: 45, items: [{ id: 563, count: 1 }, { id: 556, count: 5 }] },
+};
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,
@@ -3205,6 +3220,7 @@ export function prestageBankHubItems(
     bank: readonly Item[],
     withdraw: readonly Item[],
     freeSlotsAfterCurrent: number,
+    magic = 1,
 ): Item[] {
     if (!upcomingQuests.length || BARE.has(currentQuest) || freeSlotsAfterCurrent < 6) return [];
     // The Agility potion step stands between this quest and Tai Bwo Wannai Trio, and it ends at a bank with the rest of
@@ -3226,6 +3242,10 @@ export function prestageBankHubItems(
             if (c > 0) want.set(id, Math.max(c, want.get(id) ?? 0));
         }
     }
+    const start = NEXT_START_RUNES[currentQuest];
+    if (start && start.next === upcomingQuests[0] && magic >= start.magic) {
+        for (const i of start.items) want.set(i.id, Math.max(i.count, want.get(i.id) ?? 0));
+    }
     const extra: Item[] = [];
     let slotsLeft = freeSlotsAfterCurrent - 4;
     for (const [id, needCount] of want) {
@@ -3243,6 +3263,16 @@ export function prestageBankHubItems(
     // The next row quest's other kit (a sickle, an amulet, a quest item) comes out of this bank too when the slots allow,
     // so its sweep needs no bank stop of its own.
     const next = upcomingQuests.find((q) => !!q && q !== currentQuest);
+    if (next && potionFirst(next)) {
+        // Its own coins come on top of what the current quest spends.
+        const taken = countItems(withdraw, COINS);
+        const take = Math.min(Math.max(0, POTION_STEP_COINS - countItems(pack, COINS)), countItems(bank, COINS) - taken);
+        const slot = countItems(pack, COINS) + taken > 0 ? 0 : 1;
+        if (take > 0 && slotsLeft >= slot) {
+            extra.push({ id: COINS, count: take });
+            slotsLeft -= slot;
+        }
+    }
     if (next) {
         for (const [id, needCount] of upcomingQuestNeeds(next, pack, bank)) {
             if (id === COINS || STACKS.has(id) || (potionFirst(next) && id !== 303)) continue;

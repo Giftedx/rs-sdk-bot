@@ -32,6 +32,8 @@ import { hpFloorOf } from '../../packages/core/src/hp-floor';
 import { markRecords } from '../../packages/core/src/tick-record';
 import type { Session } from '../../packages/core/src/inprocess';
 import { isLocalServer } from '../../packages/core/src/localserver';
+import { packObserved } from '../../packages/core/src/container-observation';
+import { readLogoutProof, type LogoutProof } from '../../packages/core/src/session-lifecycle';
 import { optionalWrite } from '../../packages/core/src/log-rotate';
 import { componentId } from '../../packages/core/src/logout';
 import { liveStopFile, resolveBotEnvPath, simStopFile, statusDirForServer } from '../../packages/core/src/practice-paths';
@@ -1833,6 +1835,8 @@ export interface PlanRowRunOptions {
     needSession?: boolean;
     /** The root of the status file (statusFileFor). Default: this checkout. */
     statusRoot?: string;
+    /** How the account's last session ended. Default: its receipt (session-lifecycle.ts readLogoutProof). */
+    lastLogout?: () => LogoutProof['state'];
 }
 
 export interface PlanRowRunResult {
@@ -2106,6 +2110,27 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         }, ctx.account));
     };
     const observedView = () => observedAccountView(sessionView(), view());
+    // A session with no confirmed logout stood alone in the world, where a death empties the pack, and the status row
+    // still shows that pack. So read the account itself before the first decision. The first step keeps this login: it
+    // adds a login only to a row that then has no step to run. A step that logs out first would pay for it twice.
+    const lastLogout = opts.lastLogout ?? (() => readLogoutProof(ctx.account, serverOf(ctx.account) ?? '').state);
+    const uncleanEnd = !activeSession && lastLogout() === 'held';
+    // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
+    if (uncleanEnd) process.env.QUEST_SWEEP_AFTER_CRASH = '1';
+    else delete process.env.QUEST_SWEEP_AFTER_CRASH;
+    if (uncleanEnd) {
+        const first = info.spec.steps.find(s => stepDecision(s, view()).run);
+        const script = first && (await resolveInProcessStep(first.text, stage.needsAlt ? ctx.alt : undefined)).script;
+        const opens = !script || !releaseBeforeStep(script, process.env.ARRAV_HELPER_READY === '1');
+        emit(`PLAN_ROW_UNCLEAN_END ${JSON.stringify({ stage: stage.id, login: opens })}`);
+        if (opens) {
+            abortIfFlagged();
+            const s = activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
+            activeEnded = false;
+            watchSessionEnd(s);
+            await waitUntil(s, st => packObserved(s.client, st?.inventory?.length ?? 0), { timeoutTicks: 10 });
+        }
+    }
     let curView = observedView();
     // Each row sets its own walk reserve, so a reserve never carries into the next row of a session chain.
     const order = planStages().map(s => String(s.args?.[1] ?? ''));
@@ -2154,7 +2179,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     /** Whether the loop runs step i, with the step and the view it decides on: the same rules before the coin farm
      *  (rowIdle) and in the loop, so the two cannot disagree. */
     const decideStep = (i: number) => {
-        const stepView = checkWool && i === 0 ? curView : prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
+        const stepView = checkWool && i === 0 ? curView : uncleanEnd || prayerBank || stockBank || rowSteps[i]!.skipIfStringsCover || row === 'watchtower' || row === 'smith-superheat-shop-99' || row === 'magic-alch-lundail' ? observedView() : view();
         const step = superheatNatureStep(row, prayerBuryStep(rowSteps[i]!, stepView), stepView);
         const skip = (why: string) => ({ step, stepView, run: false, why, provisioning: false });
         const skipQuests = [step.quest, step.skipIfQuest].filter((q): q is string => !!q).map(q => q.toLowerCase());

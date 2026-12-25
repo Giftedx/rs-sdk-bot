@@ -133,6 +133,7 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         })).toEqual([]);
 
         expect(shouldMiscExitCamelotTele({ magicLevel: 45, laws: 1, airs: 5 })).toBe(true);
+        expect(shouldMiscExitCamelotTele({ magicLevel: 45, laws: 1, airs: 5 }, 'boat')).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 44, laws: 1, airs: 5 })).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 0, airs: 5 })).toBe(false);
         expect(shouldMiscExitCamelotTele({ magicLevel: 99, laws: 1, airs: 4 })).toBe(false);

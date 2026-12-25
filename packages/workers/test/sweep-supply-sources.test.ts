@@ -363,6 +363,33 @@ test('the bank pass takes the next row quest\'s kit when the slots allow: Nature
     expect(prestageBankHubItems('priest', ['druidspirit'], { x: 3243, z: 3206, level: 0 }, [], bank, [], 5)).toEqual([]);
 });
 
+test('Tribal Totem takes the coins of the Agility potion step from its own bank stop', async () => {
+    const { prestageBankHubItems } = await sweep();
+    const bank = [{ id: 995, count: 3_380 }, { id: 303, count: 1 }], at = { x: 2443, z: 3425, level: 1 };
+    const coins = (pack: { id: number; count: number }[], rows = bank) =>
+        prestageBankHubItems('totem', ['tbwt', 'misc'], at, pack, rows, pack.length ? [] : [{ id: 995, count: 90 }], 12).filter(i => i.id === 995);
+    // 90 for the quest and 600 for the potion step, which refuses the way around Karamja below 320.
+    expect(coins([])).toEqual([{ id: 995, count: 600 }]);
+    expect(coins([{ id: 995, count: 3_000 }])).toEqual([]);
+    // An owned potion needs no arena.
+    expect(coins([], [...bank, { id: 3032, count: 1 }])).toEqual([]);
+});
+
+test('Tai Bwo Wannai Trio brings the Camelot runes for Throne of Miscellania, and its bow is the gift there', async () => {
+    const { prestageBankHubItems, wornStacksToPack } = await sweep();
+    const at = { x: 2853, z: 2956, level: 0 }, bank = [{ id: 563, count: 21 }, { id: 556, count: 200 }];
+    const runes = (magic: number, next = 'misc') => prestageBankHubItems('tbwt', [next], at, [], bank, [{ id: 563, count: 2 }], 12, magic)
+        .filter(i => i.id === 563 || i.id === 556);
+    // The two laws of the Ardougne Teleport pay the Camelot Teleport.
+    expect(runes(99)).toEqual([{ id: 556, count: 5 }]);
+    expect(runes(44)).toEqual([]);
+    expect(runes(99, 'hazeelcult')).toEqual([]);
+    const need = new Map([[841, 1]]), worn = [{ id: 841, count: 1 }];
+    expect(wornStacksToPack(need, [], worn, 'misc')).toEqual([841]);
+    expect(wornStacksToPack(need, [{ id: 841, count: 1 }], worn, 'misc')).toEqual([]);
+    expect(wornStacksToPack(need, [], worn, 'tbwt')).toEqual([]);
+});
+
 test('Grand Tree carries the banked bar and wool for Monkey Madness without crowding out quest pickups', async () => {
     const { prestageBankHubItems } = await sweep();
     const bank = [{ id: 2357, count: 4 }, { id: 1759, count: 1 }];

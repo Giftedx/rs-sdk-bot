@@ -1400,11 +1400,11 @@ export function buildQuestSweepCases(): BenchCase[] {
         output: /LEDGER ticks=(\d+)[^\r\n]*\r?\n[^\r\n]*RESULT (?:ok qp=|fail quest-sweep)/,
         pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && /^ {2}\| QUEST_SWEEP_HAUNTED_CAST \{"rune":562,/m.test(s)
           && /^ {2}\| RESULT ok qp=2 [^\r\n]*\bdied=false\b/m.test(s) } as BenchCase)),
-    // The Treus pack that morytania-prep treusSharkShortfall leaves an account with 167 salmon and no sharks: 8 sharks
-    // and 13 salmon in place of the 21 sharks (mealPlan fill), from the cart-end ladder through the boss fight.
+    // The Treus pack that morytania-prep treusSharkShortfall leaves an account with 167 salmon and no sharks: 21 salmon in
+    // place of the 21 sharks (mealPlan fill), from the cart-end ladder through the boss fight.
     { key: 'extra:hauntedmine-treus-salmon-pack', script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine_lift', scriptArgs: ['hauntedmine', 'HM_FROM=lift'], timeoutMs: 180_000,
       presetConfig: { ...PRESETS.quest_hauntedmine_lift!,
-        inventory: [...PRESETS.quest_hauntedmine_lift!.inventory!.filter(i => i.id !== 385), ...[...Array(8).fill(385), ...Array(13).fill(329)].map(id => ({ id, count: 1 }))] },
+        inventory: [...PRESETS.quest_hauntedmine_lift!.inventory!.filter(i => i.id !== 385), ...Array(21).fill(329).map(id => ({ id, count: 1 }))] },
       pass: (s: string) => ok(s) && /^MILESTONE 8 /m.test(s) && /^MILESTONE 9 /m.test(s) && /\bdied=false\b/.test(s) },
     // No teleport runes: collect both whistles, descend the spiral and the north-facing manor stairs, finish both voyages and return the Grail.
     { key: 'extra:ironman-grail-manor', script: 'scripts/aio-quester.ts', preset: 'quest_grail_s4', scriptArgs: ['grail', 'HG_FROM=4'], timeoutMs: 60_000,
@@ -1817,6 +1817,13 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [...PRESETS.quest_biohazard!.inventory!, ...add.map(id => ({ id, count: 1 }))], ...(name === 'elena' ? { bank: [{ id: 385, count: 3 }] } : {}) },
       pass: (s: string) => ok(s) && resumed.test(s) && /^MILESTONE vials /m.test(s) && /^MILESTONE 14 /m.test(s)
         && (name === 'elena') === /^MILESTONE sarim /m.test(s) } as BenchCase)),
+    // Biohazard at the inn with the vials and no gown: the script buys the gown and the robe at the fancy dress shop and
+    // goes on to Guidor.
+    { key: 'extra:biohazard-gown-shop', script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', scriptArgs: ['biohazard', 'BH_FROM=12'], timeoutMs: 600_000,
+      presetConfig: { ...PRESETS.quest_biohazard!, position: { x: 3271, z: 3390, level: 0 }, varps: { ...PRESETS.quest_biohazard!.varps, 68: 12 },
+        equipment: PRESETS.quest_biohazard!.equipment!.filter(i => i.id !== 426 && i.id !== 428),
+        inventory: [...PRESETS.quest_biohazard!.inventory!.filter(i => i.id !== 426 && i.id !== 428), ...[415, 416, 417, 418, 419].map(id => ({ id, count: 1 })), { id: 995, count: 20 }] },
+      pass: s => ok(s) && /^SHOP_SEEN \{[^\n]*"fancy-clothes-store"/m.test(s) && /^MILESTONE 14 /m.test(s) },
     // Biohazard from Yanille at Magic 93 with 0 and 4 Law runes owned: live HaggisBTW plan-52, where other players empty
     // the Magic Guild shelf. Without laws the quest walks.
     ...[0, 4].map(laws => ({ key: `extra:sweep-biohazard-laws-${laws}`, script: 'scripts/aio-quester.ts', preset: 'quest_biohazard', timeoutMs: 900_000,

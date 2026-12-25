@@ -14,6 +14,7 @@ export {
     IDENTIFY_SOURCES,
     KILL_SOURCES,
     LOC_SOURCES,
+    FIRE_TICKS,
     LOGS,
     MILK,
     MINE_SOURCES,

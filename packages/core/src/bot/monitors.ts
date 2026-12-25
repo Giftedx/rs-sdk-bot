@@ -165,6 +165,29 @@ export function attachStandWatch(
     return watch;
 }
 
+/** What a kitten makes its owner say (server script quest_fluffs/scripts/pet.rs2). No other server script says it. */
+const KITTEN_SAYS = /^I think it(?:'s (?:hungry|really hungry|feeling lonely)| wants some attention)[.!]$/;
+
+/**
+ * Answers the box of a kitten on the tick that shows it. Gertrude's Cat leaves a kitten that follows the account, and a
+ * timer opens its box at any time. While the box is open the server holds each click on the world, each fight and each
+ * quest end, and the script waits for an answer that does not come. After the answer the server runs the held click.
+ */
+export function attachKittenBox(s: Pick<Session, 'onTick' | 'tick' | 'direct'> & { sdk: Pick<Session['sdk'], 'getState'> }): void {
+    let page = '', sentAt = 0;
+    s.onTick(() => {
+        const box = s.sdk.getState()?.dialog;
+        if (!box?.isOpen || !box.pageId || !box.options[0]) return;
+        if (box.pageId === page && s.tick() - sentAt < 4) return;
+        if (!(box.allComponents ?? []).some(c => KITTEN_SAYS.test(c.text))) return;
+        page = box.pageId;
+        sentAt = s.tick();
+        const { index, componentId } = box.options[0];
+        const guard = componentId === undefined ? undefined : { pageId: page, componentId };
+        void Promise.resolve(s.direct({ type: 'clickDialogOption', optionIndex: index, reason: 'kitten box', guard })).catch(() => {});
+    });
+}
+
 // A session close can hang (seen: one proving run printed RESULT ok, then sat until the 300 s
 // kill). Each close gets `ms`; the caller exits either way, and the engine saves on socket close.
 export async function closeWithin(sessions: Pick<Session, 'close'>[], ms: number): Promise<{ closed: number; timedOut: number }> {
