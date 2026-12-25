@@ -385,7 +385,7 @@ export function loadPathfinding(opts: { cacheFile?: string } = {}): Promise<{ re
 
 // The first route search grows the WASM memory for its scratch grid (a new backing buffer and a copy of the old one).
 // Two searches before the snapshot is written grow it once, and the snapshot holds the grown memory, so a process that
-// restores it never grows at its first route. Measured with scripts/measure/wasm-grow-memory.ts, RSS after the first
+// restores it never grows at its first route. Measured RSS after the first
 // route: Windows 517 MB before and 410 MB after; Linux 337 MB before and 377 MB after. The fleet runs on Windows, so only
 // win32 warms the snapshot. The platform is part of the source key (a snapshot of the other kind is not used).
 export const shouldWarmSnapshot = (platform: string = process.platform): boolean => platform === 'win32';

@@ -3,7 +3,7 @@
 // import of bot/rules.ts from the session admission would join a module cycle through inprocess.ts.
 
 /** The trimmed value of the bot.env SERVER line: '' for an empty line, undefined when the line is missing. Callers that
- * need their own default or case (fleet-vault.ts, specialist-supply.ts, scripts/pvp-relog-combat.ts) start here. */
+ * need their own default or case (fleet-vault.ts, specialist-supply.ts) start here. */
 export function serverLineOf(env: string): string | undefined {
     return env.match(/^SERVER=(.*)$/m)?.[1]?.trim();
 }

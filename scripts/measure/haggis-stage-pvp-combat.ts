@@ -18,7 +18,26 @@ import { runBotName } from '../../packages/practice/src/prove';
 import { ISOLATED, pointBotAt, startIsolatedStack } from '../../packages/practice/src/rehearse';
 import { playerSavePath } from '../../packages/practice/src/save-library';
 import { configureSpecialistGuardEnv, setAutoRetaliate } from '../combat-quest-specialists';
-import { RANGED_ARMOUR_TIERS, styleComponentFor, type PvpCombatSkill } from '../pvp-relog-combat';
+
+type PvpCombatSkill = 'Attack' | 'Strength' | 'Defence' | 'Ranged';
+
+const RANGED_ARMOUR_TIERS: readonly { slot: string; items: readonly { id: number; ranged: number; defence?: number }[] }[] = [
+    { slot: 'hat', items: [{ id: 1169, ranged: 20 }, { id: 1167, ranged: 1 }] },
+    { slot: 'feet', items: [{ id: 1061, ranged: 1 }] },
+    { slot: 'front', items: [{ id: 1704, ranged: 1 }, { id: 1731, ranged: 1 }] },
+    { slot: 'hands', items: [{ id: 2491, ranged: 70 }, { id: 2489, ranged: 60 }, { id: 2487, ranged: 50 }, { id: 1065, ranged: 40 }, { id: 1063, ranged: 1 }] },
+    { slot: 'legs', items: [{ id: 2497, ranged: 70 }, { id: 2495, ranged: 60 }, { id: 2493, ranged: 50 }, { id: 1099, ranged: 40 }, { id: 1097, ranged: 20 }, { id: 1095, ranged: 1 }] },
+    { slot: 'torso', items: [{ id: 2503, ranged: 70, defence: 40 }, { id: 2501, ranged: 60, defence: 40 }, { id: 2499, ranged: 50, defence: 40 }, { id: 1133, ranged: 20, defence: 20 }, { id: 1129, ranged: 1 }] },
+];
+
+function styleComponentFor(skill: PvpCombatSkill, weaponId: number): number | null {
+    // %com_mode resets to 0 on every login (Attack Accurate on melee; Accurate +3 on bow).
+    if (skill === 'Attack' || skill === 'Ranged') return null;
+    if (weaponId === 1319) {
+        return componentId(skill === 'Strength' ? 'combat_heavysword:heavy1' : 'combat_heavysword:heavy3');
+    }
+    return componentId(skill === 'Strength' ? 'combat_hacksword:hack1' : 'combat_hacksword:hack3');
+}
 
 const KEEP_SPOT = { x: 3153, z: 3923, level: 0 } as const;
 const TANK_COUNT = 5;

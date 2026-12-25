@@ -194,7 +194,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     }
     // The roster rule of packages/core/src/army-roster.ts for this side's own accounts. Another side's rule accounts
     // count when that side publishes them in its plan's `army` (fleet-sync planView).
-    const handJobs = handNamed(Array.isArray(plans[0]?.value?.jobs) ? plans[0]!.value.jobs : [], side);
+    const handJobs = handNamed(Array.isArray(plans[0]?.value?.jobs) ? plans[0]!.value.jobs : []);
     for (const account of ruleRoster(rows.filter((s: any) => owners.get(key(s.name))?.server === LIVE_SERVER), n => owners.get(key(n))?.side === side, handJobs)) roster.add(account);
     const accounts: ArmyAccount[] = [...roster].sort().map(account => {
         const s = byName.get(account), levels = Object.fromEntries(COMBAT_SKILLS.map(name => {

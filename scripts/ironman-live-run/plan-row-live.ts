@@ -55,7 +55,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_LAWS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -180,23 +180,6 @@ export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, res
     /^RESULT ok(?: |$)/.test(result)
     || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
-
-// The knight farm can end below the combat eat threshold. The essence trip
-// deposits the remaining food and ends at a banker. Restock there without a
-// walk. The fighter still checks the actual pack before leaving for the tower.
-export async function restockForFireTalisman(s: Session): Promise<void> {
-    const { CONFIGS, combatFoodWanted, combatFoodHeld, combatEntryNoFood, withdrawCombatFood } =
-        await import('../../packages/workers/src/combat/melee-gather');
-    const hp = s.sdk.getSkill('Hitpoints');
-    const want = combatFoodWanted(CONFIGS.dark_wizard!);
-    if (!hp || !combatEntryNoFood('dark_wizard', hp.level, hp.baseLevel, combatFoodHeld(s.sdk.getInventory()), want)) return;
-    if (!await tryOpenBankerNpc(s, { maxDistance: 2, timeoutTicks: 4, requireObservation: true })) return;
-    try {
-        await withdrawCombatFood(s, want);
-    } finally {
-        await s.bot.closeBank();
-    }
-}
 
 /** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */
 export function prayerBonesShort(view: AccountView): number {
@@ -600,6 +583,8 @@ export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
 export const SLAYER_LAW_COINS = 6_500;
 /** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS). */
 export const SLAYER_DAGGER_COINS = 30_500;
+/** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
+const EMPTY_SHELF_LAW_COINS = 240;
 
 /** Reserve the same last-unit prices as the guarded buyer. Zaff sells two at a 2% stock delta.
  * The fancy dress shop's thread bound is three coins. The full-stock prices alone cannot authorize a buy. */
@@ -621,6 +606,12 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
         // row ended with 40,000 coins (hosted run 51704214176). The visit that sells the spare gear buys the laws.
         const laws = view.bankObserved && have(LAW_RUNE) >= SLAYER_ROW_LAWS - 6;
         return Math.max(0, cost - (dagger ? SLAYER_DAGGER_COINS : 0) - (laws ? SLAYER_LAW_COINS : 0));
+    }
+    // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
+    if (row === 'rc-fire-yanille' && view?.bankObserved) {
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        const laws = (view.skills.Runecraft ?? 0) >= xpForLevel(54) ? 0 : Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
+        return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) }))) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
         // The trip buys the teleport float and the Telekinetic Grab runes of craft-flax (plan-stages.ts LUNDAIL_ROW_BUY):
@@ -2089,17 +2080,12 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         await restOffline(siteWait.result, ms);
     }
     const fundingBank = rowFundingBank(info.spec, info.coinCost);
-    const prepareFood = !idle && row === 'fire-talisman' && !rowItemsSatisfied(info.spec.items, curView);
-    if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || prepareFood || checkWool)) {
+    if (!idle && ((row === 'pray-finish' && !curView?.bankObserved) || checkWool)) {
         if (!activeSession || activeEnded) {
             abortIfFlagged();
             activeEnded = false;
             activeSession = await openRoutedSession(o => ctx.openBot(ctx.account, o));
             watchSessionEnd(activeSession);
-        }
-        if (prepareFood) {
-            abortIfFlagged();
-            await restockForFireTalisman(activeSession);
         }
         curView = sessionView() ?? curView;
     }

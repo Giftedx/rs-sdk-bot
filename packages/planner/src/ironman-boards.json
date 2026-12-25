@@ -3736,44 +3736,22 @@
       }
     },
     {
-      "id": "fire-talisman",
-      "label": "Fire talisman from the Dark Wizards' Tower west of Falador (2 of 128 kills)",
-      "guideOrder": 55.5,
-      "kind": "prep",
-      "place": "falador",
-      "qp": 0,
-      "minLevel": {
-        "attack": 99,
-        "strength": 99,
-        "defence": 99
-      },
-      "ticks": {
-        "floor": 497,
-        "realistic": 1755
-      },
-      "evidence": "MEASURED",
-      "source": "ironman-plan-stages 68-fire-talisman hosted lockstep run 48184926601 (1635/497/1755t, seeds 7/8/9) from a new account in plan order",
-      "strict": {
-        "segment": "ironman-plan-stages 68-fire-talisman",
-        "run": "48184926601",
-        "ticks": [
-          1635,
-          497,
-          1755
-        ]
-      }
-    },
-    {
       "id": "rc-fire-yanille",
-      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
+      "label": "Loop D: 24-Essence Trips from Wizard Cromperty to the Body Altar by Teleport, with One Law Rune Batch -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
+      "coins": {
+        "cost": 21000,
+        "source": "The Magic Guild visit of the row (plan-stages.ts RUNECRAFT_GUILD_STEP): a staff of water for 1,500 coins, 660 air runes for 10,590, 40 water runes for 175 and 36 law runes at 240 from a shelf that others emptied. purchaseCost (plan-row-live.ts) takes off the owned runes."
+      },
       "requires": [
         "rune-mysteries",
         "rune-pickaxe",
-        "fire-talisman"
+        "body-talisman",
+        "plague-city",
+        "qp-troll-chain"
       ],
       "minLevel": {
         "magic": 66
@@ -3782,21 +3760,21 @@
         "skill": "runecraft",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 20.05,
-          "realistic": 20.01,
+          "floor": 24.41,
+          "realistic": 24.24,
           "evidence": "MEASURED",
-          "source": "ironman-plan-stages 70-rc-fire-yanille, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT runecraft=99 mined 5,234 / 5,215 / 5,223 essence in 195 trips; STAGE_STATE Runecraft +920,325 / +917,000 / +918,400 (AIO_BENCH_RESULT savedTicks 45,912 / 45,848 / 45,963). Rate = train XP / (segment ticks): 20.05 / 20.00 / 19.98 XP a tick at seeds 7, 8, 9; realistic the pooled 20.01, floor the best seed."
+          "source": "ironman-plan-stages plan-64-rc-fire-yanille of the HaggisNew order, hosted route-chain run 51706275123 (seeds 7, 8, 9): Runecraft 0 to 1,001,812 XP in 193 trips and one law batch. Rate = the 998,458 XP of level 99 / row ticks (knight coins and the Magic Guild visit included), because the law batch passes level 99 by 3,354 XP: 24.25 / 24.24 / 24.41 XP a tick; realistic the slowest seed, floor the best."
         }
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 70-rc-fire-yanille hosted lockstep run 48004685467 (46291/46245/46323t, seeds 7/8/9); hosted runs 47399519795 and 47402426994 (preset Mining 99, Runecraft 99, Magic 99, rune pickaxe)",
+      "source": "ironman-plan-stages plan-64-rc-fire-yanille, hosted route-chain run 51706275123 (41160/41178/40891t, seeds 7/8/9); extra:rc-body-loop-99 in hosted runs 51701920097 and 51704461876",
       "strict": {
-        "segment": "ironman-plan-stages 70-rc-fire-yanille",
-        "run": "48184926601",
+        "segment": "ironman-plan-stages 64-rc-fire-yanille",
+        "run": "51706275123",
         "ticks": [
-          45912,
-          45848,
-          45963
+          41160,
+          41178,
+          40891
         ]
       }
     },

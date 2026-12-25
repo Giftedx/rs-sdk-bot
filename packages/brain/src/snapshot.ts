@@ -1185,11 +1185,11 @@ export function inspectWorldSnapshot(opts: LoadWorldSnapshotOptions = {}): World
             }
         }
     }
-    const heldByHandJob = handNamed(Array.isArray(swarmPlan?.jobs) ? swarmPlan.jobs : [], side);
+    const heldByHandJob = handNamed(Array.isArray(swarmPlan?.jobs) ? swarmPlan.jobs : []);
     const heldBySwarmPlan = new Set<string>(heldByHandJob);
     if (Array.isArray(swarmPlan?.jobs)) {
         for (const j of swarmPlan.jobs) {
-            if (!j || j.autopilot === side) continue;
+            if (!j) continue;
             if (j.enabled === false || !j.script) {
                 for (const raw of [j.account, ...(Array.isArray(j.accounts) ? j.accounts : [])]) {
                     if (typeof raw === 'string' && raw.length > 0) heldBySwarmPlan.add(raw.toLowerCase());

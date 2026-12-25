@@ -15,6 +15,6 @@ test('a bounded swarm refuses foreign or non-finite assignments before recovery'
 test('inspection accepts only finite selected inspectors and disabled reservations', () => {
     const jobs = [{ account: 'Rod', script: 'scripts/aio-logistics.ts', args: ['inspect'], enabled: true, repeat: false, maxRestarts: 0, standingRetry: false, env: { LOOT_WATCH: '0', RANDOM_EVENTS: '0', REQUIRE_BANK: '1' } }, { account: 'Other', enabled: false, repeat: false, role: 'reserved' }];
     expect(() => assertBoundedInspectionAssignments(['Rod'], jobs)).not.toThrow();
-    for (const change of [{ ...jobs[0], repeat: true }, { ...jobs[0], script: 'old.ts' }, { ...jobs[0], autopilot: 'gold' }, { ...jobs[1], enabled: true }])
+    for (const change of [{ ...jobs[0], repeat: true }, { ...jobs[0], script: 'old.ts' }, { ...jobs[1], enabled: true }])
         expect(() => assertBoundedInspectionAssignments(['Rod'], [change])).toThrow();
 });

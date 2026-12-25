@@ -8,6 +8,12 @@ import {isLocalServer} from '../core/src/localserver';
 
 export const SIDE_SYNC_MS=10*60_000;
 
+// The account rows: in the world now, then fresh status, then the rest (seen in the feed, live accounts, practice bots); Haggis last.
+// The first two groups write a status all the time and stand by name. By time, most rows would change places in each
+// build, and a stream sends each row that moved.
+const rowGroup=(b:any)=>b.reserved?5:b.inWorld?0:b.fresh?1:b.seenInFeed?2:b.practice?4:3;
+export const rowOrder=(a:any,b:any)=>rowGroup(a)-rowGroup(b)||(rowGroup(a)>1?(b.at??0)-(a.at??0):0)||a.name.localeCompare(b.name);
+
 export function scoreboardView(raw:any){
  if(!raw||!Array.isArray(raw.skills)||!raw.progress)return{available:false};
  const at=Date.parse(raw.at);
@@ -54,7 +60,7 @@ export function fleetSidesView(snapshots:any[],orders:any[],now:number,receipts:
  };
  const open=orders.filter(o=>o&&typeof o.from==='string'&&typeof o.to==='string').map(o=>({id:String(o.id??''),from:o.from,to:o.to,item:String(o.item??''),count:Number(o.count)||0,start:o.start??null,end:o.end??null,state:state(o),late:Number.isFinite(o.end)&&now>o.end}))
   .filter(o=>o.state!=='done').sort((a,b)=>(b.start??0)-(a.start??0));
- return{at:now,sides,orders:open};
+ return{sides,orders:open};
 }
 
 // Compact pre-projection for an expired unsettled order so historical trade JSON objects do not stay pinned in RAM
