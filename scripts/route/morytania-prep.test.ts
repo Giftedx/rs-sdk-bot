@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { fightMeals } from '../../packages/workers/src/quest/sweep-plan';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
 import { LAST_ROW_KEEP_LAWS, bankAndWorn, catchMealSharks, passingBuySkip, prepDone, silverByFalador, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
@@ -81,7 +82,10 @@ test('owned salmon covers the worst Treus fight, so the shark trip fishes only w
     expect(treusSharkShortfall(stock(0), 99)).toBe(0);
     expect(treusSharkShortfall(stock(0, 14, 0), 99)).toBe(0);
     expect(treusSharkShortfall(stock(0, 13, 0), 99)).toBe(1);
-    expect(treusSharkShortfall(stock(0, 0, 0), 99)).toBe(7);
+    // Seven sharks heal enough, but the sweep refuses the mine with fewer meals than the nine of its fight plan.
+    expect(fightMeals('hauntedmine', 99)).toBe(9);
+    expect(treusSharkShortfall(stock(0, 0, 0), 99)).toBe(9);
+    expect(treusSharkShortfall(id => (id === 373 ? 6 : 0), 99)).toBe(3);
     // The Treus script eats a cake after its MINE_FOOD (openQuest resolveQuestFood), so cakes count at 12 a cake.
     expect(treusSharkShortfall(id => (id === 1891 ? 200 : 0), 99)).toBe(0);
     expect(planMorytaniaPrep(stock(0), 99, 99, new Set(), true).needFallbackSharks).toBe(false);

@@ -103,6 +103,7 @@ import {
     fares,
     fightMeals,
     dragonCakeDeposit,
+    dropSpareMeals,
     fightMealsShort,
     fluffsKittenGiven,
     foodShort,
@@ -1831,6 +1832,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         if (gateItems.length) console.log(`QUEST_SWEEP_TRAVEL_ITEMS ${JSON.stringify({ quest, at: atTile(s), items: gateItems })}`);
         // A quest script's own fight: meals for the live account's hitpoints, not the all-99 preset's (QUEST_FIGHT_DAMAGE).
         const fight = fightMeals(quest, baseLevel('Hitpoints'));
+        dropSpareMeals(food, quest, baseLevel('Hitpoints'));
         if (fight) {
             for (const [id, n] of withFightMeals(food, quest, baseLevel('Hitpoints'))) food.set(id, n);
             console.log(`QUEST_SWEEP_FIGHT_MEALS ${JSON.stringify({ quest, hitpoints: baseLevel('Hitpoints'), meals: fight })}`);
