@@ -814,18 +814,18 @@
       "knight-coins",
       "thieve-knights",
       "sea-slug",
+      "lundail-runes",
       "imp-catcher",
       "fish-3t-shilo",
       "smith-15-unlock",
       "knights-sword",
+      "druidic-ritual",
       "witchs-house",
       "wc-3t-draynor",
       "fletch-10-unlock",
       "tourist-trap",
-      "lundail-runes",
       "grand-tree",
       "monkey-madness",
-      "druidic-ritual",
       "shilo-village",
       "cook-catherby",
       "herb-34-unlock",
@@ -899,7 +899,9 @@
       "pirate-early",
       "sheep-herder-early",
       "monks-friend-early",
-      "river-fish"
+      "river-fish",
+      "early-lundail",
+      "first-quests-carry"
     ]
   },
   "next": [

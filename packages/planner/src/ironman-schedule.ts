@@ -1701,11 +1701,17 @@ const riverFish = ({ strict: _strict, calibration: _calibration, ...row }: Ironm
 });
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
 const early = (quest: string, qp: number, ticks: number, to: string): OrderCut => ({ moves: [{ quest, qp, ticks, from: 'qp-early-late', to }] });
+/** The coins of plan-stages.ts EARLY_LUNDAIL_BUY from a full shelf, less the runes of the tutorial. */
+const EARLY_LUNDAIL_COINS = 14_054;
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
     'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
     // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
     'bone-yard': {},
+    // The Lundail trip before Imp Catcher, with the runes of the Smithing rows. It needs no Magic: the rows after it cast.
+    'early-lundail': { rows: { 'lundail-runes': ({ minLevel: { magic, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, coins: { ...row.coins!, cost: EARLY_LUNDAIL_COINS } }) } },
+    // The first rows take the kit of the later ones on their way.
+    'first-quests-carry': {},
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
     // the way from Lundail give the Agility XP in about an eighth of the ticks.
     'trials-late': {

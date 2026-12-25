@@ -1424,7 +1424,8 @@ async function prepIkov(s: Session, deadlineTick: number, forcedSite?: Hobgoblin
     await waitUntil(s, () => (questFlags((s as { client?: unknown }).client) ?? []).some(q => q.state !== 'unknown'), { timeoutTicks: 10 });
     const qFlags = questFlags((s as { client?: unknown }).client) ?? [];
     const questKnown = qFlags.some(q => q.state !== 'unknown');
-    const bigBonesTarget = questKnown
+    // IKOV_BIG_BONES=0: the bone yard of a later row gives the Prayer XP, also when the hunt has raised Ranged before a stop.
+    const bigBonesTarget = process.env.IKOV_BIG_BONES === '0' ? 0 : questKnown
         ? ikovBigBonesTarget({
               prayerXp: s.sdk.getSkill('Prayer')?.experience ?? 0,
               rangedXp: s.sdk.getSkill('Ranged')?.experience ?? 0,

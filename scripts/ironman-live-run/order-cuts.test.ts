@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { LUNDAIL_SHELF, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { SPARE_ALCH_ITEMS, guildRunesOrder, spareGear } from '../../packages/workers/src/market/spare-alch';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, resumeBeforeFarm, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, lateQuests,
-    legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
+    AGILITY_25_STEP, AGILITY_99_STEP, ALMERA_WALK_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_LAWS, QUESTS_FIRST_LAWS, QUESTS_FIRST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNECRAFT_LAWS, RUNE_HOLDS, WITCH_GLOVES_CARRY, lateQuests,
+    legendsPrayerPickMinShortXp, lundailRowBuy, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -262,9 +264,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-late', cuts).filter(t => t.includes('chompybird')).length).toBe(1);
         expect(texts('qp-free-early', []).some(t => t.includes('Bronze.arrow'))).toBe(true);
         expect(texts('qp-free-early', cuts).some(t => t.includes('Bronze.arrow'))).toBe(false);
-        // The fish row of NEXT stands before Shilo Village, which only river-fish allows.
-        expect(qpAfter([...cuts, 'river-fish'], 'qp-morytania-chain', NEXT)).toBe(107);
-        expect(() => qpAfter(['monks-friend-early', 'river-fish'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
+        // NEXT plays the fish row before Shilo Village and the Lundail trip at Magic 1, which only these two cuts allow.
+        expect(qpAfter([...cuts, 'river-fish', 'early-lundail'], 'qp-morytania-chain', NEXT)).toBe(107);
+        expect(() => qpAfter(['monks-friend-early', 'river-fish', 'early-lundail'], 'qp-fenkenstrain', NEXT)).toThrow('ranged-30-unlock');
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
@@ -330,6 +332,55 @@ describe('the cuts of an account order', () => {
         const logs = (strings: number) => willowLogsForBankStrings(15_800 + 121 * WILLOW_LONGBOW_CUT_XP, xpForLevel(99), strings - 2, 121);
         expect([logs(348), logs(ALL_BOW_STRINGS)]).toEqual([481, 353]);
         expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: ALL_BOW_STRINGS - 2, bankUnstrung: 121 + 352 })).toBe(true);
+    });
+
+    test('bone-yard keeps the root hunt off the giants, also after a stop that has raised Ranged', () => {
+        const prep = (cuts: string[]) => texts('qp-frem-ikov-misc', cuts).find(t => t.includes('frem-ikov-misc-prep.ts ikov'))!;
+        expect(parseStep(prep([])).env).not.toHaveProperty('IKOV_BIG_BONES');
+        expect(parseStep(prep(['bone-yard'])).env.IKOV_BIG_BONES).toBe('0');
+        expect(readFileSync('scripts/route/frem-ikov-misc-prep.ts', 'utf8')).toContain("process.env.IKOV_BIG_BONES === '0' ? 0 :");
+    });
+
+    test('early-lundail buys the runes of the Smithing rows at Magic 1, and each setting reaches its script', () => {
+        const cuts = ['early-lundail'], step = (row: string, script: string, own: string[] = cuts) => parseStep(texts(row, own).find(t => t.includes(script))!);
+        expect(texts('lundail-runes', cuts)).toEqual(['scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:10,561:21,564:4']);
+        const trip = (planRowSpec('lundail-runes', NEXT, cuts) as { steps: RowStep[] }).steps[0]!;
+        expect([trip.needsLevel, trip.skipIfOwnedMin]).toEqual([undefined, 94]);
+        // Lundail stocks 200 of each rune, and the tutorial leaves 19 airs.
+        for (const [id, n] of Object.entries(lundailRowBuy(cuts).held)) expect(n).toBeLessThanOrEqual(LUNDAIL_SHELF[Number(id)]!.base + (id === '556' ? 19 : 0));
+        // smith-unlock.ts reads its environment, and steel-nails.ts reads the words behind the --.
+        expect(step('smith-15-unlock', 'smith-unlock.ts').env).toMatchObject({ UNLOCK_TELEPORT: '1', UNLOCK_SUPERHEAT: '1', UNLOCK_BUCKET: '1', PACK_KEEP: '563:6,556:18,554:2,555:5' });
+        expect(step('knights-sword', 'sweep squire').env.QUEST_PASSING_STOPS).toBe('1');
+        for (const row of ['knights-sword', 'dragon-slayer']) {
+            const nails = step(row, 'steel-nails.ts');
+            expect(nails.args).toEqual(expect.arrayContaining(['QUEST=dragon', 'GUILD_COAL=1', 'STEEL_SUPERHEAT=1']));
+            expect(nails.args.some(a => a.startsWith('PACK_KEEP='))).toBe(row === 'knights-sword');
+        }
+        // The order: the trip before the Magic of Imp Catcher, and the ritual behind the meats.
+        const at = (row: string) => NEXT.indexOf(row);
+        expect(NEXT.slice(at('sea-slug'), at('sea-slug') + 7)).toEqual(['sea-slug', 'lundail-runes', 'imp-catcher', 'fish-3t-shilo', 'smith-15-unlock', 'knights-sword', 'druidic-ritual']);
+        const row = (own: string[]) => withQuestMoves(NEXT, loadIronmanActivities(), own).find(a => a.id === 'lundail-runes')!;
+        expect([row([]).minLevel?.magic, row(cuts).minLevel?.magic]).toEqual([25, undefined]);
+        // The price of the row is that of its own buy.
+        const price = asAccount('HardRockCafe', () => purchaseCost('lundail-runes', 0, view({ Magic: 0 })));
+        const shelf = Object.entries(lundailRowBuy(cuts).held).reduce((n, [id, want]) => n + lundailShelfCost(Number(id), want), lundailShelfCost(563, 94));
+        expect(price).toBe(shelf);
+        expect(asAccount('HaggisNew', () => purchaseCost('lundail-runes', 0, view({ Magic: 0 })))).toBeLessThan(price);
+    });
+
+    test('first-quests-carry takes the kit of the later rows on the way, and walks to Almera only with the earth runes', () => {
+        const cuts = ['first-quests-carry'], env = (row: string, script: string) => parseStep(texts(row, cuts).find(t => t.includes(script))!).env;
+        expect(env('restless-ghost', 'quest-priest.ts')).toMatchObject({ GHOST_ROUTE_KNIFE: '1', GHOST_ROUTE_GLOVES: '1', GHOST_ROUTE_LOGS: '1' });
+        expect(env('fm-30-unlock', 'fm-unlock.ts')).toMatchObject({ FM_UNLOCK_SPARE_LOGS: '6', FM_UNLOCK_WATERFALL: '1' });
+        expect(env('knight-coins', 'strict-imp-beads.ts').STRICT_IMP_AEMAD).toBe('1');
+        expect(texts('wc-3t-draynor', cuts).at(-1)).toBe('scripts/route/fletch-unlock.ts 10');
+        const steps = (planRowSpec('waterfall', NEXT, cuts) as { steps: RowStep[] }).steps;
+        expect(steps.map(s => s.text)).toEqual([ALMERA_WALK_STEP.text, texts('waterfall', []).at(-1)!.replace(` ${WITCH_GLOVES_CARRY}`, '')]);
+        const holding = (runes: number, prayer = 47, more: [number, number][] = []) => view({ Prayer: xpForLevel(prayer) }, [[557, runes], ...more]);
+        expect(stepDecision(ALMERA_WALK_STEP, holding(6)).run).toBe(true);
+        expect(stepDecision(ALMERA_WALK_STEP, holding(4)).run).toBe(false);
+        expect(stepDecision(ALMERA_WALK_STEP, holding(6, 42)).run).toBe(false);
+        expect(stepDecision(ALMERA_WALK_STEP, holding(6, 47, [[292, 1]])).run).toBe(false);
     });
 
     test('forging-laws keeps two laws from the Lundail row to the Superheat row', () => {

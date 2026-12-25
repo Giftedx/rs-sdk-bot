@@ -251,6 +251,19 @@ export const LUNDAIL_ROW_BUY = {
         564: FORGING_LUNDAIL_RUNES[564],
     },
 } as const;
+/** The runes of the Smithing rows after an early trip (smith-unlock.ts, quest-squire.ts, steel-nails.ts): 7 teleports with a
+ *  spare law, and 21 Superheat casts. The shelf holds 200 airs, and the tutorial leaves the other 19. */
+export const EARLY_SMITHING_RUNES: Readonly<Record<number, number>> = { 554: 86, 555: 10, 556: 19, 561: 21, 563: 8 };
+/** The buy of the row in an order with the cut `early-lundail`: LUNDAIL_ROW_BUY and those runes. */
+const EARLY_LUNDAIL_BUY: { law: number; held: Readonly<Record<number, number>> } = {
+    law: LUNDAIL_ROW_BUY.law + EARLY_SMITHING_RUNES[563]!,
+    held: Object.fromEntries([554, 555, 556, 557, 561, 564].map(id => [id, ((LUNDAIL_ROW_BUY.held as Record<number, number>)[id] ?? 0) + (EARLY_SMITHING_RUNES[id] ?? 0)])),
+};
+/** What the row lundail-runes buys in an order with `cuts`. */
+export const lundailRowBuy = (cuts: readonly string[] = planCuts()): { law: number; held: Readonly<Record<number, number>> } =>
+    cuts.includes('early-lundail') ? EARLY_LUNDAIL_BUY : LUNDAIL_ROW_BUY;
+const lundailBuyText = (buy: ReturnType<typeof lundailRowBuy>): string =>
+    `scripts/route/lundail-laws.ts ${buy.law} RUNES_HELD=${Object.entries(buy.held).map(([id, n]) => `${id}:${n}`).join(',')}`;
 const LAW_RUNE = 563;
 // Row rune-pickaxe's Nurmof price cap (ironman-boards.json coinCost). The regicide float keeps it in the bank.
 export const RUNE_PICKAXE_SPEND = 32000;
@@ -272,7 +285,7 @@ export const REGICIDE_FLOAT_ARGS = `FLOAT_LAWS=${LUNDAIL_FLOAT.law + LEGENDS_BAN
 // Level 25 casts Varrock Teleport, the spell of The Grand Tree (sweep-plan.ts GRAND_TREE_CASTS) and Monkey Madness
 // (mm-helpers.ts mmTeleportRunes). The Grand Tree's Magic XP brings the 45 of the other teleports.
 export const LUNDAIL_FLOAT_STEP: RowStep = {
-    text: `scripts/route/lundail-laws.ts ${LUNDAIL_ROW_BUY.law} RUNES_HELD=${Object.entries(LUNDAIL_ROW_BUY.held).map(([id, n]) => `${id}:${n}`).join(',')}`,
+    text: lundailBuyText(LUNDAIL_ROW_BUY),
     skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LUNDAIL_ROW_BUY.law, needsLevel: { skill: 'Magic', level: 25 },
 };
 /**
@@ -1662,11 +1675,39 @@ export const RIVER_KIT_STEP: RowStep = {
     text: `${RIVER_FISH} FISH_KIT_ONLY=3109/3167 FISH_KIT_ALSO=1470,1472,1474,1476`,
     needsLevel: { skill: 'Fishing', level: 74 }, needsCoins: 4_500, extra: true, skipAtLevel: { skill: 'Fishing', level: 99 },
 };
+/** Superheat Item for the bars of the nails, with the coal of the Mining Guild from Mining 60. */
+const NAIL_CASTS = 'GUILD_COAL=1 STEEL_SUPERHEAT=1';
+/** Almera's house, over White Wolf Mountain with Protect from Melee and the six earth runes of the quest. Without the runes the
+ *  sweep goes to Betty first, so the walk would be lost. With the Book on baxtorian the quest is past the house. */
+export const ALMERA_WALK_STEP: RowStep = {
+    text: 'scripts/aio-logistics.ts walk-to 2523 3495 0', quest: 'Waterfall Quest', extra: true,
+    needsLevel: { skill: 'Prayer', level: 43 }, needsOwnedId: 557, needsOwnedMin: 6, skipIfOwnedIds: [292],
+};
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
         // The arrows of the kills to Ranged 99, without those of the bones.
         'ranged-dragons': spec => stepTexts(spec, { [CAMP_ARROW_STEP]: `${CAMP_ARROW_STEP} CAMP_BONES=0`, [PRAYER_DRAGON_STEP]: CAMP_99_STEP }),
+    },
+    // The bone yard gives the Prayer XP. After a stop in its root hunt, the prep would count the Ranged XP of that hunt and
+    // take up to 35 big bones from the giants of Edgeville.
+    'bone-yard': { 'qp-frem-ikov-misc': spec => stepSetting(spec, 'frem-ikov-misc-prep.ts ikov', 'IKOV_BIG_BONES=0') },
+    // The Lundail trip stands before Imp Catcher, whose Magic 44 then casts the Falador Teleports and the Superheat bars of
+    // the Smithing rows. The Knight's Sword takes the raw meats of Druidic Ritual, which stands after it.
+    'early-lundail': {
+        'lundail-runes': spec => ({ ...spec, steps: spec.steps.map(({ needsLevel: _, ...s }) => ({ ...s, text: lundailBuyText(EARLY_LUNDAIL_BUY), skipIfOwnedMin: EARLY_LUNDAIL_BUY.law })) }),
+        'smith-15-unlock': spec => stepSetting(spec, 'smith-unlock.ts', 'UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=563:6,556:18,554:2,555:5'),
+        'knights-sword': spec => stepSetting(stepSetting(spec, ' sweep squire ', PASSING_STOPS[0]!), 'steel-nails.ts', `${NAIL_CASTS} PACK_KEEP=2132:1,2134:1,2136:1,2138:1,1985:1,1059:1,1893:4,995:100`),
+        'dragon-slayer': spec => stepSetting(spec, 'steel-nails.ts', NAIL_CASTS),
+    },
+    // The first rows take the kit of the later ones on their way: the gloves of Witch's House, the logs of the fires, the six
+    // earth runes of Waterfall Quest and the arrow shafts of Fletching 10.
+    'first-quests-carry': {
+        'restless-ghost': spec => stepSetting(spec, 'quest-priest.ts', 'GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1'),
+        'fm-30-unlock': spec => stepSetting(spec, 'fm-unlock.ts', 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277 FM_UNLOCK_WATERFALL=1'),
+        waterfall: spec => ({ ...spec, steps: [ALMERA_WALK_STEP, strictSweep('waterfall', 'Waterfall Quest')] }),
+        'knight-coins': spec => stepSetting(spec, 'strict-imp-beads.ts', 'STRICT_IMP_AEMAD=1'),
+        'wc-3t-draynor': spec => ({ ...spec, steps: [...spec.steps, { text: 'scripts/route/fletch-unlock.ts 10', skipAtLevel: { skill: 'Fletching', level: 10 } }] }),
     },
     'chompy-late': {
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
