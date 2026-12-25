@@ -5,7 +5,7 @@
  * The Iron Man run accounts: the official run and the unofficial runs that rehearse it. The protection follows the
  * account, not the tool that logs it in.
  */
-export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['morehaggis', 'haggisiron', 'ironkilt', 'deadhaggis', 'nothaggis', 'fasthaggis', 'haggisagain', 'haggisbtw', 'haggisnew']);
+export const PROTECTED_IRONMAN_ACCOUNTS: ReadonlySet<string> = new Set(['morehaggis', 'haggisiron', 'ironkilt', 'deadhaggis', 'nothaggis', 'fasthaggis', 'haggisagain', 'haggisbtw', 'haggisnew', 'weehaggis']);
 
 /** True for a protected Iron Man account by its name alone, whatever the environment of the process. */
 export function isProtectedIronmanName(account: string | undefined): boolean {

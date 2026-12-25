@@ -90,6 +90,7 @@ describe('the optimized-order stage plan', () => {
         expect([...loadIronmanNextOrder()!].sort()).toEqual(rows);
         expect(loadIronmanAccountOrder('NoSuchAcct')).toBeUndefined();
         expect(loadIronmanAccountOrder('HaggisBTW')).toEqual(loadIronmanAccountOrder('HaggisAgain')!);
+        expect(loadIronmanAccountOrder('WeeHaggis')).toEqual(loadIronmanAccountOrder('HardRockCafe')!);
         // HaggisNew starts on the first 12 rows of HaggisAgain, so their stage ids stay.
         expect(loadIronmanAccountOrder('HaggisNew')!.slice(0, 12)).toEqual(loadIronmanAccountOrder('HaggisAgain')!.slice(0, 12));
         // Witch's House gives about 160,000 Hitpoints XP. Without it Monkey Madness starts at Hitpoints 53, and the monkeys of
