@@ -871,6 +871,13 @@ export function lawShopCanSupply(
  *  with the Ardougne Teleport and 547 with the two boats. */
 export const QUEST_START_LAWS: Readonly<Record<string, { magic: number; laws: number }>> = { cog: { magic: 51, laws: 2 } };
 
+/** True when the pack lacks the laws of QUEST_START_LAWS. A pack with the whole kit and the food makes no bank pass, and
+ *  only a bank pass plans the teleport runes. */
+export function startLawsShort(quest: string, magicLevel: number, pack: readonly Item[]): boolean {
+    const start = QUEST_START_LAWS[quest];
+    return !!start && magicLevel >= start.magic && countItems(pack, 563) < start.laws;
+}
+
 /** Count Law runes (563) required by upcoming QUEST_EXIT_RUNES and QUEST_START_LAWS entries so earlier optional teleports never exhaust them. */
 export function reservedUpcomingExitLaws(upcomingQuests: readonly string[], magicLevel: number): number {
     let laws = 0;
@@ -2045,6 +2052,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
             foodShort(food, pack(), need, NO_FIGHT_QUESTS.has(quest)) ||
+            startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {
             const exit = await leaveStronghold(s);

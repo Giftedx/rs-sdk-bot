@@ -499,7 +499,7 @@ export async function takeAshes(s: Session, fire: { x: number; z: number; tick: 
     const from = s.tick();
     const raced = await raceObjTake(s, {
         items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === ASHES && i.x === fire.x && i.z === fire.z),
-        held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 4 - from), settleTicks: 6,
+        held: state => countById(state?.inventory, ASHES), stop, timeoutTicks: Math.max(1, fire.tick + FIRE_TICKS + 20 - from), settleTicks: 6,
     });
     console.log(`WOOL_ASHES ${JSON.stringify({ result: raced.kind, waited: s.tick() - from, lit: from - fire.tick })}`);
     return raced.kind === 'taken';
