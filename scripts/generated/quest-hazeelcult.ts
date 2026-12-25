@@ -12,7 +12,8 @@ import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 
 /** The stage that Ceril's answer shows (ceril_carnillean.rs2): 2 also stands for 3 (Clivet, no decision yet). At 6
- *  Alomone is dead and the player has no armour. At 7 the armour is back and only the cupboard is left. */
+ *  Alomone is dead and the player has no armour. At 7 the armour is back and only the cupboard is left. Bench cases
+ *  extra:sweep-hazeelcult-resume-4, extra:sweep-hazeelcult-resume-6 and extra:sweep-hazeelcult-resume-7. */
 export const cerilStage = (said: (re: RegExp) => boolean): 2 | 4 | 6 | 7 | undefined =>
     said(/i owe you nothing/i) ? 7 : said(/what are you waiting for/i) ? 6 : said(/had any luck yet/i) ? 4
         : said(/see what i can do|recovering my armour/i) ? 2 : undefined;

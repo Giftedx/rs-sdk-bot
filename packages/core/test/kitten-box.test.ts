@@ -45,3 +45,14 @@ test('a session that ended does not throw', async () => {
     await Promise.resolve();
     expect(sent).toHaveLength(1);
 });
+
+test('getDialog shows no box while a kitten asks, and each other box as it is', () => {
+    let open: unknown = CLOSED;
+    const sdk = { getState: () => ({ dialog: open }), getDialog: () => open };
+    attachKittenBox({ onTick: () => () => {}, tick: () => 1, sdk, direct: async () => ({ success: true }) } as unknown as Parameters<typeof attachKittenBox>[0]);
+    expect(sdk.getDialog()).toBe(CLOSED);
+    open = box("I think it's hungry!");
+    expect(sdk.getDialog()).toBeNull();
+    open = box("You'll never manage to pull one over on me!");
+    expect(sdk.getDialog()).toBe(open);
+});

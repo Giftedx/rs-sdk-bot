@@ -1,7 +1,7 @@
 // Shared helpers for the hand-authored quest scripts in `scripts/generated/` (`quest-*.ts`, `dwarfcannon.ts`, `waterfall.ts`):
 // walkPath first (it opens doors; SDK collision treats doors as open), clicks sent again when the server drops them
 // inside a p_delay, one dialog page per tick, MILESTONE / WARN lines, and death detection.
-import { openBot, finish, getWorld, accountOf } from '../../packages/core/src/bot';
+import { openBot, finish, getWorld, accountOf, kittenBoxOpen } from '../../packages/core/src/bot';
 import { crossesSea } from '../../packages/core/src/spawn-index';
 import { hasSessionPrayerGuard, holdSessionPrayer, levelUpDialog, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -826,6 +826,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         if (closedAt === s.tick()) return false;
         if (lite && typeof lite.chatModalId === 'number' && lite.chatModalId === -1 && !lite.dialogInputOpen) return false;
         if (steps > 0 && levelUpBox()) return false;
+        // The session answers the box of a kitten by itself (attachKittenBox): no step ends on it, and no loop clicks it away.
+        if (kittenBoxOpen(st()?.dialog)) return false;
         return !!s.sdk.getDialog()?.isOpen || pagePending();
     };
     const delayedModals = delayedModalTable();

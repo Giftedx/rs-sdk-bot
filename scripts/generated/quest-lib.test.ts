@@ -2772,3 +2772,51 @@ test('an attack with a bow and an empty quiver takes the arrows of the pack, els
  expect(q.fighting({ index: 8 })).toBe(false);
  await q.dispose();
 });
+
+for (const burst of [false, true]) test(`no step takes the box of a kitten for the page that it waits for${burst ? ', with fast talk' : ''}`, async () => {
+ const { openQuest } = await import('./quest-lib');
+ const { kittenBoxOpen } = await import('../../packages/core/src/bot');
+ const page = (text: string) => ({ isOpen: true, isWaiting: false, pageId: text, options: [{ index: 1, text: 'Click here to continue', componentId: 972 }],
+  allComponents: [{ id: 970, text: 'Bot' }, { id: 971, text }] });
+ let tick = 1, doorAt = -1, text = "I think it's feeling lonely.";
+ const sent: string[] = [];
+ const line = { id: 971, layerId: 968, text: '' };
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'test_step_kitten',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: { chatModalId: 968, getDialogText: () => [text], ifMutable: (id: number) => line.id === id ? line : null },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 3439, worldZ: 3337, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {}, dialog: page(text),
+   }),
+   getInventory: () => [], getEquipment: () => [],
+   // As attachKittenBox leaves it.
+   getDialog: () => kittenBoxOpen(page(text)) ? null : page(text),
+   sendClickDialog: async () => { sent.push('click'); return { success: true }; },
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(a.type); if (a.type === 'interactLoc') doorAt = tick; return { success: true }; },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (doorAt >= 0 && tick > doorAt + 1) text = 'A shifting apparition appears in front of you.';
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst, preserveAutoRetaliate: true });
+  session.client.ifMutable(971).text = text; // the packet of the box
+  // Also outside a step: the session answers this box, so no loop has to click it away.
+  expect(q.dialogOpen()).toBe(false);
+  await q.step('door', () => session.direct({ type: 'interactLoc' }), () => q.dialogOpen(), 12, 2);
+  expect(sent).toEqual(['interactLoc']);
+  expect(text).toContain('apparition');
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
