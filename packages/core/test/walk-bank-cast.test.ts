@@ -224,6 +224,27 @@ test('a teleport from a bank that nobody closed shuts the bank first and casts o
     expect(sent).toEqual(['close', 'cast']);
 });
 
+// teleport.rs2 returns with no message when its random event roll is due, also on the live server with the events off.
+test('a dropped cast is cast again after 5 ticks', async () => {
+    const { walkRoute } = await import('../src/walk');
+    const g = fakeGame({ x: 2946, z: 3368, level: 0 });
+    g.state.skills = [{ name: 'Magic', level: 88, baseLevel: 88, experience: 4_500_000 }];
+    g.state.inventory = [{ id: 556, slot: 0, count: 10 }, { id: 554, slot: 1, count: 10 }, { id: 563, slot: 2, count: 10 }];
+    const casts: number[] = [], origDirect = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type !== 'clickComponent') return origDirect(a);
+        casts.push(g.tick());
+        if (casts.length > 1) Object.assign(g.state.player, { worldX: varrock.to.x, worldZ: varrock.to.z });
+        return { success: true };
+    };
+    try {
+        const r = await walkRoute(g as any, [{ kind: 'travel', travel: varrock, to: varrock.to } as any], { noHarmCheck: true, legTimeoutTicks: 20 });
+        expect(r.ok).toBe(true);
+    } finally { g.stop(); }
+    expect(casts).toHaveLength(2);
+    expect(casts[1]! - casts[0]!).toBeLessThanOrEqual(8);
+});
+
 test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh dialog on the next tick', async () => {
     const { walkRoute } = await import('../src/walk');
     const dueling = travels.find(t => t.run.how === 'rub' && t.run.items.includes('ring_of_dueling_8'))!;
