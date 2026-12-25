@@ -21,7 +21,7 @@ import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} fr
 import {age,CPU_HIGH,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
 import {mainCheckout} from '../packages/core/src/heavy-admission';
 import {FREE_FLOOR_GB} from '../packages/core/src/memory';
-import {agentWords,idleNow,ownerHold} from '../packages/core/src/need-facts';
+import {agentWords,driveFact,idleNow,ownerHold} from '../packages/core/src/need-facts';
 import {isAutoStopText} from '../packages/core/src/stop-text';
 import type {Race} from '../packages/planner/src/race-splits';
 import {coordinationView} from '../packages/dashboard/coordination';
@@ -547,7 +547,7 @@ if(import.meta.main){
     const facts:NeedFacts={
         runs,controllers:control&&control.map(c=>({name:c.name,up:c.up!==null})),saves:words.saves,
         stops:stops.map(s=>({...s,owner:!isAutoStopText(s.text)})),loginsRefusedBy:logins?.map(b=>b.name)??null,
-        host:{cpu:cpuSince(cpuStart),cores:cpus().length,top,freeGB:freemem()/2**30,floorGB:Math.max(FREE_FLOOR_GB,Number(swarmState?.minFreeGB)||0)},
+        host:{cpu:cpuSince(cpuStart),cores:cpus().length,top,freeGB:freemem()/2**30,floorGB:Math.max(FREE_FLOOR_GB,Number(swarmState?.minFreeGB)||0),drive:driveFact(main)},
         // A word of the fleet agent from before the merge does not say why this commit waits.
         page,waiting:waiting&&{...waiting,why:words.update&&words.update.at>since?words.update.text:null},
         brain:brain&&{defects:brain.defects,infraOpen:brain.infraOpen,first:defect?`${defect.activityId}: ${defect.faultSignature}`:null},

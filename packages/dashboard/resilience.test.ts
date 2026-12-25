@@ -7,7 +7,7 @@ const server=readFileSync(new URL('./server/state/runtime.ts',import.meta.url),'
 const world=readFileSync(new URL('./server/world.ts',import.meta.url),'utf8');
 
 test('stream loss and collector errors reach the visible title indicator without another render',()=>{
- const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
+ const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#latest-gain').onclick"));
  for(const [connected,state,expected] of [[false,{},'NO CONNECTION'],[true,{stateError:'unavailable'},'STATE ERROR']] as const){
   const hidden={textContent:'',className:'',title:''},visible={textContent:'● LIVE',className:'connection',title:''};
   new Function('connected','lastReceived','S','document','$',code+';connectionState();')(connected,Date.now(),state,{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden);
@@ -42,7 +42,7 @@ test('the visible observations bar cannot label a failed state build live',()=>{
 });
 
 test('a delivered state whose clock is far behind says how old it is, not LIVE',()=>{
- const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
+ const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#latest-gain').onclick"));
  const hidden={textContent:'',className:'',title:''},visible={textContent:'',className:'connection',title:''};
  new Function('connected','lastReceived','S','document','$',code+';connectionState();')(true,Date.now(),{now:Date.now()-20*60000},{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden);
  expect(visible.textContent).toBe('NO NEW DATA FOR 20 min');

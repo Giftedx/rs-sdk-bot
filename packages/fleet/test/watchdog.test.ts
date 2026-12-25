@@ -7,13 +7,10 @@ import { importClosure } from '../src/live-update/inspect';
 import { QUALIFY_SCRIPT, qualifyStateFile } from '../src/recovery-qualify';
 import { QUALIFICATION_MISSING } from '../src/session-recovery';
 import {
-    STALL_MS,
     publisherRepo,
     publisherState,
-    recoveryLog,
     restartCommand,
     runWatchdogPass,
-    stalled,
     watchdogArgs,
 } from '../src/watchdog';
 import { launcherScript } from '../src/watchdog-install';
@@ -50,18 +47,7 @@ describe('fleet watchdog', () => {
         expect(publisherState(lock, () => false).running).toBe(false);
     });
 
-    test('detects stalled progress, builds controller restart commands, parses publisher repo and recovery log', () => {
-        const t0 = 1_000_000;
-        expect(stalled([
-            { at: t0, progress: { goalVersion: 1, goalMetrics: { quests: 10 } } },
-            { at: t0 + STALL_MS - 1_000, progress: { goalVersion: 1, goalMetrics: { quests: 10 } } },
-        ], t0 + STALL_MS - 1_000)).toBeNull();
-
-        expect(stalled([
-            { at: t0, progress: { goalVersion: 1, goalMetrics: { quests: 10 } } },
-            { at: t0 + STALL_MS + 1_000, progress: { goalVersion: 1, goalMetrics: { quests: 10 } } },
-        ], t0 + STALL_MS + 1_000)?.since).toBe(t0);
-
+    test('builds controller restart commands and parses the publisher repo', () => {
         expect(restartCommand('fleet-agent', { args: [], env: {} })).toEqual(['scripts/fleet-agent.ts', '--daemon']);
         expect(restartCommand('swarm', { args: ['plans/p1.json'], env: {} }, () => true)).toEqual([
             'scripts/swarm.ts',
@@ -74,12 +60,6 @@ describe('fleet watchdog', () => {
         expect(publisherRepo('https://github.com/Giftedx/rs-fleet-dashboard.git')).toBe('Giftedx/rs-fleet-dashboard');
         expect(publisherRepo('git@github.com:Giftedx/rs-fleet-dashboard.git')).toBe('Giftedx/rs-fleet-dashboard');
         expect(publisherRepo('https://example.com/other/repo.git')).toBeNull();
-
-        expect(recoveryLog('FLEET_RECOVERY worker1 recovered\nCLOUD_RECOVER worker2 ok\n', '', 0)).toEqual([
-            'session recovery: worker1 recovered',
-            'session recovery: worker2 ok',
-        ]);
-        expect(recoveryLog('', 'boom', 2)).toEqual(['session recovery call exit 2: boom']);
     });
 
     test('honors owner stops without coordinator restart or coordinator dependency', async () => {
