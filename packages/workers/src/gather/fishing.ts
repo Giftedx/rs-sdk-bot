@@ -5224,6 +5224,11 @@ const RIVER_COOK_XP: Readonly<Record<number, number>> = { [RAW_TROUT]: 1750, [RA
 const RIVER_SALMON_SHARE = 0.43, RIVER_CATCH_XP = 1465, RIVER_MEAN_COOK_XP = 1965;
 /** Catches kept back from the spare ones, so that the level is not reached before the last cook has its fish. */
 const RIVER_SPARE_RESERVE = 5;
+/**
+ * The raw fish that are worth a trip to the fire when both schools went north while the account stands south. The trip
+ * costs 11 ticks more than the way north, and a load costs 0.4 ticks a fish in the south and 1 in the north.
+ */
+const RIVER_COOK_FIRST = 17;
 
 /**
  * The river spot with the fewest steps to its stand, and while the pack still goes to the fire also from there to the
@@ -5458,7 +5463,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const me = st.player;
             // Both schools went north while the account stands at the south end, beside the fire: cook the part load first,
             // because the way back to the spots starts at the fire in any case.
-            cookFirst = !!spot && !!me && !lastLoad && cookingLeft() > 0 && spot.z > 3248 && me.worldZ < 3248 && rawHeld() >= 5;
+            cookFirst = !!spot && !!me && !lastLoad && cookingLeft() > 0 && spot.z > 3248 && me.worldZ < 3248 && rawHeld() >= RIVER_COOK_FIRST;
             return cookFirst ? undefined : spot;
         },
         search: async () => {
@@ -5473,7 +5478,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const at = pickFishingApproachTile(s, spot);
             if (!at) return false;
             await s.direct({ type: 'walkTo', x: at.x, z: at.z, running: true, reason: 'SDK' });
-            // The cut of the knife reset can go out up to 4 steps before the stand, when the pack has room for the fish.
+            // The cut of the knife reset can go out before the stand, when the pack has room for the fish.
             const near = () => {
                 const me = pos();
                 if (!me) return false;
@@ -5505,11 +5510,18 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
             const had = rawHeld(), xp = cookingLeft();
             // A drop clears the pending action, so the drops of the last cook go out before the next one.
             await Promise.all([...spent().map(drop), s.direct({ type: 'useItemOnLoc', itemSlot: raw.slot, x: LUMBRIDGE_FIRE.x, z: LUMBRIDGE_FIRE.z, locId: LUMBRIDGE_FIRE.id, reason: 'SDK' })]);
-            const shutOut = () => {
+            const cookEnded = () => {
                 const me = pos();
-                return outside && !!me && !inFireHouse(me) && !!shutFireDoor();
+                return over() || rawHeld() < had || (outside && !!me && !inFireHouse(me) && !!shutFireDoor());
             };
-            await waitUntil(s, () => over() || rawHeld() < had || shutOut(), { timeoutTicks: outside ? 32 : 6 });
+            // A level of the last catch opens its box one tick after this click. The walk goes on, but the server holds the
+            // cook until the box is closed.
+            const sent = s.tick(), levelBox = () => outside && s.tick() > sent && !!s.sdk.getState()?.dialog?.isOpen;
+            await waitUntil(s, () => cookEnded() || levelBox(), { timeoutTicks: outside ? 32 : 6 });
+            if (!cookEnded() && levelBox()) {
+                await s.direct({ type: 'closeModal', reason: 'SDK' });
+                await waitUntil(s, cookEnded, { timeoutTicks: 32 });
+            }
             if (rawHeld() < had) {
                 miss = 0;
                 if (cookingLeft() < xp) got.cooked++;
