@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { cpus, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
-import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal, swarmSummaryView } from '../../collection';
+import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal, swarmSummaryView, worldSight } from '../../collection';
 import { coordinationView } from '../../coordination';
 import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, rowOrder, scoreboardView } from '../../fleet-view';
 import { flowView } from '../../flow';
@@ -13,11 +13,12 @@ import { CONTROL_STRIP_BOT } from '../../publish-relay';
 import { packQuests } from '../../quest-pack';
 import { contentionView, farmsView, overtakeView, rivalsView, rosterView, wildernessOverlayData, wildernessView } from '../../world-view';
 import { xpForLevel } from '../../../planner/src/curve';
+import { isProtectedIronmanName } from '../../../core/src/ironman-accounts';
 import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, pageEvents, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
-import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
+import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, getRosterAt, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs } from './host';
 import { pageNeeds } from './needs';
 import { gates, race, raceSplits, requests, resultStages, swarm, type SwarmJob } from './plans';
@@ -96,9 +97,10 @@ function buildState() {
     const bots = [...names].map(name => {
         const nameLower = name.toLowerCase();
         const s0 = statusByName.get(nameLower) ?? ({ name, at: 0, server: 'rs-sdk-demo.fly.dev', role: 'unknown', skills: [] } as Status);
-        const live = roster.get(nameLower);
-        const inWorld = !!live && now - live.seen < 30_000;
         const fresh = !s0.snapshotOnly && now - s0.at < 20_000 && s0.at <= now + 5_000;
+        const sight = roster.get(nameLower);
+        const live = worldSight(sight, getRosterAt(), { name, at: s0.at, fresh: fresh && !isLocalServer(s0.server), result: s0.result, combat: s0.combat, pos: s0.pos }, now);
+        const inWorld = !!live;
         const mine = jobsByLower.get(nameLower) ?? [];
         // Running by hand: a fresh status from a known script while the swarm has no enabled job for the account.
         const byHand = fresh && !isLocalServer(s0.server) && !mine.some(j => j.enabled && j.script) ? SCRIPT_ROLE[String(s0.goal ?? '')] : undefined;
@@ -141,9 +143,9 @@ function buildState() {
         // they are days-old sightings, and the map would draw them as current.
         const im = ironmanByAccount.get(nameLower)?.info;
         return {
-            ...s, ...(im ? { ironman: im } : {}), ground: !(fresh || inWorld) ? [] : s.ground ?? [], flow: s.snapshotOnly ? null : flowView(flows, name), name, fresh, inWorld, processActive, currentGoal, production, operation: s.snapshotOnly ? (inWorld ? 'unobserved' : 'offline') : operationState({ ...s, inWorld, processActive, planJob:job, reserved: name === MAIN }, now), live: inWorld ? live : null, ranksAt:ranks.get(name)?.at??null, ranks: rankRows.map(x => ({ ...x, ...rankDelta(name, x.board) })),
+            ...s, ...(im ? { ironman: im } : {}), ground: !(fresh || inWorld) ? [] : s.ground ?? [], flow: s.snapshotOnly ? null : flowView(flows, name), name, fresh, inWorld, processActive, currentGoal, production, operation: s.snapshotOnly ? (inWorld ? 'unobserved' : 'offline') : operationState({ ...s, inWorld, processActive, planJob:job, reserved: name === MAIN }, now), live, ranksAt:ranks.get(name)?.at??null, ranks: rankRows.map(x => ({ ...x, ...rankDelta(name, x.board) })),
             role: guess ? guess.toLowerCase() + '*' : s.role, roleInferred: !!guess, seenInFeed: firstSeen.has(nameLower),
-            practice: isLocalServer(s.server), lastSeen: Math.max(s.at || 0, live?.seen ?? 0) || null,
+            practice: isLocalServer(s.server), lastSeen: Math.max(s.at || 0, sight?.seen ?? 0) || null,
             goalSkill: skill, goalLevel: target, goalNow: sk?.level ?? null, goalXp: sk?.xp ?? null, xpPerTick: r,
             xpPerHour: r != null ? r * 3_600_000 / world.tickMs : null, rateSkill: skill ?? "all skills", xpLeft,
             eta: ticksLeft != null ? fmtTicks(ticksLeft) : null, finish: finish != null ? fmtTicks(finish) : null,
@@ -368,8 +370,8 @@ function buildState() {
         now, objectives:{paused:objectives.paused,available:objectives.available,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: rows, questList: packedQuests.questList, boards,
         coordination: brainState,
         needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
-        events: pageEvents(events, prac),
-        results: results.slice(0, 120).map(r => ({ ...r, stage: stageOf(r), practice: prac.has(r.name) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
+        events: pageEvents(events, prac, now),
+        results: results.slice(0, 120).map(r => ({ ...r, stage: stageOf(r), practice: prac.has(r.name), ...(isProtectedIronmanName(r.name) ? { run: true } : {}) })), scripts: scripts(), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(),
         capacity: capacityState(sw,sys.freeGB,now),
         swarm: swarmSummaryView(sw),
         // An open page reloads itself when index.html changes, so a deploy reaches the owner's tab.

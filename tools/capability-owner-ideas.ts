@@ -13,14 +13,14 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "dont forget your github and git repo manners ABC ABM ABS (always be commiting, always be merging, always be shipping)", source: "owner, 70 messages on 14 days; owner-ideas audit" }],
         words: ["merge on green without asking, then ship (ABC ABM ABS)", "dev-workflow-ci"],
         scope: "Every PR of every agent and side in rs-sdk-bot and the sister repos (rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command).",
-        served: "`.github/workflows/merge-dependabot.yml` (auto-merge of green Dependabot PRs in this repo and in Giftedx/rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command); the ci-ok job of `.github/workflows/ci.yml` (required check, OD-7); `packages/fleet/src/live-update.ts` after a merge.",
+        served: "`.github/workflows/merge-dependabot.yml` (merges a green Dependabot PR for a GitHub Action or a type package; another update waits for a person or an agent); the same workflow in Giftedx/rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command (each green Dependabot PR); the ci-ok job of `.github/workflows/ci.yml` (required check, OD-7); `packages/fleet/src/live-update.ts` after a merge.",
         modules: [".github/workflows/merge-dependabot.yml", ".github/workflows/ci.yml", "packages/fleet/src/live-update.ts"],
         places: [
             { place: "agent PRs: no auto-merge on ci-ok (no gh pr merge --auto in tools or workflows)", kind: "tool", files: [] },
             { place: "each merge depends on the agent remembering", kind: "tool", files: [] },
             { place: "sister repos rs-sdk, rs-world, rs-fleet-dashboard: no auto-merge for non-Dependabot PRs", kind: "tool", files: [] },
         ],
-        check: "bun tools/brief.ts OI-2", next: "A merge-on-green workflow for agent branches (claude/*, codex/*) in rs-sdk-bot, modelled on.github/workflows/merge-dependabot.yml.",
+        check: "bun tools/brief.ts OI-2", next: "A merge-on-green workflow for agent branches (claude/*, codex/*) in rs-sdk-bot, modelled on .github/workflows/merge-dependabot.yml.",
     },
     {
         id: "OI-3", title: "act boldly; decide and act without asking the owner", harm: 70,
@@ -311,8 +311,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "perfect actions, perfect ticks, perfect packets. deep and wide tick manipulation as often as possible and always optimized.", source: "owner, 19 messages on 7 days; owner-ideas audit" }],
         words: ["perfect ticks, actions and packets in every stage", "tick-efficiency"],
         scope: "Every stage of every Iron Man run, and the shared workers they use.",
-        served: "`packages/core/src/tick-record.ts` (per-tick record); action combos on the `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-watch.ts`; `tools/learn.ts`; `packages/core/src/bank-fast.ts`; `tools/ironman-stage-review.ts`.; `tools/ironman-stage-audit.ts` (waste in open stages, shown by `tools/now.ts`), `tools/tick-waste.ts`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md` (standing stage checklist).",
-        modules: ["packages/core/src/tick-record.ts", "scripts/ironman-live-run/live-watch.ts", "tools/learn.ts", "packages/core/src/bank-fast.ts", "tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "tools/now.ts", "tools/tick-waste.ts"],
+        served: "`packages/core/src/tick-record.ts` (per-tick record); action combos on the `[LIVE_HEALTH]` line of `scripts/ironman-live-run/live-watch.ts`; `packages/core/src/bank-fast.ts`; `tools/ironman-stage-review.ts`; `tools/ironman-stage-audit.ts` (waste in open stages, shown by `tools/now.ts`), `tools/tick-waste.ts`; memory `~/.claude/projects/F--dev-on-f-osrs-rs-research-rs-sdk-bot/memory/feedback-best-source-bar.md` (standing stage checklist).",
+        modules: ["packages/core/src/tick-record.ts", "scripts/ironman-live-run/live-watch.ts", "packages/core/src/bank-fast.ts", "tools/ironman-stage-review.ts", "tools/ironman-stage-audit.ts", "tools/now.ts", "tools/tick-waste.ts"],
         places: [
             { place: "Packets of each row (tools/ironman-stage-review.ts --packets)", kind: "tool", files: ["tools/ironman-stage-review.ts"], match: "--packets" },
             { place: "research/owner-requests.md row 8 (actions per tick, learned combos) is PARTIAL: combos are printed, not ranked or turned into worker changes", kind: "need-kind", files: [] },
@@ -1346,7 +1346,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "check-architecture verifies every tools/ironman-*.ts tool is named in .claude/skills/ironman-hill-climb", kind: "tool", files: ["tools/check-architecture.ts"], match: "ironman-hill-climb" },
             { place: "ironman-hill-climb-skill.test.ts guards tool coverage, cited repo paths, markdown links, CLI flags, frontmatter, and no-diary rules", kind: "tool", files: ["tools/ironman-hill-climb-skill.test.ts"], match: "ironman-hill-climb" },
         ],
-        check: "bun test tools/ironman-hill-climb-skill.test.ts", next: "Keep .claude/skills/ironman-hill-climb aligned when new Ironman measure tools or workflows land.",
+        check: "bun test ./tools/ironman-hill-climb-skill.test.ts", next: "Keep .claude/skills/ironman-hill-climb aligned when new Ironman measure tools or workflows land.",
     },
     {
         id: "OI-94", title: "a monitoring agent checks other agents and sessions", harm: 18,
@@ -1724,7 +1724,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we need dependabot on all the github repos too and auto upgrading of the repos so things just upgradte and patch themselves for the new updates all automatically without me having to do anything.", source: "owner, 6 messages on 1 days; owner-ideas audit" }],
         words: ["Dependabot and automatic upgrades on all rs repos", "dev-workflow-ci"],
         scope: "rs-sdk-bot, rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command, rs-sdk-discord-bot, rs-world-private.",
-        served: "`.github/dependabot.yml` and `.github/workflows/merge-dependabot.yml` here;.github/dependabot.yml and merge-dependabot.yml in Giftedx/rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command;.github/dependabot.yml in rs-sdk-discord-bot and rs-world-private (gh api).",
+        served: "`.github/dependabot.yml` and `.github/workflows/merge-dependabot.yml` here; .github/dependabot.yml and merge-dependabot.yml in Giftedx/rs-sdk, rs-world, rs-fleet-dashboard, rs-fleet-command; .github/dependabot.yml in rs-sdk-discord-bot and rs-world-private (gh api).",
         modules: [".github/dependabot.yml", ".github/workflows/merge-dependabot.yml"],
         places: [
             { place: "automatic upstream merges into the forks Giftedx/rs-sdk and Giftedx/rs-world", kind: "tool", files: [] },
@@ -2758,7 +2758,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: ".claude/skills/ironman-hill-climb names tools/ironman-row-measure.ts, tools/ironman-stage-review.ts, tools/ironman-frames.ts, BENCH_PACKET_COUNTS=1, and packages/core/src/tick-record.ts", kind: "tool", files: [".claude/skills/ironman-hill-climb/SKILL.md", ".claude/skills/ironman-hill-climb/reference.md"], match: "ironman-frames\\.ts" },
             { place: "ironman-hill-climb-skill.test.ts guards the measurement tool names, cited paths, and CLI flags in the skill", kind: "tool", files: ["tools/ironman-hill-climb-skill.test.ts"], match: "findUnknownFlags" },
         ],
-        check: "bun test tools/ironman-hill-climb-skill.test.ts", next: "The first stage review that writes a ready-rows.json row.",
+        check: "bun test ./tools/ironman-hill-climb-skill.test.ts", next: "The first stage review that writes a ready-rows.json row.",
     },
     {
         id: "OI-206", title: "rank 1 Runecrafting on a new account", harm: 5,
@@ -3267,6 +3267,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
             { place: "The goutweed bench case (extra:goutweed-trip)", kind: "tool", files: ["scripts/measure/goutweed-trip.ts"], via: ["packages/workers/src/bank-artisan/goutweed.ts"] },
             { place: "A Herblore specialist after Eadgar's Ruse", kind: "account", files: [] },
         ],
-        check: "bun test packages/workers/test/goutweed.test.ts", next: "A hosted extra:goutweed-trip run, then the herb-druids row live on HaggisIron",
+        check: "bun test ./packages/workers/test/goutweed.test.ts", next: "A hosted extra:goutweed-trip run, then the herb-druids row live on HaggisIron",
     },
 ];

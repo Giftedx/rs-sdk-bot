@@ -152,6 +152,13 @@ describe('where the ticks went', () => {
         expect([like(500_000, 455_000), like(500_000, 440_000), like(0, 24_000), like(0, 26_000)]).toEqual(['B', 'C', 'B', 'C']);
     });
 
+    test('a run that skipped a row shows no pace for it', () => {
+        const skipped = pass('Skips', 'a', 0);
+        expect(best(['a'], [skipped, pass('Best', 'a', 100), pass('Me', 'a', 140)])).toEqual({ ticks: 100, rows: { a: { ticks: 100, account: 'Best' } } });
+        // Only this run played the row, so no pass tells how much of its time was waste.
+        expect(lostRows([pass('Me', 'a', 1_567)], goldPasses(['a'], [skipped]))).toEqual([]);
+    });
+
     test('rows that share work compare as one block, and the best block is one pass, not the sum of the row minimums', () => {
         const runs = [
             [pass('A', 'holy-grail', 1_000, xp({ defence: 0 })), pass('A', 'dragon-slayer', 3_000, { ...xp({ defence: 400_000 }), open: 12 })],

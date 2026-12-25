@@ -702,7 +702,7 @@ export function staticFullChainRefusal(impact: Impact, fullChain: boolean): stri
   const names = broad.map(r => r.name).join(', ');
   return `route-impact: static import closure spans ${names} from segment 00; skipping slow full-chain run (pass --full-chain if you intentionally want a full 71-stage A/B replay).\n`
     + `fast checks instead:\n`
-    + `  - bun test <changed test files> && bun tools/typecheck-narrow.ts\n`
+    + `  - bun test ./<changed test file> && bun tools/typecheck-narrow.ts\n`
     + `  - bun run bench <case> --parallel 1   (or bun tools/hosted-bench.ts '<pattern>' --seeds 7,8,9 --ref <branch>)\n`
     + `  - bun tools/hosted-route.ts ${broad[0]!.name} --seeds 7 --ref <branch> --args '--from <segment>'`;
 }

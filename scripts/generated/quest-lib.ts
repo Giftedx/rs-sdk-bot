@@ -777,6 +777,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const slot = (id: number): number | undefined => inv().find(i => i.id === id)?.slot;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;
+    // A teleport helps only when its landing is nearer to the target than the account. A resumed account can stand past the
+    // landing: it then walks on and keeps the law rune. 12 tiles are the ticks of the cast.
+    const nearer = (landing: { x: number; z: number }, dest: { x: number; z: number }): boolean =>
+        Math.max(Math.abs(landing.x - dest.x), Math.abs(landing.z - dest.z)) + 12 < cheb(dest.x, dest.z);
     const lvl = (): number => pos()?.level ?? -1;
     // Q_BURST and talk plans: a page whose text arrived after the last answer still waits for one, even before the SDK state
     // shows it open (the recorder reads packets, the SDK state lags a tick). When the client exposes chatModalId, a closed
@@ -1935,7 +1939,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     return {
         stageFrom, stageName,
         waitNpcContact: waitContact,
-        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
         prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
