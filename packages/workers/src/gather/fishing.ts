@@ -5261,7 +5261,7 @@ export function lumbridgeLoad(o: { trout: number; salmon: number; free: number; 
     const toCatch = o.fishingLeft / RIVER_CATCH_XP;
     const fish = Math.min(slots, raw + toCatch), salmon = Math.min(fish, o.salmon + toCatch * RIVER_SALMON_SHARE);
     const cookXp = (of: number, salmons: number) => salmons * RIVER_COOK_XP[RAW_SALMON]! + (of - salmons) * RIVER_COOK_XP[RAW_TROUT]!;
-    if (o.cookingLeft <= cookXp(fish, salmon)) return { catches: Infinity, last: true };
+    if (rawXp >= o.cookingLeft || o.cookingLeft + RIVER_LAST_MARGIN <= cookXp(fish, salmon)) return { catches: Infinity, last: true };
     const cooks = o.cookingLeft / RIVER_MEAN_COOK_XP;
     const lastSalmon = Math.min(slots, Math.min(slots + RIVER_LAST_SPARE, toCatch) * RIVER_SALMON_SHARE);
     const beforeLast = Math.ceil((o.cookingLeft - cookXp(slots, lastSalmon) + RIVER_LAST_MARGIN) / RIVER_MEAN_COOK_XP) - raw;
@@ -5301,6 +5301,8 @@ const RIVER_PEN_FEATHERS = 70;
  * and two slots less in each load cost 19 ticks over the row, because a load costs 9 ticks for its way to the fire.
  */
 const RIVER_SPARE_ITEMS = 1;
+/** The amulet that Imp Catcher gives, and the slot of the neck. Worn, it leaves its pack slot to a fish of each load. */
+const IMP_AMULET = 1478, NECK_SLOT = 2;
 
 /** `FISH_KIT_ALSO=1470,1472`: one of each of these items comes out of the bank with the kit, for a quest on the way. */
 export function parseKitAlso(text: string | undefined): number[] {
@@ -5578,6 +5580,10 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
 
     let failure = '';
     try {
+        const amulet = inv().find(i => i.id === IMP_AMULET), wear = amulet?.optionsWithIndex?.find(o => /^wear$/i.test(o.text));
+        if (amulet && wear && !kitFor && !over() && !s.sdk.getEquipment().some(i => i.slot === NECK_SLOT)) {
+            await s.direct({ type: 'useInventoryItem', slot: amulet.slot, optionIndex: wear.opIndex, reason: 'SDK' });
+        }
         if (!done()) await split.time('kit', () => ensureKit(kitFor ?? LUMBRIDGE_RIVER));
         let faults = 0, idle = 0, seen = fishingLeft();
         while (!kitFor && !over() && !done()) {
@@ -5632,7 +5638,8 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const ok = !failure && !died && (kitFor ? !lackNow() : done());
     const { kit, walk, fish, cook } = split.ticks;
     // `stopped ... died=false` is the line of a safe stop (scripts/route/retry-safe-stop.ts): the same step goes on after it.
-    const line = `${ok || died || failure ? '' : 'stopped '}lumbridge_${kitFor ? 'kit' : 'fly'} ok=${ok} level=${level('Fishing')} cooking=${level('Cooking')} cooked=${got.cooked} burnt=${got.burnt}`
+    // A cast or a walk that the stop cuts off throws, so the stop decides and not the failure.
+    const line = `${!ok && !died && (stop() || used() >= cap) ? 'stopped ' : ''}lumbridge_${kitFor ? 'kit' : 'fly'} ok=${ok} level=${level('Fishing')} cooking=${level('Cooking')} cooked=${got.cooked} burnt=${got.burnt}`
         + ` loads=${got.loads} food=${RIVER_COOKED.reduce((n, id) => n + held(id), 0)} raw=${rawHeld()} feathers=${held(FEATHERS)} coins=${held(COINS)}`
         + ` ticks=${used()} kitTicks=${kit} walkTicks=${walk} fishTicks=${fish} cookTicks=${cook} otherTicks=${Math.max(0, used() - kit - walk - fish - cook)}`
         + `${failure ? ` failure=${failure}` : ''}${ok ? '' : ` died=${died}`}`;

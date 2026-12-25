@@ -57,6 +57,14 @@ describe('the catches of a load', () => {
         expect(after / 2_250).toBeGreaterThan(20);
     });
 
+    test('one fish is cooked before a last load that has no margin, and fish that are enough for Cooking are not', () => {
+        // 23 salmon are 51,750 XP, so one trout among them leaves Cooking 158 XP short.
+        const left = { free: 23, trout: 0, salmon: 0, fishingLeft: 89_000, cookingLeft: 51_400 };
+        expect(lumbridgeLoad(left)).toEqual({ catches: 1, last: false });
+        expect(lumbridgeLoad({ ...left, cookingLeft: 49_150 })).toEqual({ catches: Infinity, last: true });
+        expect(lumbridgeLoad({ free: 0, trout: 0, salmon: 23, fishingLeft: 20_000, cookingLeft: 51_400 })).toEqual({ catches: Infinity, last: true });
+    });
+
     test('the load that finishes Cooking fishes on to the level', () => {
         expect(lumbridgeLoad({ trout: 0, salmon: 0, free: 23, fishingLeft: 60_000, cookingLeft: 45_000 })).toEqual({ catches: Infinity, last: true });
         // The same cooks with too few catches left for them: a normal load.
