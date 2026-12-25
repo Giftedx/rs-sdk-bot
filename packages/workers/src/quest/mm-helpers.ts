@@ -1048,6 +1048,8 @@ export interface MMJournal {
     talismanGiven: boolean;
     /** Zooknock holds the gold bar. */
     goldBarGiven: boolean;
+    /** Zooknock holds the monkey bones. */
+    bonesGiven: boolean;
     /** Awowogei has the zoo monkey. */
     rescued: boolean;
 }
@@ -1083,6 +1085,7 @@ export function mmJournal(body: string): MMJournal | undefined {
         stage, garkorMet, waydarMet, lumdoMet, rescued,
         talismanGiven: given(/An authentic magical monkey talisman/),
         goldBarGiven: given(/A gold bar/),
+        bonesGiven: given(/Some kind of monkey remains/),
     };
 }
 
@@ -1112,6 +1115,10 @@ export function mmResumeKit(from: number, journal: MMJournal, held: (id: number)
     if (from < 105 && !held(4021) && !held(1759)) kit.push(1759);
     return kit;
 }
+
+/** A death takes the monkey bones of the first Karamja trip, no shop sells them, and Zooknock's second spell needs them. */
+export const mmLostBones = (from: number, journal: MMJournal, held: (id: number) => number): boolean =>
+    from >= 20 && from < 110 && !journal.bonesGiven && !held(3183);
 
 /** A weapon in the pack of a session that starts with the greegree in the weapon slot: the demon fight wields it. */
 export function mmPackWeapon(pack: readonly { id: number; optionsWithIndex?: readonly { text: string }[] }[]): number | undefined {
