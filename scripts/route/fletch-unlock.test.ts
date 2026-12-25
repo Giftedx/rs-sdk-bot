@@ -7,12 +7,13 @@ const WILLOWS = { x: 3083, z: 3239 }, BANK_DOOR = { x: 3092, z: 3247 };
 type Tile = { x: number; z: number };
 
 /** The server rules that the route uses: 2 tiles a tick, a knife cut after 2 ticks (3 in a Make 5 chain), and a tree that gives
- *  its log on the tick of %action_delay to a player who stood beside it a tick before (cut_logs.rs2, woodcut.rs2). */
+ *  its log on the tick of %action_delay to a player who stood beside it a tick before (cut_logs.rs2, woodcut.rs2). A click on a
+ *  tree leads round a wall. A click on its ground ends at the nearest tile, which can lie on the wrong side of the wall. */
 function world(from: Tile, o: { logs?: number; pack?: number; gone?: readonly Tile[]; knife?: boolean } = {}) {
-    let tick = 0, xp = 0, logs = o.logs ?? 1, delay = -1, menu = false, walk: Tile | null = null, target: Tile | null = null;
+    let tick = 0, xp = 0, logs = o.logs ?? 1, delay = -1, menu = false, walk: Tile & { round?: boolean } | null = null, target: Tile | null = null;
     let cut: { at: number; left: number } | null = null;
     const p = { ...from }, trees = BANK_TREES.filter(t => !o.gone?.includes(t)), inputs: any[] = [], chopped: string[] = [], listeners = new Set<() => void>();
-    const beside = (t: Tile) => treeEdgeDistance(p.x, p.z, t) === 0;
+    const beside = (t: (typeof BANK_TREES)[number]) => tilesTo(p, t) === 0;
     const timer = setInterval(() => {
         tick++;
         for (const a of inputs.splice(0)) {
@@ -24,7 +25,7 @@ function world(from: Tile, o: { logs?: number; pack?: number; gone?: readonly Ti
                 if (delay < tick) delay = tick + 2;
                 cut = { at: delay, left: a.componentId === componentId('skill_multi3:make5_a') ? 5 : 1 };
             } else target = a.type === 'interactLoc' ? { x: a.x, z: a.z } : null;
-            if (a.type === 'interactLoc' || a.type === 'walkTo') walk = { x: a.x, z: a.z };
+            if (a.type === 'interactLoc' || a.type === 'walkTo') walk = { x: a.x, z: a.z, round: a.type === 'interactLoc' };
         }
         if (cut?.at === tick) {
             logs--;
@@ -36,9 +37,9 @@ function world(from: Tile, o: { logs?: number; pack?: number; gone?: readonly Ti
             if (delay < tick) delay = tick + 3;
             else if (delay === tick) { logs++; trees.splice(trees.indexOf(tree), 1); chopped.push(`${tree.x},${tree.z}`); target = null; }
         } else if (walk) for (let i = 0; i < 2; i++) {
-            const at = BANK_TREES.find(t => t.x === walk!.x && t.z === walk!.z), wall = at?.wall?.hidden(p) ? at.wall : undefined;
+            const at = BANK_TREES.find(t => t.x === walk!.x && t.z === walk!.z), wall = walk.round && at?.wall?.hidden(p) ? at.wall : undefined;
             const to = wall && (p.x !== wall.corner.x || p.z !== wall.corner.z) ? wall.corner : walk;
-            if (at ? beside(at) : p.x === walk.x && p.z === walk.z) { walk = null; break; }
+            if (at ? walk.round ? beside(at) : treeEdgeDistance(p.x, p.z, at) === 0 : p.x === walk.x && p.z === walk.z) { walk = null; break; }
             p.x += Math.sign(to.x - p.x);
             p.z += Math.sign(to.z - p.z);
         }

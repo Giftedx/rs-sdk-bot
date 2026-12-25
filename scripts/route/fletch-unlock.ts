@@ -121,7 +121,9 @@ export async function fletchUnlock(s: Session, level = 10, cap = 400) {
             await waitTicks(s, 1);
             continue;
         }
-        const to = tree ?? BANK_STAND, tiles = tree ? tilesTo(here, tree) : 0, click = tree && tiles <= SWING_REACH ? chopClick(tree) : undefined;
+        // A ground click on a tree behind the fence ends on the wrong side of the fence, so the walk goes to the corner.
+        const to = tree?.wall?.hidden(here) ? tree.wall.corner : tree ?? BANK_STAND;
+        const tiles = tree ? tilesTo(here, tree) : 0, click = tree && tiles <= SWING_REACH ? chopClick(tree) : undefined;
         if (click) {
             await knife('make1_a');
             await s.direct(click);
