@@ -2,7 +2,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { controllerStates } from '../../../core/src/controllers';
-import { driveFact } from '../../../core/src/need-facts';
+import { driveFact, liveFolders } from '../../../core/src/need-facts';
 import { readStopFile } from '../../../core/src/practice-paths';
 import { capacityState } from '../../collection';
 import { tailLines } from '../../jsonl-tail';
@@ -47,7 +47,7 @@ const reads = (): NeedReads => ({
 export function pageNeeds(s: { bots: readonly any[]; sys: { cpu: number; cores: number; freeGB: number }; swarm: any; brain: NeedState['brain'] }, now: number): NeedsView {
     return needsView({
         bots: s.bots, race: raceSplits(now), procs, brain: s.brain,
-        host: { ...meanLoad(s.sys.cpu, s.sys.freeGB, now), cores: s.sys.cores, floorGB: capacityState(s.swarm, s.sys.freeGB, now).floorGB, drive: every(60_000, 'needs:drive', () => driveFact(root)) },
+        host: { ...meanLoad(s.sys.cpu, s.sys.freeGB, now), cores: s.sys.cores, floorGB: capacityState(s.swarm, s.sys.freeGB, now).floorGB, drive: every(60_000, 'needs:drive', () => driveFact(...liveFolders(root))) },
         loops: fleetDiagnostics(now).failLoops,
         prs: now - getPrsAt() < PRS_OLD_MS ? getPrRows() : null,
     }, reads(), now);
