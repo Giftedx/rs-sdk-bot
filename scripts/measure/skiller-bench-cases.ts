@@ -1727,6 +1727,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         const r = JSON.parse(receipt);
         return r.trips === 4 && r.essence === 96 && r.xp === 18_000 && r.ticks <= 800;
       } },
+    // The same loop as the whole Runecraft row, with the runes of one Magic Guild visit: 36 laws reach level 54, and one
+    // batch at the Law altar pays the rest. The second case starts with no law, as a run that stopped at the end of its laws.
+    ...([['', 1, 36, 46_000], ['-law-batch', 95, 0, 12_000]] as const).map(([name, runecraft, laws, cap]): BenchCase => ({
+      key: 'extra:rc-body-loop-99' + name, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', `CAP=${cap}`], timeoutMs: 900_000,
+      output: /"totalTicks":(\d+)/,
+      pass: s => ok(s) && /"lawBatches":1\b/.test(s),
+      presetConfig: {
+        position: { x: 2655, z: 3283, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: runecraft, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 640 }, { id: 555, count: 640 },
+          ...(laws ? [{ id: 563, count: laws }] : [])],
+      } })),
     // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.
     { key: 'extra:bone-yard-prayer', script: 'scripts/route/bone-yard.ts', preset: 'fresh_lumbridge', scriptArgs: ['98', 'CAP=6000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,

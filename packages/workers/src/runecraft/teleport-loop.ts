@@ -21,7 +21,7 @@ const AIR_RUNE = 556, WATER_RUNE = 555, LAW_RUNE = 563;
 export const LOOP_TRIP_RUNES: Readonly<Record<number, number>> = { [LAW_RUNE]: 3, [AIR_RUNE]: 3, [WATER_RUNE]: 3 };
 const CROMPERTY = { id: 844, tile: { x: 2683, z: 3326, level: 0 } as Tile };
 const ESSENCE_ROCK = 2491;
-const FALADOR = { spell: 'magic:falador_teleport', x: 2965, z: 3378 };
+export const FALADOR = { spell: 'magic:falador_teleport', x: 2965, z: 3378 };
 const ARDOUGNE = { spell: 'magic:ardougne_teleport', x: 2661, z: 3301 };
 /** A lost wizard click is sent again after this many ticks: an answered one lands in the mine after 6. */
 const WIZARD_RETRY_TICKS = 8;
@@ -32,6 +32,21 @@ export const inEssenceMine = (p: { worldX: number; worldZ: number } | null | und
 /** The altar of the next trip: Body from Runecraft 20, Air below it. */
 export const loopAltar = (level: number): RuneAltar => ALL_ALTARS_BY_NAME.get(level >= 20 ? 'body' : 'air')!;
 
+/** Essence of one trip: talisman and three rune stacks take four slots. */
+const TRIP_ESSENCE = 24, BODY_XP = 187.5, LAW_XP = 237.5, LAW_LEVEL = 54;
+/** Laws that the loop still spends from `xp` to `goal`. */
+export const loopLaws = (xp: number, goal: number): number => LOOP_TRIP_RUNES[LAW_RUNE]! * Math.ceil(Math.max(0, goal - xp) / (TRIP_ESSENCE * BODY_XP));
+/**
+ * The essence to craft at the Law altar so that the loop never buys a law. The bank route takes 25 essence a trip and spends
+ * one law on Falador Teleport, for 237.5 XP and 0.96 law an essence at about 21 XP a tick, against 26 for the loop. Below
+ * Runecraft 54 the altar refuses, so 0.
+ */
+export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99)): number {
+    if (xp < xpForLevel(LAW_LEVEL) || laws >= loopLaws(xp, goal)) return 0;
+    const perXp = LOOP_TRIP_RUNES[LAW_RUNE]! / (TRIP_ESSENCE * BODY_XP);
+    return 25 * Math.ceil(((goal - xp) * perXp + LOOP_TRIP_RUNES[LAW_RUNE]! - laws) / (24 / 25 + LAW_XP * perXp) / 25);
+}
+
 export interface TeleportLoopOptions {
     cap: number;
     maxTrips?: number;
@@ -39,6 +54,19 @@ export interface TeleportLoopOptions {
     deps?: Pick<RunecraftExternalDeps, 'getWorld' | 'accountOf'>;
 }
 export interface TeleportLoopResult { ok: boolean; level: number; xp: number; trips: number; essence: number; ticks: number; failure?: string }
+
+/** Casts from the pack, up to three times. True when the player stands at the landing. */
+export async function castTeleport(s: Session, to: { spell: string; x: number; z: number }, stop: () => boolean): Promise<boolean> {
+    const near = () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - to.x), Math.abs(p.worldZ - to.z)) <= 12;
+    };
+    for (let attempt = 0; attempt < 3 && !stop() && !near(); attempt++) {
+        await s.direct({ type: 'clickComponent', componentId: componentId(to.spell), reason: 'SDK' });
+        await waitUntil(s, () => stop() || near(), { timeoutTicks: 8 });
+    }
+    return near();
+}
 
 /** Trips until Runecraft `target`, from a pack that holds the talisman and the runes, with the pickaxe worn. It ends with
  *  failure `no teleport runes` when the pack cannot pay the next trip. */
@@ -69,20 +97,12 @@ export async function runTeleportLoop(s: Session, target: number, o: TeleportLoo
             if (!walked.ok && !ready()) { check('walk'); throw Error(`no walk to ${to.x},${to.z}: ${walked.detail ?? walked.reason}`); }
         } finally { off(); }
     };
-    const near = (at: { x: number; z: number }) => {
-        const p = pos();
-        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - at.x), Math.abs(p.worldZ - at.z)) <= 12;
-    };
     const teleport = async (to: typeof FALADOR) => {
-        for (let attempt = 0; attempt < 3; attempt++) {
-            check('teleport');
-            if (s.tick() < busyUntil) await waitTicks(s, busyUntil - s.tick());
-            if (to === ARDOUGNE) await dropWaste();
-            await s.direct({ type: 'clickComponent', componentId: componentId(to.spell), reason: 'SDK' });
-            if (await waitUntil(s, () => stop() || near(to), { timeoutTicks: 8 }) && near(to)) return;
-        }
+        if (s.tick() < busyUntil) await waitTicks(s, busyUntil - s.tick());
+        if (to === ARDOUGNE) await dropWaste();
+        const landed = await castTeleport(s, to, stop);
         check('teleport');
-        throw Error(`${to.spell} did not land`);
+        if (!landed) throw Error(`${to.spell} did not land`);
     };
     const wizard = () => (st()?.nearbyNpcs ?? []).find(n => n.id === CROMPERTY.id && n.reachable !== false);
     const enterMine = async () => {
