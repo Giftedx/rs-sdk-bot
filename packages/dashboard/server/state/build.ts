@@ -3,7 +3,7 @@ import { cpus, freemem, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { accountJobRows, boundedOperation, capacityState, collectionState, effectiveJob, operationState, productionGoal, swarmSummaryView } from '../../collection';
 import { coordinationView } from '../../coordination';
-import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, scoreboardView } from '../../fleet-view';
+import { dashboardStatuses, healthObservation, localDisplayNames, remoteBots, rowOrder, scoreboardView } from '../../fleet-view';
 import { flowView } from '../../flow';
 import { GEAR_TARGETS } from '../../goal-details';
 import { GOAL_RECEIPTS, goalPlan, goalProgress, questPointObservation, type GoalInputs } from '../../goals';
@@ -16,8 +16,9 @@ import { isLocalServer } from '../../../core/src/localserver';
 import { findStopFile, fleetStateFile } from '../../../core/src/practice-paths';
 import { cached, cachedOwnerOf, compactItemsCatalog, dashboardDir, shellFiles, every, FILES, fleetList, getMapBytes, goalTraining, liveAccounts, MAIN, MAP, NL, OBJS, PAGE_FILE, practice, remoteNames, ROLE_SKILL, root, SCRIPT_ROLE, shortPhase, snapshotFiles, type Status } from '../config';
 import { getItemPrices, getPricesAt, icons, itemExamines, keySupplyIds, marketById, npcLootPrices, readVaultLog, vault } from '../market';
-import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, liveTop, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
+import { boardTops, EXTRA, extraBoards, firstSeen, fmtTicks, inferRole, ironmanByAccount, ironmanTops, NO_ROLE, parseTime, rankDelta, ranks, roster, serverTick, SKILL_BOARDS, snapshot, topOf, valueRanks, world } from '../world';
 import { getBuildMs, getCpuPct, getPrRows, procs, viewerTimings } from './host';
+import { pageNeeds } from './needs';
 import { gapHistory, gates, haggisPlan, race, raceSplits, requests, swarm, type SwarmJob } from './plans';
 import { died, fleetDiagnostics, nativeProofs, newestDeath, newestRes, resultProof, results, scripts } from './results';
 import { events, flows, phaseSince, practiceNames, rate, readStatuses, spark } from './statuses';
@@ -53,9 +54,7 @@ function visibleItemValues(
 ): Record<string, number> {
     const out: Record<string, number> = {};
     const byNameOnly = { byId: {}, byName };
-    for (const i of visiblePrices) {
-        const name = typeof i === 'string' ? i : i.name;
-        if (!name || Object.hasOwn(out, name)) continue;
+    for (const name of new Set(visiblePrices.map(i => (typeof i === 'string' ? i : i.name) ?? '').sort())) {
         const p = itemPrice(byNameOnly, name);
         if (p) out[name] = p.value;
     }
@@ -137,7 +136,7 @@ function buildState() {
         const res = String(s.result ?? '');
         // Floor items are what the account saw at its last status: once it is out of the world and its status is old,
         // they are days-old sightings, and the map would draw them as current.
-        const im = ironmanByAccount.get(nameLower);
+        const im = ironmanByAccount.get(nameLower)?.info;
         return {
             ...s, ...(im ? { ironman: im } : {}), ground: !(fresh || inWorld) ? [] : s.ground ?? [], flow: s.snapshotOnly ? null : flowView(flows, name), name, fresh, inWorld, processActive, currentGoal, production, operation: s.snapshotOnly ? (inWorld ? 'unobserved' : 'offline') : operationState({ ...s, inWorld, processActive, planJob:job, reserved: name === MAIN }, now), live: inWorld ? live : null, ranksAt:ranks.get(name)?.at??null, ranks: rankRows.map(x => ({ ...x, ...rankDelta(name, x.board) })),
             role: guess ? guess.toLowerCase() + '*' : s.role, roleInferred: !!guess, seenInFeed: firstSeen.has(nameLower),
@@ -165,13 +164,11 @@ function buildState() {
     for (const r of remoteBots(snapshots, local, roster, firstSeen, now, side, fleetList(join(FILES.fleet, 'plans')), ownerOf)) {
         const key = r.name.toLowerCase();
         local.add(key);
-        const im = ironmanByAccount.get(key);
+        const im = ironmanByAccount.get(key)?.info;
         (bots as any[]).push({ ...r, ...(im ? { ironman: im } : {}), ranksAt: ranks.get(r.name)?.at ?? null, ranks: [...(ranks.get(r.name)?.rows ?? []).map(x => ({ ...x, ...rankDelta(r.name, x.board) })), ...valueRanks(r.name)], spark: [], rateSkill: 'all skills' });
     }
     for (const bot of bots as any[]) { bot.questPoints=questPointObservation(bot,now); Object.assign(bot,healthObservation(bot,now)); }
-    // In the world now, then fresh status, then the rest (seen in the feed, live accounts, practice bots); Haggis last.
-    const tier = (b: typeof bots[number]) => b.reserved ? 5 : b.inWorld ? 0 : b.fresh ? 1 : b.seenInFeed ? 2 : b.practice ? 4 : 3;
-    bots.sort((a, b) => tier(a) - tier(b) || (b.at ?? 0) - (a.at ?? 0) || a.name.localeCompare(b.name));
+    bots.sort(rowOrder);
     // Each board's #1 against our best live rank on it.
     const bestOverallByBoard = new Map<string, any>();
     const bestNonMainByBoard = new Map<string, any>();
@@ -366,6 +363,7 @@ function buildState() {
     return {
         now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
         coordination: brainState,
+        needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
         results: results.slice(0, 120).map(r => ({ ...r, practice: prac.has(r.name),nativeProof:resultProof(r,proofs) })), scripts: scripts(proofs), alerts: alerts(bots, now), tickHealth: tickHealthView(bots), requests: requests(), mainPlan: haggisPlan(),
         capacity: capacityState(sw,sys.freeGB,now),
@@ -408,7 +406,7 @@ function buildState() {
         scoreboard:currentScoreboard, fleetSides:fleetSides(now, snapshots),
         wildernessOverlay: wildernessOverlayData(),
         diagnostics:fleetDiagnostics(now),
-        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: (() => { let m = 0; for (const t of liveTop.values()) if (t.at > m) m = t.at; return m; })(), liveTops: liveTop.size,
+        icons, vault: v, collection, map: { ...MAP, ready: !!getMapBytes() }, sys, snapshotAt: snapshot?.takenAt ?? null, liveTopsAt: (() => { let m = 0; for (const t of boardTops.values()) if (t.at > m) m = t.at; return m; })(), liveTops: boardTops.size,
     };
 }
 

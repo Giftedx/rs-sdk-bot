@@ -3,8 +3,9 @@ import {existsSync,readFileSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {serverFromEnv} from './bot-env-server';
 import {liveStatusDir,resolveBotEnvPath,statusReadDirs} from './practice-paths';
-import {readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
+import {ownerMachine,readAttemptReceiptById,readLogoutProof,resolveLifecycleRoot,scanAttemptsNewestFirst,verifyLegacyLogout,type LegacyLogoutClaim} from './session-lifecycle';
 import {isProtectedIronmanName} from './ironman-accounts';
+import {beforeBoot,bootedAt} from './proc';
 import {assertNoRecoveryLease} from './session-recovery-permit';
 import {pidAlive} from './session-takeover';
 import {crashResidue} from './worker-release';
@@ -101,25 +102,35 @@ function priorConfirmedAfterDeadPreConnects(account:string,server:string,root:st
  return{kind:'producer',attemptId:below.attemptId};
 }
 
-/** True when a held logout-proof reason on a protected Iron Man account may be reclaimed after SERVER_SESSION_DROP_MS
- * with a dead owner PID and stale status heartbeat (shared by liveLogoutRef and fleet-trade-claim). */
+/** True when a held logout-proof reason on a protected Iron Man account may be reclaimed from a dead owner PID after
+ * deadSessionWaitMs (shared by liveLogoutRef and fleet-trade-claim). */
 export const isReclaimableProtectedIronmanReason=(reason:string|undefined):boolean=>
  reason==='session active or outcome unknown'||reason==='ended stopped after logout timeout';
 
+/** How long the session of a dead process must be silent before the next login. None when its receipt names this
+ * machine: the dead pid proves that nothing plays the account. The server keeps the player of a lost client in the world
+ * for 500 to 1000 ticks, all of them on the board clock, and the next login takes the player over (World.ts "Taking over
+ * existing session"), which is not a relog (Playtime.ts). The pid of another machine proves nothing here, so that
+ * session must be old enough for the server to have dropped it. */
+export const deadSessionWaitMs=(owner:{machine?:string}):number=>owner.machine===ownerMachine()?0:SERVER_SESSION_DROP_MS;
+
 /** Admits a protected Iron Man account whose last session crashed after ready or ended on a logout timeout with a
- * dead owner PID and no live heartbeat past SERVER_SESSION_DROP_MS (500 ticks / 200 s). Protected Iron Man accounts
- * are barred from standalone session-recovery (NEVER_RECOVERED / validateRecoveryRequest), so their own live-runner
- * must reclaim a dead session. */
+ * dead owner PID and no sign of life for deadSessionWaitMs. Protected Iron Man accounts are barred from standalone
+ * session-recovery (NEVER_RECOVERED / validateRecoveryRequest), so their own live-runner must reclaim a dead session. */
 export function deadProtectedIronmanSession(account:string,server:string,root:string,status:any,
- alive:(pid:number)=>boolean,now:number):ProducerProofRef|null{
+ alive:(pid:number)=>boolean,now:number,boot=bootedAt()):ProducerProofRef|null{
  if(!isProtectedIronmanName(account))return null;
  const proof=readLogoutProof(account,server,{root});
  if(proof.state!=='held'||!isReclaimableProtectedIronmanReason(proof.reason))return null;
  const latest=readAttemptReceiptById(account,server,proof.attemptId,{root})?.receipt;
- if(!latest||!Number.isFinite(latest.owner?.pid)||latest.owner.pid<=0||alive(latest.owner.pid))return null;
- if(now-latest.updatedAt<SERVER_SESSION_DROP_MS)return null;
- if(status&&isLiveWorld(status.server)&&Number.isFinite(status.at)&&now-status.at<SERVER_SESSION_DROP_MS)return null;
- return{kind:'producer',attemptId:proof.attemptId};
+ if(!latest||!Number.isFinite(latest.owner?.pid)||latest.owner.pid<=0)return null;
+ const beat=status&&isLiveWorld(status.server)&&Number.isFinite(status.at)?status.at:0,seen=Math.max(latest.updatedAt,beat);
+ // A heartbeat that names no attempt, or a later one, is not of this session: the whole wait is due.
+ const own=!beat||(typeof status.sessionAttemptId==='string'&&status.sessionAttemptId<=proof.attemptId);
+ const wait=own?deadSessionWaitMs(latest.owner):SERVER_SESSION_DROP_MS;
+ // After a start of this PC another process can hold the pid of the dead one.
+ if(!(wait===0&&beforeBoot(seen,boot))&&alive(latest.owner.pid))return null;
+ return now-seen>=wait?{kind:'producer',attemptId:proof.attemptId}:null;
 }
 
 /** `dropped`: admit a held proof of a session that the server dropped (session-lifecycle.ts `ended disconnected`). */

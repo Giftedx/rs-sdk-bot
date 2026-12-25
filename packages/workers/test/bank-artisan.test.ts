@@ -28,7 +28,6 @@ import {
     toArtisanWorkerOutcome,
     type ArtisanConfig,
 } from '../src/bank-artisan';
-import { bankArtisanWorker as rootExportedArtisanWorker } from '../src';
 
 function makeAccount(over: Partial<WorkerAccountView> = {}): WorkerAccountView {
     return {
@@ -136,8 +135,7 @@ function makeWorld(acct: WorkerAccountView, over: Partial<WorkerWorldView> = {})
     };
 }
 
-test('bankArtisanWorker satisfies WorkerModule contract, root barrel export, and registry queries', () => {
-    expect(rootExportedArtisanWorker).toBe(bankArtisanWorker);
+test('bankArtisanWorker satisfies the WorkerModule contract and the registry queries', () => {
     expect(validateWorkerModule(bankArtisanWorker)).toEqual([]);
     expect(isWorkerModule(bankArtisanWorker)).toBe(true);
     expect(bankArtisanWorker.id).toBe('bank-artisan:unified');

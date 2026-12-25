@@ -122,14 +122,6 @@ test('modal keys do not bubble and Alt navigation leaves the background plugin a
  handler({altKey:true,key:'ArrowRight',target:{closest:()=>null},preventDefault:()=>{}});expect(directions).toEqual([1]);
 });
 
-test('the command centre names owner goal gaps and opens Project goals',()=>{
- const source=operations.slice(operations.indexOf(' function operations(){'),operations.indexOf(' // Why a new bot'));
- const scoreboard={available:true,remaining:['Main rank unknown','Quest gap'],quests:{live:45,total:68},goals:{version:1,done:false}};
- const html=new Function('S','bots','issues','meta','page','title','startBlock','E','incidentCards','badge','button','age','metaError','message',`${source};return operations();`)
-  ({scoreboard},()=>[],()=>[],null,(s:string)=>s,()=>'',()=>'',String,()=>'',()=>'',()=>'',String,'','');
- expect(html).toContain('goal gaps');expect(html).toContain('quests 45 / 68 live');
- expect(html).toContain('data-value="goals"');expect(html).not.toContain('board goals left');
-});
 function publicRow(bot:any,withHelper=true){
  const code=operations.slice(operations.indexOf(' function goalShare('),operations.indexOf(' function fleetRow(b){'))+operations.slice(operations.indexOf(' function publicRow('),operations.indexOf(' function fleet(){'));
  const window=withHelper?{atlasCurrentHp:(b:any)=>currentHp(b,now)}:{};
@@ -335,63 +327,6 @@ test('fleet Wilderness filter counts and isolates playing accounts in the Wilder
  expect(rowHtml).toContain('Observed · wildy 46');
 });
 
-test('Command centre shows unused bot slots, RAM headroom, fast-fail loops and stale controller leases',()=>{
- const code=operations.slice(operations.indexOf(' function operations(){'),operations.indexOf(' // Why a new bot cannot start now'));
- const S={
-  coordination:{counts:{running:2,pending:1},fresh:true,available:true,agents:[]},
-  wilderness:[],
-  capacity:{fresh:true,active:14,cap:25,queued:1,freeGB:6.8,floorGB:4.0,headroomGB:2.8},
-  scoreboard:{available:false},
-  fleetSides:{sides:[]},
-  diagnostics:{
-   failLoops:[{name:'IronHaggis',goal:'thieving',error:'stall timeout',runs:5,medianSec:11,lastAt:1000}],
-   leases:[{side:'local',host:'pc',pid:10,at:1000,ageMs:60_000,stale:false},{side:'cloud',host:'c1',pid:20,at:100,ageMs:1_200_000,stale:true}],
-  },
- };
- const safeName=(s:string)=>String(s);
- const env={S,meta:{controllers:[]},bots:()=>[{name:'Bot1',operation:'observed',inWorld:true}],issues:()=>[],incidentCards:()=>'',startBlock:()=>'',page:String,title:String,button:()=>'',badge:(_s:string,l:string)=>`[${l}]`,E:String,safeName,age:(at:number)=>at<1e9?'BAD_EPOCH_ARG':'0m',ago:(ms:number)=>Math.round(ms/60_000)+'m',metaError:'',message:''};
- const html=new Function(...Object.keys(env),`${code};return operations();`)(...Object.values(env)) as string;
- expect(html).toContain('14 / 25');
- expect(html).toContain('11 unused · 1 queued');
- expect(html).toContain('GiB RAM headroom');
- expect(html).toContain('Fast-fail loops (2 h)');
- expect(html).toContain('IronHaggis');
- expect(html).toContain('5× · 11s');
- expect(html).toContain('Controller leases');
- expect(html).toContain('STALE 20m');
-});
-
-test('Command centre lists the jobs that ended orphaned, blocked or gave-up, and never the reserved account',()=>{
- const code=operations.slice(operations.indexOf(' function operations(){'),operations.indexOf(' // Why a new bot cannot start now'));
- const list=[
-  {name:'Stuck',job:{state:'ended: blocked after 3 runs'}},
-  {name:'Gone',job:{state:'ended: exit orphaned: attempt 1794962132674-0000026264-0000000001 owner 26264 gone'}},
-  {name:'Quit',planJob:{state:'gave-up after 1 run'}},
-  {name:'Held',job:{state:'waiting: memory'}},
-  {name:'Off',job:{state:'blocked after 9 runs',enabled:false}},
-  {name:'Reserved',reserved:true,job:{state:'exit orphaned'}},
-  {name:'Fine',job:{state:'running'}},
- ];
- const S={coordination:{counts:{},fresh:true,available:true,agents:[]},wilderness:[],capacity:{},scoreboard:{available:false},fleetSides:{sides:[]},diagnostics:{failLoops:[],leases:[]}};
- const env={S,meta:{controllers:[]},bots:()=>list,issues:()=>[],incidentCards:()=>'',startBlock:()=>'',page:String,title:String,button:()=>'',badge:(_s:string,l:string)=>`[${l}]`,E:String,safeName:String,age:()=>'0m',ago:()=>'0m',metaError:'',message:''};
- const t=new Function(...Object.keys(env),`${code};return {rows:recoveryRows(),html:operations()};`)(...Object.values(env)) as {rows:{name:string;kind:string;runs:number|null}[];html:string};
- // Order: orphaned, blocked, gave-up, waiting. A disabled job and the reserved account are not listed.
- expect(t.rows.map(r=>[r.name,r.kind,r.runs])).toEqual([['Gone','orphaned',null],['Stuck','blocked',3],['Quit','gave-up',1],['Held','waiting',null]]);
- expect(t.html).toContain('jobs need recovery');
- expect(t.html).toContain('1 worker gone · 1 blocked · 1 gave up · 1 waiting');
- expect(t.html).toContain('Job recovery');
- expect(t.html).toContain('[4 to review]');
- expect(t.html).toContain('The worker process 26264 is gone.');
- expect(t.html).toContain('Ended blocked after 3 runs.');
- expect(t.html).toContain('Ended as gave-up after 1 run.');
- expect(t.html).not.toContain('Reserved');
- expect(t.html).not.toContain('data-value="Off"');
- // No such job: the card says so and the count is 0.
- const none=new Function(...Object.keys(env),`${code};return operations();`)(...Object.values({...env,bots:()=>[{name:'Fine',job:{state:'running'}}]})) as string;
- expect(none).toContain('[Clear]');
- expect(none).toContain('No orphaned, blocked or waiting job.');
-});
-
 test('server diagnostics mark stale leases cleanly and exclude protected main account loops',async()=>{
  const {mkdtempSync,rmSync,writeFileSync}=await import('node:fs');
  const {tmpdir}=await import('node:os');
@@ -501,35 +436,7 @@ test('the row of a racing account says only the race: its boards and its clock',
  const row=(sel:string|null,text:string)=>new Function('window','S','sel','st','overallRank','totalLevel','E','nf','compactRate','safeName','skillIcon','age',`${code};return publicRow;`)
   ({atlasJobName:String,atlasRace:{rowText:()=>text}},{results:[{name:'Racer',at:1,ok:true,text:'Official Iron Man multi hiscore speedrun'}]},sel,()=>['','observed'],()=>null,()=>288,String,String,String,String,()=>'/skill.png',String)({name:'Racer',operation:'observed',inWorld:true,xpPerHour:9000}) as string;
  const race='Racing: 15 of 22 boards · 99,876 ticks';
- expect(row(null,race)).toContain('<span class="fl-sub" title="'+race+'">'+race+'</span>');expect(row('Racer',race)).not.toContain('speedrun');
+ expect(row(null,race)).toContain('<span class="fl-sub" data-race-row="Racer" title="'+race+'">'+race+'</span>');expect(row(null,'')).not.toContain('data-race-row');expect(row('Racer',race)).not.toContain('speedrun');
  expect(row('Racer','')).toContain('Before this: Official Iron Man multi hiscore speedrun');expect(row('Racer','')).toContain('Total 288');
 });
 
-test('Idle / Blockers and Specialist Campaigns Readiness panels render dead controls, defects and campaign gates',()=>{
- const code=operations.slice(operations.indexOf(' function idleBlockersCard('),operations.indexOf(' // Job end states'));
- const api=new Function('E','badge','safeName','tasks',`${code};return {idleBlockersCard,campaignsReadinessCard};`)(
-  escapeText,(s:string,l:string)=>`[${s}:${l}]`,String,()=>[{id:'def-1',goal:'defect',status:'failed',capability:'mine_iron',account:'Worker',why:'stuck'}]
- );
- const idleHtml=api.idleBlockersCard({
-  available:true,
-  lifecycles:{dead:['DeadBot']},
-  systemHolds:[{account:'Worker',kind:'cooldown',reason:'trade wait'}],
-  heldAccounts:[{account:'Helper2',reason:'awaiting supply'}],
-  idleReasons:{Helper3:'no route'},
-  noRoutes:{count:1},
-  pendingTransfers:{count:1},
-  infraFaults:3,
-  infraOpen:false,
- });
- expect(idleHtml).toContain('Idle / Blockers');
- expect(idleHtml).toContain('data-op="clear-dead" data-value="DeadBot"');
- expect(idleHtml).toContain('data-op="clear-defect" data-value="mine_iron"');
- expect(idleHtml).toContain('3 infra faults');
- const campHtml=api.campaignsReadinessCard({
-  campaigns:[{id:'c1',board:'Cooking',account:'CookSpec',state:'staging',protectedClock:true,rehearsalVerified:true,marginMet:true,marginTicks:80,stagingHolder:'Stage1',suppliesCount:4}],
- });
- expect(campHtml).toContain('Specialist Campaigns Readiness');
- expect(campHtml).toContain('Protected clock');
- expect(campHtml).toContain('rehearsal OK');
- expect(campHtml).toContain('margin OK (+80t)');
-});

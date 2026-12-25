@@ -1,11 +1,10 @@
 // Operator requests write validated Brain OperatorCommands to .practice/live/operator-commands/
 // and manage owned account/side stop files and swarm.json via the unified executor in publish-commands.ts.
 import { existsSync, readFileSync, readdirSync, mkdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { GOAL_KINDS } from '../brain/src/contracts';
-import type { ActivityCatalog } from '../brain/src/catalog';
+import { readActivityView } from '../brain/src/activity-view';
 import { controllerStates } from '../core/src/controllers';
 import { atomicJson } from '../core/src/plan-lock';
 import { findStopFile, listStopEntries, liveRoot, operatorCommandsDir, practiceRoot } from '../core/src/practice-paths';
@@ -22,28 +21,12 @@ import {
 import { isLocalHostname } from './collection';
 import { MAIN_ACCOUNT } from './publish-relay';
 
-const require = createRequire(import.meta.url);
-function loadActivityCatalog(root: string): ActivityCatalog {
- return (require('../brain/src/catalog') as typeof import('../brain/src/catalog')).defaultActivityCatalog(root);
-}
-
 const TERMINAL_AUDIT_STATUSES = new Set(['refused', 'failed', 'rejected', 'not-applied']);
 const COMMAND_AUDIT_ACTIONS = new Set([
  'override-account', 'clear-defect', 'set-campaign-state', 'set-mission-state',
  'pause', 'resume', 'side-pause', 'side-resume',
  'swarm-pause', 'swarm-resume', 'account-pause', 'account-release', 'account-resume', 'clear-dead',
 ]);
-const catalogViewCache = new WeakMap<ActivityCatalog, {
- id: string;
- goal: string;
- workerId: string;
- family: string;
- kind: string;
- skill?: string;
- questSlug?: string;
- spotId?: string;
- trust: string;
-}[]>();
 
 export function createOperatorControl(options: { root: string; readOnly?: boolean; nonce?: string; alive?: (pid: number) => boolean }) {
  const { root } = options, nonce = options.nonce ?? randomUUID();
@@ -113,26 +96,6 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
   }
   return [...holds.values()].sort((a, b) => a.name.localeCompare(b.name));
  };
-
- function catalog() {
-  const cat = loadActivityCatalog(root);
-  let cached = catalogViewCache.get(cat);
-  if (!cached) {
-   cached = cat.list().map(a => ({
-    id: a.id,
-    goal: a.label,
-    workerId: a.workerId,
-    family: a.family,
-    kind: a.kind,
-    ...(a.skill ? { skill: a.skill } : {}),
-    ...(a.questSlug ? { questSlug: a.questSlug } : {}),
-    ...(a.spotId ? { spotId: a.spotId } : {}),
-    trust: a.trust,
-   }));
-   catalogViewCache.set(cat, cached);
-  }
-  return cached;
- }
 
  function metadata() {
   let brainRunning = false;
@@ -208,7 +171,7 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
    roles: [...OVERRIDE_ROLES],
    paused: stopped,
    fleetPaused: stopped,
-   capabilities: catalog(),
+   capabilities: readActivityView(root),
    accountHolds: accountHolds(),
    requests,
   };

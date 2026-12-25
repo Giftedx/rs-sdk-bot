@@ -11,74 +11,117 @@
  const button=(text,action,value='',kind='')=>`<button class="op-button ${kind}" data-op="${action}" data-value="${E(value)}">${E(text)}</button>`;
  const tasks=()=>S?.coordination?.tasks||[],bots=()=>S?.bots?.filter(b=>!b.practice)||[],caps=()=>meta?.capabilities||[];
  // A spectator's panel has no heading: the panel's title bar names it, and the status bar gives the data's age.
- const title=(eyebrow,name,desc)=>!isOwner()?'':`<div class="op-eyebrow">${E(eyebrow)}<span>${S?E(age(observedAt()))+' ago':''}</span></div><div class="op-heading">${E(name)}</div>${desc?'<p class="op-sub">'+E(desc)+'</p>':''}`;
+ const title=(eyebrow,name,desc,kind='')=>!isOwner()?'':`<div class="op-eyebrow">${E(eyebrow)}<span>${S?E(ago(Math.max(S.now-observedAt(),lateBy())))+' ago':''}</span></div><div class="op-heading ${kind}">${E(name)}</div>${desc?'<p class="op-sub">'+E(desc)+'</p>':''}`;
  const jobButton=t=>`<button class="op-task" data-op="task" data-value="${E(t.id)}"><div class="op-card-title"><small>${E(t.agent||'brain')} · ${E(t.kind)}</small>${badge(t.status)}</div><span class="op-task-name">${E(t.capability||t.id)}</span><p>${E(t.detail||t.why)}</p><small>${E(t.goal)} · ${t.finishedAt?'observed '+age(t.finishedAt)+' ago':t.startedAt?age(t.startedAt)+' elapsed':'queued'}</small></button>`;
  function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation));}
  function page(html){return '<div class="op-page">'+html+'</div>';}
  // A side that has said nothing for 7 days is retired, not late (the rule of LEASE_RETIRED_MS in server/state/results.ts).
  const retiredSide=x=>x.at!=null&&S.now-x.at>=7*864e5;
- function operations(){
-  const c=S?.coordination||{},all=bots(),playing=all.filter(b=>b.operation==='observed').length,attention=issues(),cap=S?.capacity,board=S?.scoreboard,sides=S?.fleetSides?.sides||[],late=sides.filter(x=>x.late&&!retiredSide(x));
-  const wild=S?.wilderness||[],wildRivals=wild.filter(x=>!x.fleet).length,wildOurs=wild.filter(x=>x.fleet).length;
-  const diag=S?.diagnostics||{},loops=Array.isArray(diag.failLoops)?diag.failLoops:[],leases=Array.isArray(diag.leases)?diag.leases:[];
-  const unused=cap?.fresh===true&&cap?.active!=null&&cap?.cap!=null?Math.max(0,cap.cap-cap.active):null;
-  const staleLeases=leases.filter(l=>l.stale===true&&!l.retired);
-  // The fleet agent and the swarm. Down: nothing runs it and no owner stop file explains that.
-  const ctl=meta?.controllers||[],down=ctl.filter(x=>x.state==='down');
-  const kpi=(n,label,small,op,value,bad)=>'<button class="op-kpi'+(bad?' op-kpi-bad':'')+'" data-op="'+op+'" data-value="'+E(value)+'"><b>'+E(n)+'</b><span>'+E(label)+'</span><small>'+E(small)+'</small></button>';
-  const loopCard='<div class="op-card"><div class="op-card-title"><strong>Fast-fail loops (2 h)</strong>'+badge(loops.length?'failed':'succeeded',loops.length?loops.length+' active':'Clear')+'</div>'+
-   (loops.length?loops.slice(0,6).map(l=>'<div class="op-dependency"><div><button data-op="account" data-value="'+E(l.name)+'">'+E(safeName(l.name))+'</button><div class="op-diag-meta">'+E(l.goal||'unknown')+' · '+E(l.error)+'</div></div><span class="op-late" style="white-space:nowrap">'+l.runs+'× · '+l.medianSec+'s</span></div>').join(''):'<p>No fast-fail loops in the last 2 h.</p>')+'</div>';
-  const leaseCard='<div class="op-card"><div class="op-card-title"><strong>Controller leases</strong>'+badge(staleLeases.length?'pending':'succeeded',leases.length?(staleLeases.length?staleLeases.length+' stale':'All fresh'):'None')+'</div>'+
-   (leases.length?leases.map(l=>'<div class="op-dependency"><div><strong>'+E(l.side)+'</strong><div class="op-diag-meta">'+E(l.host||'host unknown')+' · pid '+(l.pid??'?')+'</div></div>'+badge(l.retired?'pending':l.stale===true?'blocked':l.stale===false?'succeeded':'pending',l.ageMs!=null?(l.retired?'retired '+ago(l.ageMs):l.stale?'STALE '+ago(l.ageMs):ago(l.ageMs)):'unknown')+'</div>').join(''):'<p>No controller lease files found.</p>')+'</div>';
-  const rec=recoveryRows(),recoveryCardHtml=recoveryCard(rec);return page(title('Operations / live observations','Command centre','Each number opens the plugin that answers it.')+
-   startBlock()+
-   '<div class="op-kpis">'+
-   kpi(playing,'accounts playing',all.filter(b=>b.inWorld).length+' in the world feed','fleet-open','working')+
-   kpi(attention.length,'accounts need attention','stopped, failed or stale','fleet-open','attention',attention.length>0)+
-   kpi(rec.length,'jobs need recovery',rec.length?recoverySummary(rec):'no orphaned or blocked job','open','operations',rec.some(r=>r.kind!=='waiting'))+
-   kpi(wild.length,'in Wilderness',wildRivals+' rival'+(wildRivals===1?'':'s')+' · '+wildOurs+' ours','open','world',wildRivals>0)+
-   kpi(cap?.fresh===true?(cap?.active??'—')+' / '+(cap?.cap??'—'):'—','bot slots',(unused!=null?unused+' unused · ':'')+(cap?.queued??'—')+' queued','open','machine',unused===0)+
-   kpi(cap?.headroomGB!=null?cap.headroomGB.toFixed(1):'—','GiB RAM headroom',(cap?.freeGB!=null?cap.freeGB.toFixed(1)+' GiB free · floor '+(cap?.floorGB!=null?cap.floorGB.toFixed(1):'?'):'RAM unknown'),'open','machine',cap?.headroomGB<0)+
-   kpi(loops.length,'fast-fail loops',loops.length?loops.slice(0,2).map(l=>safeName(l.name)+' '+l.runs+'×').join(' · '):'none in last 2 h','open','operations',loops.length>0)+
-   kpi(staleLeases.length,'stale side leases',leases.length?leases.map(l=>l.side+(l.retired?' retired':l.stale?' STALE':' ok')).join(' · '):'no lease files','open','machine',staleLeases.length>0)+
-   kpi(c.counts?.running??'—','jobs marked running',(c.counts?.pending??'—')+' waiting · queue '+(c.fresh?'fresh':'stale'),'jobs-open','running',c.available&&!c.fresh)+
-   kpi(c.counts?.failed??'—','failed jobs','retained in the queue','jobs-open','failed')+
-   kpi(board?.goals?.version===1?(board.done?'done':board.remaining.length):'—','goal gaps',board?.available?'quests '+(board.quests.live??'—')+' / '+(board.quests.total??'—')+' live':'scoreboard not available','open','goals')+
-   kpi(late.length,'fleet sides late',sides.length?sides.map(x=>x.side+' '+(x.at?age(x.at):'never')).join(' · '):'no fleet-data snapshot','fleet-open','all',late.length>0)+
-   kpi(meta?.controllers?down.length:'—','controllers down',meta?.controllers?ctl.map(x=>x.label+' '+(x.state==='down'?'down'+(x.seenAt?', seen '+age(x.seenAt)+' ago':''):x.state==='stopped'?'stopped by owner':x.state==='never'?'not used here':'running')).join(' · '):'checking','open','machine',down.length>0)+
-   '</div>'+incidentCards()+recoveryCardHtml+loopCard+leaseCard+
-   '<div class="op-card"><div class="op-card-title"><strong>Fleet Brain</strong>'+badge(!meta?'pending':meta.paused?'pending':meta.brainRunning===true?'running':meta.brainRunning===false?'failed':'pending',!meta?'Checking':meta.paused?'Paused':meta.brainRunning===true?'Running':meta.brainRunning===false?'Stopped':'Unknown')+'</div><p>'+(c.available?(c.activeChains??0)+' active chains · '+(c.goals??0)+' goals · '+(c.defects??0)+' defects'+(c.infraOpen?' · infra OPEN'+(c.infraFaults?' ('+c.infraFaults+' faults)':''):c.infraFaults?' · '+c.infraFaults+' infra faults':''):'No live FleetState reported')+'</p><div class="op-actions">'+button('Operator commands','dispatch','','primary')+button(meta?.paused?'Resume side':'Pause side',meta?.paused?'resume':'pause','','danger')+button(meta?.fleetPaused?'Clear fleet stop':'Pause swarm',meta?.fleetPaused?'swarm-resume':'swarm-pause','','danger')+'</div></div>'+
-   idleBlockersCard(c)+campaignsReadinessCard(c)+
-   '<div class="op-eyebrow">Active chains</div>'+(c.chains?.length?c.chains.slice(0,4).map(ch=>'<div class="op-card op-agent"><span class="monogram">'+E(String(ch.account||'?')[0].toUpperCase())+'</span><div><strong>'+E(safeName(ch.account))+'</strong><small>'+E(ch.goal||'fleet')+' · '+E(ch.steps?.length>1?ch.steps.slice(0,3).join(' → ')+(ch.steps.length>3?' (+'+(ch.steps.length-3)+')':''):(ch.step||''))+'</small></div>'+badge(!c.fresh?'pending':ch.running?'running':'pending',!c.fresh?'State stale':ch.running?'Running':'Queued')+'</div>').join(''):'<div class="op-card op-agent"><span class="monogram">B</span><div><strong>Brain planner</strong><small>'+(c.available?'No active chains':'Waiting for fleet-state.json')+'</small></div>'+badge(!c.fresh?'pending':c.infraOpen?'failed':'running',!c.fresh?'State stale':c.infraOpen?'Breaker open':'Idle')+'</div>')+
-   (metaError?'<div class="op-notice error">'+E(metaError)+'</div>':'')+(message?'<div class="op-notice">'+E(message)+'</div>':''));
+ // What needs the owner now. The server makes the list and its words (needs-view.ts), so this panel, its icon, the
+ // title bar and `bun tools/now.ts` say the same.
+ const needList=()=>Array.isArray(S?.needs?.list)?S.needs.list:null;
+ const span=ms=>{const s=ms/1000;return s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':s<129600?Math.round(s/3600)+' h':Math.round(s/86400)+' days';};
+ const count=(n,one,many=one+'s')=>nf(n)+' '+(n===1?one:many);
+ const some=(names,max=3)=>names.slice(0,max).map(safeName).join(', ')+(names.length>max?' +'+(names.length-max):'');
+ // The time without new data, 0 while the data is fresh. A late page keeps the last state that it got.
+ function lateBy(){if(!S)return 0;const lag=Date.now()+(S.clockOffset||0)-S.now;return S.stateError||lag<=-5000||lag>=10000||typeof connected!=='undefined'&&!connected?Math.max(1000,lag):0;}
+ // The first sentence says what is wrong. The rest says what to do.
+ function needCard(x){
+  const cut=x.text.search(/\.\s(?=[A-Z])/),what=cut<0?x.text:x.text.slice(0,cut+1),act=cut<0?'':x.text.slice(cut+2);
+  return '<div class="op-need"><strong>'+E(what)+'</strong>'+(act?'<p>'+E(act)+'</p>':'')+'<div class="op-actions">'+(pluginNames[x.panel]?button('Open '+pluginNames[x.panel],'open',x.panel):'')+button('Copy the text','copy',x.text)+'</div></div>';
  }
+ function needsBlock(){
+  const list=needList(),late=lateBy();
+  if(!list)return title('What needs me?','Command centre','The list comes with the next data of the server.','op-lead');
+  const unread=S.needs.unread||[];
+  return title('What needs me?',late&&!list.length?'This list is old.':S.needs.title,'','op-lead')+
+   (late?'<div class="op-notice error" role="status">'+(S.stateError?'The server cannot read its files.':'No new data for '+span(late)+'.')+' The list is from before that.</div>':'')+
+   list.map(needCard).join('')+(unread.length?'<p class="op-sub">Not checked: '+E(unread.join(', '))+'.</p>':'');
+ }
+ // The runs in play. A stop file lets a run finish its stage.
+ function runLines(){
+  const state={playing:'plays',held:'is on hold',offline:'is offline'};
+  return (S?.splits?.runs||[]).filter(r=>state[r.state]).slice(0,4).map(r=>{
+   const why=/: "(.*)"$/.exec(r.note||'')?.[1]||r.note;
+   return '<button class="op-run" data-op="open" data-value="race"><span><b>'+E(safeName(r.account))+'</b> '+state[r.state]+' · '+r.done+' of '+r.splits.length+' boards</span>'+(why?'<small>'+(r.state==='playing'?'Stops after this stage: ':'')+E(why)+'</small>':'')+'</button>';
+  }).join('');
+ }
+ // What is raw stays one click away. The key keeps a part open while the data renews.
+ const more=(key,name,note,html)=>'<details class="op-more" data-detail-key="ops-'+key+'"><summary><b>'+name+'</b><span>'+E(note)+'</span></summary><div class="op-more-body">'+html+'</div></details>';
+ const fact=(name,note,end='')=>'<div class="op-dependency"><div>'+name+'<div class="op-diag-meta">'+E(note)+'</div></div>'+end+'</div>';
+ const accountLink=name=>'<button data-op="account" data-value="'+E(name)+'">'+E(safeName(name))+'</button>';
+ function operations(){
+  const c=S?.coordination||{},cap=S?.capacity,board=S?.scoreboard,all=bots(),playing=all.filter(b=>b.operation==='observed'),attention=issues(),rec=recoveryRows();
+  const wild=S?.wilderness||[],rivals=wild.filter(x=>!x.fleet).length,sides=S?.fleetSides?.sides||[],loops=S?.diagnostics?.failLoops||[],leases=S?.diagnostics?.leases||[];
+  // A side is late when its data or its controller went silent. After 7 days it is retired.
+  const late=new Map([...sides.filter(x=>x.late&&!retiredSide(x)).map(x=>[x.side,x.at?'data '+span(S.now-x.at)+' old':'no data yet']),...leases.filter(l=>l.stale===true&&!l.retired).map(l=>[l.side,'controller silent for '+span(l.ageMs)])]);
+  const retired=new Set([...sides.filter(retiredSide).map(x=>x.side),...leases.filter(l=>l.retired).map(l=>l.side)]),clouds=[...retired].every(s=>s.includes('cloud'))?'cloud ':'';
+  // The fleet agent and the swarm. Down: nothing runs it and no stop file of the owner explains that.
+  const down=(meta?.controllers||[]).filter(x=>x.state==='down'),run=c.counts?.running,wait=c.counts?.pending,free=cap?.fresh===true&&cap.active!=null&&cap.cap!=null?Math.max(0,cap.cap-cap.active):null;
+  // A tile holds a number above 0. A 0 goes into one small line, and a number that is not known stays out.
+  const tiles=[],none=[];
+  const tile=(n,zero,label,small,op,value,bad)=>{
+   if(n==null)return;if(!n){none.push(zero);return;}
+   tiles.push('<button class="op-kpi'+(bad?' op-kpi-bad':'')+'" data-op="'+op+'" data-value="'+E(value)+'"><b>'+E(n)+'</b><span>'+E(label)+'</span>'+(small?'<small>'+E(small)+'</small>':'')+'</button>');
+  };
+  tile(playing.length,'no account plays',playing.length===1?'account plays':'accounts play',some(playing.map(b=>b.name)),'fleet-open','working');
+  tile(free==null?null:cap.active+' / '+cap.cap,'','bot slots in use',free+' free'+(cap?.queued?' · '+count(cap.queued,'account waits','accounts wait'):''),'open','machine',free===0);
+  tile(cap?.freeGB==null?null:cap.freeGB.toFixed(1)+' GB','','of memory is free',cap?.headroomGB==null?'':cap.headroomGB<0?'a new bot waits for '+(-cap.headroomGB).toFixed(1)+' GB':'new bots can use '+cap.headroomGB.toFixed(1)+' GB','open','machine',cap?.headroomGB<0);
+  tile(attention.length,'no account needs attention',attention.length===1?'account needs attention':'accounts need attention',some(attention.map(b=>b.name)),'fleet-open','attention',true);
+  tile(rec.length,'no job to recover',rec.length===1?'job needs recovery':'jobs need recovery',recoverySummary(rec),'evidence','recovery',rec.some(r=>r.kind!=='waiting'));
+  tile(loops.length,'no job fails at once',loops.length===1?'job fails at once':'jobs fail at once',loops.slice(0,2).map(l=>safeName(l.name)+' '+l.runs+'×').join(' · '),'evidence','loops',true);
+  tile(run==null?null:run||wait||0,'no job of Fleet Brain',run?(run===1?'job runs':'jobs run'):wait===1?'job waits':'jobs wait',[run&&wait?wait+' more wait':'',c.fresh===false?'old data':''].filter(Boolean).join(' · '),'jobs-open',run?'running':'pending',c.available&&!c.fresh);
+  tile(c.counts?.failed,'no job with a fault',c.counts?.failed===1?'job with a fault':'jobs with a fault','','jobs-open','failed',true);
+  tile(wild.length,'nobody in the Wilderness','in the Wilderness',count(rivals,'rival')+' · '+(wild.length-rivals)+' ours','open','world',rivals>0&&rivals<wild.length);
+  tile(board?.goals?.version===1?(board.done?0:board.remaining.length):null,'no open goal',board?.remaining?.length===1?'goal is open':'goals are open',board?.quests?.live!=null&&board.quests.total?board.quests.live+' of '+board.quests.total+' quests done':'','open','goals');
+  tile(late.size,'no side is late',late.size===1?'side is late':'sides are late',[...late].map(([side,why])=>side+': '+why).join(' · '),'evidence','leases',true);
+  tile(meta?.controllers?down.length:null,'no controller is down',down.length===1?'controller is down':'controllers are down',down.map(x=>x.label+(x.seenAt?', seen '+age(x.seenAt)+' ago':'')).join(' · '),'open','machine',true);
+  const small=(none.length?none.join(', ').replace(/^./,x=>x.toUpperCase())+'. ':'')+(retired.size?count(retired.size,clouds+'side is',clouds+'sides are')+' retired.':'');
+  const brain=meta?.paused?badge('pending','Paused'):meta?.brainRunning===true?badge('running','Running'):meta?.brainRunning===false?badge('failed','Stopped'):'';
+  const raw=(attention.length?more('incidents','Stopped accounts',count(attention.length,'account')+' · '+count(incidents().length,'cause'),incidentCards()):'')+
+   (rec.length?more('recovery','Job recovery',recoverySummary(rec),recoveryCard(rec)):'')+
+   (loops.length?more('loops','Jobs that fail at once',loops.length+' in 2 h',loops.slice(0,6).map(l=>fact(accountLink(l.name),(l.goal?l.goal+' · ':'')+l.error,'<span class="op-late">'+l.runs+'× · '+l.medianSec+' s</span>')).join('')):'')+
+   chainsCard(c)+idleBlockersCard(c)+campaignsReadinessCard(c)+leasesCard(leases);
+  return page(needsBlock()+((needList()||[]).some(x=>x.id==='memory'||x.id.startsWith('stop:'))?'':startBlock())+runLines()+
+   (tiles.length?'<div class="op-kpis">'+tiles.join('')+'</div>':'')+(small?'<p class="op-sub">'+E(small)+'</p>':'')+
+   '<div class="op-card"><div class="op-card-title"><strong>Fleet Brain</strong>'+brain+'</div><p>'+(!c.available?'It gives no data yet.':(c.activeChains?count(c.activeChains,'plan is','plans are')+' in work':'No plan is in work')+' for '+count(c.goals??0,'open goal')+'.')+'</p><div class="op-actions">'+button('Give it a job','dispatch','','primary')+(meta?.fleetPaused||meta?.paused?button('Let the bots start again','swarm-resume','','danger'):button('Stop all bots','swarm-pause','','danger'))+'</div></div>'+
+   (metaError?'<div class="op-notice error">'+E(metaError)+'</div>':'')+(message?'<div class="op-notice">'+E(message)+'</div>':'')+
+   (raw?'<div class="op-eyebrow">Raw evidence</div>'+raw:''));
+ }
+ function leasesCard(leases){
+  if(!leases.length)return '';
+  const old=leases.filter(l=>l.retired).length,silent=leases.filter(l=>l.stale&&!l.retired).length,live=leases.filter(l=>l.stale===false).length;
+  return more('leases','Controllers of the sides',[live?live+' in use':'',silent?silent+' silent':'',old?old+' retired':''].filter(Boolean).join(' · '),leases.map(l=>fact('<strong>'+E(l.side)+'</strong>',[l.ageMs==null?'':l.stale?'silent for '+span(l.ageMs):'seen '+span(l.ageMs)+' ago',l.host,l.pid&&'process '+l.pid].filter(Boolean).join(' · '),l.stale==null?'':badge(l.retired?'pending':l.stale?'blocked':'succeeded',l.retired?'Retired':l.stale?'Silent':'In use'))).join(''));
+ }
+ function chainsCard(c){
+  const chains=c.chains||[];if(!chains.length)return '';
+  return more('chains','Plans of Fleet Brain',(c.fresh?'':'old data · ')+count(chains.length,'plan'),chains.slice(0,8).map(ch=>fact(accountLink(ch.account||'?'),(ch.goal||'fleet')+' · '+(ch.steps?.length>1?ch.steps.slice(0,3).join(' → ')+(ch.steps.length>3?' (+'+(ch.steps.length-3)+')':''):ch.step||''),badge(ch.running&&c.fresh?'running':'pending',ch.running?'Running':'Waits'))).join('')+(chains.length>8?button('All plans','open','jobs'):''));
+ }
+ // The reasons of Fleet Brain (packages/brain/src) in words. Any other reason shows as it is, without its underscores.
+ const IDLE_REASON={paused_owner:'on hold by the owner',campaign_state_staging:'wait for their launch',protected_clock_no_campaign:'keep a fresh clock'};
  function idleBlockersCard(c){
   if(!c?.available)return '';
-  const dead=Array.isArray(c.lifecycles?.dead)?c.lifecycles.dead:[],holds=Array.isArray(c.systemHolds)?c.systemHolds:[],held=Array.isArray(c.heldAccounts)?c.heldAccounts:[],idleMap=c.idleReasons&&typeof c.idleReasons==='object'?c.idleReasons:{},idleEntries=Object.entries(idleMap),noRoutes=c.noRoutes?.count??0,transfers=c.pendingTransfers?.count??0,faults=c.infraFaults??0;
-  const defects=(typeof tasks==='function'?tasks():(Array.isArray(c.tasks)?c.tasks:[])).filter(t=>t.goal==='defect'&&t.status==='failed');
-  const reasonGroups=new Map();for(const [acct,reason]of idleEntries){const k=String(reason||'unknown');const list=reasonGroups.get(k)||[];list.push(acct);reasonGroups.set(k,list);}
-  const anyIssue=c.infraOpen||faults>0||dead.length>0||holds.length>0||held.length>0||noRoutes>0||transfers>0||defects.length>0||idleEntries.length>0;
-  const summary=[faults?faults+' infra fault'+(faults===1?'':'s'):'',dead.length?dead.length+' dead':'',holds.length?holds.length+' system hold'+(holds.length===1?'':'s'):'',held.length?held.length+' held':'',noRoutes?noRoutes+' no-route':'',transfers?transfers+' pending transfer'+(transfers===1?'':'s'):'',defects.length?defects.length+' defect'+(defects.length===1?'':'s'):''].filter(Boolean).join(' · ');
-  const parts=[];
-  for(const name of dead)parts.push('<div class="op-dependency"><div><strong>'+E(safeName(name))+'</strong><div class="op-diag-meta">Lifecycle dead · blocked from planning</div></div><button class="op-button" data-op="clear-dead" data-value="'+E(name)+'">Clear dead</button></div>');
-  for(const d of defects.slice(0,6))parts.push('<div class="op-dependency"><div><strong>'+E(d.capability||d.id)+'</strong><div class="op-diag-meta">'+E(safeName(d.account||''))+(d.why?' · '+E(d.why):'')+'</div></div>'+(d.capability?'<button class="op-button" data-op="clear-defect" data-value="'+E(d.capability)+'">Clear defect</button>':'')+'</div>');
-  for(const h of holds.slice(0,6))parts.push('<div class="op-dependency"><div><strong>'+E(safeName(h.account))+'</strong><div class="op-diag-meta">'+E(h.kind)+(h.reason?' · '+E(h.reason):'')+'</div></div>'+badge('pending',h.kind)+'</div>');
-  for(const h of held.slice(0,6))parts.push('<div class="op-dependency"><div><strong>'+E(safeName(h.account))+'</strong><div class="op-diag-meta">Plan held: '+E(h.reason)+'</div></div>'+badge('pending','Held')+'</div>');
-  for(const [reason,names]of [...reasonGroups.entries()].slice(0,6))parts.push('<div class="op-dependency"><div><strong>'+E(reason)+'</strong><div class="op-diag-meta">'+names.slice(0,4).map(safeName).map(E).join(', ')+(names.length>4?' +'+(names.length-4)+' more':'')+'</div></div><span class="op-sub">'+names.length+'</span></div>');
-  return '<div class="op-card"><div class="op-card-title"><strong>Idle / Blockers</strong>'+badge(dead.length||c.infraOpen||defects.length?'failed':anyIssue?'pending':'succeeded',summary||'Clear')+'</div>'+(parts.length?parts.join(''):'<p>No idle holds, dead lifecycles, no-routes or blockers.</p>')+'</div>';
+  const dead=c.lifecycles?.dead||[],holds=c.systemHolds||[],held=c.heldAccounts||[],idle=Object.entries(c.idleReasons||{}),noRoutes=c.noRoutes?.count??0,transfers=c.pendingTransfers?.count??0,faults=c.infraFaults??0;
+  const defects=tasks().filter(t=>t.goal==='defect'&&t.status==='failed');
+  const reasons=new Map();for(const [account,reason]of idle){const k=String(reason||'no reason given');reasons.set(k,[...reasons.get(k)||[],account]);}
+  const note=[defects.length?count(defects.length,'fault'):'',dead.length?dead.length+' dead':'',held.length+holds.length?held.length+holds.length+' held':'',idle.length?idle.length+' idle':'',noRoutes?noRoutes+' with no route':'',transfers?count(transfers,'open transfer'):'',faults?count(faults,'fault')+' of GitHub, the proxy or the game server':''].filter(Boolean).join(' · ');
+  if(!note)return '';
+  return more('idle','Idle and held accounts',note,[
+   ...dead.map(name=>fact('<strong>'+E(safeName(name))+'</strong>','Marked as dead. Fleet Brain gives it no job.',button('Clear dead','clear-dead',name))),
+   ...defects.slice(0,6).map(d=>fact('<strong>'+E(d.capability||d.id)+'</strong>',[safeName(d.account||''),d.why].filter(Boolean).join(' · '),d.capability?button('Clear defect','clear-defect',d.capability):'')),
+   ...holds.slice(0,6).map(h=>fact('<strong>'+E(safeName(h.account))+'</strong>',h.reason||h.kind,badge('pending',h.kind))),
+   ...held.slice(0,6).map(h=>fact('<strong>'+E(safeName(h.account))+'</strong>','Its plan is on hold: '+h.reason,badge('pending','Held'))),
+   ...[...reasons].slice(0,6).map(([reason,names])=>fact('<strong>'+names.length+' '+E(IDLE_REASON[reason]||reason.replaceAll('_',' '))+'</strong>',some(names,4))),
+  ].join('')||'<p>'+E(note)+'</p>');
  }
  function campaignsReadinessCard(c){
-  const list=Array.isArray(c?.campaigns)?c.campaigns:[];
-  const marginReady=list.filter(cp=>cp.marginMet===true).length;
-  const rehearsalBlocked=list.filter(cp=>cp.rehearsalVerified!==true).length;
-  const summary=list.length?marginReady+' margin-ready · '+rehearsalBlocked+' rehearsal-blocked':'None';
-  return '<div class="op-card"><div class="op-card-title"><strong>Specialist Campaigns Readiness</strong>'+badge(list.length?'running':'pending',summary)+'</div>'+
-   (list.length?list.map(cp=>{
-    const proof=cp.rehearsalVerified===true?'rehearsal OK':cp.rehearsalVerified===false?'rehearsal FAIL':'rehearsal pending';
-    const margin=cp.marginMet===true?'margin OK'+(cp.marginTicks!=null?' (+'+cp.marginTicks+'t)':''):cp.marginMet===false?'margin SHORT'+(cp.marginTicks!=null?' ('+cp.marginTicks+'t)':''):'margin unchecked';
-    const flags=[cp.protectedClock?'Protected clock':'Unprotected',proof,margin,cp.stagingHolder?'staging: '+safeName(cp.stagingHolder):'no staging holder',(cp.suppliesCount??0)+' supplies'].join(' · ');
-    return '<div class="op-dependency"><div><strong>'+E(cp.board||cp.id)+' · '+E(safeName(cp.account||''))+'</strong><div class="op-diag-meta">'+E(flags)+'</div></div>'+badge(cp.state==='running'?'running':cp.state==='ready'?'succeeded':'pending',cp.state||'staging')+'</div>';
-   }).join(''):'<p>No specialist campaigns scheduled.</p>')+'</div>';
+  const list=c?.campaigns||[];if(!list.length)return '';
+  const ready=list.filter(cp=>cp.marginMet===true&&cp.rehearsalVerified===true).length;
+  return more('campaigns','Specialist runs',ready+' of '+list.length+' ready',list.map(cp=>fact('<strong>'+E(cp.board||cp.id)+' · '+E(safeName(cp.account||''))+'</strong>',[
+   cp.rehearsalVerified===true?'practice passed':cp.rehearsalVerified===false?'practice failed':'no practice yet',
+   cp.marginMet==null?'margin not checked':(cp.marginMet?'margin reached':'margin too small')+(cp.marginTicks!=null?' ('+nf(cp.marginTicks)+' ticks)':''),
+   cp.protectedClock?'fresh clock':'clock not protected',cp.stagingHolder&&'staged by '+safeName(cp.stagingHolder),cp.suppliesCount&&count(cp.suppliesCount,'supply','supplies'),
+  ].filter(Boolean).join(' · '),badge(cp.state==='running'?'running':cp.state==='ready'?'succeeded':'pending',cp.state||'staging'))).join(''));
  }
  // Job end states (the swarm job `state`, the text scripts/now.ts counts): exit orphaned (the worker's owner process is
  // gone), blocked after N runs and gave-up after N runs (the supervisor stopped the job), and waiting (the admission rule
@@ -105,9 +148,7 @@
  }
  function recoverySummary(rows){const n={};for(const r of rows)n[r.kind]=(n[r.kind]||0)+1;return Object.keys(RECOVERY_LABEL).filter(k=>n[k]).map(k=>n[k]+' '+RECOVERY_LABEL[k]).join(' · ');}
  function recoveryCard(rows){
-  const hard=rows.some(r=>r.kind!=='waiting');
-  return '<div class="op-card"><div class="op-card-title"><strong>Job recovery</strong>'+badge(hard?'failed':rows.length?'pending':'succeeded',rows.length?rows.length+' to review':'Clear')+'</div>'+
-   (rows.length?rows.slice(0,8).map(r=>'<div class="op-dependency"><div><button data-op="account" data-value="'+E(r.name)+'">'+E(safeName(r.name))+'</button><div class="op-diag-meta">'+E(recoveryDetail(r))+'</div></div><span class="'+(r.kind==='waiting'?'op-sub':'op-late')+'" style="white-space:nowrap">'+E(RECOVERY_LABEL[r.kind])+'</span></div>').join('')+(rows.length>8?'<p class="op-sub">+'+(rows.length-8)+' more in Fleet.</p>':''):'<p>No orphaned, blocked or waiting job.</p>')+'</div>';
+  return rows.slice(0,8).map(r=>fact(accountLink(r.name),recoveryDetail(r),'<span class="'+(r.kind==='waiting'?'op-sub':'op-late')+'">'+E(RECOVERY_LABEL[r.kind])+'</span>')).join('')+(rows.length>8?'<p class="op-sub">+'+(rows.length-8)+' more in Fleet.</p>':'');
  }
  // Why a new bot cannot start now, from the swarm's own admission rule (scripts/swarm.ts admissionDecision):
  // projected free RAM after the startup reserve must stay above the larger of FREE_FLOOR_GB (packages/core/src/memory.ts)
@@ -161,7 +202,7 @@
   const list=incidents();if(!list.length)return '';
   const operator=window.atlasOperator?.()??true,shownMax=6;
   const taskIdSet=operator?new Set(tasks().map(t=>t.id)):null;
-  return '<div class="op-eyebrow">Incidents<span>'+list.length+(list.length===1?' cause':' causes')+'</span></div>'+list.slice(0,shownMax).map(g=>{
+  return list.slice(0,shownMax).map(g=>{
    const n=g.bots.length,names=g.bots.slice(0,8);
    const tag=!g.stopped?'':g.recovering?badge('running',g.recovering+(g.recovering===1?' recovery job':' recovery jobs')):badge('failed','No recovery job');
    const facts=[g.entry&&E(g.entry.replace(/^scripts\//,'')),g.job&&E(g.job),!g.stopped&&E(g.side+' side'),g.at&&age(g.at)+' ago'].filter(Boolean).join(' · ');
@@ -387,7 +428,7 @@
     (last?'<span class="'+(last.ok===false?'op-late':'')+'">'+(last.ok===false?'Stopped':live?'Before this':'Finished')+(last.text?': '+E(window.atlasJobName?.(last.text)??last.text):'')+' · '+age(last.at)+' ago</span>':'')+
     '<span class="fl-links">'+(b.remote?'':link('account-xp','xp','XP Tracker'))+link('account-hs','boards','Hiscores')+'</span></div>';
   }
-  return '<div class="fl-row '+(live?'on':'')+(open?' sel':'')+'" data-account-row="'+E(b.name)+'"><button class="fl-main" data-op="account" data-value="'+E(b.name)+'" aria-expanded="'+open+'" title="'+E('Watch '+safeName(b.name))+'"><span class="fl-icon"><img src="'+skillIcon(b)+'" alt="">'+hp+'<i title="'+E(state)+'"></i></span><span class="fl-text"><span class="fl-line"><b>'+E(safeName(b.name))+'</b>'+(rank?'<span class="fl-rank" title="'+E(rankTip)+'">#'+nf(rank.rank)+(rank.delta>0?' <u>▲'+nf(rank.delta)+'</u>':rank.delta<0?' <s>▼'+nf(-rank.delta)+'</s>':'')+'</span>':'')+'</span>'+(sub?'<span class="fl-sub" title="'+sub+'">'+sub+'</span>':'')+(goal!=null&&!open?'<span class="op-meter fl-goal" title="'+E(b.goalSkill+' '+b.goalNow+' of '+b.goalLevel+' · '+Math.round(goal)+'% of the XP')+'"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+'</span></button>'+more+'</div>';
+  return '<div class="fl-row '+(live?'on':'')+(open?' sel':'')+'" data-account-row="'+E(b.name)+'"><button class="fl-main" data-op="account" data-value="'+E(b.name)+'" aria-expanded="'+open+'" title="'+E('Watch '+safeName(b.name))+'"><span class="fl-icon"><img src="'+skillIcon(b)+'" alt="">'+hp+'<i title="'+E(state)+'"></i></span><span class="fl-text"><span class="fl-line"><b>'+E(safeName(b.name))+'</b>'+(rank?'<span class="fl-rank" title="'+E(rankTip)+'">#'+nf(rank.rank)+(rank.delta>0?' <u>▲'+nf(rank.delta)+'</u>':rank.delta<0?' <s>▼'+nf(-rank.delta)+'</s>':'')+'</span>':'')+'</span>'+(sub?'<span class="fl-sub"'+(racing&&subText===racing?' data-race-row="'+E(b.name)+'"':'')+' title="'+sub+'">'+sub+'</span>':'')+(goal!=null&&!open?'<span class="op-meter fl-goal" title="'+E(b.goalSkill+' '+b.goalNow+' of '+b.goalLevel+' · '+Math.round(goal)+'% of the XP')+'"><i style="width:'+goal.toFixed(1)+'%"></i></span>':'')+'</span></button>'+more+'</div>';
  }
  function fleet(){return fleetView();}
  // The first screen of a new checkout: no account has reported yet.
@@ -465,7 +506,7 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  let trackLinked=/(?:^|&)track=1(?:&|$)/.test(globalThis.location?.hash?.slice(1)||'');
  function openTrack(){window.atlasTrack=!!window.atlasRace.open(()=>S,()=>sel,()=>Date.now()+(S?.clockOffset||0),{closed:()=>{window.atlasTrack=false;render();body.querySelector('[data-op="race-track"]')?.focus({preventScroll:true});}});if(window.atlasTrack)render();}
  const race=()=>'<div class="rc-page">'+window.atlasRace.html(S,sel)+'</div>';
- const views={race,operations,fleet,account,raw,activity,jobs,dispatch,stock,manager};window.atlasPlugins={};for(const [id,render]of Object.entries(views))window.atlasPlugins[id]={label:pluginNames[id],render:target=>{target._h=null;target.innerHTML=render();}};
+ const views={race,operations,fleet,account,raw,activity,jobs,dispatch,stock,manager};window.atlasPlugins={};for(const [id,render]of Object.entries(views))window.atlasPlugins[id]={label:pluginNames[id],render:target=>{target._h=null;target.innerHTML=render();moveRace();}};
  function reconcileFleet(container){
   const list=container?.querySelector?.('#op-fleet-list'),search=container?.querySelector?.('#op-fleet-search');
   if(!list||!search)return false;
@@ -553,7 +594,8 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
   }
   return true;
  }
- function renderCurrent(force=false){
+ function renderCurrent(force=false){drawCurrent(force);if(typeof moveRace==='function')moveRace();}
+ function drawCurrent(force){
   const id=api.selectedPlugin(),active=document.activeElement;if(!force&&body.contains(active)&&/INPUT|SELECT|TEXTAREA/.test(active.tagName)){if(id==='stock'&&stockView==='stock'&&active.id==='op-stock-search')refreshStock();if(id==='stock'&&stockView==='bill'&&(active.id==='op-bill-search'||active.id==='op-bill-batches'))refreshBill();if(id==='fleet'&&active.id==='op-fleet-search'&&typeof reconcileFleet==='function')reconcileFleet(body);return;}
   if(id==='fleet'&&!force&&typeof reconcileFleet==='function'&&body.querySelector?.('#op-fleet-list')&&reconcileFleet(body))return;
   if(views[id]){const nextHtml=views[id]();if(!force&&body._h===nextHtml)return;const scroll=body.scrollTop,focus=body.contains(active)?{id:active.id,op:active.dataset.op,value:active.dataset.value,detail:active.tagName==='SUMMARY'?active.parentElement.dataset.detailKey:null}:null,opened=[...body.querySelectorAll('details')].map((el,i)=>el.open?(el.dataset.detailKey||String(i)):null).filter(Boolean);
@@ -584,6 +626,7 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  body.addEventListener('change',e=>{if(e.target.closest('#op-dispatch')){draftFromForm();if(['kind','activityId'].includes(e.target.name)){const name=e.target.name,focused=document.activeElement===e.target;body.innerHTML=dispatch();if(focused)body.querySelector('#op-dispatch [name="'+name+'"]')?.focus({preventScroll:true});}}if(e.target.dataset.pin){const hidden=hiddenPlugins(),id=e.target.dataset.pin;save('hidden',e.target.checked?hidden.filter(x=>x!==id):[...new Set([...hidden,id])]);applyPins();}if(e.target.id==='op-width')setWidth(Number(e.target.value));if(e.target.id==='op-stock-account'){stockAccount=e.target.value;stockLimit=80;renderCurrent(true);}if(e.target.id==='op-stock-sort'){stockSort=e.target.value;stockLimit=80;refreshStock();}});
  body.addEventListener('submit',async e=>{if(e.target.id!=='op-dispatch')return;e.preventDefault();if(submitting)return;draftFromForm();submitting=true;const submitButton=e.target.querySelector('[type=submit]');submitButton.disabled=true;submitButton.textContent='Submitting…';message='';const signature=JSON.stringify(draft),id=pendingQueue?.signature===signature?pendingQueue.id:crypto.randomUUID();pendingQueue={id,signature};save('pending-queue',pendingQueue);try{const payload=draft.kind==='clear-defect'?{id,activityId:draft.activityId,reason:draft.reason}:{id,account:draft.account,activityId:draft.activityId||null,durationMin:Number(draft.durationMin||30),reason:draft.reason};await command(draft.kind,payload);pendingQueue=null;save('pending-queue',null);}catch(error){message=error.message;toast(message);}finally{submitting=false;const form=$('#op-dispatch');if(api.selectedPlugin()==='dispatch'&&form){const submit=form.querySelector('[type=submit]');if(submit){submit.disabled=!meta;submit.textContent='Send to Fleet Brain';}if(!body.contains(document.activeElement))renderCurrent(true);else{const notice=document.createElement('div');notice.id='op-dispatch-status';notice.className='op-notice';notice.setAttribute('role','status');notice.textContent=message;body.querySelector('#op-dispatch-status')?.remove();body.append(notice);}}}});
  app.addEventListener('click',async e=>{const board=e.target.closest('[data-board]'),laneLink=e.target.closest('[data-lane]'),journalJob=e.target.closest('[data-job]'),journalAccount=e.target.closest('[data-journal-account]'),dockLink=e.target.closest('[data-dock]'),allocationLink=e.target.closest('[data-allocation]');if(board){api.openPlugin('board');return;}if(laneLink){api.openPlugin('goals');return;}if(journalJob){taskId=journalJob.dataset.job;api.openPlugin('jobs');return;}if(journalAccount){api.openPlugin('account');return;}if(dockLink&&dockLink.dataset.dock!=='events'){api.openPlugin(dockLink.dataset.dock);return;}if(allocationLink){fleetQuery='';fleetFilter=['held','reserved','demand'].includes(allocationLink.dataset.allocation)?'held':'all';api.openPlugin('fleet');return;}const el=e.target.closest('[data-op]');if(!el)return;const action=el.dataset.op,v=el.dataset.value;try{
+  if(action==='evidence'){const part=body.querySelector('[data-detail-key="ops-'+v+'"]');if(part){part.open=true;part.scrollIntoView({block:'start'});}return;}
   if(action==='stock-more'){stockLimit+=80;renderCurrent(true);return;}if(action==='library-more'){libraryLimit+=40;renderCurrent(true);return;}if(action==='bank-account')stockLimit=80;
   if(action==='task-followup'){const task=tasks().find(t=>t.id===v);if(task)prepareDraft({task});}else if(action==='back')travel(-1);else if(action==='forward')travel(1);else if(action==='row-details')showRowDetails(el.closest('.data-row'));else if(action==='fleet-allocation'){fleetQuery='';fleetFilter='allocation:'+v;api.openPlugin('fleet');}else if(action==='activity-filter'){activityFilter=v;renderCurrent(true);}else if(action==='fleet-filter'){fleetFilter=v;if(!(api.selectedPlugin()==='fleet'&&reconcileFleet(body)))renderCurrent(true);}else if(action==='open')api.openPlugin(v);else if(action==='game-tab')api.gameTab(v);else if(action==='account-job'){prepareDraft({account:v,kind:'override-account'});}else if(action==='account-pause'||action==='account-release'||action==='clear-dead'||action==='clear-defect'||action==='job-disable'||action==='job-enable'||action==='swarm-pause'||action==='swarm-resume'){
    // After a command the same place holds the opposite button: the second click of a double click must not send it.
@@ -611,13 +654,19 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
  // A stale file keeps S.now at the file's own time, so the publish time (hosted.at) is the observation time: S.now
  // minus S.hostedAge would count the file's age twice.
  function observedAt(){const h=S.hosted?.at;return Number.isFinite(h)&&h>0?Math.min(h,S.now):S.now-(S.hostedAge||0);}
- // The overlay of the game and the panel show one clock.
- const raceOverlay=document.querySelector('.game-overlay');
+ // The overlay of the game, the panel and the list of accounts show one clock. New markup holds the numbers of the last
+ // read, and the clock has run on since then: it moves on in the same frame, so no old number flashes.
+ function moveRace(){if(!window.atlasRace?.race(S))return;const now=Date.now()+(S.clockOffset||0);for(const root of [body,document.querySelector('.game-overlay')])window.atlasRace.tick(root,S,sel,now);}
  // With a run that is not over and no panel in the link, the page opens on the race: a held run needs its owner most. A server that has just started sends the race a moment later.
  let raceFirst=0;
  // A visitor on a phone starts on the world.
  function openRaceFirst(){const race=window.atlasRace?.race(S);if(trackLinked&&race){trackLinked=false;openTrack();}if(!raceFirst||!S)return;if(!race&&Date.now()<raceFirst)return;raceFirst=0;if(window.atlasRace?.shown(S)&&(isOwner()||!matchMedia('(max-width:740px)').matches)&&api.selectedPlugin()==='fleet')api.openPlugin('race');}
- const oldRender=render;render=function(){oldRender();openRaceFirst();const rows=$('#rows');if(rows)rows.tabIndex=0;statusBar();applyPins();renderCurrent();enhanceRows();refreshContext();};
+ // The icon of the Command centre carries the number of needs.
+ function needsBadge(){
+  const icon=rail.querySelector('[data-client-plugin="operations"]'),n=needList()?.length||0;if(!icon||(icon.dataset.needs||'0')===String(n))return;
+  if(n)icon.dataset.needs=n;else delete icon.dataset.needs;icon.setAttribute('aria-label',pluginNames.operations+(n?'. '+S.needs.title.replace(':','.'):''));
+ }
+ const oldRender=render;render=function(){oldRender();openRaceFirst();const rows=$('#rows');if(rows)rows.tabIndex=0;statusBar();applyPins();needsBadge();renderCurrent();enhanceRows();refreshContext();};
  function openPalette(initial=''){
   const previous=document.activeElement;$('.op-palette-overlay')?.remove();const overlay=document.createElement('div');overlay.className='op-palette-overlay';overlay.innerHTML='<div class="op-palette" role="dialog" aria-modal="true" aria-label="Command search"><div class="op-palette-top"><input aria-label="Search everything" placeholder="'+(isOwner()?'Find a plugin, account, job or script…':'Find a plugin or an account…')+'"><button aria-label="Close command search">Esc</button></div><div class="op-palette-results"></div><div class="op-palette-foot">↑ ↓ navigate · Enter open · Esc close · Ctrl+K search</div></div>';app.append(overlay);
   const input=overlay.querySelector('input'),results=overlay.querySelector('.op-palette-results');input.value=initial;
@@ -665,5 +714,5 @@ if(activityFilter==='shots')return page(title('Events / screenshots','Activity j
   app.append(overlay);overlay.querySelector('button').focus();
  }
  window.addEventListener('keydown',e=>{if(e.target?.closest?.('.op-palette-overlay,.op-detail-overlay,.game-bank')||document.querySelector?.('dialog[open]'))return;if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)&&!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName||'')&&!e.target?.isContentEditable){e.preventDefault();travel(e.key==='ArrowLeft'?-1:1);}},true);
- setWidth(saved('width',340));applyPins();statusBar();const linkedPlugin=api.restoreLinkedPlugin();if(!linkedPlugin)api.openPlugin('fleet');raceFirst=linkedPlugin?0:Date.now()+10000;setInterval(()=>{if(document.hidden||!window.atlasRace?.race(S))return;const now=Date.now()+(S.clockOffset||0);if(api.selectedPlugin()==='race')window.atlasRace.tick(body,S,sel,now);window.atlasRace.tick(raceOverlay,S,sel,now);},200);if(!linkedPlugin&&!(window.atlasOperator?.()??true)&&matchMedia('(max-width:740px)').matches){const shell=document.querySelector('.app');shell?.classList.add('client-collapsed');shell?.classList.remove('mobile-plugin');$('#client-sidebar')?.setAttribute('aria-expanded','false');window.atlasSyncSidebar?.();}past.length=0;future.length=0;refreshContext();if(isOwner())loadMeta();setInterval(()=>{if(!document.hidden&&isOwner())loadMeta();},10000);setInterval(()=>{if(!document.hidden)statusBar();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){statusBar();if(isOwner())loadMeta();}});window.atlasShellStarted?.();
+ setWidth(saved('width',340));applyPins();statusBar();needsBadge();const linkedPlugin=api.restoreLinkedPlugin();if(!linkedPlugin)api.openPlugin('fleet');raceFirst=linkedPlugin?0:Date.now()+10000;if(S)openRaceFirst();setInterval(()=>{if(!document.hidden)moveRace();},200);if(!linkedPlugin&&!(window.atlasOperator?.()??true)&&matchMedia('(max-width:740px)').matches){const shell=document.querySelector('.app');shell?.classList.add('client-collapsed');shell?.classList.remove('mobile-plugin');$('#client-sidebar')?.setAttribute('aria-expanded','false');window.atlasSyncSidebar?.();}past.length=0;future.length=0;refreshContext();if(isOwner())loadMeta();setInterval(()=>{if(!document.hidden&&isOwner())loadMeta();},10000);setInterval(()=>{if(!document.hidden)statusBar();},2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){statusBar();if(isOwner())loadMeta();}});window.atlasShellStarted?.();
 })();

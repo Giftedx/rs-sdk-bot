@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, dagannothEatAt, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { FIRE_GIANT_ROOMS, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { guildAffordable } from '../src/market/spare-alch';
@@ -220,6 +220,8 @@ test('a dagannoth task takes 4 HP of food for each kill and 20 for the way out, 
     expect(dagannothRestockDue(48, [{ id: 329, count: 3 }])).toBe(false);
     expect(dagannothRestockDue(65, [])).toBe(false);
     for (const left of [1, 5, 40]) expect(dagannothRestockDue(30, dagannothFood([], [{ id: 329, count: 200 }], left).map(f => ({ id: f.id, count: f.amount })))).toBe(false);
+    // The task is kept with a quarter more food than its mean need: 47 kills take 255 HP.
+    expect([254, 255].map(heal => dagannothFoodEnough(heal, 47))).toEqual([false, true]);
     const site = ALL_SLAYER_CAMPS.dagannoth;
     const npc = (index: number, id: number, distance: number) => ({ id, index, x: site.x, z: site.z, distance, hp: null, targetIndex: -1, optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] });
     const session = { sdk: { getState: () => ({ player: { level: 0, worldX: site.x, worldZ: site.z }, nearbyNpcs: [npc(1, 1338, 1), npc(2, 1342, 5)] }) } } as unknown as Session;
@@ -582,7 +584,7 @@ for (const credited of [false, true]) test(`a level-up modal ${credited ? 'on Sl
 
 test('all Vannaka camps avoid the Wilderness, have real server spawns, and every Vannaka task parses cleanly', () => {
     const entries = Object.entries(VANNAKA_CAMPS);
-    expect(entries.length).toBe(19);
+    expect(entries.length).toBe(21);
     for (const [, site] of entries) {
         expect(site.ids.length).toBeGreaterThan(0);
         expect(inWilderness(site.x, site.z)).toBe(false);
@@ -610,6 +612,64 @@ test('all Vannaka camps avoid the Wilderness, have real server spawns, and every
         expect(matches.length, `camp ${name} spawns`).toBeGreaterThanOrEqual(2);
     }
     expect(Object.keys(ALL_SLAYER_CAMPS).length).toBe(Object.keys(SLAYER_CAMPS).length + entries.length);
+});
+
+/** A run that ends at `start` with `hp`. Poison comes on the way out on foot, and `splat` is a poison hit with no message. */
+async function handOver(o: { start: { worldX: number; worldZ: number }; hp: number; laws?: number; poisonOnFoot?: boolean; splat?: boolean; food?: number }) {
+    let tick = 100, hp = o.hp, at = { ...o.start, level: 0 }, poisoned = !!o.splat;
+    const steps: string[] = [], messages: { tick: number; text: string }[] = [];
+    const drink = [{ text: 'Drink', opIndex: 1 }];
+    let pack: { slot: number; id: number; count: number; optionsWithIndex?: typeof drink }[] = [
+        ...(o.laws ? [{ slot: 0, id: 563, count: o.laws }, { slot: 1, id: 556, count: 50 }] : []), ...(o.food ? [{ slot: 2, id: 329, count: o.food }] : [])];
+    const s = {
+        tick: () => tick,
+        onTick(cb: () => void) { const t = setInterval(() => { tick++; cb(); }, 0); return () => clearInterval(t); },
+        client: o.splat ? { localPlayer: { damageTypes: [2], damageValues: [2], damageCycles: [500] }, getClientCycle: () => 440 } : undefined,
+        bankView: () => [{ id: 179, count: 2 }, { id: 329, count: 60 }],
+        sdk: {
+            getState: () => ({ player: { hp, maxHp: 99, ...at }, gameMessages: messages }),
+            getInventory: () => pack,
+            getSkill: () => ({ level: 99, baseLevel: 99 }),
+            sendUseItem: async (slot: number) => { pack = pack.map(i => i.slot === slot ? { slot, id: 229, count: 1 } : i); poisoned = false; steps.push('drink'); return { success: true }; },
+        },
+    } as unknown as Session;
+    const poison = { seenTick: 0, poisoned: false, immuneUntil: 0 };
+    await slayerHandOver(s, async p => { steps.push('teleport'); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, poison, {
+        leave: async () => { steps.push('foot'); if (o.poisonOnFoot) { poisoned = true; messages.push({ tick, text: 'You have been poisoned!' }); } },
+        withdraw: async (_s, _w, _stop, reqs) => { steps.push('bank ' + reqs.map(r => r.id + 'x' + r.amount).join(' ')); pack = reqs.map((r, i) => ({ slot: 10 + i, id: r.id, count: r.amount, optionsWithIndex: drink })); return true; },
+        eat: async (_s, line) => { const food = pack.find(i => i.id === 329); while (food && hp <= line && food.count-- > 0) hp += 9; return hp > line; },
+    });
+    return { steps, hp, poisoned, open: poison.poisoned };
+}
+
+test('a Slayer run hands over with no poison and at least 60 HP', async () => {
+    const chambers = { worldX: 2860, worldZ: 9840 }, field = { worldX: 2954, worldZ: 3500 };
+    // Out of the chambers by teleport: no spider, no bank stop.
+    expect(await handOver({ start: chambers, hp: 80, laws: 3, poisonOnFoot: true })).toEqual({ steps: ['teleport'], hp: 80, poisoned: false, open: false });
+    // With no law rune the spiders poison on the way out. One bank stop gives a dose and the food for the lost Hitpoints.
+    expect(await handOver({ start: chambers, hp: 31, poisonOnFoot: true })).toEqual({ steps: ['foot', 'bank 179x1 329x10', 'drink'], hp: 67, poisoned: false, open: false });
+    // Pack food needs no bank, and a healthy account does nothing.
+    expect(await handOver({ start: field, hp: 45, food: 3 })).toMatchObject({ steps: ['foot'], hp: 63 });
+    expect((await handOver({ start: field, hp: 60 })).steps).toEqual(['foot']);
+    // A poison hit on the screen counts with no message.
+    expect(await handOver({ start: field, hp: 90, splat: true })).toMatchObject({ steps: ['foot', 'bank 179x1 329x4', 'drink'], poisoned: false, open: false });
+});
+
+test('the hits of the lighthouse cavern do not count on the way to the bank, and a new hit does', () => {
+    const calm = dagannothExitWatch();
+    const cavern = { worldX: 2515, worldZ: 10020, level: 0 }, seers = { worldX: 2748, worldZ: 3475, level: 0 };
+    expect(calm({ ...seers, hp: 40 }, 1)).toBe(false); // The way in keeps the usual guard.
+    expect(calm({ ...cavern, hp: 43 }, 2)).toBe(false);
+    expect(calm({ ...seers, hp: 43 }, 3)).toBe(true);
+    // A missile that was in the air at the teleport.
+    expect(calm({ ...seers, hp: 30 }, 5)).toBe(true);
+    expect(calm({ ...seers, hp: 48 }, 9)).toBe(true);
+    expect(calm({ ...seers, hp: 45 }, 20)).toBe(false);
+    expect(calm({ ...seers, hp: 60 }, 21)).toBe(false);
+    // The next trip starts again.
+    expect(calm({ ...cavern, hp: 60 }, 400)).toBe(false);
+    expect(calm({ ...seers, hp: 40 }, 401)).toBe(true);
+    expect(calm(null, 402)).toBe(false);
 });
 
 test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
@@ -655,7 +715,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('kurask', { ...rich, slayerLevel: 70, hasLeafBladedSpear: false, attackLevel: 50, totalCoins: 31_100 })).toBe(false);
     expect(slayerWithdrawals([], [{ id: 4158, count: 1 }])).toEqual([{ id: 4158, amount: 1 }]);
     // Taverley camps (Baby blue dragons & Hellhounds) require both Dusty key and Anti-dragon shield.
-    for (const tav of ['blue dragons', 'hellhounds']) {
+    for (const tav of ['blue dragons', 'hellhounds', 'black demons']) {
         expect(shouldSkipSlayerTask(tav, rich)).toBe(true);
         expect(shouldSkipSlayerTask(tav, { ...rich, hasDustyKey: true })).toBe(true);
         expect(shouldSkipSlayerTask(tav, { ...rich, hasAntiDragonShield: true })).toBe(true);
@@ -667,6 +727,9 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 200 })).toBe(true);
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: false, coins: 300 })).toBe(false);
     expect(shouldSkipSlayerTask('bloodveld', { ...rich, slayerLevel: 60, hasNosePeg: true, coins: 0 })).toBe(false);
+    expect([44, 45].map(slayerLevel => shouldSkipSlayerTask('infernal mages', { ...rich, slayerLevel, coins: 0 }))).toEqual([true, false]);
+    // Specters hit through the prayer, nechryael cost too much food, and greater demons have no camp.
+    for (const name of ['aberrant specters', 'nechryael', 'greater demons']) expect(shouldSkipSlayerTask(name, { ...rich, slayerLevel: 99, hasNosePeg: true })).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', rich)).toBe(true);
     expect(shouldSkipSlayerTask('shadow warriors', { ...rich, hasLegendsAccess: true })).toBe(false);
     // Dagannoths need Horror from the Deep. The camp holds the 120 HP melee kinds, inside the cavern box of the exit.
@@ -733,6 +796,12 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
 
     expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 1 })).toBe(true);
     expect(inSlayerTowerUpper({ worldX: 3417, worldZ: 3565, level: 0 })).toBe(false);
+    // The way out of the black demons' room does not use the corridor of the poison spiders.
+    const demons = ALL_SLAYER_CAMPS['black demons'];
+    for (const p of [{ worldX: demons.x, worldZ: demons.z, level: 0 }, { worldX: 2854, worldZ: 9776, level: 0 }]) {
+        expect(inBlackDemonRoom(p) && behindTaverleyDustyGate(p)).toBe(true);
+    }
+    expect(inBlackDemonRoom({ worldX: 2860, worldZ: 9799, level: 0 })).toBe(false);
     expect(inLegendsBasement({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(true);
     expect(inLegendsBasement({ worldX: 2728, worldZ: 3348, level: 0 })).toBe(false);
     expect(inLegendsYard({ worldX: 2728, worldZ: 3350, level: 0 })).toBe(true);
@@ -754,6 +823,7 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(behindTaverleyDustyGate({ worldX: 2701, worldZ: 9775, level: 0 })).toBe(false); // Legends' Guild Basement
     expect(slayerStallBudget('bloodveld')).toEqual({ minTicks: 180, maxTicks: 260 });
     expect(slayerStallBudget('hellhounds')).toEqual({ minTicks: 180, maxTicks: 260 });
+    expect(slayerStallBudget('black demons')).toEqual({ minTicks: 260, maxTicks: 380 });
     expect(slayerStallBudget('werewolves')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('shadow warriors')).toEqual({ minTicks: 140, maxTicks: 200 });
     expect(slayerStallBudget('trolls')).toEqual({ minTicks: 140, maxTicks: 200 });
@@ -1157,7 +1227,7 @@ test('Dragon dagger puncture p_delay(0) defers PRAYER_GUARD OpNpc resend by 1 ti
     }
 
     const slayerSrc = readFileSync(join(import.meta.dir, '../src/combat/slayer-training.ts'), 'utf8');
-    expect(slayerSrc).toContain('const deferProtect = bloodveld || trolls || waterfall;');
+    expect(slayerSrc).toContain('const deferProtect = tower || trolls || waterfall;');
     expect(slayerSrc).toContain('observeSpecialAttackInputDelay(s);');
     expect(slayerSrc).toContain("() => (p()?.worldZ ?? 3477) < 3477");
 });
@@ -1442,7 +1512,7 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
         shears: 3, hasPickaxe: true, legendsDone: false, watchtowerDone: true, familyCrestDone: true };
     const choose = (remainingXp: number, more: Record<number, number> = {}, s: Partial<typeof stock> = {}) =>
         chooseSlayerAmulet({ remainingXp, count: id => ({ ...have, ...more })[id] ?? 0, stock: { ...stock, ...s } });
-    expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 1464, cost: 325, goldBar: false, wool: false, mould: false });
+    expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 2195, cost: 325, goldBar: false, wool: false, mould: false });
     expect(choose(200_000)).toBeNull();
     expect(choose(881_000, { 1601: 1 })).toBeNull();
     // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.

@@ -177,7 +177,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "this is a multi hiscore ironman speedrun, meaning ALL hiscores are being timed seperately finishing times all from the same single tick clock, every tick logged in counts on all hiscores until that board is completed (aka level 99 or all quests done)", source: "owner, 32 messages on 10 days; owner-ideas audit" }],
         words: ["multi-hiscore speedrun: 21 boards timed separately on one logged-in clock", "ironman-route"],
         scope: "All three Iron Man runs, the planner objective and every stage report.",
-        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
+        served: "`packages/planner/src/race-splits.ts` (one clock, 22 splits, projected finish of each open board), read by `tools/race-read.ts`, printed by `tools/race.ts` and `tools/now.ts` and shown by the dashboard's Race panel (`packages/dashboard/race.js`); `tools/race.ts --lost` (the rows that cost a run the most board ticks: its ticks over our best clean pass, times the open boards); `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (sum of 21 board ticks, relog penalty); `packages/planner/src/ironman-hiscores.ts`; `packages/planner/src/ironman-cli.ts --order`; `packages/planner/src/ironman-seeds.json`.; `packages/planner/src/ironman-model.ts` and `packages/planner/src/ironman-schedule.ts` (simulateIronmanSchedule) score rows by board ticks; `packages/planner/src/rates.ts`; RowStep.trains in `scripts/ironman-live-run/plan-stages.ts` skips a step at its level; deadxp check in `tools/ironman-stage-audit.ts`.",
         modules: ["packages/planner/src/race-splits.ts", "tools/race-read.ts", "tools/live-rows.ts", "tools/race.ts", "packages/dashboard/race.js", "packages/planner/src/ironman-model.ts", "packages/planner/src/ironman-schedule.ts", "packages/planner/src/ironman-hiscores.ts", "packages/planner/src/ironman-cli.ts", "packages/planner/src/rates.ts", "scripts/ironman-live-run/plan-stages.ts", "tools/ironman-stage-audit.ts"],
         places: [
             { place: "stage in play: tools/ironman-now.ts prints its board ticks, the finished boards of the run and the Overall forecast from the race", kind: "tool", files: ["tools/ironman-now.ts"], via: ["tools/race-read.ts"] },
@@ -725,8 +725,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we really need a quicker way to update live swarms and fleets planner and coordinators", source: "owner, 14 messages on 7 days; owner-ideas audit" }],
         words: ["merged code goes live fast and is verified live", "dev-workflow-ci"],
         scope: "The main checkout, local swarm, fleet agent, Fleet Brain, cloud sides, the dashboard and its hosted copy, and the Iron Man live runners.",
-        served: "`packages/fleet/src/live-update.ts` (fast-forward and reload, drains live runs; run by `packages/fleet/src/fleet-agent.ts`); `tools/now.ts` (main checkout against origin/master).",
-        modules: ["packages/fleet/src/live-update.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"],
+        served: "`packages/fleet/src/live-update.ts` (fast-forward and reload, drains live runs); `packages/fleet/src/master-watch.ts` (asks for the head of master every 30 s; run by `packages/fleet/src/fleet-agent.ts`); `packages/fleet/src/git.ts` (the git calls of the update and the fleet sync); `tools/now.ts` (main checkout against origin/master).",
+        modules: ["packages/fleet/src/live-update.ts", "packages/fleet/src/master-watch.ts", "packages/fleet/src/git.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"],
         places: [
             { place: "no automatic check that the merged behaviour ran after reload (live proof is a manual step)", kind: "tool", files: [] },
             { place: "the Iron Man live runner keeps its pinned WORKER_RELEASE until the next stage edge, so a merged fix reaches it late", kind: "tool", files: [] },
@@ -1431,11 +1431,11 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "basically we need all fastest routes of progression mapped and enforced for all accounts, bots and scripts based on the current state of the accounts levels", source: "owner, 4 messages on 4 days; owner-ideas audit" }],
         words: ["progression system: fastest method and best gear for every account", "skilling-methods"],
         scope: "Every account, bot and script that trains a skill.",
-        served: "`packages/planner/src/gear-progression.ts` (`selectProgressiveLoadout`) via `scripts/gear-reconcile.ts` (callers `scripts/aio-skiller.ts`, `scripts/pvp-relog-combat.ts`, `packages/workers/src/quest/legends-prep.ts`); `packages/brain/src/planner.ts` (gear payback, unlock chains); `packages/planner/src/unlock-bill.ts`.",
-        modules: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "scripts/pvp-relog-combat.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"],
+        served: "`packages/planner/src/gear-progression.ts` (`selectProgressiveLoadout`) via `scripts/gear-reconcile.ts` (callers `scripts/aio-skiller.ts`, `packages/workers/src/quest/legends-prep.ts`); `packages/brain/src/planner.ts` (gear payback, unlock chains); `packages/planner/src/unlock-bill.ts`.",
+        modules: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"],
         places: [
-            { place: "packages/workers/src/combat/gear.ts chooses gear by its own code and does not import gear-progression.ts or gear-reconcile.ts (combat workers chickens, melee-gather, magic, ranged, special-mobs use it)", kind: "worker", files: ["packages/workers/src/combat/gear.ts"], via: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "scripts/pvp-relog-combat.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"] },
-            { place: "packages/workers/src/combat/chickens.ts still exists as a training target", kind: "worker", files: ["packages/workers/src/combat/chickens.ts"], via: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "scripts/pvp-relog-combat.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"] },
+            { place: "packages/workers/src/combat/gear.ts chooses gear by its own code and does not import gear-progression.ts or gear-reconcile.ts (combat workers chickens, melee-gather, magic, ranged, special-mobs use it)", kind: "worker", files: ["packages/workers/src/combat/gear.ts"], via: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"] },
+            { place: "packages/workers/src/combat/chickens.ts still exists as a training target", kind: "worker", files: ["packages/workers/src/combat/chickens.ts"], via: ["packages/planner/src/gear-progression.ts", "scripts/gear-reconcile.ts", "scripts/aio-skiller.ts", "packages/workers/src/quest/legends-prep.ts", "packages/brain/src/planner.ts", "packages/planner/src/unlock-bill.ts"] },
             { place: "no live fleet account runs it (87 fleet accounts that hold the owner muster stop file (`.practice/stop-<account>` text \"owner hold: Varrock West bank census (muster)\"; owner decision OD-2 keeps it))", kind: "need-kind", files: [] },
         ],
         check: "bun tools/brief.ts OI-97", next: "packages/workers/src/combat/gear.ts: call selectProgressiveLoadout.",
@@ -2102,7 +2102,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we are still trying to beat the IrnBru's hiscores on all boards for the NEXT ironman run.", source: "owner, 8 messages on 4 days; owner-ideas audit" }],
         words: ["beat IrnBru on every board; compare runs end to end", "ironman-route"],
         scope: "Every Iron Man run against the finished runs' board times.",
-        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
+        served: "`tools/race.ts`, `tools/now.ts` and the dashboard's Race panel give each board of a live run its difference to our best finished run, and the Overall forecast against rank 1 with its usual miss; `tools/race.ts --lost` compares each row of a live or finished run with the best clean pass of all our runs; the board times to beat in the Autonomous Ironman Master Guide; `packages/planner/src/ironman-hiscores.ts`.",
         modules: ["docs/plans/rs-sdk(LostCityRev289_25xXP)Autonomous-Ironman-Master-Guide.md", "packages/planner/src/race-splits.ts", "tools/race.ts", "packages/planner/src/ironman-hiscores.ts"],
         places: [
             { place: "rg \"IrnBru/IronHaggis\" in packages/planner/src and tools finds only tools/route-prewarm.ts", kind: "tool", files: ["tools/route-prewarm.ts"], via: ["packages/planner/src/ironman-hiscores.ts"] },
@@ -2525,7 +2525,6 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/core/src/loot.ts", "packages/core/src/bot/open.ts", "packages/core/src/loot/safety.ts", "packages/core/src/loot/valuation.ts", "packages/core/src/loot-policy.ts"],
         places: [
             { place: "scripts/combat-quest-specialists.ts sets LOOT_WATCH=0", kind: "need-kind", files: ["scripts/combat-quest-specialists.ts"], via: ["packages/core/src/loot.ts", "packages/core/src/bot/open.ts", "packages/core/src/loot/safety.ts", "packages/core/src/loot/valuation.ts", "packages/core/src/loot-policy.ts"] },
-            { place: "scripts/bramble-claim.ts sets LOOT_WATCH=0", kind: "need-kind", files: ["scripts/bramble-claim.ts"], via: ["packages/core/src/loot.ts", "packages/core/src/bot/open.ts", "packages/core/src/loot/safety.ts", "packages/core/src/loot/valuation.ts", "packages/core/src/loot-policy.ts"] },
         ],
         check: "bun tools/brief.ts OI-183", next: "scripts/combat-quest-specialists.ts",
     },
@@ -2734,8 +2733,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "fix the next ironman run plan to use fire on foot", source: "owner, 2 messages on 1 days; owner-ideas audit" }],
         words: ["craft fire runes on foot", "skilling-methods"],
         scope: "The Runecraft rows of the Ironman plan.",
-        served: "`packages/workers/src/runecraft/strict-fire.ts`, used by `scripts/ironman-live-run/plan-stages.ts`.",
-        modules: ["packages/workers/src/runecraft/strict-fire.ts", "scripts/ironman-live-run/plan-stages.ts"],
+        served: "`packages/workers/src/runecraft/strict-fire.ts` (47,403 to 48,588 ticks to 99). The plan row uses the faster loop of UF-26 (about 41,000).",
+        modules: ["packages/workers/src/runecraft/strict-fire.ts"],
         places: [
             { place: "none named by the audit", kind: "need-kind", files: ["packages/workers/src/runecraft/strict-fire.ts"] },
         ],

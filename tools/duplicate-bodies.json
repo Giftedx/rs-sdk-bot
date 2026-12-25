@@ -33,8 +33,7 @@
   "standardArrowTiers",
   "tryCloseBank",
   "tryOpenBank",
-  "watchProductionLife",
-  "writeJsonAtomic"
+  "watchProductionLife"
  ],
  "near": [
   "acquireAccountLeases",
@@ -60,7 +59,6 @@
   "crossedTierBoundary",
   "deliveryRecipientAtBank",
   "deliveryResume",
-  "depositAllInventory",
   "dismissContinueDialogs",
   "drinkOrbEnergy",
   "eatBetweenCasts",
@@ -103,7 +101,6 @@
   "nearestKnownBank",
   "normalizeCompletedQuests",
   "normalizeSkills",
-  "openFreshBank",
   "outboundStart",
   "ownsWearableMeleeWeapon",
   "pack",
@@ -163,7 +160,6 @@
   "walkTarget",
   "walkWaypoints",
   "walkWithFerryFallback",
-  "watchProductionLife",
-  "writeJsonAtomic"
+  "watchProductionLife"
  ]
 }

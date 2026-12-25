@@ -1,5 +1,7 @@
 // Fast-forwards master to origin/master and tells affected fleet daemons to reload cleanly.
-// Usage: bun packages/fleet/src/live-update.ts [--dry]   Env: LIVE_UPDATE=0 turns it off. .practice/stop-live-update pauses it.
+// Usage: bun packages/fleet/src/live-update.ts [--dry] [--head=<commit>]   Env: LIVE_UPDATE=0 turns it off. .practice/stop-live-update pauses it.
+// The fleet agent asks GitHub for the head of master every 30 s (master-watch.ts), gives a new one as --head, and
+// runs this at once. A pass by hand asks GitHub itself, and waits while a different pass updates the checkout.
 // Deploys under a live Ironman run need no pause and no hand timing. Each runner pins the release it loaded
 // (scripts/ironman-live-run/live-runner.ts pinLoadedRelease, packages/core/src/release-pin.ts), so a pull in the middle of
 // a plan row stops no step: the row goes on with the pinned code and logs PLAN_ROW_RELEASE_PINNED. At its own next stage
@@ -14,11 +16,10 @@ import { resolve } from 'node:path';
 import { runLiveUpdateCli } from './live-update/reload';
 
 export type { Dirty, LiveRun, RebasedFiles, UpdateInput } from './live-update/inspect';
+export { GIT_TIMEOUT_MS, gitIn } from './git';
 export {
-    LIVE_UPDATE_GIT_TIMEOUT_MS,
     REBASED_FILE,
     addedPreloads,
-    gitIn,
     importClosure,
     mergeText,
     mergedDeliveryCopies,

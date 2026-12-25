@@ -92,7 +92,7 @@ _Source_: `packages/core/src/haggisgate.ts`, `packages/planner/src/haggis-boards
 The Ironman goal (owner decision OD-1): three strict solo Ironman runs each race all 22 boards at once, all by the official Iron Man rules. MoreHaggis is the official Iron Man run (it holds Iron Man status and appears on the Iron Man hiscores) and is priority 1; it plays a stage only when the stage is ready (reviewed and proved on the unofficial runs). HaggisIron and IronKilt are the unofficial runs, on the all-players boards only: HaggisIron lost its status (`ground_pickup`) and the server marks IronKilt legacy (`markLegacyIronman` in `packages/core/src/ironman-status.ts`). Both must finish, and each failure they show is fixed in shared code before MoreHaggis gets there. A board's time is the logged-in ticks from the first login to the tick that board completes (99 in a skill, every quest for Quest Points), plus six ticks for each relog before that finish. Each logged-in tick counts on every open board. Logged-out time counts on none. The board times of the finished runs IronHaggis and IrnBru are the times to beat.
 Prefer fewer unfinished boards, then a lower sum of the 22 board times. For ties, compare the rank sum, then the combined Overall and Quest Points times, then the last tick. Lower wins at each step.
 _Avoid_: speedrun (for one stage or one skill), finishing time (without naming the board)
-_Source_: [AGENTS.md](AGENTS.md#project-working-guide), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
+_Source_: [AGENTS.md](AGENTS.md#the-board-clock), `packages/planner/src/ironman-model.ts`, `vendor/rs-sdk/server/engine/src/engine/World.ts` (`advancePlaytime`)
 
 **Consumer**:
 The finite route, quest, kit, or live task that uses an upstream build, supply batch, or qualification.
@@ -251,14 +251,9 @@ _Avoid_: daemon, background task
 _Source_: `packages/fleet/src/swarm.ts` (`Job.standing`, `standingEndRetryable`)
 
 **Hand job**:
-A `swarm.json` job that is not an autopilot job of this side and is enabled or has no script. Its accounts are held from Brain planning.
+A `swarm.json` job that is enabled or has no script. Its accounts are held from Brain planning.
 _Avoid_: manual job
 _Source_: `packages/core/src/army-roster.ts` (`handNamed`)
-
-**Autopilot job**:
-A `swarm.json` job that the Brain runtime writes, with `autopilot` set to the side name.
-_Avoid_: Brain job
-_Source_: `packages/fleet/src/swarm.ts` (`Job.autopilot`)
 
 **Reservation**:
 An account hold that keeps recovery, trades and provisioning away from an account. Three predicates make it: a job with no script (`!job.script`), a job goal that matches `fresh.clock`, `24 boards` or `main simultaneous`, and a name list (`haggis` and the specialist boards, in provisioning only). The `Haggis` and `Shaftshooter` jobs have an empty script, so a goal text edit removes no hold from them; a goal text edit can remove the hold of a job that has a script.
@@ -345,8 +340,13 @@ One owner ask. It is an entry of the capability registry (`tools/capability-regi
 _Avoid_: todo, chat vapor (as a file name)
 _Source_: `tools/capability-registry.ts`, `tools/capability-owner-ideas.ts`, `research/owner-requests.md`
 
+**Need**:
+One thing that needs a person or an agent now: what is wrong, then what to do. `needs()` builds the list, the costliest first. The first lines of `bun tools/now.ts` and the dashboard's Command centre show the same list.
+_Avoid_: alert (the `alerts` line of `bun tools/now.ts --all` is another list)
+_Source_: `packages/core/src/needs.ts`, `packages/core/src/need-facts.ts`
+
 **Status check**:
-`bun tools/now.ts`: free memory, stop files, controllers, heavy jobs, Fleet Brain chains, alerts and the checkouts against `origin/master`. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
+`bun tools/now.ts`: the needs, then one line for each subject: the live Iron Man run, the controllers, free memory, heavy jobs, stop files, the swarm and its jobs, Fleet Brain, open pull requests and the main checkout. `--all` prints every detail. For one live Ironman account, read the status file with `scripts/ironman-live-run/live-watch.ts` and the stage table with `scripts/ironman-live-run/stage-table.ts`. The dashboard shows the same status files.
 _Avoid_: monitor (for this tool: `scripts/monitor.ts` is the swarm watchdog)
 _Source_: `tools/now.ts`, `scripts/ironman-live-run/live-watch.ts`
 
@@ -437,13 +437,18 @@ The mean difference between the Overall forecast and the later finish, over our 
 _Avoid_: error bar, confidence
 _Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
 
+**Best clean pass**:
+The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
+_Avoid_: gold split, sum of best segments
+_Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
+
 **Board-ticks**:
 The cost of a logged-in tick on the multi-hiscore clock: one tick for each open board, plus 6 for each open board at each relog. The sum over a run is the score of the plan. A wasted tick early in the run costs up to 21 board-ticks.
 _Avoid_: ticks (when the board count matters)
-_Source_: [AGENTS.md](AGENTS.md#project-working-guide), `scripts/ironman-live-run/stage-table.ts`
+_Source_: [AGENTS.md](AGENTS.md#the-board-clock), `scripts/ironman-live-run/stage-table.ts`
 
 **Iron Man boards**:
-The server's hiscore boards with the Iron Man filter: Overall, the 20 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `tools/now.ts` prints the ranks in its `ironman-boards` lines.
+The server's hiscore boards with the Iron Man filter: Overall, the 20 skills and Quest Points, each listing only the accounts that the server holds as Iron Man. A row's time is the account's board time when it reached its level. `bun tools/now.ts --all` prints the ranks in its `ironman-boards` lines.
 _Avoid_: hiscores (when the all-players boards are meant)
 _Source_: `packages/planner/src/ironman-hiscores.ts`, `tools/ironman-boards.ts`
 

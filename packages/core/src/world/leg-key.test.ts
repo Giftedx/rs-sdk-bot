@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { legCache, type LegCache } from '../leg-cache';
 import { loadPathfinding } from '../pathcache';
 import { createWorld, rsPathLength, type Account, type DoorBlock, type PathLength, type Tile, type World } from '../world';
-// A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
+// A test beside the world submodules may import one of them; other files use the facade (package-dag.test.ts).
 import { boxKey, changeBuilder, CHUNK_SHIFT, hintLengths, legKey, PATH_MARGIN, withHint, type ChangeTable } from './leg-key';
 
 test('a box key names the changes in the chunks the box touches, in any order, over several tables', () => {

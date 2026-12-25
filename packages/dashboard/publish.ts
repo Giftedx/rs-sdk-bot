@@ -11,11 +11,12 @@
 // passes verifyStaticBundle, and read the Pages build of each push PAGES_CHECK_MS later (checkPages); apply the
 // commands the owner committed under commands/ on main (packages/dashboard/publish-commands.ts): the local
 // console's own actions replay into the dashboard's /api/control, the fleet actions go through the stop files.
-import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,renameSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
 import {syncSiteFiles} from './site-files';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
+import {writeAtomicFile} from '../core/src/atomic-file';
 import {pidStartedAfter} from '../core/src/proc';
 import {ensureLiveProcessPriority} from '../core/src/process-priority';
 import {expandQuests} from './quest-pack';
@@ -40,7 +41,7 @@ const DASH=`http://127.0.0.1:${Number(process.env.DASH_PORT??3100)}`;
 const LOG=join(prac,'dashboard-publish.log'),LOG_DIRECT=process.env.PUBLISH_LOG_DIRECT==='1';
 const log=(line:string)=>{if(LOG_DIRECT){try{appendFileSync(LOG,line+'\n');return;}catch{/* stdout below */}}console.log(line);};
 const alive=(pid:number)=>{try{process.kill(pid,0);return true;}catch{return false;}};
-const writeAtomic=(f:string,data:string|Uint8Array)=>{mkdirSync(resolve(f,'..'),{recursive:true});writeFileSync(f+'.tmp',data);renameSync(f+'.tmp',f);};
+const writeAtomic=(f:string,data:string|Uint8Array)=>writeAtomicFile(f,data,{ensureDir:true});
 // A git push on a dead socket can hold for ten minutes or more, and every later publication waits behind it. A normal
 // push takes about 15 s. The kill takes the whole tree: git's transport helpers hold the output pipes open.
 const RUN_LIMIT_MS=120_000,CLONE_LIMIT_MS=600_000;
@@ -288,12 +289,18 @@ async function pollCommands(now:number,_nonce:string|null):Promise<number>{
  return applied;
 }
 
-let lastSitePush=0,lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
+// The time of the last site push stays on disk, so a publisher that starts again waits out the period of that push.
+const SITE_PUSH_FILE=join(DIR,'site-push-at');
+export function sitePushAt(file:string,now=Date.now()):number{
+ try{const at=Number(readFileSync(file,'utf8'));return at>0&&at<=now?at:0;}catch{return 0;}
+}
+let lastSitePush=sitePushAt(SITE_PUSH_FILE),lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
 let pagesWatch:PagesWatch|null=null;
 export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
 const ASSET_PREFIX_PLACEHOLDERS=new Set(['rl-','skill-','spell-','prayer-']);
-const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt'];
+/** The files that scripts/import-page.ts of the hosted repositories copies out of this folder, with client-assets/. */
+export const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','race.js','race.css','items.json','RUNELITE-LICENSE.txt'];
 
 export function verifyStaticBundle(
  dir:string,
@@ -524,7 +531,7 @@ async function cycle(){
    if(names)generated.set('api/our-names',Buffer.from(names));
    const sync=syncSiteFiles(source,site,generated);
    note+=` written=${sync.written} removed=${sync.removed}`;
-   const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;
+   const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;writeAtomic(SITE_PUSH_FILE,String(now));
    if(result==='pushed'||result==='unchanged'){lastPublic={stable:withoutClocksHashValue(pubObj),at:now};deployedPage=page;}
    if(result==='pushed'){
     const head=await git(site,'rev-parse','HEAD');

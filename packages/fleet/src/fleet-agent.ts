@@ -1,11 +1,13 @@
 // Fleet agent daemon: syncs fleet-data, invokes live-update, refreshes market caches,
 // clears stale swarm stops when accounts are offline, and launches due cross-side trades.
+// The live update runs beside the passes below (master-watch.ts), so a slow sync delays no merge.
 // Usage: bun packages/fleet/src/fleet-agent.ts [--daemon] [--once]
 import { spawn } from 'node:child_process';
 import { appendFileSync, closeSync, existsSync, openSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { controllerNamed, leaseHolder, releaseLease, renewLease, saveLaunch, takeLease } from '../../core/src/controllers';
 import { FLEET_DIR, loadOwners, mySide, sideOf } from '../../core/src/fleet';
+import { fleetGitWindowAsync } from '../../core/src/fleet-lease';
 import { fleetTradeClaimRefusal, isFleetSwarmClaim, readHeldFleetAccountClaims, type FleetAccountClaim, type FleetTradeClaim } from '../../core/src/fleet-trade-claim';
 import { validOrder, type Order, type Receipt, type TradeRole } from '../../core/src/fleet-trade-settlement';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
@@ -13,12 +15,15 @@ import { reloadDue, respawnDaemon } from '../../core/src/live-reload';
 import { BIDS_FILE, MARKET_CACHE_MS, MARKET_FILE } from '../../core/src/market-cache';
 import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
-import { ensureLiveProcessPriority } from '../../core/src/process-priority';
+import { ensureLiveProcessPriority, keepTreePriority } from '../../core/src/process-priority';
 import { lastResult } from '../../core/src/run-child';
+import { maskSecrets } from '../../core/src/url-mask';
 import { cachedReleaseFor } from '../../core/src/worker-release';
 import type { RawWorkerExitInput } from '../../brain/src/outcome-classifier';
+import { GIT_TIMEOUT_MS, LS_MASTER, masterCommit } from './git';
 import { InfraCircuitBreaker, classifyInfraFault, type InfraProceedCheck } from './infra-circuit-breaker';
 import { drainedFiles, readPendingUpdate } from './live-update/pending';
+import { MASTER_POLL_MS, watchMaster } from './master-watch';
 import { clearSwarmStop, SWARM_STOP, swarmWroteStop, writeSwarmStop } from './swarm-stop';
 import { brainBusyAccounts, buildOrderPicker, readAgentJobs, swarmBusy } from './trade-plan';
 import { tradePreflight } from './trade-preflight';
@@ -55,6 +60,8 @@ export async function runAgentSubprocess(
         windowsHide: true,
         detached: process.platform !== 'win32',
     });
+    // The live update and the fleet sync wait for many short git processes. A full CPU starves those at normal priority.
+    const stopPriority = keepTreePriority(p.pid);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<null>(done => {
         timer = setTimeout(() => {
@@ -65,7 +72,7 @@ export async function runAgentSubprocess(
     const res = await Promise.race([
         Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]),
         deadline,
-    ]);
+    ]).finally(stopPriority);
     if (timer) clearTimeout(timer);
     if (!res) {
         return { stdout: '', stderr: `subprocess timed out after ${Math.round(timeoutMs / 1000)}s`, exitCode: null, timedOut: true };
@@ -572,9 +579,12 @@ export function queueTradeNoRoute(o: {
     }
 }
 
-export function syncResult(out: string, exitCode: number | null): string {
+// The result of a child of this agent: its own RESULT line, else its exit code and its error or last line.
+export function agentResult(name: string, out: string, exitCode: number | null): string {
     const line = lastResult(out);
-    return line === 'RESULT fail no result' ? `RESULT fail fleet-sync exit ${exitCode}` : line;
+    if (line !== 'RESULT fail no result') return line;
+    const lines = maskSecrets(out).split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    return [`RESULT fail ${name}${exitCode === null ? '' : ` exit ${exitCode}`}`, (lines.findLast(l => /^error: /.test(l)) ?? lines.at(-1))?.slice(0, 200)].filter(Boolean).join(': ');
 }
 
 const procCmdline = (pid: number): string | undefined => { try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8'); } catch { return undefined; } };
@@ -673,24 +683,55 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             );
             const combined = `${p.stdout}${p.stderr}`;
             recordAgentInfraResult(infraBreaker, combined, p.exitCode);
-            log(`FLEET_AGENT sync ${syncResult(combined, p.exitCode)} at ${new Date().toISOString()}`);
+            log(`FLEET_AGENT sync ${agentResult('fleet-sync', combined, p.exitCode)} at ${new Date().toISOString()}`);
         })().finally(() => { syncInFlight = null; });
         return syncInFlight;
     };
     const startedAt = Date.now();
     let lastFullSyncAt = 0;
     let wakeRequested = false;
+    let leaseLost = false;
     let marketRefresh: ReturnType<typeof spawn> | null = null;
+    const updates = watchMaster({
+        held: () => stopping || leaseLost || shouldGateAgentSyncOnInfra(infraBreaker.canProceed()),
+        head: async () => {
+            const commit = masterCommit(await fleetGitWindowAsync(base, 'git ls-remote', GIT_TIMEOUT_MS)([...LS_MASTER]));
+            if (!commit) throw Error('origin has no master branch');
+            return commit;
+        },
+        update: async head => {
+            const p = await runAgentSubprocess(
+                [process.execPath, '--smol', 'packages/fleet/src/live-update.ts', ...(head ? [`--head=${head}`] : [])],
+                base,
+                leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
+                AGENT_SUBPROCESS_TIMEOUT_MS,
+            );
+            const out = `${p.stdout}${p.stderr}`;
+            if (p.exitCode !== 0) recordAgentInfraResult(infraBreaker, out, p.exitCode);
+            return agentResult('live-update', out, p.exitCode);
+        },
+        log: line => log(`FLEET_AGENT ${line} at ${new Date().toISOString()}`),
+        passMs: CYCLE,
+    });
+    if (!once) void (async () => {
+        for (;;) {
+            try { await updates.poll(); } catch (error) { log(`FLEET_AGENT live-update pass failed: ${String(error).slice(0, 200)} at ${new Date().toISOString()}`); }
+            await Bun.sleep(MASTER_POLL_MS);
+        }
+    })();
+    // A live update that still runs has files to move after its reload mark (the SDK), so the agent waits for its end.
+    const reloadNow = () => !once && !running.size && !updates.busy() && reloadDue(base, 'fleet-agent', startedAt);
     for (;;) {
         // While a signal stop waits for the trades, the agent starts nothing, and it does not update or respawn itself.
         if (stopping) { await Bun.sleep(1_000); continue; }
-        if (!renewLease(lock)) {
+        leaseLost = !renewLease(lock);
+        if (leaseLost) {
             log(`FLEET_AGENT lost its lease to another agent${running.size ? ': it ends when its trade ends' : ''} at ${new Date().toISOString()}`);
             if (!running.size) process.exit(0);
             await Bun.sleep(60_000);
             continue;
         }
-        if (!once && !running.size && reloadDue(base, 'fleet-agent', startedAt)) {
+        if (reloadNow()) {
             release();
             // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
             process.env[AGENT_LOG_DIRECT] = '1';
@@ -708,29 +749,11 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
         const syncIntervalMs = running.size > 0 ? 60_000 : CYCLE;
         const dueFullSync = once || lastFullSyncAt === 0 || Date.now() - lastFullSyncAt >= syncIntervalMs;
         if (dueFullSync) {
-            const update = await runAgentSubprocess(
-                [process.execPath, '--smol', 'packages/fleet/src/live-update.ts'],
-                base,
-                leanBunEnv({ ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'Never' }),
-                AGENT_SUBPROCESS_TIMEOUT_MS,
-            );
-            const updateOut = `${update.stdout}${update.stderr}`;
-            const updateLine = lastResult(updateOut);
-            if (update.exitCode !== 0) recordAgentInfraResult(infraBreaker, updateOut, update.exitCode);
-            if (!/ live-update (?:none|off|paused)/.test(updateLine)) log(`FLEET_AGENT ${updateLine} at ${new Date().toISOString()}`);
-            if (!renewLease(lock)) continue;
+            if (once) await updates.pass();
             if (!once && !marketRefresh && marketStale(base)) {
                 marketRefresh = spawn(process.execPath, ['--smol', join(base, 'scripts', 'market-cache.ts')], { cwd: base, env: leanBunEnv(process.env), windowsHide: true, stdio: 'ignore' });
                 marketRefresh.on('exit', () => { marketRefresh = null; });
                 marketRefresh.on('error', () => { marketRefresh = null; });
-            }
-            if (!once && !running.size && reloadDue(base, 'fleet-agent', startedAt)) {
-                release();
-                // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
-                process.env[AGENT_LOG_DIRECT] = '1';
-                const pid = respawnDaemon(base, [join(base, 'scripts', 'fleet-agent.ts')], logFile);
-                log(`FLEET_AGENT reload after a live update: successor pid ${pid}`);
-                process.exit(0);
             }
             await sync();
             lastFullSyncAt = Date.now();
@@ -841,7 +864,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             maxWaitMs,
             pollMs: LOCAL_ORDER_POLL_MS,
             initialFingerprint: ordersDirFingerprint(dir),
-            shouldWake: () => stopping || wakeRequested,
+            shouldWake: () => stopping || wakeRequested || reloadNow(),
         });
         if (wakeReason === 'order') log(`FLEET_AGENT wake: local orders changed at ${new Date().toISOString()}`);
     }

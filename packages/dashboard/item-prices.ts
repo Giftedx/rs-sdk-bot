@@ -69,15 +69,16 @@ export function itemPrice(prices: ItemPrices, item: PriceIdentity | string | nul
 }
 
 // Project only identities already visible to the consumer. Name aliases never reveal which bank-only IDs were held.
+// The names are sorted, so the same items in another order give the same text and a stream does not send them again.
 export function projectItemPrices(prices: ItemPrices, visible: readonly (PriceIdentity | string)[]): ItemPrices {
-    const out: ItemPrices = { byId: {}, byName: {} };
+    const out: ItemPrices = { byId: {}, byName: {} }, names = new Set<string>();
     for (let i = 0; i < visible.length; i++) {
         const item = visible[i]!;
         const id = priceItemId(item), name = priceName(typeof item === 'string' ? item : item?.name), value = itemPrice(prices, item);
         if (id !== null && value) out.byId[id] = value;
-        if (name && prices.byName[name]) out.byName[name] = prices.byName[name]!;
-        const valName = value ? priceName(value.name) : '';
-        if (valName && valName !== name && prices.byName[valName]) out.byName[valName] = prices.byName[valName]!;
+        names.add(name);
+        if (value) names.add(priceName(value.name));
     }
+    for (const name of [...names].sort()) if (name && prices.byName[name]) out.byName[name] = prices.byName[name]!;
     return out;
 }

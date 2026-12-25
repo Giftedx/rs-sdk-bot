@@ -215,7 +215,7 @@ export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<R
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
     if (!Number.isSafeInteger(laws) || laws < 0 || laws > 500) throw Error(`LAWS=${env.LAWS}: expected 0..500`);
-    const held = parseRunesHeld(env.RUNES_HELD);
+    const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
     return { alch: env.ALCH === '1', laws, held };
@@ -236,15 +236,20 @@ export function guildAlchPlan(own: (id: number) => number, gear: ReturnType<type
     }).filter(i => i.count > 0);
 }
 
-/** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). */
+/** The runes short of the order, laws first: a missing law costs the most ticks (craft-flax: 20 a law). The Runecraft loop
+ *  makes its own laws and cannot start without the staff and the air runes, so its order puts the laws last. */
 export function guildRunesShort(own: (id: number) => number, o: Pick<GuildRunesOrder, 'laws' | 'held'>): { id: number; short: number }[] {
-    return [[LAW_RUNE, o.laws] as const, ...Object.entries(o.held).map(([id, n]) => [Number(id), n] as const)]
+    const held = Object.entries(o.held).map(([id, n]) => [Number(id), n] as const).sort((a, b) => Number(b[0] in GUILD_STAFF) - Number(a[0] in GUILD_STAFF));
+    const law = [LAW_RUNE, o.laws] as const;
+    return (held[0] && held[0][0] in GUILD_STAFF ? [...held, law] : [law, ...held])
         .map(([id, n]) => ({ id, short: n - own(id) })).filter(l => l.short > 0);
 }
 
 /** The default count of a rune in the store (magic_guild.inv magicguildshop): laws, natures, deaths and chaos 1,000, the others 3,000. */
-const guildStock = (id: number) => [LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000;
-const guildPrice = (id: number, stock: number) => shopUnitPrice(LUNDAIL_SHELF[id]!.cost, 1000, 10, stock, guildStock(id));
+/** The store's staff of water pays the water runes of the Runecraft loop. */
+const GUILD_STAFF: Readonly<Record<number, { cost: number; base: number }>> = { 1383: { cost: 1500, base: 2 } };
+const guildStock = (id: number) => GUILD_STAFF[id]?.base ?? ([LAW_RUNE, NATURE_RUNE, 560, 562].includes(id) ? 1000 : 3000);
+const guildPrice = (id: number, stock: number) => shopUnitPrice((GUILD_STAFF[id] ?? LUNDAIL_SHELF[id]!).cost, 1000, 10, stock, guildStock(id));
 
 /** The coins that `lines` cost from a store shelf with `laws` law runes and a full count of the others. */
 export function guildRunesCost(lines: readonly { id: number; short: number }[], laws = guildStock(LAW_RUNE)): number {
@@ -361,7 +366,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [RUNES_HELD=<id>:<count>,...]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);

@@ -4,15 +4,9 @@ import { mkdtempSync, mkdirSync, rmSync, unlinkSync, utimesSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { questDefinitions } from '../../core/src/quest-status';
-import {
-    createDefaultWorkerRegistry,
-    emitRunOutcome,
-    formatRunOutcomeLine,
-    resolveWorkerModule,
-    runOutcomeToResultLine,
-    stageAtBank,
-    UNIFIED_WORKER_IDS,
-} from '../src';
+import { createDefaultWorkerRegistry, resolveWorkerModule, UNIFIED_WORKER_IDS } from '../src/registry';
+import { stageAtBank } from '../src/shared/bank-staging';
+import { emitRunOutcome, formatRunOutcomeLine, runOutcomeToResultLine } from '../src/shared/run-outcome';
 import { nativeArrowDetail } from '../src/bank-artisan/fletching';
 import { inventoryRecipes, runInventoryBank } from '../src/bank-artisan/crafting-production';
 import { artisanPreflight } from '../src/bank-artisan/preflight';

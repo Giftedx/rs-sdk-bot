@@ -15,17 +15,17 @@ test('remote route staging honors published owner holds without discarding the m
     const stage = () => {
         const donors = stageDonorRows(rows, side, options);
         return planStage([{ item: 'oak logs', count: 10 }], item => heldCount(rows[0], item), item => donors
-            .map(r => ({ name: r.name, count: heldCount(r, item), busy: false })), false);
+            .map(r => ({ name: r.name, count: heldCount(r, item), busy: false })));
     };
     try {
         writeFileSync(file, JSON.stringify(card));
         expect(stageDonorRows(rows, side, options).map(r => r.name)).toEqual(['Free']);
         expect(stage().held).toEqual([{ item: 'oak logs', count: 5 }]);
-        expect(stage().orders).toEqual([{ from: 'Free', item: 'oak logs', count: 5, busy: false }]);
+        expect(stage().orders).toEqual([{ from: 'Free', item: 'oak logs', count: 5 }]);
         expect(rows[0]!.name).toBe('Haggis');
         expect(stageDonorRows(rows, side, { ...options, localSide: side }).map(r => r.name)).toEqual(['Paused', 'Dead', 'Free']);
         writeFileSync(file, JSON.stringify({ ...card, stopped: true }));
-        expect(stage().orders).toEqual([]); expect(stage().short).toEqual([{ item: 'oak logs', count: 5, blocked: [] }]);
+        expect(stage().orders).toEqual([]); expect(stage().short).toEqual([{ item: 'oak logs', count: 5, busy: [] }]);
         writeFileSync(file, JSON.stringify({ ...card, side: 'other-side', stopped: true }));
         expect(stageDonorRows(rows, side, options).map(r => r.name)).toEqual(['Paused', 'Dead', 'Free']);
         rmSync(file);
@@ -36,23 +36,22 @@ test('remote route staging honors published owner holds without discarding the m
 test('route donor availability follows current enabled jobs instead of older published jobs', () => {
     const base = mkdtempSync(join(tmpdir(), 'route-stage-jobs-')), fleetDir = join(base, 'fleet'), side = 'cloud';
     mkdirSync(join(fleetDir, 'plans'), { recursive: true });
-    const published = [{ account: 'Disabled', script: 'scripts/goldfarm.ts', enabled: true },
-        { account: 'Enabled', script: 'scripts/goldfarm.ts', enabled: false, autopilot: side }];
+    const published = [{ account: 'Ended', script: 'scripts/goldfarm.ts', enabled: true },
+        { account: 'Enabled', script: 'scripts/goldfarm.ts', enabled: false }];
     try {
         writeFileSync(join(fleetDir, 'plans/cloud.json'), JSON.stringify({ side, jobs: published }));
         writeFileSync(join(base, 'swarm.json'), JSON.stringify({ maxBots: 3, jobs: [
-            { account: 'Disabled', script: 'scripts/goldfarm.ts', enabled: false, autopilot: side },
             { account: 'Enabled', script: 'scripts/goldfarm.ts', enabled: true },
             { account: 'Running', script: 'scripts/quest-chain.ts', enabled: true },
         ] }));
         const options = { base, fleetDir, localSide: side }, jobs = stageJobs(side, options);
-        const busy = swarmBusy(jobs), owned = swarmBusy(jobs.filter(j => typeof j.autopilot === 'string'));
-        expect([...busy].sort()).toEqual(['enabled', 'running']); expect([...owned]).toEqual([]);
-        expect(heldBack('Disabled', jobs, undefined)).toBeUndefined();
+        const busy = swarmBusy(jobs);
+        expect([...busy].sort()).toEqual(['enabled', 'running']);
+        expect(heldBack('Ended', jobs, undefined)).toBeUndefined();
         expect(jobs.find(j => j.account === 'Running').script).toBe('scripts/quest-chain.ts');
-        const staged = planStage([{ item: 'oak logs', count: 10 }], () => 0, () => ['Disabled', 'Enabled', 'Running']
-            .map(name => ({ name, count: 10, busy: busy.has(name.toLowerCase()), blocked: busy.has(name.toLowerCase()) && !owned.has(name.toLowerCase()) })), true);
-        expect(staged.orders).toEqual([{ from: 'Disabled', item: 'oak logs', count: 10, busy: false }]);
+        const staged = planStage([{ item: 'oak logs', count: 10 }], () => 0, () => ['Ended', 'Enabled', 'Running']
+            .map(name => ({ name, count: 10, busy: busy.has(name.toLowerCase()) })));
+        expect(staged.orders).toEqual([{ from: 'Ended', item: 'oak logs', count: 10 }]);
         expect(staged.short).toEqual([]);
         expect(stageJobs(side, { ...options, localSide: 'local' })).toEqual(published);
     } finally { rmSync(base, { recursive: true, force: true }); }
@@ -87,7 +86,7 @@ test('route availability follows the cloud handoff plan selected by SWARM_PLAN o
     try {
         writeFileSync(join(fleetDir, 'plans/cloud.json'), JSON.stringify({ side, jobs: published }));
         writeFileSync(join(base, 'swarm.json'), JSON.stringify({ maxBots: 3, jobs: [{ account: 'RootOnly', script: 'scripts/goldfarm.ts', enabled: false }] }));
-        writeFileSync(custom, JSON.stringify({ maxBots: 3, jobs: [{ account: 'CloudDonor', script: 'scripts/goldfarm.ts', enabled: true, autopilot: side },
+        writeFileSync(custom, JSON.stringify({ maxBots: 3, jobs: [{ account: 'CloudDonor', script: 'scripts/goldfarm.ts', enabled: true },
             { account: 'Worker', script: 'scripts/quest-chain.ts', enabled: true }] }));
         process.env.SWARM_PLAN = custom;
         const jobs = stageJobs(side, options);
@@ -118,10 +117,10 @@ test('route staging orders only the remaining stock from current local observati
         const rows = stageObservations(side, server, { base, fleetDir, owners, localSide: side });
         const receiver = rows.find(r => r.name === 'Haggis');
         const staged = planStage([{ item: 'oak logs', count: 50 }], item => heldCount(receiver, item),
-            item => rows.filter(r => r.name !== 'Haggis').map(r => ({ name: r.name, count: heldCount(r, item), busy: false })), false);
+            item => rows.filter(r => r.name !== 'Haggis').map(r => ({ name: r.name, count: heldCount(r, item), busy: false })));
         expect(receiver).toMatchObject({ at: 200, bankAt: 50 });
         expect(staged.held).toEqual([{ item: 'oak logs', count: 30 }]);
-        expect(staged.orders).toEqual([{ from: 'Donor', item: 'oak logs', count: 20, busy: false }]);
+        expect(staged.orders).toEqual([{ from: 'Donor', item: 'oak logs', count: 20 }]);
         expect(staged.short).toEqual([]);
     } finally { rmSync(base, { recursive: true, force: true }); }
 });
@@ -151,29 +150,23 @@ test('route staging uses canonical adoption fallback and excludes foreign, pract
     } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
-test('free holders give first, then the largest busy stock; the held count is not ordered', () => {
+test('the largest stock gives first; the held count is not ordered', () => {
     const holders = (item: string) => item === 'magic logs'
-        ? [{ name: 'OreElse', count: 107, busy: true }, { name: 'Bigchopper', count: 20, busy: false }] : [];
-    const plan = planStage([{ item: 'magic logs', count: 110 }], () => 3, holders, true);
+        ? [{ name: 'Bigchopper', count: 20, busy: false }, { name: 'OreElse', count: 107, busy: false }] : [];
+    const plan = planStage([{ item: 'magic logs', count: 120 }], () => 3, holders);
     expect(plan.held).toEqual([{ item: 'magic logs', count: 3 }]);
     expect(plan.orders).toEqual([
-        { from: 'Bigchopper', item: 'magic logs', count: 20, busy: false },
-        { from: 'OreElse', item: 'magic logs', count: 87, busy: true },
+        { from: 'OreElse', item: 'magic logs', count: 107 },
+        { from: 'Bigchopper', item: 'magic logs', count: 10 },
     ]);
     expect(plan.short).toEqual([]);
 });
 
-test('without --allow-busy a busy holder gives nothing and the rest is short', () => {
-    const plan = planStage([{ item: 'magic logs', count: 107 }], () => 0, () => [{ name: 'OreElse', count: 107, busy: true }], false);
-    expect(plan.orders).toEqual([]);
-    expect(plan.short).toEqual([{ item: 'magic logs', count: 107, blocked: [] }]);
-});
-
-test('a holder in a job that the autopilot does not own never gives, and the short line names it', () => {
-    const holders = () => [{ name: 'Woodpecker', count: 50, busy: true, blocked: true }, { name: 'OreElse', count: 20, busy: true }];
-    const plan = planStage([{ item: 'logs', count: 30 }], () => 0, holders, true);
-    expect(plan.orders).toEqual([{ from: 'OreElse', item: 'logs', count: 20, busy: true }]);
-    expect(plan.short).toEqual([{ item: 'logs', count: 10, blocked: ['Woodpecker'] }]);
+test('a holder with an enabled job never gives, and the short line names it', () => {
+    const holders = () => [{ name: 'Woodpecker', count: 50, busy: true }, { name: 'OreElse', count: 20, busy: false }];
+    const plan = planStage([{ item: 'logs', count: 30 }], () => 0, holders);
+    expect(plan.orders).toEqual([{ from: 'OreElse', item: 'logs', count: 20 }]);
+    expect(plan.short).toEqual([{ item: 'logs', count: 10, busy: ['Woodpecker'] }]);
 });
 
 test('item lines and snapshot counts', () => {
@@ -206,17 +199,15 @@ test('a held trade claim of another order holds the account', () => {
     expect(orderInWay([], [], 'Shaftmaker', 1, claims)).toBeUndefined();
 });
 
-test('an owner stop file, a reservation or a hand job holds an account back from giving', () => {
+test('an owner stop file, a reservation or a disabled job holds an account back from giving', () => {
     const jobs = [
         { account: 'Mightyrod', script: '', enabled: false },
         { account: 'WeeQuickie', script: 'scripts/firemaking-order.ts', enabled: false },
-        { account: 'OreElse', script: 'scripts/goldfarm.ts', enabled: true, autopilot: 'local' },
-        { account: 'Shaftmaker', script: 'scripts/aio-market.ts', enabled: false, autopilot: 'local' },
+        { account: 'OreElse', script: 'scripts/goldfarm.ts', enabled: true },
     ];
     expect(heldBack('Mightyrod', jobs, undefined)).toBe('reserved (a job with no script)');
-    expect(heldBack('WeeQuickie', jobs, undefined)).toBe('hand job (disabled, not an autopilot job)');
+    expect(heldBack('WeeQuickie', jobs, undefined)).toBe('disabled job (a hold)');
     expect(heldBack('OreElse', jobs, undefined)).toBeUndefined();
-    expect(heldBack('Shaftmaker', jobs, undefined)).toBeUndefined();
     expect(heldBack('Bigchopper', jobs, 'session: owner pause for a dagger gang pilot\n')).toBe('owner stop file');
     expect(heldBack('Bigchopper', jobs, 'swarm')).toBeUndefined();
     expect(heldBack('Bigchopper', jobs, undefined)).toBeUndefined();
@@ -224,15 +215,15 @@ test('an owner stop file, a reservation or a hand job holds an account back from
 
 test('each giver gets one order with all its lines, split at one trade window', () => {
     const groups = groupOrders([
-        { from: 'Abracadickra', item: 'Sapphire ring', count: 40, busy: false },
-        { from: 'Balls', item: 'Fire rune', count: 80, busy: true },
-        { from: 'abracadickra', item: 'Cosmic rune', count: 74, busy: false },
+        { from: 'Abracadickra', item: 'Sapphire ring', count: 40 },
+        { from: 'Balls', item: 'Fire rune', count: 80 },
+        { from: 'abracadickra', item: 'Cosmic rune', count: 74 },
     ]);
     expect(groups).toEqual([
-        { from: 'Abracadickra', lines: [{ item: 'Sapphire ring', count: 40 }, { item: 'Cosmic rune', count: 74 }], busy: false },
-        { from: 'Balls', lines: [{ item: 'Fire rune', count: 80 }], busy: true },
+        { from: 'Abracadickra', lines: [{ item: 'Sapphire ring', count: 40 }, { item: 'Cosmic rune', count: 74 }] },
+        { from: 'Balls', lines: [{ item: 'Fire rune', count: 80 }] },
     ]);
-    const many = groupOrders(Array.from({ length: 30 }, (_, i) => ({ from: 'Balls', item: `Item ${i}`, count: 1, busy: false })));
+    const many = groupOrders(Array.from({ length: 30 }, (_, i) => ({ from: 'Balls', item: `Item ${i}`, count: 1 })));
     expect(many.map(g => g.lines.length)).toEqual([28, 2]);
 });
 

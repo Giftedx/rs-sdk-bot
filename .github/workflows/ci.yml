@@ -58,7 +58,7 @@ on:
         required: false
         default: ''
       route_args:
-        description: Route arguments or --probe <stage> --hydrate-run <traced Ironman run id>
+        description: Route arguments, --probe <stage> --hydrate-run <traced Ironman run id>, or the --probe-cuts arguments of tools/cut-sweep.ts
         type: string
         required: false
         default: ''
@@ -481,7 +481,7 @@ jobs:
   # Dispatch: gh workflow run CI --ref <branch> -f measure_script=scripts/measure/route-memory.ts
   # A probe uses a verified checkpoint from the specified run. Never publish its trace as a route-chain result.
   route-probe:
-    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && contains(inputs.route_args, '--probe')
+    if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && contains(inputs.route_args, '--probe') && !contains(inputs.route_args, '--probe-cuts')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -548,6 +548,50 @@ jobs:
           path: .practice/route-chain/probes/
           include-hidden-files: true
           if-no-files-found: error
+          retention-days: 7
+  # Plan rows stopped part-way and entered again (tools/cut-sweep.ts), from the start saves of a traced rehearsal. The
+  # shards share the cuts of one sweep, and each shard plays its cuts one engine at a time.
+  route-cuts:
+    if: github.event_name == 'workflow_dispatch' && inputs.route_chain == 'ironman-plan-stages' && contains(inputs.route_args, '--probe-cuts')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: ${{ fromJSON(format('[{0}]', inputs.bench_seeds || '7')) }}
+        shard: ${{ fromJSON(contains(inputs.route_args, '--shards 16') && '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]' || contains(inputs.route_args, '--shards 8') && '[0,1,2,3,4,5,6,7]' || contains(inputs.route_args, '--shards 4') && '[0,1,2,3]' || contains(inputs.route_args, '--shards 2') && '[0,1]' || '[0]') }}
+    name: route-cuts s${{ matrix.seed }} ${{ matrix.shard }}
+    env:
+      SEED: ${{ matrix.seed }}
+      SHARD: ${{ matrix.shard }}
+      SWEEP: ${{ inputs.route_args }}
+      IRONMAN_PLAN_ACCOUNT: ${{ inputs.plan_account }}
+      IRONMAN_PUBLIC_PLAN: ${{ inputs.public_plan }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.bench_ref }}
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-practice
+      - name: Fetch the traced rehearsal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun tools/cut-sweep.ts --route-args "$SWEEP" --seeds "$SEED" --fetch "$RUNNER_TEMP/rehearsal"
+      - name: Stop each row part-way and enter it again
+        run: bun tools/cut-sweep.ts --route-args "$SWEEP" --seeds "$SEED" --shard "$SHARD" --dir "$RUNNER_TEMP/rehearsal/seed-$SEED"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: route-cuts-s${{ matrix.seed }}-${{ matrix.shard }}-${{ github.sha }}
+          path: |
+            .practice/cut-sweep/
+            .practice/route-chain/probes/
+          include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
   # A route as a chain of lockstep segments (scripts/measure/route-chain.ts), one runner per seed. The segment cache
   # (end save and result of each segment, keyed by its code and start state) carries over from the last run of the same
@@ -945,7 +989,6 @@ jobs:
     env:
       TEST_SHARDS_JUNIT: .practice/test-times/junit
       FAST_TSC_BUILDINFO: ${{ matrix.role == 'typecheck' && '.practice/cache/ci.tsbuildinfo' || '' }}
-      FAST_TSC_NATIVE: ${{ matrix.role == 'typecheck' && '1' || '' }}
       CI_HEADLESS_TESTS: ${{ matrix.tests != '' }}
     # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-9 each run an eighth of the test files
     # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 10 runs the remaining checks in parallel.
@@ -1074,11 +1117,9 @@ jobs:
         if: matrix.role == 'checks'
         run: |
           bun packages/core/src/worker-release.ts scripts/ranged-train.ts
-      - name: Typecheck (tsc needs more than the default Node heap for this repo)
+      - name: Typecheck
         if: matrix.role == 'typecheck'
         run: bun run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
       - name: Save incremental tsc buildinfo
         if: ${{ success() && matrix.role == 'typecheck' && steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true

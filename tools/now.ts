@@ -1,16 +1,15 @@
-// Prints the state of this PC and the fleet on one screen. A session reads it first, so that it starts from the
-// facts: free memory, the heavy jobs, stop files, the controllers, the swarm, Fleet Brain, alerts, the
-// board, the fleet sides, the open pull requests, the live Ironman runs (tools/ironman-now.ts), the game progress of
-// the last 24 h (tools/progress.ts), the fast-fail loops of the main checkout's results (tools/fail-loops.ts), this
-// checkout and the main checkout against origin/master, and the owner ideas with places not served (tools/capabilities.ts).
-// It reads the local dashboard (http://127.0.0.1:<DASH_PORT>/api/state) for the fleet. It reads by itself what must
-// be fresh or what the dashboard does not hold: the process list, the stop files, the git state and the SDK patch.
-// It changes nothing.
-// Usage: bun tools/now.ts
+// Says what needs a hand now, then the state in one line for each subject: the live Iron Man runs, the controllers, this
+// PC, the swarm, Fleet Brain, the last 24 h, the open pull requests and the main checkout. A session reads it first.
+// tools/now-short.ts writes that text, and packages/core/src/needs.ts has the rules of its first lines. `--all` adds every
+// detail (nowLines): each run, the hiscore boards, alerts, leases, fleet sides, fast-fail loops, loop lags and the owner
+// ideas with places not served (tools/capabilities.ts).
+// It reads the files of the main checkout, the process list, git, one answer of GitHub, and the race of tools/race-read.ts,
+// so that this text, tools/race.ts and the dashboard give one forecast. It changes nothing.
+// Usage: bun tools/now.ts [--all]
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { LIVE_SERVER } from '../packages/core/src/websocket-proxy';
 import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
-import {uptime} from 'node:os';
+import {cpus,freemem,uptime} from 'node:os';
 import {join,resolve} from 'node:path';
 import {crossAccountFaults,crossAccountLines,failLoops,loopLines,LOOP_WINDOW_MS,type CrossAccountFault,type FailLoop,type ResultRow} from './fail-loops';
 import {progressLine,readProgress,readResultsSince,sharedIdleBlockers,SHARED_IDLE_MIN,type ProgressReport} from './progress';
@@ -19,6 +18,13 @@ import {findStopFile,fleetStateFile,resolveFleetDataDir} from '../packages/core/
 import {loginBlockers,SILENT_SESSION_DROP_MS,type LoginBlocker} from '../packages/core/src/worker-release';
 import {noOpLines,noOpRunsFile,readNoOpRuns,NOOP_RUN_LIMIT,type NoOpRecord} from '../packages/core/src/noop-runs';
 import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} from './ironman-stage-audit';
+import {age,CPU_HIGH,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
+import {mainCheckout} from '../packages/core/src/heavy-admission';
+import {FREE_FLOOR_GB} from '../packages/core/src/memory';
+import {agentWords,idleNow,ownerHold} from '../packages/core/src/need-facts';
+import {isAutoStopText} from '../packages/core/src/stop-text';
+import type {Race} from '../packages/planner/src/race-splits';
+import {coordinationView} from '../packages/dashboard/coordination';
 import {ideaLines,repoReader} from './capabilities';
 
 type BrainChain = { account: string; goal?: string; step?: string };
@@ -75,13 +81,7 @@ export function readSyncedLeases(dir:string):SyncedLease[]|null{
     });}catch{return null;}
 }
 
-export function age(ms:number):string{
-    const s=Math.max(0,ms)/1000;
-    if(s<90)return `${Math.round(s)} s`;
-    if(s<5400)return `${Math.round(s/60)} min`;
-    if(s<172800)return `${(s/3600).toFixed(1)} h`;
-    return `${(s/86400).toFixed(1)} d`;
-}
+export {age};
 const gb=(n:number|null|undefined)=>n==null?'?':n.toFixed(1);
 // Counts the values and names the owners of each value that is not `quiet`: "running 24, exit orphaned 2 (A, B)".
 function tally(rows:{key:string;name:string}[],quiet:string[]=[]):string{
@@ -442,22 +442,66 @@ export function readDeadSummary(filePath:string):DeadSummary|null{
     }catch{return null;}
 }
 
+const cpuTimes=()=>cpus().reduce((sum,c)=>({idle:sum.idle+c.times.idle,all:sum.all+Object.values(c.times).reduce((a,b)=>a+b,0)}),{idle:0,all:0});
+const cpuSince=(from:ReturnType<typeof cpuTimes>)=>{const to=cpuTimes();return to.all>from.all?100*(1-(to.idle-from.idle)/(to.all-from.all)):0;};
+// The programs that use most of the CPU, each with its cores. Windows only: Linux sides run no dashboard.
+async function topPrograms():Promise<{name:string;cores:number}[]>{
+    if(process.platform!=='win32')return [];
+    const r=await spawnText(['powershell','-NoProfile','-Command',"Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -notin '_Total','Idle' -and $_.PercentProcessorTime -gt 0 } | ForEach-Object { '{0}|{1}' -f $_.Name, $_.PercentProcessorTime }"],{timeoutMs:10_000});
+    return topOf(r.stdout,cpus().length);
+}
+// Processes of one name count together. The counter gives a new process more than all cores for a moment: such a row is no use.
+export function topOf(text:string,cores:number):{name:string;cores:number}[]{
+    const by=new Map<string,number>();
+    for(const line of text.split(/\r?\n/)){
+        const [raw,pct]=line.trim().split('|'),used=Number(pct)/100,name=raw?.replace(/#\d+$/,'');
+        if(name&&used>0&&used<=cores)by.set(name,(by.get(name)??0)+used);
+    }
+    return [...by].map(([name,used])=>({name,cores:used})).filter(x=>x.cores>=0.5).sort((a,b)=>b.cores-a.cores).slice(0,3);
+}
+const readJson=(file:string):any=>{try{return JSON.parse(readFileSync(file,'utf8'));}catch{return null;}};
+const readTail=async(file:string,bytes:number)=>{const f=Bun.file(file);return f.slice(Math.max(0,f.size-bytes)).text().catch(()=>'');};
+// What the files say about a run beside its race: the time since it was seen, its runner, its swarm job, its stage log, its idle ticks.
+function runFacts(main:string,r:Race['runs'][number],procs:Proc[]|null,jobs:{account:string;state:string}[],now:number):Omit<NeedRun,'account'|'state'|'note'|'open'|'stage'>{
+    const status=readJson(join(main,'.practice','live','status',`${r.account}.json`)),me=r.account.toLowerCase(),folder=join('.practice','ironman-live-run','logs',r.account);
+    const logs=r.stage&&existsSync(join(main,folder))?readdirSync(join(main,folder)).filter(f=>f.replace(/^plan-\d+-/,'')===`${r.stage!.row}.log`):[];
+    const newest=logs.map(f=>({f,at:statSync(join(main,folder,f)).mtimeMs})).sort((a,b)=>b.at-a.at)[0]?.f;
+    return{
+        ownerHold:ownerHold(r.note),awayMs:typeof status?.at==='number'?now-status.at:null,
+        runner:procs===null?null:procs.some(p=>p.scripts.includes('live-runner.ts')&&p.account?.toLowerCase()===me),
+        job:jobs.find(j=>j.account.toLowerCase()===me)?.state??null,log:newest?join(folder,newest).replaceAll('\\','/'):null,idle:idleNow(status,now),
+    };
+}
+
+const USAGE=`Says what needs a hand now, then the state of the runs, the fleet, this PC and the main checkout.
+Usage: bun tools/now.ts [--all]
+  --all   every need in full, then every detail: each run, the hiscore boards, alerts, leases, fleet sides, loops, ideas`;
+
 if(import.meta.main){
-    if(process.argv.slice(2).some(a=>a==='--help'||a==='-h')){console.log('Usage: bun tools/now.ts');process.exit(0);}
-    const here=resolve(import.meta.dir,'..'),now=Date.now();
+    const args=process.argv.slice(2);
+    if(args.some(a=>a==='--help'||a==='-h')){console.log(USAGE);process.exit(0);}
+    const all=args.includes('--all'),here=resolve(import.meta.dir,'..'),now=Date.now(),cpuStart=cpuTimes(),asked=performance.now();
     const port=Number(process.env.DASH_PORT??3100);
+    let page:NonNullable<NeedFacts['page']>='slow';
     // 127.0.0.1: the dashboard listens on IPv4 (DASH_HOST default), and localhost can resolve to ::1 first.
     // On Windows a closed loopback port stalls fetch for ~2 s on TCP retry; check socket binding first.
-    const statePromise=isPortUnbound(port)
-        ?Promise.resolve(null)
-        :fetch(`http://127.0.0.1:${port}/api/state`,{signal:AbortSignal.timeout(8000)}).then(r=>r.ok?r.json() as Promise<DashState>:null).catch(()=>null);
+    const statePromise:Promise<DashState|null>=isPortUnbound(port)?(page='down',Promise.resolve(null))
+        :fetch(`http://127.0.0.1:${port}/api/state`,{signal:AbortSignal.timeout(all?8000:PAGE_WAIT_MS)}).then(r=>{
+            if(r.ok&&performance.now()-asked<=PAGE_WAIT_MS)page='up';
+            if(!all)void r.body?.cancel();
+            return all&&r.ok?r.json() as Promise<DashState>:null;
+        }).catch(()=>null);
     const procsPromise=scanProcsAsync(now);
-    const herePromise=readCheckoutAsync(here);
-    const listRes=await spawnText(['git','-C',here,'worktree','list','--porcelain']);
-    // The first worktree of the list is the main checkout. Only the main checkout runs the fleet and holds the stop files.
-    const main=resolve(/^worktree (.+)$/m.exec(listRes.stdout)?.[1]??here);
-    const same=main.toLowerCase()===here.toLowerCase();
-    const mainPromise=same?Promise.resolve(null):readCheckoutAsync(main);
+    // Only the main checkout runs the fleet and holds the stop files.
+    const main=resolve(mainCheckout(here)),same=main.toLowerCase()===here.toLowerCase();
+    const herePromise=readCheckoutAsync(here),mainPromise=same?herePromise:readCheckoutAsync(main);
+    const agentLogPromise=readTail(join(main,'.practice','fleet-agent.log'),65_536);
+    // The reads below hold the event loop, and a held loop would see the answer of the dashboard too late.
+    const state=await statePromise;
+    const topPromise=cpuSince(cpuStart)>=CPU_HIGH?topPrograms():Promise.resolve([]);
+    // Dynamic imports: tools/ci-gate.ts imports this file, and the race loads the planner.
+    const [short,raceRead,{IRONMAN_HISCORES_FILE}]=await Promise.all([import('./now-short'),import('./race-read'),import('../packages/planner/src/ironman-hiscores')]);
+    const githubPromise=spawnText(['gh','api','graphql','-F','owner={owner}','-F','name={repo}','-f',`query=${short.GITHUB_QUERY}`],{cwd:main,timeoutMs:8_000});
     const stops=readSwarmStops(main);
     let loops:FailLoop[]|null=null,repeats:CrossAccountFault[]|null=null,loopStalls:LoopStallSummary|null=null;
     let resultRows:ResultRow[]|undefined;
@@ -479,29 +523,65 @@ if(import.meta.main){
     }catch{/* an unreadable results file hides only these lines */}
     let noops:NoOpRecord[]|null=null;
     try{noops=readNoOpRuns(noOpRunsFile(join(main,'.practice','live')));}catch{/* unreadable records hide only this line */}
-    const syncedLeases=readSyncedLeases(resolveSyncedLeasesDir(main));
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
-    const dead=readDeadSummary(fleetStateFile(main));
-    let audits:StageAuditSummary[]|null=null;
-    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
-    try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
-    // A dynamic import: tools/ci-gate.ts imports this file, and the Ironman lines load the planner.
-    const ironmanPromise=import('./ironman-now').catch(()=>null);
-    const [state,procs,hereCheckout,mainCheckout,progress,ironmanMod]=await Promise.all([statePromise,procsPromise,herePromise,mainPromise,progressPromise,ironmanPromise]);
+    // A row that its account writes during this read is newer than the clock. The login gate allows for that, so it is no refusal.
+    try{logins=loginBlockers(LIVE_SERVER,main,Date.now()).filter(b=>b.ageMs===null||b.ageMs>=0);}catch{/* unreadable rows print as not known */}
+    let race:Race|null=null;
+    try{race=raceRead.readRace(main,Date.now());}catch{/* the short text then says so */}
+
+    const swarmState=readJson(join(main,'.practice','swarm-state.json')),brainFile=fleetStateFile(main),brainState=readJson(brainFile);
+    const jobs=((swarmState?.jobs??[]) as {account?:string;enabled?:boolean;state?:string}[]).filter(j=>j.enabled&&j.account).map(j=>({account:j.account!,state:j.state??'no state'}));
+    const boards=(readJson(join(main,'.practice','live','specialist-launch',IRONMAN_HISCORES_FILE))?.boards??[]) as {board:string;rows:{name:string}[]}[];
+    const ours=new Map([...race?.finished??[],...race?.runs??[]].map(x=>[x.account.toLowerCase(),x.account]));
+    const [procs,hereCheckout,mainCheckoutState,progress,agentLog,answer,top]=await Promise.all([procsPromise,herePromise,mainPromise,progressPromise,agentLogPromise,githubPromise,topPromise]);
+    const words=agentWords(agentLog);
+    let github:ReturnType<typeof short.githubFacts>=null;
+    try{github=short.githubFacts(JSON.parse(answer.stdout),mainCheckoutState.head);}catch{/* no answer: the text says so */}
+    const brain=brainState?coordinationView(brainState,Number(brainState.emittedAt),now):null;
+    const defect=brainState?.quarantinedDefects?.[0] as {activityId?:string;faultSignature?:string}|undefined;
+    const runs=(race?.runs??[]).map(r=>({...r,...runFacts(main,r,procs,jobs,Date.now())}));
+    const control=procs&&CONTROLLERS.map(name=>({name,up:procs.find(p=>p.scripts.includes(name))?.up??null}));
+    const waiting=github?.waiting??null,since=waiting?.oldestAt??Infinity;
+    const facts:NeedFacts={
+        runs,controllers:control&&control.map(c=>({name:c.name,up:c.up!==null})),saves:words.saves,
+        stops:stops.map(s=>({...s,owner:!isAutoStopText(s.text)})),loginsRefusedBy:logins?.map(b=>b.name)??null,
+        host:{cpu:cpuSince(cpuStart),cores:cpus().length,top,freeGB:freemem()/2**30,floorGB:Math.max(FREE_FLOOR_GB,Number(swarmState?.minFreeGB)||0)},
+        // A word of the fleet agent from before the merge does not say why this commit waits.
+        page,waiting:waiting&&{...waiting,why:words.update&&words.update.at>since?words.update.text:null},
+        brain:brain&&{defects:brain.defects,infraOpen:brain.infraOpen,first:defect?`${defect.activityId}: ${defect.faultSignature}`:null},
+        loops,repeats,prs:github?.prs??null,
+    };
+    const noopCount=noOpLines(noops??[]).length;
+    if(!all){
+        const lines=short.shortLines({
+            facts,race:race&&{...race,runs},control,up:uptime()*1000,
+            firsts:boards.flatMap(b=>{const name=ours.get(b.rows[0]?.name??'');return name?[{board:b.board,name}]:[];}),
+            heavy:procs&&HEAVY.map(h=>[h,procs.filter(p=>p.scripts.includes(h)).length] as [string,number]).filter(x=>x[1]),
+            swarm:swarmState&&{at:swarmState.at,running:swarmState.running,maxBots:swarmState.maxBots,starting:swarmState.pendingStarts??0,jobs},
+            brain:brain&&{goals:brain.goals,chains:brain.chains,idle:progress?.work?.idle??[]},
+            progress:progress?.runs&&progress.gains?{ok:progress.runs.ok,failed:progress.runs.failed,xp:progress.gains.xp,levels:progress.gains.levels,quests:progress.gains.questCompletions}:null,
+            prs:github?.prs??null,main:{...mainCheckoutState,github:!!waiting,behind:waiting?waiting.commits:mainCheckoutState.behind},here:same?null:hereCheckout,
+            more:[noopCount?`${noopCount} jobs that changed nothing`:'',loopLag?`${loopLag.count} loop lags`:'','leases','sides','alerts','ideas'].filter(Boolean),
+        },now);
+        console.log(lines.join('\n'));
+        process.exit(0);
+    }
+    const list=needs(facts,now);
+    console.log([needsTitle(list.length),...list.map((x,i)=>`  ${i+1}  ${x.text}`)].join('\n'));
+    let audits:StageAuditSummary[]|null=null;
+    try{audits=readStageAudits(stageAuditDir(main));}catch{/* unreadable audits hide only that part of the alerts line */}
     let ironman:{lines:string[];alerts:string[]}|null=null,ironmanBoards:{lines:string[];alerts:string[]}|null=null;
     try{
-        if(ironmanMod){
-            const runners=procs===null?null:new Set(procs.filter(p=>p.scripts.includes('live-runner.ts')&&p.account).map(p=>p.account!.toLowerCase()));
-            const report=ironmanMod.ironmanReport(main,runners,Date.now());
-            ({ironman,ironmanBoards}=report);
-            // A finished run cannot use a lever, so its stage audit is no alert.
-            audits=audits?.filter(a=>!report.finished.has(a.account))??null;
-        }
+        const runners=procs===null?null:new Set(procs.filter(p=>p.scripts.includes('live-runner.ts')&&p.account).map(p=>p.account!.toLowerCase()));
+        const report=(await import('./ironman-now')).ironmanReport(main,runners,Date.now());
+        ({ironman,ironmanBoards}=report);
+        // A finished run cannot use a lever, so its stage audit is no alert.
+        audits=audits?.filter(a=>!report.finished.has(a.account))??null;
     }catch{/* unreadable runs print as not known */}
-    for(const line of nowLines(state,{uptimeSec:uptime(),procs,stops,here:hereCheckout,main:mainCheckout,loops,repeats,noops,syncedLeases,progress,logins,loopStalls,loopLag,dead,ironman,ironmanBoards,audits},Date.now()))console.log(line);
-    // The capability registry entries with places their code does not serve yet (tools/capability-registry.ts), at
-    // most 5 lines, so a summary that drops the chat still shows the open scope at the next run.
+    const local:Local={uptimeSec:uptime(),procs,stops,here:hereCheckout,main:same?null:mainCheckoutState,loops,repeats,noops,syncedLeases:readSyncedLeases(resolveSyncedLeasesDir(main)),progress,logins,loopStalls,loopLag,dead:readDeadSummary(brainFile),ironman,ironmanBoards,audits};
+    for(const line of nowLines(state,local,Date.now()))console.log(line);
+    // The capability registry entries with places their code does not serve yet (tools/capability-registry.ts), at most 5 lines.
     try{for(const line of ideaLines(repoReader(here),5))console.log(line);}catch{/* an unreadable registry hides only these lines */}
 }

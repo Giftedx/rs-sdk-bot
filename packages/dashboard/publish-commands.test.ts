@@ -3,6 +3,7 @@ import {mkdtempSync,rmSync,mkdirSync,writeFileSync,readFileSync,existsSync} from
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {validateCommand,authorizeCommand,applyCommand,readReceipts,writeReceipt,type Command} from './publish-commands';
+import {readActivityView,writeActivityView} from '../brain/src/activity-view';
 import {defaultActivityCatalog} from '../brain/src/catalog';
 
 const ID='0f2e4a6c-1b3d-4e5f-8a9b-0c1d2e3f4a5b';
@@ -110,12 +111,13 @@ describe('applyCommand',()=>{
   writeFileSync(join(root,'.practice','dashboard-controls','junk.txt'),'x');
   expect(readReceipts(root)).toEqual([{id:ID,action:'account-pause',account:'CoinCock',at:NOW,status:'stop-requested',source:'remote'}]);
  });
- test('override-account validates activityId against defaultActivityCatalog and rejects id conflicts',async()=>{
+ test('override-account validates activityId against the activities of the controller and rejects id conflicts',async()=>{
+  writeActivityView(root,defaultActivityCatalog(root));
   const unknown=await applyCommand(cmd({action:'override-account',activityId:'nonexistent:activity',durationMin:15}),{root,now:NOW});
   expect(unknown.status).toBe('refused');
   expect(existsSync(join(root,'.practice','live','operator-commands',`${ID}.json`))).toBe(false);
 
-  const validActivity=defaultActivityCatalog(root).list()[0]!.id;
+  const validActivity=readActivityView(root)[0]!.id;
   const accepted=await applyCommand(cmd({action:'override-account',activityId:validActivity,durationMin:15}),{root,now:NOW});
   expect(accepted.status).toBe('override-submitted');
   expect(existsSync(join(root,'.practice','live','operator-commands',`${ID}.json`))).toBe(true);

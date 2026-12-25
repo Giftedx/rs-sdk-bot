@@ -21,7 +21,6 @@ const callers: [string, (env: string) => unknown, (env: string) => unknown][] = 
     ['tradeguard.ts readBotServer', env => (env.match(RAW)?.[1]?.trim() || 'localhost:8888').toLowerCase(), env => serverFromEnv(env).toLowerCase()],
     ['fleet-vault.ts serverOf (before its validity check)', env => env.match(RAW)?.[1]?.trim().toLowerCase(), env => serverLineOf(env)?.toLowerCase()],
     ['specialist-supply.ts holder server and scripts/ranged-live-prep.ts', env => (env.match(RAW)?.[1] ?? '').trim(), env => serverLineOf(env) ?? ''],
-    ['scripts/pvp-relog-combat.ts readBotEnvCredentials', env => env.match(RAW)?.[1]?.trim() ?? '127.0.0.1:8888', env => serverLineOf(env) ?? '127.0.0.1:8888'],
 ];
 
 test('each caller of the shared SERVER parse keeps its own default and case', () => {

@@ -152,7 +152,7 @@ button.op-kpi:hover{filter:brightness(1.15)}
 #client-share{margin-left:auto;background:none;border:0;color:var(--fin-tx-3);font-size:14px;cursor:pointer;padding:2px 6px;border-radius:5px}#client-share:hover{color:var(--fin-tx);background:#ffffff12}
 #client-share+button{margin-left:0}
 /* 3D loading: the game's own loading bar */
-#viewer-status{left:50%!important;top:42%!important;right:auto!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(340px,80%);padding:0 0 26px!important;background:none!important;border:0!important;box-shadow:none!important;text-align:center;font:15px RS,Arial,sans-serif!important;color:#fff!important;text-shadow:1px 1px #000}
+#viewer-status{left:50%!important;top:42%!important;right:auto!important;bottom:auto!important;transform:translate(-50%,-50%);width:min(340px,80%);padding:0 0 26px!important;background:none!important;border:0!important;box-shadow:none!important;text-align:center;font:16px RS,Arial,sans-serif!important;color:#fff!important;text-shadow:1px 1px #000}
 #viewer-status::after{content:'';position:absolute;left:0;right:0;bottom:0;height:20px;border:1px solid #8c1111;background:linear-gradient(90deg,#8c1111 0 40%,transparent 40%) 0 0/200% 100%;animation:fin-load 1.6s linear infinite}
 @keyframes fin-load{from{background-position:100% 0}to{background-position:-60% 0}}
 @media(prefers-reduced-motion:reduce){#viewer-status::after{animation:none;background:#8c1111}}
@@ -334,3 +334,27 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
 .op-bill-meta{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--fin-tx-2);flex-wrap:wrap}
 .good{color:var(--fin-good)}
 .op-first{display:grid;gap:8px;padding:12px;background:var(--fin-0,#1b1b1b);border-left:2px solid #dc8a00}.op-first strong{color:#dc8a00;font:16px RSBold,Tahoma}.op-first p{margin:0;line-height:1.45}.op-first code{padding:6px 8px;background:#111;color:#e8e8e8;font:12px Consolas,monospace;overflow-wrap:anywhere;user-select:all}
+/* Command centre: what needs the owner first, then the facts of the moment, then the raw evidence in closed parts. */
+.op-heading.op-lead{margin:-4px 0 2px;font:32px/33px RSBold,var(--fin-font);letter-spacing:0;color:#fff;text-shadow:2px 2px #000}
+.op-need{display:grid;gap:4px;padding:11px 12px;border:1px solid #e8a33a40;border-left:3px solid var(--fin-gold);border-radius:var(--fin-r-s);background:var(--fin-gold-soft);overflow-wrap:anywhere}
+.op-need strong{font-size:13px;font-weight:600;line-height:1.4;color:#fff}
+.op-need p{margin:0;font-size:12.5px;color:var(--fin-tx)}
+.op-need .op-actions{margin-top:4px}
+.op-run{display:grid;gap:1px;width:100%;padding:8px 12px;text-align:left;cursor:pointer;border:1px solid var(--fin-line);border-radius:var(--fin-r-s);background:var(--fin-2);color:var(--fin-tx-2);font:12.5px var(--fin-font);overflow-wrap:anywhere;transition:background-color var(--mo-1),border-color var(--mo-1)}
+.op-run:hover{background:var(--fin-3);border-color:var(--fin-line-2)}
+.op-run b{font-weight:600;color:var(--fin-tx)}.op-run small{font-size:11.5px;color:var(--fin-gold)}
+.op-more{border-top:1px solid var(--fin-line)}.op-more+.op-more{margin-top:-12px}
+.op-more>summary{display:flex;align-items:center;gap:10px;min-height:36px;cursor:pointer;list-style:none;color:var(--fin-tx)}
+.op-more>summary::-webkit-details-marker{display:none}
+.op-more>summary::before{content:'';flex:none;width:5px;height:5px;margin-left:2px;border:solid var(--fin-tx-3);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.op-more[open]>summary::before{transform:rotate(45deg)}
+.op-more>summary b{flex:none;font-size:12.5px;font-weight:600}
+.op-more>summary span{flex:1;min-width:0;text-align:right;font-size:11.5px;color:var(--fin-tx-3);overflow-wrap:anywhere}
+.op-more>summary:hover b,.op-more>summary:focus-visible b{color:var(--fin-gold)}
+.op-more-body{padding:0 0 12px}
+.op-more-body .op-dependency strong{font-weight:600;color:var(--fin-tx)}
+.op-kpi span,.op-kpi small{display:block;overflow-wrap:anywhere}
+/* The number of needs on the icon of the Command centre. */
+.client-rail button[data-needs]{position:relative}
+.client-rail button[data-needs]::after{content:attr(data-needs);position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#d23b2f;color:#fff;font:700 10.5px/16px var(--fin-font);text-align:center}
+@media(max-width:740px){.op-more>summary,.op-run{min-height:var(--tap)}.op-more-body .op-dependency>div>button,.op-names button{min-height:var(--tap);padding-inline:8px}.op-names{gap:6px}}

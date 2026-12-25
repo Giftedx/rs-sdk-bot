@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { canTravelDirect, DIRECT_COLLISION_MASKS, type DirectCollisionGrid } from '../wasm-grid';
 import type { Tile } from '../world-types';
-// A test beside the world submodules may import one of them; other files use the facade (world-structure.test.ts).
+// A test beside the world submodules may import one of them; other files use the facade (package-dag.test.ts).
 import { attachLandmarks, attachNodeAreas, buildLowerBoundGraph, buildNodeAreas, solveLowerBounds, type LowerBoundFilter } from './graph';
 import { buildLandmarks, buildLandmarksDirect, landmarkBound, landmarkRange, type Landmarks } from './landmarks';
 import { GOAL_TOL, PORTAL_TOL, TRANSPORT_COST, tileKey, type Transport } from './model';

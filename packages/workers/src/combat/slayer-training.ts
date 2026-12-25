@@ -5,11 +5,13 @@ import { ensureBankOpen, findNearestBank } from '../../../core/src/bank-trip';
 import { inWilderness } from '../../../core/src/danger';
 import { depositPack } from '../../../core/src/deposit';
 import { PLAIN_FOOD } from '../../../core/src/eat-guard';
+import { hpFloorOf } from '../../../core/src/hp-floor';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
 import { canSessionLootGroundItem } from '../../../core/src/loot';
 import { componentId } from '../../../core/src/logout';
 import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
+import { poisonSplat } from '../../../core/src/own-hitsplats';
 import { wornWeaponStyle } from '../../../core/src/opponent';
 import { accountServer } from '../../../core/src/quest-complete';
 import { playersIn, readWorldRoster, type SiteBox } from '../../../core/src/site-census';
@@ -22,7 +24,7 @@ import { isLevelUpDialog } from '../../../core/src/tick-burst';
 import { locWhenShown, waitTicks, waitUntil } from '../../../core/src/ticks';
 import { waitOfflineText } from '../../../core/src/wait-offline';
 import { isLiveWorld } from '../../../core/src/websocket-proxy';
-import { expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
+import { eatBeforeWalk, expandPath, goTo, sessionWalker, walkPath, type PathDeps } from '../../../core/src/walk';
 import { xpForLevel } from '../../../core/src/xp-curve';
 import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types';
 import { isStopFilePresent, watchWorkerStop } from '../stop';
@@ -57,7 +59,7 @@ const LEAF_BLADED_SPEAR_MIN_COINS = 31_100;
 const MIRROR_SHIELD_MIN_COINS = 5_100;
 /** Coins that the pack carries between tasks: fares, the mirror shield, the nose peg and the Aubury runes. */
 const SLAYER_PACK_COINS = 15_000;
-const DRAGON_DAGGER_COINS = 30_500;
+export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
 const DRAMEN_STAFF = 772, DIAMOND = 1601;
@@ -152,6 +154,11 @@ export const VANNAKA_CAMPS = {
     // Lighthouse cavern (22 spawns on m39_156, multi-combat; needs Horror from the Deep). Three or more ranged ones (70 HP)
     // shoot at once, so this camp uses Protect from Missiles and kills the melee ones (120 HP) first.
     'dagannoth': { ...camp(2515, 10020, [1338, 1339, 1340, 1341, 1342, 1343]), first: [1341, 1342, 1343] },
+    // Slayer Tower level 1 NE room (9 spawns, 60 HP). They cast from up to 8 tiles, and Protect from Magic stops all of it.
+    // The way from the stairs passes no specter. Case extra:slayer-site-infernal-mages.
+    'infernal mages': camp(3440, 3565, [1643, 1644, 1645, 1646, 1647], 1),
+    // Taverley Dungeon behind the dusty gate, west of the baby dragons (4 spawns, 157 HP, melee). Case extra:slayer-site-black-demons.
+    'black demons': camp(2862, 9776, [84]),
 };
 /**
  * The three blue dragons (105 HP, dragon bones) behind the dusty gate. A kill takes about 73 ticks and pays twice the
@@ -189,17 +196,21 @@ export function slayerCamps(name: SlayerTaskName, baseLevel: (skill: string) => 
 // gives 10,776 XP in 1,090 ticks, and the row makes the other 62,335 XP at its mean of 16.4 XP a tick: 4,900 ticks in all.
 // The whole row takes 61,808 ticks with elves and 61,121 without (standard error 1,251 and 1,062). Elves pay when the mean of
 // the row is below 15.1 XP a tick, or when a kill takes less than 58 ticks.
+// Aberrant specters hit through Protect from Magic (aberrant_specter.rs2 has no prayer check): with the nose peg on, 189 to 207
+// ticks took 80 HP. Nechryael and their death spawns took 80 HP in 49 to 53 kills (practice, 3 seeds each).
 const SKIPPABLE_SLAYER_TASKS: ReadonlySet<string> = new Set([
     'rockslugs', 'hobgoblins', 'ghouls', 'green dragons', 'red dragons', 'black dragons',
-    'greater demons', 'black demons', 'vampires',
-    'infernal mages', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
+    'greater demons', 'vampires', 'aberrant specters', 'abyssal demons', 'gargoyles', 'dust devils',
     'nechryael', 'earth warriors', 'otherworldly beings', 'elves', 'bronze dragons', 'iron dragons', 'steel dragons',
 ]);
 const FREMENNIK_CAVE_TASKS: ReadonlySet<string> = new Set(['cave crawlers', 'cockatrice', 'pyrefiends', 'basilisks', 'jellies', 'turoth', 'kurask']);
-const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds']);
+const TAVERLEY_TASKS: ReadonlySet<string> = new Set(['blue dragons', 'hellhounds', 'black demons']);
+/** Slayer Tower level 1. Below this Slayer level a hit deals no damage (slayer_req.enum). */
+const TOWER_SLAYER_LEVEL: Readonly<Record<string, number>> = { 'infernal mages': 45, bloodveld: 60 };
 const MIRROR_TASKS: ReadonlySet<string> = new Set(['basilisks', 'cockatrice']);
 const LEAF_BLADE_TASKS: ReadonlySet<string> = new Set(['turoth', 'kurask']);
 const HIGH_HP_TASKS: ReadonlySet<string> = new Set([
+    'infernal mages', 'black demons',
     'fire giants', 'blue dragons', 'bloodveld', 'hellhounds', 'werewolves', 'trolls', 'ice giants', 'ice warriors', 'lesser demons', 'shadow warriors', 'moss giant', 'ogres', 'basilisks', 'jellies', 'wolves', 'turoth', 'kurask', 'dagannoth',
 ]);
 const BOOST_TASKS: ReadonlySet<string> = new Set([
@@ -256,7 +267,8 @@ export function shouldSkipSlayerTask(
     // half the ticks: a skip saves about 293 ticks (extra:slayer-basilisks-skipped). At the camp the trip is paid, and the fight alone gives the mean rate.
     if (name === 'basilisks' && !opts.atCamp) return true;
     if (name === 'fire giants') return !opts.hasWaterfallAccess;
-    if (name === 'bloodveld') return (opts.slayerLevel ?? 1) < 60 || (!opts.hasNosePeg && opts.coins < 300);
+    if ((opts.slayerLevel ?? 1) < (TOWER_SLAYER_LEVEL[name] ?? 0)) return true;
+    if (name === 'bloodveld') return !opts.hasNosePeg && opts.coins < 300;
     if (name === 'shadow warriors') return !opts.hasLegendsAccess;
     if (name === 'dagannoth') return !opts.hasLighthouseAccess;
     if (name === 'trolls') return !opts.hasTrollAccess;
@@ -430,8 +442,8 @@ export function chooseSlayerWeaponUpgrade(opts: {
 const AMULET_DAMAGE: ReadonlyMap<number, number> = new Map([
     [1725, 1.094], [1712, 1.073], [1710, 1.073], [1708, 1.073], [1706, 1.073], [1704, 1.073], [1731, 1.0635], [1478, 1.0105],
 ]);
-/** Live runs give 21 Slayer XP a tick and fight in 7 of 10 ticks. */
-const SLAYER_XP_PER_FIGHT_TICK = 30;
+/** Five live runs give 19.4 to 20.6 Slayer XP a tick of the fights. */
+const SLAYER_XP_PER_FIGHT_TICK = 20;
 /** From the Duel Arena extra:slayer-amulet-strength took 152 to 157 ticks with the wool and extra:slayer-amulet-power 254 with
  *  wool, gold and mould. The furnace share allows for a farther start. */
 const AMULET_TRIP_TICKS = { furnace: 110, wool: 95, gold: 60, mould: 60 };
@@ -558,7 +570,8 @@ export async function readSlayerDialogue(
 // `grown`: a blue dragon of GROWN_DRAGON_CAMP has 105 HP against 50 of a baby, and a kill takes 85 ticks with a rune
 // scimitar. A practice run ended its row after 141 ticks on one of them.
 export function slayerStallBudget(name: string, grown = false): { minTicks: number; maxTicks: number } {
-    if (grown) return { minTicks: 260, maxTicks: 380 };
+    // A black demon has 157 HP and Defence 152: about 91 ticks a kill.
+    if (grown || name === 'black demons') return { minTicks: 260, maxTicks: 380 };
     if (name === 'fire giants' || name === 'bloodveld' || name === 'hellhounds' || name === 'dagannoth') return { minTicks: 180, maxTicks: 260 };
     if (HIGH_HP_TASKS.has(name)) return { minTicks: 140, maxTicks: 200 };
     return { minTicks: 85, maxTicks: 125 };
@@ -764,6 +777,8 @@ const inGlarialTomb = (p: Pos) => inBox(p, 2520, 9795, 2560, 9850);
 const inAsgarnianIce = (p: Pos) => inBox(p, 2985, 9535, 3075, 9600);
 const inKaramjaVolcano = (p: Pos) => inBox(p, 2815, 9540, 2875, 9615);
 export const inSlayerTowerUpper = (p: Pos) => inBox(p, 3404, 3530, 3455, 3585, 1);
+/** The black demons' room. It opens east to the baby dragons, and north to the poison spiders of the hellhound way. */
+export const inBlackDemonRoom = (p: Pos) => inBox(p, 2845, 9758, 2880, 9789);
 export const inLegendsBasement = (p: Pos) => inBox(p, 2685, 9755, 2740, 9795);
 export const inLegendsYard = (p: Pos) => inBox(p, 2720, 3350, 2736, 3373);
 const inLegendsHall = (p: Pos) => inBox(p, 2720, 3374, 2736, 3384);
@@ -772,6 +787,11 @@ const DAGANNOTH_HEAL_PER_KILL = 4, DAGANNOTH_RESTOCK_HP = 50, DAGANNOTH_END_HP =
 // Food for the walk out. Without food the HP floor takes the walk over and prays against melee, while the crowd shoots
 // (extra:slayer-ironman-full seed 9: 44 HP lost in 30 ticks).
 const DAGANNOTH_EXIT_HEAL = 20;
+/** Food above the mean need of the kills (extra:slayer-dagannoth-lean). The cavern is left for more food before it runs out,
+ *  and with none left for Turael. */
+const DAGANNOTH_FOOD_MARGIN = 1.25;
+export const dagannothFoodEnough = (heal: number, left: number): boolean =>
+    heal >= DAGANNOTH_FOOD_MARGIN * DAGANNOTH_HEAL_PER_KILL * left + DAGANNOTH_EXIT_HEAL;
 /** Several dagannoths of both kinds hit at once: 23 HP went between the eat at 40 HP and the next one, and the hunt stopped at
  *  17 HP (whole-route run 51641717594 seed 7). An earlier eat takes the same food. The food for the way out keeps the usual level. */
 export const dagannothEatAt = (pack: Stock): number | undefined => (slayerFoodHeal(pack) > DAGANNOTH_EXIT_HEAL ? 60 : undefined);
@@ -805,6 +825,23 @@ export const taskKitBanked = (bank: Stock, carried: Stock): boolean => [...TASK_
 /** Leave the cavern for more food while the exit food is still in the pack. The last kills need no trip when HP and food cover them. */
 export const dagannothRestockDue = (hp: number, pack: Stock, left = Infinity): boolean => hp < DAGANNOTH_RESTOCK_HP && slayerFoodHeal(pack) <= DAGANNOTH_EXIT_HEAL
     && hp + slayerFoodHeal(pack) - left * DAGANNOTH_HEAL_PER_KILL < DAGANNOTH_END_HP;
+/** Ticks in which a missile from the cavern still lands after the teleport. */
+const DAGANNOTH_MISSILE_TICKS = 4;
+/** True on the way from the cavern to the bank, until the Hitpoints fall again. The HP floor counts a hit for 300 ticks: two
+ *  hits of one tick (21 HP) in the cavern put its line at 42 HP, and at Seers' Village, with 40 HP, no food and no monster near,
+ *  it teleported away and ended the row (extra:slayer-row-before-runecraft seed 8). */
+export function dagannothExitWatch(): (p: (NonNullable<Pos> & { hp?: number }) | null | undefined, tick: number) => boolean {
+    let inside = false, out: { hp: number; at: number } | undefined;
+    return (p, tick) => {
+        if (!p) return false;
+        if (inLighthouseCavern(p) || inLighthouseBasement(p)) { inside = true; out = undefined; return false; }
+        if (!inside) return false;
+        const hp = p.hp ?? 0;
+        if (out && hp < out.hp && tick - out.at > DAGANNOTH_MISSILE_TICKS) inside = false;
+        out = { hp, at: out?.at ?? tick };
+        return inside;
+    };
+}
 export const inLighthouseCavern = (p: Pos) => inBox(p, 2496, 10007, 2559, 10047);
 const inLighthouseBasement = (p: Pos) => inBox(p, 2500, 9990, 2530, 10025, 1);
 export const inTaverleyDungeon = (p: Pos) => inBox(p, 2816, 9664, 2960, 9860);
@@ -1209,7 +1246,7 @@ async function leaveLighthouseCavern(s: Session, stop: () => boolean) {
     if (!out.ok) throw Error(out.detail ?? 'Slayer lighthouse exit failed');
 }
 
-type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number };
+type PoisonState = { seenTick: number; poisoned: boolean; immuneUntil: number; splat?: number };
 
 export function sawPoisonMessage(
     messages: readonly { tick?: number; text?: string }[] | undefined,
@@ -1264,6 +1301,7 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
         if (!behindTaverleyDustyGate(p())) throw Error('Taverley Dusty gate entry failed');
     }
     if (dest.z < 9780) {
+        if (inBlackDemonRoom(p())) return; // The room is a short walk from the baby dragons, with no spider on the way.
         if ((p()?.worldX ?? 9999) < 2880) {
             for (const wp of [...TAVERLEY_ROUTE.BLACK_CORRIDOR.slice(0, 5)].reverse()) {
                 await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
@@ -1286,7 +1324,9 @@ async function enterTaverleyCamp(s: Session, dest: Point, walk: Walk, stop: () =
 async function leaveTaverleyDungeon(s: Session, stop: () => boolean, poison?: PoisonState) {
     const p = () => s.sdk.getState()?.player;
     if (behindTaverleyDustyGate(p())) {
-        if ((p()?.worldX ?? 9999) < 2880) {
+        if (inBlackDemonRoom(p())) {
+            for (const wp of [{ x: 2885, z: 9769 }, { x: 2893, z: 9777 }, { x: 2895, z: 9792 }]) await walkLocal(s, { ...wp, level: 0 }, 4, stop, 120);
+        } else if ((p()?.worldX ?? 9999) < 2880) {
             if (!stop() && (!poison || s.tick() >= poison.immuneUntil) && cover(s.sdk.getInventory()) > 0) {
                 const until = await antipoison(s);
                 if (poison) { poison.immuneUntil = until; poison.poisoned = false; }
@@ -1737,10 +1777,13 @@ export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Wal
     }
 }
 
-async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
+export async function maybeCurePoison(s: Session, poison: PoisonState): Promise<boolean> {
     const hitTick = sawPoisonMessage(s.sdk.getState()?.gameMessages, poison.seenTick);
-    if (hitTick > poison.seenTick) {
-        poison.seenTick = hitTick;
+    // The message comes only when the poison starts. A poison hit stays on the screen for 3 ticks: its end cycle counts it once.
+    const splat = poisonSplat(s.client);
+    if (hitTick > poison.seenTick || splat > (poison.splat ?? 0)) {
+        poison.seenTick = Math.max(poison.seenTick, hitTick);
+        poison.splat = Math.max(poison.splat ?? 0, splat);
         poison.poisoned = true;
     }
     if (!poison.poisoned || cover(s.sdk.getInventory()) <= 0) return false;
@@ -1785,6 +1828,32 @@ async function withdrawFromNearestBank(
     try {
         return (await withdrawFastOrBot(s, [...reqs])).ok;
     } finally { if (s.sdk.getState()?.bank.isOpen) await s.bot.closeBank(); }
+}
+
+/** The Hitpoints that the next row starts with, at the least. */
+const HAND_OVER_HP = 60;
+/** Ends the run outside the camp, with no poison and HAND_OVER_HP. On foot the way out of the Taverley chambers passes the poison
+ *  spiders after the last dose: a run ended poisoned at 31 HP with no food, and the quest after it failed (hosted run
+ *  51706275123 seed 8). A teleport passes no spider. Else one bank stop gives the antidote and the food.
+ *  Case extra:slayer-hand-over-poison. */
+export async function slayerHandOver(s: Session, walk: Walk, stop: () => boolean, poison: PoisonState,
+    deps: { leave?: typeof leaveCamp; withdraw?: typeof withdrawFromNearestBank; eat?: typeof eatBeforeWalk } = {}): Promise<void> {
+    const player = () => s.sdk.getState()?.player, hp = () => player()?.hp ?? 0, pack = () => s.sdk.getInventory();
+    const fit = async () => {
+        await maybeCurePoison(s, poison);
+        return !poison.poisoned && (hp() >= HAND_OVER_HP || await (deps.eat ?? eatBeforeWalk)(s, HAND_OVER_HP - 1, stop));
+    };
+    const p = player();
+    const inside = !!p && (p.worldZ > 6400 || inSlayerTowerUpper(p));
+    if (inside && canCastCamelot(pack(), s.sdk.getSkill('Magic')?.level ?? 1)) await walk(SEERS_BANK, 4);
+    else await (deps.leave ?? leaveCamp)(s, walk, stop);
+    if (stop() || await fit()) return;
+    const bank = s.bankView?.() ?? [];
+    const antidote = poison.poisoned ? antidoteWithdrawals(pack(), bank, 1, 1) : [];
+    const food = dagannothFood([...pack(), ...antidote.map(r => ({ id: r.id, count: r.amount }))], bank, 0, Math.max(0, 99 - hp()));
+    const from = hp(), got = await (deps.withdraw ?? withdrawFromNearestBank)(s, walk, stop, [...antidote, ...food], 'Slayer hand-over');
+    const ok = await fit();
+    console.log('SLAYER_HAND_OVER ' + JSON.stringify({ ok, got, hp: [from, hp()], poisoned: poison.poisoned, antidote: antidote.length, food }));
 }
 
 const LOST_VICTIM_SKIP_TICKS = 50;
@@ -2100,11 +2169,12 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     const iceTask = task.name === 'ice giants' || task.name === 'ice warriors';
     const volcanoTask = task.name === 'lesser demons';
     const bloodveld = task.name === 'bloodveld';
+    const tower = Object.hasOwn(TOWER_SLAYER_LEVEL, task.name);
     const trolls = task.name === 'trolls';
     const shadowWarriors = task.name === 'shadow warriors';
     const taverleyTask = TAVERLEY_TASKS.has(task.name);
-    const deferProtect = bloodveld || trolls || waterfall;
-    const protection = task.name === 'dagannoth' ? PROTECT.missiles : PROTECT.melee;
+    const deferProtect = tower || trolls || waterfall;
+    const protection = task.name === 'dagannoth' ? PROTECT.missiles : task.name === 'infernal mages' ? PROTECT.magic : PROTECT.melee;
     const mirror = MIRROR_TASKS.has(task.name);
     const leafBlade = LEAF_BLADE_TASKS.has(task.name);
     await slayerSupplies(s, task.name, walk, stop, task.left);
@@ -2163,7 +2233,7 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 await leaveCamp(s, walk, stop, false, true);
                 await passage(s, walk, VOLCANO_SURFACE, VOLCANO_CAVE, 492);
             }
-        } else if (bloodveld) {
+        } else if (tower) {
             if (!inSlayerTowerUpper(s.sdk.getState()?.player)) {
                 await enterSlayerTowerUpper(s, walk, stop);
             }
@@ -2200,6 +2270,8 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
     let offence: ReturnType<typeof createMeleeBossFlick> | undefined;
     const noTarget: Partial<Record<NoTargetReason, number>> = {};
     let others: number | undefined;
+    const exit = task.name === 'dagannoth' ? dagannothExitWatch() : undefined;
+    hpFloorOf(s)?.configure({ plannedLowHp: exit && (() => exit(s.sdk.getState()?.player, s.tick())) });
     try {
         await enterSite();
         if (stop()) return 0;
@@ -2355,7 +2427,11 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 prayer?.release();
                 prayer = null;
                 await slayerSupplies(s, task.name, walk, stop, task.left - credited);
-                if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) throw Error('Slayer dagannoth food shortage after resupply');
+                if (slayerFoodHeal(s.sdk.getInventory()) <= DAGANNOTH_EXIT_HEAL) {
+                    console.log('DAGANNOTH_FOOD_OUT ' + JSON.stringify({ kills: credited, left: task.left - credited }));
+                    crowd.leave = true;
+                    return credited;
+                }
                 await enterSite();
                 console.log('DAGANNOTH_FOOD_TRIP ' + JSON.stringify({ ticks: s.tick() - tripFrom, left: task.left - credited, teleport }));
                 prayer = protectSessionPrayer(s.sdk, protection);
@@ -2424,6 +2500,10 @@ async function hunt(s: Session, task: { name: SlayerTaskName; left: number }, do
                 // spawn across the last kill of a task.
                 if (victim !== undefined && !active) lostAt ??= s.tick();
                 const canPull = victim === undefined || active || s.tick() - (lostAt ?? s.tick()) >= 3;
+                // The click waits for the credit. An attack click on the killing swing, for a target 3 or more steps away, lost ticks:
+                // the server refuses it while the dying monster holds the fight (player_in_combat_check). Ticks between kills with and
+                // without it, 3 seeds each: extra:slayer-site-cockatrice 0.9 and 0.6, extra:slayer-site-lesser-demons 1.2 and 0.8,
+                // extra:slayer-site-hellhounds 3.7 and 1.8, extra:slayer-site-monkeys 7.1 and 4.9.
                 const target = canPull ? slayerTarget(s, activeSite, victim, plan, { maxSteps, excluded: skipNpcUntil, now }) : undefined;
                 // The way round a ridge took the dwarf at 3029,3447 out of view, and back at the camp the bot chased it again
                 // past a dwarf one tile away, until the stall guard ended the stage (extra:slayer-cockatrice-bank-coins with a basilisk task, seed 12).
@@ -2665,7 +2745,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
     const points = () => s.sdk.getState()?.prayers?.prayerPoints ?? 0;
     const stop = () => {
         const state = s.sdk.getState(), p = state?.player;
-        return !p || !born || sessionDied(born, p) || p.isDead || slayerHpSpent(p.hp, s.sdk.getInventory()) || inWilderness(p.worldX, p.worldZ) ||
+        return !p || !born || sessionDied(born, p) || p.isDead || (slayerHpSpent(p.hp, s.sdk.getInventory()) && !hpFloorOf(s)?.isPlannedLowHp()) || inWilderness(p.worldX, p.worldZ) ||
             now() - start >= cap || interrupted();
     };
     const walk = (p: Point, radius: number) => travel(s, p, radius, stop);
@@ -2783,7 +2863,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
             slayerLevel: skill()?.baseLevel ?? 1,
             hasNosePeg: owned(NOSE_PEG),
             hasLegendsAccess: questDone(/^legends/i),
-            hasLighthouseAccess: questDone(/^horror from the deep/i) && slayerFoodHeal(inv) + slayerFoodHeal(bank) >= 2 * DAGANNOTH_HEAL_PER_KILL * task.left + DAGANNOTH_EXIT_HEAL
+            hasLighthouseAccess: questDone(/^horror from the deep/i) && dagannothFoodEnough(slayerFoodHeal(inv) + slayerFoodHeal(bank), task.left)
                 && Object.entries(STRONG_CAMP_LEVELS).every(([k, level]) => (s.sdk.getSkill(k)?.baseLevel ?? 1) >= level),
             // On foot the camp is past Turael: the stile, the rocks (Troll Stronghold) and the cave under Death Plateau.
             hasTrollAccess: questDone(/^troll stronghold/i),
@@ -2833,7 +2913,7 @@ export async function runSlayerTraining(s: Session, target: number, cap: number,
         console.log('SLAYER_TASK_TICKS ' + JSON.stringify({ task: activeName, ticks: now() - taskFrom, at: now() - start }));
         taskFrom = now();
     }
-    await leaveCamp(s, walk, stop);
+    await slayerHandOver(s, walk, stop, poison);
     const meleeXp = Object.fromEntries(melee.map(({ name, startXp }) => {
         const endXp = s.sdk.getSkill(name)?.experience;
         return [name, startXp == null || endXp == null ? null : endXp - startXp];
