@@ -1769,6 +1769,19 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         bank: [{ id: 1446, count: 1 }, { id: 1438, count: 1 }, { id: 1458, count: 1 }, { id: 1275, count: 1 }, { id: 556, count: 620 }, { id: 555, count: 40 }, { id: 1383, count: 1 },
           ...(laws ? [{ id: 563, count: laws }] : [])],
       } })),
+    // A restarted loop with laws for its own trips and none for the rows after it: one batch makes the 100 laws.
+    ...([['-top-up', 100, 1], ['-top-up-none', 0, 0]] as const).map(([name, keep, batches]): BenchCase => ({
+      key: 'extra:rc-body-loop-99' + name, script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'CAP=14000', `KEEP_LAWS=${keep}`], timeoutMs: 400_000,
+      output: /"totalTicks":(\d+)/,
+      pass: s => ok(s) && s.includes(`"batches":${batches}`) && Number([...s.matchAll(/^RUNE_LOOP_TRIP .*"laws":(\d+)/gm)].at(-1)?.[1] ?? 0) >= keep,
+      presetConfig: {
+        position: { x: 2681, z: 3322, level: 0 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
+        skills: { Runecraft: 95, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
+        equipment: [{ id: 1383, count: 1, slot: 3 }],
+        inventory: [{ id: 1275, count: 1 }, { id: 1446, count: 1 }, { id: 563, count: 162 }, { id: 556, count: 300 }],
+        bank: [{ id: 1458, count: 1 }, { id: 555, count: 40 }],
+      } })),
     // Prayer on the respawning bones of the Wilderness bone yard, from the end of a Slayer run at Varrock East Bank.
     { key: 'extra:bone-yard-prayer', script: 'scripts/route/bone-yard.ts', preset: 'fresh_lumbridge', scriptArgs: ['98', 'CAP=6000'], timeoutMs: 240_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,

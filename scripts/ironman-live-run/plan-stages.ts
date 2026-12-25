@@ -1255,8 +1255,8 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     'rc-fire-yanille': {
         // The laws of the trips below Runecraft 54, the air runes of all trips and the staff of water. Later laws come from the Law altar.
         steps: [{ text: RUNECRAFT_GUILD_STEP, trains: { skill: 'Runecraft', level: 54 } },
-            { text: `scripts/route/rc-body-loop.ts 99 CAP=80000 KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, trains: { skill: 'Runecraft', level: 99 } }],
-        evidence: 'extra:rc-body-loop-99 (Runecraft 1 to 99 with 36 laws), extra:rc-body-loop-99-no-laws, extra:rc-body-loop-99-law-batch',
+            { text: `scripts/route/rc-body-loop.ts 99 -- CAP=80000 KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, trains: { skill: 'Runecraft', level: 99 } }],
+        evidence: 'extra:rc-body-loop-99 (Runecraft 1 to 99 with 36 laws), extra:rc-body-loop-99-no-laws, extra:rc-body-loop-99-law-batch, extra:rc-body-loop-99-top-up',
     },
 };
 

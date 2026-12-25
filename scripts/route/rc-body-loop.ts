@@ -7,12 +7,13 @@ import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
 import { waitUntil } from '../../packages/core/src/ticks';
+import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { runEssenceGatherer } from '../../packages/workers/src/gather/mining';
 import { MINING_PICKAXES_DESC } from '../../packages/workers/src/gather/tools';
 import { bankCounts, closeBankChecked, depositAllExcept, fromBank, openBankChecked, prepHandle, unequipAll, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { ESSENCE, insideRuneAltar } from '../../packages/workers/src/runecraft/altars';
 import { runRuneBankCraft } from '../../packages/workers/src/runecraft/bank-craft';
-import { castTeleport, FALADOR, inEssenceMine, lawBatchEssence, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
+import { castTeleport, FALADOR, inEssenceMine, lawBatchEssence, lawTopUp, loopAltar, LOOP_TRIP_RUNES, lowBatchEssence, runTeleportLoop, tripRunes, WATER_STAFF, wearsWaterStaff } from '../../packages/workers/src/runecraft/teleport-loop';
 import { openQuest } from '../generated/quest-lib';
 
 const PICKAXES: readonly number[] = MINING_PICKAXES_DESC;
@@ -109,8 +110,18 @@ export async function runBodyLoop(account: string, level = 99, cap = 60_000, max
                 total.batches++;
                 continue;
             }
-            result = await runTeleportLoop(s, level, { cap: left(), maxTrips: maxTrips === undefined ? undefined : maxTrips - total.trips });
+            // A restarted run that lacks the laws of later rows makes them now. In the mine or at the altar one trip ends first.
+            const p = s.sdk.getState()?.player, xp = s.sdk.getSkillXp('Runecraft') ?? 0;
+            const topUp = maxTrips === undefined && total.batches === 0 && lawTopUp(xp, countById(s.sdk.getInventory(), LAW_RUNE), keepLaws);
+            const inTrip = inEssenceMine(p) || insideRuneAltar(loopAltar(s.sdk.getSkill('Runecraft')?.baseLevel ?? 1), p);
+            if (topUp && !inTrip) {
+                await bankBatch(s, account, left(), keepLaws);
+                total.batches++;
+                continue;
+            }
+            result = await runTeleportLoop(s, level, { cap: left(), maxTrips: maxTrips === undefined ? (topUp ? 1 : undefined) : maxTrips - total.trips });
             total.trips += result.trips; total.essence += result.essence; total.xp += result.xp;
+            if (topUp && result.ok && (s.sdk.getSkillXp('Runecraft') ?? 0) < xpForLevel(level)) continue;
             // packReady is false now, so the next round banks and makes the laws or the levels, or names the runes that are missing.
             if (result.failure !== 'no teleport runes' || total.batches >= 5) break;
         }

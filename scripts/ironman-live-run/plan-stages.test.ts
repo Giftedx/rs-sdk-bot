@@ -764,6 +764,8 @@ describe('the row runner rules', () => {
         expect(cost(1, [])).toBe(1_500 + 40 * 24 + 9_630 + 36 * 240);
         expect(cost(1, [[1383, 1], [555, 40], [556, 620], [563, 20]])).toBe(16 * 240);
         expect(cost(54, [[1383, 1], [555, 40], [556, 620]])).toBe(0);
+        // rc-body-loop.ts reads its settings from the arguments: a bare NAME=value goes to the environment.
+        expect(parseStep((PLAN_ROWS['rc-fire-yanille'] as { steps: RowStep[] }).steps[1]!.text).args).toEqual(['99', 'CAP=80000', 'KEEP_LAWS=100']);
     });
 
     test('a step is skipped when its quest is complete or its skill is at its level', () => {
