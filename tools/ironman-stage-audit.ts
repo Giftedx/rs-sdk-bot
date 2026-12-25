@@ -3,13 +3,15 @@
 // kills), the pickup filters of the run's fights, the owned kit against the worn kit, the live logged-in ticks of the
 // passed stages against the planner, the bench start of each stage against the live account, and the dead XP of each
 // open row (XP on a skill already at 99, or QP only, while many boards are open).
-// Usage: bun tools/ironman-stage-audit.ts [--account HaggisIron] [--root <checkout>] [--from <stage index>] [--no-write]
+// Usage: bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <stage index>] [--no-write]
 // Reads the main checkout's .practice (receipts, stage logs, the status file) and the game data under knowledge/.
 // Writes .practice/live/ironman-stage-audit/<account>.json, which tools/now.ts shows on its alerts line.
 // Static imports stay light: tools/now.ts imports readStageAudits and stageAuditAlert from this file.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { countById } from '../packages/core/src/inventory-count';
+import { runsInPlay } from '../packages/core/src/needs';
+import type { Race, RaceRun } from '../packages/planner/src/race-splits';
 import publicHiscores from '../packages/planner/src/public-hiscores.json';
 
 export type Check = 'source' | 'pickup' | 'kit' | 'ticks' | 'bench' | 'deadxp';
@@ -703,14 +705,25 @@ function mainCheckout(here: string): string {
     return resolve(/^worktree (.+)$/m.exec(r.stdout.toString())?.[1] ?? here);
 }
 
+/** The run that the audit reads when nobody names one: the run that plays, else a run that still has open boards, else our best finished run. */
+export function defaultRun(race: { runs: readonly Pick<RaceRun, 'account' | 'state' | 'note'>[]; best: Pick<NonNullable<Race['best']>, 'account'> | null }): string | null {
+    const open = runsInPlay(race.runs);
+    return (open.find(r => r.state === 'playing') ?? open[0] ?? race.best)?.account ?? null;
+}
+
 async function main(argv: readonly string[]) {
     const arg = (k: string) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
-    const account = arg('--account') ?? 'HaggisIron';
     const here = resolve(import.meta.dir, '..');
     const root = resolve(arg('--root') ?? mainCheckout(here));
     const knowledge = (f: string) => JSON.parse(readFileSync(join(here, 'knowledge', f), 'utf8'));
 
-    const { planStages, planRowInfo, planRowTicks } = await import('../scripts/ironman-live-run/plan-stages');
+    const account = arg('--account') ?? defaultRun((await import('./race-read')).readRace(root, Date.now()));
+    if (!account) throw Error('No run plays and none has finished. Name one with --account.');
+    console.log(`AUDIT ${account}`);
+
+    // Each run has its own order of the plan rows.
+    const { planStages, planRowInfo, planRowTicks, usePlanAccount } = await import('../scripts/ironman-live-run/plan-stages');
+    usePlanAccount(account);
     const stagesDef = planStages();
 
     // Passed stages: a passing receipt of this account (live-runner.ts writeReceipt), as resumeIndex reads them.
@@ -722,7 +735,12 @@ async function main(argv: readonly string[]) {
         }
     }
     const fromArg = arg('--from');
-    const from = fromArg !== undefined ? Number(fromArg) : Math.max(0, stagesDef.findIndex(s => !passed.has(s.id)));
+    // The number in a stage ID moves when the plan gets a row, so a stage has passed when its row has.
+    const { stageRowId } = await import('../scripts/ironman-live-run/ready-gate');
+    const passedRows = new Set([...passed].map(stageRowId)), firstOpen = stagesDef.findIndex(s => !passedRows.has(stageRowId(s.id)));
+    const from = fromArg !== undefined ? Number(fromArg) : firstOpen < 0 ? stagesDef.length : firstOpen;
+    // A row that waits for other players leaves passed rows after it. With --from the caller asks for each row.
+    const behind = fromArg !== undefined ? new Set<string>() : passedRows;
 
     const items = itemIndex(knowledge('items.json') as ItemRef[]);
     const { CONFIGS, DUNGEON_GIANT_DROPS, combatLoadoutWanted } = await import('../packages/workers/src/combat/melee-gather');
@@ -843,11 +861,11 @@ async function main(argv: readonly string[]) {
             (f, worn) => combatLoadoutWanted({ asked: !!f.loadoutAsked, target: f.target ?? f.label, telegrab: false, equipment: worn })),
         ...tickFindings(lives, planRowTicks),
         ...benchFindings(stages, from, casesFor, owned, id => items.byId(id)?.name ?? String(id)),
-    ];
+    ].filter(f => f.check === 'ticks' || !behind.has(stageRowId(f.stage)));
     const order = (stage: string) => Number(/^plan-(\d+)/.exec(stage)?.[1] ?? -1);
     findings.sort((a, b) => order(a.stage) - order(b.stage) || a.check.localeCompare(b.check));
     for (const f of findings) console.log(findingLine(f));
-    const open = stages.length - from;
+    const open = stages.filter(s => s.index >= from && !behind.has(s.row)).length;
     const line = summaryLine(account, open, findings);
     console.log(line);
     if (!status) console.log(`AUDIT_NOTE no status file at ${statusPath}: kit and bench checks used an empty account`);
@@ -862,7 +880,7 @@ async function main(argv: readonly string[]) {
 
 if (import.meta.main) {
     if (process.argv.includes('--help')) {
-        console.log('Usage: bun tools/ironman-stage-audit.ts [--account HaggisIron] [--root <checkout>] [--from <stage index>] [--no-write]');
+        console.log('Finds the waste in the stages that an Iron Man run has still to play. Without --account it reads the run in play, else our best finished run.\nUsage: bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <stage index>] [--no-write]');
         process.exit(0);
     }
     await main(process.argv.slice(2));
