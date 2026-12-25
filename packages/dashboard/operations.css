@@ -236,7 +236,13 @@ body:has(#game-loading:not([hidden])) #viewer-status{visibility:hidden;transitio
  .op-button,.client-plugin-body .op-button,.op-filter button,.client-plugin-body .game-control,.game-hud .visitor-card button{min-height:var(--tap)}
  .client-plugin-body :is(select,input:where(:not([type=checkbox],[type=radio]))){height:var(--tap);font-size:16px!important}
  .client-plugin .board-grid{grid-auto-rows:var(--tap)}
- .spot-names{gap:var(--sp-1)}.spot-names button{min-height:30px;padding:var(--sp-1) var(--sp-2);font-size:12px}
+ .spot-names{gap:var(--sp-1)}.spot-names button{min-height:var(--tap);padding:var(--sp-1) var(--sp-2);font-size:12px}
+ .client-plugin-body :is(.xp-reset,.pr-row,.fl-acts .op-button,.op-dependency>button){min-height:var(--tap)}
+ .op-dependency:has(>button){padding-block:0}
+ .client-plugin-body :is(.fl-tools,.op-card details)>summary{padding-block:11px}
+ .client-plugin-body :is(.spot-row,.farm-row)>summary{min-height:var(--tap)}.spot-row,.farm-row{padding-block:0}
+ .xp-meta:has(.spot-names){align-items:center}
+ .hl-grid{gap:0}.hl-row{min-height:var(--tap)}
  .rl-plugin{min-height:var(--tap)}
  .tab-row button::after,.infobox::after{content:'';position:absolute;inset:-3px}
  .game-xp::after,.game-logout::after{content:'';position:absolute;inset:-7px}
