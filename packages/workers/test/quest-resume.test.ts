@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { QUEST_NAMES } from '../src/quest/chain';
 import { arenaFloor, canResumeArenaOgre } from '../src/quest/resume';
 import { resolveQuestScript } from '../src/quest/modes';
-import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
+import { arenaFrom, arenaJournalStage, ballJournalStage, cogJournalPlaced, biohazardFrom, biohazardHeld, biohazardInPlace, biohazardJournalStage, elenaFrom, elenaHeld, elenaJournalStage, elenaSpent, upassFrom, upassJournalStage, crestHeld, crestJournalStage, crestSpent, deathFrom, deathHeld, deathJournalStage, deathSpent, DRAGON_DUKE_STAIRS, DRAGON_NED_DOOR, dragonFrom, dragonInPlace, dragonStart, druidJournalStage, dragonHeld, dragonJournalStage, dragonSpent, grailFrom, grailJournalStage, horrorFrom, horrorJournalStage, horrorSpent, ikovJournalStage, merlinJournalStage, resumeFrom, questEntry, questResumable, selfResumesHere, QUEST_RESUME, resumeStart, SELF_RESUME, squireJournalStage, TBWT_COMPLETE, TBWT_LATE, TBWT_MID, tbwtInPlace, tbwtFrom, tbwtHeld, tbwtJournalStage, tbwtLateTools, tbwtSpent, VIKING_ALL_PRESET_ITEMS, vikingFrom, vikingJournalStage } from '../src/quest/resume';
 import { REPO_ROOT } from '../src/quest/types';
 import { UPASS_STAGES } from '../src/quest/upass-resume';
 
@@ -744,14 +744,15 @@ describe('tbwt resume', () => {
         expect(tbwtJournalStage('To start this quest I must deliver the news to Timfraku, Chief of the village.')).toBe(0);
         expect(tbwtJournalStage('I can start this quest by speaking to Timfraku, the Chief of Tai Bwo Wannai Village.')).toBe(0);
         expect(tbwtJournalStage('I need to find the three sons of Timfraku: Tamayu Tinsay Tiadeche I need to convince them to return to the village.')).toBe(3);
-        for (const brother of ['Tiadeche:', 'Tinsay:', 'Tamayu:', 'Lubufu:']) {
+        for (const brother of ['Tiadeche:', 'Tinsay:', 'Lubufu:']) {
             expect(tbwtJournalStage(`I need to find the three sons of Timfraku: I need to convince them to return to the village. ${brother} Nothing of interest.`)).toBe(-1);
         }
         // Lubufu done on the potion walk, before any brother: the quest goes on at stage 3. A half-done Lubufu does not.
         const lubufu = 'I need to find the three sons of Timfraku: I need to convince them to return to the village. Lubufu: Lubufu is a crochety old fisherman just south of Brimhaven.';
         expect(tbwtJournalStage(`${lubufu} I have given Lubufu 20 Karambwanji. Lubufu has offered to train me as his apprentice. I have accepted Lubufu's offer.`)).toBe(3);
         expect(tbwtJournalStage(`${lubufu} I need to give Lubufu 20 Karambwanji.`)).toBe(-1);
-        expect(tbwtJournalStage(`${lubufu} I have accepted Lubufu's offer. Tamayu: Nothing of interest.`)).toBe(-1);
+        // Tamayu before his watched hunt has taken nothing: the quest goes on at stage 3.
+        expect(tbwtJournalStage(`${lubufu} I have accepted Lubufu's offer. Tamayu: Nothing of interest.`)).toBe(3);
         expect(readFileSync(TBWT_JOURNAL, 'utf8')).toContain("I have accepted Lubufu's offer.");
         expect(tbwtJournalStage('I have found the three sons of Timfraku: I have convinced them to return to the village. I must speak with Timfraku.')).toBe(4);
         expect(tbwtJournalStage('As a reward Timfraku gave me a stack of gold coins. QUEST COMPLETE!')).toBe(TBWT_COMPLETE);
@@ -765,7 +766,7 @@ describe('tbwt resume', () => {
         expect(tbwtSpent(4)).toEqual([233, 3032, 303, 401, 554, 556, 558]);
 
         expect(questEntry('tbwt', 'Tai Bwo Wannai Trio', 'started')).toEqual({ kind: 'resume', resume: QUEST_RESUME.tbwt! });
-        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: [3142, 3159, 3157, 3157, 3150], extra: [] });
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 3)).toEqual({ kind: 'resume', from: 3, spent: [], held: tbwtHeld(3), extra: [] });
         expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', 4)).toEqual({
             kind: 'resume', from: 4, spent: [233, 3032, 303, 401, 554, 556, 558], held: [], extra: [],
         });
@@ -802,8 +803,60 @@ describe('tbwt resume', () => {
         expect(late(TIADECHE_HOLDS, tinsay(RUM, SANDWICH, BONES), TAMAYU_DONE)).toBe(TBWT_LATE.tiadecheManual);
         // Earlier brother progress has no late step: the script cannot skip a part it has not done.
         expect(late(TIADECHE_ASKS, 'Tamayu: He will only return to the village once he has slain Shaikahan.')).toBe(-1);
-        expect(late(TAMAYU_DONE, LUBUFU)).toBe(-1);
-        expect(late('Tiadeche: He will only return to the village once he has caught a Karambwan.', TAMAYU_DONE)).toBe(-1);
+    });
+
+    const TIADECHE_WAITS = 'Tiadeche: He will only return to the village once he has caught a Karambwan.';
+    const TAMAYU_VOW = 'Tamayu: He will only return to the village once he has slain Shaikahan.';
+    const TAMAYU_HUNT = `${TAMAYU_VOW} He appears to be having difficulty in the hunt.`;
+    test('reads the middle steps from Tamayu to the request for the manual', () => {
+        const mid = (...parts: string[]) => tbwtJournalStage([MAIN, ...parts].join(' '));
+        expect(mid(TAMAYU_VOW, LUBUFU)).toBe(3);
+        expect(mid(TAMAYU_HUNT, LUBUFU)).toBe(TBWT_MID.tamayuHunt);
+        // Practice cut of qp-mid-late at 50%: Tamayu slain, Tiadeche not met, the run between the lake and the stones.
+        expect(mid(TAMAYU_DONE, LUBUFU)).toBe(TBWT_MID.tiadeche);
+        expect(mid('Tiadeche: Nothing of interest.', TAMAYU_DONE)).toBe(TBWT_MID.tiadeche);
+        expect(mid(TIADECHE_WAITS, TAMAYU_DONE)).toBe(TBWT_MID.tiadecheVessel);
+        expect(mid('Tiadeche: He has successfully caught a Karambwan.', TAMAYU_DONE)).toBe(TBWT_MID.tiadecheTalk);
+        // The script has no entry for these: Tinsay before Tiadeche, Tiadeche before Tamayu, Lubufu half done.
+        expect(mid(tinsay(RUM), TAMAYU_DONE)).toBe(-1);
+        expect(mid(TIADECHE_WAITS, TAMAYU_HUNT)).toBe(-1);
+        expect(mid(TAMAYU_DONE, 'Lubufu: I need to give Lubufu 20 Karambwanji.')).toBe(-1);
+        const journal = readFileSync(TBWT_JOURNAL, 'utf8');
+        for (const line of ['having difficulty in the hunt', 'He has successfully caught a Karambwan', 'Tamayu has slain the Shaikahan!']) expect(journal).toContain(line);
+        for (const stage of Object.values(TBWT_MID)) expect(tbwtFrom(stage)).toBe(stage);
+    });
+
+    test('goes on in place on Karamja with the quest items in the pack, else takes the bank pass', () => {
+        const held = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
+        const stones = { x: 2930, z: 2999, level: 0 };
+        const pack = [3130, 3164, 3157, 3159, 3168];
+        expect(tbwtInPlace(TBWT_MID.tiadeche, stones, held(...pack))).toBe(TBWT_MID.tiadeche);
+        expect(resumeStart(QUEST_RESUME.tbwt!, 'Tai Bwo Wannai Trio', TBWT_MID.tiadeche, { here: stones, held: held(...pack) }))
+            .toEqual({ kind: 'resume', from: TBWT_MID.tiadeche, spent: [], held: [], extra: [], inPlace: true });
+        // Falador, Shilo Village (its way out is the cart) and a missing vessel take the bank pass.
+        for (const at of [{ x: 2965, z: 3380, level: 0 }, { x: 2852, z: 2955, level: 0 }]) expect(tbwtInPlace(TBWT_MID.tiadeche, at, held(...pack))).toBeUndefined();
+        expect(tbwtInPlace(TBWT_MID.tiadecheVessel, stones, held(3130, 3164, 3157, 3168))).toBeUndefined();
+        expect(tbwtInPlace(TBWT_MID.tiadecheTalk, stones, held(3130, 3164, 3157, 3168))).toBe(TBWT_MID.tiadecheTalk);
+        expect(tbwtInPlace(TBWT_MID.tamayuHunt, stones, held(3130, 3164, 3157, 3159, 3166, 401))).toBe(TBWT_MID.tamayuHunt);
+        // Stage 3 goes on in place only when the village fire is done: the raw kit still needs its bank pass.
+        const kit = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 3157, 556, 558];
+        expect(tbwtInPlace(3, stones, held(...kit))).toBeUndefined();
+        expect(tbwtInPlace(3, stones, held(3130, 3164, 3157, 3159, 3171, 3032, 401, 556, 558))).toBe(3);
+        for (const stage of [0, 4, TBWT_LATE.tinsayIntro]) expect(tbwtInPlace(stage, stones, held(...pack, 3171, 3032, 401, 3166))).toBeUndefined();
+    });
+
+    test('a bank pass takes back what the steps made and does not ask for the kit that they used', () => {
+        const held = (...ids: number[]) => (id: number) => Number(ids.includes(id));
+        expect(tbwtSpent(3, held(3171, 3130))).toEqual([3142, 1239, 3125, 233, 303, 561]);
+        expect(tbwtSpent(3, held(3125, 3142))).toEqual([]);
+        expect(tbwtSpent(TBWT_MID.tiadeche, held(3166))).not.toContain(401);
+        expect(tbwtSpent(TBWT_MID.tiadeche, held(3168))).toContain(401);
+        expect(tbwtSpent(TBWT_MID.tiadeche)).not.toContain(3159);
+        expect(tbwtSpent(TBWT_MID.tiadecheTalk)).toContain(3159);
+        expect(tbwtHeld(TBWT_MID.tamayuHunt)).toEqual(expect.arrayContaining([3032, 3166, 3171]));
+        expect(tbwtHeld(TBWT_MID.tiadeche)).toEqual(expect.arrayContaining([3168, 3164, 3130, 3157]));
+        expect(tbwtLateTools(TBWT_MID.tiadeche, held(3164))).toEqual([]);
+        expect(tbwtLateTools(TBWT_MID.tiadeche, held())).toEqual([946]);
     });
 
     test('resumes each late step with its kit and quest items', () => {
@@ -821,7 +874,7 @@ describe('tbwt resume', () => {
         expect(tbwtHeld(TBWT_LATE.tinsayRum)).toEqual([3164, 3168, 3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tinsayBones)).toEqual([3130, 3128, 3157]);
         expect(tbwtHeld(TBWT_LATE.tiadecheManual)).toEqual([3161]);
-        expect(tbwtHeld(3)).toEqual([3142, 3159, 3157, 3157, 3150]);
+        expect(tbwtHeld(3)).toEqual(expect.arrayContaining([3142, 3159, 3157, 3150, 3130, 3164, 3166, 3171]));
     });
 
     test('takes a knife only when a step before the rum must slice a banana for a lost rum', () => {

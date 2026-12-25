@@ -28,7 +28,7 @@ import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-kara
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
-import { TBWT_LATE } from '../../packages/workers/src/quest/resume';
+import { TBWT_LATE, TBWT_MID } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 /**
@@ -438,6 +438,8 @@ try {
     // A resume at a late step (resume.ts TBWT_LATE): Tamayu, Tiadeche's request and Lubufu are done, so steps 1-8 do
     // not run. Live HaggisIron plan-66 stopped at the Cairn Isle climb on the way to Tinsay.
     const late = FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
+    // A resume at a middle step (resume.ts TBWT_MID): the pack holds what steps 1-3 make, and steps 4-6 go on inside.
+    const mid = FROM >= TBWT_MID.tamayuHunt && !late ? FROM : 0;
     const tia = /^tiadeche$/i;
     let m = 0;
     // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
@@ -532,7 +534,7 @@ try {
     if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
 
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
-    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
+    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
         await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
         await q.step('enter tbwt cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
         await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
@@ -918,23 +920,30 @@ try {
         if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
     }
     q.milestone('corpse');
+    }
 
+    if (FROM < 4 || mid) {
     // 4. Tamayu: the vow, the watched hunt (cutscene), the potion, the kp spear, the killing hunt, then the skin.
     const tam = /^tamayu$/i;
+    if (!mid) {
     m = mark();
     await q.talk('tamayu 1', tam, [], () => seen(/pitiful whining tires me|tell me more of the shaikahan/i, m) && !q.dialogOpen(), T.tamayu, 40);
     m = mark();
     await watchTamayuHunt(q, () => seen(/healing too quickly|extremely sick|quite sick/i, m));
     q.milestone('hunt watched');
+    }
+    if (mid <= TBWT_MID.tamayuHunt) {
     m = mark();
-    await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
+    // A resume holds the potion and the spear until Tamayu takes them.
+    if (!mid || q.has(ITEM.agility)) await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
     const kpId = heldKpSpear();
-    if (!kpId) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
-    await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
+    if (!kpId && !mid) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
+    if (kpId) await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
     await watchTamayuHunt(q);
     q.milestone('tamayu');
-    await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
-    await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
+    }
+    if (!q.has(ITEM.skin) && !q.has(ITEM.sandwich)) await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
+    if (!q.has(ITEM.sandwich)) await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
     // Skipped when Step 1d already holds the 2nd vessel and Step 2 already pasted/marinated the burnt jogre bones.
@@ -987,9 +996,10 @@ try {
     await q.walk('to tiadeche', [{ ...T.tiadeche, tol: 3 }]);
     m = mark();
     // The intro ends on a 4-way menu (tbwt_tiadeche.rs2:113-126); every answer is a dead end that closes the dialogue.
-    await q.talk('tiadeche 1', tia, [/what is a karambwan/i], () => seen(/return only when i have caught a karambwan/i, m) && !q.dialogOpen(), T.tiadeche, 40);
+    if (mid <= TBWT_MID.tiadeche) await q.talk('tiadeche 1', tia, [/what is a karambwan/i], () => seen(/return only when i have caught a karambwan/i, m) && !q.dialogOpen(), T.tiadeche, 40);
     m = mark();
-    await give('tiadeche vessel', ITEM.loaded, tia, T.tiadeche, [/^no$/i], () => !q.has(ITEM.loaded) && seen(/never mind/i, m), 80);
+    if (mid <= TBWT_MID.tiadecheVessel) await give('tiadeche vessel', ITEM.loaded, tia, T.tiadeche, [/^no$/i], () => !q.has(ITEM.loaded) && seen(/never mind/i, m), 80);
+    else await q.talk('tiadeche asks', tia, [], () => seen(/never mind/i, m) && !q.dialogOpen(), T.tiadeche, 80);
     q.milestone('tiadeche asks');
 
     // 7. Glory to Karamja; Zambo's rum with the sliced banana in it.
@@ -1033,7 +1043,7 @@ try {
         q.milestone('lubufu');
     }
     }
-    if (FROM < 4 || late) {
+    if (FROM < 4 || mid || late) {
     // A late resume: the quest items that the steps left need, from the bank (resume.ts tbwtHeld). A lost banana rum is
     // made again from a picked banana (the knife: resume.ts tbwtLateTools); the others have no second source here.
     if (late) {
