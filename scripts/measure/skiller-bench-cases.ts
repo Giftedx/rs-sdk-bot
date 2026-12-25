@@ -1444,6 +1444,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // extra:craft-entrana-glass-relog-99 starts as extra:craft-entrana-glass-99 does and buys its buckets.
     // extra:craft-flax-relog-row starts as extra:craft-flax-row does, with no laws in the bank.
     // extra:craft-flax-relog-stops is that row with a stop and a new start at 25, 50 and 75 percent (entrana-glass-stops.ts).
+    // extra:craft-flax-relog-rival is that row with a second account that makes glass at the same shore all the time.
     skiller('crafting', 'glass', 'fresh_lumbridge', ENTRANA_RELOG_ARGS, {
       key: 'extra:craft-entrana-glass-relog-99', offlineWait: true, timeoutMs: 900_000,
       output: /"xpPerTick":([\d.]+)/,
@@ -1461,6 +1462,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       offlineWait: true, timeoutMs: 900_000, presetConfig: FLAX_RELOG_PRESET,
       output: /"boardTicks":(\d+)\}/,
       pass: s => /^RESULT ok entrana-glass-stops \{/m.test(s),
+    },
+    {
+      key: 'extra:craft-flax-relog-rival', script: 'scripts/measure/entrana-glass-stops.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['RIVAL={bot:b}', 'STOPS=', ...ENTRANA_RELOG_ARGS], companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: FLAX_RELOG_PRESET }],
+      offlineWait: true, timeoutMs: 900_000, presetConfig: FLAX_RELOG_PRESET,
+      output: /"boardTicks":(\d+),"rivalSeaweed"/,
+      pass: s => /^RESULT ok entrana-glass-stops \{.*"rivalSeaweed":[1-9]\d{2}/m.test(s),
     },
     skiller('crafting', 'inventory', 'wc_fresh', ['cut-bow:unstrung_willow_longbow', 'MAX_MAKE=10000', 'CAP=3000', 'MEMBERS=1', 'ORDER_MODE=best-effort', 'ALLOW_EMPTY=1'], {
       key: 'extra:fletch-banked-willows', timeoutMs: 600_000, output: /"made":(\d+)/,

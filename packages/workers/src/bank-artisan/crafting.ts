@@ -3817,6 +3817,8 @@ export async function runEntranaGlass(
                             } else mayRelog = Promise.resolve(false);
                             continue;
                         }
+                        // Another player can be first at each spawn. The wait must see the next seaweed of those tiles too.
+                        if (o.relogRespawn) skipTiles.clear();
                         await wait(() => Boolean(spot()), 115);
                         ground = spot();
                     }
