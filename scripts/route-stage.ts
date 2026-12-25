@@ -1,10 +1,7 @@
 // Stages the supplies of one route step at the bank that the route account visits next. For each item line, the
 // accounts of this side that hold the item (live status and canonical fleet snapshots) give it by fleet orders that meet at that
-// bank (scripts/coin-courier.ts BANK_MEETS). Accounts with no enabled job give first. An account with an enabled job
-// gives only with --allow-busy: the autopilot then takes it off its job while the order is open (scripts/autopilot.ts
-// inOpenOrder) and plans it again after the trade. An account whose enabled job the autopilot does not own (no
-// `autopilot` mark: a hand or coordinator job) never gives and never receives, because the fleet agent refuses it and the
-// autopilot cannot free it. The count that the route account holds already is not ordered.
+// bank (scripts/coin-courier.ts BANK_MEETS). An account with an enabled job never gives and never receives, because the
+// fleet agent refuses it. The count that the route account holds already is not ordered.
 // Each giver gets one order with all its lines (Order.extra): one trade and one login for the route account per giver.
 // Snapshots age: a giver whose bank is short fails its trade with "stock short".
 // Each side's fleet agent runs the first open order that names its account (scripts/fleet-trade.ts pickOrder, by
@@ -13,10 +10,10 @@
 // claim of another order holds the account too: its login fails with "fleet trade claim held" until that claim ends. The orders of one call start 1 ms apart, so both sides of each pair
 // take them in the same sequence.
 // A hand-held account never gives unless --from names it: an owner stop file, a job with no script (a reservation),
-// or a disabled job that the autopilot does not own (a hand job: the mock-run runner, its helpers, an owner hold).
+// or a disabled job (the mock-run runner, its helpers, an owner hold).
 // --from a,b gives only from those accounts.
-// Usage: bun scripts/route-stage.ts <account> <bank name> "<count> <item>" ["<count> <item>" ...] [--dry] [--allow-busy] [--from a,b]
-//   or:  bun scripts/route-stage.ts <account> --route <route.json> --step <step id> [--dry] [--allow-busy]
+// Usage: bun scripts/route-stage.ts <account> <bank name> "<count> <item>" ["<count> <item>" ...] [--dry] [--from a,b]
+//   or:  bun scripts/route-stage.ts <account> --route <route.json> --step <step id> [--dry]
 // A route file step names its batch as "stage": {"bank": "draynor", "items": [{"item": "oak logs", "count": 125}]}.
 // Env: IN (minutes to the first window, default 10), MINUTES (window length, default 90).
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -34,9 +31,9 @@ import { readHeldFleetTradeClaims } from '../packages/core/src/fleet-trade-claim
 import { isProtectedIronmanName } from '../packages/core/src/ironman-ground-gate';
 
 export interface StageLine { item: string; count: number }
-// busy: an enabled autopilot job, which the autopilot frees for an open order. blocked: an enabled job that it does not own.
-export interface Holder { name: string; count: number; busy: boolean; blocked?: boolean }
-export interface StagePlan { orders: { from: string; item: string; count: number; busy: boolean }[]; held: StageLine[]; short: (StageLine & { blocked: string[] })[] }
+// busy: the account has an enabled job, so it cannot give. A short line names the busy holders.
+export interface Holder { name: string; count: number; busy: boolean }
+export interface StagePlan { orders: { from: string; item: string; count: number }[]; held: StageLine[]; short: (StageLine & { busy: string[] })[] }
 
 const norm = (s: string) => s.trim().toLowerCase();
 // Item count of one snapshot row (bank and pack), by exact item name, case ignored.
@@ -52,35 +49,33 @@ export function parseLine(text: string): StageLine {
     return { count: Number(m[1]), item: m[2]!.trim() };
 }
 
-// Free holders first, then the largest stock first; a line that the holders cannot cover is short.
+// The largest stock gives first; a line that the free holders cannot cover is short.
 export function planStage(lines: readonly StageLine[], receiverHeld: (item: string) => number,
-    holders: (item: string) => Holder[], allowBusy: boolean): StagePlan {
+    holders: (item: string) => Holder[]): StagePlan {
     const plan: StagePlan = { orders: [], held: [], short: [] };
     for (const line of lines) {
         const have = Math.min(line.count, receiverHeld(line.item));
         if (have) plan.held.push({ item: line.item, count: have });
         let need = line.count - have;
         const all = holders(line.item).filter(h => h.count > 0);
-        const givers = all.filter(h => !h.blocked && (allowBusy || !h.busy))
-            .sort((a, b) => Number(a.busy) - Number(b.busy) || b.count - a.count);
-        for (const h of givers) {
+        for (const h of all.filter(h => !h.busy).sort((a, b) => b.count - a.count)) {
             if (need <= 0) break;
             const count = Math.min(need, h.count);
-            plan.orders.push({ from: h.name, item: line.item, count, busy: h.busy });
+            plan.orders.push({ from: h.name, item: line.item, count });
             need -= count;
         }
-        if (need > 0) plan.short.push({ item: line.item, count: need, blocked: all.filter(h => h.blocked).map(h => h.name) });
+        if (need > 0) plan.short.push({ item: line.item, count: need, busy: all.filter(h => h.busy).map(h => h.name) });
     }
     return plan;
 }
 
 // One fleet order for each giver: all its lines move in one trade (Order.extra), up to one trade window of lines.
-export function groupOrders(orders: StagePlan['orders']): { from: string; lines: StageLine[]; busy: boolean }[] {
-    const out: { from: string; lines: StageLine[]; busy: boolean }[] = [];
+export function groupOrders(orders: StagePlan['orders']): { from: string; lines: StageLine[] }[] {
+    const out: { from: string; lines: StageLine[] }[] = [];
     for (const o of orders) {
         const group = out.find(g => norm(g.from) === norm(o.from) && g.lines.length < MAX_ORDER_LINES);
-        if (group) { group.lines.push({ item: o.item, count: o.count }); group.busy ||= o.busy; }
-        else out.push({ from: o.from, lines: [{ item: o.item, count: o.count }], busy: o.busy });
+        if (group) group.lines.push({ item: o.item, count: o.count });
+        else out.push({ from: o.from, lines: [{ item: o.item, count: o.count }] });
     }
     return out;
 }
@@ -98,7 +93,7 @@ export function heldBack(name: string, jobs: readonly any[], stopText: string | 
     if (stopText !== undefined && !swarmWroteStop(stopText)) return 'owner stop file';
     const mine = jobs.filter(j => [j?.account, ...(j?.accounts ?? [])].some((n: unknown) => typeof n === 'string' && norm(n) === norm(name)));
     if (mine.some(j => !j.script)) return 'reserved (a job with no script)';
-    if (mine.some(j => !j.enabled && typeof j.autopilot !== 'string')) return 'hand job (disabled, not an autopilot job)';
+    if (mine.some(j => !j.enabled)) return 'disabled job (a hold)';
     return undefined;
 }
 
@@ -171,7 +166,7 @@ if (import.meta.main) {
     if (isProtectedIronmanName(account)) throw Error(`${account} is an Iron Man account: it takes no fleet order`);
     const snapshot = stageObservations(side, receiver!.server, { owners });
     const plan = stageJobs(side);
-    const busy = swarmBusy(plan), owned = swarmBusy(plan.filter((j: any) => typeof j?.autopilot === 'string'));
+    const busy = swarmBusy(plan);
     const fromList = value('--from'), from = fromList ? new Set(fromList.split(',').map(norm)) : undefined;
     const stopText = (name: string) => readStopFile(name, resolve(import.meta.dir, '..'));
     const row = (name: string) => snapshot.find((a: any) => norm(a?.name ?? '') === norm(name));
@@ -182,20 +177,16 @@ if (import.meta.main) {
     const now0 = Date.now(), waiting = (name: string) => orderInWay(orders, receipts, name, now0, claims);
     const mine = waiting(account);
     if (mine) throw Error(`${account} has open fleet order ${mine}: its agent takes that order first`);
-    // The fleet agent skips an account with an enabled job, and the autopilot frees only its own jobs: givers would wait
-    // at the bank until their orders end.
-    if (busy.has(norm(account)) && !owned.has(norm(account))) throw Error(`${account} has an enabled job that the autopilot does not own: its fleet agent takes no order`);
+    // The fleet agent skips an account with an enabled job: givers would wait at the bank until their orders end.
+    if (busy.has(norm(account))) throw Error(`${account} has an enabled job: its fleet agent takes no order`);
     const donors = stageDonorRows(snapshot, side);
     const staged = planStage(lines, item => heldCount(row(account), item), item => donors
         .filter((a: any) => norm(a.name) !== norm(account) && owners.get(norm(a.name))?.side === side && !waiting(a.name)
             && (from ? from.has(norm(a.name)) : !heldBack(a.name, plan, stopText(a.name))))
-        .map((a: any) => {
-            const name = norm(a.name);
-            return { name: a.name, count: heldCount(a, item), busy: busy.has(name), blocked: busy.has(name) && !owned.has(name) };
-        }), flag('--allow-busy'));
+        .map((a: any) => ({ name: a.name, count: heldCount(a, item), busy: busy.has(norm(a.name)) })));
     for (const h of staged.held) console.log(`ROUTE_STAGE held ${account} ${h.count} ${h.item}`);
-    for (const s of staged.short) console.log(`ROUTE_STAGE short ${s.count} ${s.item}: no ${flag('--allow-busy') ? '' : 'free '}holder on side ${side}`
-        + (s.blocked.length ? `; held by ${s.blocked.join(', ')} in a job that the autopilot does not own` : ''));
+    for (const s of staged.short) console.log(`ROUTE_STAGE short ${s.count} ${s.item}: no free holder on side ${side}`
+        + (s.busy.length ? `; held by ${s.busy.join(', ')} with an enabled job` : ''));
     const now = Date.now(), inMin = Number(process.env.IN ?? 10), minutes = Number(process.env.MINUTES ?? 90);
     const grouped = groupOrders(staged.orders);
     for (const [i, o] of grouped.entries()) {
@@ -208,7 +199,7 @@ if (import.meta.main) {
             writeFileSync(join(FLEET_DIR(), 'orders', `${order.id}.json`), JSON.stringify(order, null, 1) + '\n');
         }
         const what = o.lines.map(l => `${l.count} ${l.item}`).join(', ');
-        console.log(`ROUTE_STAGE ${flag('--dry') ? 'would order' : 'order'} ${order.id} ${o.from} -> ${account} ${what} at ${bank}${o.busy ? ' (busy: the autopilot frees it)' : ''}`);
+        console.log(`ROUTE_STAGE ${flag('--dry') ? 'would order' : 'order'} ${order.id} ${o.from} -> ${account} ${what} at ${bank}`);
     }
     console.log(`RESULT ${staged.short.length ? 'fail' : 'ok'} route-stage orders=${grouped.length} lines=${staged.orders.length} short=${staged.short.length}`);
 }

@@ -176,7 +176,7 @@ export function activeAccounts(rows: readonly any[], now = Date.now()): (account
     return a => now - (seen.get(a.toLowerCase()) ?? -Infinity) < CLAIM_MAX_AGE_MS;
 }
 
-const PLAN_FIELDS = ['account', 'accounts', 'script', 'args', 'env', 'enabled', 'standing', 'repeat', 'goal', 'role', 'template', 'autopilot', 'resources'] as const;
+const PLAN_FIELDS = ['account', 'accounts', 'script', 'args', 'env', 'enabled', 'standing', 'repeat', 'goal', 'role', 'template', 'resources'] as const;
 
 export function planView(jobs: readonly any[], side = mySide(), owners = loadOwners(), now = Date.now(), goals?: { army?: unknown; builds?: unknown; observed?: readonly unknown[] }) {
     const names = (j: any) => [j?.account, ...(j?.accounts ?? [])].filter((n: unknown): n is string => typeof n === 'string');
@@ -186,7 +186,7 @@ export function planView(jobs: readonly any[], side = mySide(), owners = loadOwn
         return typeof account === 'string' && account.toLowerCase() !== 'haggis' && owners.get(account.toLowerCase())?.side === side;
     }) : undefined;
     const have = new Set((listed ?? []).map(entry => String(typeof entry === 'string' ? entry : entry.account).toLowerCase()));
-    const byRule = ruleRoster(goals?.observed ?? [], n => owners.get(n.toLowerCase())?.side === side, handNamed(jobs, side)).filter(n => !have.has(n));
+    const byRule = ruleRoster(goals?.observed ?? [], n => owners.get(n.toLowerCase())?.side === side, handNamed(jobs)).filter(n => !have.has(n));
     const army = listed || byRule.length ? [...(listed ?? []), ...byRule] : undefined;
     const roster = new Set((army ?? []).map(entry => String(typeof entry === 'string' ? entry : entry.account).toLowerCase()));
     const builds = goals?.builds && typeof goals.builds === 'object' && !Array.isArray(goals.builds)
