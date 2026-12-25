@@ -6,6 +6,7 @@ import { crossesSea } from '../../packages/core/src/spawn-index';
 import { hasSessionPrayerGuard, holdSessionPrayer, npcDead, protectSessionPrayer, PROTECT } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { scriptStopHolds } from '../../packages/core/src/stop-hold';
 import { setCombatStyleSeen } from '../../packages/core/src/open-board-style';
 import { startQuestSustain, selectQuestFood, defaultEatAt, resolveQuestFood } from '../../packages/core/src/sustain';
 export { resolveQuestFood } from '../../packages/core/src/sustain';
@@ -776,6 +777,10 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const slot = (id: number): number | undefined => inv().find(i => i.id === id)?.slot;
     const cheb = (x: number, z: number): number => { const p = pos(); return p ? Math.max(Math.abs(p.worldX - x), Math.abs(p.worldZ - z)) : 999; };
     const near = (x: number, z: number, r: number): boolean => cheb(x, z) <= r;
+    // A teleport helps only when its landing is nearer to the target than the account. A resumed account can stand past the
+    // landing: it then walks on and keeps the law rune. 12 tiles are the ticks of the cast.
+    const nearer = (landing: { x: number; z: number }, dest: { x: number; z: number }): boolean =>
+        Math.max(Math.abs(landing.x - dest.x), Math.abs(landing.z - dest.z)) + 12 < cheb(dest.x, dest.z);
     const lvl = (): number => pos()?.level ?? -1;
     // Q_BURST and talk plans: a page whose text arrived after the last answer still waits for one, even before the SDK state
     // shows it open (the recorder reads packets, the SDK state lags a tick). When the client exposes chatModalId, a closed
@@ -1002,7 +1007,9 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     let cancelPlan: (() => void) | null = null;
     const clearPacedPlan = () => { cancelPlan?.(); cancelPlan = null; };
     void s.ended?.then(clearPacedPlan, () => {});
-    const dispose = async () => { clearPacedPlan(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
+    // Fights in a closed room, which a stop of the session must not cut (packages/core/src/stop-hold.ts).
+    const stopHolds = scriptStopHolds(s, () => fail('stopped'));
+    const dispose = async () => { clearPacedPlan(); stopHolds.releaseAll(); try { if (s.direct === guardedDirect) s.direct = rawDirect; } catch {} overflow.stop(); lowHpPlanned = false; wildyProtect?.release(); wildyProtect = null; wildyProtectIdx = undefined; hpFloorOf(s)?.configure({ plannedLowHp: undefined }); await sustain.settle(); off(); restoreBurstHooks?.(); };
     const fail = async (why: string): Promise<never> => { await dispose(); const message=`${why} ${sustain.failure()??''} xp=${gains()} ${detail()}`; if((opts.session&&!opts.ownsSession)||opts.keepAlive)throw Error(message); return finish(all(), false, message); };
     // A fight the account cannot win ends the quest before it ends the account: at the hitpoint floor (a quarter of the
     // base level, at least 5) with no food left to eat, the bot teleports out or walks up to RETREAT_TILES away from
@@ -1932,8 +1939,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     return {
         stageFrom, stageName,
         waitNpcContact: waitContact,
-        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
-        prayerGuardOn, protectPrayer, holdPrayer,
+        s, st, pos, engaged, inv, hp, xp, cnt, has, slot, cheb, near, nearer, lvl, dialogOpen, sawText, msgCount, T, stats, milestone, dispose, strengthStyle, styleOnly,
+        prayerGuardOn, protectPrayer, holdPrayer, holdStop: stopHolds.start,
         blockDoor, guard, planLowHp, fail, end, gains, detail, opLoc, locs, findLoc, locAt, opIndex, npc, talkTo, refusal, attack, useOnLoc, useOnNpc, useOnItem, useOnObj,
         step, sendUntil, converse, planFor, walk, travel, keepForQuest, keptForQuest, talk, overflow, takeOverflow, climb, teleport, canCast, openDoor, shutAt, dash, exitManor, wieldBow, attackNpc, fireBlow, fightReady,
         castsWith, staffRunes, wieldCastStaff, wieldWeaponBack, meal, food: FOOD as readonly number[],

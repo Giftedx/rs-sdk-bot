@@ -8,9 +8,13 @@
 // Short patterns and multi-seed runs are automatically packed onto fewer 4-vCPU runners unless --no-batch is passed.
 // `--ref` is the code that the runners check out (default: this branch, which must be pushed). `--workflow-ref` is
 // the branch whose workflow file starts the run (default: master). The run's files are kept in .practice/hosted-bench/<run id>/.
-// Exit code 0 when every case passed, 1 when a case failed, 2 for a run that gave no result.
+// Exit code 0 when every case passed, 1 when a case failed, 2 for a run that gave no result. A pattern that no case of
+// the code matches starts no run.
 import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync} from 'node:fs';
 import {join, resolve} from 'node:path';
+import {Refusal} from '../packages/core/src/known-name';
+import type {BenchCase} from '../scripts/measure/aio-bench-cases';
+import {gitCommit, refCommit} from './hosted-route';
 
 export const MAX_JOBS = 40;
 export const INITIAL_POLL_WAIT_MS = 10_000;
@@ -117,6 +121,19 @@ export function checkArgs(args: string): string[] {
         else if (!['--profile', '--no-keep', '--all', '--smoke', '--wall-clock'].includes(a)) throw new Error(`argument not allowed in a hosted bench: ${a}`);
     }
     return list;
+}
+/**
+ * What is wrong with the patterns of a hosted run: the first one that names no case of `cases`. Null when each names one.
+ * The bench refuses such a pattern too, but only after the start of a runner.
+ */
+export async function patternError(patterns: string, args: string, cases?: readonly BenchCase[]): Promise<string | null> {
+    const {allBenchCases, selectCases} = await import('../scripts/measure/aio-bench-cases'), flags = checkArgs(args);
+    const all = cases ?? allBenchCases();
+    for (const pattern of patterns.split(/\s+/).filter(Boolean)) {
+        try { selectCases(all, {pattern, smoke: flags.includes('--smoke'), all: flags.includes('--all')}); }
+        catch (e) { if (e instanceof Refusal) return e.message; throw e; }
+    }
+    return null;
 }
 /** Extracts workflow runner-packing flags embedded in BENCH_ARGS. */
 export function extractPlanOpts(args: string): PlanOptions {
@@ -282,6 +299,15 @@ if (import.meta.main) {
             process.exit(2);
         }
         const plan = benchPlan(argv[0]!, seeds, extractPlanOpts(dispatchArgs));
+        const wrong = await patternError(argv[0]!, dispatchArgs);
+        if (wrong) {
+            // The cases of this checkout are the cases of the runners only when both have the same code.
+            const sha = refCommit(ref, gitCommit);
+            const same = sha !== undefined && Bun.spawnSync(['git', '-C', root, 'diff', '--quiet', sha, '--', 'scripts', 'packages'], {windowsHide: true}).exitCode === 0;
+            console.error(`hosted-bench: ${wrong}`);
+            if (same) process.exit(2);
+            console.error(`hosted-bench: that is the case list of this checkout, and the runners get the code of ${ref}. The run starts, and the bench checks the pattern there`);
+        }
         const dispatchedAt = Date.now();
         const started = gh(['workflow', 'run', 'CI', '--ref', workflowRef, '-f', `bench_pattern=${argv[0]}`, '-f', `bench_seeds=${seeds}`, '-f', `bench_args=${dispatchArgs}`, '-f', `bench_ref=${ref}`]);
         if (!started.ok) { console.error(`hosted-bench: the run did not start: ${started.err.trim().split('\n').at(-1)}`); process.exit(2); }

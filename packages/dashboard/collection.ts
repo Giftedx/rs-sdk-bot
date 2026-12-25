@@ -122,6 +122,18 @@ export function collectionState(bots: any[], ownedNames: string[], cargo: any[],
     };
 }
 
+const WORLD_MS = 30_000;
+/**
+ * Where an account stands in the world, or null for one that is not in it. The public player feed decides while it
+ * speaks. It is silent after a start of this server and in a gap of the feed: then the fresh status of a playing account
+ * decides, because silence is no logout.
+ */
+export function worldSight<T extends { seen: number }>(live: T | undefined, rosterAt: number, own: { name: string; at: number; fresh: boolean; result?: unknown; combat?: number; pos?: { x: number; z: number; level?: number } }, now: number) {
+    if (live && now - live.seen < WORLD_MS) return live;
+    if (now - rosterAt < WORLD_MS || !own.fresh || own.result || !own.pos) return null;
+    return { name: own.name, x: own.pos.x, z: own.pos.z, level: own.pos.level ?? 0, combat: own.combat ?? 0, seen: own.at };
+}
+
 export function operationState(b: any, now: number) {
     if (b.reserved) return 'reserved';
     const recent = b.at && b.at<=now && now - b.at < 3_600_000;

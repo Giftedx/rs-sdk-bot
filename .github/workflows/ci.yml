@@ -391,7 +391,7 @@ jobs:
             }
             const p = Bun.spawnSync(["bun", "run", "bench", ...args], { stdio: ["inherit", "inherit", "inherit"] });
             process.exit(p.exitCode ?? 1);
-          ' | tee .practice/bench-cases/bench.log
+          ' 2>&1 | tee .practice/bench-cases/bench.log
         env:
           BENCH_PATTERN: ${{ matrix.pattern }}
           BENCH_SEED: ${{ matrix.seed }}

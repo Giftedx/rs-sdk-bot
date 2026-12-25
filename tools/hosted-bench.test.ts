@@ -2,7 +2,7 @@ import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {expect, test} from 'bun:test';
-import {autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, mergeHostedBenchArgs, parseBoundedIntFlag, parseRunId, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
+import {autoPlanOptions, benchPlan, checkArgs, decodeSetB64, dispatchedRunId, evaluatePollState, expandMultiSeedArtifacts, extractPlanOpts, INITIAL_POLL_WAIT_MS, MAX_JOBS, mergeHostedBenchArgs, parseBoundedIntFlag, parseRunId, patternError, POLL_BACKOFF_MS, pollDelayMs, resultLines} from './hosted-bench';
 
 test('the plan gives one runner to each pattern and seed', () => {
     expect(benchPlan('^pvp:squad$  ^quester:quest:crest$', '7,8')).toEqual([
@@ -20,6 +20,15 @@ test('extra arguments: the listed flags and --set KEY=value only', () => {
     expect(checkArgs('')).toEqual([]);
     for (const bad of ['--force', '--over-budget', '--set', '--set a=1', '--set KEY=$(id)', '--parallel 9', '; ls', '--set KEY=a;b'])
         expect(() => checkArgs(bad)).toThrow();
+});
+
+test('a pattern of a hosted run that names no case is found before the run starts', async () => {
+    const cases = [{key: 'extra:shilo-boat-fishing', script: 'a.ts', scriptArgs: []}, {key: 'extra:walk-altar', script: 'b.ts', scriptArgs: [], known: 'the walker stops'}] as unknown as Parameters<typeof patternError>[2];
+    expect(await patternError('shilo boat', '--no-keep', cases)).toBeNull();
+    expect(await patternError('shilo fishing-at-shilo', '', cases)).toStartWith('no case matches fishing-at-shilo. The nearest: extra:shilo-boat-fishing');
+    expect(await patternError('walk', '', cases)).toStartWith('walk names no case that can pass yet.');
+    expect(await patternError('walk', '--all', cases)).toBeNull();
+    expect(await patternError('^skiller:fishing:shark$', '')).toBeNull();
 });
 
 test('result lines: one for each case, the failure text, the profile, and a runner with no result', () => {

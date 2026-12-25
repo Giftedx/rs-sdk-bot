@@ -17,7 +17,7 @@ let cachedAliases: Map<string, string> = new Map(), cachedAliasesAt = 0;
 const world = { players: 0, tick: 0, tickAt: 0, tickMs: 400, connected: false, rev: 0 };
 // The feed sends a roster every few seconds. A half-open socket reports no close, so silence is the only sign of it.
 const FEED_SILENCE_MS = 60_000;
-let feedSocket: WebSocket | null = null, feedHeardAt = 0;
+let feedSocket: WebSocket | null = null, feedHeardAt = 0, rosterAt = 0;
 function dropFeed(ws: WebSocket) {
     if (feedSocket !== ws) return;
     feedSocket = null;
@@ -43,6 +43,7 @@ function connectFeed() {
                 if (m.t !== 'roster') return;
                 if (!Array.isArray(m.p) || !m.p.every((p:any)=>Array.isArray(p)&&p.length>=6&&typeof p[1]==='string'&&Number.isFinite(p[2])&&Number.isFinite(p[3])&&Number.isFinite(p[4])&&Number.isFinite(p[5]))) return;
                 world.players = m.p.length;
+                rosterAt = now;
                 if (m.k) { world.tick = m.k; world.tickAt = now; }
                 rosterPresent.clear();
                 if (now - cachedAliasesAt >= 5_000) {
@@ -72,6 +73,8 @@ function connectFeed() {
         ws.onerror = () => dropFeed(ws);
     } catch { setTimeout(connectFeed, 5000); }
 }
+// The time of the last full player set that the feed gave to this process: 0 until the first one.
+const getRosterAt = () => rosterAt;
 const serverTick = () => world.tickAt ? world.tick + Math.floor((Date.now() - world.tickAt) / world.tickMs) : null;
 const fmtTicks = (ticks: number) => { const s = Math.round(ticks * world.tickMs / 1000); return s >= 3600 ? `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m` : s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
 const parseTime = (t: string) => { let s = 0; for (const [, n, u] of t.matchAll(/(\d+)([hms])/g)) s += Number(n) * (u === 'h' ? 3600 : u === 'm' ? 60 : 1); return Math.round(s * 1000 / world.tickMs); };
@@ -368,6 +371,7 @@ export {
     extraBoards,
     firstSeen,
     fmtTicks,
+    getRosterAt,
     inferRole,
     ironmanByAccount,
     ironmanTops,

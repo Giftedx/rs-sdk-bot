@@ -15,7 +15,6 @@ import { openQuest } from './quest-lib';
 
 const EDMOND = { x: 2568, z: 3334 };
 const ALRENA = { x: 2573, z: 3333 };
-const PICTURE = { x: 2576, z: 3334 };                      // obj 1510 (maps/m40_52.jm2 OBJ)
 const MUD = { id: 2531, x: 2566, z: 3332 };                // plaguemudpatch1/2 at 2566,3331-3333
 const PIPE = { id: 2541, x: 2530, z: 9701 };               // plaguesewerpipe (sewer)
 const SEWER_EDMOND = { x: 2535, z: 9719 };

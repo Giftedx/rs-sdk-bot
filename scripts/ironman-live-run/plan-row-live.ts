@@ -70,7 +70,7 @@ import { waitUntil } from '../../packages/core/src/ticks';
 import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
-import { guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan } from '../../packages/workers/src/market/spare-alch';
+import { guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
 import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -646,7 +646,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        const laws = (view.skills.Runecraft ?? 0) >= xpForLevel(54) ? 0 : Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
+        // The store visit ends at level 54, and a restarted loop has spent part of its runes: nothing to buy.
+        if ((view.skills.Runecraft ?? 0) >= xpForLevel(54)) return 0;
+        const laws = Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
         return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) }))) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
@@ -766,6 +768,15 @@ export function rowCoinFarm(cost: number, supplyFloor: number, view: AccountView
     if ((row && 'error' in row) || supplyFloor <= cost) return row;
     const all = coinFarmStep(supplyFloor, view);
     return all && 'error' in all ? row : all;
+}
+
+/** The short knight visit that pays the first nature rune of a gear sale, when the sale lacks only those coins. */
+export function spareAlchFirstFarm(view: AccountView | null, farm: ReturnType<typeof coinFarmStep>): { text: string; short: number } | null {
+    if (!view?.bankObserved || !farm || 'error' in farm) return null;
+    const need = spareAlchStartCoins(id => view.ownedCounts?.get(id) ?? 0);
+    if (view.coins >= need || !spareAlchPlan({ ...view, coins: need }, farm.short)) return null;
+    const first = coinFarmStep(need, view);
+    return first && !('error' in first) ? first : null;
 }
 
 /** The sweep of a started quest that QUEST_RESUME can read the stage of, when the row's first step to run is part of it. */
@@ -2243,7 +2254,16 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
         quote = price(curView);
     }
     // Spare gear pays before the knights do (market/spare-alch.ts). A failed sale leaves the whole shortfall to the farm.
-    const spare = spec.spareAlch !== undefined && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    const planSale = () => spec.spareAlch !== undefined && curView?.bankObserved && quote.farm && !('error' in quote.farm) ? spareAlchPlan(curView, quote.farm.short) : null;
+    let spare = planSale();
+    const saleCoins = spare || spec.spareAlch === undefined ? null : spareAlchFirstFarm(curView, quote.farm);
+    if (saleCoins) {
+        emit(`PLAN_ROW_FARM ${JSON.stringify({ stage: stage.id, cost: quote.cost, supply: 0, short: saleCoins.short, step: saleCoins.text, for: 'spare-alch' })}`);
+        await runStep(saleCoins.text);
+        curView = observedView() ?? curView;
+        quote = price(curView);
+        spare = planSale();
+    }
     // The alch row's staff of fire: bows sold in Varrock pay for it at Zaff, on the way from the anvil.
     const here = curView?.pos;
     const staffFromStock = row === 'magic-alch-lundail' && !idle && !!here && !!curView?.bankObserved

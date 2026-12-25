@@ -16,6 +16,7 @@ import { attachIronmanRetaliateGuard } from '../../packages/core/src/ironman-pvp
 import { attachIronmanShopGuard } from '../../packages/workers/src/market/ironman-shop-guard';
 import { attachOwnKillLootGuard } from '../../packages/core/src/loot';
 import { advancePracticeShops, practiceShopSnapshot, restorePracticeShops, writePracticeShops } from '../../packages/core/src/shop-memory';
+import { stopWaits } from '../../packages/core/src/stop-hold';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
 import { questFlags, questJournalNames } from '../../packages/core/src/quest-status';
 import { statusFileFor, type PlanRowRunResult } from './plan-row-live';
@@ -251,7 +252,11 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     };
 
     const settleAll = (okFlag: boolean, detail: string): Promise<boolean> => {
-        if (settlePromise) return settlePromise;
+        if (settlePromise) {
+            // The first stop can wait for a fight. A later one with another reason ends that wait (stop-hold.ts).
+            for (const s of trackedSessions) stopWaits(s, detail);
+            return settlePromise;
+        }
         settlePromise = trackedSessions.length > 0
             ? safeSettleSessions(trackedSessions, okFlag, detail)
             : Promise.resolve(true);
@@ -266,8 +271,9 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     let abandonTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startAnomalyAbort = (reason: string, exitIfUnattended: boolean): Promise<void> => {
-        if (!anomalyAbortPromise) {
-            const msg = `LIVE_ANOMALY_ABORT: ${reason}`;
+        const msg = `LIVE_ANOMALY_ABORT: ${reason}`;
+        if (anomalyAbortPromise) void settleAll(false, msg);
+        else {
             anomalyAbortPromise = (async () => {
                 try {
                     await settleAll(false, msg);
@@ -292,6 +298,12 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
                 });
         }
         return anomalyAbortPromise;
+    };
+
+    // It also reads the flag of an abort that waits for a fight: a danger there ends the wait.
+    const readFlag = () => {
+        const reason = readAbortReason();
+        if (reason) void startAnomalyAbort(reason, !activeAbort());
     };
 
     const triggerAnomalyAbort = async (reason: string): Promise<never> => {
@@ -348,17 +360,14 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
         const off = s.onTick(() => {
             if (ageShops) advancePracticeShops(LIVE_TICK_MS);
             ticksSinceFlagCheck++;
-            if (ticksSinceFlagCheck < 2 || activeAbort()) return;
+            if (ticksSinceFlagCheck < 2) return;
             ticksSinceFlagCheck = 0;
             if (abortTickMinMs > 0) {
                 const nowMs = Date.now();
                 if (nowMs - lastFlagCheckAt < abortTickMinMs) return;
                 lastFlagCheckAt = nowMs;
             }
-            const reason = readAbortReason();
-            if (reason) {
-                void startAnomalyAbort(reason, true);
-            }
+            readFlag();
         });
         abortTickUnsubs.push(off);
     };
@@ -366,11 +375,7 @@ export async function runStageModule(opts: RunStageModuleOptions): Promise<RunSt
     if (opts.session) attachSessionGuards(opts.session);
 
     // The tick guard above reads the flag only while ticks arrive; this poll also reads it while none do.
-    const abortPoll = setInterval(() => {
-        if (activeAbort()) return;
-        const reason = readAbortReason();
-        if (reason) void startAnomalyAbort(reason, true);
-    }, opts.abortPollMs ?? 5_000);
+    const abortPoll = setInterval(readFlag, opts.abortPollMs ?? 5_000);
 
     // The first login of a stage compares the account with the last stage receipt that holds a state. A gain there came
     // from a failed attempt of a stage (its LEDGER lines are in that stage's log) or from play outside this run, which

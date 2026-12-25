@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isRelogEnded, settle, type OpenBotOptions } from '../../packages/core/src/bot';
 import { confirmedLogout, leaveCombat } from '../../packages/core/src/combat-end';
+import { awaitStopHold, stopStays, stopWaits } from '../../packages/core/src/stop-hold';
 import { hpFloorOf, startHpFloor, type HpFloor, type HpFloorConfig, type HpFloorSession } from '../../packages/core/src/hp-floor';
 import type { Session } from '../../packages/core/src/inprocess';
 import { otherTargetedNpcIndices } from '../../packages/core/src/loot';
@@ -481,7 +482,9 @@ export interface SafeSettleDeps {
 const settlingSessions = new WeakMap<Session, Promise<boolean>>();
 
 /**
- * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`.
+ * Escapes combat on all active sessions first, then settles using multi-window `confirmedLogout`. A planned stop waits
+ * first for a script that holds it for a fight (packages/core/src/stop-hold.ts). `detail` is its reason: only a named
+ * one waits, and a call with another one ends the wait of an earlier call.
  * Idempotent across repeated and concurrent calls for the same session.
  */
 export async function safeSettleSessions(
@@ -491,6 +494,14 @@ export async function safeSettleSessions(
     opts: SafeEscapeOptions & SafeSettleDeps = {},
 ): Promise<boolean> {
     const unique = [...new Set(sessions)].filter(s => s && !isRelogEnded(s));
+    // A logout with `ok` comes between two steps. Any other one comes while a step plays: the step ends before the escape,
+    // and only a step that holds the stop for its fight ends the fight first.
+    const reason = typeof detail === 'string' ? detail : 'the owner logs the session out';
+    const held = new Set<Session>();
+    if (!ok) for (const s of unique) {
+        if (stopWaits(s, reason)) held.add(s);
+        else stopBorrower(s, new Error(reason));
+    }
     // A stage boundary must see the same result as the abort or stop that owns the logout.
     const pending = new Set(unique.map(s => settlingSessions.get(s)).filter((p): p is Promise<boolean> => !!p));
     const active = unique.filter(s => !settlingSessions.has(s));
@@ -502,10 +513,14 @@ export async function safeSettleSessions(
     const attemptEscape = (s: Session) => escape(s, opts).catch(error => {
         console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
     });
-    // A planned logout comes between two steps. Any other one comes while a step plays: it ends before the escape.
-    if (!ok) for (const s of active) stopBorrower(s, new Error(typeof detail === 'string' ? detail : 'the owner logs the session out'));
     const runPromise = (async () => {
-        await Promise.all(active.map(attemptEscape));
+        await Promise.all(active.map(async s => {
+            if (held.has(s)) {
+                await awaitStopHold(s, reason).catch(() => undefined);
+                stopBorrower(s, new Error(reason));
+            }
+            if (!stopStays(s.sdk)) await attemptEscape(s);
+        }));
         return settleFn(active, ok, detail, {
             logout: async (sess: Session) => {
                 const outRes = await confirmLogout(sess, {

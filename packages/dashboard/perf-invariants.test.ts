@@ -13,7 +13,7 @@ import { buildItemPrices, itemPrice, priceItemKey } from './item-prices';
 import { isLocalServer } from '../core/src/localserver';
 import { createOperatorControl } from './operator-control';
 import { readReceipts } from './publish-commands';
-import { cached, cachedOwnerOf, createLiveAccountsScanner, pageEvents, shortPhase } from './server/config';
+import { cached, cachedOwnerOf, chatEvents, createLiveAccountsScanner, pageEvents, shortPhase } from './server/config';
 import { createOpenFleetOrderReader } from './fleet-order-reader';
 import { itemSources, npcDrops } from './gen-map-data';
 import { huntKinds, npcDefence, npcHunters } from './gen-npc-defence';
@@ -465,8 +465,9 @@ describe('dashboard perf invariants', () => {
     test('the events of the page leave out the step codes of a run before the cut', () => {
         const run = Array.from({ length: 300 }, (_, i) => ({ at: 1000 - i, name: 'HaggisNew', text: `totem ${i}` }));
         const other = { at: 1, name: 'Kilo', text: 'banked 2 Shark, 3 Lobster' };
-        expect(pageEvents([...run, other], new Set(['Kilo']))).toEqual([{ ...other, text: 'banked 5 fish', full: other.text, practice: true }]);
-        expect(pageEvents(run.map(e => ({ ...e, name: 'Kilo' })), new Set())).toHaveLength(160);
+        expect(pageEvents(chatEvents([...run, other]), new Set(['Kilo']), 86_400_001)).toEqual([]);
+        expect(pageEvents(chatEvents([...run, other]), new Set(['Kilo']), 86_400_000)).toEqual([{ ...other, text: 'banked 5 fish', full: other.text, practice: true }]);
+        expect(chatEvents(run.map(e => ({ ...e, name: 'Kilo' })))).toHaveLength(160);
     });
 
     test('shortPhase, gen-npc-loot, and gen-npc-defence preserve exact formatting and variant parity', () => {
