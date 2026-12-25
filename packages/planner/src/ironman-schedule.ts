@@ -1635,6 +1635,10 @@ export interface OrderCut {
 export const BOW_HUNT_RANGED_XP = 351_000;
 /** The XP that the Fremennik Trials give in each of ten skills (quest_viking.rs2). Agility alone is below 99 by then. */
 export const TRIALS_XP = 70_310;
+/** The XP of Horror from the Deep in Ranged, Magic and Strength (quest_horror.rs2), and the ticks of 72 High Alchemy casts
+ *  (1,625 XP, 5 ticks) for the Magic part. */
+export const HORROR_XP = 116_550;
+const HORROR_ALCH_TICKS = 360;
 /** The way from Lundail's hut to the Wilderness Agility course and four laps of it. Five laps took 475, 510 and 501 ticks
  *  (extra:lundail-wild-laps against extra:lundail-laws-pack-coins, hosted run 51763087306), and a lap takes 66. */
 const WILD_LAPS_TICKS = 430;
@@ -1645,6 +1649,9 @@ const SMALL_RESERVE_TICKS = 950;
 const WILD_LAP_TICKS = 67;
 /** One skill pick of Irena (irena.rs2 irena_xpreward). */
 const TOURIST_TRAP_PICK_XP = 116_250;
+/** The planner restocks Lundail's natures from the Superheat row on, one in 300 ticks, and that row is now shorter. A run
+ *  has the full shelf at the alch row (248 natures bought), because lundail-runes bought the natures of the Superheat row. */
+const SHORT_ROW_CASTS = 20;
 /** The gnome course from level 1 to 25 on the way to The Grand Tree (extra:agility-gnome-25-from-village). */
 const GNOME_25_TICKS = 173;
 /** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
@@ -1690,8 +1697,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'horror-scorpion-late': {
         moves: [
             { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { strength: 165_625 } },
-            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
+            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], HORROR_XP) },
         ],
+        rows: { 'magic-alch-lundail': row => setup(HORROR_ALCH_TICKS)(moreXp('magic', HORROR_XP)(row)) },
     },
     // Big Chompy Bird Hunting is the one quest before Hero's Quest that needs Ranged 30. An order with this cut plays
     // ranged-30-unlock after Ranged 99, where the row skips itself.
@@ -1722,7 +1730,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         rows: {
             'tourist-trap': row => ({ ...row, xp: { smithing: 2 * TOURIST_TRAP_PICK_XP } }),
             'grand-tree': ({ minLevel: { agility, ...minLevel } = {}, ...row }) => work(GNOME_25_TICKS)(moreXp('agility', xpForLevel(25))({ ...row, minLevel })),
-            'magic-alch-lundail': row => setup(8 * WILD_LAP_TICKS)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row)),
+            'magic-alch-lundail': row => setup(8 * WILD_LAP_TICKS + 5 * SHORT_ROW_CASTS)(
+                moreXp('magic', SHORT_ROW_CASTS * 1_625)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row))),
         },
     },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
