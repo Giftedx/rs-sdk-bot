@@ -48,8 +48,9 @@ const UP_BARREL = { id: 2680, x: 3278, z: 3017 };
 const CART = { id: 2682, x: 3287, z: 3023 };
 const ANA = { x: 3302, z: 9466 };
 // Each mine cart rolls stat_random(agility, 100, 250) and costs 2 Hitpoints on a fail (quest_desertrescue.rs2:820-824):
-// 101 of 256 at Agility 1, so 5 tries failed 1 cart in 12 (hosted run 47500416878, seed 7). 12 tries leave 1 in 400.
-const CART_TRIES = 12;
+// 101 of 256 at Agility 1. 12 tries miss 1 cart in 400 (hosted run 51749075537, seed 8), 24 tries 1 in 170,000.
+// 24 misses cost 48 of the 75 Hitpoints of the row.
+const CART_TRIES = 24;
 
 const SHANTAY_PASS = 1854;
 const SLAVE_CLOTHES = [ITEM.sShirt, ITEM.sRobe, ITEM.sBoots];
