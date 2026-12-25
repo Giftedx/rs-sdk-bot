@@ -428,6 +428,11 @@ export const retreatTiles = (at: { x: number; z: number }, foe: { x: number; z: 
 // hitpoints after the respawn.
 export const retreatFailure = (label: string, died: boolean, hpAtStart: number, maxHp: number, how: string): string =>
     died ? `died during ${label} (retreat from hp ${hpAtStart} of ${maxHp}, ${how})` : `retreat during ${label}: hp ${hpAtStart} of ${maxHp}, no food, ${how}`;
+/** The worn bow while the quiver is empty: the server answers each shot with "There is no ammo left in your quiver". */
+export function emptyBow<T extends { slot?: number; name?: string }>(worn: readonly T[]): T | undefined {
+    if (worn.some(i => i.slot === 13)) return undefined;
+    return worn.find(i => i.slot === 3 && /bow$/i.test(i.name ?? '') && !/crystal/i.test(i.name ?? ''));
+}
 // Why a fight the quest script starts must not start: under half the base hitpoints with no food to eat. The retreat
 // then has hitpoints left for a teleport cast or a walk.
 export const fightRefusal = (hp: number, maxHp: number, food: boolean): string | undefined =>
@@ -1158,8 +1163,11 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
         const live = (cur?.nearbyNpcs ?? []).find((k: any) => k.index === n?.index) ?? n;
         return !!live && npcDead(live, cur);
     };
-    const attack = (n: any) => {
-        if (isDyingNpc(n)) return Promise.resolve({ success: false, message: 'npc dying' });
+    const attack = async (n: any) => {
+        if (isDyingNpc(n)) return { success: false, message: 'npc dying' };
+        // The bow that an earlier quest left on has shot its last arrow. Bare hands end the fight.
+        const bow = emptyBow(s.sdk.getEquipment?.() ?? []);
+        if (bow && inv().length < 28) await s.bot.unequipItem(bow);
         return s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
     };
     const talkTo = (n: any) => s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /talk/i.test(o.text))?.opIndex ?? 1, reason: 'SDK' });

@@ -560,7 +560,7 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
  const callbacks = new Set();
  const step = () => { tick++; for (const cb of callbacks) cb(); };
  let player = { lifeId: 1, respawnCount: 0, worldX: 3109, worldZ: 3167, level: 0 };
- let inventory = [];
+ let inventory = [], equipment = [];
  let magicLevel = 1, magicXp = 0;
  let walkFarMode = 'ok';
  const walkFarTargets = [];
@@ -605,11 +605,12 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
     gameMessages: [],
    }),
    getInventory: () => inventory,
-   getEquipment: () => [],
+   getEquipment: () => equipment,
    getDialog: () => ({ isOpen: false }),
    getSkill: name => name === 'Magic' ? { level: magicLevel, baseLevel: magicLevel } : { level: 10, baseLevel: 10 },
    getSkillXp: name => name === 'Magic' ? magicXp : 0,
   },
+  bot: { unequipItem: async item => { directActions.push({ type: 'unequip', id: item.id }); equipment = []; return { success: true }; } },
   direct: async action => {
    directActions.push(action);
    if (action?.type === 'clickComponent' && action.componentId !== 151) {
@@ -664,6 +665,15 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
   assert.equal(directActions.length, 1);
   assert.equal(player.worldX, 3221);
   assert.equal(player.worldZ, 3218);
+  // A bow with arrows shoots. An empty bow comes off before the blow, and other weapons stay on.
+  const bow = { id: 841, slot: 3, name: 'Shortbow' }, off = { type: 'unequip', id: 841 };
+  const blow = { type: 'interactNpc', npcIndex: 9, optionIndex: 1, reason: 'SDK' };
+  for (const [worn, sent] of [[[bow, { id: 884, slot: 13, name: 'Iron arrow', count: 1 }], [blow]], [[bow], [off, blow]], [[{ id: 1215, slot: 3, name: 'Dragon dagger' }], [blow]], [[], [blow]]]) {
+   equipment = worn;
+   directActions.length = 0;
+   await q.attack({ index: 9, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }] });
+   assert.deepEqual(directActions, sent);
+  }
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {
