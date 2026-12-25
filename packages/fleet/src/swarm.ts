@@ -1646,7 +1646,8 @@ export function orphanedSessionEnds(
 // max_bots_limit). The server holds one session for each account, so a logout confirmed after the orphaned attempt
 // started shows that no session is open. ORPHAN_SETTLE_MS leaves the logout time to settle, as a standing retry does.
 // Returns each such end with the attempt whose logout is confirmed, and each end of a dropped session that the swarm
-// retries (droppedSessionRetries) with that attempt.
+// retries (droppedSessionRetries) with that attempt. An `exit unknown` end (the supervisor died too, as in a restart of
+// the PC) of a session that the next start takes over goes the same way: the scan above records no orphan end for it.
 export const ORPHAN_SETTLE_MS = 15_000;
 export function resolvedOrphanEnds(
     ended: ReadonlyMap<string, EndRecord>,
@@ -1660,17 +1661,15 @@ export function resolvedOrphanEnds(
     const out: { account: string; reason: string; confirmed: string; dropped?: true }[] = [], busyKeys = new Set(busy.map(b => b.toLowerCase()));
     for (const [account, end] of ended) {
         const named = /^exit orphaned: attempt (\S+) /.exec(end.reason)?.[1], key = account.toLowerCase();
-        if (!named || PROTECTED_ACCOUNTS.includes(key) || busyKeys.has(key)) continue;
+        if ((!named && end.reason !== 'exit unknown') || PROTECTED_ACCOUNTS.includes(key) || busyKeys.has(key)) continue;
         let p: LogoutProof;
         try { p = proof(account); } catch { continue; }
-        if (p.state === 'held' && p.attemptId === named && droppedRetry(p, account, retriesDropped)) {
+        if (p.state === 'held' && p.attemptId === (named ?? p.attemptId) && (droppedRetry(p, account, retriesDropped)
+            || retriesDropped(account) && reclaimableIronman(account) === p.attemptId)) {
             out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
             continue;
         }
-        if (p.state === 'held' && p.attemptId === named && retriesDropped(account) && reclaimableIronman(account) === named) {
-            out.push({ account, reason: end.reason, confirmed: p.attemptId, dropped: true });
-            continue;
-        }
+        if (!named) continue;
         // The named attempt is the settled session or one of the dead pre-connect attempts above it.
         const below = p.state === 'held' ? settledRetry(account, retriesDropped, settledBelow) : null;
         if (below && named >= below.attemptId) {
@@ -2279,6 +2278,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const code = exitCode === undefined ? 'unknown' : exitCode;
             if (!run.host) {
                 const reason = currentEnd ?? `exit ${code}`;
+                if (reason === 'exit unknown') orphanScanAt = 0;
                 const ends = endsOfRun(run.accounts, reason, diedNames);
                 const clearTransientEnded = (acctName: string, runStarted: number, runRevision: string) => {
                     releasePauseStreaks.delete(acctName.toLowerCase());
@@ -2986,7 +2986,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             const resolved = resolvedOrphanEnds(ended, busy, proofOf, nowOrphan, retriesDropped, settledBelow, reclaimableIronman);
             for (const r of resolved) {
                 ended.delete(r.account);
-                console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the server dropped' : 'logout confirmed for'} attempt ${r.confirmed}`);
+                console.log(`SWARM end ${r.account} cleared: ${r.reason}; ${r.dropped ? 'the next login takes over' : 'logout confirmed for'} attempt ${r.confirmed}`);
             }
             if (resolved.length) saveEnded();
         }

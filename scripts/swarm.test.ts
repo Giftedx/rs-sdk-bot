@@ -859,6 +859,15 @@ test('reclaimable protected Iron Man sessions skip orphan ends and clear matchin
         { account: 'MoreHaggis', reason: `exit orphaned: attempt ${attempt} owner 19656 gone`, confirmed: attempt, dropped: true },
     ]);
     expect(resolvedOrphanEnds(ended, ['morehaggis'], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([]);
+
+    // A restart of the PC ends the run's supervisor too, so its end reads `exit unknown`. The next start takes the
+    // session over, so the scan names no orphan and the end must not hold the job.
+    const rebooted = new Map([...ended.keys()].map(a => [a, { at, reason: 'exit unknown' }] as const));
+    expect(orphanedSessionEnds(['MoreHaggis'], rebooted, [], proof, producer, () => false, () => null, retriesDropped, () => null, reclaimable)).toEqual([]);
+    expect(resolvedOrphanEnds(rebooted, [], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([
+        { account: 'MoreHaggis', reason: 'exit unknown', confirmed: attempt, dropped: true },
+    ]);
+    expect(resolvedOrphanEnds(new Map([['MoreHaggis', { at, reason: 'gave-up after 1 runs' }]]), [], proof, at + 1, retriesDropped, () => null, reclaimable)).toEqual([]);
 });
 test('a held session whose owner pid a later process holds gets an end record, from one read of the process table', async () => {
     const { orphanedSessionEnds } = await import('../packages/fleet/src/swarm');

@@ -8,7 +8,7 @@ import { commitFleetGitRecord, commitFleetGitRecordAsync, fleetGitRetryable, fle
 import {assertSpentRecoveryConnection,type RecoveryConnectionAdmission} from './session-recovery-permit';
 import { listAttempts, readAttemptReceiptById, readLogoutProof } from './session-lifecycle';
 import { isProtectedIronmanName } from './ironman-accounts';
-import { isReclaimableProtectedIronmanReason, SERVER_SESSION_DROP_MS, sessionBelowDeadPreConnects } from './session-admission';
+import { deadSessionWaitMs, isReclaimableProtectedIronmanReason, sessionBelowDeadPreConnects } from './session-admission';
 import { pidAlive, savedProcessAlive, savedProcessAliveAsync } from './session-takeover';
 
 type Identity = { account: string; server: string };
@@ -281,14 +281,16 @@ function preConnectOnSettledSession(root: string, target: ClaimIdentity, claim: 
 }
 
 // A protected Iron Man account is barred from standalone session recovery (NEVER_RECOVERED / validateRecoveryRequest).
-// When its own checkout's session crashed after ready and both the claim and receipt are older than SERVER_SESSION_DROP_MS
+// When its own checkout's session crashed after ready and both the claim and receipt are older than deadSessionWaitMs
 // (with a dead owner PID verified by the caller), let the next login of its own checkout reclaim the claim.
 function deadProtectedOwnSession(root: string, target: ClaimIdentity, claim: FleetSwarmClaim,
     prior: ReturnType<typeof matchedWorkerProof>, now: number): boolean {
     if (!isProtectedIronmanName(target.account) || !owningCheckout(root, claim, target.side)) return false;
     if (prior?.state !== 'held' || !isReclaimableProtectedIronmanReason(prior.reason)) return false;
     const latest = readAttemptReceiptById(target.account, target.server, prior.attemptId, lifecycleOptions(root))?.receipt;
-    return !!latest && now - latest.updatedAt >= SERVER_SESSION_DROP_MS && now - claim.at >= SERVER_SESSION_DROP_MS;
+    if (!latest) return false;
+    const wait = deadSessionWaitMs(latest.owner);
+    return now - latest.updatedAt >= wait && now - claim.at >= wait;
 }
 
 // A held swarm claim of this checkout with a dead owner, no pending marker, no matching attempt receipt, and a
