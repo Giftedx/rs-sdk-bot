@@ -194,10 +194,6 @@ export function parseCoord(s: string): Coord {
     return { x: mx * 64 + lx, z: mz * 64 + lz, level: lv };
 }
 
-export function coordString(c: Coord): string {
-    return `${c.level}_${c.x >> 6}_${c.z >> 6}_${c.x & 63}_${c.z & 63}`;
-}
-
 // Reads [oplocN,name] triggers from ladders+stairs scripts. Understood shapes: a switch_coord table,
 // a switch_int(loc_angle) offset table, one movecoord offset, one absolute destination. Anything else
 // is returned in `skipped`, never guessed. A switch_coord default case is not used: it applies only to

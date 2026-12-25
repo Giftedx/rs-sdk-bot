@@ -3,15 +3,11 @@
 // ARMY_MELEE_MIN or more. The rule reads only the account's own observed levels, so the side that owns an account
 // and a side that adopted it (packages/core/src/fleet-assign.ts) reach the same answer with no carried list.
 // Never on the roster by rule: the main account and the specialist accounts (`exempt`, which names them by the
-// SPECIALIST_BOARDS mark of packages/core/src/specialist-launch.ts). The plan's `armyBatch` count admits that many
-// more accounts under the rule's level, best first (AGENTS.md: batches of 4 after two fresh useful live results). It
-// defaults to 0.
+// SPECIALIST_BOARDS mark of packages/core/src/specialist-launch.ts).
 import { exempt } from './fleet-assign';
 
 export const ARMY_MELEE_MIN = 90;
 export const ARMY_MELEE = ['Attack', 'Strength', 'Defence'] as const;
-
-export const meleeTotal = (skills: Readonly<Record<string, number>>): number => ARMY_MELEE.reduce((n, s) => n + (skills[s] ?? 1), 0);
 
 // Whether the rule admits an account from its levels alone.
 // Accounts that stay out of the rule beside `exempt`: the accounts that the swarm and the cloud recovery never recover
@@ -19,12 +15,6 @@ export const meleeTotal = (skills: Readonly<Record<string, number>>): number => 
 export const RULE_PROTECTED: ReadonlySet<string> = new Set(['afknight']);
 export const admittedByLevels = (name: string, skills: Readonly<Record<string, number>>): boolean =>
     !exempt(name) && !RULE_PROTECTED.has(name.toLowerCase()) && ARMY_MELEE.every(s => (skills[s] ?? 1) >= ARMY_MELEE_MIN);
-
-// The `armyBatch` count of a swarm plan: 0 unless the plan names a positive whole number.
-export const armyBatchOf = (plan: unknown): number => {
-    const n = (plan as { armyBatch?: unknown } | null | undefined)?.armyBatch;
-    return typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;
-};
 
 // The accounts of `rows` (statuses or snapshot rows with a `skills` array) that the rule admits: owned by the side that
 // asks (`owned`), not held by a hand job (`held`, lower case), and Attack, Strength and Defence at ARMY_MELEE_MIN or more.

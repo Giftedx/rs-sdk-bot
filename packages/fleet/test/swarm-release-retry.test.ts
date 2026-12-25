@@ -20,7 +20,7 @@ import {
     requestLeaseStops,
     startable,
 } from '../src/swarm';
-import { dedupeEnded, setEndedCaseInsensitive, type EndRecord } from '../src/swarm-stop';
+import { dedupeEnded, type EndRecord } from '../src/swarm-stop';
 
 const never = () => Infinity;
 
@@ -172,11 +172,7 @@ test('the lease start and each renewal get the long Git budget, the ref is read 
     }
 });
 
-test('setEndedCaseInsensitive and dedupeEnded prevent duplicate-case account keys in ended maps', () => {
-    const ended = new Map<string, EndRecord>([['Spitroaster', { at: 100, reason: 'blocked' }]]);
-    setEndedCaseInsensitive(ended, 'spitroaster', { at: 200, reason: 'done' });
-    expect([...ended.entries()]).toEqual([['spitroaster', { at: 200, reason: 'done' }]]);
-
+test('dedupeEnded keeps the newest record of an account that is saved in two spellings', () => {
     const legacy = new Map<string, EndRecord>([
         ['Spitroaster', { at: 300, reason: 'died' }],
         ['spitroaster', { at: 200, reason: 'done' }],
