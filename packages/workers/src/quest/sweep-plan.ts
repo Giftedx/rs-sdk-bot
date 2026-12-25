@@ -535,12 +535,22 @@ export function mealPlan(
 // out too.
 export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep', 'doric', 'imp', 'rj', 'elena']);
 
-/** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */
+/** Quests that an account with 99 hitpoints ends with 81 or more and no meal eaten (6 practice runs each: hosted runs
+ *  51787805757, 51788225798 and 51788850901). Demon Slayer stays out: Delrith left 63. */
+const LIGHT_DAMAGE_QUESTS: ReadonlySet<string> = new Set(['cog', 'prince', 'totem', 'hazeelcult', 'drunkmonk', 'sheepherder', 'fluffs', 'hunt', 'vampire']);
+
+/** Whether missing meals alone send the sweep to no bank: the bank trip for two salmon before Monk's Friend took 90 ticks.
+ *  A start more than 120 tiles away keeps the trip, because the bank pass plans the teleport there. */
+export function mealsOptional(quest: string, maxHp: number, hp: number, tilesToStart: number): boolean {
+    return NO_FIGHT_QUESTS.has(quest) || (LIGHT_DAMAGE_QUESTS.has(quest) && maxHp >= 90 && hp >= 80 && tilesToStart <= 120);
+}
+
+/** Whether the pack holds too little of the food plan. With `noMeals` only the non-meal rows (potions) count. */
 export function foodShort(
     food: ReadonlyMap<number, number>,
     pack: readonly Item[],
     need: ReadonlyMap<number, number> = new Map(),
-    mealsOptional = false,
+    noMeals = false,
 ): boolean {
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
@@ -558,7 +568,7 @@ export function foodShort(
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
-    return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
+    return (!noMeals && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
 // A tool that a gather uses and keeps (including the melee weapon selected for a kill) and that the quest
@@ -1615,6 +1625,32 @@ export function miscIsleBankNeeds(
         out.set(563, Math.max(out.get(563) ?? 0, 1));
         out.set(556, Math.max(out.get(556) ?? 0, 5));
     }
+    return out;
+}
+
+const BONES = 526;
+/** The runes of Demon Slayer's Lumbridge Teleport to the bones and its Varrock Teleport from the Wizards' Tower. */
+const DEMON_CASTS: readonly Item[] = [{ id: 563, count: 2 }, { id: 556, count: 6 }, { id: 554, count: 1 }, { id: 557, count: 1 }];
+/** Bones that quest-demon.ts takes from the men of Lumbridge when the bank holds fewer than 25. */
+export const DEMON_BONES_FROM_MEN = 5;
+
+/**
+ * Demon Slayer with the bones left in the bank. 25 bones from Varrock fill the pack, so the runes stay behind: the bot
+ * walks 394 tiles from Sir Prysin to the Wizards' Tower and then to Draynor for the runes of its way back. With the runes in the
+ * pack it casts to Lumbridge, takes the bones at the Draynor bank on the way (267 tiles) and casts from the tower.
+ */
+export function demonBankBoneNeeds(
+    base: ReadonlyMap<number, number>, pack: readonly Item[], bank: readonly Item[], magic: number, spendableLaws: number,
+): Map<number, number> {
+    const out = new Map(base);
+    const bones = base.get(BONES) ?? 0, owned = (id: number) => countItems(pack, id) + countItems(bank, id);
+    if (!bones || magic < 31 || spendableLaws < 2 || countItems(pack, BONES) >= bones || bones - owned(BONES) > DEMON_BONES_FROM_MEN) return out;
+    if (DEMON_CASTS.some((r) => owned(r.id) < r.count)) return out;
+    // The runes and the bones of the men need free slots: the pack is emptied only at the Draynor bank.
+    const newStacks = DEMON_CASTS.filter((r) => !countItems(pack, r.id)).length;
+    if (pack.length + newStacks + Math.max(0, bones - owned(BONES)) > 28) return out;
+    out.delete(BONES);
+    for (const r of DEMON_CASTS) out.set(r.id, Math.max(out.get(r.id) ?? 0, r.count));
     return out;
 }
 

@@ -460,6 +460,11 @@ const ASHES = 592;
 /** The two log spawns north of the Draynor bank (maps/m48_51.jm2), on the way to the shears. */
 const DRAYNOR_LOGS = { x: 3089, z: 3266 };
 
+/** The free slots that the fire kit still needs: the tinderbox and two logs. The ashes take the slot of the burned log. */
+export function fireKitSlots(items: readonly { id: number; count: number }[]): number {
+    return (countById(items, TINDERBOX) ? 0 : 1) + Math.max(0, 2 - countById(items, LOGS));
+}
+
 /** Takes a tinderbox from the Draynor bank and two logs of the spawn: one for the fire in the pen, one for Monk's Friend. */
 export async function takeFireKit(s: Session, stop: () => boolean): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
@@ -888,8 +893,13 @@ export async function runWool(
             spun = cnt(/^ball of wool$/i);
             gathered = spun + cnt(/^wool$/i);
             const toShear = Math.max(0, questBalls - gathered), held = cnt(/^shears$/i);
-            if (opts.ashes && toShear && !countById(inv(), ASHES)) console.log(`WOOL_FIRE_KIT ${JSON.stringify({ ok: await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
-            if (28 - inv().length < toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
+            const slots = toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0);
+            if (opts.ashes && toShear && !countById(inv(), ASHES)) {
+                // The wool comes first: without room for both, the quest sweep fetches the ashes and the log.
+                const fits = 28 - inv().length >= slots + fireKitSlots(inv());
+                console.log(`WOOL_FIRE_KIT ${JSON.stringify({ fits, ok: fits && await takeFireKit(s, over), ticks: s.tick() - t0 })}`);
+            }
+            if (28 - inv().length < slots) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
                 await walk(GROUND_SHEARS.x, GROUND_SHEARS.z);

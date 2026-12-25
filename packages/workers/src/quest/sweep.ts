@@ -111,7 +111,7 @@ import {
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
-    NO_FIGHT_QUESTS,
+    mealsOptional,
     emptyShopIds,
     emptySteps,
     gatherSeller,
@@ -174,6 +174,7 @@ import {
     QUEST_EXIT_RUNES,
     crestAntipoisonNeeds,
     squirePieNeeds,
+    demonBankBoneNeeds,
     scorpionAntipoisonNeeds,
     digOpalKitNeeds,
     scorpionShopBeforeBank,
@@ -2051,7 +2052,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             fireKit([]).some((i) => !i.required && !s.sdk.getEquipment().some((e) => e.id === i.id)) ||
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
-            foodShort(food, pack(), need, NO_FIGHT_QUESTS.has(quest)) ||
+            foodShort(food, pack(), need, mealsOptional(quest, skill('Hitpoints'), st()?.player?.hp ?? 0, travelDistance(here(), preset.position as Tile))) ||
             startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {
@@ -2296,6 +2297,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             if (quest === 'dig') base = digOpalKitNeeds(base, pack(), rows(), s.sdk.getEquipment());
             if (quest === 'squire') base = squirePieNeeds(base, pack(), rows());
+            if (quest === 'demon') base = demonBankBoneNeeds(base, pack(), rows(), baseLevel('Magic'), spendableLaws);
             stageQuestTeleRunes(quest, baseLevel('Magic'), spendableLaws, countItems(pack(), COINS) + countItems(rows(), COINS), base, food,
                 quest === 'fenk' ? { pack: pack(), bank: rows(), reserve: fenkRuneHolds(baseLevel('Magic')) }
                     // Without WALK_RESERVE_COUNTS: the casts come before a later row's hold (sweep-plan.ts GRAND_TREE_CASTS).

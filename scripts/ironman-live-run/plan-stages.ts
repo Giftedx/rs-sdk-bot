@@ -1438,7 +1438,8 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1),
-        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 },
+        // The balls, the shears, and the tinderbox and two logs of the fire (foraging.ts fireKitSlots).
+        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 + 3 },
         // The fire of the skin paste burns while the sheep are shorn. As a gather the bot stands beside it for 131 ticks.
         { text: `scripts/route/strict-wool.ts ${balls} ASHES=1`, quest },
         sweep('sheep', quest),

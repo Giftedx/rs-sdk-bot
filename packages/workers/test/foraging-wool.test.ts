@@ -15,7 +15,7 @@ test('the shears bridge crossing applies only to the observed Varrock surface ha
     expect(woolBridgePlan(from, { ...to, x: 3153 })).toBeUndefined();
 });
 import { levelForXp, xpForLevel } from '../../core/src/xp-curve';
-import { ballsToLevel, DUKE_TALISMAN_PLAN, inSheepPen, pickWoollySheep, lightFire, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeAshes, takeGroundShears } from '../src/gather/foraging';
+import { ballsToLevel, DUKE_TALISMAN_PLAN, fireKitSlots, inSheepPen, pickWoollySheep, lightFire, runWool, sendDukeTalkPlan, SHEEP_PEN_GATE_ENTRY, spinQuestWool, takeAshes, takeGroundShears } from '../src/gather/foraging';
 
 function spinningWheel({ loseOutput = false, interrupt = false, spinOption = false, make10Option = false, startWool = 3, xpPerBall = 0, startXp = 0, interruptAt = 2 } = {}) {
     const rawItem = { name: 'Wool', count: 1 };
@@ -838,4 +838,30 @@ test('the ground shears are clicked again when the server drops a click', async 
     expect(again.tick).toBeLessThan(12);
     expect(await take(9)).toMatchObject({ clicks: 4, error: 'Error: ground shears pickup unobserved (stuck)', held: 0 });
     expect(await take(0, false)).toMatchObject({ clicks: 0, error: 'Error: ground shears unavailable' });
+});
+
+test('the fire kit counts only the slots of what the pack lacks', () => {
+    expect(fireKitSlots([])).toBe(3);
+    expect(fireKitSlots([{ id: 590, count: 1 }, { id: 1511, count: 1 }])).toBe(1);
+    expect(fireKitSlots([{ id: 590, count: 1 }, { id: 1511, count: 1 }, { id: 1511, count: 1 }])).toBe(0);
+});
+
+test('a pack with room for the wool but not for the fire kit takes no log and does not stop', async () => {
+    const inventory = Array.from({ length: 4 }, (_, slot) => ({ id: 329, name: 'Salmon', count: 1, slot }));
+    const state = { tick: 1, player: { worldX: 3092, worldZ: 3245, level: 0 }, inventory, groundItems: [], nearbyLocs: [], nearbyNpcs: [] };
+    const opened: string[] = [];
+    const s = {
+        tick: () => 1, ended: new Promise(() => {}), onTick: () => () => {}, transport: { onMessage: () => () => {} }, onMessage: () => () => {},
+        sdk: { getState: () => state, getInventory: () => inventory, getSkill: () => ({ level: 99, baseLevel: 99 }) },
+        bot: { openBank: async () => { opened.push('bank'); return { success: true }; } },
+    } as any;
+    const walker = spyOn(walking, 'sessionWalker').mockResolvedValue({} as any);
+    const stop = Error('walks to the shears');
+    const walk = spyOn(walking, 'walkPath').mockRejectedValue(stop), go = spyOn(walking, 'goTo').mockRejectedValue(stop);
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+        await expect(runWool(s, { cap: 200, questBalls: 23, ashes: true })).rejects.toThrow('walks to the shears');
+        expect(opened).toEqual([]);
+        expect(log.mock.calls.flat().join(' ')).toContain('WOOL_FIRE_KIT {"fits":false,"ok":false');
+    } finally { walker.mockRestore(); walk.mockRestore(); go.mockRestore(); log.mockRestore(); }
 });
