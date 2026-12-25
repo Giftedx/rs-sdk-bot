@@ -69,7 +69,9 @@ test('the race stands first with its boards, the forecast against rank 1 and aga
  expect(cardsOf({splits:{...race(run({...closed,toBeat:-600})),target:{name:'racer',ticks:5000}}})[0]!.meta).toBe('Racer plays.\nOverall is finished at rank 1, 600 ticks ahead of rank 2.');
  // A run that plays goes before one that waits, and a finished run is not in play.
  expect(first(run({account:'Waits',state:'held'}),run()).meta).toStartWith('Racer plays.');
- expect(first(run({state:'done'}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Winner, with a score of 10,000.'});
+ // A run that ended a moment ago is our best run when its score is lower, before the hiscores name it.
+ expect(first(run({state:'done'}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Racer, with a score of 9,000.'});
+ expect(first(run({state:'done',score:11_000}))).toMatchObject({metric:'No run is in play',meta:'Our best run is Winner, with a score of 10,000.'});
  expect(first().rows).toMatchObject([{label:'Winner',value:'score 10,000 · Overall rank 2'}]);
  expect(cardsOf()[0]).toMatchObject({metric:'No run is in play',meta:'',rows:[]});
 });

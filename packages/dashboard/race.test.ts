@@ -98,7 +98,7 @@ test('the page never prints a name or a note as HTML',()=>{
 });
 test('no data, no run and no stage each have their own words',()=>{
  expect(race.html(null)).toContain('No race data yet');
- expect(race.html(state())).toContain('No run is in play');expect(race.html(state())).toContain('MoreHaggis');
+ const none=race.html({splits:{at:10_000,finished:[],runs:[]}});expect(none).toContain('No run is in play');expect(none).toContain('The next run shows here when it starts.');
  expect(race.html(state(run({stage:null})))).toContain('Between two stages');
  expect(race.html(state(run({stage:null,state:'done'})))).not.toContain('Between two stages');expect(race.html(state(run({stage:null,state:'done'})))).toContain('All 3 boards done');
  expect(race.html(state(run({stage:null,state:'done'})))).not.toContain('forecast</small>');expect(race.html(state(run()))).toContain('forecast</small>');
@@ -402,12 +402,36 @@ test('the race track of a visitor stops at the clock and names what our best run
  // With no best run there is no button to a track with one lane set.
  expect(race.html(visitor({},['attack'],{best:null}),'x')).not.toContain('race-track');
 });
+test('with no run in play our best finished run stays in the panel, against the second best',()=>{
+ const ended=(account:string,add:number,more={})=>{const times=Object.fromEntries(IDS.map((id,i)=>[id,1000+i*100+add])) as Record<string,number>;return {account,times,score:Object.values(times).reduce((a,b)=>a+b,0),...more};};
+ const won=ended('Winner',0,{lost:[{row:'r',title:'Slayer to 99',ticks:900,best:800,bestBy:'Before',open:3,cost:300}]}),before=ended('Before',50),end=won.times.overall!;
+ const rest=(finished:any[],more={})=>({now:10_000,world:{tickMs:400},splits:{at:10_000,snapshotAt:null,target:{name:'winner',ticks:end},second:{name:'rival',ticks:end+300},best:finished[0],finished,runs:[],...more}});
+ const html=race.html(rest([won,before]),'someone else');
+ expect(html).not.toMatch(/undefined|NaN|null|Infinity|forecast/);
+ expect(html).toContain('No run is in play. Our best run stays here until the next one starts.');expect(html).toContain('<b>Winner</b>');
+ expect(html).toContain('<strong class="ahead">Rank 1</strong><span>300 ahead of rank 2</span>');expect(html).toContain('place 1 of 2 runs');
+ expect(html).toContain('22 of 22 done, against Before');expect(html.match(/<em class="ahead">−50<\/em>/g)).toHaveLength(22);
+ expect(html).toContain('Slayer to 99<small>100 ticks over Before, 3 boards open');expect(html).toContain('data-op="race-track"');
+ // A run that starts takes the panel, and the finished run goes back to the list.
+ const next=race.html(rest([won,before],{runs:[run({account:'Next'})]}),'x');expect(next).toContain('<b>Next</b>');expect(next).not.toContain('No run is in play');
+ // One finished run has nothing to stand against.
+ const alone=race.html(rest([won]),'x');expect(alone).not.toMatch(/undefined|NaN|null|Infinity/);expect(alone).toContain('22 of 22 done</span>');expect(alone).not.toContain('race-track');
+});
+test('the race track calls the run with the lowest score our best run, also when it ended a moment ago',()=>{
+ const past=(name:string,score:number)=>({account:name,score,times:{attack:score/2,overall:score/2}});
+ const done=(score:number)=>({account:'New',state:'done',clock:score/2,splits:['attack','overall'].map(id=>({id,label:id,state:'done',ticks:score/2})),done:2,open:0,score});
+ // The hiscores still name the run before: `best` is what the new run was set against.
+ const legend=(name:string,against:string,score:number)=>race.trackHtml(race.trackModel({world:{tickMs:400},splits:{at:1,best:past('Old',800),finished:[past('Old',800),past('Older',900)],runs:[done(score)]}},name,against));
+ expect(legend('New','Old',700)).not.toContain('our best run');expect(legend('Old','New',700)).toContain('New, our best run');
+ expect(legend('New','Old',850)).toContain('Old, our best run');
+});
 test('a visitor sees a run that waits, a run that is done, and no run at all, in plain words',()=>{
  for(const state of ['held','offline']){const html=race.html(visitor({state,note:'SecretNote'}),'x');noHoles(html);expect(html).toContain('clock stands, 20 open');expect(html).toContain('<span>waiting</span>');}
  const over=visitor({state:'done'},IDS),html=race.html(over,'x');
  noHoles(html);expect(html).toContain('All 22 boards done');expect(html).toContain('ahead of Best');expect(html).toContain('rc-sum');expect(html).toContain('ahead of rank 1</span><span>rank 1 at 4,000</span>');
  expect(race.rowText(over,'DeadHaggis')).toBe('Race done: 22 of 22 boards · 900 ticks');
- const none=race.html(visitor({},[],{runs:[]}),'x');noHoles(none);expect(none).toContain('No run is in play');expect(none).toContain('Our best run');
+ const none=race.html(visitor({},[],{runs:[]}),'x');noHoles(none);expect(none).toContain('No run is in play. Our best run stays here');expect(none).toContain('<b>Best</b>');
+ expect(none).toContain('All 22 boards done');expect(none).toContain('22 of 22 done</span>');expect(none).toContain('rc-sum');
  const bare=visitor({},['attack'],{best:null,target:null});noHoles(race.html(bare,'x'));expect(race.html(bare,'x')).toContain('<b>open</b>');
  expect(race.has(visitor({},[],{runs:[],best:null}))).toBe(false);
  // The owner's own state has a different `race` (the plan of the main account): the panel does not read it.
