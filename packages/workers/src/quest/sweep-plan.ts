@@ -3196,6 +3196,13 @@ export function prestageRouteBuys(o: {
     return { buys: out, extraCoins };
 }
 
+/**
+ * The coins that the Agility potion step takes along from the bank stop before it: 200 for the arena, two cart fares and
+ * two vials. With under 320 it leaves for a bank first and ends off Karamja (tbwt-agility-potion.ts), 1,590 ticks
+ * against 1,310 (hosted runs 51785782861 and 51784858866).
+ */
+export const POTION_STEP_COINS = 600;
+
 /** Pre-stage shared bank travel items and teleport runes for upcoming quests when spare pack slots exist. */
 export function prestageBankHubItems(
     currentQuest: string,
@@ -3243,6 +3250,16 @@ export function prestageBankHubItems(
     // The next row quest's other kit (a sickle, an amulet, a quest item) comes out of this bank too when the slots allow,
     // so its sweep needs no bank stop of its own.
     const next = upcomingQuests.find((q) => !!q && q !== currentQuest);
+    if (next && potionFirst(next)) {
+        // Its own coins come on top of what the current quest spends.
+        const taken = countItems(withdraw, COINS);
+        const take = Math.min(Math.max(0, POTION_STEP_COINS - countItems(pack, COINS)), countItems(bank, COINS) - taken);
+        const slot = countItems(pack, COINS) + taken > 0 ? 0 : 1;
+        if (take > 0 && slotsLeft >= slot) {
+            extra.push({ id: COINS, count: take });
+            slotsLeft -= slot;
+        }
+    }
     if (next) {
         for (const [id, needCount] of upcomingQuestNeeds(next, pack, bank)) {
             if (id === COINS || STACKS.has(id) || (potionFirst(next) && id !== 303)) continue;
