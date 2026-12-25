@@ -402,10 +402,11 @@ test('Demon Slayer leaves its bones in the bank when the runes of both teleports
     expect(demonBankBoneNeeds(base, [], [{ id: 526, count: 25 }, { id: 563, count: 9 }], 99, 9)).toEqual(base);
     expect(demonBankBoneNeeds(base, [{ id: 526, count: 25 }], bank(0), 99, 9)).toEqual(base);
     expect(demonBankBoneNeeds(new Map([[995, 1]]), [], bank(25), 99, 9)).toEqual(new Map([[995, 1]]));
-    // Four rune stacks and two bones of the men need six free slots.
+    // The bank stop makes room for two bones of the men in any pack. Four rune stacks and three bones need seven free slots.
     const other = (n: number) => Array.from({ length: n }, () => ({ id: 329, count: 1 }));
-    expect(demonBankBoneNeeds(base, other(22), bank(23), 99, 9).has(526)).toBe(false);
-    expect(demonBankBoneNeeds(base, other(23), bank(23), 99, 9)).toEqual(base);
+    expect(demonBankBoneNeeds(base, other(27), bank(23), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(21), bank(22), 99, 9).has(526)).toBe(false);
+    expect(demonBankBoneNeeds(base, other(22), bank(22), 99, 9)).toEqual(base);
 });
 
 test('Demon Slayer brings the clay and the skirt of Prince Ali Rescue from Varrock when its bones stay in the bank', async () => {

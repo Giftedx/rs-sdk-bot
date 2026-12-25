@@ -1424,6 +1424,13 @@ const LATE_QUEST_RUNES_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
     needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
+/**
+ * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
+ * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
+ */
+const FREE_QUEST_RUNES_STEP: RowStep = {
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
+};
 
 // Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
 // Sheep Shearer ends. From the Draynor bank the berries and the onions took a walk to Port Sarim and Rimmington.
@@ -1440,6 +1447,7 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
     if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
     const quest = 'Sheep Shearer', balls = 23;
     return [
+        FREE_QUEST_RUNES_STEP,
         // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
         { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
         ...steps.slice(0, at - 1).flatMap(s => s.text === 'scripts/aio-quester.ts sweep demon' ? [s, PRINCE_BERRIES_STEP] : [s]),
