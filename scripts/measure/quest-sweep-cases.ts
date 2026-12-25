@@ -483,14 +483,20 @@ export function buildQuestSweepCases(): BenchCase[] {
     // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
     // 'walk' goes to Almera over White Wolf Mountain. 'cheese' also takes the cheese of Witch's House between Ned and Betty: 25
     // ticks more than 'walk' when sweep-plan.ts INPUTS_BEFORE_GIVES names Doric's ores, and a bank trip more without them.
-    ...(['live', 'kit', 'walk', 'cheese'] as const).map(mode => ({ mode, steps: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1${mode === 'cheese' ? ' FM_UNLOCK_CHEESE=1' : ''}`,
+    // Before '-low' and '-dear' another player buys Betty's earth runes down to 0 and to 830. One comes back each 10 ticks, so
+    // the account finds about 40 and 870, and two of them cost 48 and 18 coins.
+    ...([['live', ''], ['kit', ''], ['walk', ''], ['cheese', ''], ['live', '-low'], ['walk', '-low'], ['walk', '-dear']] as const).map(([mode, shelf]) => ({ mode, shelf, steps: [
+        ...(shelf ? [`scripts/measure/shop-drain.ts --as {bot:b} --leave ${shelf === '-low' ? 0 : 830} 583 3012 3259 0 557`] : []),
+        mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1${mode === 'cheese' ? ' FM_UNLOCK_CHEESE=1' : ''}`,
         'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
         ...(mode === 'live' ? WATERFALL_ERRANDS : mode === 'kit' ? [] : [ALMERA_WALK]),
-        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`] })).map(({ mode, steps }) => ({
-      key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`] })).map(({ mode, shelf, steps }) => ({
+      key: `extra:kitchen-to-waterfall-${mode}${shelf}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
+      ...(shelf ? { companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3012, z: 3259, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } }] } : {}),
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'live' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(mode === 'live' ? 0 : 3)], bank: [{ id: 995, count: 25 }] },
-      pass: (s: string) => chainOk(steps, s) && (mode === 'cheese') === /QUEST_PASSING_STOP \{"stop":"aggie-cheese","item":1985,"took":1,/.test(s)
+      pass: (s: string) => chainOk(steps, s) && (!shelf || mode === 'live' || (shelf === '-low' ? /QUEST_BETTY_TRADE \{"shelf":[1-4]?\d\d,/ : /QUEST_BETTY_TRADE \{"shelf":[89]\d\d,/).test(s))
+        && (mode === 'cheese') === /QUEST_PASSING_STOP \{"stop":"aggie-cheese","item":1985,"took":1,/.test(s)
         && (mode !== 'live') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
     // The first rows of a new account in one piece from Lumbridge. 'plan' ends with Fight Arena, because the plan's Tree Gnome
     // Village row then stops for logs. 'carry' takes the gloves, the six logs, the rope and the earth runes on the way, walks
