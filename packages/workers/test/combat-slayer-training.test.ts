@@ -173,6 +173,32 @@ test('a master behind a wall gets one more click for each refusal of the server'
     expect(clicks).toEqual([6, 9, 11, 13]);
 });
 
+// A skip reads no result from the page of an open task. No page is open for some ticks after it, and a refusal can come late.
+test.each(['dialog', 'list'])('the page of an open task ends the approach: no click after it (page in the %s)', async source => {
+    let tick = 0;
+    const clicks: number[] = [], pages = [{ from: 3, to: 4, text: "You're still hunting something, although it's a tougher assignment than I'd normally give..." },
+        { from: 12, to: 13, text: 'Your new task is to kill 18 Rats.' }];
+    const session = {
+        tick: () => tick,
+        onTick(cb: () => void) { queueMicrotask(() => { tick++; cb(); }); return () => {}; },
+        sdk: {
+            getState: () => ({
+                nearbyNpcs: [{ id: 70, name: 'Turael', index: 5765 }],
+                gameMessages: tick < 7 ? [] : [{ tick: 7, text: "I can't reach that!" }],
+                recentDialogs: source === 'dialog' ? [] : pages.flatMap((p, i) => (tick < p.from ? [] : [{ observationId: 11 + i, text: [p.text] }])),
+            }),
+            getDialog: () => {
+                const i = source === 'dialog' ? pages.findIndex(p => tick >= p.from && tick <= p.to) : -1;
+                return i < 0 ? null : { isOpen: true, pageId: String(i), text: pages[i]!.text, options: [{ index: 0, text: 'Click here to continue' }] };
+            },
+            sendClickDialog: async () => ({ success: true }),
+            sendInteractNpc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as unknown as Session;
+    expect(await readSlayerDialogue(session, false, () => false, 10, { skip: true })).toEqual({ name: 'rats', left: 18 });
+    expect(clicks).toEqual([]);
+});
+
 test('extra:slayer-site-rats and extra:slayer-port-sarim-rats use the six Lumbridge rats on the near side of the wall', () => {
     const site = SLAYER_CAMPS.rats;
     expect(site.ids).toEqual([47]);
