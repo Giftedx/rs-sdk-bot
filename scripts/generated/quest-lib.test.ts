@@ -1668,7 +1668,8 @@ test('the Dig Site drop caps the brush, gloves and ropes a workman gives, and th
     const keep = new Set([954, 590, 556, 676, 1061, 1755, 995, 703, 233, 677, 669, 973, 670]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 954: 2 })).toEqual([]);
     expect(spareSlots(inv, keep, { 670: 1, 1059: 1, 1061: 1, 954: 2 }).length).toBe(14);
-    expect(src).toContain('for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), KEEP_MAX))');
+    expect(src).toContain('const dropJunk = async (keepFree = 4, most = KEEP_MAX)');
+    expect(src).toContain('for (const slot of spareSlots(q.inv(), new Set([...KEEP, ...own]), most))');
 });
 
 test('talk returns on the state before a plan last batch reaches the server (route chain 50268828597 seed 7, Mizgog t487-490)', async () => {

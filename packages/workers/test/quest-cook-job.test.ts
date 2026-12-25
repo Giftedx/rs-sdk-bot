@@ -1,9 +1,10 @@
+import {readFileSync} from 'node:fs';
 import {expect,test,spyOn} from 'bun:test';
 import * as owner from '../../core/src/bot';
 import * as walking from '../../core/src/walk';
 import {setEquipmentObserved} from '../../core/src/container-observation';
 import * as hetty from '../../../scripts/generated/quest-hetty';
-import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
+import {cookEndsAtKitchen,cookJobRuntime,hettyJobChecks,cookJobChecks,leaveMorytaniaFirst,parseCookJobArgs,pickCookPenSheep,questEntryHitpoints,runQuestCookJob,runQuestHettyJob,walkPlanned,type CookJobSnapshot} from '../src/quest/cook-job';
 
 const snapshot=(overrides:Partial<CookJobSnapshot>={}):CookJobSnapshot=>({
  account:'helper1',position:{x:3092,z:3242,level:0},hp:49,lifeId:0,respawns:0,
@@ -989,4 +990,11 @@ test('a bow with no arrow left may go into the pack, and the arrows of the pack 
   expect(kept({equipment:[bow,quiver(6)]},{pack:[held],equipment:[quiver(6)]})).toBe(false);
   expect(kept({equipment:[{...bow,id:1265}]},{pack:[{id:1265,count:1}]})).toBe(false); // no bow
  }
+});
+
+test('a new account that a rat hit once starts the Cook and Hetty; a hurt strong account does not',()=>{
+ expect([10,12,20,40,99].map(questEntryHitpoints)).toEqual([5,6,10,10,10]);
+ expect(questEntryHitpoints(undefined)).toBe(10);
+ const source=readFileSync(new URL('../src/quest/cook-job.ts',import.meta.url),'utf8');
+ expect(source).toContain('if (p.hp < least || p.isDead)');expect(source).toContain('if (entry.hp < least)');expect(source).not.toMatch(/hp < 10\b/);
 });

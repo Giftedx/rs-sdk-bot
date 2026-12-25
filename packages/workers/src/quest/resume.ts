@@ -1331,7 +1331,7 @@ export function grandtreeInPlace(stage: number, here: { x: number; z: number; le
 
 // Fishing Contest: %fishingcompo (quest_fishingcompo.constant; complete 5). At 2 and 3 the account is in the contest:
 // Morris's gate opens Bonzo's "calling it quits" choice from inside (quest_fishingcompo.rs2:22-29), which the sweep's
-// walk to the start tile does not answer, so those stages refuse.
+// walk to the start tile does not answer, so those stages go on in place or refuse.
 export function fishingcompoJournalStage(body: string): number | undefined {
     const text = journalText(body);
     if (/QUEST COMPLETE!/i.test(text)) return 5;
@@ -1344,6 +1344,15 @@ export function fishingcompoJournalStage(body: string): number | undefined {
 }
 export function fishingcompoFrom(stage: number): number | undefined {
     return stage === 1 || stage === 4 ? stage : undefined;
+}
+/**
+ * A stop inside the contest goes on where it stands, between Bonzo and the pipes. The server keeps the paid fee, the
+ * catches and the garlic in the pipe. The run needs the rod, and the vine worm or the giant carp that it caught.
+ */
+export function fishingcompoInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage !== 2 && stage !== 3) return undefined;
+    const inside = here.level === 0 && here.x >= 2632 && here.x <= 2642 && here.z >= 3436 && here.z <= 3446;
+    return inside && held(307) > 0 && (held(25) > 0 || held(338) > 0) && (stage === 3 || held(1550) > 0) ? stage : undefined;
 }
 
 // Monk's Friend: %drunkmonkquest (quest_drunkmonk.constant: Omad 10, blanket 20, Cedric 30, water 40, given water 50,
@@ -2489,6 +2498,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 4 ? [952, 307, 313, 1550, 995] : []),
         held: (stage, count) => (stage === 1 ? [27, ...(count && count(25) > 0 ? [25] : [])] : stage === 4 ? [26] : []),
         start: (stage) => (stage === 1 ? { x: 2660, z: 3505, level: 0 } : undefined),
+        inPlace: fishingcompoInPlace,
     },
     // Fred takes the balls one at a time until %sheep reaches 20, then the last one with the completion
     // (fred_the_farmer.rs2:64-84): the 20 staged balls cover every stage.
@@ -2623,6 +2633,13 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
     }
     return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
 }
+
+/**
+ * Whether the way to the bank used a stage item that the account held at the login. The prison door of Troll Stronghold
+ * takes its key and opens the next stage (quest_troll.rs2:221-230), so the journal is read again before the script starts.
+ */
+export const stageItemUsed = (held: readonly number[], entry: (id: number) => number, now: (id: number) => number): boolean =>
+    held.some((id) => entry(id) > 0 && now(id) === 0);
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again
 // (packages/practice/src/supervise.ts isNamedRefusal). An unknown quest point total does not refuse.

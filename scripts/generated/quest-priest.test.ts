@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Unit tests for Restless Ghost talk/converse plans, coffin mesbox progression, and trimmed approaches.
 import { expect, test } from 'bun:test';
 import { AERECK_PLAN, COFFIN_COMPLETE_PLAN, GHOST_PLAN, URHNEY_PLAN, executePriest } from './quest-priest';
@@ -220,4 +221,19 @@ test('executePriest aereckOnly closes the post-stage-1 modal immediately without
     expect(m.talkCalls).toEqual([{ label: 'aereck', stopOpen: true, plan: AERECK_PLAN }]);
     expect(m.directCalls).toContainEqual({ type: 'closeModal', reason: 'SDK' });
     expect(m.converseCalls).toEqual([]);
+});
+
+test('a ghost that told his problem before ends the talk with the pages that he has then', () => {
+    const server = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_priest/scripts/restless_ghost.rs2', 'utf8');
+    const script = readFileSync('scripts/generated/quest-priest.ts', 'utf8');
+    const source = /const ghostState = \(\) => q\.sawText\(\/(.*?)\/i\);/.exec(script)![1]!;
+    const done = new RegExp(source, 'i');
+    const pages = (text: string) => [...text.matchAll(/~chat(?:npc|player)\("<p,\w+>([^"]*)"\)/g)].map(m => m[1]!.replace(/\|/g, ' '));
+    const again = server.slice(server.indexOf('case ^priest_spoken_ghost :'), server.indexOf('case ^priest_obtained_skull :'));
+    expect(pages(again).filter(p => done.test(p)).length).toBeGreaterThan(1);
+    // No page of the first talk matches before the server sets the stage.
+    const first = server.slice(server.indexOf('case ^priest_spoken_urhney :'), server.indexOf('case ^priest_spoken_ghost :'))
+        + server.slice(server.indexOf('[label,priest_ghost_certain_task]'), server.indexOf('%prieststart = ^priest_spoken_ghost;'));
+    expect(pages(first).length).toBeGreaterThan(10);
+    expect(pages(first).filter(p => done.test(p))).toEqual([]);
 });

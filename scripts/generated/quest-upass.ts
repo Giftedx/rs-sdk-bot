@@ -27,7 +27,7 @@ import {
 import { templeFood, templeSpaceStep } from '../../packages/workers/src/quest/upass-temple';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
-import { dollParts, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_DOVE_WAIT_TICKS, UPASS_STAGES as STAGES, upassArea2Step, upassDoveReady, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
+import { dollParts, inUpassCellRoom, inUpassLower, inUpassUnicorn, UPASS_AREA2_STEPS, UPASS_DOVE_WAIT_TICKS, UPASS_STAGES as STAGES, upassArea2Step, upassDoveReady, type DollPart, type UpassArea2Step, type UpassStage } from '../../packages/workers/src/quest/upass-resume';
 
 const ITEM = { bow: 841, arrow: 884, unlit: 2532, lit: 2533, tinderbox: 590, rope: 954, bucket: 1925, cloth: 1485,
     orb1: 1481, orb2: 1482, orb3: 1483, orb4: 1484, railing: 1486, horn: 1487, badge1: 1488, badge2: 1489, badge3: 1490,
@@ -412,8 +412,10 @@ try {
         if (ahead('ledge')) {
             for (let attempt = 1; ; attempt++) {
                 if (attempt > 1 || ahead('cell')) {
-                    await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
-                    await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                    if (!inUpassCellRoom({ x: x(), z: z(), level: q.lvl() })) {
+                        await q.walk('to cell', [{ x: 2393, z: 9656, tol: 0 }]);
+                        await cross('cell lock', 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                    }
                     await q.step('mud', () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
                 }
                 await q.walk('to ledge', [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);

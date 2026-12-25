@@ -32,7 +32,7 @@ import { BARCRAWL_CARD, barcrawlDoneByCage, readBarcrawlCard } from './barcrawl'
 import { leaveExperimentCavern } from './fenk';
 import { keeperUnitPrice } from '../market/shop-price';
 import { dashThroughDoor, inGhostBasement, leaveGhostBasement, retainedGhostBankSkull, retainedGhostSkull } from './helpers';
-import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeStart, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
+import { arenaFloor, canResumeArenaOgre, openerFirst, questEntry, selfResumesHere, resumeFrom, resumeStart, stageItemUsed, tbwtLateTools, type QuestJournalState, type QuestResume } from './resume';
 import {
     NATURE_REF,
     registerQuestRuntime,
@@ -1675,6 +1675,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
     // The kit items that a resumed stage spent (QuestResume.spent): the later packs below do not add them back.
     let spent: readonly number[] = [];
     let resumed: { resume: QuestResume; stage: number } | undefined;
+    let heldAtEntry: (id: number) => number = () => 0;
     let entryJournal: QuestJournalState | undefined;
     let arenaCover: { release(): void } | undefined;
     try {
@@ -1774,6 +1775,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 for (const i of start.extra) base.set(i.id, (base.get(i.id) ?? 0) + i.count);
                 held = start.held;
+                heldAtEntry = (id) => countItems(holds, id);
                 resumed = { resume: r, stage };
                 (s as { questFrom?: number }).questFrom = start.from;
             }
@@ -3254,6 +3256,16 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         if (retained()) return await returnSkull();
         const holds = [...pack(), ...s.sdk.getEquipment().map((i: any) => ({ id: i.id, count: i.count }))];
+        if (resumed && stageItemUsed(held, heldAtEntry, (id) => countItems(holds, id))) {
+            const r = resumed.resume, before = resumed.stage;
+            const stage = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, r.key, r.title, r.stage).catch(() => before);
+            const from = stage === before ? undefined : resumeFrom(r, stage, here());
+            console.log(`QUEST_SWEEP_STAGE_MOVED ${JSON.stringify({ quest, before, stage, from })}`);
+            if (from !== undefined) {
+                resumed = { resume: r, stage };
+                (s as { questFrom?: number }).questFrom = from;
+            }
+        }
         const resumeTile = resumed?.resume.start?.(resumed.stage, (id) => countItems(holds, id), here());
         if (resumeTile) console.log(`QUEST_SWEEP_RESUME_START ${JSON.stringify({ quest, stage: resumed!.stage, at: resumeTile })}`);
         const start = resumeTile ?? preset.position;

@@ -334,6 +334,14 @@ const storeOut = async (q: Q) => {
     await q.step('store door out', () => q.opLoc(loc(q, LOC.storeDoor), 1), () => (q.pos()?.worldZ ?? 0) > LOC.storeDoor.z, 10, 4);
 };
 
+// From the door to the upper floor. An account that was stopped upstairs stands there: the walker has no way down.
+const storeUp = async (q: Q, tol: number) => {
+    if (q.lvl() === 1) return;
+    if (q.cheb(AT.store.x, AT.store.z) > 2 * tol) await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol }]);
+    await storeIn(q);
+    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+};
+
 // ---- The helper at the weapon store: clear the weaponsmaster for the main, then come out to trade ----
 // The weaponsmaster (spawn 3246,3384 level 1, maps/m50_52.jm2) respawns after his death: respawnrate=700 in
 // varrock.npc [weaponsmaster], which World.removeNpc scales by (4000 - players) / 4000 with players capped at 2000
@@ -341,9 +349,7 @@ const storeOut = async (q: Q) => {
 // The main's login, tramp, walk, trade, door and ladder take about 100 ticks after that (route chain 50261125121 seed 7:
 // the main at the store 56 ticks after its start, the crossbows 41 ticks after that); takeCrossbows covers a respawn.
 async function helperStore(q: Q): Promise<void> {
-    await q.walk('store door', [{ x: AT.store.x, z: AT.store.z, tol: 0 }]);
-    await storeIn(q);
-    await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+    await storeUp(q, 0);
     for (let i = 0; i < 60 && q.npc(NPC.weaponsmaster); i++) {
         await q.guard('weaponsmaster');
         const w = q.npc(NPC.weaponsmaster);
@@ -511,9 +517,7 @@ try {
     }
     // 3. The weapon store: the key on the door from the north, the ladder, both crossbows, out again.
     if (needStore) {
-        if (q.cheb(AT.store.x, AT.store.z) > 2) await q.walk('main to store', [{ x: AT.store.x, z: AT.store.z, tol: 1 }]);
-        await storeIn(q);
-        await q.climb('store up', () => loc(q, LOC.storeLadder, /ladder/i), /climb-up/i, () => q.lvl() === 1);
+        await storeUp(q, 1);
         await takeCrossbows(q);
         q.milestone('crossbows');
         await storeOut(q);

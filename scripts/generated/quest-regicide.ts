@@ -29,7 +29,7 @@ import { sessionWalker, walkPath } from '../../packages/core/src/walk';
 import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass-grid';
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
-import { passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
+import { inUpassCellRoom, passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
 import { byStill, legFrom, pitTop, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
@@ -464,8 +464,10 @@ try {
         // corridor outside the cell: the bot picks the lock and digs the mud again (packages/workers/src/quest/upass-ledge.ts).
         for (let attempt = 1; takes('ledge'); attempt++) {
             if (attempt > 1 || takes('cell')) {
-                await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
-                await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                if (!inUpassCellRoom({ x: x(), z: z(), level: q.lvl() })) {
+                    await q.walk(`to cell ${n}`, [{ x: 2393, z: 9656, tol: 0 }]);
+                    await cross(`cell lock ${n}`, 2393, 9655, 3266, /pick|open/i, () => z() <= 9654);
+                }
                 await q.step(`mud ${n}`, () => q.useOnLoc(ITEM.spade, q.findLoc((l: any) => l.id === 3216) ?? { id: 3216, x: 2393, z: 9650 }), () => z() <= 9647, 12, 3);
             }
             await q.walk(`to ledge ${n}`, [{ x: LEDGE_STAND.x, z: LEDGE_STAND.z, tol: 0 }]);
