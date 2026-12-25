@@ -64,11 +64,13 @@ export const DEFER_MAX_TICKS = 10_000;
  * ticks, undefined for a row with no price). The contested row then plays with logged-out waits: five live runs with the
  * rock watcher got their ore after 1 to 7 waits. Without this rule the rune axe and Legends' Quest went behind Runecraft and
  * Slayer in four live runs, and Prayer and Quest Points closed 110,000 ticks late. Before its HOLD_ROWS place a row still
- * defers past every row.
+ * defers past every row. The row also waits when `target` stands behind a row that HARD_REQUIRES gives it: that row (Legends'
+ * Quest closes Prayer for HaggisNew) then waits for the ore and for `target` too, 21,700 board ticks for the Herblore wall.
  */
 export function waitsOutCrowd(rows: readonly string[], at: number, target: number, ticks: (row: string) => number | undefined): boolean {
     const hold = HOLD_ROWS.find(h => h.row === rows[at]);
     if (hold && rows.indexOf(hold.until, at + 1) >= target) return false;
+    if (rows.slice(at + 1, target).some(r => HARD_REQUIRES[r]?.includes(rows[at]!))) return true;
     return (ticks(rows[target]!) ?? Infinity) >= DEFER_MAX_TICKS;
 }
 

@@ -55,7 +55,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, GOUTWEED_GUILD_STEP, GOUTWEED_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_MAX_HERB_PICKS, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, SLAYER_ROW_LAWS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -94,7 +94,7 @@ export interface AccountView {
     /** Pack slots in use in the status row (one inventory row a slot); absent when the row has no inventory list. */
     packUsed?: number;
     packIds?: ReadonlySet<number>;
-    /** Law runes on the Magic Guild shelf by the last recorded visit; set for the glass and goutweed rows. */
+    /** Law runes on the Magic Guild shelf by the last recorded visit; set for the glass row. */
     guildLaws?: number;
     /** True when the Ardougne Gem Merchant holds no ruby by the last recorded look; set for the legends-quest row. */
     rubySoldOut?: boolean;
@@ -222,13 +222,6 @@ export function legendsFourthPick(view: AccountView | null, minShortXp?: number)
     const herbXp = Math.max(0, Math.min(LEGENDS_PICK_XP, XP_99 - (view.skills.Herblore ?? 0)));
     const limit = minShortXp ?? legendsPrayerPickMinShortXp(herbXp, dragons + big);
     return { pick: remaining > 0 && Math.min(shortXp, LEGENDS_PICK_XP) > limit ? 'Prayer' : 'Herblore', shortXp };
-}
-
-/** The Herblore picks of Legends' Quest that reach Herblore 99, for an order whose Slayer kills pay Prayer (plan-stages.ts
- *  slayerPaysPrayer). Each pick saves the herb trips of 191,250 XP. The most picks with no status row, as the plan prices it. */
-export function legendsHerbPicks(view: AccountView | null): number {
-    const short = XP_99 - (view?.skills.Herblore ?? 0);
-    return Math.max(0, Math.min(LEGENDS_MAX_HERB_PICKS, Math.ceil(short / LEGENDS_PICK_XP)));
 }
 
 /** Closing the bank clears the session window. Keep the inspected stock from
@@ -443,10 +436,6 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const { pick, shortXp } = legendsFourthPick(view);
         if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };
     }
-    if (step.legendsHerbPicks !== undefined) {
-        const picks = legendsHerbPicks(view);
-        if (picks !== step.legendsHerbPicks) return { run: false, why: `Legends gives Herblore ${picks} picks` };
-    }
     // A step that needs coins is an extra trip, and nobody knows the coins or the quests here.
     if (!view) return { run: step.needsCoins === undefined, why: 'no status row' };
     const doneQuest = [step.quest, step.skipIfQuest].find(q => q && view.completeQuests.has(q.toLowerCase()));
@@ -504,16 +493,6 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const have = view.ownedCounts.get(step.needsOwnedId) ?? 0;
         const min = step.needsOwnedMin ?? 1;
         if (have < min) return { run: false, why: have === 0 ? `item ${step.needsOwnedId} not owned` : `item ${step.needsOwnedId} owned ${have} < ${min}` };
-    }
-    const per = step.skipIfOwnedPerXp;
-    if (per && view.ownedCounts) {
-        const left = Math.max(0, Math.min(xpForLevel(per.level), XP_99) - (view.skills[per.skill] ?? 0));
-        const rawTrips = Math.ceil(left / per.xpPerTrip);
-        const trips = per.maxTrips !== undefined ? Math.min(per.maxTrips, rawTrips) : rawTrips;
-        const spare = (n: number) => (per.maxTrips !== undefined ? Math.ceil(n * trips / per.maxTrips) : n);
-        if (per.supplies.every(r => (view.ownedCounts!.get(r.id) ?? 0) >= trips * r.perTrip + spare(r.spare))) {
-            return { run: false, why: `supplies owned for ${trips} ${per.skill} trips plus reserve` };
-        }
     }
     const ownedMin = step.skipIfOwnedMin ?? 1;
     if (step.skipIfOwnedCovers && view.bankObserved && view.ownedCounts) {
@@ -719,13 +698,6 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
             return guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GLASS_RUNES_STEP.text).env)), view.guildLaws) + 100;
         }
         return airs >= telegrabAirMin(view.ownedCounts?.get(LAW_RUNE) ?? 0) ? 0 : Math.min(cost, 5 * (TELEGRAB_GLASS.air + FORGING_TELEPORT_AIRS - airs));
-    }
-    // The row's coins pay only its runes. A rerun that owns them for the trips left buys none: live NotHaggis left for
-    // the Ardougne knights with 109 laws in the bank, to farm 12,697 coins for nothing.
-    if (row === 'herb-druids' && view?.bankObserved && !stepDecision(GOUTWEED_RUNES_STEP, view).run) return 0;
-    // The Guild sells the goutweed runes for about half of the Lundail price that the planner row carries.
-    if (row === 'herb-druids' && view?.bankObserved && stepDecision(GOUTWEED_GUILD_STEP, view).run) {
-        return Math.min(cost, guildRunesCost(guildRunesShort(id => view.ownedCounts?.get(id) ?? 0, guildRunesOrder(parseStep(GOUTWEED_GUILD_STEP.text).env)), view.guildLaws) + 100);
     }
     if (row !== 'curse-kit') return cost;
     // The planner's cost is the staff and the thread at 1 coin each (plan-row-needs.test.ts); the thread is priced below.
@@ -1824,7 +1796,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const statusPath = statusFileFor(ctx.account, opts.statusRoot);
     const provisionPath = provisionFileFor(PROVISION_DIR, ctx.account, stage.id);
     const provision = loadProvision(provisionPath, ctx.account, stage.id);
-    const guildLaws = row === 'craft-flax' || row === 'herb-druids' ? guildLawShelf(ctx.account) : undefined;
+    const guildLaws = row === 'craft-flax' ? guildLawShelf(ctx.account) : undefined;
     const rubySoldOut = row === 'legends-quest' ? legendsRubySoldOut(ctx.account) : undefined;
     const withShelf = (v: AccountView | null) => (v && (guildLaws !== undefined || rubySoldOut) ? { ...v, guildLaws, rubySoldOut } : v);
     const view = (): AccountView | null => {
