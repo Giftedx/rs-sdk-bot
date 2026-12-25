@@ -88,6 +88,12 @@ export function readCut(cut: Cut, seed: number, out: string, log: string | null,
     return { ...cut, seed, ok: row?.ok === true, ticks: row?.ok ? row.ticks : null, first: first?.ticks ?? null, position: first?.position ?? null, ...fail, wallMs };
 }
 
+/** The cut to play again when the row ended before its cut (a lucky drop): the same share of the ticks it took. */
+export function recut(cut: Cut, log: string): Cut | null {
+    const ended = Number(/^RESULT fail row cut: the first entry ended with code 0 at tick (\d+), before its cut/m.exec(log)?.[1] ?? 0);
+    return ended >= MIN_ROW_TICKS ? { ...cut, tick: Math.max(1, Math.round(ended * cut.at / 100)), uncut: ended } : null;
+}
+
 export function sweepTable(results: readonly CutResult[]): string {
     const head = ['row', 'cut', 'tick', 'result', 'ticks', 'uncut', 'extra', 'at', 'failing step'];
     const body = results.map(r => [
@@ -111,9 +117,9 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
     const logs = join(root, '.practice', 'cut-sweep', `seed-${seed}`);
     mkdirSync(logs, { recursive: true });
     let failed = 0;
-    for (const cut of cuts) {
+    const play = async (cut: Cut): Promise<{ result: CutResult; log: string }> => {
         const t0 = Date.now(), name = `${cut.row}-${cut.at}`;
-        if (cut.tick === null) { failed++; console.log('CUT_RESULT ' + JSON.stringify(readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0))); continue; }
+        if (cut.tick === null) return { result: readCut(cut, seed, 'the rehearsal has no ticks of this row', null, 0), log: '' };
         const proc = Bun.spawn(['bun', 'scripts/measure/route-chain.ts', ROUTE, '--probe', cut.row, '--cut-tick', String(cut.tick), ...(cut.tasks ? ['--cut-tasks', String(cut.tasks)] : []),
             '--hydrate-from', dir, '--seed', String(seed), ...args.sets.flatMap(s => ['--set', s])], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, BENCH_SKIP_PLANNERS: '1' } });
         const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
@@ -122,9 +128,15 @@ async function runShard(args: SweepArgs, shard: number, seed: number, dir: strin
         const log = stage && probe ? join(resolve(root, probe[1]!), `${stage[1]!.padStart(2, '0')}-${cut.row}.log`) : null;
         if (log && existsSync(log)) copyFileSync(log, join(logs, name + '.log'));
         await Bun.write(join(logs, name + '.probe.log'), out + err);
-        const result = readCut(cut, seed, out + err, log && existsSync(log) ? readFileSync(log, 'utf8') : null, Date.now() - t0);
+        const text = log && existsSync(log) ? readFileSync(log, 'utf8') : null, result = readCut(cut, seed, out + err, text, Date.now() - t0);
         // The trace of a passed cut is large and has no reader.
         if (result.ok && probe) rmSync(resolve(root, probe[1]!), { recursive: true, force: true });
+        return { result, log: text ?? '' };
+    };
+    for (const cut of cuts) {
+        let { result, log } = await play(cut);
+        const again = recut(cut, log);
+        if (again) ({ result } = await play(again));
         if (!result.ok) failed++;
         console.log('CUT_RESULT ' + JSON.stringify(result));
     }

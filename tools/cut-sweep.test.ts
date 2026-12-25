@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, type Cut } from './cut-sweep';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cutFailure, cutPlan, cutResults, parseSweepArgs, readCut, recut, shardCuts, SHARDS, sweepRouteArgs, sweepTable, type Cut } from './cut-sweep';
 
 const ticks: Record<string, number> = { 'rune-axe': 600, 'legends-quest': 4_000, 'slayer-99': 60_000, 'herb-34-unlock': 6 };
 const plan = (...rows: string[]) => cutPlan(rows, row => ticks[row], [25, 50, 75]);
@@ -36,6 +38,15 @@ test('the dispatch input round-trips, and other text is refused', () => {
         expect(() => parseSweepArgs(bad)).toThrow('--probe-cuts');
 });
 
+test('ci.yml plays each shard count of the sweep and keeps the one-row probe apart', () => {
+    const yml = readFileSync(join(import.meta.dir, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const job = yml.split('\n  route-cuts:')[1]!.split(/\n  [a-z-]+:\n/)[0]!;
+    for (const count of SHARDS.filter(n => n > 1))
+        expect(job).toContain(`'--shards ${count}') && '[${Array.from({ length: count }, (_, i) => i).join(',')}]'`);
+    expect(job).toContain("contains(inputs.route_args, '--probe-cuts')");
+    expect(yml.split('\n  route-probe:')[1]!.split('runs-on:')[0]).toContain("!contains(inputs.route_args, '--probe-cuts')");
+});
+
 describe('a finished cut', () => {
     const cut: Cut = { row: 'legends-quest', at: 50, tick: 2_000, tasks: 0, uncut: 4_000 };
     const mark = 'ROW_CUT {"at":2000,"ticks":2015,"position":[2776,9341,0],"gap":120}\n';
@@ -53,6 +64,13 @@ describe('a finished cut', () => {
         const r = readCut(cut, 7, 'AUDIT_STAGE {"seed":7,"i":59,"id":"legends-quest","ok":false,"ticks":null,"result":null}', log, 9_000);
         expect(r).toMatchObject({ ok: false, ticks: null, first: 2_015 });
         expect(r.step).toContain('scripts/aio-quester.ts legends solo');
+    });
+
+    test('a row that ends before its cut is cut again at the same share of its real length', () => {
+        const drop: Cut = { row: 'fire-talisman', at: 50, tick: 1_105, tasks: 0, uncut: 2_210 };
+        expect(recut(drop, 'x\nRESULT fail row cut: the first entry ended with code 0 at tick 292, before its cut at 1105\n')).toEqual({ ...drop, tick: 146, uncut: 292 });
+        expect(recut(drop, 'RESULT fail row cut: the first entry ended with code 1 at tick 292, before its cut at 1105\n')).toBeNull();
+        expect(recut(drop, mark)).toBeNull();
     });
 
     test('a probe that printed no stage is a failed cut with its last error line', () => {

@@ -54,7 +54,9 @@ export const firstEntryLine = (line: string): string => (/^(?:START|LEDGER) /.te
  */
 export function cutPassed(stdout: string, tasks: number, receipt: (stdout: string) => boolean): boolean {
     if ((stdout.match(/^ROW_CUT \{.*\}\r?$/gm) ?? []).length !== 1) return false;
-    return tasks > 0 ? new RegExp(`^ROW_CUT_TASKS ${tasks}\\r?$`, 'm').test(stdout) : receipt(stdout);
+    if (tasks > 0) return new RegExp(`^ROW_CUT_TASKS ${tasks}\\r?$`, 'm').test(stdout);
+    // A second entry that finds the row complete closes it without a login: the logout of the first entry is the last one.
+    return receipt(/^PLAN_ROW_OFFLINE \{/m.test(stdout) && !/^LOGOUT /m.test(stdout) ? `${stdout}\nLOGOUT logged-out\n` : stdout);
 }
 
 /** Splits a stream into lines and hands each one on. */

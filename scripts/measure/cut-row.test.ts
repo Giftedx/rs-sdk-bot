@@ -46,6 +46,13 @@ describe('cutPassed', () => {
         expect(cutPassed(cut + cut, 0, () => true)).toBe(false);
     });
 
+    test('a second entry that closes a complete row offline passes with the logout of the first entry', () => {
+        const receipt = (s: string) => /^LOGOUT logged-out$/m.test(s);
+        expect(cutPassed(cut + 'PLAN_ROW_OFFLINE {"stage":"plan-75-witchs-potion","skipped":1}\n', 0, receipt)).toBe(true);
+        expect(cutPassed(cut, 0, receipt)).toBe(false);
+        expect(cutPassed(cut + 'PLAN_ROW_OFFLINE {"skipped":1}\nLOGOUT refused\n', 0, receipt)).toBe(false);
+    });
+
     test('with a task count the Slayer tasks of the second entry decide', () => {
         expect(cutPassed(cut + 'ROW_CUT_TASKS 2\n', 2, () => false)).toBe(true);
         expect(cutPassed(cut + 'ROW_CUT_TASKS 1\n', 2, () => true)).toBe(false);
