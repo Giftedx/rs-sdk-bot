@@ -642,7 +642,24 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
         return { C, pit, recoverPit, exitedPit };
     };
 
-    const doneGoal = () => (o.stopOnMaxLaps ? laps >= o.maxLaps : base() >= o.target);
+    const doneGoal = () => (o.stopOnMaxLaps ? laps >= o.maxLaps : base() >= o.target && (!o.endOnGround || pos().level === 0));
+    const report = (): AgilityResult => ({
+        ok: true,
+        at: new Date().toISOString(),
+        course: o.course,
+        target: o.target,
+        beforeLevel,
+        level: base(),
+        xpGained: xp() - beforeXp,
+        laps,
+        falls,
+        pitExits,
+        eats,
+        finalHp: hp(),
+        entry,
+        ticks: s.tick() - start,
+    });
+    if (o.endOnGround && doneGoal()) return report();
     let { C, pit, recoverPit, exitedPit } = await enterPhysicalCourse(activeCourse);
     // Wilderness pit exit (3005, 3962) walks north to log (i=3), avoiding 0-progress stones and its 15% fall risk.
     let i = exitedPit && activeCourse === 'wilderness' ? 3 : resumeStep(activeCourse, pos());
@@ -760,7 +777,7 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
                 if (laps >= o.maxLaps && base() < o.target) throw Error('agility lap budget exhausted');
             }
             console.log(`AGILITY_PROGRESS level=${base()} xp=${xp()} tick=${s.tick()} step=${step.name}`);
-            if (base() >= o.target && !o.stopOnMaxLaps) break;
+            if (!o.stopOnMaxLaps && doneGoal()) break;
             if (o.course === 'progressive' && i === C.steps.length - 1) {
                 const nextCourse = progressiveCourseForLevel(base(), { barcrawl: o.barcrawl, potion: o.potion });
                 if (nextCourse !== activeCourse) {
@@ -838,25 +855,9 @@ export async function runAgility(s: Session, o: AgilityOptions): Promise<Agility
     }
 
     live();
-    if ((!o.stopOnMaxLaps && base() < o.target) || (o.stopOnMaxLaps && laps < o.maxLaps) || xp() <= beforeXp) {
-        throw Error('agility goal or XP effect absent');
-    }
-    return {
-        ok: true,
-        at: new Date().toISOString(),
-        course: o.course,
-        target: o.target,
-        beforeLevel,
-        level: base(),
-        xpGained: xp() - beforeXp,
-        laps,
-        falls,
-        pitExits,
-        eats,
-        finalHp: hp(),
-        entry,
-        ticks: s.tick() - start,
-    };
+    // An account that starts on a platform at the target level lands before the XP of that step shows.
+    if (!doneGoal() || (xp() <= beforeXp && !o.endOnGround)) throw Error('agility goal or XP effect absent');
+    return report();
 }
 
 interface BrimhavenCtx {
@@ -1131,6 +1132,7 @@ export async function runAgilitySession(
         const opts = agilityOptions(cfg.course, String(cfg.targetLevel), cfg.env);
         if (cfg.maxLaps !== undefined) opts.maxLaps = cfg.maxLaps;
         if (cfg.stopOnMaxLaps !== undefined) opts.stopOnMaxLaps = cfg.stopOnMaxLaps;
+        if (cfg.endOnGround !== undefined) opts.endOnGround = cfg.endOnGround;
         if (cfg.maxTicks !== undefined) opts.maxTicks = cfg.maxTicks;
         if (cfg.progressTicks !== undefined) opts.progressTicks = cfg.progressTicks;
         if (cfg.entryTicks !== undefined) opts.entryTicks = cfg.entryTicks;

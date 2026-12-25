@@ -9,10 +9,13 @@
 // with no cast runes (a melee account, fireMelee) hits it in melee (quest-lib fireBlow).
 // The sweep's resume (packages/workers/src/quest/resume.ts grandtreeJournalStage) or GT_FROM=<varp stage> starts later,
 // from the start tile or in place: the prison cell at 70, Karamja at 80-90, the roots at 140-150 (grandtreeAway).
+// GT_COURSE=1: an account below Agility 25 trains it on the gnome course, which stands beside the way from Narnode to the gate.
 // Benches: extra:sweep-grandtree-resume-*.
 import { openQuest, type PlanToken } from './quest-lib';
 import { grandtreeAway } from '../../packages/workers/src/quest/resume';
 import { questSail } from '../../packages/workers/src/quest/helpers';
+import { COURSES } from '../../packages/workers/src/agility/courses';
+import { runAgilitySession } from '../../packages/workers/src/agility/runner';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import type { Session } from '../../packages/core/src/inprocess';
@@ -72,7 +75,8 @@ const TREE_LADDER = { x: 2466, z: 3495 };             // ladder l0, laddermiddle
 const GLOUGH_LADDER = { x: 2476, z: 3463 };           // Glough's tree house, l0 -> l1 (m38_54 loc 1747)
 const CUPBOARD = { x: 2476, z: 3465 };                // l1, loc 2434
 const CHEST = { x: 2482, z: 3462 };                   // l1, loc 2436
-const CLIMBTREE = { x: 2484, z: 3464 };               // l1, loc 2447, Agility 25 (quest_grandtree.rs2:23-29)
+const CLIMBTREE = { x: 2484, z: 3464 };               // l1, loc 2447 (quest_grandtree.rs2:23-29)
+const TREE_AGILITY = 25;                              // Glough's tree (quest_grandtree.rs2:25)
 const TRAPDOOR = { x: 2487, z: 3464 };                // l2, loc 2444
 const PILLARS: [number, number][] = [[ITEM.twigT, 2485], [ITEM.twigU, 2486], [ITEM.twigZ, 2487], [ITEM.twigO, 2488]]; // z 3467, l2 (quest_grandtree.rs2:35-51)
 const GATE = { x: 2459, z: 3383 };                    // gnome_areagate (m38_52 loc 190); north side 2461,3385
@@ -282,6 +286,16 @@ try {
 
     // A resume at 10 with no bark: Narnode gives another one (check_narnode_items, king_narnode.rs2).
     if (FROM === 10 && !q.has(ITEM.bark)) await narnode('narnode bark', [], () => q.has(ITEM.bark) && !q.dialogOpen());
+
+    // GT_COURSE=1: two laps and four obstacles of the gnome course, to its ground east of the way. From outside the gate the
+    // course worker makes its own way in.
+    if (FROM < 20 && process.env.GT_COURSE === '1' && (q.s.sdk.getSkill('Agility')?.baseLevel ?? 1) < TREE_AGILITY) {
+        if (z() > GATE.z) await walk('to gnome course', [{ ...COURSES.gnome.start, tol: 1 }]);
+        const r = await runAgilitySession(q.s, { course: 'gnome', targetLevel: TREE_AGILITY, endOnGround: true, maxTicks: 4000, weave: false, env: {} });
+        console.log(`GT_COURSE ${r.detail} ticks=${r.delta?.elapsedTicks ?? 0}`);
+        if (!r.ok) await q.fail(`gnome course: ${r.detail}`);
+        q.milestone('gnome course');
+    }
 
     // 20. Hazelmere (island east of Yanille, l1): he takes the bark and writes the scroll.
     if (FROM < 20) {

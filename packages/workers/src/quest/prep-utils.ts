@@ -550,6 +550,16 @@ export function chompyWolfPrayerOps(i: ChompyWolfPrayerInput): { toggles: number
     return { toggles: i.offence.filter(p => !i.activeOffence.includes(p)), flicked: false };
 }
 
+/**
+ * The toggles that end the wolf fight: the offence prayers, and Protect from Melee when the fight turned it on. The prayer
+ * guard takes back only a prayer that it owned before the hold. One without an owner stays on and is flicked each 2 or 3
+ * ticks for the rest of the run, and each flick ends the Make-X batch of a furnace, a wheel or a range.
+ */
+export function chompyWolfReleaseOps(i: { active: readonly (boolean | undefined)[] | undefined; offence: readonly number[]; guardOn: boolean; protectWasOn: boolean }): number[] {
+    const PFM = 14;
+    return [...i.offence, ...(i.guardOn && i.protectWasOn ? [] : [PFM])].filter(p => i.active?.[p]);
+}
+
 // Bloated toad placement (bloated_toad.rs2:78-79: p_delay(0) + ~push_player(coord) -> p_teleport + p_delay(0)) keeps
 // player.delayed = true for 2 ticks after inv_del(bloated_toad) arrives on T+1 (first accepted op/walk is T+3).
 export const CHOMPY_TOAD_PUSH_DELAY_TICKS = 2;

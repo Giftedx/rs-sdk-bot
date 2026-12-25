@@ -33,7 +33,7 @@ import {
     type QuestInput,
     type RangedLoadoutSlotName,
 } from '../packages/planner/src/gear-progression';
-import { countById } from '../packages/core/src/inventory-count';
+import { carriedItemId, countById } from '../packages/core/src/inventory-count';
 
 type Count={id:number;count:number};
 export type GearTarget={slot:RangedLoadoutSlotName;wearpos:number;id:number;stack:boolean};
@@ -196,7 +196,9 @@ export function gearLevelWatch(s:Pick<Session,'sdk'>,kind:GearUnlockKind,skills:
 
 export async function reconcileLoadout(s:Session,o:ReconcileOptions):Promise<ReconcileResult>{
     const label=o.label??'gear',stop=()=>!!o.stop?.();
-    const state=()=>s.sdk.getState(),inv=()=>s.sdk.getInventory(),eq=()=>s.sdk.getEquipment();
+    const state=()=>s.sdk.getState(),inv=()=>s.sdk.getInventory();
+    // Boots of lightness have another id while worn: the targets, the bank and the pack name them by the carried id.
+    const eq=()=>s.sdk.getEquipment().map(i=>carriedItemId(i.id)===i.id?i:{...i,id:carriedItemId(i.id)});
     const held=(id:number)=>count(inv(),id);
     const kit=():Count[]=>[...inv(),...eq()].map(i=>({id:i.id,count:i.count}));
     const bankNow=():Count[]|undefined=>{

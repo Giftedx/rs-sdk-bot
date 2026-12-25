@@ -298,8 +298,8 @@ try {
         // The panning guide takes the tea (panning_guide.rs2:166-181); the tray lies at 3369,3378 (maps/m52_52.jm2 OBJ).
         await q.walk('to guide', [{ x: GUIDE.x - 2, z: GUIDE.z, tol: 2 }]);
         // A guide who has had his tea already teaches panning instead (panning_guide.rs2:4-12): a resumed stage 2 keeps
-        // the staged tea then.
-        if (q.has(ITEM.tea)) await talkId('panning guide', NPC.guide, [/how do i become invited/i], () => !q.has(ITEM.tea) || (q.sawText(/here to teach you how to pan for gold/i) && !q.dialogOpen()), GUIDE, 40);
+        // the staged tea then. That talk ends on a choice page (:48), where a click on "continue" is refused.
+        if (q.has(ITEM.tea)) await talkId('panning guide', NPC.guide, [/how do i become invited/i, /^thank you/i], () => !q.has(ITEM.tea) || (q.sawText(/here to teach you how to pan for gold/i) && !q.dialogOpen()), GUIDE, 40);
         if (!q.has(ITEM.tray) && !q.has(ITEM.trayMud)) await pickup('tray', ITEM.tray);
         q.milestone('tea');
         await panForOpal(true);

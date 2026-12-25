@@ -1343,10 +1343,14 @@ export function buildQuestSweepCases(): BenchCase[] {
     { key: 'extra:sweep-tree-ardougne', script: 'scripts/aio-quester.ts', preset: 'quest_tree', scriptArgs: ['sweep', 'tree'], pass: ok, timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_tree!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], equipment: [], skills: { ...PRESETS.quest_tree!.skills, Magic: 59, Prayer: 99 },
         bank: [...(PRESETS.quest_tree!.inventory ?? []).filter(i => i.id !== 2434), { id: 1387, count: 1 }] } },
-    { key: 'extra:sweep-grandtree-course', script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', scriptArgs: ['sweep', 'grandtree'], pass: ok, timeoutMs: 600_000,
+    // -laps: the quest trains its Agility on the gnome course (quest-grandtree.ts GT_COURSE, ironman-schedule.ts ORDER_CUTS
+    // two-smithing-picks). The difference of the two cases is the price of the laps.
+    ...[25, 1].map((agility): BenchCase => ({ key: `extra:sweep-grandtree-course${agility === 1 ? '-laps' : ''}`, script: 'scripts/aio-quester.ts', preset: 'quest_grandtree', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'grandtree', ...(agility === 1 ? ['GT_COURSE=1'] : [])],
+      pass: s => ok(s) && (agility === 25 || /^GT_COURSE agility-order gnome level=25 /m.test(s)),
       presetConfig: { ...PRESETS.quest_grandtree!, position: { x: 2484, z: 3437, level: 0 }, equipment: [{ id: 1387, count: 1, slot: 3 }],
-        skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Agility: 25 },
-        inventory: [{ id: 562, count: 127 }, { id: 556, count: 401 }, { id: 563, count: 2 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } },
+        skills: { ...PRESETS.quest_grandtree!.skills, Attack: 80, Hitpoints: 29, Prayer: 99, Magic: 59, Agility: agility },
+        inventory: [{ id: 562, count: 127 }, { id: 556, count: 401 }, { id: 563, count: 2 }, ...Array.from({ length: 8 }, () => ({ id: 385, count: 1 }))] } })),
     // The Grand Tree from a started journal (resume.ts grandtreeJournalStage), %grandtree is varp 150, with the kit of
     // extra:sweep-grandtree-course. From the start tile at 70 (Glough's jail), 120 (the twigs and 100 coins in the bank:
     // from Varrock West Bank the sweep keeps a boat fare, sweep-plan.ts fares) and 140 (Glough's trapdoor to the roots);

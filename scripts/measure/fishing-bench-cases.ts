@@ -95,4 +95,110 @@ const fishCookShilo = (mode: 'bank' | 'fire'): BenchCase => ({
   },
 });
 
-export const FISHING_BENCH_CASES: BenchCase[] = [fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+// The same two boards at the Lumbridge river, with the cooks on the permanent fire beside it (FISH_BANK=lumbridge).
+// extra:fish-cook-lumbridge-fire has the levels of extra:fish-cook-shilo-fire and starts at the Port Sarim dock, where
+// the boat from Musa Point lands, with a knife, a log and 5,000 coins: it buys the rod and the feathers at Gerrant.
+const RIVER_STEP = 'scripts/aio-skiller.ts fishing staged fly 4000 30000 FISH_KNIFE=1 FISH_BANK=lumbridge FISH_COOK_99=1';
+const RIVER_SKILLS = {Fishing: 74, Cooking: 33, Firemaking: 99, Attack: 99, Strength: 83, Defence: 50, Hitpoints: 75, Agility: 40};
+const riverDone = (s: string) => /\blevel=99 cooking=99\b/.test(s) && /LOGOUT logged-out/.test(s);
+const fishCookLumbridge: BenchCase = {
+  key: 'extra:fish-cook-lumbridge-fire',
+  engineEnv: {NODE_MEMBERS: 'true'},
+  script: 'scripts/aio-skiller.ts',
+  preset: 'fresh_lumbridge',
+  scriptArgs: ['fishing', 'staged', 'fly', '4000', '30000', 'FISH_KNIFE=1', 'FISH_BANK=lumbridge', 'FISH_COOK_99=1', 'FISH_UNTIL_LEVEL=99'],
+  pass: s => ok(s) && riverDone(s),
+  output: /cooked=(\d+)/,
+  timeoutMs: 1_200_000,
+  presetConfig: {
+    position: {x: 3029, z: 3217, level: 0},
+    skills: RIVER_SKILLS,
+    inventory: [{id: 995, count: 5_000}, {id: 946, count: 1}, {id: 1511, count: 1}],
+  },
+};
+
+// The row in the order of the run, with the real quest sweeps, from the state of HaggisNew at the end of thieve-knights
+// (plan-09) to Bob's axe shop, where the woodcutting row starts. extra:river-order-plain plays Sea Slug and Imp Catcher
+// without the row, so each other case less this one is the price of the row with its travel. extra:river-order-kit gets the
+// kit and the four beads after Sea Slug, plays Imp Catcher and then fishes; extra:river-order-first fishes before Imp
+// Catcher. extra:river-order-castle is the row alone, from the castle kitchen with the kit in the pack, for an order with
+// Cook's Assistant after Imp Catcher.
+const riverOrder = (mode: 'plain' | 'kit' | 'first'): BenchCase => {
+  const row = `${RIVER_STEP} FISH_UNTIL_LEVEL=99`;
+  const steps = [
+    'scripts/aio-quester.ts sweep seaslug',
+    ...(mode === 'kit' ? [`${row} FISH_KIT_ONLY=3109/3167 FISH_KIT_ALSO=1470,1472,1474,1476`] : mode === 'first' ? [row] : []),
+    'scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1 QUEST_SWEEP_CARRY=946:1@2903/3148',
+    ...(mode === 'kit' ? [row] : []),
+    'scripts/aio-logistics.ts walk-to 3231 3203 0',
+  ];
+  return {
+    ...fishCookLumbridge,
+    key: `extra:river-order-${mode}`,
+    script: 'scripts/chain.ts',
+    scriptArgs: steps,
+    pass: s => s.includes(`ok=${steps.length} failed=0`) && (mode === 'plain' || riverDone(s)),
+    output: mode === 'plain' ? undefined : /cooked=(\d+)/,
+    bankSeen: true,
+    presetConfig: {
+      position: {x: 2615, z: 3332, level: 0},
+      skills: {Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99, Cooking: 30, Firemaking: 30},
+      equipment: [{id: 1277, count: 1, slot: 3}, {id: 1171, count: 1, slot: 5}, {id: 552, count: 1, slot: 2}],
+      inventory: [{id: 995, count: 20_750}],
+      bank: [{id: 946, count: 1}, {id: 590, count: 1}, {id: 1351, count: 1}, {id: 1893, count: 4}, {id: 556, count: 19}, {id: 558, count: 15}, {id: 954, count: 3}, ...[1470, 1472, 1474, 1476].map(id => ({id, count: 1}))],
+    },
+  };
+};
+const riverFromCastle: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:river-order-castle',
+  presetConfig: {
+    position: {x: 3209, z: 3215, level: 0},
+    skills: RIVER_SKILLS,
+    inventory: [{id: 995, count: 300}, {id: 309, count: 1}, {id: 314, count: 598}, {id: 946, count: 1}, {id: 1511, count: 1}],
+  },
+};
+
+// The row goes on after a stop: extra:river-stops logs out each 1,050 ticks, at about 25, 50 and 75 percent of the row,
+// and starts the same step again, which finds its kit in the pack. extra:river-stop-at-fire starts in the shut fire house
+// between two cooks, with raw and cooked fish in the pack and no bank seen.
+const riverStops: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:river-stops',
+  script: 'scripts/chain.ts',
+  scriptArgs: [`scripts/route/retry-safe-stop.ts "${RIVER_STEP.replace(' 30000 ', ' 1050 ')} FISH_UNTIL_LEVEL=99" ATTEMPTS=6`],
+  pass: s => /ok=1 failed=0/.test(s) && /RETRY_SAFE_STOP attempt=[45] RESULT ok/.test(s) && riverDone(s),
+};
+const riverStopAtFire: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:river-stop-at-fire',
+  presetConfig: {
+    position: {x: 3245, z: 3245, level: 0},
+    skills: {...RIVER_SKILLS, Fishing: 96, Cooking: 96},
+    inventory: [{id: 309, count: 1}, {id: 314, count: 110}, {id: 946, count: 1}, {id: 1511, count: 1}, {id: 995, count: 300},
+      ...Array.from({length: 9}, () => ({id: 335, count: 1})), ...Array.from({length: 4}, () => ({id: 331, count: 1})), ...Array.from({length: 6}, () => ({id: 329, count: 1}))],
+  },
+};
+
+// Gerrant's shelf is short (river-short-shelf.ts), with the coins of HaggisNew. A second account holds the shelf at 300
+// feathers in the first login and empty in the next three. The kit-only run buys the 300, waits logged out two times and
+// ends ok without the rest. The fish row waits once more, buys the rest when the second account has left, and goes on to
+// Fishing 99 and Cooking 99.
+const riverShortShelf: BenchCase = {
+  ...fishCookLumbridge,
+  key: 'extra:river-short-shelf',
+  script: 'scripts/measure/river-short-shelf.ts',
+  scriptArgs: ['{bot:b}', 'SHELF=300,0,0,0', `${RIVER_STEP} FISH_UNTIL_LEVEL=99 FISH_KIT_ONLY=3109/3167`, `${RIVER_STEP} FISH_UNTIL_LEVEL=99`],
+  offlineWait: true,
+  pass: s => /^RESULT ok river-short-shelf \{"logins":5,"waits":\[\d+,\d+,\d+\]/m.test(s) && riverDone(s)
+    && /^RESULT ok lumbridge_kit .* unmet=Gerrant's shelf is short after 2 waits/m.test(s) && /^RESULT fail lumbridge_fly .* contested \(wait_offline=/m.test(s),
+  output: /"boardTicks":(\d+)/,
+  presetConfig: {
+    position: {x: 3029, z: 3217, level: 0},
+    skills: RIVER_SKILLS,
+    inventory: [{id: 995, count: 20_750}, {id: 946, count: 1}, {id: 1511, count: 1}],
+  },
+  companions: [{suffix: 'b', preset: 'fresh_lumbridge', presetConfig: {position: {x: 3014, z: 3224, level: 0}, inventory: [{id: 995, count: 1_000_000}]}}],
+};
+
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, riverShortShelf, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];

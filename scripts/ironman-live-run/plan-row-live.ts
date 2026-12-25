@@ -71,6 +71,7 @@ import { shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { DIAMOND_ID, diamondSaleCoins } from '../../packages/workers/src/gather/thieving';
 import { BOW_FLOOR_COINS, spareBows, stockStaffWanted } from '../../packages/workers/src/market/stock-staff';
 import { guildLawShelf, guildLawTicks, guildRunesCost, guildRunesOrder, guildRunesShort, spareAlchPlan, spareAlchStartCoins } from '../../packages/workers/src/market/spare-alch';
+import { onCourse } from '../../packages/workers/src/agility/courses';
 import { campArrowGoal, campArrowsPay, ironArrowSupplyCoins } from '../../packages/workers/src/market/iron-arrow-supply';
 import { willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { IRKSOL_RUBY_RING_STOCK, forgingRingsPlan, planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
@@ -457,6 +458,12 @@ function questTook(step: RowStep, view: AccountView): string | undefined {
 /** Whether a row step runs, from the account's last status. With no status (a new account) every step runs. */
 export function stepDecision(step: RowStep, view: AccountView | null): { run: boolean; why: string } {
     if (step.skipReason) return { run: false, why: step.skipReason };
+    if (step.onGnomeCourse) {
+        const p = view?.pos, { skill, level } = step.trains!;
+        if (!p || !onCourse('gnome', { worldX: p.x, worldZ: p.z, level: p.level })) return { run: false, why: 'not on the gnome course' };
+        const short = (view.skills[skill] ?? 0) < xpForLevel(level);
+        return short || p.level > 0 ? { run: true, why: `on the gnome course, map level ${p.level}` } : { run: false, why: `${skill} ${level} on the ground` };
+    }
     if (step.legendsPick) {
         const { pick, shortXp } = legendsFourthPick(view);
         if (pick !== step.legendsPick) return { run: false, why: `Legends fourth pick is ${pick} (Prayer ${shortXp} XP short)` };

@@ -19,6 +19,7 @@ import {
     TRAIBORN_KEY_POST_ADD_DELAY_TICKS,
     chompyNeedArrows,
     chompyWolfPrayerOps,
+    chompyWolfReleaseOps,
     chompyWolfWeaponId,
     druidBridgeJumpSettled,
     hellhoundRubyTiles,
@@ -248,6 +249,12 @@ test('Big Chompy Bird Hunting crafts 12 arrows when feathers allow, picks Attack
         .toEqual({ toggles: [10, 11, 14, 14], flicked: true });
     expect(chompyWolfPrayerOps({ protectOn: true, activeOffence: [10, 11], offence: [10, 11], points: 4, needFlick: false }))
         .toEqual({ toggles: [10, 11], flicked: false });
+    // The end of the fight turns off what the fight turned on. A prayer that the guard owned before goes back to the guard.
+    const active = Object.assign(Array<boolean>(18).fill(false), { 10: true, 14: true });
+    expect(chompyWolfReleaseOps({ active, offence: [10, 11], guardOn: true, protectWasOn: false })).toEqual([10, 14]);
+    expect(chompyWolfReleaseOps({ active, offence: [10, 11], guardOn: true, protectWasOn: true })).toEqual([10]);
+    expect(chompyWolfReleaseOps({ active, offence: [10, 11], guardOn: false, protectWasOn: true })).toEqual([10, 14]);
+    expect(chompyWolfReleaseOps({ active: undefined, offence: [10, 11], guardOn: true, protectWasOn: false })).toEqual([]);
     const idleWolf = { index: 1, inCombat: false, targetIndex: -1 };
     const attackerWolf = { index: 2, inCombat: true, targetIndex: 32768 + 77 };
     const otherPlayerWolf = { index: 3, inCombat: true, targetIndex: 32768 + 99 };
