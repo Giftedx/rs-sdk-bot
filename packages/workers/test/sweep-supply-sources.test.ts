@@ -180,6 +180,17 @@ test('Mortton takes a near Loar Shadow before the shades that another player wok
     expect(pick(n(1, 'Loar Shade', 1, 198), n(2, 'Loar Shadow', 1, -1, 0))).toBeUndefined();
 });
 
+test('Mortton leaves a shadow that walks into a house, and stays on a shade that fights the player', async () => {
+    const { morttonShadeLost } = await import('../src/quest/sweep-plan');
+    const lost = (n: { hp?: number; reachable?: boolean; target?: number } | undefined) => morttonShadeLost(n, x => x.target === 352);
+    expect(lost({ reachable: true })).toBe(false);
+    // Whole route 51795641525, seed 7: the shadow stood behind the wall at 3475,3287 and the attack waited 25 ticks.
+    expect(lost({ reachable: false })).toBe(true);
+    expect(lost({ reachable: false, target: 352 })).toBe(false);
+    expect(lost({ reachable: true, hp: 0 })).toBe(true);
+    expect(lost(undefined)).toBe(true);
+});
+
 test('the temple handoff buys only the missing Myreque planks with known stock, room and coins', async () => {
     const { razmirePlanks } = await import('../src/quest/sweep-plan');
     const coins = { id: 995, count: 900 }, plank = { id: 960, count: 1 };

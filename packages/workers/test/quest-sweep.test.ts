@@ -1130,9 +1130,33 @@ test('a run resumed in the Hazeel cave climbs its stairs before the bank walk; a
   clicks.length=0;walks.length=0;
   expect(await leaveHazeelCave(s,async(to)=>{walks.push(to);return{ok:true};})).toEqual({ok:true});
   expect(clicks).toEqual([]);expect(walks).toEqual([]);
-  player={worldX:2606,worldZ:9692,level:0};
+  player={worldX:2570,worldZ:9676,level:0};
   const stuck=await leaveHazeelCave(s,async()=>({ok:true}));
-  expect(stuck).toEqual({ok:false,detail:'hazeel cave stairs foot 2570,9682,0 unobserved at 2606,9692,0'});
+  expect(stuck).toEqual({ok:false,detail:'hazeel cave stairs foot 2570,9682,0 unobserved at 2570,9676,0'});
+ }finally{timer();}
+});
+
+test('a run resumed in the Hazeel hideout takes the raft back before the stairs; a raft that does not move is told',async()=>{
+ const {leaveHazeelCave}=await import('../src/quest/sweep');
+ let player={worldX:2610,worldZ:9670,level:0},tick=0,drifts=true;
+ const clicks:any[]=[],walks:unknown[]=[];
+ const listeners=new Set<()=>void>();
+ const s={sdk:{getState:()=>({player})},tick:()=>tick,
+  onTick:(cb:()=>void)=>{listeners.add(cb);return()=>listeners.delete(cb);},
+  direct:async(a:any)=>{clicks.push(a);return{success:true};}} as unknown as Session;
+ const timer=startTickPump(()=>{tick++;
+  const last=clicks[clicks.length-1];
+  if(drifts&&last?.locId===2849&&player.worldX>2585)player={worldX:2567,worldZ:9680,level:0};
+  if(last?.locId===2853&&player.worldZ>9000)player={worldX:2587,worldZ:3237,level:0};
+  for(const cb of listeners)cb();});
+ const approach=async(to:readonly any[])=>{walks.push(to);const t=to[to.length-1]!;player={worldX:t.x,worldZ:t.z,level:t.level};return{ok:true};};
+ try{
+  expect(await leaveHazeelCave(s,approach)).toEqual({ok:true});
+  expect(walks).toEqual([[{x:2606,z:9692,level:0}],[{x:2570,z:9682,level:0}]]);
+  expect(clicks.map(c=>[c.locId,c.x,c.z])).toEqual([[2849,2606,9693],[2853,2570,9683]]);
+  expect(player).toEqual({worldX:2587,worldZ:3237,level:0});
+  drifts=false;clicks.length=0;player={worldX:2606,worldZ:9692,level:0};
+  expect(await leaveHazeelCave(s,approach)).toEqual({ok:false,detail:'hazeel hideout raft to 2567,9680,0 unobserved at 2606,9692,0'});
  }finally{timer();}
 });
 

@@ -3145,6 +3145,9 @@ export function morttonShadeTarget<T extends { name: string; hp?: number | null;
     return best(live.filter(n => /shade$/i.test(n.name) && onMe(n)), n => n.distance)
         ?? best(live.filter(n => n.reachable !== false && !onOther(n)), cost);
 }
+/** The attack on a shade is over: it is dead or out of view, or it walked into a house and no route leads to it. */
+export const morttonShadeLost = <T extends { hp?: number | null; reachable?: boolean }>(shade: T | undefined, onMe: (n: T) => boolean): boolean =>
+    !shade || (shade.hp ?? 1) <= 0 || (shade.reachable === false && !onMe(shade));
 
 /**
  * The planks that In Search of the Myreque still lacks, bought at Razmire's store. The quest can come many rows later
