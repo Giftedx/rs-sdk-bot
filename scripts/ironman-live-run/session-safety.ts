@@ -13,6 +13,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { isDiskFull, noteWrite } from '../../packages/core/src/log-rotate';
 import { hasSessionPrayerGuard, protectByStyle } from '../../packages/core/src/prayer-guard';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
+import { stopBorrower } from '../../packages/core/src/worker-execution';
 import { npcAttackStyles, type AttackStyle } from '../../packages/knowledge/src/npc-attack-styles';
 import { countWhere } from '../../packages/core/src/inventory-count';
 import { PLAIN_FOOD } from '../../packages/core/src/eat-guard';
@@ -505,6 +506,8 @@ export async function safeSettleSessions(
     const attemptEscape = (s: Session) => escape(s, opts).catch(error => {
         console.warn('COMBAT_END escape failed', error instanceof Error ? error.name : 'unknown');
     });
+    // A planned logout comes between two steps. Any other one comes while a step plays: it ends before the escape.
+    if (!ok) for (const s of active) stopBorrower(s, new Error(typeof detail === 'string' ? detail : 'the owner logs the session out'));
     const runPromise = (async () => {
         await Promise.all(active.map(async s => {
             const hold = await awaitStopHold(s, opts.holdTicks).catch(() => ({ stay: false }));

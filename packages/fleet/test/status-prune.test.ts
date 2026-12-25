@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { STATUS_ROW_MAX_AGE_MS, TEMP_FILE_MAX_AGE_MS, keptAccounts, prunable, pruneStatus } from '../src/status-prune';
+import { PROCESS_LOG_MAX_AGE_MS, STATUS_ROW_MAX_AGE_MS, TEMP_FILE_MAX_AGE_MS, keptAccounts, prunable, pruneStatus } from '../src/status-prune';
 import { liveRoot, liveStatusArchiveDir, liveStatusDir, practiceRoot, simRoot, simStatusDir } from '../../core/src/practice-paths';
 
 const dirs: string[] = [];
@@ -90,5 +90,20 @@ describe('fleet status-prune', () => {
         expect(left()).toEqual(places.map(() => Object.keys(files)));
         expect(pruneStatus(root, { now, keep: new Set() })).toMatchObject({ failed: 0, moved: [] });
         expect(left()).toEqual(places.map(() => Object.keys(files).slice(2)));
+    });
+
+    test('removes the old logs of swarm starts and host pools, and no log of an account', () => {
+        const root = scratch(), now = 1_800_000_000_000, dir = join(practiceRoot(root), 'swarm-logs'), old = PROCESS_LOG_MAX_AGE_MS;
+        mkdirSync(dir, { recursive: true });
+        const ages: Record<string, number> = {
+            'daemon-1794471098000.out.log': old, 'daemon-1794471098000.err.log': old, 'pool-mhn3k2x1-4f0c2a.log': old,
+            'daemon-1794471098001.out.log': old - 60_000, 'pool-mhn3k2x2-4f0c2a.log': old - 60_000, 'HaggisBTW.log': 9 * old, 'HaggisBTW.log.1': 9 * old, 'pool.log': 9 * old,
+        };
+        for (const [file, age] of Object.entries(ages)) { writeFileSync(join(dir, file), ''); utimesSync(join(dir, file), new Date(now - age), new Date(now - age)); }
+        const left = () => Object.keys(ages).filter(f => existsSync(join(dir, f)));
+        expect(pruneStatus(root, { now, keep: new Set(), dry: true }).logs).toHaveLength(3);
+        expect(left()).toHaveLength(8);
+        expect(pruneStatus(root, { now, keep: new Set() })).toMatchObject({ failed: 0, temps: [] });
+        expect(left()).toEqual(Object.keys(ages).slice(3));
     });
 });

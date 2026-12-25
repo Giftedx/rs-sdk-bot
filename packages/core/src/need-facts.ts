@@ -2,8 +2,8 @@
 // agent, how long an account does nothing, whether a hold is a pause, and the free space of a drive. All but the last are
 // pure: the caller reads the files.
 // No worker imports this file, so an edit changes no worker release (worker-release.ts).
-import { statfsSync } from 'node:fs';
-import { parse } from 'node:path';
+import { realpathSync, statfsSync } from 'node:fs';
+import { join, parse } from 'node:path';
 import type { NeedFacts, NeedRun } from './needs';
 import { activePlannedWait } from './planned-wait';
 import { isAutoStopText } from './stop-text';
@@ -38,10 +38,16 @@ export function ownerHold(note: string | null): boolean {
     return !!stop && !isAutoStopText(stop[1] ?? '');
 }
 
-/** The drive that holds `folder`, and its free space. Null when the system does not say. */
-export function driveFact(folder: string): NonNullable<NeedFacts['host']>['drive'] {
-    try {
-        const { bavail, bsize } = statfsSync(folder);
-        return { name: parse(folder).root.replace(/(?<=.)[\\/]+$/, ''), freeGB: bavail * bsize / 2 ** 30 };
-    } catch { return null; }
+/** The folders that a live run writes to. `.practice/cache` can be a link to another drive, and its files are the route legs and the release pins. */
+export const liveFolders = (root: string): string[] => [root, join(root, '.practice', 'cache')];
+
+/** The drive with the least free space of the drives that hold the folders. Null when the system names none. */
+export function driveFact(...folders: string[]): NonNullable<NeedFacts['host']>['drive'] {
+    const drives = folders.flatMap(folder => {
+        try {
+            const real = realpathSync(folder), { bavail, bsize } = statfsSync(real);
+            return [{ name: parse(real).root.replace(/(?<=.)[\\/]+$/, ''), freeGB: bavail * bsize / 2 ** 30 }];
+        } catch { return []; }
+    });
+    return drives.sort((a, b) => a.freeGB - b.freeGB)[0] ?? null;
 }

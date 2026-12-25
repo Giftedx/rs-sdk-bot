@@ -205,7 +205,7 @@ export function createOperatorControl(options: { root: string; readOnly?: boolea
    const now = Date.now();
    const account = ACCOUNT_ACTIONS.has(action as Action) || input.account != null ? resolveOwned(input.account) : undefined;
    const cmd = validateCommand({ ...input, at: now, ...(account !== undefined ? { account } : {}) });
-   const out = await applyCommand(cmd, { root, now });
+   const out = await applyCommand(cmd, { root, now, sender: 'the dashboard on this PC, which any program of this PC can use' });
    if (out.status === 'refused') throw Error(out.note ?? 'Refused');
    const result = { id, action, at: now, status: out.status, ...(out.note ? { note: out.note } : {}), input: bytes };
    atomicJson(receipt, result);

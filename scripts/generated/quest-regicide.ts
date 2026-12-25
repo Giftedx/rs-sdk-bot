@@ -131,6 +131,10 @@ export function regicideBankWithdrawals(hasCookedRabbit: boolean, needCoal = tru
     ];
 }
 
+/** A sweep start at journal stage 11 with the fused bomb and the cooked rabbit in the pack: Falador has no work left. */
+export const regicideBombReady = (journalStage: number, has: (id: number) => boolean): boolean =>
+    journalStage === 11 && has(ITEM.fused) && has(ITEM.rabbit);
+
 const FALADOR_DEPOSITS = new Set([385, 379, 373, 365, 361, 329, 333, 2309, 2003, ITEM.pestle, ITEM.iban, ITEM.fire, ITEM.death, 35, 1305, 4587, 1333]);
 export const keepForRegicide = (id: number) => !FALADOR_DEPOSITS.has(id);
 
@@ -597,7 +601,9 @@ try {
     if (from('falador')) {
         // 6. Falador: the furnace makes the quicklime at stage 11 (quest_regicide.rs2:649-670; 8 damage without gloves),
         // ground into the empty pot (:696-712); the bank.
-        if (R === 11 || (z() < 3300 && x() < 2400)) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+        // A resume by the Ardougne bank with the bomb ready has its bank pass there and needs neither teleport.
+        const crossNext = regicideBombReady(R, id => q.has(id)) && q.cheb(2655, 3283) <= 60;
+        if (!crossNext && q.cheb(2946, 3368) > 40 && (R === 11 || (z() < 3300 && x() < 2400))) await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
         // A stage-11 resume can hold any part of the bomb: each step runs only while neither its product nor a later one
         // is in the pack (the journal shows 11 from the quicklime to the catapult).
         const held = (...ids: number[]) => ids.some(id => q.has(id));
@@ -629,7 +635,7 @@ try {
         if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
             await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
         }
-        await q.walk('to bank', [{ x: 2946, z: 3368, tol: 0 }]);
+        await q.walk('to bank', [crossNext ? { x: 2655, z: 3283, tol: 1 } : { x: 2946, z: 3368, tol: 0 }]);
         await q.guard('open bank');
         const opened = await openBankOrChest(q.s);
         if (!opened.success || !await q.waitUntil(() => !!q.st()?.bank?.isOpen && Array.isArray(q.st()?.bank?.items), 4))
@@ -694,7 +700,7 @@ try {
         if (!q.has(ITEM.fused)) await q.step('fuse', () => q.useOnItem(ITEM.cloth, ITEM.lid), () => q.has(ITEM.fused), 6, 3);
         await drop('still junk', [ITEM.tar, ITEM.barrel, ITEM.coal]);
         q.milestone('bomb');
-        await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
+        if (!crossNext) await q.teleport('ardougne teleport 1', 'magic:ardougne_teleport', 2661, 3301);
         if (returnMeals(q.hp(), q.inv(), {}).supply < 165) {
             await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
             // Use a meal before banking so its slot can carry another fish through the pass.

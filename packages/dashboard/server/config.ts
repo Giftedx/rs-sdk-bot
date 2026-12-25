@@ -9,7 +9,7 @@ import { isFleetAccountName } from '../../core/src/account-name';
 import { writeAtomicFile } from '../../core/src/atomic-file';
 import { serverFromEnv } from '../../core/src/bot-env-server';
 import { SIDE_NAME } from '../../core/src/fleet';
-import { canonicalSnapshots, type OwnerOf } from '../../core/src/fleet-snapshots';
+import { canonicalSnapshots, isSnapshotFile, type OwnerOf } from '../../core/src/fleet-snapshots';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { resolveFleetDataDir, simStatusDir, statusReadDirs } from '../../core/src/practice-paths';
@@ -313,7 +313,7 @@ export function cachedOwnerOf(fleetDir = FILES.fleet): OwnerOf {
 // Each side's last fleet-data sync (snapshots) and the cross-side orders not yet done (orders and receipts); a side with no snapshot is not listed.
 export function fleetList(dir: string): any[] { return every(10_000, dir, () => existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith('.json')).map(f => cached<any>(join(dir, f), JSON.parse, null)) : []); }
 // One row per account: an account that changed side shows once, under the side that owns it (packages/core/src/fleet-snapshots.ts).
-export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES.fleet, 'snapshots')).filter(s => typeof s?.side === 'string'), cachedOwnerOf(FILES.fleet)); }
+export function snapshotFiles() { return canonicalSnapshots(fleetList(join(FILES.fleet, 'snapshots')).filter(isSnapshotFile), cachedOwnerOf(FILES.fleet)); }
 // A side's own published names also need ranks and nameplates when this container has no local credentials yet.
 export function remoteNames(): string[] { return snapshotFiles().flatMap(s => (s?.accounts ?? []).map((a: any) => String(a?.name ?? ''))).filter(n => isFleetAccountName(n)); }
 

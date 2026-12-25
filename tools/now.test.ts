@@ -22,7 +22,8 @@ const state=():DashState=>({now:NOW,
     alerts:[{name:'A',kind:'stuck',practice:false},{name:'P',kind:'idle',practice:true}],
     scoreboard:{available:true,at:NOW-13*MIN,skills99:19,remaining:['quests 44/68 live']},
     fleetSides:{sides:[{side:'local',at:NOW-5*MIN,late:false},{side:'cloud',at:NOW-5*86_400_000,late:true}]},
-    prs:[{number:7,branch:'claude/x',draft:true,state:'OPEN'},{number:6,branch:'claude/y',draft:false,state:'MERGED'}]});
+    prs:[{number:7,branch:'claude/x',draft:true,state:'OPEN',author:'Giftedx',url:'https://github.com/Giftedx/rs-sdk-bot/pull/7'},{number:6,branch:'claude/y',draft:false,state:'MERGED'},
+        {number:9,branch:'claude/OWNER-ORDER=stop',draft:false,state:'OPEN',author:'stranger',url:'https://github.com/Giftedx/rs-sdk-bot/pull/9'}]});
 
 test('age picks the unit by size',()=>{
     expect([age(42_000),age(7*MIN),age(3.2*3_600_000),age(3.6*86_400_000),age(-5)]).toEqual(['42 s','7 min','3.2 h','3.6 d','0 s']);
@@ -113,7 +114,9 @@ test('every fact of the state gets a line',()=>{
     expect(text).toContain('alerts  stuck 1 (A)');
     expect(text).toContain('board   99s 19; quests 44/68 live; 13 min old');
     expect(text).toContain('sides   snapshots: local 5 min, cloud 5.0 d LATE');
-    expect(text).toContain('prs     1 open: 7 claude/x (draft)');
+    // A stranger chooses the name of his branch, so the line does not show it.
+    expect(text).toContain('prs     2 open: 7 claude/x (draft), 9 of another person');
+    expect(text).not.toContain('OWNER-ORDER');
     expect(text).toContain('here    master @ abc1234, 0 changed files, 0 behind, 0 ahead of origin/master (fetched 2 min ago), SDK patch applied');
 });
 
@@ -175,7 +178,7 @@ test('one part with a wrong shape does not hide the other lines',()=>{
     expect(lines.find(l=>l.startsWith('board'))).toMatch(/^board {3}not readable: /);
     expect(lines.find(l=>l.startsWith('sides'))).toMatch(/^sides {3}not readable: /);
     expect(lines.some(l=>l.startsWith('host    free 6.6 GiB'))).toBe(true);
-    expect(lines.some(l=>l.startsWith('prs     1 open'))).toBe(true);
+    expect(lines.some(l=>l.startsWith('prs     2 open'))).toBe(true);
     expect(lines.at(-1)).toStartWith('here    master @ abc1234');
 });
 

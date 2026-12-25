@@ -101,6 +101,47 @@ test('the service answers plans over HTTP and removes its own record when it sto
     }
 });
 
+test('a web page cannot ask the service, and only the fields of a plan reach a worker', async () => {
+    FakeWorker.made = [];
+    const dir = mkdtempSync(join(tmpdir(), 'route-door-')), file = join(dir, 'route-service.json');
+    const s = serveRoutes({ workers: 1, file, makeWorker: make });
+    try {
+        const base = `http://127.0.0.1:${s.info.port}`, body = JSON.stringify(req);
+        // A browser sends the Origin of the page with each form and script, and the name in the address as the Host.
+        for (const headers of [{ origin: 'https://example.com' }, { origin: 'null' }, { host: 'example.com' }, { host: `example.com:${s.info.port}` }] as Record<string, string>[]) {
+            expect((await fetch(`${base}/plan`, { method: 'POST', headers, body })).status).toBe(403);
+            expect((await fetch(`${base}/health`, { headers })).status).toBe(403);
+        }
+        expect(FakeWorker.made).toHaveLength(0);
+        // `warm` is a message of the pool: its answer names no request, so the slot would wait for ever.
+        const answer = fetch(`${base}/plan`, { method: 'POST', body: JSON.stringify({ ...req, kind: 'warm', id: 99, sharedAreas: 'x', budgetMs: 5 }) }).then(r => r.json());
+        while (!FakeWorker.made[0]?.requests.length) await Bun.sleep(5);
+        const w = FakeWorker.made[0]!, sent = w.requests[0];
+        expect(sent).toEqual({ ...req, budgetMs: 5, id: sent.id });
+        expect(sent.id).not.toBe(99);
+        w.reply(sent.id, { plan: null });
+        expect(await answer).toEqual({ plan: null });
+    } finally { s.stop('test'); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a worker that never answers is replaced, and the next request gets an answer', async () => {
+    FakeWorker.made = [];
+    const pool = workerPool(1, make, { silentMs: 30 });
+    try {
+        const lost = pool.plan(req), waiting = pool.plan(req);
+        expect(await lost).toEqual({ error: 'route worker gave no answer in 0 s' });
+        expect(FakeWorker.made).toHaveLength(2);
+        const [silent, next] = FakeWorker.made as [FakeWorker, FakeWorker];
+        expect(silent.terminated).toBe(true);
+        next.reply(next.requests[0].id, { plan: null });
+        expect(await waiting).toEqual({ plan: null });
+        // An answer in time keeps its worker.
+        await Bun.sleep(60);
+        expect(next.terminated).toBe(false);
+        expect(pool.inFlight()).toBe(0);
+    } finally { pool.stop(); }
+});
+
 test('overflow workers terminate after overflowIdleMs while slot 0 stays warm, and sharedAreas transfer once per worker', async () => {
     FakeWorker.made = [];
     const fakeShared = { areas: 1, tiles: 64, bits: 4, isUint16: true } as any;

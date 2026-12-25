@@ -853,6 +853,19 @@ export function otherSideAccount(
     return undefined;
 }
 
+// The account names of an entry of swarm.json. A person can write anything there, and the tick reads the names of each entry
+// before parseJob names its fault.
+export const jobNames = (job: Job): string[] =>
+    (Array.isArray(job.accounts) ? job.accounts : [job.account]).filter((a): a is string => typeof a === 'string' && a !== '');
+
+/** Takes the entries of a plan that are no object out of it, and gives their places in the list. */
+export function dropBrokenJobs(plan: { jobs: Job[] }): number[] {
+    const isJob = (j: unknown) => typeof j === 'object' && j !== null && !Array.isArray(j);
+    const broken = plan.jobs.flatMap((j, i) => isJob(j) ? [] : [i + 1]);
+    if (broken.length) plan.jobs = plan.jobs.filter(isJob);
+    return broken;
+}
+
 export function parseJob(job: Job): ParsedJob | { error: string } {
     if (!job || typeof job.script !== 'string' || !job.script) return { error: 'no script' };
     if (job.orchestrate !== undefined && typeof job.orchestrate !== 'boolean') return { error: 'bad orchestrate mode' };
@@ -2676,6 +2689,8 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         if (!Array.isArray(plan.jobs) || !Number.isFinite(plan.maxBots) || plan.maxBots < 1 || !Number.isFinite(plan.minFreeGB)) {
             console.log('SWARM bad plan shape'); return;
         }
+        const broken = dropBrokenJobs(plan);
+        if (broken.length) console.log(`SWARM bad job: entry ${broken.join(', ')} of the jobs in swarm.json is no object. The other jobs run.`);
 
         // Run Brain cycle on normal swarm controllers (local and cloud sides) to drain OperatorCommands,
         // publish FleetState, and plan autonomous jobs for accounts not governed by explicit hand jobs.
@@ -2837,9 +2852,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
 
                 const brainResult = lastBrainResult;
                 if (brainResult) {
-                    const handAccountSet = new Set(
-                        plan.jobs.flatMap(j => j.accounts ?? (j.account ? [j.account] : [])).map(a => a.toLowerCase()),
-                    );
+                    const handAccountSet = new Set(plan.jobs.flatMap(jobNames).map(a => a.toLowerCase()));
                     for (const [acctName, dispatched] of Object.entries(brainResult.dispatchedPlans)) {
                         if (handAccountSet.has(acctName.toLowerCase())) continue;
                         const acctState = brainResult.world.accounts[acctName.toLowerCase()];
@@ -3001,7 +3014,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
         const droppedRuns = new Set<string>();
         for (const [key, r] of runs) if (r.brain && !overlappingRun(planned, r.accounts)) droppedRuns.add(key);
         countBrainDrops(brainDrops, droppedRuns, lastBrainAt);
-        const handAccounts = new Set(plan.jobs.flatMap(j => j.accounts ?? (j.account ? [j.account] : [])).map(a => a.toLowerCase()));
+        const handAccounts = new Set(plan.jobs.flatMap(jobNames).map(a => a.toLowerCase()));
         const brainIdle = (a: string): string | undefined => {
             const plans = lastBrainResult?.fleetPlan.accountPlans ?? {}, lower = a.toLowerCase();
             return (plans[a] ?? Object.entries(plans).find(([n]) => n.toLowerCase() === lower)?.[1])?.idleReason;
@@ -3278,7 +3291,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             }
             const p = parsedByRow[rowIdx]!;
             if ('error' in p) {
-                state.push({ account: raw.account ?? (raw.accounts ?? []).join('+'), script: raw.script, enabled: raw.enabled, state: `bad job: ${p.error}` });
+                state.push({ account: jobNames(raw).join('+'), script: raw.script, enabled: raw.enabled, state: `bad job: ${p.error}` });
                 continue;
             }
             const job = p.job;

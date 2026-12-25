@@ -190,6 +190,12 @@ function ownerGoalCards(state:any):Lane[]|null{
 }
 
 // Pure, read-only projection. Historical receipts never become current staging or live promotion.
+/** The goal cards of the page. They read files that other programs write, and a wrong record in one must not hold the rest of the page. */
+export function goalCards(state:any,input:GoalInputs):Lane[]{
+ try{return goalProgress(state,input);}
+ catch(error){return[{title:'Goals',metric:'Not known',meta:'',blocker:`A record behind these cards is wrong: ${error instanceof Error?error.message:String(error)}`,next:'Repair the record, or the program that writes it.',rows:[]}];}
+}
+
 export function goalProgress(state:any,input:GoalInputs):Lane[]{
  const owner=ownerGoalCards(state);if(owner)return owner;
  input={...input,items:Array.isArray(input.items)?input.items:[],quests:Array.isArray(input.quests)?input.quests:[],questConstants:typeof input.questConstants==='string'?input.questConstants:'',receipts:input.receipts??{}};
