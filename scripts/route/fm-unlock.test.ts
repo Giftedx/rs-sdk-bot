@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { dangerTiles } from '../../packages/core/src/danger';
-import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
+import { DRAYNOR_BURN_START, DRAYNOR_NORTH_BURN_ROUTE, LUMBRIDGE_WEST_TREES, NORMAL_LOG_XP, TREE_STAND, chop, chopGoal, fmUnlockKit, freeSlotsShort, kitTarget, logsFor, pickChopTree, selectChopZone, starterWear } from './fm-unlock';
 
 test('eight normal logs take a new account to Firemaking 30', () => {
     expect(xpForLevel(30)).toBe(7345);
@@ -161,4 +161,13 @@ test('a full pack wears the starter sword and shield for the logs', () => {
     expect(starterWear(1, pack, [])).toEqual([1277]);
     expect(starterWear(2, pack, [{ slot: 3 }])).toEqual([1171]);
     expect(starterWear(0, pack, [])).toEqual([]);
+});
+
+test('the bank stop takes out what the pack keeps and lacks', () => {
+    expect(kitTarget(1511, 6, [])).toBe(6);
+    // Runes and coins are stacks, the pickaxe is one item, and a worn sword needs no second one.
+    expect(kitTarget(556, 6, [])).toBe(Infinity);
+    expect(kitTarget(995, 6, [])).toBe(Infinity);
+    expect(kitTarget(1265, 6, [])).toBe(1);
+    expect(kitTarget(1277, 6, [{ id: 1277 }])).toBe(0);
 });

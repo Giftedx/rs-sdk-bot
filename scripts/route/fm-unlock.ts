@@ -8,19 +8,21 @@
 // Tree Gnome Village asks for six logs, and the spawns near it held two or three for each live account, which then
 // waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS) and end with the pack of the next rows
 // at the Draynor bank (FM_UNLOCK_KEEP). FM_UNLOCK_WATERFALL=1 goes on to Ned and Betty for the rope and the earth runes of
-// Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop). The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65
-// ticks and four chopped logs 57 (hosted run 51753653882).
+// Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop). The four logs on the top floor of
+// Lumbridge Castle do not help: the stairs cost 65 ticks and four chopped logs 57 (hosted run 51753653882).
 // Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside
 // extra:sweep-doric-row-live for the sorted pack, and a start after a stop: extra:fm-30-resume-chop,
 // extra:fm-30-resume-burn.
 // Usage: bun scripts/route/fm-unlock.ts <account> [level=30]   Env: CAP (default 2000 ticks for the burn),
 //   FM_UNLOCK_SPARE_LOGS=6, FM_UNLOCK_KEEP=946,1265,1511,995 (logistics/stage-kit.ts STAGE_KEEP), FM_UNLOCK_WATERFALL=1.
+import { withdrawManyFast } from '../../packages/core/src/bank-fast';
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { isItemStackable } from '../../packages/workers/src/bank-artisan/catalog';
 import { DRAYNOR_SITE, LOGS, TINDERBOX, firemakingOptions, runFiremaking } from '../../packages/workers/src/bank-artisan/firemaking';
 import { parseStageKeep } from '../../packages/workers/src/logistics/stage-kit';
 import { sessionWalker, walkPath, type PathPoint } from '../../packages/core/src/walk';
@@ -109,7 +111,7 @@ export const logsFor = (xp: number, level = 30) => Math.max(0, Math.ceil((xpForL
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
 const fmXp = (s: Session) => s.sdk.getSkillXp('Firemaking') ?? 0;
-const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
+export const hasAxe = (s: Session) => AXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
 
 // Pack slots the chop needs: one a log still to cut, one for a banked axe, and one for a banked tinderbox.
 export const freeSlotsShort = (
@@ -150,29 +152,39 @@ const STARTER_WEAR = [{ id: 1277, slot: 3 }, { id: 1171, slot: 5 }];
 export const starterWear = (short: number, pack: readonly { id: number }[], worn: readonly { slot: number }[]): number[] =>
     short > 0 ? STARTER_WEAR.filter(w => pack.some(i => i.id === w.id) && !worn.some(e => e.slot === w.slot)).map(w => w.id).slice(0, short) : [];
 
-/** The Draynor bank stop after the burn: the pack keeps `keep` and takes the coins and the spare logs that the bank holds. A
- *  closed bank costs no row its result. */
+/** The shrimps of the tutorial: an account that took no hit still holds them, and a bite frees one more slot. */
+const SHRIMPS = 315;
+
+/** How many of a kept item the pack holds after the bank stop: the spare logs, a whole stack, one of each other item, and none of
+ *  what the account wears. */
+export const kitTarget = (id: number, spareLogs: number, worn: readonly { id: number }[]): number =>
+    worn.some(e => e.id === id) ? 0 : id === LOGS.normal.id ? spareLogs : isItemStackable(id) ? Infinity : 1;
+
+/** The Draynor bank stop after the burn: the pack keeps `keep` and takes what the bank holds of it, so a pack that went to the
+ *  bank before the chop comes back. A closed bank costs no row its result. */
 async function bankKit(s: Session, keep: ReadonlyMap<number, number>, spareLogs: number) {
     const t0 = s.tick();
     for (const e of s.sdk.getEquipment()) if (STARTER_WEAR.some(w => w.id === e.id) && !keep.has(e.id)) await s.direct({ type: 'useEquipmentItem', slot: e.slot, optionIndex: 1, reason: 'SDK' });
     const open = await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4, requireObservation: true });
     if (!open.ok) return console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: false, why: open.message ?? 'bank closed', ticks: s.tick() - t0 })}`);
     const banked = await depositPack(s, i => keep.has(i.id));
-    for (const [id, target] of [[COINS, Infinity], [LOGS.normal.id, spareLogs]] as const) {
-        const row = s.sdk.getState()?.bank?.items.find(i => i.id === id), had = held(s, id), take = Math.min(row?.count ?? 0, target - had);
-        if (!keep.has(id) || !row || take <= 0) continue;
-        await s.bot.withdrawItem(row, take);
-        await waitUntil(s, () => held(s, id) >= had + take, { timeoutTicks: 4 });
-    }
+    const rows = s.sdk.getState()?.bank?.items ?? [], worn = s.sdk.getEquipment();
+    const take = [...keep.keys()].map(id => ({ id, amount: Math.min(countById(rows, id), kitTarget(id, spareLogs, worn) - held(s, id)) })).filter(i => i.amount > 0);
+    if (take.length) await withdrawManyFast(s, take);
     await s.bot.closeBank();
     console.log(`FM_UNLOCK_KIT ${JSON.stringify({ ok: true, banked, pack: s.sdk.getInventory().length, logs: held(s, LOGS.normal.id), coins: held(s, COINS), ticks: s.tick() - t0 })}`);
 }
 
 async function prepare(s: Session, want: number, kit: FmUnlockKit) {
     const short = () => freeSlotsShort(s.sdk.getInventory().length, held(s, LOGS.normal.id), want, hasAxe(s), held(s, TINDERBOX) > 0);
-    if (kit.spareLogs) for (const id of starterWear(short(), s.sdk.getInventory(), s.sdk.getEquipment()))
-        await s.direct({ type: 'useInventoryItem', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, optionIndex: 2, reason: 'SDK' });
-    if (kit.spareLogs) await waitUntil(s, () => short() === 0, { timeoutTicks: 2 });
+    if (kit.spareLogs) {
+        const use = (id: number, optionIndex: number) => s.direct({ type: 'useInventoryItem', slot: s.sdk.getInventory().find(i => i.id === id)!.slot, optionIndex, reason: 'SDK' });
+        const wear = starterWear(short(), s.sdk.getInventory(), s.sdk.getEquipment());
+        const bite = short() > wear.length && held(s, SHRIMPS) > 0;
+        for (const id of wear) await use(id, 2);
+        if (bite) await use(SHRIMPS, 1);
+        await waitUntil(s, () => short() === 0, { timeoutTicks: 2 });
+    }
     if (hasAxe(s) && short() === 0) return;
     await walk(s, DRAYNOR_BANK, 'Draynor bank');
     if (!(await ensureBankOpen(s as any, { targetBank: DRAYNOR_BANK, boundsRadius: 4 })).ok) throw Error('Draynor bank did not open');
