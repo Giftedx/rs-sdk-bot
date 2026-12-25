@@ -6,10 +6,12 @@
 // Usage: bun scripts/route/smith-unlock.ts <account>
 //   [UNLOCK_TELEPORT=1: a pack with the runes of a Falador Teleport casts it where the row starts (lundail-laws.ts PACK_KEEP)]
 //   Practice: extra:smith-15-tower starts where Imp Catcher ends, extra:squire-east-bank is the quest after it.
-import { bankShut, ensureBankOpen, leaveBank } from '../../packages/core/src/bank-trip';
+//   [UNLOCK_SUPERHEAT=1: Superheat Item makes the bars (superheatUnlock); without its level or runes the furnace does]
+import { withdrawManyFast } from '../../packages/core/src/bank-fast';
+import { bankShut, ensureBankOpen, leaveBank, walkFromBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
-import { gatherItems, type Gather } from '../../packages/core/src/gather';
+import { MINE_SOURCES, gatherItems, type Gather } from '../../packages/core/src/gather';
 import type { Session } from '../../packages/core/src/inprocess';
 import { waitTicks, waitUntil } from '../../packages/core/src/ticks';
 import { goTo } from '../../packages/core/src/walk';
@@ -51,6 +53,43 @@ export function unlockOres(bronze: number, slots: number, mining: number): Gathe
     const ores: Gather[] = [{ id: COPPER_ORE, count: bronze, how: 'mine' }, { id: TIN_ORE, count: bronze, how: 'mine' }];
     if (iron) ores.push({ id: IRON_ORE, count: iron, how: 'mine' });
     return ores;
+}
+
+const NATURE_RUNE = 561, FIRE_RUNE = 554, SUPERHEAT_MAGIC = 43, FIRES_A_CAST = 4;
+export const FALADOR_EAST_BANK = { x: 3013, z: 3355, level: 0 };
+/** The north chamber of the Dwarven Mine beside its stairs to east Falador: 5 tin, 4 copper and 5 iron rocks. */
+export const DWARVEN_ORES = { x: 3054, z: 9778, level: 0 };
+/** The foot of those stairs, and a tile past the door of the house at their top. */
+const MINE_STAIRS = { x: 3058, z: 9776, level: 0 }, STAIRS_HOUSE_EXIT = { x: 3060, z: 3373, level: 0 };
+/** What the Superheat unlock carries. Each other item costs an ore slot, so the start bank takes it. */
+const SUPERHEAT_KIT: ReadonlySet<number> = new Set([
+    ...PICKAXES, KNIFE, NORMAL_LOG, NATURE_RUNE, FIRE_RUNE, COPPER_ORE, TIN_ORE, IRON_ORE, BRONZE_BAR, IRON_BAR,
+]);
+
+export type SuperheatStep = { kind: 'mine'; gathers: Gather[] } | { kind: 'cast'; bars: number } | { kind: 'leave' };
+
+/**
+ * The next step of the Superheat unlock in the mine, for `bronze` bars to cast and `iron` ores to hold. A pack with too
+ * few slots takes the tin and the copper in pairs. A cast frees one slot. Only the casts that make room for the last ores
+ * run in the mine: the walk to the bank costs its ticks in any case, and the other casts run on it.
+ */
+export function superheatStep(bronze: number, iron: number, pack: { copper: number; tin: number; iron: number; free: number }): SuperheatStep {
+    const mineStep = (tin: number, copper: number, fe: number): SuperheatStep => ({
+        kind: 'mine',
+        gathers: ([[TIN_ORE, tin], [COPPER_ORE, copper], [IRON_ORE, fe]] as const).filter(([, n]) => n > 0).map(([id, count]) => ({ id, count, how: 'mine' })),
+    });
+    const tin = Math.max(0, bronze - pack.tin), copper = Math.max(0, bronze - pack.copper), fe = Math.max(0, iron - pack.iron);
+    const short = tin + copper + fe;
+    if (!short) return { kind: 'leave' };
+    if (short <= pack.free) return mineStep(tin, copper, fe);
+    const pairSlots = pack.free + pack.tin + pack.copper, tinTo = Math.min(bronze, Math.ceil(pairSlots / 2));
+    const tinNow = Math.max(0, Math.min(tinTo - pack.tin, pack.free));
+    const copperNow = Math.max(0, Math.min(bronze - pack.copper, pairSlots - tinTo - pack.copper, pack.free - tinNow));
+    const ironNow = Math.min(fe, pack.free - tinNow - copperNow);
+    if (tinNow + copperNow + ironNow > 0) return mineStep(tinNow, copperNow, ironNow);
+    const bars = Math.min(bronze, pack.tin, pack.copper, short - pack.free);
+    if (bars < 1) throw Error(`no room in the pack for ${short} ores and no bar to cast`);
+    return { kind: 'cast', bars };
 }
 
 const held = (s: Session, id: number) => countById(s.sdk.getInventory(), id);
@@ -116,8 +155,119 @@ async function castFalador(s: Session): Promise<boolean> {
     return false;
 }
 
-/** `teleport`: UNLOCK_TELEPORT=1. */
-export async function smithUnlock(s: Session, opts: { teleport?: boolean } = {}) {
+/**
+ * The unlock with Superheat Item (superheat.rs2: one nature and four fire runes a bar, no fail roll): the bronze bars to
+ * Smithing 15 and two iron bars from two ores, with no furnace. The ores come from the north chamber of the Dwarven Mine, 71
+ * tiles from the Falador east bank. The furnace path takes the mine west of Falador, 187 tiles from the west bank, and goes
+ * back for iron when its smelts fail. Null when the level or the runes are short: the furnace path then runs. A second
+ * start goes on with the ores and the bars of the pack.
+ */
+async function superheatUnlock(s: Session) {
+    const start = s.tick();
+    const bankItems = () => (s.sdk.getState()?.bank?.isOpen ? s.sdk.getState()?.bank?.items : s.bankView?.()) ?? [];
+    const banked = (id: number) => countById(bankItems(), id);
+    let bankedBars = banked(IRON_BAR);
+    const bronzeLeft = () => bronzeBarsFor(s.sdk.getSkillXp('Smithing') ?? 0);
+    const ironLeft = () => Math.max(0, IRON_BARS - bankedBars - held(s, IRON_BAR));
+    const casts = () => bronzeLeft() + ironLeft();
+    const barsHeld = () => held(s, BRONZE_BAR) + held(s, IRON_BAR);
+    const runesShort = (count: (id: number) => number) => {
+        const natures = Math.max(0, casts() - count(NATURE_RUNE)), fires = Math.max(0, FIRES_A_CAST * casts() - count(FIRE_RUNE));
+        return natures || fires ? { natures, fires } : null;
+    };
+    const receipt = (made: number) => ({ smithing: s.sdk.getSkill('Smithing')?.baseLevel ?? 0, casts: made, ironBars: IRON_BARS, ticks: s.tick() - start });
+    if (casts() === 0 && barsHeld() === 0) return receipt(0);
+    const magic = s.sdk.getSkill('Magic')?.level ?? 1;
+    const short = s.bankView?.() ? runesShort(id => held(s, id) + banked(id)) : null;
+    if (magic < SUPERHEAT_MAGIC || short) {
+        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ furnace: true, magic, short })}`);
+        return null;
+    }
+    const pickaxe = () => PICKAXES.some(id => held(s, id) > 0 || s.sdk.getEquipment().some(e => e.id === id));
+    const others = () => s.sdk.getInventory().filter(i => !SUPERHEAT_KIT.has(i.id)).length;
+    const oresHeld = () => held(s, COPPER_ORE) + held(s, TIN_ORE) + held(s, IRON_ORE);
+    // A stop in the mine leaves the kit and the ores in the pack: no bank stop then. Two slots allow for gems of the rocks,
+    // and each bar still to come keeps its slot.
+    const roomy = () => others() <= 2 && freeSlots(s) + oresHeld() > casts();
+    if (casts() > 0 && (!pickaxe() || runesShort(id => held(s, id)) || !roomy())) {
+        await walk(s, FALADOR_EAST_BANK, 'Falador east bank');
+        if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_EAST_BANK, boundsRadius: 6 })).ok) throw Error('Falador east bank did not open');
+        await depositPack(s, i => SUPERHEAT_KIT.has(i.id) && i.id !== BRONZE_BAR && i.id !== IRON_BAR);
+        bankedBars = banked(IRON_BAR);
+        const lacks = runesShort(id => held(s, id) + banked(id)), n = casts();
+        const tools = [...(pickaxe() ? [] : [PICKAXES.find(id => banked(id) > 0) ?? 0]), ...[KNIFE, NORMAL_LOG].filter(id => held(s, id) === 0)];
+        if (!lacks) {
+            await withdrawManyFast(s as any, [
+                ...tools.filter(id => banked(id) > 0).map(id => ({ id, amount: 1 })),
+                { id: NATURE_RUNE, amount: Math.max(0, n - held(s, NATURE_RUNE)) },
+                { id: FIRE_RUNE, amount: Math.max(0, FIRES_A_CAST * n - held(s, FIRE_RUNE)) },
+                { id: IRON_ORE, amount: Math.max(0, Math.min(banked(IRON_ORE), ironLeft() - held(s, IRON_ORE))) },
+            ].filter(r => r.amount > 0));
+        }
+        console.log(`SMITH_SUPERHEAT_KIT ${JSON.stringify({ lacks, pickaxe: pickaxe(), pack: s.sdk.getInventory().length, casts: n, ticks: s.tick() - start })}`);
+        if (lacks || !pickaxe() || runesShort(id => held(s, id))) { await leaveBank(s); await bankShut(s); return null; }
+    }
+    const made = casts();
+    const { runItemMagic, runWalkWeaveSuperheat } = await import('../../packages/workers/src/bank-artisan/magic');
+    const { itemMagicRecipe } = await import('../../packages/workers/src/bank-artisan/recipes');
+    // The server refuses each action in the two ticks after a cast (p_delay(1)).
+    let xpSeen = s.sdk.getSkillXp('Smithing') ?? 0, castAt = -9;
+    const off = s.onTick(() => { const xp = s.sdk.getSkillXp('Smithing') ?? 0; if (xp !== xpSeen) { xpSeen = xp; castAt = s.tick(); } });
+    const castOver = async () => { const left = castAt + 2 - s.tick(); if (left > 0) await waitTicks(s, left); };
+    const cast = async (metal: 'bronze' | 'iron', count: number) => {
+        if (count < 1) return;
+        await castOver();
+        const r = await runItemMagic(s, itemMagicRecipe(`superheat:${metal}`), { count, cap: 8 * count + 20, members: true });
+        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ metal, casts: r.casts, want: count, ticks: r.ticks })}`);
+        if (!r.ok) throw Error(`Superheat ${metal}: ${r.casts} of ${count} (${r.stop})`);
+    };
+    // Casts on a walk of one floor with no door. What it leaves, the casts at the bank make.
+    const castOnWalk = async (to: { x: number; z: number; level: number }, bronze: number, iron: number) => {
+        if (bronze + iron < 1) return;
+        const batch = bronze ? { recipeName: 'superheat:bronze', count: bronze, after: { recipeName: 'superheat:iron', count: iron } } : { recipeName: 'superheat:iron', count: iron };
+        const r = await runWalkWeaveSuperheat(s, { mode: 'weave', destination: to, tolerance: 0, cap: 150, members: true, ...batch })
+            .catch(err => ({ ok: false, stop: String(err), casts: 0, ticks: 0 }));
+        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ to: `${to.x},${to.z}`, bronze, iron, ok: r.ok, casts: r.casts, stop: r.stop, ticks: r.ticks })}`);
+    };
+    const inMine = () => (s.sdk.getState()?.player?.worldZ ?? 0) > 6400;
+    const rockTiles = (id: number) => {
+        const p = s.sdk.getState()?.player;
+        return Math.min(...MINE_SOURCES[id]!.tiles.map(t => Math.max(Math.abs(t.x - (p?.worldX ?? 0)), Math.abs(t.z - (p?.worldZ ?? 0)))));
+    };
+    try {
+        for (let empty = 0; ;) {
+            const step = superheatStep(bronzeLeft(), ironLeft(), { copper: held(s, COPPER_ORE), tin: held(s, TIN_ORE), iron: held(s, IRON_ORE), free: freeSlots(s) });
+            if (step.kind === 'leave') break;
+            if (step.kind === 'cast') { await cast('bronze', step.bars); continue; }
+            if (!inMine()) await walkFromBank(s, () => walk(s, DWARVEN_ORES, 'Dwarven Mine'));
+            await castOver();
+            const before = oresHeld();
+            // A gem takes a slot and a rival takes a rock: both end a gather short, and the next step goes on from the pack.
+            await mine(s, step.gathers.sort((a, b) => rockTiles(a.id) - rockTiles(b.id)))
+                .catch(err => console.log(`SMITH_MINE ${JSON.stringify({ held: oresHeld(), err: String(err) })}`));
+            empty = oresHeld() > before ? 0 : empty + 1;
+            if (empty >= 3) throw Error(`3 gathers gave no ore: ${JSON.stringify(step.gathers)}`);
+        }
+        if (inMine()) {
+            await castOnWalk(MINE_STAIRS, Math.min(2, bronzeLeft()), 0);
+            await castOver();
+            await walk(s, STAIRS_HOUSE_EXIT, 'Falador mine stairs');
+        }
+        await castOnWalk(FALADOR_EAST_BANK, bronzeLeft(), ironLeft());
+        await castOver();
+        await walk(s, FALADOR_EAST_BANK, 'Falador east bank');
+        await cast('bronze', bronzeLeft());
+        await cast('iron', ironLeft());
+        await castOver();
+    } finally { off(); }
+    if (!(await ensureBankOpen(s as any, { targetBank: FALADOR_EAST_BANK, boundsRadius: 4 })).ok) throw Error('Falador east bank did not open');
+    await depositPack(s);
+    await s.bot.closeBank();
+    return receipt(made);
+}
+
+/** `teleport`: UNLOCK_TELEPORT=1. `superheat`: UNLOCK_SUPERHEAT=1. */
+export async function smithUnlock(s: Session, opts: { teleport?: boolean; superheat?: boolean } = {}) {
     const start = s.tick();
     const pos = () => s.sdk.getState()?.player;
     const near = (to: { x: number; z: number; level: number }, tol: number) => {
@@ -131,8 +281,12 @@ export async function smithUnlock(s: Session, opts: { teleport?: boolean } = {})
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
         console.log(`SMITH_KNIFE_KIT ${JSON.stringify({ item: g.id, held: held(s, g.id), why: why ?? null, ticks: s.tick() - start })}`);
     }
-    const at = pos();
-    if (opts.teleport && !startAtVarrock && at && !inFalador(at)) await castFalador(s);
+    if (!startAtVarrock) {
+        const p = pos();
+        if (opts.teleport && p && !inFalador(p)) await castFalador(s);
+        const cast = opts.superheat ? await superheatUnlock(s) : null;
+        if (cast) return { ...cast, ticks: s.tick() - start };
+    }
     const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
     await walk(s, startBank, startAtVarrock ? 'Varrock east bank' : 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('start bank did not open');
@@ -237,7 +391,7 @@ if (import.meta.main) {
     }
     const s = await openBot(name);
     try {
-        const receipt = await smithUnlock(s, { teleport: process.env.UNLOCK_TELEPORT === '1' });
+        const receipt = await smithUnlock(s, { teleport: process.env.UNLOCK_TELEPORT === '1', superheat: process.env.UNLOCK_SUPERHEAT === '1' });
         const ok = await settle([s], true, `smith-unlock ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} smith-unlock ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

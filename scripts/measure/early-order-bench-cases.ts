@@ -7,7 +7,7 @@ import type { BenchCase } from './bench-case-types';
 
 type Stack = { id: number; count: number };
 const items = (counts: Readonly<Record<number, number>>): Stack[] => Object.entries(counts).map(([id, count]) => ({ id: Number(id), count }));
-const COINS = 995, LAW = 563, AIR = 556, WATER = 555, FIRE = 554, KNIFE = 946, BRONZE_AXE = 1351, BRONZE_PICKAXE = 1265, IRON_BAR = 2351;
+const COINS = 995, LAW = 563, AIR = 556, WATER = 555, FIRE = 554, NATURE = 561, KNIFE = 946, BRONZE_AXE = 1351, BRONZE_PICKAXE = 1265, IRON_BAR = 2351;
 
 const LEVELS = { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Thieving: 99, Mining: 51 };
 /** The runes of one Falador Teleport: what the Lundail trip leaves in the pack for smith-unlock.ts. */
@@ -19,7 +19,7 @@ const UNLOCK = 'scripts/route/smith-unlock.ts';
 const SQUIRE = `scripts/aio-quester.ts sweep squire ${STRICT_SWEEP_ENV.join(' ')}`;
 const NAILS = 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1';
 const LUNDAIL = 'scripts/route/lundail-laws.ts 87 RUNES_HELD=554:43,555:21,556:203,557:10,564:4';
-const LUNDAIL_FIRST = 'scripts/route/lundail-laws.ts 87 RUNES_HELD=554:43,555:21,556:203,557:10,564:4 PACK_KEEP=563:1,556:3,555:1';
+const LUNDAIL_FIRST = 'scripts/route/lundail-laws.ts 87 RUNES_HELD=554:99,555:21,556:203,557:10,564:4,561:14 PACK_KEEP=563:1,556:3,555:1';
 
 /** A chain of step texts, each with its own login (scripts/chain.ts). */
 const chain = (key: string, steps: readonly string[], presetConfig: BenchCase['presetConfig'], pass: (s: string) => boolean = () => true): BenchCase => ({
@@ -37,11 +37,15 @@ function unlockCases(): BenchCase[] {
             bank: items({ [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, ...bank }),
         }, s => done(s) && pass(s));
     const teleports = (s: string) => /^SMITH_TELEPORT \{"ok":true/m.test(s);
+    const both = ' UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1', casts = (s: string) => /^RESULT ok smith-unlock \{.*"casts":/m.test(s);
+    const superheat = unlock('-superheat', both, TELEPORT, { [NATURE]: 14, [FIRE]: 99, [LAW]: 86, [AIR]: 200, [WATER]: 20 }, s => teleports(s) && casts(s));
     return [
         unlock('', '', {}, {}),
         unlock('-teleport', ' UNLOCK_TELEPORT=1', TELEPORT, {}, teleports),
         // Settings on and no runes: the walk and the furnace, as without the settings.
-        unlock('-no-runes', ' UNLOCK_TELEPORT=1', {}, {}, s => !teleports(s)),
+        unlock('-no-runes', both, {}, {}, s => !teleports(s) && !casts(s)),
+        superheat,
+        ...stoppedAt(superheat, [70, 140, 210], done),
     ];
 }
 
@@ -62,7 +66,7 @@ function orderCases(): BenchCase[] {
     };
     return [
         chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS], start),
-        chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, `${UNLOCK} UNLOCK_TELEPORT=1`, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
+        chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, `${UNLOCK} UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1`, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
         // The same trip where live HaggisNew took it: from the coast after Sea Slug.
         chain('extra:lundail-laws-after-slug', [LUNDAIL], {
             position: { x: 2715, z: 3301, level: 0 }, skills: { ...LEVELS, Defence: 40, Hitpoints: 75, Magic: 44 },

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { BRONZE_BAR_XP, bronzeBarsFor, ironOresFor, knifeKitGathers, unlockOres } from './smith-unlock';
+import { BRONZE_BAR_XP, bronzeBarsFor, ironOresFor, knifeKitGathers, superheatStep, unlockOres } from './smith-unlock';
 
 test('the Falador unlock takes iron on the bronze trip without crowding out tin or the pickaxe', () => {
     const bronze: ReturnType<typeof unlockOres> = [{ id: 436, count: 12, how: 'mine' }, { id: 438, count: 12, how: 'mine' }];
@@ -32,4 +32,44 @@ test('the unlock picks up the knife and log only when a bank view shows that the
     expect(knifeKitGathers([1511], [995])).toEqual([knife]);
     expect(knifeKitGathers([], [946, 1511])).toEqual([]);
     expect(knifeKitGathers([1265], undefined)).toEqual([]);
+});
+
+test('the Superheat unlock mines what the pack holds, casts only to make room, and leaves with the last ore', () => {
+    const TIN = 438, COPPER = 436, IRON = 440;
+    // Each gather and each cast of a whole unlock from the state of the pack: a stop at any step goes on from there.
+    const play = (bronze: number, iron: number, pack: { copper: number; tin: number; iron: number; free: number }) => {
+        const steps: string[] = [];
+        for (let i = 0; i < 40; i++) {
+            const step = superheatStep(bronze, iron, pack);
+            if (step.kind === 'leave') return { steps, bronze, pack };
+            if (step.kind === 'cast') {
+                steps.push(`cast ${step.bars}`);
+                bronze -= step.bars;
+                pack = { ...pack, tin: pack.tin - step.bars, copper: pack.copper - step.bars, free: pack.free + step.bars };
+                continue;
+            }
+            const n = (id: number) => step.gathers.find(g => g.id === id)?.count ?? 0;
+            steps.push(`mine ${n(TIN)}/${n(COPPER)}/${n(IRON)}`);
+            pack = { tin: pack.tin + n(TIN), copper: pack.copper + n(COPPER), iron: pack.iron + n(IRON), free: pack.free - n(TIN) - n(COPPER) - n(IRON) };
+            expect(pack.free).toBeGreaterThanOrEqual(0);
+        }
+        throw Error(`no end: ${steps.join(', ')}`);
+    };
+    const none = { copper: 0, tin: 0, iron: 0, free: 23 };
+    // The kit takes five slots: 26 ores need three casts in the mine, and nine bars are cast on the walk.
+    const whole = play(12, 2, none);
+    expect(whole.steps).toEqual(['mine 12/11/0', 'cast 3', 'mine 0/1/2']);
+    expect(whole).toMatchObject({ bronze: 9, pack: { copper: 9, tin: 9, iron: 2 } });
+    // Two iron ores from the bank.
+    expect(play(12, 2, { ...none, iron: 2, free: 21 }).steps).toEqual(['mine 11/10/0', 'cast 3', 'mine 1/2/0']);
+    expect(play(12, 2, { ...none, free: 26 }).steps).toEqual(['mine 12/12/2']);
+    expect(play(0, 2, none).steps).toEqual(['mine 0/0/2']);
+    expect(play(9, 2, { copper: 9, tin: 9, iron: 2, free: 0 }).steps).toEqual([]);
+    // Stops in the tin and in the copper, and a pack with few slots.
+    expect(play(12, 2, { copper: 0, tin: 7, iron: 0, free: 16 }).steps[0]).toBe('mine 5/11/0');
+    expect(play(12, 2, { copper: 4, tin: 12, iron: 0, free: 7 }).steps[0]).toBe('mine 0/7/0');
+    // Each bar stays in the pack: 12 bars and 2 ores need 14 slots.
+    for (const free of [14, 15, 17, 21]) expect(play(12, 2, { ...none, free }).pack.iron).toBe(2);
+    expect(() => play(12, 2, { ...none, free: 12 })).toThrow('no room');
+    expect(() => superheatStep(12, 2, { copper: 0, tin: 0, iron: 0, free: 0 })).toThrow('no room');
 });
