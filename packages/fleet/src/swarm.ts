@@ -1921,6 +1921,13 @@ export function supervisorEndLine(line: string): string | undefined {
     return line.match(/^SUPERVISE end ([\w-]+ after \d+ runs)\s*$/)?.[1];
 }
 
+// A worker that a controller stops can log out cleanly and print `RESULT ok ... stopped=<stop text>`. The supervisor
+// calls that run done, but its job is not finished: the end counts as stopped, so a standing job starts again.
+export function controllerStoppedEnd(end: string, resultLine: string | undefined): string {
+    const why = /^RESULT ok\b.*\bstopped=(.+)$/.exec(resultLine ?? '')?.[1];
+    return swarmWroteStop(why) ? end.replace(/^done\b/, 'stopped') : end;
+}
+
 export function diedAccountsOf(line: string): string[] | undefined {
     const m = line.match(/\bRESULT fail died .*?\bdiedAccounts=([A-Za-z0-9_,-]+)(?= \w+=)/);
     return m ? m[1]!.split(',').filter(Boolean) : undefined;
@@ -2277,7 +2284,7 @@ export async function runSwarmCli(argv: readonly string[] = process.argv.slice(2
             saveRuns();
             const code = exitCode === undefined ? 'unknown' : exitCode;
             if (!run.host) {
-                const reason = currentEnd ?? `exit ${code}`;
+                const reason = controllerStoppedEnd(currentEnd ?? `exit ${code}`, lastResultLine);
                 if (reason === 'exit unknown') orphanScanAt = 0;
                 const ends = endsOfRun(run.accounts, reason, diedNames);
                 const clearTransientEnded = (acctName: string, runStarted: number, runRevision: string) => {
