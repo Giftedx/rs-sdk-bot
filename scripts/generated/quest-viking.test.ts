@@ -22,6 +22,7 @@ import {
     DRAUGEN_CYCLE_REPEATS,
     VIKING_CAMELOT_DEST,
     shouldVikingCamelotTele,
+    SEER_HEAD_HOLES,
 } from './quest-viking';
 import { wildernessLevel } from '../../packages/core/src/prayer-guard';
 
@@ -67,6 +68,16 @@ describe('The Fremennik Trials quest script', () => {
             expect(wildernessLevel(spot.x, spot.z)).toBe(0);
         }
     });
+});
+
+test('the text of a head without its disk is told from the head that still has it', () => {
+    const server = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_viking/scripts/viking_peer.rs2', 'utf8');
+    const block = (head: string) => server.split(`[oploc1,${head}]`)[1]!.split('[oploc')[0]!;
+    for (const [re, head, disk] of [[SEER_HEAD_HOLES.unicorn, 'viking_unimountedhead', 1], [SEER_HEAD_HOLES.bull, 'viking_bullmountedhead', 2]] as const) {
+        const lines = block(head).split(/\r?\n/);
+        expect(lines.filter(l => re.test(l))).toHaveLength(1);
+        expect(lines[lines.findIndex(l => re.test(l)) - 1]).toContain(`viking_seerdoor_reddisk_${disk}) = ^true`);
+    }
 });
 
 test('a Draugen search that walks back and forth along a fence counts as stuck', () => {

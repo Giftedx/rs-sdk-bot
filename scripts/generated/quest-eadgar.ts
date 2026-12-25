@@ -285,27 +285,9 @@ try {
         await useItem('grind', ITEM.pestle, ITEM.dried, () => q.has(ITEM.ground));
     };
 
-    // A jN start: Falador, then Taverley and the stronghold's back door (level 0), and for some stages on to Eadgar or
-    // to level 1. The robe stage (70) talks to Tegid from Falador, and 101 takes the goutweed straight to Sanfew.
-    if (R) {
-        await falador(R === 70 ? TEGID : SANFEW_STAIRS);
-        if (R !== 70 && R !== 101) {
-            await q.walk('to sanfew stairs', [{ x: SANFEW_STAIRS.x + 1, z: SANFEW_STAIRS.z + 1, tol: 1 }]);
-            await toStronghold();
-        }
-        if (R === 60 || R === 71 || R === 80 || R === 86) {
-            await l0ToL1();
-            await l1Out();
-            if (R === 80 && !q.has(ITEM.ground)) await thistle();
-            await toEadgar();
-        }
-        if (R === 100) await l0ToL1();
-        resumeL0 = R !== 70 && R !== 101 && lv() === 0 && z() > 10000;
-        q.milestone(`resume ${R}`);
-    }
-    if (from('start')) {
-        // 1. Pete: "When did you add it?" (bit 0), "What do you feed them?" (bit 11); the chunks on the vodka; the
-        // alco-chunks on the hatch catch the drunk parrot (queued).
+    // Pete: "When did you add it?" (bit 0), "What do you feed them?" (bit 11); the chunks on the vodka; the alco-chunks
+    // on the hatch catch the drunk parrot (queued).
+    const catchParrot = async () => {
         await q.talk('pete 1', /^parroty pete$/i, [/when did you add it/i], () => q.sawText(/vet had to nurse/i), PETE, 40);
         await q.talk('pete 2', /^parroty pete$/i, [/what do you feed them/i], () => q.sawText(/pineapple chunks/i), PETE, 40);
         await useItem('alco chunks', ITEM.chunks, ITEM.vodka, () => q.has(ITEM.alco));
@@ -314,6 +296,37 @@ try {
         await q.waitUntil(() => q.has(ITEM.parrot), 10);
         if (!q.has(ITEM.parrot)) await q.fail('no parrot');
         q.milestone('parrot');
+    };
+
+    // A jN start: Falador, then Taverley and the stronghold's back door (level 0), and for some stages on to Eadgar or
+    // to level 1. The robe stage (70) talks to Tegid from Falador, and 101 takes the goutweed straight to Sanfew.
+    // A death drops the parrot: Pete's aviary has a new one until Eadgar has seen it, and then Eadgar has caught it
+    // (quest_eadgar.rs2 eadgar_lost_parrot, eadgar_zoo_keeper_aviary.rs2 eadgar_catch_parrot).
+    const parrotLost = !q.has(ITEM.parrot) && R > 0 && R <= 50;
+    if (R) {
+        if (parrotLost && R < 50) await catchParrot();
+        await falador(R === 70 ? TEGID : SANFEW_STAIRS);
+        if (R !== 70 && R !== 101) {
+            await q.walk('to sanfew stairs', [{ x: SANFEW_STAIRS.x + 1, z: SANFEW_STAIRS.z + 1, tol: 1 }]);
+            await toStronghold();
+        }
+        if (R === 60 || R === 71 || R === 80 || R === 86 || (parrotLost && R === 50)) {
+            await l0ToL1();
+            await l1Out();
+            if (R === 80 && !q.has(ITEM.ground)) await thistle();
+            await toEadgar();
+            if (R === 50) {
+                await q.overflow.makeRoom('eadgar parrot');
+                await eadgar('eadgar parrot', [], () => q.has(ITEM.parrot));
+            }
+        }
+        if (R === 100) await l0ToL1();
+        resumeL0 = R !== 70 && R !== 101 && lv() === 0 && z() > 10000;
+        q.milestone(`resume ${R}`);
+    }
+    if (from('start')) {
+        // 1. The drunk parrot.
+        await catchParrot();
         await falador(SANFEW_STAIRS);
     }
     if (from('sanfew')) {

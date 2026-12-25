@@ -61,6 +61,7 @@ import {
     templeMove,
     mmPlace,
     mmStatueFirst,
+    MM_CHILD_LENDS,
     MM_TUNNEL_POINTS,
     mmJournal,
     mmResumeFrom,
@@ -974,6 +975,13 @@ describe('a stopped Monkey Madness goes on', () => {
     test('too few prayer points for the tunnel ask for the statue first, on the village side only', () => {
         // Hosted run 51764777794: the process died at 2798,2740, the character stood on the bridge for 500 ticks with
         // Protect on, and the next run went into the tunnel with 0 points.
+        // The converse clicks the first option in page order that a pattern matches: the pages of a talisman that a
+        // death took, from the lost toy to the promise.
+        const child = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_mm/scripts/mm_monkey_child.rs2', 'utf8');
+        const pages = [...child.matchAll(/~p_choice2\(([^)]*)\)/g)].map(m => [...m[1]!.matchAll(/"([^"]*)"/g)].map(o => o[1]!));
+        expect(pages.map(options => options.find(o => MM_CHILD_LENDS.some(re => re.test(o))))).toEqual([
+            "I've lost that toy you gave me...", 'Wow - can I borrow it?', 'Ok, I promise!',
+        ]);
         expect(mmStatueFirst(0, { x: 2803, z: 2733, level: 2 })).toBe('climb down');
         expect(mmStatueFirst(0, { x: 2798, z: 2740, level: 0 })).toBe('walk');
         expect(mmStatueFirst(MM_TUNNEL_POINTS, { x: 2798, z: 2740, level: 0 })).toBe('no');

@@ -245,6 +245,11 @@ export function heroPickaxeDeposit(blackArm: boolean, smithing: number | undefin
     return new Set(ids.filter(id => id !== BRONZE_PICKAXE));
 }
 
+// tele() reads a cast by a jump of more than 20 tiles, and a teleport lands within 2 tiles of its square. A run that goes
+// on beside the landing would cast until its runes are gone.
+export const teleLandingNear = (land: { x: number; z: number }, at: { x: number; z: number; level: number }): boolean =>
+    at.level === 0 && Math.max(Math.abs(at.x - land.x), Math.abs(at.z - land.z)) <= 22;
+
 export async function runQuestHero(): Promise<void> {
 const MAIN = process.argv[2]!;
 // `<helper> --prepare-helper` stages the Phoenix helper alone (phoenixAssist): its kit in the pack, the helper at the
@@ -392,6 +397,7 @@ const tele = async (q: Q, label: string, comp: string) => {
         if (onKaramja(q)) await leaveKaramja(q, label);
         await q.walk(`${label} (walk)`, [{ ...land!, tol: 4 }]);
     };
+    if (land && teleLandingNear(land, { x: x(q), z: z(q), level: q.pos()?.level ?? 0 })) return;
     if (land && !canTele(q, comp)) {
         await walkToLand(`cannot cast ${comp}`);
         return;

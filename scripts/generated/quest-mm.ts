@@ -67,6 +67,7 @@ import {
     mmPlace,
     mmStatueFirst,
     MM_TUNNEL_POINTS,
+    MM_CHILD_LENDS,
     mmJournal,
     mmResumeFrom,
     mmCastsLeft,
@@ -2387,7 +2388,9 @@ try {
         if (!leg.toyReady) {
             if (q.cnt(ITEM.banana) < 5) await q.fail(`bananas: ${q.cnt(ITEM.banana)}`);
             void relogReady();
-            await childTalk('child', [/monkey's uncle/i, /how many bananas/i], () => !q.has(ITEM.banana) || q.has(ITEM.talisman), 10);
+            // The child who lent the talisman before cries for a lost one, and lends a new one after the same time.
+            const cries = () => q.msgCount(/monkey child begins to cry/i) > 0;
+            await childTalk('child', [/monkey's uncle/i, /how many bananas/i, ...MM_CHILD_LENDS], () => !q.has(ITEM.banana) || q.has(ITEM.talisman) || cries(), 10);
         }
         // A stopped run can have given the bananas: the child then hands the toy over at the first talk.
         const toyHeld = q.has(ITEM.talisman);
@@ -2422,7 +2425,7 @@ try {
         }
         console.log(`NOTE extra bananas ${picked}`);
         await q.waitUntil(() => q.T() - gaveAt >= 100, 110);
-        await childTalk('child toy', [], () => q.has(ITEM.talisman), 6);
+        await childTalk('child toy', [...MM_CHILD_LENDS], () => q.has(ITEM.talisman), 6);
         auntWatch = false;
         console.log(`NOTE child done auntExits=${auntExits}`);
         q.milestone('talisman');
