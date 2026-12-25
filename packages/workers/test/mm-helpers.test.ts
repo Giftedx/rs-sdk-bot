@@ -66,6 +66,7 @@ import {
     mmJournal,
     mmResumeFrom,
     mmResumeKit,
+    mmLostBones,
     mmCastsLeft,
     mmPackWeapon,
     restockTripFits,
@@ -957,6 +958,19 @@ describe('a stopped Monkey Madness goes on', () => {
         expect(mmResumeKit(100, struck, none)).toEqual([1759]);
         expect(mmResumeKit(107, struck, id => id === 4021 ? 1 : 0)).toEqual([]);
         expect([90, 107, 118, 140, 150].map(mmCastsLeft)).toEqual([3, 2, 1, 1, 0]);
+    });
+
+    // Stop test of the row at 25%, seed 7: the account died on Ape Atoll with the bones, and Zooknock asked for remains
+    // that nothing on the way back gives.
+    test('a resume takes new monkey bones until Zooknock holds them', () => {
+        const open = mmJournal(body(...collecting) + '|@dre@ - Some kind of monkey remains.')!;
+        const struck = mmJournal(body(...collecting) + '|@str@ - Some kind of monkey remains.')!;
+        const none = () => 0;
+        expect([open.bonesGiven, struck.bonesGiven]).toEqual([false, true]);
+        // The Karamja trip of stage 20 takes them itself, and after stage 110 nothing asks for them.
+        expect([10, 20, 80, 107, 110].map(from => mmLostBones(from, open, none))).toEqual([false, true, true, true, false]);
+        expect(mmLostBones(80, open, id => id === 3183 ? 1 : 0)).toBe(false);
+        expect(mmLostBones(107, struck, none)).toBe(false);
     });
 
     test('the place decides the way back', () => {
