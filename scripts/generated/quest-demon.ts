@@ -12,7 +12,7 @@ import { magicKit } from '../../packages/core/src/gather';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { walkFromBank } from '../../packages/core/src/bank-trip';
 import { componentId } from '../../packages/core/src/logout';
-import { closeBankChecked, openBankChecked, prepHandle, TRAIBORN_KEY_POST_ADD_DELAY_TICKS, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { closeBankChecked, depositAllExcept, openBankChecked, prepHandle, TRAIBORN_KEY_POST_ADD_DELAY_TICKS, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 
 const ARIS = { x: 3203, z: 3424 };
 const PRYSIN = { x: 3204, z: 3473 };
@@ -80,7 +80,10 @@ try {
             console.log(`DEMON_BONES ${JSON.stringify({ due: bonesDue, banked, held: q.cnt(ITEM.bones), ticks: q.T() - from })}`);
             const bank = prepHandle(q);
             await openBankChecked(bank, 'bones for Traiborn', { x: 3092, z: 3243, level: 0 });
-            await withdrawIdsChecked(bank, [{ id: ITEM.bones, amount: bonesDue - q.cnt(ITEM.bones) }]);
+            // 25 bones and the rune stacks of the Varrock Teleport fill the 28 slots.
+            await depositAllExcept(bank, new Set([ITEM.bones, 563, 554, 556]));
+            for (let i = 0; i < 2 && q.cnt(ITEM.bones) < bonesDue; i++) await withdrawIdsChecked(bank, [{ id: ITEM.bones, amount: bonesDue - q.cnt(ITEM.bones) }]);
+            if (q.cnt(ITEM.bones) < bonesDue) await q.fail(`bones for Traiborn: ${q.cnt(ITEM.bones)} of ${bonesDue}`);
         }
         // The tower doors are named by tile: the SDK walker took the bot round the outside of the west wall (trial 1).
         await walkFromBank(q.s, () => q.walk('to wizards tower', [{ x: 3109, z: 3168, tol: 1 }]));

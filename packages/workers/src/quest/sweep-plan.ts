@@ -1646,6 +1646,9 @@ export function demonBankBoneNeeds(
     const bones = base.get(BONES) ?? 0, owned = (id: number) => countItems(pack, id) + countItems(bank, id);
     if (!bones || magic < 31 || spendableLaws < 2 || countItems(pack, BONES) >= bones || bones - owned(BONES) > DEMON_BONES_FROM_MEN) return out;
     if (DEMON_CASTS.some((r) => owned(r.id) < r.count)) return out;
+    // The runes and the bones of the men need free slots: the pack is emptied only at the Draynor bank.
+    const newStacks = DEMON_CASTS.filter((r) => !countItems(pack, r.id)).length;
+    if (pack.length + newStacks + Math.max(0, bones - owned(BONES)) > 28) return out;
     out.delete(BONES);
     for (const r of DEMON_CASTS) out.set(r.id, Math.max(out.get(r.id) ?? 0, r.count));
     return out;
