@@ -2593,6 +2593,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       key: `extra:${name}`, script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', String(to.x), String(to.z), '0'], pass: ok,
       presetConfig: { position: { ...from, level: 0 }, varps: { 63: 6, 281: 1000 }, skills: { Magic: 99, Agility: 99, Hitpoints: 99 } },
     })),
+    // extra:walk-zanaris-ladder-out: out of Zanaris without runes. The ladder beside the market asks a question first.
+    { key: 'extra:walk-zanaris-ladder-out', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 180_000, scriptArgs: ['walk-to', '3269', '3167', '0'], pass: ok,
+      presetConfig: { position: { x: 3249, z: 9588, level: 0 }, skills: { Hitpoints: 99, Agility: 99 } } },
     // From Burthorpe to the Rellekka Slayer cave over the rocks behind Tenzing's house, with climbing boots on. The back door
     // opens for varp 315 (Death Plateau, the map got).
     { key: 'extra:walk-tenzing-to-slayer-cave', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', scriptArgs: ['walk-to', '2796', '3615', '0'], pass: ok,
