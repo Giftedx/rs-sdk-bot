@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { lundailBuyOrder, lundailCoinNeed, lundailLawWantTotal, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { KINGS_MESSENGER, MESSENGER_INTERVAL_MAX, MESSENGER_WAIT_TICKS, watchKingsMessenger } from './regicide-prep';
+import { regicideHandOver, regicidePrepBank, regicidePrepWants } from './regicide-prep';
 import { ARDY_SOUTH_TREES, buildRegicidePrepPlan, canRegicideDirectTeleport, coalKnifeKit, grainDuringSummons, logsDuringSummons, lundailLawsFirst, lundailLawTrip, regicideCoalApproach, regicideCoalMineSite, REGICIDE_FLOAT_POCKET, regicideFloatBuy, regicideFloatFromEnv, REGICIDE_LAWS, REGICIDE_PREP_ITEMS, summonsAxeChoice, fundSummonsWait, summonsPickAllowed } from './regicide-prep';
 
 test('summons work requires Thieving 99 and an unfunded pickaxe', () => {
@@ -132,6 +133,37 @@ test('lundailLawsFirst buys the short laws before the prep legs when Lundail can
     expect(replanned.needWool).toBe(4);
     // No slash item: the druids supply the laws on the Falador branch, as before.
     expect(lundailLawsFirst(plan, { [law]: 1, [coins]: 49_000 })).toBe(0);
+});
+
+// Live MoreHaggis plan-54 started twice at journal stage 11 with the fused bomb (3219). The prep bought wool and mined
+// coal and limestone again: 491 and 438 ticks on seven open boards.
+test('a start at stage 11 with the bomb made needs only the rope of the last crossing', () => {
+    const { law, shortbow, spade, pestle, ironArrow, coins, rope } = REGICIDE_PREP_ITEMS;
+    const bank = { [law]: 51, [shortbow]: 1, [spade]: 1, [pestle]: 1, [ironArrow]: 140, [coins]: 5104, 3219: 1, 3228: 1 };
+    const none = { needSummons: false, needIronArrows: 0, needLimestone: false, needCoal: 0, needShortbow: false, needWool: 0, needDruidLaws: false, needPestle: false, needSpade: false };
+    expect(buildRegicidePrepPlan(bank, 11)).toEqual({ ...none, needRopes: 1 });
+    expect(buildRegicidePrepPlan({ ...bank, [rope]: 2 }, 11)).toEqual({ ...none, needRopes: 0 });
+    // The lime dust is made and the still has not run: the coal is short, the limestone and the pot are not.
+    expect(buildRegicidePrepPlan({ ...bank, 3219: 0, 3214: 1, 3220: 2, 3224: 1, [rope]: 1 }, 11)).toEqual({ ...none, needRopes: 0, needCoal: 8 });
+    // Nothing made, or no stage read: the whole kit, as before the first crossing.
+    expect(buildRegicidePrepPlan({ ...bank, 3219: 0 }, 11)).toEqual({ ...none, needRopes: 1, needLimestone: true, needCoal: 8, needWool: 4 });
+    expect(buildRegicidePrepPlan(bank, 0)).toMatchObject({ needSummons: true, needRopes: 2 });
+    // From the catapult on (12) nothing goes into the bomb, and from 13 on nobody crosses the pass.
+    expect(buildRegicidePrepPlan({ [law]: 5 }, 12)).toMatchObject({ needLimestone: false, needCoal: 0, needWool: 0, needRopes: 1, needIronArrows: 2, needShortbow: true });
+    expect(buildRegicidePrepPlan({ [law]: 5 }, 13)).toEqual({ ...none, needRopes: 0 });
+    expect(regicidePrepWants(11, (id) => (id === 3219 ? 1 : 0)).get(REGICIDE_PREP_ITEMS.coal)).toBe(0);
+});
+
+test('the made parts go to the quest in the pack, and a stop in Falador or Rimmington banks there', () => {
+    expect(regicideHandOver(11, { 3214: 1, 3220: 2, 3215: 1, 3224: 1, 3228: 1, 453: 8 })).toEqual([
+        { id: 3214, amount: 1 }, { id: 3220, amount: 2 }, { id: 3215, amount: 1 }, { id: 3224, amount: 1 }, { id: 3228, amount: 1 }]);
+    expect(regicideHandOver(1, { 3228: 1 })).toEqual([]);
+    const at = (worldX: number, worldZ: number, level = 0) => ({ worldX, worldZ, level });
+    const falador = { x: 2946, z: 3368, level: 0 }, ardougne = { x: 2655, z: 3283, level: 0 };
+    expect([at(2927, 3211), at(2974, 3369)].map((p) => regicidePrepBank(11, p))).toEqual([falador, falador]);
+    // Ardougne after its teleport, Tirannwn, the pass and the temple cavern: the crossing starts in West Ardougne.
+    expect([at(2660, 3300), at(2238, 3181), at(2464, 9677), at(2173, 4725, 1)].map((p) => regicidePrepBank(11, p))).toEqual(Array(4).fill(ardougne));
+    expect([regicidePrepBank(10, at(2927, 3211)), regicidePrepBank(0, undefined)]).toEqual([ardougne, ardougne]);
 });
 
 test('buildRegicidePrepPlan plans the quest pestle and spade only when the bank has none', () => {

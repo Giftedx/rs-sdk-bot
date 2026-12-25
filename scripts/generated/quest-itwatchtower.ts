@@ -14,7 +14,7 @@
 //    closed pockets reached only by their scripted crossings. The two Gu'Tanoth gates are walls for the walk planner.
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest, readQuestJournalStage, type PlanToken } from './quest-lib';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { itwatchtowerDirectFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
+import { itwatchtowerBrewed, itwatchtowerDirectFrom, itwatchtowerHeld, itwatchtowerJournalStage, itwatchtowerOgreTasks, type WatchtowerOgreTasks } from '../../packages/workers/src/quest/resume';
 import { nextWatchtowerShamanWaypoint } from '../../packages/workers/src/quest/watchtower-prep';
 import {
     buyFromNpcShop,
@@ -274,7 +274,10 @@ try {
         await talk('wizard start', N.wizard, [/what's the matter/i, /spell doesn't work/i, /can I be of help/i], () => seen(/try searching the surrounding area/i, m));
         q.milestone(1);
     }
-    if (FROM < 11) {
+    // The wizard (10) and the lever (11) ask for the four crystals in the pack: with them held, the enclave is done.
+    const crystalsHeld = FROM === 10 && itwatchtowerHeld(11).every(id => q.has(id));
+    const brews = !itwatchtowerBrewed(FROM, id => q.cnt(id));
+    if (FROM < 11 && !crystalsHeld) {
         if (FROM < 2) {
             // 2. The bush north of the tower: fingernails (stage 1 only).
             await toGround();
@@ -365,7 +368,7 @@ try {
             await talk('grew tooth', N.grew, [], () => q.has(O.part2) && q.has(O.c1));
         }
         // The potion needs jangerberries: a resumed run past Grew still crosses for the island spawn when none is held.
-        if (FROM < 10 && !q.has(O.berries)) {
+        if (brews && !q.has(O.berries)) {
             await islandIn();
             await q.waitUntil(() => (q.st()?.groundItems ?? []).some((i: any) => i.id === O.berries), 30);
             await pickup('island berries', O.berries);
@@ -541,7 +544,8 @@ try {
         }
 
         // 18. Wizard (=9), brew the potion (guam on water, berries on it, the bones used last: ogre_potion.rs2), give it (=10).
-        if (FROM < 10) {
+        // A run from 10 with the potion lost brews again.
+        if (brews) {
             await toTop();
             m = mark();
             if (FROM < 9) await talk('wizard potion', N.wizard, [], () => seen(/brushing up herblore and magic/i, m));

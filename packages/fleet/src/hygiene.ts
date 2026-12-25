@@ -41,6 +41,7 @@ export const PROTECTED_STOP_FLAGS: ReadonlySet<string> = new Set([
     'unloadme',
     'all',
     'session-recovery',
+    'housekeeping',
     ...RESERVED_ACCOUNTS.map(a => a.toLowerCase()),
 ]);
 

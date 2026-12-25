@@ -1527,12 +1527,14 @@ test('pray-finish keeps a dragon bone only until Watch Tower is complete', async
     const wt = PLAN_ROWS.watchtower as Steps;
     expect(wt.steps[0]!.text).toBe(WATCHTOWER_ARROW_STEP);
     expect(wt.steps[3]!.text).toBe(WATCHTOWER_DRAGON_BONE_STEP);
-    expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536]);
-    expect(wt.steps[3]!.skipIfOwnedIds).toEqual([536]);
+    // Toban takes the bone and gives relic part 2375 for it (toban.rs2:39-41): with the part held he needs no bone.
+    expect(wt.steps[0]!.skipIfOwnedIds).toEqual([536, 2375]);
+    expect(wt.steps[3]!.skipIfOwnedIds).toEqual([536, 2375]);
     const rangeDone = (id: number) => parseStatusView({ name: 'Iron', skills: [{ name: 'Ranged', xp: 1047400 }], bank: [{ id, count: 1 }] }, 'Iron');
     const prep = (id: number) => wt.steps.slice(0, 4).filter(s => stepDecision(s, rangeDone(id)).run).map(s => s.text);
     const ranged = (PLAN_ROWS['ranged-dragons'] as Steps).steps;
     expect(prep(536)).toEqual([]);
+    expect(prep(2375)).toEqual([]);
     expect(prep(861)).toEqual([WATCHTOWER_ARROW_STEP, WATCHTOWER_DRAGON_BONE_STEP]);
     expect(prep(72)).toEqual(prep(861));
     expect(prep(1513)).toEqual([WATCHTOWER_ARROW_STEP, ranged[1]!.text, WATCHTOWER_DRAGON_BONE_STEP]);

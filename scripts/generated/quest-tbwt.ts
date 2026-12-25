@@ -10,7 +10,8 @@
 //    karambwan-poisoned spear (tbwt_tamayu.rs2:58-132); the killing hunt; he skins a monkey corpse (:32-57).
 //  - Kp spear: raw karambwan on a fire comes out poorly cooked before the final reward (cooking.rs2:36-50), the pestle
 //    makes poisonous paste, the paste goes on the iron spear (weapon_poison.rs2:10-13).
-//  - Monkey corpse: a monkey killed after the start drops one; it dodges melee (monkey.rs2:97-170), so Fire Strike.
+//  - Monkey corpse: a monkey killed after the start drops one; it dodges melee (monkey.rs2:97-170), so the bow or Fire
+//    Strike.
 //  - Tiadeche (2905,3115) lives north of the Karamja stepping stones (2925,2948-2950): the loaded vessel, "No", and he
 //    asks for a manual (tbwt_tiadeche.rs2:65-164); later the manual from Tinsay completes him.
 //  - Lubufu (2770,3169): two talks, 20 raw karambwanji (small net, Holy Lake), three questions, apprentice
@@ -23,6 +24,7 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
 import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
+import { ARROWS, BOWS, rangedKit } from '../../packages/core/src/gather';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
@@ -733,7 +735,7 @@ try {
             ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
             ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
-            ITEM.staffFire, ...meleeInPack(), 772, 562, ITEM.nature,
+            ITEM.staffFire, ...meleeInPack(), ...BOWS, ...ARROWS, 772, 562, ITEM.nature,
             ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
         if (!early && !q.has(ITEM.vessel)) {
@@ -840,6 +842,7 @@ try {
         await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, spId), () => !!heldKpSpear(), 6, 3);
     }
     if (!q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
+        if (q.has(ITEM.nature)) await ensureFireStaff();
         if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
             await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
                 () => q.has(ITEM.burntJogre), 6, 4);
@@ -897,34 +900,39 @@ try {
     }
     q.milestone('kit');
 
-    // 3. A monkey corpse with Fire Strike: one locked target; 3 casts with no Magic XP = no line of sight, next monkey.
-    await ensureFireStaff();
+    // 3. A monkey corpse with the bow, or with Fire Strike: one locked target; 3 tries with no XP = no line of sight, next
+    // monkey.
+    const armed = () => [...q.inv(), ...(q.s.sdk.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
+    const shoot = rangedKit(armed()) !== null, xpOf = shoot ? 'Ranged' : 'Magic';
+    if (!shoot) await ensureFireStaff();
     await q.walk('to monkeys', [{ ...T.monkeys, tol: 4 }]);
     {
-        const skip = new Set<number>();
-        let target = -1, tCasts = 0, tXp = q.xp('Magic'), last = -100;
+        const skip = new Set<number>(), seekFrom = q.T();
+        let target = -1, tCasts = 0, tXp = q.xp(xpOf), last = -100;
         for (let t = 0; t < 250 && !q.has(ITEM.corpse); t++) {
             await q.guard('monkey');
             const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12 && canLootDrop(i));
             if (g && await tryPickup(g, () => q.has(ITEM.corpse), 12)) { break; }
-            if (!q.has(ITEM.mind) && q.T() - last >= 8) await q.fail('monkey: out of mind runes');
+            if (q.T() - last >= 8 && !armed().some(i => shoot ? ARROWS.includes(i.id) : i.id === ITEM.mind)) await q.fail(`monkey: out of ${shoot ? 'arrows' : 'mind runes'}`);
             const combat = (q.pos() as any)?.combat;
             const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
             const all = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 132);
             let n = all.find((k: any) => k.index === target);
             if (!n && target >= 0) { target = -1; await q.waitTicks(2); continue; }
-            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp('Magic'); } }
+            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp(xpOf); } }
             if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
-            if (tCasts >= 3 && q.xp('Magic') === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} casts, no xp`); skip.add(target); target = -1; continue; }
+            if (tCasts >= 3 && q.xp(xpOf) === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} ${shoot ? 'shots' : 'casts'}, no xp`); skip.add(target); target = -1; continue; }
             if (q.T() - last >= 5) {
                 last = q.T();
                 tCasts++;
                 const mSp = hasFire() && q.cnt(ITEM.air) >= 2 ? FIRE_STRIKE : WIND_STRIKE;
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
+                if (shoot) await q.attackNpc(n, { keepTarget: true });
+                else await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
             }
             await q.waitTicks(1);
         }
         if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
+        console.log(`TBWT_MONKEY ${JSON.stringify({ by: shoot ? 'bow' : 'strikes', ticks: q.T() - seekFrom })}`);
     }
     q.milestone('corpse');
     }
@@ -958,7 +966,7 @@ try {
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
     if (!q.has(ITEM.vessel) || q.inv().length >= 27) {
         const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
-            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), 772,
+            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), ...BOWS, ...ARROWS, 772,
             ...(q.has(ITEM.vessel) ? [ITEM.air, ITEM.mind, ITEM.fire, 562, ITEM.nature] : [])]);
         await drop('before fishing', keepFish);
     }
