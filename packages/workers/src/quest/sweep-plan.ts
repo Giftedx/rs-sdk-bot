@@ -2704,7 +2704,7 @@ export function withOwnedWeapon(
     return out;
 }
 
-// Top-level quest shortages already subtract inventory. A nested spawn request is a recipe quantity
+// Top-level quest shortages already subtract inventory. A nested request for a spawn, a plant or an ore is a recipe quantity
 // instead. Retain its packed inputs through banking, withdraw any remaining count already held in an
 // open bank (beyond questWithdraw), and spend each owned copy at most once.
 export function creditSpawnInputs(
@@ -2719,7 +2719,7 @@ export function creditSpawnInputs(
     const keep = new Set<number>();
     const withdraw: Item[] = [];
     const remaining = gathers.flatMap(g => {
-        if (g.how !== 'spawn' || need.has(g.id)) return [g];
+        if (!(g.how === 'spawn' || g.how === 'pick' || g.how === 'mine') || need.has(g.id)) return [g];
         const pAvail = packLeft.get(g.id) ?? countItems(pack, g.id);
         const fromPack = Math.min(g.count, pAvail);
         if (fromPack > 0) {

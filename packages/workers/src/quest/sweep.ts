@@ -2527,8 +2527,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const training = questSkillTraining(quest, skill);
             if (training) gather.tools.push(...training.tools);
-            // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits.
-            if (gather.gathers.some((g) => g.how === 'mine') && gather.tools.length <= 16) {
+            // Bring owned knife + 1 normal log for 3-tick mining reset when pack space permits. One or two ores take one or
+            // two rolls, and the cut log is then missed by a later step.
+            if (gather.gathers.some((g) => g.how === 'mine' && g.count > 2) && gather.tools.length <= 16) {
                 const ownedToolCount = (id: number) => countItems(pack(), id) + countItems(rows(), id);
                 if (ownedToolCount(946) > 0 && ownedToolCount(1511) > 0) {
                     if (!gather.tools.some((t) => t.id === 946)) gather.tools.push({ id: 946, count: 1 });
