@@ -74,7 +74,7 @@ test('a drop fight restores a broken attack and picks up the drop without period
  let tick=0, held=false;
  const clicks:number[]=[];
  const result=await fightForDrop({
-  tick:()=>tick, worn:()=>[], pack:()=>[], level:()=>1,
+  tick:()=>tick, worn:()=>[], pack:()=>[], ranged:()=>1, magic:()=>1,
   target:()=>({index:0,id:13}),
   engaged:n=>engaged(n,{inCombat:tick!==7,targetType:'npc',targetIndex:0},[],tick),
   drop:()=>tick>=12?{x:1,z:1,id:1591}:undefined, held:()=>held,
