@@ -56,6 +56,17 @@ test('a worker that logs in again and again hides its sessions: the line of its 
     expect(countedTicks(read([head('01:00:00', 'plan-09'), 'RETRY_SAFE_STOP attempt=1 RESULT fail login: Error: paused', ''].join('\n')))).toBe(0);
 });
 
+test('the log tells the kills of each hunt for a drop: those of a quest, and those of a fighter', () => {
+    const fighter = (held: boolean) => `RESULT ${held ? 'ok' : 'fail'} ticks=1467 kills=85 looted=1 bankTrips=2 walkTicks=261 hp=57 targetMet=${held} maximum=600 until=fire talisman held=${held} endTicks=0`;
+    const { hunts } = read([
+        head('01:00:00', 'plan-34'), 'QUEST_SWEEP_KILLS {"item":288,"fights":69,"kills":66,"drops":3,"ticks":782}', fighter(false), fighter(true),
+        // The step line says the result again. A fight with no item to wait for is no hunt, and a cut line tells nothing.
+        `PLAN_ROW_STEP {"step":"scripts/aio-fighter.ts","result":"${fighter(true)}"}`, 'RESULT ok ticks=500 kills=40 looted=9 bankTrips=0 walkTicks=10 hp=57 targetMet=true maximum=40', 'QUEST_SWEEP_KILLS {"item":288,"kil', '',
+    ].join('\n'));
+    // The walk of a fighter is no part of the hunt: it takes as long for 5 kills as for 85.
+    expect(hunts).toEqual([{ item: 288, kills: 66, drops: 3, ticks: 782 }, ...[0, 1].map(drops => ({ item: 'fire talisman', kills: 85, drops, ticks: 1_206 }))]);
+});
+
 test('a board that a later row completed adds no missed ticks to the clock', () => {
     const boards = [{ time: 78_000, end: 77_000, ticks: 7_000 }, { time: 179_000, end: 105_000, ticks: 3_000 }, { time: 120_100, end: 119_000, ticks: 5_000 }];
     expect(missedTicks(boards)).toEqual([1_000, 1_100]);
@@ -482,7 +493,7 @@ test('the race has the best clean pass of each row, and the rows that cost a run
             'RaceTest  the rows that cost the most board ticks (ticks over our best clean pass, without drop luck, x open boards)',
             '      2,640  Waterfall Quest                         626 ticks, 120 over Best (506), 22 boards open: waterfall',
             "        880  Cook's Assistant                        340 ticks, 40 over Best (300), 22 boards open: cooks-assistant",
-            'The best clean pass of each row, all together: 1,012 ticks',
+            'The best clean pass of each row, all together: 1,012 ticks. A row with no such pass is in no list: bun scripts/ironman-live-run/stage-table.ts <account> shows each stage',
         ]);
         expect(lostText(race)).toContain('Best  no row took more ticks than our best clean pass\n');
         expect(lostText(race, 'Nobody')).toBe(raceText(race, 'Nobody'));
