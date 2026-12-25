@@ -14,8 +14,8 @@ import { RANGED_30_ARROWS, RANGED_30_ARROW_STEP, assertStageGuards, stageProfile
 import { planErrandRows } from './errand-stack';
 import { IRONMAN_PLAN_STAGES } from '../measure/route-cases';
 import { buildSkillerAndWorkerCases } from '../measure/skiller-bench-cases';
-import { CHAELDAR_MIN_COINS } from '../../packages/workers/src/combat/slayer-training';
-import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, SLAYER_LAW_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
+import { CHAELDAR_MIN_COINS, DRAGON_DAGGER_COINS } from '../../packages/workers/src/combat/slayer-training';
+import { SLAYER_MIRROR_COINS, SLAYER_RESUME_COINS, SLAYER_LAW_COINS, SLAYER_DAGGER_COINS, FIRE_STAFF_PRICE, ZAFF_FIRE_STAFF_PRICE, KNIGHT_COINS_PER_TICK, abortWatch, alchToLevel, coinFarmStep, forgingSupplyForRow, legendsFourthPick, parseStatusView, purchaseCost, rowFundingBank, rowIdle, stepDecision, stepResultOk, superheatLundailLeave, superheatLundailLeaveNow, superheatNatureStep, superheatNatures, sweepQuestName, upcomingChainSweeps, type AccountView } from './plan-row-live';
 import { shelfCostSpan, simulateIronmanSchedule } from '../../packages/planner/src/ironman-schedule';
 import { planSmithFurnaceLoop } from '../../packages/workers/src/bank-artisan/smithing';
 import { shopFinishOk } from '../../packages/workers/src/market/shop-buy';
@@ -969,9 +969,13 @@ describe('the row runner rules', () => {
         expect(coinFarmStep(purchaseCost('slayer-99', 55_000, live), live)).toBeNull();
         expect(purchaseCost('slayer-99', 55_000, at(28_300, true, 0, true))).toBe(SLAYER_RESUME_COINS);
         expect(SLAYER_RESUME_COINS).toBe(CHAELDAR_MIN_COINS);
-        // A row that did not start, and one that stopped before the dagger, keep the planner's cost.
-        expect(purchaseCost('slayer-99', 55_000, at(0, true, 20_420))).toBe(55_000);
+        // A row that stopped before the dagger keeps the planner's cost. One that owns the dagger before its first task buys the rest.
         expect(purchaseCost('slayer-99', 55_000, at(28_300, false, 20_420))).toBe(55_000);
+        expect(SLAYER_DAGGER_COINS).toBe(DRAGON_DAGGER_COINS);
+        expect(purchaseCost('slayer-99', 55_000, at(0, true, 20_420))).toBe(55_000 - DRAGON_DAGGER_COINS);
+        // The start of extra:slayer-row-before-runecraft: 5,000 coins call the sale of the spare gear, and its 28,435 stop the farm.
+        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, at(0, true, 5_000)), at(0, true, 5_000))).toMatchObject({ short: 19_500 });
+        expect(coinFarmStep(purchaseCost('slayer-99', 55_000, at(0, true, 32_495)), at(0, true, 32_495))).toBeNull();
         // With the laws of the row owned, the coins for them are spent.
         const laws = (n: number) => parseStatusView({ name: 'Solo', skills: [{ name: 'Thieving', xp: XP_99 }], inventory: [{ id: 563, name: 'Law rune', count: n }], bank: [{ id: 995, name: 'Coins', count: 40_000 }] }, 'Solo')!;
         expect(purchaseCost('slayer-99', 55_000, laws(27))).toBe(55_000);
