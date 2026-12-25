@@ -633,6 +633,9 @@ try {
         // 4. West over the 3 crossings: the last one spawns a Tyras guard at stage 8 (quest_regicide.rs2:464-466,602-610);
         // its death sets 9 (tyras_guard.rs2:36-42). He comes once and stays 500 ticks. A run that finds him gone meets the
         // guard of the Tyras camp instead: he stands by the crossing there, which spawns one at each stage below 9 (:397-405).
+        // The safe stop of a session casts a teleport out of a fight, and only the pass leads back here. So a planned stop
+        // waits for the end of this fight (packages/core/src/stop-hold.ts).
+        const stop = done(9) ? undefined : await q.holdStop();
         if (!goesOn || !done(9)) await tw('to old camp crossing', LEG.TAR_G);
         // Several npc types share the name "Tyras guard". The death of the old camp guard (1200) or the camp guard (1203) counts.
         const guard = () => (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 1200 || n.id === 1203).sort((a: any, b: any) => a.distance - b.distance)[0];
@@ -641,11 +644,13 @@ try {
             await kill(label, guard, true);
             guardDead = true;
             q.milestone(9);
+            await stop?.safePoint();
+            stop?.release();
             await q.waitTicks(2);
         };
         if (!guardDead) {
             await q.waitUntil(() => !!guard(), 6);
-            if (guard() || part !== 'tirannwn 1') await fightGuard('old camp guard');
+            if (guard()) await fightGuard('old camp guard');
         }
         if (!done(10)) {
             // 5. Through the tripwire and 3 crossings north to the Tyras camp; its crossing sets 10 (:467-471); back out.
