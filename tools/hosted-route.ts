@@ -7,7 +7,7 @@
 //   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
 //           account of the run that it hydrates from.
 //   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
-//           --probe <next row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
+//           --probe <present row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
@@ -349,7 +349,7 @@ if (import.meta.main) {
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
   const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
   const liveGoods = has('--live-goods');
-  if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <next row>..<last row> --hydrate-run <run id>"');
+  if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <present row>..<last row> --hydrate-run <run id>"');
   const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
   const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : '', goods && `--goods ${goodsId(goods)}`].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
