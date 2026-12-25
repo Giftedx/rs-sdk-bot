@@ -674,6 +674,11 @@ test('teleport fallback uses walkTo when spell cannot be cast and keeps teleport
    await q.attack({ index: 9, optionsWithIndex: [{ text: 'Attack', opIndex: 1 }] });
    assert.deepEqual(directActions, sent);
   }
+  // The server keeps the target of an empty bow, so the fight must click again.
+  player = { ...player, combat: { inCombat: true, targetType: 'npc', targetIndex: 9 } };
+  assert.deepEqual([q.engaged({ index: 9 }), q.engaged({ index: 9 })], [false, true]);
+  equipment = [bow];
+  assert.equal(q.engaged({ index: 9 }), false);
   await q.dispose();
   console.log('TELEPORT_WALKTO_VERIFIED');
  } finally {

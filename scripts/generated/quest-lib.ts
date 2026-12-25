@@ -772,7 +772,8 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const checkEngagement = createQuestEngagement();
     const engaged = (n: DropFightTarget) => {
         const state = s.sdk.getState();
-        return checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
+        // An empty bow keeps its target and gives no blow.
+        return !emptyBow(s.sdk.getEquipment?.() ?? []) && checkEngagement(n, state?.player?.combat, state?.combatEvents ?? [], s.tick());
     };
     const inv = (): any[] => st()?.inventory ?? [];
     const hp = (): number => s.sdk.getSkill('Hitpoints')?.level ?? 0;
