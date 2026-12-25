@@ -111,6 +111,10 @@ export const cannonRunes = (legsCast: boolean): { law: number; air: number; wate
 /** True when the pack pays a teleport to the commander on top of the runes of `need`. */
 export const castsToCommander = (held: { law: number; air: number; water: number }, need: { law: number; air: number; water: number }, tiles: number): boolean =>
     tiles > 250 && held.law >= need.law + FAR_CAST.law && held.air >= need.air + FAR_CAST.air && held.water >= need.water + FAR_CAST.water;
+// Where talk() walks before its click. The double gate at 2567-2568,3458 shuts by itself. Then the commander is in view
+// from the tower side, but no route leads to him, and the client sends nothing. walkPath opens the gate on the way.
+export const talkApproach = (person: { reachable?: boolean } | undefined, home: { x: number; z: number }): { x: number; z: number; tol: number } | undefined =>
+    !person ? { ...home, tol: 6 } : person.reachable === false ? { ...home, tol: 1 } : undefined;
 export const runeBankFor = (x: number, z: number, lawgof: { x: number; z: number }): { x: number; z: number } | undefined => {
     const d = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
     const at = { x, z };
@@ -311,7 +315,8 @@ try {
     const talk = async (label: string, re: RegExp, pats: RegExp[], ok: () => boolean, maxTicks = 60, home = LAWGOF, skip?: ReadonlySet<number>): Promise<void> => {
         for (let i = 0; i < 3; i++) {
             await guard(label);
-            if (!npc(re)) await walk(`${label} approach`, [{ x: home.x, z: home.z, tol: 6 }]);
+            const approach = talkApproach(npc(re), home);
+            if (approach) await walk(`${label} approach`, [approach]);
             const n = npc(re);
             if (!n) await fail(`${label}: no npc ${re}`);
             watch.arm(8 * 25 + maxTicks);

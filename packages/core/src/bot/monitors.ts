@@ -168,18 +168,32 @@ export function attachStandWatch(
 /** What a kitten makes its owner say (server script quest_fluffs/scripts/pet.rs2). No other server script says it. */
 const KITTEN_SAYS = /^I think it(?:'s (?:hungry|really hungry|feeling lonely)| wants some attention)[.!]$/;
 
+/** The open box is a kitten's. It belongs to no script. */
+export const kittenBoxOpen = (box: { isOpen?: boolean; allComponents?: readonly { text: string }[] } | null | undefined): boolean =>
+    !!box?.isOpen && (box.allComponents ?? []).some(c => KITTEN_SAYS.test(c.text));
+
 /**
  * Answers the box of a kitten on the tick that shows it. Gertrude's Cat leaves a kitten that follows the account, and a
  * timer opens its box at any time. While the box is open the server holds each click on the world, each fight and each
  * quest end, and the script waits for an answer that does not come. After the answer the server runs the held click.
+ * `getDialog` shows no box meanwhile: a step that waits for the page of an NPC took the kitten's box for it, sent no
+ * click, and the quest went on without its talk (Filliman in Nature Spirit).
  */
-export function attachKittenBox(s: Pick<Session, 'onTick' | 'tick' | 'direct'> & { sdk: Pick<Session['sdk'], 'getState'> }): void {
+export function attachKittenBox(
+    s: Pick<Session, 'onTick' | 'tick' | 'direct'> & { sdk: Pick<Session['sdk'], 'getState'> & Partial<Pick<Session['sdk'], 'getDialog'>> },
+): void {
+    const { sdk } = s;
+    const read = sdk.getDialog;
+    if (read) sdk.getDialog = () => {
+        const box = read.call(sdk);
+        return kittenBoxOpen(box) ? null : box;
+    };
     let page = '', sentAt = 0;
     s.onTick(() => {
-        const box = s.sdk.getState()?.dialog;
+        const box = sdk.getState()?.dialog;
         if (!box?.isOpen || !box.pageId || !box.options[0]) return;
         if (box.pageId === page && s.tick() - sentAt < 4) return;
-        if (!(box.allComponents ?? []).some(c => KITTEN_SAYS.test(c.text))) return;
+        if (!kittenBoxOpen(box)) return;
         page = box.pageId;
         sentAt = s.tick();
         const { index, componentId } = box.options[0];

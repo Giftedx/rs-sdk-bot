@@ -606,6 +606,9 @@ export async function leaveFortress(
     return out ? { ok: true } : { ok: false, detail: `fortress front 3016,3512,0 unobserved at ${where()}` };
 }
 
+// The raft (loc 2849) at the hideout end drifts back to 2567,9680 at the cave mouth, where the stairs are
+// (quest_hazeelcult.rs2:11-16). No walk leads over the water.
+const HAZEEL_HIDEOUT_RAFT = { x: 2606, z: 9693 } as const;
 const inHazeelCave = (p: { worldX: number; worldZ: number; level: number }) =>
     p.level === 0 && p.worldX >= 2555 && p.worldX <= 2625 && p.worldZ >= 9655 && p.worldZ <= 9705;
 
@@ -622,6 +625,13 @@ export async function leaveHazeelCave(
     const p = pos();
     if (!p || !inHazeelCave(p)) return { ok: true };
     const log = (step: string, ok: boolean) => console.log(`QUEST_SWEEP_HAZEEL_CAVE ${JSON.stringify({ step, ok, at: where() })}`);
+    if (p.worldX > 2585) {
+        await approach([{ x: HAZEEL_HIDEOUT_RAFT.x, z: HAZEEL_HIDEOUT_RAFT.z - 1, level: 0 }]);
+        await s.direct({ type: 'interactLoc', ...HAZEEL_HIDEOUT_RAFT, locId: 2849, optionIndex: 1, reason: 'SDK' });
+        const back = await waitUntil(s, () => (pos()?.worldX ?? Infinity) <= 2585, { timeoutTicks: 20 });
+        log('hideout raft', back);
+        if (!back) return { ok: false, detail: `hazeel hideout raft to 2567,9680,0 unobserved at ${where()}` };
+    }
     const foot =
         (await approach([{ x: 2570, z: 9682, level: 0 }])).ok &&
         (() => {
