@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import type { IronmanActivity, PlacedIronmanStep } from '../packages/planner/src/ironman-schedule';
-import { calibrateRow, chainCalibrations, parseChainRows, practiceTicks } from './ironman-calibrate';
+import { xpForLevel } from '../packages/core/src/xp-curve';
+import { LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
+import { calibrateRow, chainCalibrations, closingRows, parseChainRows, practiceTicks } from './ironman-calibrate';
 
 const line = (seed: number, row: string, ticks: number, cached = false) =>
     `route-chain s${seed}\tRun\t2026-01-01T00:00:00Z ROUTE_CHAIN_ROW ${JSON.stringify({ seed, segment: '00-start', cached, row, ticks, carried: true, logins: 1 })}\r`;
@@ -14,6 +16,15 @@ test('parseChainRows reads the ROUTE_CHAIN_ROW lines of each seed in log order',
 test('practiceTicks takes the mean of the seeds that ran a row', () => {
     const rows = parseChainRows([line(7, 'a', 100), line(8, 'a', 111), line(9, 'a', 9_000, true), line(7, 'b', 5)].join('\n'));
     expect(practiceTicks(rows)).toEqual({ a: 106, b: 5 });
+});
+
+test('closingRows takes the first row at which a board is complete, and the middle one of the seeds', () => {
+    const full = xpForLevel(99);
+    const state = (row: string, herblore: number, qp = 0) => `STAGE_STATE ${JSON.stringify({ stage: `plan-07-${row}`, account: 'x', qp, skills: { Herblore: herblore, Slayer: 5 } })}`;
+    const seed = (...at99: number[]) => ['legends', 'druids', 'last'].map((row, i) => `noise\n${state(row, at99.includes(i) ? full : full - 1, i === 2 ? LIVE_MAX_QP : 0)}\r\n`).join('');
+    // Herblore closes at druids in one seed and at legends in two. A seed that stopped early has no word on the last boards.
+    expect(closingRows(new Map([[9, seed(0, 1, 2)], [10, seed(1, 2)], [11, seed(0, 1, 2)], [12, state('legends', 0)]]))).toEqual({ herblore: 'legends', questpoints: 'last' });
+    expect(closingRows(new Map([[9, 'STAGE_STATELESS {']]))).toEqual({});
 });
 
 test('calibrateRow: realistic is the mean seed work over the plan work, floor the least, after the plan travel', () => {

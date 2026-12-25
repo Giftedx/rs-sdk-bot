@@ -11,7 +11,7 @@ The other accounts hunt specialist rank 1s, supply the main account, and fight i
 ## See the race
 
 ```
-bun tools/race.ts                 # every live run: ahead of rank 1 or behind, clock, stage, next boards
+bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
 bun tools/race.ts DeadHaggis      # all 22 splits of one run, live or finished
 bun packages/dashboard/server.ts  # the dashboard, at http://127.0.0.1:3100
 ```

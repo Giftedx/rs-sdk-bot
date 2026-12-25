@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, BOARD_COUNT, finishedRun, overallTarget, raceRun, rowTitle, type PlannedRow, type RunInput } from '../src/race-splits';
+import { bestRun, BOARD_COUNT, finishedRun, overallTarget, raceRun, rowTitle, usualMiss, type PlannedRow, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -36,9 +36,9 @@ describe('race splits', () => {
         const s = snapshot({ winner: all(10), half: { [first]: 5 } }, { Legacy: 20 });
         s.others![0]!.name = 'legacy';
         expect(BOARD_COUNT).toBe(22);
-        expect(finishedRun(s, 'Winner')?.score).toBe(220);
+        expect(finishedRun(s, 'Winner')).toMatchObject({ score: 220, rank: 1 });
         expect(finishedRun(s, 'half')).toBeNull();
-        expect(finishedRun(s, 'Legacy')?.score).toBe(440);
+        expect(finishedRun(s, 'Legacy')).toMatchObject({ score: 440, rank: null });
         expect(finishedRun(null, 'Winner')).toBeNull();
         expect(bestRun([finishedRun(s, 'Legacy')!, finishedRun(s, 'Winner')!])?.account).toBe('Winner');
         expect(bestRun([])).toBeNull();
@@ -73,6 +73,37 @@ describe('race splits', () => {
         const run = raceRun(input({ order: rows, current: null }), snapshot({}), null);
         expect(split(run, 'questpoints')).toMatchObject({ state: 'next', ticks: 200 });
         expect(split(run, first)).toMatchObject({ state: 'open', ticks: 500 });
+    });
+
+    test('the place of a stage counts the rows that passed, also when a row before it waits', () => {
+        const run = (passed: string[], row: string) => raceRun(input({ passed: new Set(passed), current: { row, ticks: 0, idlePct: null } }), snapshot({}), null).stage;
+        expect(run(['a'], 'c')).toMatchObject({ place: 2, of: 3 });
+        expect(run(['a', 'c'], 'b')).toMatchObject({ place: 3, of: 3 });
+        // A row that plays again counts once.
+        expect(run(['a', 'b'], 'b')).toMatchObject({ place: 2, of: 3 });
+    });
+
+    test('Overall is finished when the 20 skills are, before the hiscores show it and with Quest Points open', () => {
+        const settled: Record<string, number> = Object.fromEntries(skills.map((id, i) => [id, 100 + i]));
+        const run = raceRun(input({ settled }), snapshot({ winner: all(400) }), null);
+        expect(split(run, 'overall')).toMatchObject({ state: 'done', ticks: 119 });
+        expect(run).toMatchObject({ done: 21, open: 1, miss: null, toBeat: -281 });
+        const { [first]: _, ...without } = settled;
+        expect(split(raceRun(input({ settled: without }), snapshot({}), null), 'overall').state).not.toBe('done');
+    });
+
+    test('a forecast has the usual miss of its part of the run', () => {
+        const misses = [0, 0.49, 0.5, 0.74, 0.75, 1, 1.2].map(share => usualMiss(share * 1_000, 1_000));
+        expect(misses).toEqual(misses.toSorted((a, b) => b - a));
+        expect(new Set(misses).size).toBe(3);
+        expect(raceRun(input(), snapshot({}), null).miss).toBe(usualMiss(150, 600));
+        // A plan that does not finish every skill gives no Overall forecast.
+        expect(raceRun(input({ order: order.slice(0, 2) }), snapshot({}), null).miss).toBeNull();
+    });
+
+    test('a run names the source of its ticks and the rows that wait', () => {
+        expect(raceRun(input(), snapshot({}), null)).toMatchObject({ source: null, waiting: [] });
+        expect(raceRun(input({ source: 'practice run 7', waiting: ['A waits.'] }), snapshot({}), null)).toMatchObject({ source: 'practice run 7', waiting: ['A waits.'] });
     });
 
     test('a stage over its plan adds no negative time, and a row played early leaves the rows before it to play', () => {

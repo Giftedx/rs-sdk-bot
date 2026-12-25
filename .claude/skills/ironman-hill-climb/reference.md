@@ -80,12 +80,13 @@ Custom-order and public-plan rehearsal runs are labelled `Rehearsal ...` and do 
 |---|---|---|
 | 1 | `bun packages/planner/src/scout-cli.ts --out=<all> --ironman-out=<im> [--max-age-ms=N] [--fresh-account=<name>] [--dry-run]` | Refresh all-players and official Iron Man hiscore snapshots. |
 | 1 | `bun packages/planner/src/ironman-cli.ts [snapshot] --mode=realistic\|floor --order --levers [--json] [--candidates] [--no-seed] [--write-seed] [--account <name> --keep <n> [--status <file> \| --from-new] \| --next] [--write-account] [--public-measurements=<file>] [--all-players]` | Score guide against optimized order: board-tick sum, Overall, QP, rank sum, evidence, and levers. |
-| 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `tools/now.ts` (live ranks and projected rival finishes). |
-| 1, 7 | `tools/ironman-now.ts` | Builds live `ironman` account summary lines (stage, ticks vs plan, idle share, owner hold). |
+| 1, 7 | `tools/ironman-boards.ts` | Builds `ironman-boards` lines for `tools/now.ts` (ranks and projected rival finishes of each run in play, from the forecast of `tools/race.ts`). |
+| 1, 7 | `tools/ironman-now.ts` | Builds the `ironman` lines for `tools/now.ts`: stage, ticks vs plan, idle share, owner hold and race splits of each run in play, and one line for a finished run. |
 | 2 | `bun tools/ironman-stage-audit.ts [--account <name>] [--root <checkout>] [--from <n>] [--no-write]` | Offline audit of unpassed plan stages (`source`, `pickup`, `kit`, `ticks`, `bench`, `deadxp`). |
 | 2 | `bun scripts/ironman-live-run/plan-stages.ts` | Prints every stage with workers, `GAP` lines, and `first_gap` (78 stages including `start`, 0 gaps). |
 | 2 | `bun scripts/ironman-live-run/stage-table.ts [--account <name>] [--logs <dir>]` | Per-stage logged-in ticks, XP, and board-ticks across receipts and `scripts/ironman-live-run/stage-logs.ts`. |
 | 2, 6 | `bun tools/ironman-calibrate.ts --run <log> [--run-id <id>] [--write]` | Computes and writes per-row `calibration` factors in `packages/planner/src/ironman-boards.json`. |
+| 2, 6 | `bun tools/ironman-calibrate.ts --run <log> --practice <account> --stages <folder>` | Stores the row ticks and the closing row of each board from a practice run of the account's own order, for the forecast of `tools/race.ts`. |
 | 2 | `bun tools/item-sources.ts [--market <file>] [--owned] [--practice <dir>] [--out <file>]` | Strict item source lookup (`knowledge/item-sources.json`) with content `file:line`. |
 | 2, 4 | `bun tools/gear.ts best <slot> [--weights b:w,...] [--levels k=v,...] [--quests "Q"] [--top N] [--all]` | Ranked wearables for given stats and quest unlocks. |
 | 2 | `bun tools/route-audit.ts [--list] [--limit=N] [--offset=N] [--output=<dir>]` | Offline navigation audit across weak and strong profiles. |
