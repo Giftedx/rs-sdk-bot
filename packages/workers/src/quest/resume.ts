@@ -8,6 +8,7 @@
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
 import { BARCRAWL_CARD, SCORPION_CAGES_WITH_C, barcrawlDoneByCage } from './barcrawl';
+import { MINING_PICKAXES_DESC } from '../gather/tools';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
 
@@ -691,7 +692,27 @@ export function dragonInPlace(
     return onCrandorSurface || inCrandorDungeon ? 15 : undefined;
 }
 
-const SQUIRE_PIE = 2325;
+const SQUIRE_PIE = 2325, SQUIRE_BAR = 2351, SQUIRE_SWORD = 667, SQUIRE_BLURITE = 668;
+// What quest-squire.ts bakes the pie from: the uncooked pie, or the shell, the dish or a burnt pie with the coins for the
+// redberries (3) and the flour (10) of Wydin's shop.
+const SQUIRE_RAW_PIE = 2321, SQUIRE_SHELLS = [2315, 2313, 2329], SQUIRE_SHOP_COINS = 20;
+// The ways of the quest: Varrock, Falador and Port Sarim with the peninsula of Thurgo, but not Karamja, the ice dungeon
+// under his cliff (maps/m46_149.jm2, m47_149.jm2), and the two floors of the castle on the way to Sir Vyvin's cupboard.
+function squireGround(p: { x: number; z: number; level: number }): boolean {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (p.level > 0) return p.level <= 2 && within(2978, 2999, 3330, 3348);
+    return within(2930, 3235, 3185, 3510) || within(2980, 3060, 3120, 3184) || within(2985, 3075, 9540, 9600);
+}
+// In place when the pack holds all that the rest of the quest takes: the pie up to stage 2, and for the sword (6) two iron
+// bars and the blurite ore or a pickaxe to mine it (quest_squire.rs2). With the sword in the pack nothing is left to take.
+export function squireInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    if (stage < 1 || !squireGround(here)) return undefined;
+    if (stage === 6 && held(SQUIRE_SWORD) > 0) return stage;
+    if (held(SQUIRE_BAR) < 2 || !(held(SQUIRE_BLURITE) > 0 || MINING_PICKAXES_DESC.some(id => held(id) > 0))) return undefined;
+    const pie = held(SQUIRE_PIE) > 0 || held(SQUIRE_RAW_PIE) > 0
+        || (SQUIRE_SHELLS.some(id => held(id) > 0) && held(995) >= SQUIRE_SHOP_COINS);
+    return stage >= 3 || pie ? stage : undefined;
+}
 // The Knight's Sword after the squire talk (1) goes to Reldo in the Varrock palace (quest-squire.ts 'to reldo' walks
 // through 3211,3470). The sweep stages there: the pie's prep ends in Varrock (the range at 3221,3497).
 export const SQUIRE_RELDO_ROAD = { x: 3211, z: 3470, level: 0 } as const;
@@ -2191,10 +2212,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     },
     death: { key: 'death', title: /Death Plateau/i, stage: deathJournalStage, complete: 800, from: deathFrom, spent: deathSpent, held: deathHeld },
     haunted: { key: 'haunted', title: /Ernest the Chicken/i, stage: hauntedJournalStage, complete: HAUNTED_COMPLETE, spent: hauntedSpent, held: hauntedHeld },
-    // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151).
+    // Thurgo eats the redberry pie at stage 2 -> 3 (quest_squire.rs2:125-151), and the sword takes the bars at 6.
     squire: {
         key: 'squire', title: /Knight's Sword/i, stage: squireJournalStage, complete: 7,
-        spent: (stage) => (stage >= 3 ? [SQUIRE_PIE] : []), start: squireStart, opener: SQUIRE_OPENER,
+        spent: (stage, count) => (stage < 3 ? [] : stage === 6 && count?.(SQUIRE_SWORD) ? [SQUIRE_PIE, SQUIRE_BAR] : [SQUIRE_PIE]),
+        start: squireStart, inPlace: squireInPlace, opener: SQUIRE_OPENER,
     },
     // Sanfew takes the four enchanted meats at 2 -> 3 (sanfew.rs2:55-64). At 2 an earlier run can have dipped some
     // meats in the cauldron: the sweep withdraws a banked enchanted meat, and quest-druid.ts dips only the others.
