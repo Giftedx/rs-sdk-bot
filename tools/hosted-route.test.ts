@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
+import { accountRunTitle, parseProbeArgs, probeResults, formatGuessSlices, formatProbeRows, probeFailure, readEach, formatParallelSegments, formatSeeds, isRouteRun, parseRouteLog, parseSpeculateLog, pickDispatchedRun, POLL_MS, POLL_SCHEDULE_MS, pollDelayMs, readRouteLog, readRouteLogAsync, readSpeculateLogAsync, refCommit, repoSlug, routeArgsError, routeGuessJobSeed, routeRunTitle, waitForRuns } from './hosted-route';
 import { ROUTES } from '../scripts/measure/route-cases';
 
 test('a hosted probe requires a stage and a prior run, with no chain modifiers', () => {
@@ -234,4 +234,13 @@ test('the rows of a probe stand in one table, and a failed probe shows its finis
   const log = ['setup', 'ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}', 'ROUTE_CHAIN_FAIL 65-slayer-99', 'WORKER_ERROR no coins', 'AUDIT_STAGE {"ok":false}', 'later'].map(line).join('\n');
   expect(probeFailure(log)).toBe('ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}\nROUTE_CHAIN_FAIL 65-slayer-99\nWORKER_ERROR no coins');
   expect(probeFailure([line('ok'), line('error: Probe input mismatch')].join('\n'))).toBe('error: Probe input mismatch');
+});
+
+test('the first log of a run is read alone, because gh stores the logs of the whole run then', async () => {
+  let open = 0;
+  const seen: number[] = [];
+  const read = async (job: number) => { seen.push(open); open++; await Bun.sleep(5); open--; return job * 10; };
+  expect(await readEach([1, 2, 3], read)).toEqual([10, 20, 30]);
+  expect(seen).toEqual([0, 0, 1]);
+  expect(await readEach([], read)).toEqual([]);
 });

@@ -241,6 +241,13 @@ export async function readRouteLogAsync(
   return parseRouteLog(await runGh(['run', 'view', run, '--repo', repo, '--job', String(job), '--log']));
 }
 
+/** Reads one log for each job. The first read runs alone: gh stores the logs of the whole run then, and a second gh that
+ * opens this file too early ends with `opening cache entry: EOF`. */
+export async function readEach<J, L>(jobs: readonly J[], read: (job: J) => Promise<L>): Promise<L[]> {
+  const first = await Promise.all(jobs.slice(0, 1).map(read));
+  return [...first, ...await Promise.all(jobs.slice(1).map(read))];
+}
+
 /** Picks the newest workflow_dispatch run matching `title` created at or after `sinceMs` (descending timestamp/id). */
 export function pickDispatchedRun(
   runs: readonly { id: number; created_at: string; display_title: string }[],
@@ -391,7 +398,7 @@ if (import.meta.main) {
   const allJobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs;
   const probes = allJobs.filter(j => /^route-probe s\d+$/.test(j.name));
   if (probes.length) {
-    const logs = await Promise.all(probes.map(job => ghAsync(['run', 'view', run, '--repo', repo, '--job', String(job.id), '--log'])));
+    const logs = await readEach(probes, job => ghAsync(['run', 'view', run!, '--repo', repo, '--job', String(job.id), '--log']));
     const failed = probes.filter(job => job.conclusion !== 'success');
     for (const job of failed) console.log(`${job.name} ${job.conclusion}\n${probeFailure(logs[probes.indexOf(job)]!)}\n`);
     const rows = probes.flatMap((job, i) => (failed.includes(job) ? [] : [probeResults(logs[i]!, Number(job.name.slice(13)))])).sort((a, b) => a.seed - b.seed);
@@ -415,13 +422,13 @@ if (import.meta.main) {
       });
     if (guessJobs.length) {
       console.log(formatGuessSlices(guessJobs));
-      const logs = await Promise.all(guessJobs.map(async j => {
+      const logs = await readEach(guessJobs, async j => {
         try { return await readSpeculateLogAsync(repo, run, j.id); }
         catch (e) {
           console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
           return [] as SpeculateSegment[];
         }
-      }));
+      });
       const segments = logs.flat();
       const seedsFound = [...new Set(guessJobs.map(j => j.seed))].sort((a, b) => a - b);
       if (segments.length) console.log(formatParallelSegments(segments, seedsFound));
@@ -438,14 +445,14 @@ if (import.meta.main) {
     }
     throw new Error(`run ${run} has no jobs for route ${route}`);
   }
-  const rows = (await Promise.all(jobs.map(async j => {
+  const rows = (await readEach(jobs, async j => {
     const row = { seed: j.seed, conclusion: j.conclusion ?? '?' };
     try { return { ...row, ...(await readRouteLogAsync(repo, run, j.id)) }; }
     catch (e) {
       console.error(`hosted-route: could not read ${j.name}: ${String(e)}`);
       return { ...row, segments: [], result: undefined };
     }
-  }))).sort((a, b) => a.seed - b.seed);
+  })).sort((a, b) => a.seed - b.seed);
   console.log(formatSeeds(rows));
   const totals = rows.map(r => r.result?.ok ? r.result.ticks! : null);
   const ok = totals.filter((t): t is number => t !== null).sort((a, b) => a - b);

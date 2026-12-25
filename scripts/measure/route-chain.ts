@@ -32,6 +32,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, saveClock, saveFingerprint, withIronmanBlock, withSavePlaytime } from '../../packages/core/src/player-save';
 import { floorGB, freeGB, unitsThatFit } from '../../packages/core/src/heavy-admission';
 import { LIVE_TICK_MS } from '../../packages/core/src/websocket-proxy';
+import { writePracticeShops } from '../../packages/core/src/shop-memory';
 import { killTree } from '../../packages/core/src/proc';
 import { BENCH_CASE_GB } from './bench-start-check';
 import { decodeGoods, withGoods } from './live-goods';
@@ -365,6 +366,9 @@ function goodsStart(save: string, seed: number, id: string): string {
   const dir = join(OUT_ROOT, 'probes', `seed-${seed}`), copy = join(dir, `goods-${id}.sav`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(copy, withGoods(readFileSync(save), decodeGoods(process.env.ROUTE_GOODS ?? '', id)));
+  // The empty shops belong to the exact save (shop-memory.ts).
+  const shops = save + '.shops.json';
+  if (existsSync(shops)) writePracticeShops(copy, JSON.parse(readFileSync(shops, 'utf8')).remaining);
   return copy;
 }
 
