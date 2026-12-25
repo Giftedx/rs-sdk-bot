@@ -59,7 +59,6 @@ type LocCfg = { models: string[]; op: boolean; active?: boolean; width: number; 
 const locCfg = new Map<string, LocCfg>();
 type NpcCfg = { hunt?: string; range: number; wander?: number };
 const npcCfg = new Map<string, NpcCfg>();
-const RE_SECTION = /^\[([^\]]+)\]/;
 const RE_KV = /^(\w+)=(.*)$/;
 const RE_MODEL_KEY = /^model\d?$/;
 const RE_OP_KEY = /^op[1-5]$/;

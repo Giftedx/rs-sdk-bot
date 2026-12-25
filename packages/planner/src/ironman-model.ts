@@ -1,6 +1,6 @@
 // Ironman schedule optimizer, FastSim, DAG relocation bounds, and optimization lever ranking.
 // Data loading and deterministic schedule simulation live in ./ironman-schedule so route stages do not load the optimizer.
-import { levelForXp, xpForLevel } from './curve';
+import { levelForXp } from './curve';
 import { RELOG_PENALTY_TICKS, SKILLS, XP99, type Mode } from './haggis/model';
 import {
     BLOCK_SIZES,
@@ -23,8 +23,6 @@ import {
     OptimizationLever,
     STARTING_XP,
     STUN_HOST_MAX_DEAD_SHARE,
-    SimCheckpoints,
-    SimState,
     SpareState,
     TELEPORT_MAGIC_LEVEL,
     EARLY_TELEPORT_MAGIC_LEVEL,
@@ -37,7 +35,6 @@ import {
     START_COINS,
     calibratedWork,
     canExecuteStep,
-    checkpointsOf,
     coinShelves,
     createStartingXp,
     guideStaticOrder,
@@ -48,7 +45,6 @@ import {
     recordCoins,
     shelfCapStart,
     shelfUnitPrice,
-    simCheckpoints,
     simulateIronmanSchedule,
     skillEntries,
     spareState,
@@ -191,260 +187,6 @@ export function slideToFeasible(seed: readonly string[], byId: ReadonlyMap<strin
         for (const [sk, delta] of Object.entries(gained) as [Skill, number][]) xp[sk] += delta;
     }
     return out;
-}
-
-/** The XP each placed step gives, by skill. */
-function xpGainedById(result: IronmanScheduleResult): Map<string, Partial<Record<Skill, number>>> {
-    return new Map(result.order.map(s => [s.id, s.xpGained]));
-}
-
-/**
- * The rows a row's gates rest on in `order`, transitively (`dir` 'up'): its `requires` rows, and for each `minLevel`
- * gate the earlier rows that give XP to that skill up to the row where the skill reaches the gate level. With 'down',
- * the rows that rest on it: later rows that require it, or whose `minLevel` gate the skill would miss without its XP.
- * XP comes from the last simulation (`gained`), so the sets are estimates; the simulation decides feasibility.
- */
-export function gateChain(
-    id: string,
-    order: readonly string[],
-    byId: ReadonlyMap<string, IronmanActivity>,
-    gained: ReadonlyMap<string, Partial<Record<Skill, number>>>,
-    dir: 'up' | 'down',
-): Set<string> {
-    const pos = new Map(order.map((x, k) => [x, k]));
-    // before[k]: XP held before order[k] runs.
-    const before: Record<Skill, number>[] = [];
-    let xp = createStartingXp();
-    for (const x of order) {
-        before.push(xp);
-        xp = { ...xp };
-        for (const [sk, v] of Object.entries(gained.get(x) ?? {}) as [Skill, number][]) xp[sk] += v;
-    }
-    const out = new Set<string>();
-    const stack = [id];
-    const add = (x: string) => { if (!out.has(x) && x !== id) { out.add(x); stack.push(x); } };
-    while (stack.length > 0) {
-        const m = stack.pop()!;
-        const p = pos.get(m)!;
-        if (dir === 'up') {
-            for (const r of byId.get(m)?.requires ?? []) if (pos.has(r)) add(r);
-            for (const [sk, lvl] of Object.entries(byId.get(m)?.minLevel ?? {}) as [Skill, number][]) {
-                const need = XP_LEVELS[lvl]!;
-                for (let k = 0; k < p && before[k]![sk] < need; k++) if ((gained.get(order[k]!)?.[sk] ?? 0) > 0) add(order[k]!);
-            }
-        } else {
-            const feeds = gained.get(m) ?? {};
-            for (let k = p + 1; k < order.length; k++) {
-                const y = byId.get(order[k]!);
-                if (!y) continue;
-                const rests = (y.requires ?? []).includes(m)
-                    || (Object.entries(y.minLevel ?? {}) as [Skill, number][]).some(([sk, lvl]) =>
-                        (feeds[sk] ?? 0) > 0 && before[k]![sk] - feeds[sk]! < XP_LEVELS[lvl]!);
-                if (rests) add(order[k]!);
-            }
-        }
-    }
-    return out;
-}
-
-/**
- * Chain moves: move one row to an earlier place and pull along the rows between that its gates rest on (gateChain),
- * in their order, or move it to a later place and push along the rows between that rest on it. A block move cannot do
- * this when the chain rows are not adjacent: grand-tree needs tourist-trap (fletch-10-unlock first) and
- * tree-gnome-village (Prayer 43 from restless-ghost, Magic 35 from imp-catcher, which needs Attack 83 from waterfall),
- * with other quests between them. Takes the best chain move of each row and returns the new best, or null when no move
- * improves.
- */
-function chainMovePass(
-    start: readonly string[],
-    startBest: IronmanScheduleResult,
-    byId: ReadonlyMap<string, IronmanActivity>,
-    snapshot: FullHiscoreSnapshot,
-    mode: Mode,
-): { order: string[]; result: IronmanScheduleResult } | null {
-    let order = [...start];
-    let best = startBest;
-    let gained = xpGainedById(best);
-    let improved = false;
-    let ck = simCheckpoints(order, byId, snapshot, mode);
-    for (const id of start) {
-        const i = order.indexOf(id);
-        const anc = gateChain(id, order, byId, gained, 'up');
-        const desc = gateChain(id, order, byId, gained, 'down');
-        let bestCand: string[] | null = null;
-        // A move with no chain row between is a plain one-row move, which the block search tries. A chain row at the
-        // target place gives the same order as the next place (or no move), so that place is skipped.
-        for (let j = 0; j < i; j++) {
-            if (anc.has(order[j]!)) continue;
-            const between = order.slice(j, i);
-            const pulled = between.filter(x => anc.has(x));
-            if (pulled.length === 0) continue;
-            const cand = [...order.slice(0, j), ...pulled, id, ...between.filter(x => !anc.has(x)), ...order.slice(i + 1)];
-            const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
-            if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
-        }
-        for (let j = i + 1; j < order.length; j++) {
-            if (desc.has(order[j]!)) continue;
-            const between = order.slice(i + 1, j + 1);
-            const pushed = between.filter(x => desc.has(x));
-            if (pushed.length === 0) continue;
-            const cand = [...order.slice(0, i), ...between.filter(x => !desc.has(x)), id, ...pushed, ...order.slice(j + 1)];
-            const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
-            if (sim.ok && compareSchedule(sim.result, best) < 0) { best = sim.result; bestCand = cand; }
-        }
-        if (bestCand) { order = bestCand; improved = true; gained = xpGainedById(best); ck = simCheckpoints(order, byId, snapshot, mode); }
-    }
-    return improved ? { order, result: best } : null;
-}
-
-/**
- * Local search from one seed order: move each block of 1..maxBlock adjacent activities to its best feasible
- * position, and each row with its gate chain (chainMovePass), while the objective (compareSchedule) improves. Blocks
- * keep a quest and its follow-on step together.
- */
-function blockRelocationSearch(
-    seed: readonly string[],
-    byId: ReadonlyMap<string, IronmanActivity>,
-    snapshot: FullHiscoreSnapshot,
-    mode: Mode,
-    maxBlock: number,
-): { order: string[]; result: IronmanScheduleResult } | null {
-    const states: SimState[] = [];
-    const first = trySimulate(seed, byId, snapshot, mode, false, undefined, states);
-    if (!first.ok) return null;
-    let order = [...seed];
-    let best = first.result;
-    let ck: SimCheckpoints | undefined = checkpointsOf(order, states);
-    const n = order.length;
-    for (let pass = 0; pass < MAX_SEARCH_PASSES; pass++) {
-        let improved = false;
-        for (let len = 1; len <= maxBlock; len++) {
-            for (let i = 0; i + len <= n; i++) {
-                const block = order.slice(i, i + len);
-                const rest = [...order.slice(0, i), ...order.slice(i + len)];
-                let bestPos = -1;
-                for (let j = 0; j <= rest.length; j++) {
-                    if (j === i) continue;
-                    const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
-                    const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
-                    if (sim.ok && compareSchedule(sim.result, best) < 0) {
-                        best = sim.result;
-                        bestPos = j;
-                    }
-                }
-                if (bestPos !== -1) {
-                    order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
-                    ck = simCheckpoints(order, byId, snapshot, mode);
-                    improved = true;
-                }
-            }
-        }
-        const chained = chainMovePass(order, best, byId, snapshot, mode);
-        if (chained) {
-            order = chained.order;
-            best = chained.result;
-            ck = simCheckpoints(order, byId, snapshot, mode);
-            improved = true;
-        }
-        if (!improved) break;
-    }
-    return { order, result: best };
-}
-
-/**
- * Block relocation that looks only where the order changed: each block that starts within KICK_MARK positions of a
- * marked position moves to its best place within KICK_WINDOW positions, and an accepted move marks the positions
- * around it. A kicked order differs from a local optimum at a few places, so this costs a fraction of a full pass.
- */
-function focusedRelocationSearch(
-    start: { order: string[]; result: IronmanScheduleResult },
-    marked: readonly number[],
-    byId: ReadonlyMap<string, IronmanActivity>,
-    snapshot: FullHiscoreSnapshot,
-    mode: Mode,
-    maxBlock: number,
-): { order: string[]; result: IronmanScheduleResult } {
-    let order = start.order;
-    let best = start.result;
-    let ck = simCheckpoints(order, byId, snapshot, mode);
-    const n = order.length;
-    const window = KICK_WINDOW;
-    const radius = KICK_MARK;
-    const dirty = new Array<boolean>(n).fill(false);
-    const mark = (lo: number, hi: number) => {
-        for (let p = Math.max(0, lo); p <= Math.min(n - 1, hi); p++) dirty[p] = true;
-    };
-    for (const p of marked) mark(p - radius, p + radius);
-    for (let guard = 0; guard < n * MAX_SEARCH_PASSES; guard++) {
-        const i = dirty.indexOf(true);
-        if (i < 0) break;
-        dirty[i] = false;
-        for (let len = 1; len <= maxBlock && i + len <= n; len++) {
-            const block = order.slice(i, i + len);
-            const rest = [...order.slice(0, i), ...order.slice(i + len)];
-            let bestPos = -1;
-            for (let j = Math.max(0, i - window); j <= Math.min(rest.length, i + window); j++) {
-                if (j === i) continue;
-                const cand = [...rest.slice(0, j), ...block, ...rest.slice(j)];
-                const sim = trySimulate(cand, byId, snapshot, mode, false, ck);
-                if (sim.ok && compareSchedule(sim.result, best) < 0) {
-                    best = sim.result;
-                    bestPos = j;
-                }
-            }
-            if (bestPos !== -1) {
-                order = [...rest.slice(0, bestPos), ...block, ...rest.slice(bestPos)];
-                ck = simCheckpoints(order, byId, snapshot, mode);
-                mark(Math.min(i, bestPos) - radius, Math.max(i, bestPos) + len + radius);
-                break;
-            }
-        }
-    }
-    return { order, result: best };
-}
-
-/**
- * Iterated local search from a local optimum: KICKS times, move KICK_MOVES random blocks of 1-3 rows up to KICK_SPAN
- * positions, re-search near the moved rows, and keep the result only when it compares better. Single block moves
- * cannot leave a local optimum whose better neighbour needs many rows reordered at once; a kick and its re-search can.
- * The random sequence has a fixed seed, so a run is repeatable.
- */
-function kickSearch(
-    start: { order: string[]; result: IronmanScheduleResult },
-    byId: ReadonlyMap<string, IronmanActivity>,
-    snapshot: FullHiscoreSnapshot,
-    mode: Mode,
-): { order: string[]; result: IronmanScheduleResult } {
-    let best = start;
-    if (start.order.length < 4) return best;
-    let ck = simCheckpoints(best.order, byId, snapshot, mode);
-    let rng = KICK_RANDOM_SEED;
-    const rand = (k: number) => {
-        rng = (Math.imul(rng, 1103515245) + 12345) >>> 0;
-        return (rng >>> 8) % k;
-    };
-    for (let k = 0; k < KICKS; k++) {
-        let kicked: { order: string[]; result: IronmanScheduleResult } | null = null;
-        let sites: number[] = [];
-        for (let tries = 0; tries < 50 && !kicked; tries++) {
-            const o = [...best.order];
-            sites = [];
-            for (let m = 0; m < KICK_MOVES; m++) {
-                const len = 1 + rand(3);
-                const i = rand(o.length - len + 1);
-                const block = o.splice(i, len);
-                const j = Math.max(0, Math.min(o.length, i + rand(2 * KICK_SPAN + 1) - KICK_SPAN));
-                o.splice(j, 0, ...block);
-                sites.push(i, j);
-            }
-            const sim = trySimulate(o, byId, snapshot, mode, false, ck);
-            if (sim.ok) kicked = { order: o, result: sim.result };
-        }
-        if (!kicked) continue;
-        const searched = focusedRelocationSearch(kicked, sites, byId, snapshot, mode, BLOCK_SIZES[0]);
-        if (compareSchedule(searched.result, best.result) < 0) { best = searched; ck = simCheckpoints(best.order, byId, snapshot, mode); }
-    }
-    return best;
 }
 
 type FastScore = { ok: true; unfinishedBoards: number; rankSum: number; boardTickSum: number; overallFinish: number | null; qpFinish: number | null; endTick: number } | { ok: false };
