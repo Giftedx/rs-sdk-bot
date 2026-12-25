@@ -16,11 +16,14 @@ import {
     watchtowerCanUseArdyDruidTower,
     watchtowerCombinedJatixGuamWithdraw,
     watchtowerFastLocalOnly,
+    watchtowerGoesOn,
     watchtowerJatixWithdraw,
+    watchtowerKitHeld,
     watchtowerPackRequest,
     watchtowerPrepCoinCost,
     watchtowerShopFitsStagingPack,
 } from '../src/quest/watchtower-prep';
+import { QUEST_RESUME } from '../src/quest/resume';
 
 describe('watchtower-prep planners', () => {
     test('the gold-ore loop stops with a named reason', () => {
@@ -35,6 +38,59 @@ describe('watchtower-prep planners', () => {
         const pack = watchtowerPackRequest({ [WATCHTOWER_PREP_ITEMS.coins]: 500, 2378: 1, 2373: 1, 2380: 1, 247: 3 });
         for (const id of [2378, 2373, 2380, 247]) expect(pack).toContainEqual({ id, amount: 1 });
         expect(pack.some((it) => it.id === 2377)).toBe(false);
+    });
+
+    // Live NotHaggis plan-51-watchtower: at journal stage 10 the prep fetched a guam, bat bones and a vial of water for the
+    // potion that the wizard had: 1,695 ticks before 297 ticks of quest.
+    test('a started quest misses no supply that it took by its journal stage', () => {
+        const miss = (stage: number, owned: Record<number, number> = {}) =>
+            missingWatchtowerSupplies(owned, QUEST_RESUME.itwatchtower!.spent?.(stage, (id) => owned[id] ?? 0));
+        const fetches = (m: ReturnType<typeof miss>) => [m.needDragonBones, m.needDeathRune, m.needGoldBar, m.needGuam, m.needVialWater, m.needGroundBatBones];
+        expect(fetches(miss(2))).toEqual([true, true, true, true, true, true]);
+        expect(fetches(miss(3))).toEqual([false, true, true, true, true, true]);
+        expect(fetches(miss(6))).toEqual([false, false, true, true, true, true]);
+        expect(fetches(miss(7))).toEqual([false, false, false, true, true, true]);
+        // At 10 the wizard has the parts only while the potion (2395) or the crystal that it won (2382) is there.
+        const potion = { 2395: 1 };
+        expect([miss(10, potion), miss(10, { 2382: 1 }), miss(11)].map(fetches)).toEqual(Array(3).fill(Array(6).fill(false)));
+        expect(fetches(miss(10))).toEqual([false, false, false, true, true, true]);
+        expect(miss(10, { ...potion, [WATCHTOWER_PREP_ITEMS.grimyGuam]: 1, [WATCHTOWER_PREP_ITEMS.batBones]: 1 })).toMatchObject({ hasGrimyGuam: false, hasBatBones: false, needPestle: false });
+        // Grew's island takes a rope for each crossing: after the relic the script crosses only for berries.
+        expect([miss(2), miss(3), miss(3, { 247: 1 }), miss(10, potion), miss(10), miss(10, { 247: 1 })].map((m) => m.needRopes)).toEqual([2, 2, 0, 0, 2, 0]);
+        // The last enclave visit still needs a light for the nightshade cave and a pickaxe for the rock.
+        expect(miss(10, potion)).toMatchObject({ needCandle: true, needPickaxe: true });
+    });
+
+    test('a started quest names the quest items that a stopped run holds', () => {
+        const held = (stage: number) => QUEST_RESUME.itwatchtower!.held?.(stage);
+        expect([1, 2, 3, 5, 6, 7, 10].map(held)).toEqual([[2384], [], [2380, 2372], [2380], [2380, 2376], [2380, 2376, 2381], [2380, 2376, 2381]]);
+        // The lever asks for the four crystals in the pack (quest_itwatchtower.rs2:518, 548-552).
+        expect(held(11)).toEqual([2380, 2381, 2382, 2383]);
+    });
+
+    test('a stop with the rest of the kit in the pack needs no bank pass', () => {
+        const pack = (...ids: number[]): Record<number, number> => Object.fromEntries(ids.map((id) => [id, 1]));
+        const kit = { ...pack(1265, 594, 1540), 329: 10 }, crystals = pack(2380, 2381, 2382, 2383);
+        // The live stop: the four crystals, no potion and no food needed. The lever at 11 also asks for them in the pack.
+        expect([10, 11].map((s) => watchtowerKitHeld(s, crystals))).toEqual([true, true]);
+        expect([10, 11].map((s) => watchtowerKitHeld(s, { ...kit, ...pack(2380, 2381, 2382) }))).toEqual([false, false]);
+        const shamans = { ...kit, ...pack(2376, 2380, 2381, 2395) };
+        expect(watchtowerKitHeld(10, shamans)).toBe(true);
+        for (const lost of [1265, 594, 1540, 2376, 2381, 2395]) expect(watchtowerKitHeld(10, { ...shamans, [lost]: 0 })).toBe(false);
+        // The potion is lost, and the pack holds the parts of a new one.
+        expect(watchtowerKitHeld(10, { ...shamans, 2395: 0, ...pack(249, 227, 2391, 247) })).toBe(true);
+        expect(watchtowerKitHeld(10, { ...shamans, 329: 4 })).toBe(false);
+        // The potion's parts at 7, the ogre tasks open at 2.
+        const caves = { ...kit, ...pack(2376, 2380, 2381, 249, 227, 2391, 247) };
+        expect(watchtowerKitHeld(7, caves)).toBe(true);
+        expect(watchtowerKitHeld(7, { ...caves, 249: 0 })).toBe(false);
+        expect(watchtowerKitHeld(2, { ...caves, ...pack(536, 560, 2357), 954: 2, 995: 500 })).toBe(false);
+    });
+
+    test('a held kit goes on at the tower, on the hill and in the enclave, and walks there from other ground', () => {
+        const on = (worldX: number, worldZ: number, level: number, stage = 10) => watchtowerGoesOn({ worldX, worldZ, level }, stage);
+        expect([on(2548, 3117, 1), on(2540, 3054, 0), on(2588, 9410, 0)]).toEqual(['here', 'here', 'here']);
+        expect([on(2946, 3368, 0), on(2504, 9442, 0), on(2588, 9410, 0, 7), on(3208, 3220, 2)]).toEqual(['walk', undefined, undefined, undefined]);
     });
 
     test('detects missing supplies and treats grimy guam / unground bat bones properly', () => {
