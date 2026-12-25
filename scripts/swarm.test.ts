@@ -1,5 +1,5 @@
 import { test, expect, describe, afterEach } from 'bun:test';
-import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB } from '../packages/fleet/src/swarm';
+import { demandCandidates,supervisorCommand,completeJobCandidates,admitRecovery,botCountEnv,persistentEnd,writeStateFile,pinControllerRelease,START_BUDGET_GB,guardTick,MAX_FAILED_TICKS,endRecordWriter } from '../packages/fleet/src/swarm';
 import { assertWorkerRelease } from '../packages/core/src/worker-release';
 
 test('a controller restarted with no pin, or respawned with a stale one, pins the source it starts on',()=>{
@@ -1316,6 +1316,41 @@ test('the swarm state file is replaced whole: a failed write leaves the previous
   expect(seen).toBe('{"at":1}');
   expect(readFileSync(file, 'utf8')).toBe('{"at":4}');
  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a failed controller tick ends no run, and only a controller whose ticks all fail starts again', () => {
+    const lines: string[] = [], exits: number[] = [];
+    let broken = true, ticks = 0;
+    const tick = guardTick(() => { ticks++; if (broken) throw Object.assign(Error('EPERM: rename swarm-state.json'), { code: 'EPERM' }); },
+        { log: line => lines.push(line), exit: code => { exits.push(code); } });
+    for (let i = 1; i < MAX_FAILED_TICKS; i++) tick();
+    expect(ticks).toBe(MAX_FAILED_TICKS - 1);
+    expect(exits).toEqual([]);
+    expect(lines.length).toBe(5);
+    expect(lines[0]).toMatch(/^SWARM tick failed 1 in a row, the runs go on: Error: EPERM: rename swarm-state\.json/);
+    // One good tick starts the count again.
+    broken = false; tick(); broken = true;
+    for (let i = 1; i < MAX_FAILED_TICKS; i++) tick();
+    expect(exits).toEqual([]);
+    tick();
+    expect(exits).toEqual([3]);
+});
+
+test('an end record that the disk refused does not throw and is written by a later tick', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swarm-ends-')), folder = join(dir, 'gone'), file = join(folder, 'swarm-deaths.json');
+    try {
+        const ended = new Map([['Miner', { at: 1, reason: 'died after 1 runs' }]]), writer = endRecordWriter(file, ended);
+        writer.save();
+        writer.retry();
+        expect(existsSync(file)).toBe(false);
+        mkdirSync(folder);
+        writer.retry();
+        expect(loadEnded(file).get('Miner')?.reason).toBe('died after 1 runs');
+        // Nothing is lost now, so a tick writes nothing.
+        rmSync(file);
+        writer.retry();
+        expect(existsSync(file)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('an unregistered specialist failure clears with a fresh 404 snapshot, never with status or producer proof', async () => {

@@ -5,9 +5,10 @@
 // SCOREBOARD_MAX_AGE_MS. `bun packages/brain/src/scoreboard.ts [--write]` prints (and writes) it once.
 import { LIVE_BASE, LIVE_SERVER, LIVE_TICK_MS } from '../../core/src/websocket-proxy';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { handNamed, ruleRoster } from '../../core/src/army-roster';
+import { writeAtomicFile } from '../../core/src/atomic-file';
 import { loadOwners, mySide } from '../../core/src/fleet';
 import { fleetStatusRows, ownerOfIn, readSnapshotFiles } from '../../core/src/fleet-snapshots';
 import { readKillReceipts } from '../../core/src/kill-receipt';
@@ -331,12 +332,8 @@ export function buildScoreboard(root = repoRoot, now = Date.now(), fleetDir = sc
     };
 }
 
-export function writeScoreboard(board: Scoreboard, file: string): void {
-    mkdirSync(resolve(file, '..'), { recursive: true });
-    const tmp = `${file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(board, null, 1) + '\n');
-    try { renameSync(tmp, file); } catch (e) { rmSync(tmp, { force: true }); throw e; }
-}
+export const writeScoreboard = (board: Scoreboard, file: string): void =>
+    writeAtomicFile(file, JSON.stringify(board, null, 1) + '\n', { ensureDir: true });
 
 /** Rebuilds and writes the scoreboard when the file is missing or older than maxAgeMs; true when it wrote. */
 export function refreshScoreboard(root = repoRoot, now = Date.now(), maxAgeMs = SCOREBOARD_MAX_AGE_MS, file = scoreboardFile(root)): boolean {

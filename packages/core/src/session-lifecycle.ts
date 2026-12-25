@@ -46,18 +46,15 @@ export function accountDir(account: string, server: string, root = lifecycleRoot
 
 function writeAtomic(path: string, text: string, exclusive = false): void {
     const temporary = `${path}.tmp-${process.pid}-${++sequence}`;
-    writeFileSync(temporary, text);
-    if (exclusive) {
-        try { linkSync(temporary, path); }
-        finally { try { rmSync(temporary, { force: true }); } catch { /* temporary cleanup is best-effort after link */ } }
-        return;
-    }
     try {
-        replaceFile(temporary, path);
+        writeFileSync(temporary, text);
+        if (!exclusive) { replaceFile(temporary, path); return; }
+        linkSync(temporary, path);
     } catch (e) {
         try { rmSync(temporary, { force: true }); } catch { /* keep the original error */ }
         throw e;
     }
+    try { rmSync(temporary, { force: true }); } catch { /* temporary cleanup is best-effort after link */ }
 }
 // Windows refuses a rename over a file that another process (antivirus, indexer, a reader) holds open for a moment
 // (EPERM/EACCES/EBUSY). Standalone processes retry up to 200 ms; shared host pools cap synchronous retries at 150 ms so a
