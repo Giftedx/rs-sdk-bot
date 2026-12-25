@@ -140,6 +140,9 @@ export const BONE_YARD_STEP = 'scripts/route/bone-yard.ts 99 CAP=12000';
 /** The dragon camp of ranged-dragons and pray-finish: Ranged 99, then the bones that Prayer 99 needs beside the quest XP
  *  still to come. */
 export const PRAYER_DRAGON_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow PRAYER_99_BONES=1 PRAYER_PENDING_XP=quests';
+/** The same camp to Ranged 99 alone. It buries what falls and keeps Toban's bone. */
+export const CAMP_99_STEP = 'scripts/route/ranged-dragons.ts 99 CAP=80000 TRIP_CAP=10000 HOME_BANK=falador RETURN_BY=teleport ARROW=iron_arrow';
+const CAMP_ARROW_STEP = 'scripts/route/arrows-own.ts camp CAP=1500';
 // Priest in Peril gives Drezel 50 Rune essence (quest-priestperil.ts, varp 10-60). A trip count can bank fewer (a carried
 // tool takes slots), so the miner stops on the bank count, and a rerun mines only what is missing.
 export const PRIEST_ESSENCE_STEP = 'scripts/aio-skiller.ts ALLOW_SHOP_UPGRADE=0 ESSENCE_BANK_TARGET=50 -- mining essence 3000 28';
@@ -1007,7 +1010,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             MAGIC_LOG_STEP,
             CUT_MAGIC_BOW_STEP,
             // The hobgoblin hunt of qp-frem-ikov-misc shoots up to 778 arrows (live HaggisBTW) before this row starts beside Lowe.
-            { text: 'scripts/route/arrows-own.ts camp CAP=1500', trains: { skill: 'Ranged', level: 99 }, campArrows: true },
+            { text: CAMP_ARROW_STEP, trains: { skill: 'Ranged', level: 99 }, campArrows: true },
             // The camp goes on past Ranged 99 until the bones cover Prayer 99 with the quest XP still to come: 1,800 Prayer
             // XP a kill, buried on the spot (live DeadHaggis: 49 bones and 534,700 Ranged XP in 5,092 ticks).
             { text: PRAYER_DRAGON_STEP, trains: { skill: 'Ranged', level: 99 } },
@@ -1402,17 +1405,22 @@ export const LEGENDS_PICK_XP = 191_250;
  */
 export const GIANT_PRAYER_XP_PER_TICK = 4.3;
 
+/** Prayer XP a logged-in tick of the Wilderness bone yard with its walk (extra:bone-yard-prayer: 62,475 XP in 2,221 ticks). */
+export const BONE_YARD_PRAYER_XP_PER_TICK = 28.1;
+
 /** Herblore XP a logged-in tick at the Rogue's Purse wall (extra:herb-purse). */
 export const HERB_PURSE_XP_PER_TICK = 60;
 /** The fourth pick is Prayer when the Prayer XP that the owned bones leave costs more board ticks at the giants than the
- *  Herblore pick saves at the wall. Two ticks a bone and a bank visit pay the burial. */
+ *  Herblore pick saves at the wall. Two ticks a bone and a bank visit pay the burial. An order with the cut `bone-yard`
+ *  trains it at the yard. */
 export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0): number {
     const order = planSchedule().order;
     const open = (id: string) => order.find(s => s.id === id)?.downstreamBoards ?? 0;
     const prayerBoards = open('pray-finish'), herbBoards = open('herb-druids');
     if (!prayerBoards || !herbBoards) throw new Error('the plan has no pray-finish or herb-druids row');
     const buryTicks = bones > 0 ? 10 + 2 * bones : 0;
-    return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * GIANT_PRAYER_XP_PER_TICK;
+    const perTick = planCuts().includes('bone-yard') ? BONE_YARD_PRAYER_XP_PER_TICK : GIANT_PRAYER_XP_PER_TICK;
+    return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * perTick;
 }
 
 export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
@@ -1474,7 +1482,17 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
+    'camp-99': {
+        // The arrows of the kills to Ranged 99, without those of the bones.
+        'ranged-dragons': spec => stepTexts(spec, { [CAMP_ARROW_STEP]: `${CAMP_ARROW_STEP} CAMP_BONES=0`, [PRAYER_DRAGON_STEP]: CAMP_99_STEP }),
+    },
 };
+
+/** `spec` with the step texts of `texts` replaced. Each one must be a step of the row. */
+function stepTexts(spec: StepRow, texts: Readonly<Record<string, string>>): StepRow {
+    for (const text of Object.keys(texts)) if (!spec.steps.some(s => s.text === text)) throw new Error(`order cut: no step ${text}`);
+    return { ...spec, steps: spec.steps.map(s => (texts[s.text] === undefined ? s : { ...s, text: texts[s.text]! })) };
+}
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */

@@ -478,7 +478,7 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
     }
     if (step.campArrows && view.bankObserved && view.ownedCounts) {
         const owned = CAMP_ARROW_IDS.reduce((n, id) => n + (view.ownedCounts!.get(id) ?? 0), 0);
-        const goal = campArrowGoal(view.skills.Ranged ?? 0, prayerBonesShort(view));
+        const goal = campArrowGoal(view.skills.Ranged ?? 0, parseStep(step.text).env.CAMP_BONES === '0' ? 0 : prayerBonesShort(view));
         const coins = view.coins + BOW_FLOOR_COINS * spareBows(view.ownedCounts.get(847) ?? 0);
         if (!campArrowsPay(goal, owned, coins)) return { run: false, why: `${owned} camp arrows of ${goal}, ${coins} coins with the longbows` };
     }

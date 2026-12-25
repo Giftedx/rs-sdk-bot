@@ -5,6 +5,7 @@
 // normal-log shafts with the 3-tick knife reset, Make-X shafts, 5/t bursting and walk-weaving.
 // Usage: bun scripts/route/arrows-own.ts <account> [targetArrows=1578] [needArrows=targetArrows] (or ARROWS_NEED=)
 //        bun scripts/route/arrows-own.ts <account> camp   (buys at Lowe what the blue dragon camp needs, with the coins held; makes none)
+//        CAMP_BONES=0: a camp that ends at Ranged 99 buys no arrows for the dragon bones of Prayer 99.
 import { ensureBankOpen } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -763,7 +764,7 @@ if (import.meta.main) {
     let stopped = false;
     const s = await openBot(account, { onStop: async () => { stopped = true; } });
     try {
-        const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, Math.max(0, prayerBonesTarget({
+        const bonesArrows = (owned: (id: number) => number) => campArrowGoal(s.sdk.getSkillXp('Ranged') ?? 0, process.env.CAMP_BONES === '0' ? 0 : Math.max(0, prayerBonesTarget({
             prayerXp: s.sdk.getSkillXp('Prayer') ?? 0, pendingXp: pendingQuestPrayerXp(questFlags(s.client)), bigBones: owned(BIG_BONES),
         }) - owned(DRAGON_BONES)));
         const r = await makeArrowsOwn(s, { targetArrows, ...(camp ? { shopOnly: true, bonesArrows } : {}), ...(needArg ? { needArrows: Number(needArg) } : {}), stop: () => stopped });

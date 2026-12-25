@@ -1627,7 +1627,15 @@ export interface OrderCut {
     /** The planner rows that the cut changes, after the moves. */
     rows?: Readonly<Record<string, (row: IronmanActivity) => IronmanActivity>>;
 }
+/** The Ranged XP of the root hunt of Temple of Ikov with a magic shortbow: about 116 hobgoblins and ice spiders shot
+ *  instead of cut (frem-ikov-misc-prep.ts). The hunt shoots when arrows-own stands before qp-frem-ikov-misc. */
+export const BOW_HUNT_RANGED_XP = 351_000;
+const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
+    // The bow hunt before the blue dragon camp, and a camp that ends at Ranged 99: 17 dragons instead of 50.
+    'camp-99': { rows: { 'qp-frem-ikov-misc': moreXp('ranged', BOW_HUNT_RANGED_XP) } },
+    // The Wilderness bone yard gives the Prayer XP that the shorter camp leaves, and Legends' Quest keeps its Herblore pick.
+    'bone-yard': {},
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

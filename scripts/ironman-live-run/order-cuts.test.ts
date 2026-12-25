@@ -1,8 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
-import { purchaseCost } from './plan-row-live';
-import { PLAN_ACCOUNT_ENV, PLAN_ROWS, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, usePlanAccount } from './plan-stages';
+import { type AccountView, legendsFourthPick, purchaseCost, stepDecision } from './plan-row-live';
+import {
+    CAMP_99_STEP, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages,
+    runeHolds, usePlanAccount,
+} from './plan-stages';
 
 /** `read` with the plan of `account`, as a live run of it reads its rows. */
 function asAccount<T>(account: string, read: () => T): T {
@@ -69,6 +72,45 @@ describe('the cuts of an account order', () => {
     test('an unknown cut stops the plan instead of playing without it', () => {
         const order = loadIronmanAccountOrder('HardRockCafe')!;
         expect(() => questMoves(order, ['no-such-cut'])).toThrow('unknown order cut no-such-cut');
+    });
+
+    const texts = (row: string, cuts: string[]) => {
+        const spec = planRowSpec(row, loadIronmanAccountOrder('HardRockCafe')!, cuts)!;
+        return 'steps' in spec ? spec.steps.map(s => s.text) : [];
+    };
+    const view = (skills: Record<string, number>, owned: [number, number][] = [], coins = 0) => ({
+        skills, completeQuests: new Set<string>(), startedQuests: new Set<string>(), coins, bankObserved: true, ownedCounts: new Map(owned), ownedIds: new Set(owned.map(o => o[0])),
+    }) as unknown as AccountView;
+
+    test('camp-99 ends the dragon camp at Ranged 99 and buys the arrows of those kills', () => {
+        expect(texts('ranged-dragons', [])).toContain(PRAYER_DRAGON_STEP);
+        const camp = texts('ranged-dragons', ['camp-99']);
+        expect(camp).toContain(CAMP_99_STEP);
+        expect(camp).not.toContain(PRAYER_DRAGON_STEP);
+        expect(CAMP_99_STEP).not.toContain('PRAYER_99_BONES');
+        // The fallback of pray-finish still camps for bones.
+        expect(texts('pray-finish', ['camp-99'])).toContain(PRAYER_DRAGON_STEP);
+        const step = (cuts: string[]) => {
+            const spec = planRowSpec('ranged-dragons', loadIronmanAccountOrder('HardRockCafe')!, cuts)!;
+            return ('steps' in spec ? spec.steps : []).find(s => s.campArrows)!;
+        };
+        // Ranged 814,000 after a shot hunt: 18 kills. Prayer 336,000 wants the bones of about 40 more.
+        const late = view({ Ranged: 814_000, Prayer: 336_000 }, [[884, 60]], 4_000);
+        expect(stepDecision(step(['camp-99']), late)).toEqual({ run: true, why: 'outputs not met' });
+        const enough = view({ Ranged: 814_000, Prayer: 336_000 }, [[884, 400]], 4_000);
+        expect(stepDecision(step(['camp-99']), enough)).toEqual({ run: false, why: '400 camp arrows of 532, 4000 coins with the longbows' });
+        expect(stepDecision(step([]), enough).run).toBe(true);
+    });
+
+    test('bone-yard prices the Prayer XP that Legends leaves at the yard, so the fourth pick stays Herblore', () => {
+        // Three picks and 17 buried dragons leave about 60,000 Prayer XP.
+        const after = view({ Prayer: 365_000, Herblore: 400_000 });
+        expect(asAccount('HaggisNew', () => legendsFourthPick(after)).pick).toBe('Prayer');
+        const next = asAccount('HardRockCafe', () => ({ pick: legendsFourthPick(after), limit: legendsPrayerPickMinShortXp(), cuts: loadIronmanAccountCuts('HardRockCafe') }));
+        if (next.cuts.includes('bone-yard')) {
+            expect(next.pick).toEqual({ pick: 'Herblore', shortXp: 59_708 });
+            expect(next.limit).toBeGreaterThan(70_000);
+        }
     });
 
     test('the next account plays every planner row once', () => {

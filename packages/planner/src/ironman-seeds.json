@@ -850,8 +850,8 @@
       "smith-superheat-shop-99",
       "smith-iron-furnace",
       "magic-alch-lundail",
-      "qp-frem-ikov-misc",
       "arrows-own",
+      "qp-frem-ikov-misc",
       "ranged-dragons",
       "plague-city",
       "watchtower",
@@ -863,8 +863,8 @@
       "family-crest",
       "qp-morytania-chain",
       "legends-quest",
-      "herb-druids",
       "pray-finish",
+      "herb-druids",
       "rune-pickaxe",
       "body-talisman",
       "rc-fire-yanille",
@@ -882,6 +882,12 @@
       "sheep-shearer",
       "vampire-slayer",
       "qp-fenkenstrain"
+    ]
+  },
+  "cuts": {
+    "HardRockCafe": [
+      "camp-99",
+      "bone-yard"
     ]
   },
   "next": [
