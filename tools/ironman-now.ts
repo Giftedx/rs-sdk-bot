@@ -42,7 +42,7 @@ export function ironmanLines(rows: readonly IronmanRow[], race: Race | null = nu
                 stage += `, ${t.partial ? '>=' : ''}${ticks}`;
                 if (planned) {
                     const ratio = ticks / planned;
-                    stage += ` of ${planned} ${usual ? 'usual' : 'plan'} ticks (${ratio.toFixed(1)}x)`;
+                    stage += ` of ${planned} ${usual ? 'expected' : 'plan'} ticks (${ratio.toFixed(1)}x)`;
                     if (ratio > OVERRUN_FACTOR) over.push(`${r.account} ${r.stage.stage} ${ratio.toFixed(1)}x`);
                 } else stage += ' ticks (no plan ticks for the row)';
                 if (t.idlePct !== null) stage += `, idle ${t.idlePct}%`;

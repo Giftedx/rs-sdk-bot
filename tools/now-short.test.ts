@@ -18,7 +18,7 @@ function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
         race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, best: null, gold: null, finished, faults: [], runs },
         firsts: [{ board: 'Quest Points', name: 'Done0' }], control: [{ name: 'swarm.ts', up: 10 * MIN }, { name: 'fleet-agent.ts', up: 48 * MIN }], heavy: [], up: 72 * 60 * MIN,
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
-        brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
+        brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, stopped: 2, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
         prs: [], main: { ...tree, github: true }, here: null, more: ['alerts', 'ideas'], ...over,
         facts: { runs, page: 'up', saves: { goodAt: NOW - 9 * MIN, error: null }, host: { cpu: 30, cores: 16, freeGB: 12, floorGB: 4 }, stops: [], ...over.facts },
     };
