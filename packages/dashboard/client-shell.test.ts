@@ -113,14 +113,16 @@ test('dialog keyboard events leave the bank and game tabs behind them unchanged'
  const start=shell.lastIndexOf("  window.addEventListener('keydown',e=>{");
  const code=shell.slice(start,shell.indexOf('  window.atlasClient=',start));
  const run=(modal:boolean,key:string)=>{
-  const removed:string[]=[];let listener:any,tabChanges=0;
+  const removed:string[]=[];let listener:any,tabChanges=0,prevented=false;
   const window={atlasWallOn:()=>false,addEventListener:(_type:string,fn:any)=>listener=fn};
   new Function('window','document','focus','focusOpen','wallEnd','context','hud','gamePanel',`let selectedTab='inventory';${code}`)(window,{body:{}},{classList:{contains:()=>false}},()=>{},()=>false,null,{querySelector:(s:string)=>({remove:()=>removed.push(s)}),classList:{remove:()=>{}}},()=>tabChanges++);
-  listener({key,target:{tagName:'BUTTON',closest:()=>modal?{}:null},preventDefault:()=>{},stopPropagation:()=>{}});
-  return {removed,tabChanges};
+  listener({key,target:{tagName:'BUTTON',closest:()=>modal?{}:null},preventDefault:()=>{prevented=true;},stopPropagation:()=>{}});
+  return {removed,tabChanges,prevented};
  };
  expect(run(true,'Escape').removed).toEqual([]);expect(run(true,'F2').tabChanges).toBe(0);
- expect(run(false,'Escape').removed).toContain('.game-bank');expect(run(false,'F2').tabChanges).toBe(1);
+ expect(run(false,'Escape').removed).toContain('.game-bank');expect(run(false,'F2')).toMatchObject({tabChanges:1,prevented:true});
+ // F5 reloads the page.
+ expect(run(false,'F5')).toMatchObject({tabChanges:0,prevented:false});
 });
 
 test('an open bank redraws newer observations and closes when its account changes',()=>{

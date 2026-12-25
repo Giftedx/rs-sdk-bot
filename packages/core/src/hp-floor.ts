@@ -116,6 +116,8 @@ export const FLOOR_HITS = 2;
 export const HIT_WINDOW = 300;
 export const ATTACK_TICKS = 16;
 export const CALM_TICKS = LOGOUT_QUIET_TICKS;
+/** A protection prayer that let no hit through for this long stands in for food (`safe`). */
+export const COVERED_TICKS = 100;
 // Without a visible pursuer, stop running after eight ticks but wait for the logout window.
 const RETREAT_TICKS = 8;
 export const ESCAPE_BUDGET = 60;
@@ -219,12 +221,15 @@ export interface HpFloor {
     escaping(): boolean;
     /**
      * True while the account is in no danger, for a part of a script that a stop waits for (stop-hold.ts): Hitpoints above
-     * half of the maximum and above FLOOR_HITS of the largest hit that landed, food above its reserve in the pack, and no escape.
+     * half of the maximum and above FLOOR_HITS of the largest hit that landed, no escape, and food above its reserve in the
+     * pack. Without food, a protection prayer with points must be on, and no Hitpoints were lost for COVERED_TICKS ticks.
      */
     safe(): boolean;
     /** True until the floor's inventory request settles and its input cooldown expires. */
     mealInFlight(): boolean;
     isPlannedLowHp(): boolean;
+    /** True while the last loss of Hitpoints came from poison and not from a hit. */
+    poisonHit(): boolean;
     stop(): void;
 }
 
@@ -801,12 +806,17 @@ export function startHpFloor(s: HpFloorSession, initial: HpFloorConfig = {}): Hp
         escaping: () => escape !== null,
         safe: () => {
             const st = s.sdk.getState(), h = hpOf(st);
-            const biggest = drops.reduce((most, d) => Math.max(most, d.damage), 0);
-            return !stopped && !cfg.plannedLowHp?.() && !escape && !!h && !st.player.isDead && holdsFood(st)
-                && h.hp > Math.max(floorLine(biggest), h.max / 2);
+            if (stopped || cfg.plannedLowHp?.() || escape || !h || st.player.isDead) return false;
+            // A hit of this tick that onTick has not read yet.
+            const fresh = lastHp === undefined ? 0 : lastHp - h.hp;
+            const biggest = drops.reduce((most, d) => Math.max(most, d.damage), fresh);
+            const covered = (): boolean => fresh <= 0 && s.tick() - Math.max(lastDropTick, lastPoisonTick) >= COVERED_TICKS
+                && (st.prayers?.prayerPoints ?? 0) > 0 && Object.values(PROTECT).some(i => st.prayers.activePrayers?.[i] === true);
+            return h.hp > Math.max(floorLine(biggest), h.max / 2) && (holdsFood(st) || covered());
         },
         mealInFlight: () => pendingEat !== null || s.tick() - floorMealAt < EAT_TICKS,
         isPlannedLowHp: () => Boolean(cfg.plannedLowHp?.()),
+        poisonHit: () => lastPoisonTick > lastDropTick,
         stop,
     };
     activeFloors.add(handle);

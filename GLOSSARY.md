@@ -438,7 +438,7 @@ _Avoid_: error bar, confidence
 _Source_: `usualMiss` in `packages/planner/src/race-splits.ts`
 
 **Best clean pass**:
-The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
+The fewest ticks, plus 6 for each relog, in which one of our runs passed a plan row, among the passes whose log misses no tick. The log of a clean pass starts with the row, each of its sessions has its end, and the hiscore times agree with its clock. A run that skipped the row gives no pass. Rows that share work, such as Holy Grail and Dragon Slayer, count as one block. The model calls it `gold`, and `bun tools/race.ts --lost` shows where a run took more.
 _Avoid_: gold split, sum of best segments
 _Source_: `goldPasses` and `lostRows` in `packages/planner/src/race-splits.ts`
 
@@ -463,7 +463,7 @@ _Avoid_: lost Iron Man
 _Source_: `packages/core/src/ironman-status.ts`
 
 **Tick waste**:
-The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. The design is one count, `summarize` in `packages/core/src/ledger.ts`, that every report calls. The three reports sum the line with their own code, and that is debt: `scripts/ironman-live-run/stage-table.ts` (Ironman live logs), `tools/route-ledger.ts` (hosted practice route runs) and `tools/tick-waste.ts` (swarm logs). The PC-12 ratchet of `tools/check-architecture.ts` counts the copies, and the count can only go down.
+The logged-in ticks with no useful action: the `idle`, move and standing-still counts of the `LEDGER` line. The design is one count, `summarize` in `packages/core/src/ledger.ts`, that every report calls. The three reports sum the line with their own code, and that is debt: `scripts/ironman-live-run/stage-table.ts` (live logs of finished runs), `tools/route-ledger.ts` (hosted practice route runs) and `tools/tick-waste.ts` (swarm logs). The PC-12 ratchet of `tools/check-architecture.ts` counts the copies, and the count can only go down. The logs in an account's own folder have one reader, `scripts/ironman-live-run/stage-clock.ts`, for the stage table, the stage review, the stage audit and `tools/race.ts`.
 _Avoid_: lag, downtime
 _Source_: `packages/core/src/ledger.ts`, `tools/tick-waste.ts`, `tools/route-ledger.ts`
 
@@ -540,7 +540,7 @@ _Avoid_: kit (for a training loadout)
 _Source_: `scripts/gear-reconcile.ts`, `packages/planner/src/gear-progression.ts`, `packages/core/src/open-board-style.ts`
 
 **Best-in-slot**:
-The best item for one equipment slot under given levels and stat weights. `bun tools/gear.ts best <slot>` queries `knowledge/gear.json`. No full best-in-slot target table exists.
+The best item for one equipment slot under given levels and stat weights. `bun tools/gear.ts best <slot>` ranks `knowledge/gear.json`: a weapon by strength and its highest attack bonus, an arrow by ranged strength, another item by its five defence bonuses. Its first line gives the weights, and `--weights` sets others. The attack rate does not count. No full best-in-slot target table exists.
 _Avoid_: BiS (in new text)
 _Source_: `packages/knowledge/src/gear-query.ts`, `tools/gear.ts`
 

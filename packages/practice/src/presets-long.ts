@@ -255,10 +255,10 @@ export const LONG_PRESETS: Record<string, SaveConfig> = {
     quest_horror_fight: horror({ x: 2516, z: 4634 }, { 351: HD_LIT + (63 << 16) }),
     // Beside Irena, south of the Shantay Pass (spawn 3303,3113, maps/m51_48.jm2).
     quest_desertrescue: tt({ x: 3303, z: 3112 }),
-    // Debug (TT_FROM=shabim): beside Al Shabim's tent, %desertrescue 10 (the mine guard asked for a pineapple), the
+    // Debug (TT_FROM=10): beside Al Shabim's tent, %desertrescue 10 (the mine guard asked for a pineapple), the
     // metal key (1839), the scimitar and the slave clothes in the pack.
     quest_desertrescue_shabim: tt({ x: 3170, z: 3034 }, { 197: 10 }, [1839, 1333, 1844, 1845, 1846], []),
-    // Debug (TT_FROM=ana): east of the mine cave, %desertrescue 17 (pineapple given), slave clothes worn, metal key.
+    // Debug (TT_FROM=17): east of the mine cave, %desertrescue 17 (pineapple given), slave clothes worn, metal key.
     quest_desertrescue_ana: tt({ x: 3286, z: 9415 }, { 197: 17 }, [1839, 1333], SLAVE_WORN),
     // Beside Parroty Pete at the Ardougne zoo aviary (spawn 2611,3285, maps/m40_51.jm2).
     quest_eadgar: eadgar({ x: 2612, z: 3285 }),

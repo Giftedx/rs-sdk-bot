@@ -266,6 +266,10 @@ export function foodTotalHeal(id:number):number|undefined{
 export const COW_FOOD_ROOTS=['trout','cake','chocolate_cake'] as const;
 export const cowFoodIds=():number[]=>COW_FOOD_ROOTS.flatMap(n=>foodStages(objIdByDebugName(n)!));
 
+// Food that no eater may take. The cooked rabbit heals 5 and is the item of the lazy guard in Regicide: an eater takes the
+// first fitting food in slot order, and without the rabbit the guard keeps the catapult shut (quest_regicide.rs2:500-503).
+const QUEST_ITEM_FOOD:ReadonlySet<string>=new Set(['cooked_rabbit']);
+
 export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  if(definitions)return definitions;
  const content=contentDir();
@@ -275,7 +279,7 @@ export function questFoodDefinitions():ReadonlyMap<number,FoodDefinition>{
  for(const block of parseConfigs(readFileSync(resolve(content,file),'utf8'),file)){
   const data=block.props.data??[],heal=data.find(v=>/^stat_heal,hitpoints,\d+,0$/.test(v));
   if(!heal||Number(heal.split(',')[2])<=0)continue;
-  for(const row of data.filter(v=>v.startsWith('consumable,'))){const id=ids.get(row.slice('consumable,'.length));if(id!==undefined)foods.set(id,{heal:Number(heal.split(',')[2])});}
+  for(const row of data.filter(v=>v.startsWith('consumable,'))){const name=row.slice('consumable,'.length),id=QUEST_ITEM_FOOD.has(name)?undefined:ids.get(name);if(id!==undefined)foods.set(id,{heal:Number(heal.split(',')[2])});}
  }
  for(const file of ['pies/pies.obj','cakes/cakes.obj','pizza/pizza.obj']){
   const path='scripts/skill_cooking/configs/cooking_inv/configs/'+file;
