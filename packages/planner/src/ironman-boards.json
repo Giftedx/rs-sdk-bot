@@ -3419,12 +3419,18 @@
         "druidic-ritual",
         "shilo-village"
       ],
+      "setupTicks": {
+        "floor": 215,
+        "realistic": 275,
+        "evidence": "MEASURED",
+        "source": "extra:herb-purse: 215 to 218 ticks from the Ardougne south bank and 274 to 275 from the Legends' Guild, with the boat, the cave and the way out."
+      },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
         "xpPerTick": {
           "floor": 62.5,
-          "realistic": 55,
+          "realistic": 60,
           "evidence": "MEASURED",
           "source": "extra:herb-purse (packages/workers/src/bank-artisan/purse.ts). The wall (quest_junglepotion.rs2 rogues_purse_cave_full) passes no empty loc, so it stays full: one search, one identify (herblore.rs2, 2.5 XP x 25) and one drop a tick. The floor is one purse a tick."
         }

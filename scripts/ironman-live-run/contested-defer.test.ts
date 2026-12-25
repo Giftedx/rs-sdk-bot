@@ -139,6 +139,8 @@ describe('NotHaggis with both runite rocks held', () => {
         expect(waitsOutCrowd([row, 'long', until], 0, 1, ticks)).toBe(false);
         expect(waitsOutCrowd([row, 'short'], 0, 1, ticks)).toBe(false);
         expect(waitsOutCrowd([row, 'long'], 0, 1, ticks)).toBe(true);
+        // A short row behind the row that needs the axe does not go first.
+        expect(waitsOutCrowd([row, 'legends-quest', 'short'], 0, 2, ticks)).toBe(true);
         expect(waitsOutCrowd([row, 'unpriced'], 0, 1, ticks)).toBe(true);
     });
 
