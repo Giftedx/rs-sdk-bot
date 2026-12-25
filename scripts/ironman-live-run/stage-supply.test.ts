@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, type AccountView } from './plan-row-live';
+import { inPlaceResumeStepIndex, KNIGHT_COINS_PER_TICK, openRowSweeps, resumeBeforeFarm, resumedSweepFloor, rowCoinFarm, startedResumeSweep, stepDecision, type AccountView } from './plan-row-live';
 import { planRowInfo, planStageForRow } from './plan-stages';
 import { stageSupply, supplyCoinShort } from './stage-supply';
 import { coldTripScope, preparedLeg } from '../../packages/core/src/route-plan';
+import { SHILO_STAGE } from '../../packages/workers/src/quest/resume';
 import { partnerStep, releaseBeforeStep, resolveInProcessStep, withOfflineTrip } from './plan-row-live';
 import { gatherItems } from '../../packages/core/src/gather';
 import { druidTripOptions, druidBankAlternative, rememberDruidTripTimeout, resumeDruidSupplies, YANILLE_BANK, EDGEVILLE_BANK, type HerbloreDruidsOptions } from '../../packages/workers/src/bank-artisan/herblore-druids';
@@ -378,7 +379,7 @@ test('a started Legends Quest without its fares farms before the quest', () => {
 test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle Potion, without the wire trip to a bank', () => {
     const info = planRowInfo(planStageForRow('shilo-village')!.id);
     if (!info || 'gap' in info.spec) throw new Error('shilo-village has no row');
-    const steps = info.spec.steps, WIRE = 1794, TRUFITUS = { x: 2809, z: 3086, level: 0 };
+    const steps = info.spec.steps, WIRE = 1794, BEADS = 616, TRUFITUS = { x: 2809, z: 3086, level: 0 };
     const wires = Number(steps[0]!.text.split(' ')[1] ?? 1);
     const mid = (owned: number, ...started: string[]): AccountView => ({
         ...view(17_685, 5_000_000), startedQuests: new Set(started), ownedIds: new Set(owned ? [WIRE] : []), ownedCounts: new Map([[WIRE, owned]]),
@@ -388,7 +389,12 @@ test('a Shilo Village row that stopped during Jungle Potion goes on with Jungle 
     // A wire short: the step that makes it runs first.
     expect(startedResumeSweep(steps, mid(wires - 1, 'jungle potion'))).toBeUndefined();
     // The beads take one wire, and by then Shilo Village itself is started.
-    expect(startedResumeSweep(steps, mid(wires - 1, 'shilo village'))).toBe('zombiequeen');
+    const late = mid(wires - 1, 'shilo village');
+    expect(startedResumeSweep(steps, late)).toBe('zombiequeen');
+    // With the beads made, the journal stage shows that the quest took its wire: no new one for the rest of the row.
+    const wireRuns = (counts: readonly [number, number][]) => stepDecision(steps[0]!, { ...late, ownedCounts: new Map(counts), questStages: new Map([['shilo village', SHILO_STAGE.dolmen]]) }).run;
+    expect(wireRuns([[WIRE, wires - 1]])).toBe(true);
+    expect(wireRuns([[WIRE, wires - 1], [BEADS, 1]])).toBe(false);
 });
 
 test('a row restart runs the started quest\'s own steps before the knight farm', () => {
