@@ -162,13 +162,13 @@ describe('passing stops', () => {
 
 // A session whose takes land on the tick after the send. The quest list has every quest at one state (quest-status.ts colours).
 const NOT_STARTED = 0xf80000, COMPLETE = 0x00f800;
-function roadside(o: { colour?: number; worn?: number[]; pack?: number[]; level?: number; ground: { id: number; x: number; z: number }[] }) {
+function roadside(o: { colour?: number; worn?: number[]; pack?: number[]; level?: number; ground: { id: number; x: number; z: number; reachable?: boolean }[] }) {
     let tick = 100;
     const pack: number[] = [...(o.pack ?? [])], ground = [...o.ground], sent: any[] = [], listeners = new Set<(state: any) => void>();
     const inventory = () => pack.map((id, slot) => ({ id, name: String(id), count: 1, slot }));
     const state = () => ({
         tick, player: { worldX: 3234, worldZ: 3157, level: o.level ?? 0 }, inventory: inventory(), equipment: (o.worn ?? []).map(id => ({ id, count: 1 })),
-        groundItems: ground.map(g => ({ ...g, count: 1, reachable: true })), dialog: { isOpen: false, options: [] },
+        groundItems: ground.map(g => ({ reachable: true, ...g, count: 1 })), dialog: { isOpen: false, options: [] },
     });
     const s = {
         name: 'roadside', client: { ingame: true, ifType: () => ({ colour: o.colour ?? NOT_STARTED }) }, tick: () => tick,
@@ -204,8 +204,19 @@ describe('the stops of the first rows', () => {
         }
     });
 
+    const CHEESE = 1985, cheese = [{ id: CHEESE, x: 3084, z: 3261, reachable: false }];
+    test('the cheese on the table of Aggie is taken from the next tile, and an empty table costs 2 ticks', async () => {
+        for (const [ground, takes] of [[cheese, 1], [[], 0]] as const) {
+            const r = roadside({ ground: [...ground] }), walks: { x: number; z: number }[] = [];
+            await aggieCheeseStop(r.q, async to => { walks.push(to); return { ok: true }; });
+            r.end();
+            expect(walks).toEqual([{ x: 3085, z: 3261, level: 0 }]);
+            expect(r.sent.map(a => a.type)).toEqual(Array(takes).fill('pickupItem'));
+            expect(r.q.cnt(CHEESE)).toBe(takes);
+            expect(r.ticks()).toBeLessThanOrEqual(4);
+        }
+    });
     test('no walk to the cheese of Aggie with a cheese in the pack, a full pack or the witch served', async () => {
-        const CHEESE = 1985, cheese = [{ id: CHEESE, x: 3084, z: 3261 }];
         for (const o of [{ ground: cheese, pack: [CHEESE] }, { ground: cheese, pack: Array(28).fill(946) }, { ground: cheese, colour: COMPLETE }]) {
             const r = roadside(o);
             await aggieCheeseStop(r.q);

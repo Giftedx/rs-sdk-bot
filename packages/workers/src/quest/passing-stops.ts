@@ -149,13 +149,14 @@ async function takeSpawns(q: StopHandle, item: number, tiles: readonly Tile[], o
     return takeInView(q, item, tiles, o);
 }
 
-/** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. */
-async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number }): Promise<string | null> {
+/** The pickups of takeSpawns, one a tick, for a caller that has the tiles in view: the take itself walks there. An item on a
+ *  table never has a route of its own, and the take reaches it from the next tile: `table`, for a caller that stands there. */
+async function takeInView(q: StopHandle, item: number, tiles: readonly Tile[], o: { count: number; needed: number; wait: number; table?: boolean }): Promise<string | null> {
     const at = tiles[0]!, had = q.cnt(item), got = () => q.cnt(item) - had;
     const refused = new Set<string>();
     for (let tries = 0; got() < o.count && tries < o.count + 3; tries++) {
         const raced = await raceObjTake(q.s, {
-            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number; distance?: number; reachable?: boolean }[]).filter(i => i.id === item && i.reachable !== false
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number; distance?: number; reachable?: boolean }[]).filter(i => i.id === item && (o.table || i.reachable !== false)
                 && tiles.some(t => t.x === i.x && t.z === i.z) && !refused.has(`${i.x},${i.z}`) && canSessionLootGroundItem(q.s, i)),
             held: () => q.cnt(item),
             sendable: (_, state) => !isAnyWindowOpen(state),
@@ -394,12 +395,12 @@ const CHEESE_STAND: Tile = { x: 3085, z: 3261, level: 0 }, AGGIE_CHEESE: readonl
  * From Ned to Betty: the cheese on Aggie's table for the mouse of Witch's House, 38 tiles more than the plain way
  * (extra:kitchen-to-waterfall-cheese beside extra:kitchen-to-waterfall-walk). The other cheese lies in the Wilderness.
  */
-export async function aggieCheeseStop(q: StopHandle): Promise<void> {
+export async function aggieCheeseStop(q: StopHandle, walk = async (to: Tile): Promise<{ ok: boolean }> =>
+    goTo(q.s, await getWorld(), to, accountOf(q.s), { legTimeoutTicks: 100 })): Promise<void> {
     if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, CHEESE), [WITCH_CHEESE])) return;
-    await logged('aggie-cheese', q, CHEESE, async () => {
-        const walked = await goTo(q.s, await getWorld(), CHEESE_STAND, accountOf(q.s), { legTimeoutTicks: 100 });
-        return walked.ok ? takeInView(q, CHEESE, AGGIE_CHEESE, { count: 1, needed: 0, wait: 0 }) : `no walk to ${CHEESE_STAND.x},${CHEESE_STAND.z}`;
-    });
+    await logged('aggie-cheese', q, CHEESE, async () => (await walk(CHEESE_STAND)).ok
+        ? takeInView(q, CHEESE, AGGIE_CHEESE, { count: 1, needed: 0, wait: 0, table: true })
+        : `no walk to ${CHEESE_STAND.x},${CHEESE_STAND.z}`);
 }
 
 const NED: Tile = { x: 3100, z: 3258, level: 0 }, BETTY: Tile = { x: 3012, z: 3259, level: 0 }, EARTH_RUNE = 557;

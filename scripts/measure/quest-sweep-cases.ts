@@ -483,7 +483,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'live' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(mode === 'live' ? 0 : 3)], bank: [{ id: 995, count: 25 }] },
-      pass: (s: string) => chainOk(steps, s)
+      pass: (s: string) => chainOk(steps, s) && (mode === 'cheese') === /QUEST_PASSING_STOP \{"stop":"aggie-cheese","item":1985,"took":1,/.test(s)
         && (mode !== 'live') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
     // The first rows of a new account in one piece from Lumbridge. 'plan' ends with Fight Arena, because the plan's Tree Gnome
     // Village row then stops for logs. 'carry' takes the gloves, the six logs, the rope and the earth runes on the way, walks
