@@ -1,8 +1,9 @@
 // Train Herblore on the Rogue's Purse wall of the Pothole cave (packages/workers/src/bank-artisan/purse.ts): one herb a tick.
-// It starts from any place and starts again from any stop: with a full pack or without the boat coins it goes to the
-// nearest bank first, then by boat to Karamja, into the cave and to the wall. It ends outside the cave entrance.
+// It starts from any place and starts again from any stop: with a full pack, without the boat coins or without the runes
+// for the way out it goes to the nearest bank first, then by boat to Karamja, into the cave and to the wall. It ends in
+// Varrock or Falador by teleport, or outside the cave entrance when the bank has no runes.
 // Needs: Druidic Ritual, Jungle Potion at the Rogue's Purse stage or complete, Herblore 3, 60 coins, two free pack slots.
-// Usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>]
+// Usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk]
 import { finish, openBot } from '../../packages/core/src/bot';
 import type { Session } from '../../packages/core/src/inprocess';
 import { countById } from '../../packages/core/src/inventory-count';
@@ -15,14 +16,17 @@ import {
     CLEAN_PURSE, inPurseCave, JOGRE_IGNORES_ABOVE, PURSE_SLOTS, PURSE_XP, purseRefusal, purseSlots, purseStageOpen, purseWall,
     runPurseWall, UNID_PURSE, type PurseRun,
 } from '../../packages/workers/src/bank-artisan/purse';
+import { planFirstBankedStandardTeleport, type BankTownTeleport } from '../../packages/workers/src/bank-artisan/smithing';
 import { dropSlotsBurst } from '../../packages/workers/src/gather/knife-reset';
 import { bankCounts, depositAllExcept, fromBank, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
 import { leaveJogreCave } from '../generated/jogre-cave';
 import { openQuest } from '../generated/quest-lib';
 
 const COINS = 995;
-/** The boat to Brimhaven and the boat back, which the next step of the account takes. */
+/** The boat to Brimhaven, and the boat back for an account that walks out. */
 const BOAT_COINS = 2 * KARAMJA_SHIP_FARE;
+/** The towns of the way out, best first. One teleport saves the climb and the 236 tiles back to the Brimhaven boat. */
+const EXITS: Readonly<Record<string, readonly BankTownTeleport[]>> = { varrock: ['varrock', 'falador'], falador: ['falador', 'varrock'], walk: [] };
 /** pothole_cave_entrance: Search opens the dialogue that jumps into the cave (quest_junglepotion.rs2). */
 const POTHOLE = { id: 2584, x: 2824, z: 3118 };
 const FOOD = [385, 373, 379, 361, 365, 329, 333] as const;
@@ -31,18 +35,19 @@ const LOW_COMBAT_FOOD = 10;
 /** Ways to the wall in one run: a death, a teleport out of the cave or a full pack takes another. */
 const MAX_WAYS = 4;
 
-export function parsePurseArgs(rest: readonly string[], env: Record<string, string | undefined> = process.env): { level: number; cap: number } {
+export function parsePurseArgs(rest: readonly string[], env: Record<string, string | undefined> = process.env): { level: number; cap: number; exits: readonly BankTownTeleport[] } {
     const given = new Map(rest.flatMap(a => { const m = /^([A-Z_]+)=(.*)$/.exec(a); return m ? [[m[1]!, m[2]!] as const] : []; }));
     const level = Number(rest.find(a => /^\d+$/.test(a)) ?? given.get('TARGET_LEVEL') ?? env.TARGET_LEVEL ?? 99);
     const cap = Number(given.get('CAP') ?? env.CAP ?? 20_000);
-    if (!Number.isInteger(level) || level < 4 || level > 99 || !Number.isInteger(cap) || cap < 100) throw Error('invalid herb-purse options (level 4..99, CAP >= 100)');
-    return { level, cap };
+    const exits = EXITS[given.get('EXIT') ?? env.EXIT ?? 'varrock'];
+    if (!Number.isInteger(level) || level < 4 || level > 99 || !Number.isInteger(cap) || cap < 100 || !exits) throw Error('invalid herb-purse options (level 4..99, CAP >= 100, EXIT varrock, falador or walk)');
+    return { level, cap, exits };
 }
 
 /** The quest state that keeps the wall shut, or undefined. A started Jungle Potion shows its stage in the journal. */
 async function refusal(s: Session): Promise<string | undefined> {
     const state = (name: string) => questFlags(s.client)?.find(q => q.name === name)?.state;
-    await waitUntil(s, () => ['Druidic Ritual', 'Jungle Potion'].every(n => !['unknown', undefined].includes(state(n))), { timeoutTicks: 5 });
+    await waitUntil(s, () => ['Druidic Ritual', 'Jungle Potion'].every(n => !['unknown', undefined].includes(state(n))), { timeoutTicks: 20 });
     const why = purseRefusal({ herblore: s.sdk.getSkill('Herblore')?.baseLevel ?? 1, ritual: state('Druidic Ritual'), potion: state('Jungle Potion') });
     if (why || state('Jungle Potion') === 'complete') return why;
     const open = await readQuestJournalStage({ s, waitUntil: (f, ticks) => waitUntil(s, f, { timeoutTicks: ticks }) }, 'junglepotion', /Jungle Potion/i,
@@ -50,7 +55,7 @@ async function refusal(s: Session): Promise<string | undefined> {
     return open ? undefined : "Jungle Potion has not reached the Rogue's Purse stage";
 }
 
-export async function runHerbPurse(account: string, level: number, cap: number): Promise<void> {
+export async function runHerbPurse(account: string, level: number, cap: number, exits: readonly BankTownTeleport[]): Promise<void> {
     const s = await openBot(account);
     const xp = () => s.sdk.getSkillXp('Herblore') ?? 0;
     const start = s.tick(), startXp = xp(), targetXp = xpForLevel(level);
@@ -73,22 +78,28 @@ export async function runHerbPurse(account: string, level: number, cap: number):
     if (combat <= JOGRE_IGNORES_ABOVE) console.log(`PURSE_LOW_COMBAT ${JSON.stringify({ combat, ignoredAbove: JOGRE_IGNORES_ABOVE, wall: `${wall.x},${wall.z}`, needs: `food for level 53 jogres on the way, ${LOW_COMBAT_FOOD} taken from the bank` })}`);
 
     const inKaramja = () => { const p = q.pos(); return !!p && inKaramjaIsland({ x: p.worldX, z: p.worldZ, level: p.level }); };
+    const exitPlan = (owned: Readonly<Record<number, number>>) => planFirstBankedStandardTeleport(exits, {
+        magicLevel: s.sdk.getSkill('Magic')?.level ?? 1, members: true, worn: (s.sdk.getEquipment?.() ?? []).filter(Boolean).map(e => ({ id: e.id, slot: e.slot })),
+        inv: pack(), bank: Object.entries(owned).map(([id, count]) => ({ id: Number(id), count })),
+    });
     // The wall loop ended on low Hitpoints with no food in the pack: the next way takes food first.
-    let wantFood = false;
+    let wantFood = false, banked = false;
     const kitReady = () => purseSlots(pack()) >= PURSE_SLOTS && (!wantFood || !!q.meal())
-        && (inCave() || countById(pack(), COINS) >= (inKaramja() ? KARAMJA_SHIP_FARE : BOAT_COINS));
+        && (inCave() || (inKaramja() ? countById(pack(), COINS) >= KARAMJA_SHIP_FARE : countById(pack(), COINS) >= BOAT_COINS && (banked || !exits.length || exitPlan({}).ok)));
     const way = async (): Promise<PurseRun> => {
         if (!kitReady()) {
             if (inCave()) await leaveJogreCave(q);
             await openBankChecked(prep, 'purse bank');
             await depositAllExcept(prep, new Set([COINS]));
-            const owned = bankCounts(s), held = countById(pack(), COINS);
+            const owned = bankCounts(s), held = countById(pack(), COINS), exit = exitPlan(owned);
+            banked = true;
             if (held + (owned[COINS] ?? 0) < BOAT_COINS) await q.fail(`${BOAT_COINS} coins needed for the boat, the account has ${held + (owned[COINS] ?? 0)}`);
             const food = combat > JOGRE_IGNORES_ABOVE && !wantFood ? undefined : FOOD.find(id => (owned[id] ?? 0) > 0);
             if (wantFood && food === undefined) await q.fail(`the cave needs food at ${s.sdk.getSkill('Hitpoints')?.level} Hitpoints, the bank holds none`);
             await withdrawIdsChecked(prep, [
                 { id: COINS, amount: Math.max(0, BOAT_COINS - held) },
                 ...(food === undefined ? [] : [{ id: food, amount: Math.min(LOW_COMBAT_FOOD, owned[food]!) }]),
+                ...(exit.ok ? exit.withdraw : []),
             ]);
             await fromBank(prep, () => q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }));
         } else if (!inCave()) await q.travel('to the Pothole', { x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 });
@@ -114,9 +125,12 @@ export async function runHerbPurse(account: string, level: number, cap: number):
     }
     const ok = stop === 'target' || stop === 'cap';
     if (ok && inCave()) {
-        // The drops leave on the tick of the first step: a drop does not stop a walk.
+        // The drops go out on the tick of the cast or of the first step: a drop stops neither.
         await dropSlotsBurst(a => s.direct(a), pack().filter(i => i.id === UNID_PURSE || i.id === CLEAN_PURSE).map(i => i.slot));
-        await leaveJogreCave(q);
+        const exit = exitPlan({}), from = s.tick();
+        if (exit.ok) await q.teleport('out of the cave', exit.spell.component, exit.spell.to.x, exit.spell.to.z, { noWalkFallback: true });
+        if (inCave()) await leaveJogreCave(q);
+        console.log(`PURSE_EXIT ${JSON.stringify({ by: exit.ok ? exit.spell.name : 'walk', ticks: s.tick() - from, at: [q.pos()?.worldX, q.pos()?.worldZ] })}`);
     }
     await q.dispose();
     return end(ok, stop || 'no way to the wall');
@@ -125,9 +139,9 @@ export async function runHerbPurse(account: string, level: number, cap: number):
 if (import.meta.main) {
     const [account, ...rest] = process.argv.slice(2);
     if (!account) {
-        console.error('RESULT fail usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>]');
+        console.error('RESULT fail usage: bun scripts/route/herb-purse.ts <account> [herblore level] [TARGET_LEVEL=<level>] [CAP=<ticks>] [EXIT=varrock|falador|walk]');
         process.exit(2);
     }
-    const { level, cap } = parsePurseArgs(rest);
-    await runHerbPurse(account, level, cap);
+    const { level, cap, exits } = parsePurseArgs(rest);
+    await runHerbPurse(account, level, cap, exits);
 }

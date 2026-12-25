@@ -3163,12 +3163,15 @@ export function smithFurnaceTickFields(ticks: number, split: Readonly<Record<Smi
 
 const NATURE_RUNE = 561;
 
+/** A teleport with a bank near its landing. */
+export type BankTownTeleport = 'lumbridge' | 'varrock' | 'falador' | 'camelot' | 'ardougne';
+
 /**
- * Plan a banked standard-spellbook teleport (Lumbridge / Varrock) using native magic_spells.dbrow rune costs,
+ * Plan a banked standard-spellbook teleport using native magic_spells.dbrow rune costs,
  * honoring worn elemental staves and optional extra bank items (e.g. Dramen staff) withdrawn in the same tick.
  */
 export function planBankedStandardTeleport(
-    spellName: 'lumbridge' | 'varrock',
+    spellName: BankTownTeleport,
     opts: {
         magicLevel: number;
         members: boolean;
@@ -3205,7 +3208,7 @@ export function planBankedStandardTeleport(
 
 /** Plan the first affordable standard-spellbook teleport from an ordered preference list without consuming reserved runes. */
 export function planFirstBankedStandardTeleport(
-    spells: readonly ('lumbridge' | 'varrock')[],
+    spells: readonly BankTownTeleport[],
     opts: Parameters<typeof planBankedStandardTeleport>[1],
 ): { ok: true; spell: NativeTeleport; withdraw: { id: number; amount: number }[] } | { ok: false } {
     for (const name of spells) {

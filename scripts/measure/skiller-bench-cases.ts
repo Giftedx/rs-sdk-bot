@@ -73,6 +73,8 @@ export const BENCH_JOB_FILES: Record<string, unknown> = {
 
 /** The combat skills of an Iron Man run at its herb row: combat 113, above the limit of the cave's jogres. */
 const PURSE_SKILLS = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Agility: 99 } as const;
+/** Law, air, fire and water runes for one Varrock or Falador Teleport out of the cave. */
+const PURSE_EXIT_RUNES = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 555, count: 1 }];
 /** Combat 100: the jogres hunt this player. */
 const PURSE_LOW_COMBAT = { Attack: 82, Strength: 80, Defence: 85, Hitpoints: 85, Prayer: 43, Agility: 70 } as const;
 
@@ -1729,13 +1731,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => ok(s) && Number(/^RESULT ok herb-purse .*"xpPerTick":([\d.]+)/m.exec(s)?.[1] ?? 0) >= 57, output: /RESULT .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2831, z: 9520, level: 0 }, skills: { ...skills, Herblore: 70 }, varps: { 80: 4, 175: 12 },
         equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: [] } })),
-    // The whole way with a full pack: from the Ardougne bank, and from the Legends' Guild, where the row before it ends.
-    // The second case is the whole row, Herblore 70 to 99.
+    // The whole way with a full pack: from the Ardougne bank, and from the Legends' Guild, where the row before it ends,
+    // with the teleport out of the cave. The second case is the whole row, Herblore 70 to 99.
     ...([['travel', 2655, 3283, 71, 3000], ['legends', 2728, 3348, 99, 20_000]] as const).map(([name, x, z, level, cap]): BenchCase => ({
       key: `extra:herb-purse-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: [`TARGET_LEVEL=${level}`, `CAP=${cap}`], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
       presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: 12 },
-        inventory: Array.from({ length: 28 }, () => ({ id: 1511, count: 1 })), bank: [{ id: 995, count: 25_000 }] },
+        inventory: Array.from({ length: 28 }, () => ({ id: 1511, count: 1 })), bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
+    })),
+    // The starts of a run that stopped on the way: at the wall with purses in the pack, in the cave with a full pack, at the
+    // Brimhaven boat, and in the cave at the Rogue's Purse stage of Jungle Potion.
+    ...([
+      ['wall', 2869, 9517, 12, [...[1533, 1533, 1534, 1533, 1534].map(id => ({ id, count: 1 })), { id: 995, count: 30 }, ...PURSE_EXIT_RUNES]],
+      ['full', 2831, 9520, 12, [...Array.from({ length: 27 }, () => ({ id: 1511, count: 1 })), { id: 995, count: 60 }]],
+      ['boat', 2772, 3225, 12, [{ id: 995, count: 30 }]],
+      ['stage', 2831, 9520, 9, []],
+    ] as const).map(([name, x, z, stage, inventory]): BenchCase => ({
+      key: `extra:herb-purse-from-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: ['71', 'CAP=3000', 'EXIT=falador'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: stage }, inventory: [...inventory],
+        bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
     })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.
