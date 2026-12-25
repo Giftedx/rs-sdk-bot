@@ -1544,7 +1544,8 @@ const antidotes = [[2448, 181, 183, 185], [2446, ANTIDOTE, 177, 179]].flatMap((i
     }));
 const cover = (items: Stock) => antidotes.reduce((ticks, d) => ticks + countById(items, d.id) * d.cover, 0);
 const bottle = antidotes.find(d => d.id === ANTIDOTE)!.cover;
-/** A crawler poisons through the prayer: 8 HP each 30 ticks. A dose is drunk only when the Hitpoints fall to this. */
+/** A crawler poisons through the prayer: 8 HP each 30 ticks. A dose is drunk only when the Hitpoints fall to this.
+ *  Case extra:slayer-crawlers-chaeldar. */
 const CRAWLER_CURE_HP = 65;
 // One dose holds for 111 ticks and the poison then takes about 200 more to reach CRAWLER_CURE_HP again: 4 doses for 66 kills
 // of 14 ticks. Check again between kills because a contested spawn or slow kill can run past this estimate.
