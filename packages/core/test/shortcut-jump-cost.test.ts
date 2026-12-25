@@ -37,4 +37,12 @@ describe('shortcut cost of a map jump', () => {
     test('a jump whose op needs a dialog or a fare keeps its walked price', () => {
         for (const loc of SLOW_MAP_JUMPS) for (const t of named(loc)) expect(t.cost).toBe(tiles(t) + 3);
     });
+
+    test('the ladder out of Zanaris carries the answer that climbs it, and no other shortcut carries one', () => {
+        // ladder_fairy.rs2:11-16: the first option stays in Zanaris.
+        const out = named('zanarisladderout');
+        expect(out.length).toBeGreaterThan(0);
+        for (const t of out) expect(t.run.how === 'loc' && t.run.option).toBe("Yes, I'm ready to leave.");
+        expect(edges.filter(t => t.run.how === 'loc' && t.run.option !== null && t.run.loc !== 'zanarisladderout')).toEqual([]);
+    });
 });
