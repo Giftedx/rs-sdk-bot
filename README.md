@@ -8,7 +8,7 @@ Its clock counts each tick (0.4 seconds) that the account is logged in, and each
 
 The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
 
-![The race track of a live run: 22 lanes, one for each board, and one yellow clock line. Green is ahead of our best run, red is behind it, a white mark is rank 1](docs/images/race-track.webp)
+![The race track of a live run: 22 lanes, one for each board, and one white clock line. An open board burns like a fuse up to the clock. Green is ahead of our best run, red is behind it, and the flag is rank 1](docs/images/race-track.webp)
 
 ## See the race
 
@@ -27,7 +27,7 @@ The first line of a run says how many ticks its Overall finish is ahead of rank 
 
 In the dashboard, open the Race panel, then **Race track**. Drag the clock to see any tick of the run, or press **Replay**. Each run can race any other run, or the best time of all our runs on each board.
 
-![The dashboard on a live run: the game world on the left, the Race panel on the right, with the time to beat, the board clock and the splits](docs/images/race-panel.webp)
+![The dashboard on a live run: the game world on the left, the Race panel on the right, with the board clock, the lead over rank 1, the stage and the 22 splits](docs/images/race-panel.webp)
 
 A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the expected ticks of each stage still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
 
