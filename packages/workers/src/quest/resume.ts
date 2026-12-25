@@ -2095,6 +2095,15 @@ export function elementalHeld(stage: number): readonly number[] {
     if (stage >= ELEMENTAL_INSIDE) return [2886, 2887, 2892, 2893, ...(elementalFlag(stage, ELEMENTAL_FURNACE) ? [] : [2889])];
     return stage >= 2 ? [2886, 2887] : stage === 1 ? [2886] : [];
 }
+/**
+ * The workshop (map 42_154) and the room between the odd wall and its stairs (2708-2710, 3496-3498). The walker knows no way
+ * through that wall, so no bank pass can start there: the script goes on with the stage that the journal shows.
+ */
+export function elementalInPlace(stage: number, here: { x: number; z: number }): number | undefined {
+    const below = here.x >= 2688 && here.x <= 2751 && here.z >= 9856 && here.z <= 9919;
+    const behindWall = here.x >= 2708 && here.x <= 2710 && here.z >= 3496 && here.z <= 3498;
+    return stage >= 2 && (below || behindWall) ? stage : undefined;
+}
 
 // Clock Tower: %cogquest (varp 10) bits 0-3, quests/quest_cog/configs/quest_cog.constant (complete 8, quest.constant).
 // Stages 1-4 show the same lines in cog_journal.rs2 with one struck "successfully placed" line for each cog on its spindle,
@@ -2416,7 +2425,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     biohazard: { key: 'biohazard', title: /Biohazard/i, stage: biohazardJournalStage, complete: 16, from: biohazardFrom, held: biohazardHeld, inPlace: biohazardInPlace },
     upass: { key: 'upass', title: /Underground Pass/i, stage: upassJournalStage, complete: 10, from: upassFrom, inPlace: upassResumeInPlace },
     // quest-cog.ts reads the struck cog lines itself (cogJournalPlaced) and skips each cog that is on its spindle.
-    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld },
+    elemental: { key: 'elemental_workshop', title: /Elemental Workshop/i, stage: elementalJournalStage, complete: ELEMENTAL_COMPLETE, spent: elementalSpent, held: elementalHeld, inPlace: elementalInPlace },
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 

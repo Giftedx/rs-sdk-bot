@@ -87,4 +87,14 @@ describe('Elemental Workshop resume', () => {
         expect(resume.held!(103)).toEqual([2886, 2887, 2892, 2893, 2889]);
         expect(resume.held!(107)).toEqual([2886, 2887, 2892, 2893]);
     });
+
+    test('inside the workshop and in the room behind the odd wall the script goes on in place', () => {
+        const resume = QUEST_RESUME.elemental!;
+        const start = (stage: number, x: number, z: number) => resumeStart(resume, 'Elemental Workshop', stage, { here: { x, z, level: 0 }, held: () => 0 });
+        for (const [stage, x, z] of [[100, 2716, 9888], [107, 2711, 9891], [115, 2724, 9875], [103, 2708, 9906], [2, 2709, 3497], [107, 2710, 3498]] as const)
+            expect(start(stage, x, z)).toEqual({ kind: 'resume', from: stage, spent: [], held: [], extra: [], inPlace: true });
+        for (const [x, z] of [[2709, 3494], [2715, 3481], [2727, 3493]] as const) expect(start(107, x, z)).not.toHaveProperty('inPlace');
+        const script = readFileSync(join(REPO_ROOT, 'scripts/generated/quest-elemental.ts'), 'utf8');
+        expect(script).toContain('elementalInPlace(ELEMENTAL_INSIDE');
+    });
 });
