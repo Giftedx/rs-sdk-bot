@@ -268,15 +268,6 @@ export function checkSkillsList(skills: readonly string[], baseline: Pick<Rev289
     return issues;
 }
 
-/** Checks that a list of prayer names belongs strictly to Rev 289's 15 prayers. */
-export function checkPrayersList(prayers: readonly string[], baseline: Pick<Rev289Baseline, 'prayers'>, file: string, scope: ParityIssue['scope']): ParityIssue[] {
-    const issues: ParityIssue[] = [];
-    for (const p of prayers) {
-        if (!baseline.prayers.has(p.toLowerCase())) issues.push({ scope, file, detail: `non-rev-289 prayer "${p}"` });
-    }
-    return issues;
-}
-
 /** Checks that a list of spell names belongs strictly to Rev 289's 52 Standard spells. */
 export function checkSpellsList(spells: readonly string[], baseline: Pick<Rev289Baseline, 'spells'>, file: string, scope: ParityIssue['scope']): ParityIssue[] {
     const issues: ParityIssue[] = [];
@@ -836,21 +827,6 @@ export function checkPlannerRouterPracticeParity(repoRoot: string, baseline: Rev
         }
     }
     return issues;
-}
-
-/** Runs all Rev 289 parity checks across knowledge/, client-assets/, packages/{core,knowledge,dashboard,planner,router,practice}/, and scripts/. */
-export function checkAllRev289Parity(
-    repoRoot = resolve(import.meta.dir, '..'),
-    opts: { includeCrossWorker?: boolean; crossWorkerFiles?: ReadonlySet<string> } = {},
-): ParityIssue[] {
-    const baseline = loadRev289Baseline(repoRoot);
-    return [
-        ...checkKnowledgeParity(repoRoot, baseline),
-        ...checkDashboardAssetsParity(repoRoot, baseline),
-        ...checkCoreAndKnowledgeCodeParity(repoRoot, baseline),
-        ...checkPlannerRouterPracticeParity(repoRoot, baseline),
-        ...checkScriptsParity(repoRoot, baseline, opts),
-    ];
 }
 
 /** Runs Rev 289 parity and computes strict/default pass status across owned errors and cross-worker warnings. */

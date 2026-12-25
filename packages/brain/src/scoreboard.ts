@@ -89,8 +89,10 @@ export type OwnerGoalInputs = { root: string; now: number; statuses: readonly an
 
 export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = scoreboardFleetDir(root) }: OwnerGoalInputs): OwnerGoals {
     const ev = (source: string, at?: unknown, gap?: string) => evidence(source, at, now, gap);
-    const mainSource = 'research/hiscores-live.json', mainSnapshot = read(join(root, mainSource));
     const specialistSource = resolveSpecialistHiscoresRel(root), specialistSnapshot = read(join(root, specialistSource));
+    // The specialist file is the one that the fleet refreshes. A checkout without it has only the committed snapshot.
+    const refreshed = compatibleSnapshot(specialistSnapshot) && !!record(specialistSnapshot, 'Overall');
+    const mainSource = refreshed ? specialistSource : 'research/hiscores-live.json', mainSnapshot = refreshed ? specialistSnapshot : read(join(root, mainSource));
     const mainEvidence = [ev(mainSource, snapshotTime(mainSnapshot), compatibleSnapshot(mainSnapshot) ? !fresh(snapshotTime(mainSnapshot), now) ? 'Record snapshot is stale; refresh before a scored launch' : undefined : 'Live 400 ms record snapshot unavailable')];
     const fleetPath = fleetDir;
     let owners: ReturnType<typeof loadOwners> = new Map();
@@ -105,7 +107,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
     for (const s of live) { const prior = byName.get(key(s.name)); if (!prior || s.at > prior.at) byName.set(key(s.name), s); }
     const rows = [...byName.values()];
     const owned = new Set([...rows.map(s => key(s.name)), ...[...owners].filter(([, o]) => o.server === LIVE_SERVER).map(([name]) => name)]);
-    const ranks = observedGoalRanks(rows, [{ source: mainSource, value: mainSnapshot }, { source: specialistSource, value: specialistSnapshot }], owned, now);
+    const ranks = observedGoalRanks(rows, [...(refreshed ? [] : [{ source: mainSource, value: mainSnapshot }]), { source: specialistSource, value: specialistSnapshot }], owned, now);
     const mainRank = ranks.find(r => r.account === 'haggis' && boardKey(r.board) === 'overall');
     let modelTicks: number | null = null, demands: Demand[] = [];
     const mainRecord = record(mainSnapshot, 'Overall');
@@ -119,7 +121,7 @@ export function buildOwnerGoals({ root, now, statuses, questNames, fleetDir = sc
         const plan = scheduleOverall(boardsFromSnapshot(mainSnapshot), activities, opts);
         // Keep the supply estimate, but never compare a partial skill schedule to a public finish.
         if (SKILLS.length === publicSkills.length && SKILLS.every(id => publicSkills.includes(id))) modelTicks = plan.overallFinish;
-        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, 'Overall model lacks public skills. Supplies are provisional.'));
+        else mainEvidence.push(ev('packages/planner/src/haggis-boards.json', undefined, `The plan leaves out ${publicSkills.filter(id => !(SKILLS as readonly string[]).includes(id)).map(id => id[0]!.toUpperCase() + id.slice(1)).join(', ')}. Its supplies can change.`));
         demands = mainRank?.rank === 1 ? [] : overallRequirementsFor(activities, opts, plan).supplies.map(s => ({ ...s, consumer: 'main Overall' }));
         const unmeasured = plan.order.filter(p => p.start < (plan.overallFinish ?? 0)).filter(p => {
             const a = activities.find(a => a.id === p.id);

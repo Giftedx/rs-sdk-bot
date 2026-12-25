@@ -1,6 +1,6 @@
 ---
 name: ironman-hill-climb
-description: "Run a structured hill-climb pass on the strict Ironman end-to-end plan across all 22 public boards (MoreHaggis, HaggisIron, IronKilt): score, audit, measure tick/action/packet waste, iterate on fast local/hosted probes, prove on ironman-plan-stages, update ready-rows, and ship. Do NOT use for PvP hill-climb (pk-spar-climb.ts) or non-Ironman Haggis/specialist planning."
+description: "Run a structured hill-climb pass on the strict Ironman end-to-end plan across all 22 public boards (every registered Iron Man run): score, audit, measure tick/action/packet waste, iterate on fast local/hosted probes, prove on ironman-plan-stages, update ready-rows, and ship. Do NOT use for PvP hill-climb (pk-spar-climb.ts) or non-Ironman Haggis/specialist planning."
 disable-model-invocation: true
 ---
 
@@ -13,14 +13,11 @@ Carried multi-stage sessions (`IRONMAN_SESSION_CHAIN=1`, `scripts/ironman-live-r
 
 Use the [multi-hiscore speedrun score](../../../GLOSSARY.md#accounts-and-goals) from `packages/planner/src/ironman-cli.ts`. Compare plans on the same hiscore snapshot; the primary objective is the **board-tick sum** (ranks are the tie-break).
 
-Three runs share the same codebase, with per-account orders in `packages/planner/src/ironman-seeds.json` (`orders`, `accounts`, `next`):
-
-- **MoreHaggis** (official Iron Man, Iron Man hiscores): obeys `packages/core/src/ironman-ground.ts` and `packages/core/src/ironman-ground-gate.ts` (`IRONMAN_ELIGIBLE=1`), gated by `scripts/ironman-live-run/live-runner.ts --ready-only` (`scripts/ironman-live-run/ready-gate.ts`, `scripts/ironman-live-run/ready-rows.json`). It plays only reviewed, `READY_ROW`-proved stages.
-- **HaggisIron** and **IronKilt** (unofficial strict runs, all-players boards): run ahead and feed stage reviews, shared fixes, and `READY_ROW` proof before MoreHaggis reaches each row.
+Each run has its own order in `packages/planner/src/ironman-seeds.json` (`orders`, `accounts`, `next`). `bun tools/race.ts` names the runs in play and the finished runs. A run with `--ready-only` obeys `packages/core/src/ironman-ground.ts` and `packages/core/src/ironman-ground-gate.ts` (`IRONMAN_ELIGIBLE=1`) and plays only the reviewed, `READY_ROW`-proved rows of `scripts/ironman-live-run/ready-rows.json` (`scripts/ironman-live-run/live-runner.ts`, `scripts/ironman-live-run/ready-gate.ts`). A finished run feeds the reviews and the shared fixes for the next run.
 
 **Strict** means items come only from shops, spawns, kills, and the account's own skills. The co-op partner of Shield of Arrav and Heroes' Quest is the only second account.
 
-`packages/planner/src/ironman-cli.ts` models the 21-board baseline by default (77 activity rows in `packages/planner/src/ironman-boards.json`; `scripts/ironman-live-run/plan-stages.ts` outputs 78 stages including `start`, 0 gaps). Pass `--public-measurements=<file>` (and CI `public_plan=trial` or `publicPlan` JSON) to include Slayer and Creature of Fenkenstrain.
+`packages/planner/src/ironman-cli.ts` prices all 22 boards from the activity rows in `packages/planner/src/ironman-boards.json`. `scripts/ironman-live-run/plan-stages.ts` prints every stage and must end with `gaps=0`.
 
 Read [reference.md](reference.md) before step 3 for the full CLI flag table, probe and cache rules, 11-point stage-review checklist, and seed triage order.
 </context>
@@ -28,7 +25,7 @@ Read [reference.md](reference.md) before step 3 for the full CLI flag table, pro
 <instructions>
 Run one **pass** (steps 1 through 8) on one bounded **batch**. Start every pass with `bun tools/now.ts`. Its first lines say what needs a hand, and the `ironman` line gives the stage, its ticks against the usual, the idle share and a hold. `bun tools/now.ts --all` adds the `ironman-boards` lines and the stage audit alerts. Pick the highest board-tick ROI target:
 
-1. A failing `READY_CHECK` or live `ironman-stage-audit.ts` `waste` row that blocks MoreHaggis.
+1. A failing `READY_CHECK` or live `ironman-stage-audit.ts` `waste` row that blocks the next run.
 2. The top `--shared` waste subsystem across all rows.
 3. The top `--levers` row by board-ticks saved.
 4. An unmeasured candidate row in `packages/planner/src/ironman-candidates.json`.
@@ -42,8 +39,8 @@ Run one **pass** (steps 1 through 8) on one bounded **batch**. Start every pass 
    Use `--candidates`, `--account <name> --keep <n> [--status <file> | --from-new]`, `--next`, `--all-players`, `--no-seed`, `--write-seed`, `--write-account`, and `--public-measurements=<file>` as needed. Save `--json` output beside the copy. Done when board-tick sum, Overall, QP, rank sum, and per-board ranks are recorded.
 
 2. **Audit.** Run offline stage and route audits before hunting new tricks:
-   - `bun tools/ironman-stage-audit.ts --account <HaggisIron|IronKilt|MoreHaggis>` for `source`, `pickup`, `kit`, `ticks`, `bench`, and `deadxp` findings.
-   - `bun scripts/ironman-live-run/plan-stages.ts` (confirm `stages=78 gaps=0 first_gap=none`) and `packages/planner/test/ironman-quest-gates.test.ts`.
+   - `bun tools/ironman-stage-audit.ts --account <name>` for `source`, `pickup`, `kit`, `ticks`, `bench`, and `deadxp` findings.
+   - `bun scripts/ironman-live-run/plan-stages.ts` (confirm `gaps=0 first_gap=none`) and `packages/planner/test/ironman-quest-gates.test.ts`.
    - `bun scripts/ironman-live-run/stage-table.ts --account <name>` (reads `scripts/ironman-live-run/stage-logs.ts`) for live logged-in ticks and board-ticks.
    - Check strict supplies (`bun tools/item-sources.ts`), live shop stock (`SHOP_SEEN`), and planner calibration (`bun tools/ironman-calibrate.ts --run <log> --write`).
    Done when every batch row has strict item sources, matching gates, and calibrated timing.

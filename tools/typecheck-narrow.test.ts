@@ -3,7 +3,7 @@ import {existsSync,mkdtempSync,mkdirSync,rmSync,utimesSync,writeFileSync} from '
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {collisionStub} from './fast-tsc.mjs';
-import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,reverseImporters,runNarrowCheck,takeTurn,tsFiles} from './typecheck-narrow';
+import {compilerModules,expandWithReverseImporters,narrowConfig,narrowTargets,runNarrowCheck,takeTurn,tsFiles} from './typecheck-narrow';
 
 test('a deleted file reaches mixed barrel and direct consumers but not consumers of unrelated imports',()=>{
     const root=mkdtempSync(join(tmpdir(),'narrow-edges-'));
@@ -123,7 +123,7 @@ test('narrowConfig checks only the named files and takes the options of the root
     expect(c.compilerOptions).toEqual({typeRoots:['F:/main/node_modules/@types']});
 });
 
-test('reverseImporters discovers 1-hop callers across relative imports, index barrels, and dynamic imports', () => {
+test('expandWithReverseImporters finds the callers across relative imports, index barrels, and dynamic imports', () => {
     const root=mkdtempSync(join(tmpdir(),'narrow-rev-'));
     try{
         const put=(rel:string,content:string)=>{
@@ -140,9 +140,11 @@ test('reverseImporters discovers 1-hop callers across relative imports, index ba
         put('tools/other.ts','export const a=1;\n');
 
         const candidates=['packages/core/src/base.ts','packages/core/src/index.ts','packages/workers/src/caller.ts','scripts/barrel-caller.ts','tools/dyn.ts','tools/unrelated.ts','tools/other.ts'];
-        expect(reverseImporters(['packages/core/src/base.ts'],root,candidates)).toEqual([
+        expect(expandWithReverseImporters(['packages/core/src/base.ts'],root,candidates)).toEqual([
+            'packages/core/src/base.ts',
             'packages/core/src/index.ts',
             'packages/workers/src/caller.ts',
+            'scripts/barrel-caller.ts',
             'tools/dyn.ts',
         ]);
         expect(expandWithReverseImporters(['packages/core/src/index.ts'],root,candidates)).toEqual([

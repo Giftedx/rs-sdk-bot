@@ -286,7 +286,7 @@ function buildState() {
             }
             return out;
         })()};
-    const progress=goalProgress({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard},goalInputs);
+    const progress=goalProgress({now,bots,boards,collection,objectives,race:currentRace,gates:currentGates,scoreboard:currentScoreboard,splits:raceSplits(now)},goalInputs);
     // The quest journals travel as one list and each bot's finished and started ids (quest-pack.ts); the page expands them.
     const packedQuests = packQuests(bots as any[]);
     const brainState = (() => {
@@ -361,7 +361,7 @@ function buildState() {
         }
     })();
     return {
-        now, objectives:{...objectives,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
+        now, objectives:{paused:objectives.paused,available:objectives.available,progress}, world: { ...world, tick: serverTick() }, worldPlayers: world.players, bots: packedQuests.bots, questList: packedQuests.questList, boards,
         coordination: brainState,
         needs: pageNeeds({ bots, sys, swarm: sw, brain: brainState }, now),
         events: events.slice(0, 160).map(e => ({ ...e, text: shortPhase(e.text), full: e.text, practice: prac.has(e.name) })),
