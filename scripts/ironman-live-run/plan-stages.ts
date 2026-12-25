@@ -1398,8 +1398,7 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
     return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * GIANT_PRAYER_XP_PER_TICK;
 }
 
-const RUN = 'scripts/ironman-live-run';
-export const PLAN_ROW_SCRIPT = `${RUN}/plan-row-live.ts`;
+export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
 export const STAGED_HELPER: Readonly<Record<string, string>> = {
     'qp-free-early': 'quest_arrav_staged',

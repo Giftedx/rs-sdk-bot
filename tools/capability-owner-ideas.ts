@@ -729,7 +729,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/fleet/src/live-update.ts", "packages/fleet/src/master-watch.ts", "packages/fleet/src/git.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"],
         places: [
             { place: "no automatic check that the merged behaviour ran after reload (live proof is a manual step)", kind: "tool", files: [] },
-            { place: "the Iron Man live runner keeps its pinned WORKER_RELEASE until the next stage edge, so a merged fix reaches it late", kind: "tool", files: [] },
+            { place: "the Iron Man live runner keeps its pinned WORKER_RELEASE until a later stage edge, so a merged fix reaches it late (at the next edge when it changed a file of the next row)", kind: "tool", files: [] },
             { place: "cloud sides (packages/fleet/src/cloud-side.ts) update on their own launch, not on merge", kind: "tool", files: ["packages/fleet/src/cloud-side.ts"], via: ["packages/fleet/src/live-update.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"] },
         ],
         check: "bun tools/brief.ts OI-47", next: "tools/now.ts: show each controller's loaded commit against the merged commit.",
@@ -2038,7 +2038,7 @@ export const OWNER_IDEAS: readonly Capability[] = [
         served: "`packages/core/src/worker-release.ts` (release pin; assertLiveWorkerReleaseAsync in `scripts/ironman-live-run/live-runner.ts`); `packages/fleet/src/live-update/plan.ts` (liveRuns drain, trade hold TRADE_HOLD_MS).",
         modules: ["packages/core/src/worker-release.ts", "scripts/ironman-live-run/live-runner.ts", "packages/fleet/src/live-update/plan.ts"],
         places: [
-            { place: "scripts/ironman-live-run/live-runner.ts keepsSessionAfter needs releaseMatches: a new release ends the carried session at the next stage edge, which costs a relog (6 ticks on every open board)", kind: "tool", files: [] },
+            { place: "scripts/ironman-live-run/session-plan.ts keepsPinnedRelease: a new release that changed a file of the next row, or that is four stages old, ends the carried session at the stage edge, which costs a relog (6 ticks on every open board)", kind: "tool", files: [] },
             { place: "the merge-while-offline rule exists only in agent session briefs (7)", kind: "tool", files: [] },
             { place: "no gate holds a release-moving merge while an Iron Man account is online", kind: "tool", files: [] },
         ],

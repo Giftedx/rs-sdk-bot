@@ -1694,7 +1694,7 @@ export function resolvedOrphanEnds(
 // `trade` comes from the job's script. An aio-logistics job can run a brain mission instead of a trade; the live
 // update reads the run's own work entry and lists such a run in the mark's `others`, so a listed run is drained.
 // `ironman`: a job of the Ironman live runner is not drained. It holds no update (its sessions name no work entry), it
-// runs its pinned release through a pull (packages/core/src/release-pin-load.ts) and takes the new one at its next stage
+// runs its pinned release through a pull (packages/core/src/release-pin-load.ts) and takes the new one at a later stage
 // edge, so a drain stop would only end a plan row.
 export type DrainRun = { accounts: readonly string[]; host: boolean; standing: boolean; trade: boolean; drained: readonly string[]; ironman?: boolean };
 export function drainStopAccounts(pending: PendingUpdate | null, now: number, runs: readonly DrainRun[], busy: readonly string[]): string[] {
