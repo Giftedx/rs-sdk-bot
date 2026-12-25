@@ -301,6 +301,12 @@ export function resolveQuestFood(food?:readonly number[],strictFood=false):numbe
  return [...food,...all.filter(id=>!preferred.has(id))];
 }
 
+/** The foods of `food` that free their slot with one bite. A bite of a cake, a pie or a pizza leaves the next piece or the dish in the slot. */
+export function oneBiteFood(food:readonly number[]):number[]{
+ const defs=questFoodDefinitions();
+ return food.filter(id=>defs.get(id)?.next===undefined);
+}
+
 // Cached multi-bite stage expansion (e.g. cake 1891 -> 1893 -> 1895) so per-tick sustain checks do zero graph traversals.
 export function expandFoodStages(foodIds:readonly number[]):ReadonlySet<number>{
  const key=foodIds.join(',');
