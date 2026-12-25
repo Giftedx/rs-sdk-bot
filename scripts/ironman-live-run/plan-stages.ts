@@ -1490,6 +1490,11 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
+        // Horror from the Deep ends inside the lighthouse, and the shark step of the Trials left it.
+        'qp-frem-ikov-misc': spec => {
+            const horror = spec.steps.findIndex(s => s.text.includes('sweep horror'));
+            return horror < 0 ? spec : { ...spec, steps: spec.steps.toSpliced(horror + 1, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
+        },
         // Laps that failed on the way from Lundail leave Agility short after the last quest that trains it.
         'qp-troll-chain': spec => ({ ...spec, steps: [...spec.steps, AGILITY_99_STEP] }),
     },

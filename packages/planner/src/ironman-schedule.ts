@@ -1632,8 +1632,9 @@ export interface OrderCut {
 export const BOW_HUNT_RANGED_XP = 351_000;
 /** The XP that the Fremennik Trials give in each of ten skills (quest_viking.rs2). Agility alone is below 99 by then. */
 export const TRIALS_XP = 70_310;
-/** The way from Lundail's hut to the Wilderness Agility course and back, and four laps of it (extra:lundail-wild-laps). */
-const WILD_LAPS_TICKS = 385;
+/** The way from Lundail's hut to the Wilderness Agility course and four laps of it. Five laps took 475, 510 and 501 ticks
+ *  (extra:lundail-wild-laps against extra:lundail-laws-pack-coins, hosted run 51763087306), and a lap takes 66. */
+const WILD_LAPS_TICKS = 430;
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */

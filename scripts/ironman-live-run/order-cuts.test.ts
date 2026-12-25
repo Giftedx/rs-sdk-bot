@@ -115,10 +115,10 @@ describe('the cuts of an account order', () => {
         }
     });
 
-    const NEXT = loadIronmanAccountOrder('HardRockCafe')!;
-    /** The quest points at the end of `row` with these cuts. */
-    const qpAfter = (cuts: string[], row: string) => {
-        const { order } = simulateIronmanSchedule(NEXT, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
+    const NEXT = loadIronmanAccountOrder('HardRockCafe')!, BASE = loadIronmanAccountOrder('HaggisNew')!;
+    /** The quest points at the end of `row` when `plan`, an order without cuts of its own, plays these cuts. */
+    const qpAfter = (cuts: string[], row: string, plan = BASE) => {
+        const { order } = simulateIronmanSchedule(plan, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic', undefined, cuts);
         return order.slice(0, order.findIndex(s => s.id === row) + 1).reduce((sum, s) => sum + s.qpGained, 0);
     };
 
