@@ -1503,6 +1503,10 @@ const lighthouseExit = (spec: StepRow): StepRow => {
 };
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
+/** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
+const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_STEP) ? spec : { ...spec, steps: [...spec.steps, AGILITY_99_STEP] });
+/** The Agility that The Grand Tree needs, on the course beside the spirit tree of its stronghold: two laps and four obstacles. */
+export const AGILITY_25_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 25 } };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1543,8 +1547,15 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
         // Karamja, where no shop sells any.
         'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
-        // Laps that failed on the way from Lundail leave Agility short after the last quest that trains it.
-        'qp-troll-chain': spec => ({ ...spec, steps: [...spec.steps, AGILITY_99_STEP] }),
+        'qp-troll-chain': agilityTo99,
+    },
+    // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
+    // needs Agility 25, and laps of the Wilderness course on the way from Lundail give the rest of the Agility pick.
+    'two-smithing-picks': {
+        'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
+        'grand-tree': spec => ({ ...spec, steps: [AGILITY_25_STEP, ...spec.steps] }),
+        'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
+        'qp-troll-chain': agilityTo99,
     },
 };
 

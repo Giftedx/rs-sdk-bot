@@ -4,7 +4,7 @@ import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronma
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
+    AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -229,6 +229,26 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', superheatReserve)).toEqual({ bars: 119, tips: 750 });
         expect(asAccount('HardRockCafe', superheatReserve)).toEqual({ bars: 4, tips: 100 });
         expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
+    });
+
+    test('two-smithing-picks trains the Agility that The Grand Tree needs and runs the rest of the pick on the Wilderness course', () => {
+        const cuts = ['two-smithing-picks'];
+        expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));
+        expect(parseStep(texts('tourist-trap', cuts)[0]!).env.TOURIST_TRAP_PICKS).toBe('smithing,smithing');
+        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, ...texts('grand-tree', [])]);
+        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) - 1 })).run).toBe(true);
+        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) })).run).toBe(false);
+        // The laps count from the Agility XP of the account, and the setting and the last step stand once beside trials-late.
+        for (const own of [cuts, ['trials-late', ...cuts]]) {
+            const trip = texts('magic-alch-lundail', own).find(t => t.includes('lundail-laws.ts'))!;
+            expect(trip.split('LAPS_TO_AGILITY=99').length).toBe(2);
+            expect(texts('qp-troll-chain', own).filter(t => t === AGILITY_99_STEP.text).length).toBe(1);
+        }
+        const xp = (row: string, own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === row)!.xp!;
+        expect(xp('tourist-trap', cuts)).toEqual({ smithing: 232_500 });
+        const agility = (own: string[]) => ['tourist-trap', 'grand-tree', 'magic-alch-lundail'].reduce((n, row) => n + (xp(row, own)?.agility ?? 0), 0);
+        expect(agility(cuts)).toBe(agility([]));
+        expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
     });
 
     test('no-steel-kit leaves the steel of two quests to the steps before them, after slayer-99', () => {
