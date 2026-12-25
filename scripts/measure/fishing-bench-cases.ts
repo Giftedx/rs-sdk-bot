@@ -117,11 +117,18 @@ const fishCookLumbridge: BenchCase = {
   },
 };
 
-// The way to the row and from it, from the state in which Sea Slug ends at Ardougne: the coins and the knife are in the
-// bank, no log is owned, and the quest's leftovers fill 8 slots. extra:river-way-row plays the row on the walk to the
-// Wizards' Tower (Imp Catcher), and extra:river-way-walk is that walk alone, so their difference is the price of the row
-// with its travel. extra:river-way-kit only gets the kit on that walk (FISH_KIT_ONLY), for an order that fishes after
-// Imp Catcher and Cook's Assistant. extra:river-way-castle is the row from the castle kitchen with that kit in the pack.
+// The way to the row and from it, from the state in which Sea Slug ends at Ardougne: the coins, the knife and the beads of
+// Imp Catcher are in the bank, no log is owned, and the quest's leftovers fill 8 slots. extra:river-way-row plays the row
+// on the walk to the Wizards' Tower (Imp Catcher), and extra:river-way-walk is that walk alone, so their difference is the
+// price of the row with its travel. extra:river-way-kit only gets the kit on that walk (FISH_KIT_ONLY), for an order that
+// fishes after Imp Catcher and Cook's Assistant. extra:river-way-castle is the row from the castle kitchen with that kit in
+// the pack.
+const AFTER_SEA_SLUG = {
+  position: {x: 2715, z: 3301, level: 0},
+  skills: RIVER_SKILLS,
+  inventory: [{id: 995, count: 820}, {id: 556, count: 3}, ...Array.from({length: 4}, () => ({id: 1893, count: 1})), {id: 1467, count: 1}, {id: 1469, count: 1}, {id: 411, count: 1}],
+  bank: [{id: 995, count: 20_800}, {id: 946, count: 1}, {id: 590, count: 1}, {id: 1351, count: 1}, ...[1470, 1472, 1474, 1476].map(id => ({id, count: 1}))],
+};
 const riverWay = (mode: 'row' | 'walk' | 'kit'): BenchCase => ({
   key: `extra:river-way-${mode}`,
   engineEnv: {NODE_MEMBERS: 'true'},
@@ -135,12 +142,25 @@ const riverWay = (mode: 'row' | 'walk' | 'kit'): BenchCase => ({
   output: mode === 'walk' ? undefined : mode === 'row' ? /cooked=(\d+)/ : /feathers=(\d+)/,
   timeoutMs: 1_200_000,
   bankSeen: true,
-  presetConfig: {
-    position: {x: 2715, z: 3301, level: 0},
-    skills: RIVER_SKILLS,
-    inventory: [{id: 995, count: 820}, {id: 556, count: 3}, ...Array.from({length: 4}, () => ({id: 1893, count: 1})), {id: 1467, count: 1}, {id: 1469, count: 1}, {id: 411, count: 1}],
-    bank: [{id: 995, count: 20_800}, {id: 946, count: 1}, {id: 590, count: 1}, {id: 1351, count: 1}],
-  },
+  presetConfig: AFTER_SEA_SLUG,
+});
+
+// The row in the order of the run, with the real Imp Catcher sweep, from the end of Sea Slug to Bob's axe shop, where the
+// woodcutting row starts. extra:river-order-plain has no fishing, so the other two less this one are the price of the
+// row. extra:river-order-kit gets the kit and the four beads on the way, plays Imp Catcher and then fishes;
+// extra:river-order-first fishes before Imp Catcher.
+const IMP_SWEEP = 'scripts/aio-quester.ts sweep imp QUEST_SWEEP_NO_TOLL_BANK=1 QUEST_SWEEP_CARRY=946:1@2903/3148';
+const riverOrder = (mode: 'plain' | 'kit' | 'first'): BenchCase => ({
+  ...riverWay('walk'),
+  key: `extra:river-order-${mode}`,
+  scriptArgs: [
+    ...(mode === 'kit' ? [`${RIVER_STEP} FISH_UNTIL_LEVEL=99 FISH_KIT_ONLY=3109/3167 FISH_KIT_ALSO=1470,1472,1474,1476`] : mode === 'first' ? [`${RIVER_STEP} FISH_UNTIL_LEVEL=99`] : []),
+    IMP_SWEEP,
+    ...(mode === 'kit' ? [`${RIVER_STEP} FISH_UNTIL_LEVEL=99`] : []),
+    'scripts/aio-logistics.ts walk-to 3231 3203 0',
+  ],
+  pass: s => new RegExp(`ok=${mode === 'plain' ? 2 : mode === 'kit' ? 4 : 3} failed=0`).test(s) && (mode === 'plain' || riverDone(s)),
+  output: mode === 'plain' ? undefined : /cooked=(\d+)/,
 });
 const riverFromCastle: BenchCase = {
   ...fishCookLumbridge,
@@ -152,15 +172,15 @@ const riverFromCastle: BenchCase = {
   },
 };
 
-// The row goes on after a stop: extra:river-stops logs out at 25, 48 and 71 percent of the Fishing XP (levels 85, 91 and
-// 95), each time with raw fish in the pack. extra:river-stop-at-fire starts in the shut fire house between two cooks,
-// with raw and cooked fish in the pack and no bank seen.
+// The row goes on after a stop: extra:river-stops logs out each 1,050 ticks, at about 25, 50 and 75 percent of the row,
+// and starts the same step again, which finds its kit in the pack. extra:river-stop-at-fire starts in the shut fire house
+// between two cooks, with raw and cooked fish in the pack and no bank seen.
 const riverStops: BenchCase = {
   ...fishCookLumbridge,
   key: 'extra:river-stops',
   script: 'scripts/chain.ts',
-  scriptArgs: [85, 91, 95, 99].map(level => `${RIVER_STEP} FISH_UNTIL_LEVEL=${level}`),
-  pass: s => /ok=4 failed=0/.test(s) && riverDone(s),
+  scriptArgs: [`scripts/route/retry-safe-stop.ts "${RIVER_STEP.replace(' 30000 ', ' 1050 ')} FISH_UNTIL_LEVEL=99" ATTEMPTS=6`],
+  pass: s => /ok=1 failed=0/.test(s) && /RETRY_SAFE_STOP attempt=[45] RESULT ok/.test(s) && riverDone(s),
 };
 const riverStopAtFire: BenchCase = {
   ...fishCookLumbridge,
@@ -173,4 +193,4 @@ const riverStopAtFire: BenchCase = {
   },
 };
 
-export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverWay('row'), riverWay('walk'), riverWay('kit'), riverFromCastle, riverStops, riverStopAtFire, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];
+export const FISHING_BENCH_CASES: BenchCase[] = [fishCookLumbridge, riverWay('row'), riverWay('walk'), riverWay('kit'), riverOrder('plain'), riverOrder('kit'), riverOrder('first'), riverFromCastle, riverStops, riverStopAtFire, fishCookShilo('bank'), fishCookShilo('fire'), lumbridgeFly('plain'), lumbridgeFly('knife'), lumbridgeFly7499, shiloFly99, catherbyCageKnife];

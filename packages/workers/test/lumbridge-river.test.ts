@@ -3,8 +3,9 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gerrantCoins, lumbridgeKitLack, lumbridgeLoad, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
+import { gerrantCoins, lumbridgeKitLack, lumbridgeLoad, parseKitAlso, parseKitOnly, pickLumbridgeFishSpot, runLumbridgeFlyCooking, waitPastLevelBox } from '../src/gather/fishing';
 import { xpForLevel } from '../../core/src/xp-curve';
+import { safeStop } from '../../../scripts/route/retry-safe-stop';
 
 const FISHING_LEFT = xpForLevel(99) - xpForLevel(74), COOKING_LEFT = xpForLevel(99) - xpForLevel(33);
 
@@ -42,6 +43,18 @@ describe('the catches of a load', () => {
 
     test('without a spare catch a load is the free slots', () => {
         expect(lumbridgeLoad({ trout: 5, salmon: 3, free: 15, fishingLeft: 600_000, cookingLeft: 960_000 })).toEqual({ catches: 15, last: false });
+    });
+
+    test('the load before the last one takes only what a full last load leaves over, so the last one is a pack of food', () => {
+        const left = { trout: 0, salmon: 0, free: 23, fishingLeft: 100_000 };
+        const before = lumbridgeLoad({ ...left, cookingLeft: 62_000 });
+        expect(before.last).toBe(false);
+        expect(before.catches).toBeGreaterThan(3);
+        expect(before.catches).toBeLessThan(12);
+        // The cooks of that load, and the last one is full: 21 or more of its 23 fish are still needed.
+        const after = 62_000 - before.catches * 1_965;
+        expect(lumbridgeLoad({ ...left, fishingLeft: 85_000, cookingLeft: after })).toEqual({ catches: Infinity, last: true });
+        expect(after / 2_250).toBeGreaterThan(20);
     });
 
     test('the load that finishes Cooking fishes on to the level', () => {
@@ -85,6 +98,12 @@ describe('the kit', () => {
         expect(parseKitOnly(undefined)).toBeUndefined();
         expect(() => parseKitOnly('tower')).toThrow('invalid FISH_KIT_ONLY');
     });
+
+    test('FISH_KIT_ALSO names items of a quest on the way', () => {
+        expect(parseKitAlso('1470,1472,1474,1476')).toEqual([1470, 1472, 1474, 1476]);
+        expect(parseKitAlso(undefined)).toEqual([]);
+        expect(() => parseKitAlso('beads')).toThrow('invalid FISH_KIT_ALSO');
+    });
 });
 
 describe('Gerrant', () => {
@@ -127,11 +146,11 @@ describe('Gerrant', () => {
                 sendInteractNpc: async () => { open = true; return { success: true }; },
             },
         };
-        const run = () => runLumbridgeFlyCooking(s, {
+        const run = (stop = () => false) => runLumbridgeFlyCooking(s, {
             skill: 'fishing', method: 'staged', handling: 'drop', args: ['fly', '4000', '4000'],
             env: { FISH_BANK: 'lumbridge', FISH_COOK_99: '1', FISH_KIT_ONLY: '3109/3167' },
             deps: { walkTargetPersist: async (_: unknown, to: { x: number; z: number }) => { walks.push(`${to.x},${to.z}`); player.worldX = to.x; player.worldZ = to.z; return { ok: true }; } },
-        } as any, () => false);
+        } as any, stop);
         return { run, walks, held: (id: number) => inv.find(i => i.id === id)?.count ?? 0 };
     };
 
@@ -153,6 +172,14 @@ describe('Gerrant', () => {
         expect(out.resultLine).toContain('(wait_offline=398)');
         // The next login buys only the rest.
         expect(lumbridgeKitLack(w.held, FISHING_LEFT)).toEqual({ rod: false, feathers: 398, knife: false, log: false });
+        // The wait is no safe stop: a second start at once finds the same shelf.
+        expect(safeStop(`RESULT fail ${out.resultLine}`)).toBe(false);
+    });
+
+    test('a run that is stopped gives the line of a safe stop, so the same step goes on after it', async () => {
+        const out = await atShop(1_000, 5_000).run(() => true);
+        expect(out.ok).toBe(false);
+        expect(safeStop(`RESULT fail ${out.resultLine}`), out.resultLine).toBe(true);
     });
 });
 
