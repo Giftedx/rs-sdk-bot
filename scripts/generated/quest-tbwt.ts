@@ -109,6 +109,16 @@ export function tbwtBuyRumBeforeLubufu(usedPeninsula: boolean): boolean {
     return usedPeninsula;
 }
 
+/** Coins that send the spear hunt to the hobgoblins of the Crafting Guild peninsula: the ship there and back. */
+export const TBWT_PENINSULA_COINS = 60;
+
+/**
+ * Buy the rum before the spear hunt only when the run does not sail from Musa Point for a spear: the customs officer takes
+ * the rum, also with the banana in it, and ends the talk with no passage (customs_officer.rs2 customs_search). The trip
+ * back lands beside Zambo.
+ */
+export const tbwtBuyRumBeforeSpear = (o: { spear: boolean; coins: number }): boolean => o.spear || o.coins < TBWT_PENINSULA_COINS;
+
 /** Keep 1 leftover karambwanji after Lubufu so Step 2 pastes and marinates the burnt jogre bones on the same fire. */
 export function tbwtPostLubufuKjiKeep(o: { hasMarinade: boolean; hasJogrePaste: boolean }): number {
     return o.hasMarinade || o.hasJogrePaste ? 0 : 1;
@@ -540,7 +550,7 @@ try {
 
     if (FROM < 4) {
     // Lubufu is done (the potion step's early part): the run comes from Brimhaven, so Musa Point is first.
-    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
+    if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum) && tbwtBuyRumBeforeSpear({ spear: !!heldSpear() || !!heldKpSpear(), coins: q.cnt(ITEM.coins) })) await buyRumAndSlice();
 
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
     if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
@@ -606,7 +616,7 @@ try {
     let usedPeninsula = false;
     if (!early && !heldSpear() && !heldKpSpear()) {
         // The Crafting Guild peninsula holds 9 hobgoblin_unarmed spawns vs 3 at Holy Lake.
-        const usePeninsula = q.cnt(ITEM.coins) >= 60;
+        const usePeninsula = q.cnt(ITEM.coins) >= TBWT_PENINSULA_COINS;
         if (usePeninsula) usedPeninsula = true;
         const hobSpot = usePeninsula ? { ...TBWT_PENINSULA_HOBS } : { x: 2791, z: 3013 };
         const cross = async (outbound: boolean) => {
@@ -615,8 +625,13 @@ try {
             if (!boat?.from || boat.coins !== 30 || q.cnt(ITEM.coins) < boat.coins) throw Error('peninsula crossing unavailable');
             await q.walk(outbound ? 'to Musa Point pier' : 'to Port Sarim pier', [{ x: boat.from.x, z: boat.from.z, tol: 2 }]);
             const before = q.cnt(ITEM.coins);
-            const r = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
-            if (!r.ok || !q.near(boat.to.x, boat.to.z, 8) || q.cnt(ITEM.coins) !== before - boat.coins) throw Error('peninsula crossing unobserved');
+            // The officer takes the rum of a resumed run and ends the talk. The second talk sails.
+            for (let talk = 1; talk <= 2; talk++) {
+                const r = await walkRoute(q.s, [{ kind: 'travel', travel: boat, at: boat.from, to: boat.to }], { maxRetriesPerLeg: 1, legTimeoutTicks: 100 });
+                if (r.ok && q.near(boat.to.x, boat.to.z, 8) && q.cnt(ITEM.coins) === before - boat.coins) return;
+                if (q.cnt(ITEM.coins) !== before || !q.near(boat.from.x, boat.from.z, 4)) break;
+            }
+            throw Error('peninsula crossing unobserved');
         };
         if (usePeninsula) {
             if (z() < 3200 && x() < 2980 && process.env.IRONMAN_LIVE_STAGE === '1') await cross(true);

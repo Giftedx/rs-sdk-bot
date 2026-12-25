@@ -969,6 +969,17 @@ export interface FallbackMealMethod {
     extraCatch: number;
 }
 
+/** Fishes `want` sharks until `late`. A shark takes 23 to 52 ticks (route run 51751278048, seeds 7 to 9), so the budget can
+ *  end one shark short: the trip then goes on with the sharks in the pack, and the sweep fills a shortfall with other
+ *  owned meals (mealPlan). */
+export async function catchMealSharks(want: number, held: () => number, late: () => boolean, fish: (count: number, stop: () => boolean) => Promise<unknown>): Promise<void> {
+    try {
+        await fish(want, late);
+    } catch (e) {
+        if (!late() || held() === 0) throw e;
+    }
+}
+
 /** Picks the highest-healing Catherby fish-and-cook fallback meal tier supported by Fishing/Cooking levels and tools. */
 export function selectFallbackMealMethod(
     fishingLevel: number,
@@ -1119,7 +1130,7 @@ async function ensureFallbackMeals(s: Session, herbsCovered: boolean, mealTarget
         await walk(s, CATHERBY_SHARKS, 'Catherby fishing spots');
         const fishDeadline = s.tick() + 1200;
         if (plan.kind === 'shark') {
-            await catchSharks(s, need - rawHeld(), () => s.tick() >= fishDeadline);
+            await catchMealSharks(need - rawHeld(), rawHeld, () => s.tick() >= fishDeadline, (n, stop) => catchSharks(s, n, stop));
         }
         let activeSpot: { index: number; x: number; z: number } | null = null;
         const spotMatches = (n: { id: number; name: string; optionsWithIndex: readonly { text: string; opIndex: number }[] }) =>

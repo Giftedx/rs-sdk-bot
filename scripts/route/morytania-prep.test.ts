@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { inMorytania, onMorytaniaSurface } from '../../packages/workers/src/quest/sweep-travel';
 import { isShopItemDrained, markShopItemDrained, resetDrainedShopsForTest } from '../../packages/core/src/shop-memory';
-import { bankAndWorn, prepDone, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
+import { bankAndWorn, catchMealSharks, prepDone, canCastMorytaniaTeleport, ensureVialsOfWater, planMorytaniaPrep, selectFallbackMealMethod, silverTrip, morttonTableAvailable, steelOreBatch, tarrominTrip, treusSharkShortfall, TREUS_WORST_DAMAGE, nextGuildSteelLeg, nextSteelLeg, morytaniaPrepTrip, prepCheckBank, MORYTANIA_KEEP_LAWS, morytaniaTeleRunes, coalMineTarget, varrockBankSide, varrockShopOrder } from './morytania-prep';
 
 test('the conductor and sickle share one mine and furnace pass without spending a reserved bar', () => {
     const stock = (bars: number, ores: number) => (id: number) => id === 2355 ? bars : id === 442 ? ores : 0;
@@ -159,6 +159,22 @@ test('a completed smithing kit leaves vial collection to the two spawns at the d
     const plan = planMorytaniaPrep(id => kit.get(id) ?? 0, 99, 99, new Set(), true);
     expect(plan.needVials).toBe(0);
     expect(plan.needFallbackSharks).toBe(true);
+});
+
+test('a shark catch that runs out of its tick budget goes on with the sharks in the pack', async () => {
+    let sharks = 0, tick = 0;
+    const late = () => tick >= 1200;
+    const fish = (caught: number, end: number, error?: string) => async (count: number, stop: () => boolean) => {
+        expect(count).toBe(24);
+        sharks = caught; tick = end;
+        if (error) throw Error(error);
+        if (stop()) throw Error('shark fishing budget/health stop');
+    };
+    await catchMealSharks(24, () => sharks, late, fish(23, 1200));
+    expect(sharks).toBe(23);
+    await catchMealSharks(24, () => sharks, late, fish(24, 900));
+    await expect(catchMealSharks(24, () => sharks, late, fish(0, 1200))).rejects.toThrow('budget/health stop');
+    await expect(catchMealSharks(24, () => sharks, late, fish(5, 600, 'shark fishing no progress'))).rejects.toThrow('no progress');
 });
 
 test('selectFallbackMealMethod selects sharks, lobsters, tuna, or net shrimp by Fishing/Cooking levels and tools', () => {

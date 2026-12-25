@@ -883,13 +883,18 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyAdamantSword(1329, 998_458, 25_000, new Set([1329, 1287]))).toBe(false); // already owns adamant sword
 
     // Tiered Slayer weapon upgrade planner (Dragon dagger -> Rune sword -> Adamant sword -> null).
-    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, questPoints: 147, hasLostCity: true };
+    const ddsReady = { weaponId: 1329, remainingXp: 998_458, totalCoins: 34_000, ownedIds: new Set([1329, 772, 1601]), attackLevel: 82, craftingLevel: 1, questPoints: 147, hasLostCity: true };
     expect(chooseSlayerWeaponUpgrade(ddsReady)).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 32_500 })).toBe('dragon_dagger');
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772, 1601, 1215]) })).toBeNull(); // already owns DDS
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, weaponId: 1333 })).toBeNull(); // already wears Rune scimitar
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000 })).toBe('rune_sword'); // e.g. live IronKilt ~22k gp
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, ownedIds: new Set([1329, 772]) })).toBe('rune_sword'); // missing Diamond -> Rune sword
+    // The market door takes a cut diamond. The account cuts its own when it has a chisel and Crafting 43.
+    const uncut = { ...ddsReady, ownedIds: new Set([1329, 772, 1617, 1755]) };
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 43 })).toBe('dragon_dagger');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 42 })).toBe('rune_sword');
+    expect(chooseSlayerWeaponUpgrade({ ...uncut, craftingLevel: 99, ownedIds: new Set([1329, 772, 1617]) })).toBe('rune_sword'); // no chisel
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 16_000 })).toBeNull(); // e.g. live IronHaggis ~16k gp keeps banked weapon
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, totalCoins: 22_000, questPoints: 20 })).toBe('adamant_sword'); // <32 QP -> Adamant sword
     expect(chooseSlayerWeaponUpgrade({ ...ddsReady, remainingXp: 50_000 })).toBeNull(); // near 99 -> skip trip
@@ -1557,6 +1562,8 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(881_000)).toEqual({ kind: 'amulet_of_power', saved: 2195, cost: 325, goldBar: false, wool: false, mould: false });
     expect(choose(200_000)).toBeNull();
     expect(choose(881_000, { 1601: 1 })).toBeNull();
+    // Live HaggisNew: its only diamond is uncut, and it opens the market door for the dragon dagger.
+    expect(choose(998_000, { 1601: 0, 1617: 1 })).toBeNull();
     // Both gems in stock: strength gives more damage. Legends' Quest keeps its ruby.
     expect(choose(881_000, { 1619: 2 })?.kind).toBe('amulet_of_strength');
     expect(choose(881_000, { 1619: 1 })?.kind).toBe('amulet_of_power');
