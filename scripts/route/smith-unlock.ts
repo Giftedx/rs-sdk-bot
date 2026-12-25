@@ -4,6 +4,8 @@
 // at 25x), then smelts the iron and mines more only if short of two bars (an iron smelt fails half the time, smelting.rs2
 // randominc(1)). Everything goes into the Falador west bank at the end for the quest sweep.
 // Usage: bun scripts/route/smith-unlock.ts <account>
+//   [UNLOCK_TELEPORT=1: a pack with the runes of a Falador Teleport casts it where the row starts (lundail-laws.ts PACK_KEEP)]
+//   Practice: extra:smith-15-tower starts where Imp Catcher ends, extra:squire-east-bank is the quest after it.
 import { bankShut, ensureBankOpen, leaveBank } from '../../packages/core/src/bank-trip';
 import { accountOf, getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { depositPack } from '../../packages/core/src/deposit';
@@ -14,6 +16,7 @@ import { goTo } from '../../packages/core/src/walk';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { componentId } from '../../packages/core/src/logout';
 import { countById } from '../../packages/core/src/inventory-count';
+import { castable } from '../../packages/workers/src/quest/teleport-runes';
 
 export const FALADOR_WEST_BANK = { x: 2946, z: 3368, level: 0 };
 export const VARROCK_EAST_BANK = { x: 3253, z: 3420, level: 0 };
@@ -94,7 +97,27 @@ export async function mine(s: Session, gathers: Gather[], within?: { x: number; 
     if (err) throw Error(`mining: ${err}`);
 }
 
-export async function smithUnlock(s: Session) {
+/** Falador and the Dwarven Mine under it: a teleport saves nothing there. */
+const inFalador = (p: { worldX: number; worldZ: number }) =>
+    p.worldX >= 2880 && p.worldX <= 3070 && ((p.worldZ >= 3290 && p.worldZ <= 3460) || (p.worldZ >= 9690 && p.worldZ <= 9860));
+
+/** Falador Teleport from the runes of the pack. False when the runes or the Magic level are short, or when no cast lands. */
+async function castFalador(s: Session): Promise<boolean> {
+    const spell = 'magic:falador_teleport', laws = held(s, LAW_RUNE), at = s.tick();
+    for (let tries = 0; tries < 2 && held(s, LAW_RUNE) === laws; tries++) {
+        if (!castable(spell, id => held(s, id), s.sdk.getEquipment().map(e => e.id), s.sdk.getSkill('Magic')?.level ?? 1)) break;
+        await s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: 'SDK' });
+        if (await waitUntil(s, st => !!st?.player && inFalador(st.player), { timeoutTicks: 10 })) {
+            console.log(`SMITH_TELEPORT ${JSON.stringify({ ok: true, ticks: s.tick() - at })}`);
+            return true;
+        }
+    }
+    console.log(`SMITH_TELEPORT ${JSON.stringify({ ok: false, laws: held(s, LAW_RUNE), ticks: s.tick() - at })}`);
+    return false;
+}
+
+/** `teleport`: UNLOCK_TELEPORT=1. */
+export async function smithUnlock(s: Session, opts: { teleport?: boolean } = {}) {
     const start = s.tick();
     const pos = () => s.sdk.getState()?.player;
     const near = (to: { x: number; z: number; level: number }, tol: number) => {
@@ -108,6 +131,8 @@ export async function smithUnlock(s: Session) {
         const why = await gatherItems(s, await getWorld(), [g]).catch(String);
         console.log(`SMITH_KNIFE_KIT ${JSON.stringify({ item: g.id, held: held(s, g.id), why: why ?? null, ticks: s.tick() - start })}`);
     }
+    const at = pos();
+    if (opts.teleport && !startAtVarrock && at && !inFalador(at)) await castFalador(s);
     const startBank = startAtVarrock ? VARROCK_EAST_BANK : FALADOR_WEST_BANK;
     await walk(s, startBank, startAtVarrock ? 'Varrock east bank' : 'Falador bank');
     if (!(await ensureBankOpen(s as any, { targetBank: startBank, boundsRadius: 6 })).ok) throw Error('start bank did not open');
@@ -212,7 +237,7 @@ if (import.meta.main) {
     }
     const s = await openBot(name);
     try {
-        const receipt = await smithUnlock(s);
+        const receipt = await smithUnlock(s, { teleport: process.env.UNLOCK_TELEPORT === '1' });
         const ok = await settle([s], true, `smith-unlock ${JSON.stringify(receipt)}`);
         console.log(`RESULT ${ok ? 'ok' : 'fail'} smith-unlock ${JSON.stringify(receipt)}`);
         if (!ok) process.exitCode = 1;

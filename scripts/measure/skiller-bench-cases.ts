@@ -4,7 +4,7 @@ import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
+import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, stoppedAt, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -185,12 +185,6 @@ export const GE_BLOCKED_ROUTES = [
   'market:shop-to-bid',
   'market:ge-buy',
 ] as const;
-
-/** The same case with a live stop at each logged-in tick, and the step started again (scripts/measure/cut-step.ts). */
-const stoppedAt = (c: BenchCase, ticks: readonly number[]): BenchCase[] => ticks.map(tick => ({
-    ...c, key: `${c.key}-stop-${tick}`, script: 'scripts/measure/cut-step.ts', scriptArgs: [String(tick), `${c.script} -- ${c.scriptArgs.join(' ')}`],
-    pass: (s: string) => c.pass(s) && /^RESULT ok cut-step /m.test(s), output: /"ticks":(\d+)/,
-}));
 
 /**
  * The nail trip of extra:steel-nails-12-adamant-axe-no-hammer with GUILD_COAL=1 (scripts/route/steel-nails.ts): the coal

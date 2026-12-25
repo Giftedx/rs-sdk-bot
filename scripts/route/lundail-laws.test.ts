@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
-import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
+import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLundailLawArgs, parseNaturesToLevel, parsePackKeep, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
@@ -474,4 +474,10 @@ test('a rich bank carries the coins for a law shelf that other runs bought down,
     expect(lundailCoinTake(100_000, lines)).toBe(lundailCoinNeed(lines) + 29 * 240);
     expect(lundailCoinTake(5_279, lines)).toBe(lundailCoinNeed(lines));
     expect(lundailCoinTake(100_000, [{ id: 561, short: 29 }])).toBe(lundailCoinNeed([{ id: 561, short: 29 }]));
+});
+
+test('PACK_KEEP names the items that the trip leaves in the pack', () => {
+    expect(parsePackKeep(undefined)).toEqual([]);
+    expect(parsePackKeep('563:1,556:3,555:1')).toEqual([{ id: 563, amount: 1 }, { id: 556, amount: 3 }, { id: 555, amount: 1 }]);
+    for (const bad of ['563', '563:0', 'law:1', '563:1.5']) expect(() => parsePackKeep(bad)).toThrow('PACK_KEEP');
 });

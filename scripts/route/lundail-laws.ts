@@ -7,11 +7,15 @@
 //   [MAGIC_PENDING_XP=quests: NATURES_TO_LEVEL counts the Magic XP that open quests still pay]
 //   [RUNES_IF_FUNDED=<rune id>:<bank count>,...: bought only when the self-fund alchs leave the coins for them]
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
+//   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
+// Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
+// extra:lundail-laws-after-slug is the same trip after Sea Slug.
 import {
     bankCounts,
     depositAllExcept,
     openBankChecked,
     unequipAll,
+    withdrawIdsChecked,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
 import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay } from '../../packages/workers/src/quest/legends-prep';
@@ -140,6 +144,15 @@ export function parseNaturesToLevel(v: string | undefined): number | undefined {
     return n;
 }
 
+/** PACK_KEEP=<item id>:<count>,...: the trip ends with these items in the pack. The bank gives what it holds of them. */
+export function parsePackKeep(v: string | undefined): { id: number; amount: number }[] {
+    return (v ?? '').split(',').filter(Boolean).map((part) => {
+        const [id, amount] = part.split(':').map(Number);
+        if (!Number.isSafeInteger(id) || id! < 1 || !Number.isSafeInteger(amount) || amount! < 1) throw Error(`PACK_KEEP=${v}: expected <item id>:<count>,...`);
+        return { id: id!, amount: amount! };
+    });
+}
+
 export function parseLundailLawArgs(args: readonly string[]): { account: string; want: number } {
     const [account, want] = args;
     const n = Number(want);
@@ -153,12 +166,14 @@ if (import.meta.main) {
     let held: Record<number, number>;
     let funded: Record<number, number>;
     let topUp: ReturnType<typeof parseSuperheatTopUp>;
+    let packKeep: ReturnType<typeof parsePackKeep>;
     try {
         parsed = parseLundailLawArgs(process.argv.slice(2));
         naturesTo = parseNaturesToLevel(process.env.NATURES_TO_LEVEL);
         held = parseRunesHeld(process.env.RUNES_HELD);
         funded = parseRunesHeld(process.env.RUNES_IF_FUNDED);
         topUp = parseSuperheatTopUp(process.env);
+        packKeep = parsePackKeep(process.env.PACK_KEEP);
     } catch (e) { console.error(`RESULT fail ${String(e)}`); process.exit(2); }
     // A top-up the alch row leaves no room for, even on a full shelf, buys nothing: end before the bank walk.
     if (topUp && !lundailTopUpRoom(topUp.leave) && parsed.want === 0 && !Object.keys(held).length) {
@@ -197,7 +212,7 @@ if (import.meta.main) {
             await depositAllExcept(handle, new Set());
             // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
             bank = addCounts(bankCounts(q.s), worn());
-        } else if (q.cnt(995) > 0 || hasHeldSelfFund) {
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund || packKeep.some((k) => q.cnt(k.id) > 0)) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
@@ -254,6 +269,11 @@ if (import.meta.main) {
             }
         }
         console.log(`LUNDAIL_LAWS ${JSON.stringify({ want: parsed.want, bought: lawShort, laws: bank[LAW] ?? 0, runes: runes.map((r) => ({ id: r.id, short: r.short, banked: bank[r.id] ?? 0 })) })}`);
+        // A trip that banked at Gundai ends in the cellar, with no bank open.
+        if (packKeep.length && q.s.sdk.getState()?.bank?.isOpen) {
+            await withdrawIdsChecked(handle, packKeep.map((k) => ({ id: k.id, amount: Math.min(k.amount, bank[k.id] ?? 0) })));
+            console.log(`LUNDAIL_PACK_KEEP ${JSON.stringify(packKeep.map((k) => ({ ...k, held: q.cnt(k.id) })))}`);
+        }
         await q.end(true, `lundail-laws laws=${bank[LAW] ?? 0}`);
     } catch (e) { await q.fail(String(e)); }
 }
