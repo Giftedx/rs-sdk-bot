@@ -1076,6 +1076,9 @@ try {
 
     // 10. Tinsay: the intro, banana rum, the sandwich, the bones (his part done), then the vessel for the manual.
     const tin = /^tinsay$/i;
+    // Tinsay takes no item between his thanks and his next request (tbwt_tinsay.rs2 opnpcu). A resume cannot tell whether
+    // he has asked, so it talks first: he goes on to the request, or he asks for the item and "Yes." hands it over.
+    const tinsayAsks = (request: RegExp) => q.talk('tinsay asks', tin, [/^yes/i], () => seen(request, m) && !q.dialogOpen(), T.tinsay, 80);
     if (late <= TBWT_LATE.tinsayManual) {
         await stonesSouth();
         await toCairn(T.tinsay);
@@ -1093,10 +1096,12 @@ try {
         }
         if (late <= TBWT_LATE.tinsaySandwich) {
             m = mark();
+            if (late === TBWT_LATE.tinsaySandwich) await tinsayAsks(/seaweed in monkey skin sandwich/i);
             await give('tinsay sandwich', ITEM.sandwich, tin, T.tinsay, [], () => !q.has(ITEM.sandwich) && seen(/marinated in karambwanji/i, m), 80);
         }
         if (late <= TBWT_LATE.tinsayBones) {
             m = mark();
+            if (late === TBWT_LATE.tinsayBones) await tinsayAsks(/marinated in karambwanji/i);
             await give('tinsay bones', ITEM.marinade, tin, T.tinsay, [], () => !q.has(ITEM.marinade) && seen(/meet you in the village once you have helped/i, m), 60);
         }
         await give('tinsay manual', ITEM.vessel, tin, T.tinsay, [], () => q.has(ITEM.manual), 40);

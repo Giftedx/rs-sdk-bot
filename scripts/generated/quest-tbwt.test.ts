@@ -298,3 +298,16 @@ test('a resume knows Cairn Isle, its bridge and the foot of the rocks from the s
     // Where a fall off the bridge lands, the village fire, the east side of the rocks, the stepping stones.
     for (const [x, z] of [[2781, 2982], [2783, 2986], [2789, 3047], [2796, 2979], [2773, 2993], [2925, 2947]] as const) expect(onCairnIsle(x, z)).toBe(false);
 });
+
+test('a resume at Tinsay talks before it hands an item over: he takes none before he asks for it', async () => {
+    const { readFileSync } = await import('node:fs');
+    const tinsay = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_tbwt/scripts/tbwt_tinsay.rs2', 'utf8');
+    expect(tinsay).toContain('case tbwt_seaweed_in_monkey_skin_sandwich : if (%tbwt_tinsay = ^tbwt_tinsay_fetch_seaweedsandwich) @tbwt_tinsay_give_seaweedsandwich;');
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    for (const [step, give, request] of [['tinsaySandwich', 'tinsay sandwich', 'seaweed in monkey skin sandwich'], ['tinsayBones', 'tinsay bones', 'marinated in karambwanji']] as const) {
+        const ask = source.indexOf(`if (late === TBWT_LATE.${step}) await tinsayAsks(/${request}/i);`);
+        expect(ask).toBeGreaterThan(0);
+        expect(source.indexOf(`await give('${give}'`)).toBeGreaterThan(ask);
+        expect(tinsay.toLowerCase()).toContain(`have you found my ${step === 'tinsayBones' ? 'burnt jogre bones ' : ''}${request} yet?`);
+    }
+});
