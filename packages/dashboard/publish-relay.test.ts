@@ -169,12 +169,11 @@ describe('the public race',()=>{
   expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','forecast','miss','runs','state','target','ticks','times'].sort());
   expect('splits' in p).toBe(false);expect(JSON.stringify(p)).not.toMatch(/secret|\b[789]0\d\d\b/i);
  });
- test('the two times that the page counts from go out in the clock of its server, and the numbers stay',()=>{
-  const view=(skew?:number)=>{const asked=Date.now(),p=publicView({...state(),splits:race()},[],skew);return{p,late:p.hosted.at-asked};};
-  const right=view(),slow=view(11_900);
-  expect([right.p.race.at,slow.p.race.at]).toEqual([1000,12_900]);
-  expect(right.late).toBeWithin(0,5000);expect(slow.late).toBeWithin(11_900,16_900);
-  expect({...slow.p.race,at:1000}).toEqual(right.p.race);expect(slow.p.now).toBe(right.p.now);
+ test('the time that the clock of a run counts from goes out in the clock of the server, and the file keeps one clock for the rest',()=>{
+  const asked=Date.now(),right=publicView({...state(),splits:race()}),slow=publicView({...state(),splits:race()},[],11_900);
+  expect([right.race.at,slow.race.at]).toEqual([1000,12_900]);
+  const rest=(p:any)=>({...p,race:{...p.race,at:0},hosted:{...p.hosted,at:0}});
+  expect(rest(slow)).toEqual(rest(right));expect(slow.hosted.at-asked).toBeWithin(0,5000);
  });
  test('the boards stand in one fixed order, so the order of the plan does not travel',()=>{
   const [r]=publicRace(race()).runs;
