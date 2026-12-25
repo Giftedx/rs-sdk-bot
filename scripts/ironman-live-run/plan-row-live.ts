@@ -550,6 +550,8 @@ export function stepDecision(step: RowStep, view: AccountView | null): { run: bo
         const costs = GLASS_GUILD_VISIT.ticks - (airs < telegrabAirMin(laws) ? GLASS_GUILD_VISIT.airStopTicks : 0);
         if (saves < costs) return { run: false, why: `${view.guildLaws} laws on the Guild shelf: ${step.guildLaws - laws} more save ${saves} ticks after their price, the visit takes ${costs}` };
     }
+    const kept = step.skipIfPackHas?.find(id => view.packIds?.has(id));
+    if (kept !== undefined) return { run: false, why: `the pack holds item ${kept} for a later step` };
     const packBlocked = step.needsPackClearOf?.some(id => view.packIds?.has(id)) ?? false;
     if (step.needsFreeSlots !== undefined && view.packUsed !== undefined && !packBlocked && 28 - view.packUsed >= step.needsFreeSlots) {
         return { run: false, why: `pack has ${28 - view.packUsed} free slots >= ${step.needsFreeSlots}` };
