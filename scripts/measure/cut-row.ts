@@ -110,6 +110,12 @@ export async function standAlone(port: number, account: string, fetchFn: typeof 
     return { ticks, left: false, low };
 }
 
+/** Raises the abort flag with the words of a planned stop. A fresh runner has no folder for the flag. */
+export function raiseStop(flag: string, why: string): void {
+    mkdirSync(dirname(flag), { recursive: true });
+    writeFileSync(flag, `${PLANNED_STOP} ${why}\n`);
+}
+
 /**
  * The ledger line of the killed session, which printed none. The bench adds the ledgers of the account up to find the end
  * save (bench-exec.ts minEndPlaytime), so this line leaves out the earlier sessions of the first entry: each printed its own.
@@ -156,8 +162,7 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
                     handOver();
                     process.kill(process.pid, 'SIGKILL');
                 }
-                mkdirSync(dirname(flag), { recursive: true });
-                writeFileSync(flag, `${PLANNED_STOP} practice cut at tick ${ticks}\n`);
+                raiseStop(flag, `practice cut at tick ${ticks}`);
             });
         },
     });
@@ -236,7 +241,7 @@ async function main(): Promise<number> {
     let tasks = 0;
     const code = await run([RUN_MODULE, cut.account, ...cut.module], { BENCH_START_SAVE: save }, line => {
         console.log(line);
-        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) writeFileSync(flag, `${PLANNED_STOP} practice cut, ${tasks} Slayer tasks are done\n`);
+        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) raiseStop(flag, `practice cut, ${tasks} Slayer tasks are done`);
     });
     rmSync(flag, { force: true });
     if (!cut.tasks || tasks < cut.tasks) return code;

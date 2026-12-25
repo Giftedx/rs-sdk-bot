@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PLANNED_STOP } from '../../packages/core/src/stop-hold';
 import { minEndPlaytime } from './bench-exec';
-import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, parseCutArgs, standAlone } from './cut-row';
+import { CRASH_STAND_MAX_TICKS, CUT_GAP_TICKS, crashLedger, cutPassed, firstEntryLine, parseCutArgs, raiseStop, standAlone } from './cut-row';
 import { planRouteSegments, rowCutOf } from './ironman-plan-route';
 import { chainRoute, IRONMAN_PLAN_STAGES } from './route-cases';
 
@@ -62,6 +66,15 @@ describe('standAlone', () => {
         const busy = (async () => Response.json({ error: 'a client is connected' }, { status: 409 })) as unknown as typeof fetch;
         await expect(standAlone(8892, 'aiob_7', busy)).rejects.toThrow('a client is connected');
     });
+});
+
+test('the stop after the Slayer tasks makes the folder of its flag', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cut-row-'));
+    try {
+        const flag = join(root, 'ironman-live-run', 'graceful-abort-aiob_7.flag');
+        raiseStop(flag, 'practice cut, 2 Slayer tasks are done');
+        expect(readFileSync(flag, 'utf8')).toBe(`${PLANNED_STOP} practice cut, 2 Slayer tasks are done\n`);
+    } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('the ledger of a killed session leaves out the sessions that logged out before it', () => {
