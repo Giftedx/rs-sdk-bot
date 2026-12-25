@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AWAY_MS, IDLE_TICKS, LIVE_AFTER_RUN_MS, LIVE_MS, needs, needsTitle, PR_RESTS_MS, runsInPlay, SAVE_MS, type NeedFacts, type NeedRun } from '../src/needs';
+import { AWAY_MS, HOLD_MS, IDLE_TICKS, LIVE_AFTER_RUN_MS, LIVE_MS, needs, needsTitle, PR_RESTS_MS, runsInPlay, SAVE_MS, type NeedFacts, type NeedRun } from '../src/needs';
 
 const NOW = 1_800_000_000_000, MIN = 60_000;
 const run = (over: Partial<NeedRun> = {}): NeedRun => ({
@@ -29,6 +29,10 @@ describe('needs', () => {
         const held = { state: 'held', note: 'stop file .practice/stop-HaggisNew: "fleet-health auto-paused: 3 fails"', awayMs: AWAY_MS + 1, runner: false } as const;
         expect(only({ runs: [run(held)] })).toEqual({ id: 'held:HaggisNew', panel: 'race', text: `HaggisNew is held by ${held.note}. Repair the cause, then lift the hold.` });
         expect(ids(calm({ runs: [run({ ...held, ownerHold: true })] }))).toEqual([]);
+        const agent = { ...held, ownerHold: true, note: 'stop file .practice/ironman-live-run/stop-HaggisNew.held: "claude: wait for the herb order"', awayMs: HOLD_MS };
+        expect(ids(calm({ runs: [run(agent)] }))).toEqual([]);
+        expect(only({ runs: [run({ ...agent, awayMs: 3 * HOLD_MS })] }).text).toBe(`HaggisNew is on hold for 3.0 h by ${agent.note}. If the reason is gone, lift the hold.`);
+        expect(ids(calm({ runs: [run({ ...agent, awayMs: 3 * HOLD_MS, note: 'stop file .practice/stop-HaggisNew: "owner hold: wait"' })] }))).toEqual([]);
         // A live update stops a run for a short time.
         expect(ids(calm({ runs: [run({ ...held, awayMs: AWAY_MS })] }))).toEqual([]);
         const finished = run({ state: 'held', note: 'stop file .practice/stop-MoreHaggis: "run complete (22/22 boards, 147 QP, all 20 skills 99)"', awayMs: 9e9 });
@@ -65,6 +69,7 @@ describe('needs', () => {
         expect(ids(calm({ saves: { ...old, goodAt: NOW - SAVE_MS } }))).toEqual([]);
         // One cause gives one need.
         expect(ids(calm({ saves: old, controllers: [{ name: 'fleet-agent.ts', up: false }] }))).toEqual(['down:fleet-agent.ts']);
+        expect(ids(calm({ saves: old, controllers: down }))).toEqual(['down:swarm.ts', 'saves']);
         const stop = (owner: boolean, text: string) => ({ saves: old, controllers: down, stops: [{ file: 'stop-swarm', text, owner }] });
         expect(only(stop(true, 'pause for the holiday')).text).toBe('The owner stopped the swarm: "pause for the holiday". Start no bot until the owner lifts the stop.');
         expect(only(stop(false, 'swarm stopped')).text).toBe('The file .practice/stop-swarm stops the swarm: "swarm stopped". Find the cause before you lift the stop.');

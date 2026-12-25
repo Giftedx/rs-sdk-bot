@@ -14,12 +14,12 @@ export interface Need { id: string; text: string; panel?: NeedPanel }
 export interface NeedRun {
     account: string;
     state: 'playing' | 'offline' | 'held' | 'done';
-    /** Why the run is held, in the words of its stop file. */
+    /** The words of the stop file that holds the run. A run that plays stops before its next stage. */
     note: string | null;
     /** The boards on which one more logged-in tick costs a point. */
     open: number;
     stage: { title: string; ticks: number; planned: number | null } | null;
-    /** The owner wrote the stop file (isAutoStopText of stop-text.ts is false). That is a pause, not a fault. */
+    /** A person or an agent wrote the stop file (isAutoStopText of stop-text.ts is false). That is a pause, not a fault. */
     ownerHold?: boolean;
     /** The time since the account was last seen in the game. */
     awayMs?: number | null;
@@ -65,6 +65,9 @@ export const OVER = { share: 1.25, ticks: 500 } as const;
 export const IDLE_TICKS = 50;
 /** A reload of the runner or a new stage takes the account out of the game for less than this. */
 export const AWAY_MS = 5 * MIN;
+/** After this time a pause can be a forgotten one. The stop text of the owner starts with `owner`, and that pause has no limit. */
+export const HOLD_MS = 60 * MIN;
+const OWNER_TEXT = /: "owner\b/i;
 /** The fleet agent saves about every 12 minutes, so this is three tries. */
 export const SAVE_MS = 35 * MIN;
 /** A merged commit goes live within minutes. One that waits for a live run goes live when its stage ends. */
@@ -103,6 +106,7 @@ function runNeeds(r: NeedRun): Need[] {
     const costs = `Each tick counts on ${r.open} open board${r.open === 1 ? '' : 's'}.`, look = r.log ? ` Read the end of ${r.log}.` : '';
     const away = r.awayMs == null || r.awayMs > AWAY_MS, since = r.awayMs == null ? '' : ` for ${age(r.awayMs)}`;
     if (r.state === 'held' && !r.ownerHold && away) add('held', `${r.account} is held by ${r.note}. Repair the cause, then lift the hold.`);
+    else if (r.state === 'held' && !OWNER_TEXT.test(r.note ?? '') && (r.awayMs ?? 0) > HOLD_MS) add('held', `${r.account} is on hold${since} by ${r.note}. If the reason is gone, lift the hold.`);
     if (r.state === 'offline' && r.runner === false && away) add('offline', `${r.account} is offline${since}, and no runner plays it${r.job ? ` (swarm: ${r.job})` : ''}. Read the end of .practice/swarm-logs/${r.account}.log.`);
     const s = r.stage, over = s?.planned ? s.ticks - s.planned : 0;
     if (s?.planned && s.ticks > s.planned * OVER.share && over > OVER.ticks) add('over', `${r.account} is ${n(over)} ticks over the usual on ${s.title}. ${costs}${look}`);
@@ -116,11 +120,11 @@ export function needs(f: NeedFacts, now: number): Need[] {
     const runs = runsInPlay(f.runs ?? []), playing = runs.find(r => r.state === 'playing');
     for (const r of runs) out.push(...runNeeds(r));
 
-    // A stop of the whole swarm also stops the controllers and the saves, so these two rules then say nothing.
-    const stopped = !!f.stops?.length, down = stopped ? [] : (f.controllers ?? []).filter(c => !c.up);
+    // Under a stop of the whole swarm the watchdog starts no controller, so these two rules then say nothing.
+    const stopped = !!f.stops?.length, down = stopped ? [] : (f.controllers ?? []).filter(c => !c.up), saver = !stopped && !down.some(c => c.name === 'fleet-agent.ts');
     for (const c of down) add(`down:${c.name}`, 'machine', `${c.name} does not run, so ${DOWN_WORDS[c.name] ?? 'its work stands still'}. Run schtasks /Run /TN rs-sdk-coordinator-watchdog.`);
     const { goodAt = null, error = null } = f.saves ?? {};
-    if (!stopped && !down.length && goodAt !== null && now - goodAt > SAVE_MS) add('saves', 'machine', `The last good save of the fleet data is ${age(now - goodAt)} old.${error ? ` The last try failed: ${quote(error)}.` : ''} Read the end of .practice/fleet-agent.log.`);
+    if (saver && goodAt !== null && now - goodAt > SAVE_MS) add('saves', 'machine', `The last good save of the fleet data is ${age(now - goodAt)} old.${error ? ` The last try failed: ${quote(error)}.` : ''} Read the end of .practice/fleet-agent.log.`);
     for (const s of f.stops ?? []) add(`stop:${s.file}`, 'fleet', s.owner
         ? `The owner stopped the swarm: ${quote(s.text || 'no reason given', 120)}. Start no bot until the owner lifts the stop.`
         : `The file .practice/${s.file} stops the swarm: ${quote(s.text, 120)}. Find the cause before you lift the stop.`);
