@@ -1416,18 +1416,25 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 /**
  * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the dwarf cannon
  * to the last quest the rows cast 21 to 25 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56
- * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. Runs
+ * 51800035016 and 51801285954 ended with 9 to 13 laws to spare after a visit for 45. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 31;
+export const LATE_QUEST_LAWS = 26;
 /** Demon Slayer and Prince Ali Rescue take about 110 coins and Tribal Totem 690 before a quest pays again. Slayer can leave 1,456. */
 export const LATE_QUEST_COINS = 900;
 const LATE_QUEST_RUNES_STEP: RowStep = {
     // The pack keeps the runes of Dwarf Cannon and of two teleports, with one law rune that the walker holds back: from the Yanille bank to the commander, and from
     // the toad's legs in the Gnome Stronghold to the Ardougne bank. Four of five practice runs took 220 ticks to the first talk on foot.
     text: `${guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:7,555:5,556:13`,
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 25,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
+/**
+ * Coins for the flowers of Throne of Miscellania and the steel warhammer beside its dock. A run that enters Tribal Totem with 929
+ * coins came to the shop with 417 of 832, and smithed the hammer from 9 more ores: the prep took 1,635 ticks for 1,227 to 1,329 (run
+ * 51800035016). The knights stand 45 tiles from the bank where the toad's legs end, and give about 10 coins a tick.
+ */
+const LATE_COINS_STEP: RowStep = { text: 'scripts/aio-skiller.ts thieving knights TARGET_COINS=700 TICKS=1150', skipIfCoins: 1_350, skipIfQuest: 'Throne of Miscellania', extra: true };
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
  * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
@@ -1554,6 +1561,9 @@ export function planRowSpec(row: string, order: readonly string[]): RowSpec | un
     // The boat home lands beside the warhammer shop. The teleport of the quest's end would pass it.
     const closing = added(false).map(s => s.text === 'scripts/aio-quester.ts sweep misc' ? { ...s, text: `${s.text} MISC_EXIT=boat` } : s);
     const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
+    // The coins come before Tribal Totem, on its way out of Ardougne.
+    const totem = warhammer.length ? kept.findIndex(s => s.text === 'scripts/aio-quester.ts sweep totem') : -1;
+    if (totem >= 0) kept.splice(totem, 0, LATE_COINS_STEP);
     return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
 
