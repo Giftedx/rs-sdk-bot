@@ -463,6 +463,15 @@ test("Shades of Mort'ton takes coins for the highest paste price when the bank h
     expect(morttonExtraCoins(15_000, 0, 9000)).toBe(0);
 });
 
+test("a Mort'ton store trip counts the pieces that the pack holds", async () => {
+    const { morttonSets } = await import('../src/quest/sweep-plan');
+    // A first trip with 14 free slots, and live HaggisNew after its stop: 6 free, 5 planks, 4 bricks, 4 pastes.
+    expect(morttonSets(14, 0, 0, 0)).toBe(6);
+    expect(morttonSets(6, 5, 4, 4)).toBe(7);
+    expect(morttonSets(28, 0, 0, 0)).toBe(8);
+    expect(morttonSets(1, 0, 0, 0)).toBe(1);
+});
+
 test('Shades of Mortton brews a serum even when the pack holds two, since only a brew sets the serum stage', async () => {
     const script = await Bun.file(new URL('../../../scripts/generated/quest-mortton.ts', import.meta.url)).text();
     // Held serums from the preset or the bank left stage 5, and Razmire turned for one tick only: "razmire kept the remains".

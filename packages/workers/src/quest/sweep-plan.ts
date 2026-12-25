@@ -2985,6 +2985,11 @@ const MORTTON_KIT_COINS = 12_000;
 export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number): number =>
     Math.max(0, Math.min(MORTTON_KIT_COINS - pack - withdrawn, bank - withdrawn));
 
+/** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
+ * slots and the slots of the pieces that it holds now. Each more trip can cost the last dose of serum. */
+export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number =>
+    Math.max(1, Math.min(8, Math.floor((free + planks + bricks + (paste > 0 ? 1 : 0) - 1) / 2)));
+
 export function morttonNpcOption(name: string, requested: 1 | 3 | 4, cured: boolean) {
     if (!cured) return null;
     return /^afflicted/i.test(name) ? 1 : requested;

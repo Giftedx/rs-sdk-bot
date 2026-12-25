@@ -15,7 +15,7 @@ import { componentId } from '../../packages/core/src/logout';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import {
-    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
+    MORTTON_AFFLICTED_TALK, MORTTON_ALTAR_SANCTITY, MORTTON_CURE_TICKS, MORTTON_SHADE_COUNTED, morttonAltar, morttonBuildOf, MORTTON_JUNK, morttonNextWall, morttonNpcOption, morttonSets, morttonShadesToKill, morttonShadeTarget, razmirePlanks,
 } from '../../packages/workers/src/quest/sweep-plan';
 import { isNpcTargetingMe, isNpcTargetingOtherPlayer, resolveSelfSlot } from '../../packages/workers/src/combat/tick-combat';
 import { MORTTON_TEMPLE_INTERRUPT_GRACE_TICKS } from '../../packages/workers/src/quest/prep-utils';
@@ -123,9 +123,14 @@ try {
         // A temple page ("~ Repairing the temple ~", flamtaer_temple.rs2:254-272) can still be open: close it first,
         // or open() takes it for Razmire's talk.
         // Drop spare logs/remains while modal=0 (OpHeldHandler refuses dropItem while Razmire's shop modal=5 or a modal dialog is open).
-        if (q.cnt(ITEM.logs) > 1 || (label === 'store 2' && q.cnt(ITEM.remains) > 1)) {
+        const vial = () => q.inv().find((it: any) => it.id === VIAL_EMPTY);
+        if (q.cnt(ITEM.logs) > 1 || (STAGE >= 50 && vial()) || (label === 'store 2' && q.cnt(ITEM.remains) > 1)) {
             if (q.st()?.shop?.isOpen) { await q.s.bot.closeShop(); await q.waitTicks(1); }
             await shut();
+            if (STAGE >= 50 && vial()) {
+                await q.s.direct({ type: 'dropItem', slot: vial()!.slot, reason: 'SDK' });
+                await q.waitTicks(1);
+            }
             while (q.cnt(ITEM.logs) > 1) {
                 const extraLog = q.inv().find((it: any) => it.id === ITEM.logs);
                 if (!extraLog) break;
@@ -161,7 +166,7 @@ try {
         }
         const freeNow = 28 - q.inv().length;
         // Swamp paste stacks, so a set takes two slots and the paste one more.
-        const sets = Math.max(1, Math.min(8, Math.floor((freeNow - 1) / 2)));
+        const sets = morttonSets(freeNow, q.cnt(ITEM.plank), q.cnt(ITEM.brick), q.cnt(ITEM.paste));
         for (const [re, id, n] of [[/^plank$/i, ITEM.plank, sets], [/limestone brick/i, ITEM.brick, sets], [/swamp paste/i, ITEM.paste, 5 * sets]] as Array<[RegExp, number, number]>) {
             for (let k = 0; k < 4 && q.cnt(id) < n; k++) {
                 if (!q.st()?.shop?.isOpen) {
