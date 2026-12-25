@@ -19,7 +19,7 @@
 import { openQuest } from './quest-lib';
 import { holdSessionPrayer } from '../../packages/core/src/prayer-guard';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
-import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
+import { CHOMPY_ROAST_POST_COOK_DELAY_TICKS, CHOMPY_TOAD_PUSH_DELAY_TICKS, chompyNeedArrows, chompyWolfPrayerOps, chompyWolfReleaseOps, chompyWolfWeaponId, pickChompyWolf } from '../../packages/workers/src/quest/prep-utils';
 
 const ITEM = {
     knife: 946, chisel: 1755, log: 2862, bones: 2859, feather: 314, shaft: 2864, headless: 2865, tips: 2861, arrow: 2866,
@@ -161,6 +161,7 @@ try {
                 .filter((k: any) => k.name === 'Attack' || k.name === 'Strength' || k.name === 'Defence')
                 .reduce((sum: number, k: any) => sum + (k.experience ?? 0), 0);
             let wolfHold: { release(): void } | undefined;
+            let pfmWasOn = false;
             let lastFlick = q.T() - 3;
             let lastHitTick: number | undefined;
             let prevXp = meleeXp();
@@ -175,13 +176,8 @@ try {
             };
             const releaseWolfPrayer = () => {
                 if (!wolfHold) return;
-                const active = q.st()?.prayers?.activePrayers;
-                for (const idx of wolfOffence) {
-                    if (active?.[idx]) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
-                }
-                if (!q.prayerGuardOn() && active?.[PFM]) {
-                    void q.s.direct({ type: 'togglePrayer', prayerIndex: PFM, reason: 'SDK' });
-                }
+                const ops = chompyWolfReleaseOps({ active: q.st()?.prayers?.activePrayers, offence: wolfOffence, guardOn: q.prayerGuardOn(), protectWasOn: pfmWasOn });
+                for (const idx of ops) void q.s.direct({ type: 'togglePrayer', prayerIndex: idx, reason: 'SDK' });
                 wolfHold.release();
                 wolfHold = undefined;
             };
@@ -237,6 +233,7 @@ try {
                     let toggled = false;
                     if (wolfOffence.length > 0 && (wolfHold || prayPts() > 4)) {
                         if (!wolfHold) {
+                            pfmWasOn = !!q.st()?.prayers?.activePrayers?.[PFM];
                             wolfHold = holdSessionPrayer(q.s.sdk);
                             lastFlick = q.T() - 3;
                         }
