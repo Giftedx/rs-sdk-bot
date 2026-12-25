@@ -1641,6 +1641,9 @@ const WILD_LAPS_TICKS = 430;
 /** The bars and tips that `small-reserve` does not make: 73 fewer bars at 11.8 ticks and 43 fewer bars of tips at 4.3,
  *  less 17 more platebodies at 8.8 for the XP (planSmithFurnaceLoop from 573,122 XP). */
 const SMALL_RESERVE_TICKS = 950;
+/** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
+ *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
+const STEEL_KIT_TICKS = 350;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
@@ -1681,6 +1684,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // The steel nails and the warhammer of two quests after slayer-99 are made right before those quests.
+    'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.

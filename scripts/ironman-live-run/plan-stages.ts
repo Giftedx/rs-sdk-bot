@@ -1526,6 +1526,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return { ...row, steps: row.steps.map(s => ({ ...s, trainsOutputs })), checkSaves: smithCheck('smith-iron-furnace', QUEST_IRON_BARS, OWN_ARROW_TIPS) };
         },
     },
+    // Horror from the Deep and In Search of the Myreque come after slayer-99, and the steps before them make the steel there.
+    'no-steel-kit': {
+        'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
+    },
     'horror-scorpion-late': {
         // The trip buys no runes for the casts of a quest that waits.
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
