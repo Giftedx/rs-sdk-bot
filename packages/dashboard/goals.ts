@@ -2,7 +2,7 @@ import { COST_RECEIPTS,netCosts } from './net-costs';
 import { gearProgress,questProgress,batchCosts } from './goal-details';
 import { SKILLS } from '../planner/src/haggis';
 import { xpForLevel } from '../planner/src/curve';
-import type { Race } from '../planner/src/race-splits';
+import { overallRival, type Race } from '../planner/src/race-splits';
 import { COMBAT_SKILLS, type GoalEvidence, type OwnerGoals } from '../core/src/owner-goals';
 
 export {
@@ -125,11 +125,12 @@ function raceCard(race:Race|null|undefined):Lane{
  const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),best=race?.best,target=race?.target;
  const card={title:'Iron Man race',opens:'race',rows:(race?.finished??[]).map((f):GoalRow=>({label:f.account,value:`score ${num(f.score)}${f.rank?` · Overall rank ${f.rank}`:''}`,source:'packages/planner/src/race-splits.ts'}))};
  if(!run)return{...card,metric:'No run is in play',meta:best?`Our best run is ${best.account}, with a score of ${num(best.score)}.`:'',blocker:'',next:'A new run shows here when it starts.'};
- const off=(n:number)=>`${num(Math.abs(n))} ticks ${n<0?'ahead of':'behind'} rank 1`,near=run.miss==null?'':`, give or take ${num(run.miss)}`;
+ const {rank}=overallRival(race!,run.account),final=run.splits.some(x=>x.id==='overall'&&x.state==='done');
+ const off=(n:number)=>`${num(Math.abs(n))} ticks ${n<0?'ahead of':'behind'} rank ${rank}`,near=run.miss==null?'':`, give or take ${num(run.miss)}`;
  const close=run.toBeat!=null&&run.miss!=null&&Math.abs(run.toBeat)<run.miss,closing=run.splits.find(x=>x.state==='next'),open=run.splits.filter(x=>x.state!=='done').map(x=>x.label);
  return{...card,metric:`${run.done} of ${run.splits.length} boards`,share:run.done/run.splits.length,
   meta:lines(`${run.account} ${RUN_STATE[run.state]}.`,
-   run.toBeat!=null&&target&&(close?`Overall is too close to call: the forecast is ${off(run.toBeat)}${near}.`:`The forecast for Overall is ${off(run.toBeat)}${near}.`),
+   run.toBeat!=null&&target&&(final?`Overall is finished${rank===2?' at rank 1':''}, ${off(run.toBeat)}.`:close?`Overall is too close to call: the forecast is ${off(run.toBeat)}${near}.`:`The forecast for Overall is ${off(run.toBeat)}${near}.`),
    run.delta!=null&&best&&`The forecast score is ${num(Math.abs(run.delta))} ${run.delta<0?'better':'worse'} than our best run, ${best.account}.`),
   blocker:open.length?`${some(open,4)}${open.length>4?' boards':''}.`:'',
   next:closing?`${closing.label} closes${closing.ticks==null?'':` at about ${num(closing.ticks)} ticks`}.`:''};

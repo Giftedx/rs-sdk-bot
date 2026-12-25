@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, blockPasses, BOARD_COUNT, costWithoutLuck, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle, usualMiss, type DropHunt, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
+import { bestRun, blockPasses, BOARD_COUNT, costWithoutLuck, finishedRun, goldPasses, goldSplits, lostRows, overallRival, overallTarget, overallWords, raceRun, rowTitle, usualMiss, type DropHunt, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -66,6 +66,23 @@ describe('race splits', () => {
         expect(overallTarget(s)).toEqual({ name: 'winner', ticks: 700 });
         s.boards.find(b => b.board === 'Overall')!.rows[0]!.level = 1500;
         expect(raceRun(input(), s, null).toBeat).toBeNull();
+    });
+
+    test('the run that holds rank 1 itself is set against rank 2', () => {
+        const s = snapshot({ runner: all(500), next: all(700) }), race = { target: overallTarget(s), second: overallTarget(s, 2) };
+        expect(race).toEqual({ target: { name: 'runner', ticks: 500 }, second: { name: 'next', ticks: 700 } });
+        expect(raceRun(input({ account: 'Runner' }), s, null).toBeat).toBe(-200);
+        expect(raceRun(input({ account: 'Next' }), s, null).toBeat).toBe(200);
+        expect(overallRival(race, 'Runner')).toEqual({ rank: 2, rival: race.second });
+        expect(overallRival(race, 'Other')).toEqual({ rank: 1, rival: race.target });
+        expect(overallWords(race, 'Runner', 500)).toBe('rank 1, 200 ticks ahead of rank 2 next (700)');
+        expect(overallWords(race, 'Next', 700)).toBe('200 ticks behind rank 1 runner (500)');
+        expect(overallWords(race, 'Other', 520, 30)).toBe('level with rank 1 runner (500)');
+        // Nobody else has finished: there is no time to name.
+        const alone = snapshot({ runner: all(500) });
+        expect(raceRun(input({ account: 'Runner' }), alone, null).toBeat).toBeNull();
+        expect(overallWords({ target: overallTarget(alone), second: overallTarget(alone, 2) }, 'Runner', 500)).toBe('rank 1');
+        expect(overallWords({ target: null, second: null }, 'Runner', 500)).toBe('');
     });
 
     test('a board whose row passed without it gets a finish: the last quest row, or the end of the run', () => {

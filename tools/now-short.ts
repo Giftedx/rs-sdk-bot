@@ -3,7 +3,7 @@
 // The first word of each line is fixed, because agents filter on it: ironman <name>, control, host, heavy, stop, swarm, jobs.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { age, needs, needsTitle, runsInPlay, type NeedFacts, type NeedRun } from '../packages/core/src/needs';
-import type { Race, RaceRun } from '../packages/planner/src/race-splits';
+import { overallWords, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import { runWords } from './progress';
 
 /** The whole text stays under this many characters in every state: each agent pays for it on each call. */
@@ -63,8 +63,8 @@ function runLine(r: RaceRun & NeedRun, race: Race): string {
     const state = r.state === 'playing' ? `online${hold && `, stops before its next stage${hold}`}` : r.state === 'held' ? `HELD${away}${hold}` : `OFFLINE${away}`;
     const parts = [`ironman ${r.account} ${state}, ${r.runner == null ? 'runner not known' : r.runner ? 'runner up' : 'no runner'}`, `clock ${n(r.clock)}, boards ${r.done}/${r.splits.length}`];
     if (overall?.ticks != null) {
-        const lead = r.toBeat === null || !race.target ? '' : `: ${Math.abs(r.toBeat) < (r.miss || 1) ? 'level with' : `${n(Math.abs(r.toBeat))} ticks ${r.toBeat < 0 ? 'ahead of' : 'behind'}`} rank 1 ${race.target.name}`;
-        parts.push(`Overall ${overall.state === 'done' ? 'at' : 'forecast at'} ${n(overall.ticks)}${r.miss === null ? '' : `, give or take ${n(r.miss)}`}${lead}`);
+        const against = overallWords(race, r.account, overall.ticks, r.miss ?? 0);
+        parts.push(`Overall ${overall.state === 'done' ? 'at' : 'forecast at'} ${n(overall.ticks)}${r.miss === null ? '' : `, give or take ${n(r.miss)}`}${against && `: ${against}`}`);
     }
     parts.push(s ? `stage ${s.place}/${s.of} ${s.title} (${s.row}), ${n(s.ticks)}${s.planned ? ` of ${n(s.planned)}` : ''} ticks${s.idlePct === null ? '' : `, idle ${s.idlePct}%`}` : 'between two stages');
     if (r.next.length) parts.push(`then ${r.next.join(', ')}`);
@@ -75,7 +75,8 @@ function raceLines({ race, firsts }: ShortInput): string[] {
     if (!race) return ['ironman not known: the runs could not be read. Run bun tools/race.ts.'];
     const out = race.faults.slice(0, 2).map(f => `ironman WARN ${cut(f, 200)}`), runs = runsInPlay(race.runs);
     out.push(...runs.length ? runs.map(r => runLine(r, race)) : ['ironman no run is in play']);
-    const over = race.finished;
+    // A run that has just closed its last board stays in the live list until its job ends.
+    const over = [...race.finished, ...race.runs.flatMap(r => r.state === 'done' && r.score !== null ? [{ account: r.account, score: r.score }] : [])].sort((a, b) => a.score - b.score);
     if (over.length) out.push(`ironman finished: ${over.length} runs, best score ${over.slice(0, 3).map(f => `${f.account} ${n(f.score)}`).join(', ')}; we lead ${firsts.length ? some(firsts.map(f => `${f.board} (${f.name})`), 6) : 'no Iron Man board'}`);
     return out;
 }

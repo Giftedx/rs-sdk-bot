@@ -156,17 +156,17 @@ describe('the public race',()=>{
   splits,done:2,open:20,toBeat:-7003,score:7004,delta:7005,miss:5300,source:'SecretSource',waiting:['SecretWait'],extra:'SecretRun'});
  // The owner's list stands in the order of the forecast: the last board of the hiscores is the next to close here.
  const open=(ids:string[])=>ids.map((id,i)=>split(id,i?'open':'next',id==='overall'?238_070:9000+i));
- const race=(state='playing'):any=>({at:1000,snapshotAt:7007,target:{name:'SecretTarget',ticks:280_859,extra:'SecretTarget2'},
+ const race=(state='playing'):any=>({at:1000,snapshotAt:7007,target:{name:'SecretTarget',ticks:280_859,extra:'SecretTarget2'},second:{name:'SecretSecond',ticks:290_525,extra:'SecretSecond2'},
   best:{account:'BestRun',score:7008,times:{...Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i])),secret:7009},extra:'SecretBest'},
   finished:[{account:'SecretOther',score:7010,times:{overall:7011}}],faults:['SecretFault'],extra:'SecretRace',
   runs:[run(state,[split('attack','done',900),split('questpoints','done',1200),...open(BOARDS.filter(id=>!['attack','questpoints'].includes(id)).reverse())])]});
- test('it holds the account, its state, the clock, the closed boards, the Overall forecast, our best run and the ticks of rank 1, and nothing else',()=>{
+ test('it holds the account, its state, the clock, the closed boards, the Overall forecast, our best run and the ticks of rank 1 and rank 2, and nothing else',()=>{
   const p=publicView({...state(),splits:race()});
-  expect(p.race).toEqual({at:1000,target:280_859,best:{account:'BestRun',times:Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i]))},
+  expect(p.race).toEqual({at:1000,target:280_859,second:290_525,best:{account:'BestRun',times:Object.fromEntries(BOARDS.map((id,i)=>[id,10_000+i]))},
    runs:[{account:'Racer',state:'playing',clock:5000,times:{...Object.fromEntries(BOARDS.map(id=>[id,null])),attack:900,questpoints:1200},forecast:{ticks:238_070,miss:5300}}]});
   // toEqual passes over a key with no value, so the keys are read from the text that travels.
   const keys=new Set<string>();JSON.parse(JSON.stringify(p.race),(k,v)=>{if(k&&!/^\d+$/.test(k))keys.add(k);return v;});
-  expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','forecast','miss','runs','state','target','ticks','times'].sort());
+  expect([...keys].sort()).toEqual([...BOARDS,'account','at','best','clock','forecast','miss','runs','second','state','target','ticks','times'].sort());
   expect('splits' in p).toBe(false);expect(JSON.stringify(p)).not.toMatch(/secret|\b[789]0\d\d\b/i);
  });
  test('the time that the clock of a run counts from goes out in the clock of the server, and the file keeps one clock for the rest',()=>{
@@ -190,7 +190,7 @@ describe('the public race',()=>{
  });
  test('a held run and a run that is offline are both waiting, and a run with no best run and no target still travels',()=>{
   expect(['playing','offline','held','done'].map(s=>publicRace(race(s)).runs[0]!.state)).toEqual(['playing','waiting','waiting','done']);
-  expect(publicRace({...race(),target:null,best:null,runs:[]})).toEqual({at:1000,target:null,best:null,runs:[]});
+  expect(publicRace({...race(),target:null,second:null,best:null,runs:[]})).toEqual({at:1000,target:null,second:null,best:null,runs:[]});
   expect('race' in publicView({...state(),splits:null})).toBe(false);
  });
 });

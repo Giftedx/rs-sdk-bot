@@ -15,7 +15,7 @@ const tree = { branch: 'master', head: 'abc1234567', dirty: 0, behind: 0, ahead:
 function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
     const finished = Array.from({ length: 9 }, (_, k) => ({ account: `Done${k}`, score: 2_000_000 + k, times: {} }));
     return {
-        race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, best: null, gold: null, finished, faults: [], runs },
+        race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, second: { name: 'next', ticks: 290_525 }, best: null, gold: null, finished, faults: [], runs },
         firsts: [{ board: 'Quest Points', name: 'Done0' }], control: [{ name: 'swarm.ts', up: 10 * MIN }, { name: 'fleet-agent.ts', up: 48 * MIN }], heavy: [], up: 72 * 60 * MIN,
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
         brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, stopped: 2, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
@@ -37,9 +37,16 @@ describe('shortLines', () => {
     });
 
     test('the run line has the numbers of race.ts', () => {
-        expect(lineOf(input(), 'ironman HaggisNew')).toEqual(['ironman HaggisNew online, runner up; clock 113,715, boards 16/22; Overall forecast at 245,927, give or take 14,000: 34,932 ticks ahead of rank 1 rival; stage 55/79 Rune Mysteries (rune-mysteries), 1,759 of 2,076 ticks, idle 7.1%; then Rune axe, Family Crest']);
-        const level = run({ toBeat: 9_000, stage: null, next: [], waiting: ['Rune axe waits: other players hold the rocks.'] });
-        expect(lineOf(input({}, [level]), 'ironman HaggisNew')[0]).toEndWith('give or take 14,000: level with rank 1 rival; between two stages; Rune axe waits: other players hold the rocks');
+        expect(lineOf(input(), 'ironman HaggisNew')).toEqual(['ironman HaggisNew online, runner up; clock 113,715, boards 16/22; Overall forecast at 245,927, give or take 14,000: 34,932 ticks ahead of rank 1 rival (280,859); stage 55/79 Rune Mysteries (rune-mysteries), 1,759 of 2,076 ticks, idle 7.1%; then Rune axe, Family Crest']);
+        const level = run({ splits: [overall({ ticks: 289_859 })], stage: null, next: [], waiting: ['Rune axe waits: other players hold the rocks.'] });
+        expect(lineOf(input({}, [level]), 'ironman HaggisNew')[0]).toEndWith('give or take 14,000: level with rank 1 rival (280,859); between two stages; Rune axe waits: other players hold the rocks');
+    });
+
+    test('the run on rank 1 is set against rank 2, and a run with all boards done stands with the finished ones', () => {
+        const splits = [overall({ state: 'done' as const })], race = { ...input().race!, target: { name: 'haggisnew', ticks: 245_927 } };
+        expect(lineOf(input({ race: { ...race, runs: [run({ splits, miss: null })] } }), 'ironman HaggisNew')[0]).toContain('Overall at 245,927: rank 1, 44,598 ticks ahead of rank 2 next (290,525); stage');
+        const over = lineOf(input({ race: { ...race, runs: [run({ splits, state: 'done', score: 1_973_839 })] } }), 'ironman ');
+        expect(over).toEqual(['ironman no run is in play', expect.stringContaining('ironman finished: 10 runs, best score HaggisNew 1,973,839, Done0 2,000,000, Done1 2,000,001;')]);
     });
 
     test('a hold shows its words, on a run that plays and on one that stands', () => {

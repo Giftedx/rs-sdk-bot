@@ -47,7 +47,7 @@ export interface RaceRun {
     done: number;
     /** The boards that one more logged-in tick costs a point on. */
     open: number;
-    /** The run's Overall finish against the time to beat (`Race.target`); negative is ahead of rank 1. Null when either is not known. */
+    /** The run's Overall finish against the time to beat (`overallRival`); negative is ahead. Null when either is not known. */
     toBeat: number | null;
     /** The usual miss of the Overall forecast at this point of the run, in ticks. Null when Overall is finished or has no forecast. */
     miss: number | null;
@@ -76,10 +76,10 @@ export interface Gold { ticks: number; rows: Record<string, { ticks: number; acc
 
 /**
  * Every run with a live job at the time `at`, the finished runs (best score first), and the hiscore snapshot's time.
- * `target` is rank 1 of the Overall board: the time to beat. `faults` says in plain words which file could not be read
- * and what is missing for that reason.
+ * `target` is rank 1 of the Overall board: the time to beat. `second` is rank 2: the time that the run on rank 1 is set
+ * against. `faults` says in plain words which file could not be read and what is missing for that reason.
  */
-export interface Race { at: number; snapshotAt: number | null; target: Target | null; best: FinishedRun | null; gold: Gold | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
+export interface Race { at: number; snapshotAt: number | null; target: Target | null; second: Target | null; best: FinishedRun | null; gold: Gold | null; finished: FinishedRun[]; runs: RaceRun[]; faults: string[] }
 
 /** The account that finished Overall first, and its board time. */
 export interface Target { name: string; ticks: number }
@@ -288,10 +288,23 @@ export function finishedSplits(run: FinishedRun, best: FinishedRun | null): Pick
     }).sort((a, b) => a.ticks - b.ticks);
 }
 
-/** Rank 1 of the Iron Man Overall board, when that account has completed it. */
-export function overallTarget(snapshot: IronSnapshot | null): Target | null {
-    const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[0];
+/** Rank 1 of the Iron Man Overall board, or another `rank`, when that account has completed it. */
+export function overallTarget(snapshot: IronSnapshot | null, rank = 1): Target | null {
+    const top = snapshot?.boards.find(b => b.category === OVERALL_CATEGORY)?.rows[rank - 1];
     return top && top.level >= boardMax(OVERALL_CATEGORY) ? { name: top.name, ticks: top.ticks } : null;
+}
+
+/** The Overall time that an account is set against: rank 1, or rank 2 for the account that holds rank 1 itself. */
+export function overallRival({ target, second }: Pick<Race, 'target' | 'second'>, account: string): { rank: 1 | 2; rival: Target | null } {
+    return target?.name === account.toLowerCase() ? { rank: 2, rival: second } : { rank: 1, rival: target };
+}
+
+/** An Overall time against its rival, in words. A forecast is level with it while the difference is smaller than its usual miss. */
+export function overallWords(race: Pick<Race, 'target' | 'second'>, account: string, ticks: number, miss = 0): string {
+    const { rank, rival } = overallRival(race, account), n = (v: number) => v.toLocaleString('en-US'), first = rank === 2 ? ['rank 1'] : [];
+    if (!rival) return first.join('');
+    const diff = ticks - rival.ticks;
+    return [...first, `${!diff || Math.abs(diff) < miss ? 'level with' : `${n(Math.abs(diff))} ticks ${diff < 0 ? 'ahead of' : 'behind'}`} rank ${rank} ${rival.name} (${n(rival.ticks)})`].join(', ');
 }
 
 /** The accounts with every board complete, on the hiscores or on their receipts. */
@@ -350,7 +363,7 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         if (skills.every(s => s.state === 'done')) overall.state = 'done';
         if (best) overall.delta = overall.ticks - best.times[overall.id]!;
     }
-    const target = overallTarget(snapshot);
+    const { rival } = overallRival({ target: overallTarget(snapshot), second: overallTarget(snapshot, 2) }, input.account);
     splits.sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity));
     const next = splits.find(s => s.state !== 'done' && s.ticks !== null);
     if (next) next.state = 'next';
@@ -369,7 +382,7 @@ export function raceRun(input: RunInput, snapshot: IronSnapshot | null, best: Fi
         next: left.slice(0, 3).map(r => rowTitle(r.id, r.label)),
         splits, done, open: BOARD_COUNT - done, score,
         delta: score !== null && best ? score - best.score : null,
-        toBeat: target && overall.ticks !== null ? overall.ticks - target.ticks : null,
+        toBeat: rival && overall.ticks !== null ? overall.ticks - rival.ticks : null,
         miss: overall.state !== 'done' && overall.ticks !== null ? usualMiss(input.clock, overall.ticks) : null,
         source: input.source ?? null,
         waiting: input.waiting ?? [],

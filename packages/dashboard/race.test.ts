@@ -73,6 +73,24 @@ test('a lead that is smaller than the usual miss of the forecast is too close to
  const track=(over:any)=>race.trackHtml(race.trackModel(of(over),'DeadHaggis'));
  expect(track({miss:5300})).toContain('too close to call: forecast 276,503, give or take 5,300');expect(track({miss:900})).not.toContain('too close to call');
 });
+test('the run that holds rank 1 is set against rank 2, on the card, in the news and on the track',()=>{
+ const done=(state:string,rank:number|null)=>[{id:'overall',label:'Overall',state,ticks:249136,delta:-41389,rank,leader:{name:'deadhaggis',ticks:249136,done:true}},{id:'questpoints',label:'Quest Points',state:'open',ticks:267340,delta:null,rank:null,leader:null}];
+ const of=(second:any,over:any={})=>{const s:any=state(run({clock:250_000,toBeat:-31723,splits:done('done',1),...over}));s.splits.target={name:'deadhaggis',ticks:249136};s.splits.second=second;return s;};
+ const next={name:'<i>next',ticks:280859},html=race.html(of(next));
+ expect(html).toContain('<strong class="ahead">Rank 1</strong><span>31,723 ahead of rank 2</span><span>rank 2 &lt;i&gt;next 280,859</span></div></div>');
+ expect(html).toContain('rank 1 on the Iron Man board');expect(html).not.toContain('board leader');expect(html).not.toContain('0 ahead');
+ const track=(s:any)=>race.trackHtml(race.trackModel(s,'DeadHaggis'));
+ expect(track(of(next))).toContain('<small>Overall against rank 2, &lt;i&gt;next</small><strong class="ahead">31,723 ahead</strong><small title="rank 2 &lt;i&gt;next 280,859">finished at 249,136, rank 1</small>');
+ // No other account has finished Overall: the rank stands alone.
+ const alone=of(null,{toBeat:null});
+ expect(race.html(alone)).toContain('<strong class="ahead">Rank 1</strong><span>on Overall</span></div></div>');
+ expect(track(alone)).toContain('<small>Overall</small><strong class="ahead">Rank 1</strong><small>finished at 249,136</small>');
+ // A visitor's file names no account: there the finish of the run tells. An old file has no rank 2.
+ const visit=(over:any)=>({world:{tickMs:400},hosted:{at:10_000,kind:'public'},race:{...publicRace(of(next).splits),...over}});
+ expect(race.html(visit({}))).toContain('<strong class="ahead">Rank 1</strong><span>31,723 ahead of rank 2</span><span>rank 2 at 280,859</span>');
+ expect(race.html(visit({second:undefined}))).toContain('<strong class="ahead">Rank 1</strong><span>on Overall</span></div></div>');
+ expect(race.html(visit({target:280859}))).toContain('<strong class="ahead">31,723</strong><span>ahead of rank 1</span><span>rank 1 at 280,859</span>');
+});
 test('the page never prints a name or a note as HTML',()=>{
  const bad='<img src=x onerror=1>',s=run().stage;
  const html=race.html(state(run({account:bad,note:bad,next:[bad],stage:{...s,title:bad,detail:'"'+bad},splits:[{...run().splits[0],id:bad,label:bad}]})));
