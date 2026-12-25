@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CAKE, cakeOrder, cakeSource } from './stall-cakes';
+import { CAKE, cakeOrder, cakeSource, stallCakes } from './stall-cakes';
 
 test('quest restocks retain full cakes and funds across logins and exclude slices', () => {
     expect(cakeOrder([{id:1893,count:1}],9)).toEqual({count:9,withdraw:900});
@@ -12,4 +12,25 @@ test('an account with the stall level steals its cakes; one below it buys', () =
     expect(cakeSource(99)).toBe('steal');
     expect(cakeSource(5)).toBe('steal');
     expect(cakeSource(4)).toBe('buy');
+});
+
+test('a guard who catches the thief costs a walk, not the row', async () => {
+    let held = 0, tick = 100;
+    const s = { name: 'thief', tick: () => tick, sdk: { getInventory: () => (held ? [{ id: CAKE, count: held }] : []), getSkill: () => ({ baseLevel: 99, level: 99 }) } } as never;
+    const visits: number[] = [], left: number[] = [];
+    // Eleven cakes, then a guard. After the walk the thief takes the last four.
+    const steal = async (_: never, o: { deadline: number }) => {
+        visits.push(o.deadline); tick += 200; held = visits.length === 1 ? 11 : 15;
+        return { stolen: visits.length === 1 ? 16 : 5, refused: 6, guardTicks: 0, ticks: 200, why: visits.length === 1 ? 'combat' : 'done' };
+    };
+    const leave = async () => { left.push(tick); tick += 25; return {}; };
+    expect(await stallCakes(s, 15, 1200, { steal, leave } as never)).toEqual({ cakes: 15, stolen: 21, refused: 12, ticks: 425, fights: 1 });
+    expect(visits).toEqual([1300, 1300]);
+    expect(left).toEqual([300]);
+    // With no time left, or with Hitpoints too low, the step still says what is missing.
+    held = 0; tick = 100; visits.length = 0;
+    await expect(stallCakes(s, 15, 200, { steal, leave } as never)).rejects.toThrow('11 cakes of 15 (stolen 16, refused 6, combat)');
+    held = 0;
+    const stop = async () => ({ stolen: 0, refused: 0, guardTicks: 0, ticks: 1, why: 'stop' });
+    await expect(stallCakes(s, 15, 1200, { steal: stop, leave } as never)).rejects.toThrow('0 cakes of 15 (stolen 0, refused 0, stop)');
 });

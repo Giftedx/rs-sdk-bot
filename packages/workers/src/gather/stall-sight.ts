@@ -157,7 +157,7 @@ export const ownerSeesTile = (
 
 export type BakerNpc = { id: number; name: string; x: number; z: number; inCombat: boolean };
 
-/** True if any guard or owner sees `tile` now or after taking one 1-tile step toward `tile`. */
+/** True if a guard or owner sees `tile` now or after one step in any direction. The server moves an NPC before it reads the click of the thief. */
 export function tileWatchedNextTick(
     tile: { x: number; z: number },
     npcs: readonly BakerNpc[],
@@ -171,11 +171,11 @@ export function tileWatchedNextTick(
         const isOwner = recipe.owners.includes(n.id);
         if (!isGuard && !isOwner) continue;
         if (cheb(n, tile) > 6) continue;
-        if (cheb(n, tile) <= 5 && sight(n.x, n.z, tile.x, tile.z, level)) return true;
-        // Guard/owner can step 1 tile toward `tile` during the 1-tick interactLoc transit.
-        const sx = n.x + Math.sign(tile.x - n.x);
-        const sz = n.z + Math.sign(tile.z - n.z);
-        if (cheb({ x: sx, z: sz }, tile) <= 5 && sight(sx, sz, tile.x, tile.z, level)) return true;
+        for (let x = n.x - 1; x <= n.x + 1; x++) {
+            for (let z = n.z - 1; z <= n.z + 1; z++) {
+                if (cheb({ x, z }, tile) <= 5 && sight(x, z, tile.x, tile.z, level)) return true;
+            }
+        }
     }
     return false;
 }

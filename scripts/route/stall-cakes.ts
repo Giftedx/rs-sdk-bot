@@ -6,6 +6,7 @@
 // Usage: bun scripts/route/stall-cakes.ts <account> [cakes=6]   Env: CAP (default 1200 ticks).
 import { getWorld, openBot, settle } from '../../packages/core/src/bot';
 import { ensureBankOpen, withdrawBatchFast } from '../../packages/core/src/bank-trip';
+import { leaveCombat } from '../../packages/core/src/combat-end';
 import { buyFromShops } from '../../packages/workers/src/quest/sweep-travel';
 import type { Session } from '../../packages/core/src/inprocess';
 import { stealAtBakerTuck } from '../../packages/workers/src/gather/baker-tuck';
@@ -49,7 +50,7 @@ async function questCakes(s: Session, want: number) {
     return { cakes: countById(s.sdk.getInventory(), CAKE), bought: count, ticks: s.tick() - start };
 }
 
-export async function stallCakes(s: Session, want = 6, cap = 1200) {
+export async function stallCakes(s: Session, want = 6, cap = 1200, deps = { steal: stealAtBakerTuck, leave: leaveCombat }) {
     if (cakes(s) >= want) return { cakes: cakes(s), stolen: 0, refused: 0, ticks: 0 };
     const thieving = s.sdk.getSkill('Thieving')?.baseLevel ?? 1;
     if (cakeSource(thieving) === 'buy') {
@@ -57,15 +58,25 @@ export async function stallCakes(s: Session, want = 6, cap = 1200) {
         throw Error(`Thieving ${thieving} is below ${STALL_THIEVING} for the baker's stall`);
     }
     const floor = Math.ceil((s.sdk.getSkill('Hitpoints')?.baseLevel ?? 10) / 2);
-    const r = await stealAtBakerTuck(s, {
-        done: () => cakes(s) >= want,
-        deadline: s.tick() + cap,
-        keep: id => CAKES.includes(id),
-        hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= floor,
-        walkTo: t => walk(s, t, "baker's stall tucked tile"),
-    });
-    if (cakes(s) < want) throw Error(`${cakes(s)} cakes of ${want} (stolen ${r.stolen}, refused ${r.refused}, ${r.why})`);
-    return { cakes: cakes(s), stolen: r.stolen, refused: r.refused, ticks: r.ticks };
+    const start = s.tick(), deadline = start + cap;
+    let stolen = 0, refused = 0, fights = 0;
+    for (;;) {
+        const r = await deps.steal(s, {
+            done: () => cakes(s) >= want,
+            deadline,
+            keep: id => CAKES.includes(id),
+            hpLow: () => (s.sdk.getSkill('Hitpoints')?.level ?? 0) <= floor,
+            walkTo: t => walk(s, t, "baker's stall tucked tile"),
+        });
+        stolen += r.stolen;
+        refused += r.refused;
+        if (cakes(s) >= want) break;
+        if (r.why !== 'combat' || s.tick() >= deadline) throw Error(`${cakes(s)} cakes of ${want} (stolen ${stolen}, refused ${refused}, ${r.why})`);
+        // A guard saw the thief. The stall refuses him for 10 ticks after a hit, so he leaves the guard behind and comes back.
+        fights++;
+        await deps.leave(s, { walkTicks: 60, quietTicks: 25, moves: 2 });
+    }
+    return { cakes: cakes(s), stolen, refused, ticks: s.tick() - start, ...(fights ? { fights } : {}) };
 }
 
 

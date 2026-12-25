@@ -4,6 +4,7 @@ import {
     BAKER_EAST_STALL,
     BAKER_EAST_TILES,
     BAKER_TUCK_TILE,
+    bakerEastSight,
     bakerSeesTile,
     guardSeesTuck,
     pickBakerEastTile,
@@ -14,7 +15,7 @@ import {
     tuckStall,
     tuckTick,
 } from '../src/gather/baker-tuck';
-import { geometricStallSight } from '../src/gather/stall-sight';
+import { geometricStallSight, tileWatchedNextTick } from '../src/gather/stall-sight';
 import { BAKERY_STALL, stallRecipes, stealStall } from '../src/gather/thieving';
 
 const stall = (x: number, z: number, name = "Baker's stall", steal = true) => ({
@@ -53,6 +54,20 @@ test('a guard in sight holds the steal; the Baker does not', () => {
     expect(guardSeesTuck([baker], sees)).toBe(false);
     // Seven tiles off: one step leaves it six off, past the 5-tile sight.
     expect(guardSeesTuck([{ ...guard, x: 2676 }], sees)).toBe(false);
+});
+
+test('a guard who steps away can open his view, so the thief looks at each step that the guard can take', () => {
+    // Practice run 51827216810, seed 8: the click left with the guard at 2664,3310. He stepped to 2663,3311 and saw the thief north of the stall.
+    const recipe = { ...stallRecipes().find(r => r.name === BAKERY_STALL)!, owners: [] };
+    const guard = { id: 32, name: 'Guard', x: 2664, z: 3310, inCombat: false };
+    const north = { x: 2668, z: 3312 };
+    expect(bakerEastSight(2664, 3310, north.x, north.z, 0)).toBe(false);
+    expect(bakerEastSight(2665, 3311, north.x, north.z, 0)).toBe(false);
+    expect(bakerEastSight(2663, 3311, north.x, north.z, 0)).toBe(true);
+    expect(tileWatchedNextTick(north, [guard], recipe, bakerEastSight)).toBe(true);
+    // The stall, the boxes and the barrel still hide the tucked tile from the same guard, and nobody looks from inside a stall.
+    expect(guardSeesTuck([guard], bakerEastSight)).toBe(false);
+    expect(bakerEastSight(2668, 3309, BAKER_TUCK_TILE.x, BAKER_TUCK_TILE.z, 0)).toBe(false);
 });
 
 test('the stall loop walks to the tucked tile, makes room, eats, and steals', () => {
