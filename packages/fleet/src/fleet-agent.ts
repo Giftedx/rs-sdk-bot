@@ -12,6 +12,7 @@ import { fleetTradeClaimRefusal, isFleetSwarmClaim, readHeldFleetAccountClaims, 
 import { validOrder, type Order, type Receipt, type TradeRole } from '../../core/src/fleet-trade-settlement';
 import { leanBunEnv } from '../../core/src/lean-bun-env';
 import { reloadDue, respawnDaemon } from '../../core/src/live-reload';
+import { rotateLog } from '../../core/src/log-rotate';
 import { BIDS_FILE, MARKET_CACHE_MS, MARKET_FILE } from '../../core/src/market-cache';
 import { findStopFile, liveRoot, readStopFile, repoRoot, statusReadDirs } from '../../core/src/practice-paths';
 import { pidStartedAfter } from '../../core/src/proc';
@@ -642,6 +643,7 @@ export async function waitForClaimRegistration(opts: {
 export async function runFleetAgentCli(argv: readonly string[] = process.argv.slice(2), base = root): Promise<void> {
     const lock = join(base, '.practice', 'fleet-agent.lock'), logFile = join(base, '.practice', 'fleet-agent.log');
     if (argv.includes('--daemon')) {
+        rotateLog(logFile);
         const out = openSync(logFile, 'a');
         const child = spawn(process.execPath, ['--smol', join(base, 'scripts', 'fleet-agent.ts')], { cwd: base, detached: true, windowsHide: true, stdio: ['ignore', out, out], env: leanBunEnv(agentDaemonEnv(process.env)) });
         closeSync(out); child.unref();
@@ -735,6 +737,7 @@ export async function runFleetAgentCli(argv: readonly string[] = process.argv.sl
             release();
             // respawnDaemon passes process.env on, so a successor of a foreground run writes its own lines too.
             process.env[AGENT_LOG_DIRECT] = '1';
+            rotateLog(logFile);
             const pid = respawnDaemon(base, [join(base, 'scripts', 'fleet-agent.ts')], logFile);
             log(`FLEET_AGENT reload after a live update: successor pid ${pid}`);
             process.exit(0);

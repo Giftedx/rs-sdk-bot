@@ -1,0 +1,46 @@
+name: Package audit
+# GitHub's alerts read our package.json files and no bun.lock. They miss the packages that our packages bring in.
+# A red run names the folder. Run `bun audit` there for the list, and `bun audit fix` for the repair.
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  pull_request:
+    paths: ["bun.lock", ".github/workflows/package-audit.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.5
+      - name: Ask the registry about each bun.lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          red=0
+          audit() { # <name> <folder>
+            local out holes=none
+            out=$(bun audit --cwd "$2" 2>&1) || { holes='**known holes**'; red=1; echo "::error title=$1::Packages with known holes. The log has the list."; }
+            printf '== %s\n%s\n' "$1" "$out"
+            printf '| %s | %s | %s |\n' "$1" "$(grep -c '": \["' "$2/bun.lock")" "$holes" >> "$GITHUB_STEP_SUMMARY"
+          }
+          printf '| Folder | Packages | Known holes |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          audit rs-sdk-bot .
+          for from in rs-sdk/ rs-sdk/server/engine rs-sdk/server/gateway rs-sdk/server/webclient rs-fleet-dashboard/; do
+            repo=${from%%/*} folder=${from#*/} to="$RUNNER_TEMP/locks/$from"
+            mkdir -p "$to"
+            for file in package.json bun.lock; do
+              gh api "repos/$GITHUB_REPOSITORY_OWNER/$repo/contents/${folder:+$folder/}$file" -H 'Accept: application/vnd.github.raw' > "$to/$file"
+            done
+            audit "${from%/}" "$to"
+          done
+          exit "$red"
