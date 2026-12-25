@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, CAMP_99_STEP, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
+    AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -180,6 +180,24 @@ describe('the cuts of an account order', () => {
         // The trainer skips itself at Ranged 99.
         const spec = planRowSpec('ranged-30-unlock', NEXT, cuts)!;
         expect('steps' in spec && stepDecision(spec.steps[0]!, view({ Ranged: xpForLevel(99) })).run).toBe(false);
+    });
+
+    test('small-reserve makes the bars and tips that later rows take, and the furnace row after it stays idle', () => {
+        const cuts = ['small-reserve'];
+        const smith = texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!;
+        expect(parseStep(smith).args.slice(0, 3)).toEqual(['99', '4', 'iron']);
+        expect(parseStep(smith).env).toMatchObject({ IRON_ARROW_TARGET: '100', SUPERHEAT: '1' });
+        const owned = new Map([[2351, 4], [40, 100]]);
+        const furnace = (own: string[]) => (planRowSpec('smith-iron-furnace', NEXT, own) as { steps: RowStep[] }).steps[0]!;
+        const at99 = { ...view({ Smithing: xpForLevel(99) }), bankObserved: true, ownedCounts: owned };
+        expect(stepDecision(furnace(cuts), at99).run).toBe(false);
+        expect(stepDecision(furnace([]), at99).run).toBe(true);
+        // The natures of the row pay for the bars of its own smith step.
+        const start = { ...view({ Smithing: 573_122 }), bankObserved: true, ownedCounts: new Map<number, number>() };
+        const bars = (account: string) => asAccount(account, () => superheatNatures(start));
+        expect(asAccount('HaggisNew', superheatReserve)).toEqual({ bars: 119, tips: 750 });
+        expect(asAccount('HardRockCafe', superheatReserve)).toEqual({ bars: 4, tips: 100 });
+        expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
     });
 
     test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {

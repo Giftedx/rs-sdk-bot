@@ -262,14 +262,25 @@ export function rowIdle(
     return !!view && steps.length > 0 && steps.every((s, i) => !decide(s, i).run);
 }
 
+/** The iron bars and arrowtips that the smith step of the Superheat row keeps in the plan's order. */
+export function superheatReserve(): { bars: number; tips: number } {
+    const spec = planRowSpec('smith-superheat-shop-99', planOrder(), planCuts());
+    const step = spec && 'steps' in spec ? spec.steps.find(s => s.text.includes('smith-iron-furnace.ts')) : undefined;
+    const parsed = step ? parseStep(step.text) : undefined;
+    const bars = Number(parsed?.args[1] ?? NaN), tips = Number(parsed?.env.IRON_ARROW_TARGET ?? NaN);
+    if (!Number.isSafeInteger(bars) || !Number.isSafeInteger(tips)) throw Error('smith-superheat-shop-99 has no smith step with a bar reserve and IRON_ARROW_TARGET');
+    return { bars, tips };
+}
+
 /** The nature runes of smith-superheat-shop-99: one a bar its smith step still makes from the account's Smithing XP,
  *  bars, ores, tips and arrows (planSmithFurnaceLoop). HaggisIron at row 40 needs about 535 (practice) to 670 (live),
  *  not the bench's 794 from Smithing 83. */
 export function superheatNatures(view: AccountView): number {
     const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+    const reserve = superheatReserve();
     return planSmithFurnaceLoop({
-        xpNow: view.skills.Smithing ?? 0, barsHave: have(2351), oresHave: have(440), reserveIronBars: 119, superheat: true,
-        ironArrowTarget: IRON_ARROW_GOAL, ironTipsHave: have(40), ironArrowsHave: have(884),
+        xpNow: view.skills.Smithing ?? 0, barsHave: have(2351), oresHave: have(440), reserveIronBars: reserve.bars, superheat: true,
+        ironArrowTarget: reserve.tips, ironTipsHave: have(40), ironArrowsHave: have(884),
     }).ironBarsToSmelt;
 }
 

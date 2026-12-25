@@ -166,7 +166,20 @@ export const LATER_STEEL_KIT = '38,1';
 // melee, and each 1,000 Ranged XP it leaves costs the dragon camp 13 ticks. 1,000 arrows pay for 132 kills (22 of 128
 // drop a root: 116 on the mean). The margin above the need is bought with the coins held, so it adds no farm.
 export const ARROWS_OWN_GOAL = 1_000;
-const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Horror and thirteen for the splash kit.
+const IRON_TIPS = 40, IRON_KIT_BARS = 14; // One for Death Plateau and thirteen for the splash kit.
+/** What the Superheat row banks for later rows. */
+const SUPERHEAT_RESERVE_BARS = 119;
+/** The bars of an order that ends Magic with its quests and so smiths no splash kit: Death Plateau, Troll Romance and Throne
+ *  of Miscellania take one each, and one is spare. */
+const QUEST_IRON_BARS = 4;
+/** The tips that arrows-own puts on its own headless arrows: seven live runs used 40 to 87. Lowe sells the other arrows. */
+const OWN_ARROW_TIPS = 100;
+/** The save check of a smithing row: Smithing 99, `bars` iron bars banked, and `tips` iron arrowtips or arrows. */
+const smithCheck = (row: string, bars: number, tips: number) => (_before: PracticeSave, after: PracticeSave) => {
+    const level = after.skills[SMITHING_SKILL]?.level ?? 0;
+    const barsHeld = bankedCount(after, IRON_BAR), tipsHeld = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
+    if (level < 99 || barsHeld < bars || tipsHeld < tips) throw Error(`${row} ended at Smithing ${level} with ${barsHeld} iron bars banked and ${tipsHeld} tips or arrows`);
+};
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
  * Rows a stage plays that ironman-boards.json does not hold yet. A planner order must name every board row
@@ -910,14 +923,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             trainsOutputs: [{ ids: [IRON_BAR], min: IRON_KIT_BARS }, { ids: [IRON_TIPS, IRON_ARROW], min: IRON_ARROW_GOAL }],
         }],
         evidence: 'extra:smith-iron-furnace-99 and arrows-own (Varrock arrowtips before platebodies)',
-        checkSaves: (_before, after) => {
-            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
-            const bars = bankedCount(after, IRON_BAR);
-            const tips = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
-            if (level < 99 || bars < IRON_KIT_BARS || tips < IRON_ARROW_GOAL) {
-                throw Error(`smith-iron-furnace ended at Smithing ${level} with ${bars} bars banked and ${tips} tips or arrows`);
-            }
-        },
+        checkSaves: smithCheck('smith-iron-furnace', IRON_KIT_BARS, IRON_ARROW_GOAL),
     },
     // The same loop with Superheat Item on the walk to the bank in place of the furnace (research/smith-magic-strict.md:
     // 93.7-94.2 Smithing XP a tick against 36.96-37.38, and 1,325 Magic XP a bar). The row does not use the Magic Guild:
@@ -936,17 +942,10 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         steps: [
             { text: `scripts/route/lundail-laws.ts 0 NATURES_TOTAL=${SUPERHEAT_SHOP_NATURES} NATURES_LEAVE=250`, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
             { text: 'scripts/aio-market.ts ITEMS=^Staff.of.fire$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=2000 FLOAT=2100 COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=1000 -- shop-buy zaff 1500', skipIfOwnedIds: FIRE_STAVES, needsOwnedId: NATURE_RUNE, needsOwnedMin: LUNDAIL_TOPUP_MIN, skipAtLevel: SUPERHEAT_SUPPLY_DONE },
-            { text: `scripts/route/smith-iron-furnace.ts 99 119 iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL} STEEL_KIT=${LATER_STEEL_KIT}`, trains: { skill: 'Smithing', level: 99 } },
+            { text: `scripts/route/smith-iron-furnace.ts 99 ${SUPERHEAT_RESERVE_BARS} iron CAP=40000 SUPERHEAT=1 IRON_ARROW_TARGET=${IRON_ARROW_GOAL} STEEL_KIT=${LATER_STEEL_KIT}`, trains: { skill: 'Smithing', level: 99 } },
         ],
         evidence: 'Lundail nature runes and, with natures held, Zaff staff of fire, then smith-iron-furnace SUPERHEAT=1 (Ardougne zoo iron superheated on the walk to the bank, the rest smelted at the furnace, keeping 119 iron bars)',
-        checkSaves: (_before, after) => {
-            const level = after.skills[SMITHING_SKILL]?.level ?? 0;
-            const bars = bankedCount(after, IRON_BAR);
-            const tips = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
-            if (level < 99 || bars < 119 || tips < IRON_ARROW_GOAL) {
-                throw Error(`smith-superheat-shop-99 ended at Smithing ${level} with ${bars} iron bars banked and ${tips} tips or arrows`);
-            }
-        },
+        checkSaves: smithCheck('smith-superheat-shop-99', SUPERHEAT_RESERVE_BARS, IRON_ARROW_GOAL),
     },
     'qp-frem-ikov-misc': {
         fundingBank: [3092, 3243],
@@ -1495,6 +1494,18 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
         'qp-free-early': spec => ({ ...spec, steps: spec.steps.filter(s => s !== RANGED_30_ARROW_STEP) }),
     },
+    // The bars and tips that no later row takes stay in the ground.
+    'small-reserve': {
+        'smith-superheat-shop-99': spec => ({
+            ...stepReplace(spec, ` 99 ${SUPERHEAT_RESERVE_BARS} iron `, ` 99 ${QUEST_IRON_BARS} iron `, `IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, `IRON_ARROW_TARGET=${OWN_ARROW_TIPS}`),
+            checkSaves: smithCheck('smith-superheat-shop-99', QUEST_IRON_BARS, OWN_ARROW_TIPS),
+        }),
+        'smith-iron-furnace': spec => {
+            const row = stepReplace(spec, ` 99 ${IRON_KIT_BARS} iron `, ` 99 ${QUEST_IRON_BARS} iron `, `IRON_ARROW_TARGET=${IRON_ARROW_GOAL}`, `IRON_ARROW_TARGET=${OWN_ARROW_TIPS}`);
+            const trainsOutputs = [{ ids: [IRON_BAR], min: QUEST_IRON_BARS }, { ids: [IRON_TIPS, IRON_ARROW], min: OWN_ARROW_TIPS }];
+            return { ...row, steps: row.steps.map(s => ({ ...s, trainsOutputs })), checkSaves: smithCheck('smith-iron-furnace', QUEST_IRON_BARS, OWN_ARROW_TIPS) };
+        },
+    },
     'horror-scorpion-late': {
         // The trip buys no runes for the casts of a quest that waits.
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
@@ -1516,6 +1527,17 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
 function stepTexts(spec: StepRow, texts: Readonly<Record<string, string>>): StepRow {
     for (const text of Object.keys(texts)) if (!spec.steps.some(s => s.text === text)) throw new Error(`order cut: no step ${text}`);
     return { ...spec, steps: spec.steps.map(s => (texts[s.text] === undefined ? s : { ...s, text: texts[s.text]! })) };
+}
+
+/** `spec` with each `from` of the pairs replaced by its `to`. Each `from` must stand in one step of the row. */
+function stepReplace(spec: StepRow, ...pairs: string[]): StepRow {
+    let steps = spec.steps;
+    for (let i = 0; i < pairs.length; i += 2) {
+        const [from, to] = [pairs[i]!, pairs[i + 1]!];
+        if (steps.filter(s => s.text.includes(from)).length !== 1) throw new Error(`order cut: ${from.trim()} is not in one step`);
+        steps = steps.map(s => ({ ...s, text: s.text.replace(from, () => to) }));
+    }
+    return { ...spec, steps };
 }
 
 /** `spec` with `setting` at the end of each step of `script`. The row must have one. */

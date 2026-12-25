@@ -1638,6 +1638,13 @@ export const TRIALS_XP = 70_310;
 /** The way from Lundail's hut to the Wilderness Agility course and four laps of it. Five laps took 475, 510 and 501 ticks
  *  (extra:lundail-wild-laps against extra:lundail-laws-pack-coins, hosted run 51763087306), and a lap takes 66. */
 const WILD_LAPS_TICKS = 430;
+/** The bars and tips that `small-reserve` does not make: 73 fewer bars at 11.8 ticks and 43 fewer bars of tips at 4.3,
+ *  less 17 more platebodies at 8.8 for the XP (planSmithFurnaceLoop from 573,122 XP). */
+const SMALL_RESERVE_TICKS = 950;
+const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
+    const { floor, realistic, ...rest } = row.setupTicks!;
+    return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
+};
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
 /** A quest of qp-early-late that gives its points before Legends' Quest, for the points of the quests that wait. */
@@ -1656,8 +1663,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
             // Its ship leaves from Rellekka, where the Trials end.
             { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true },
         ],
-        rows: { 'magic-alch-lundail': row => ({ ...moreXp('agility', TRIALS_XP)(row),
-            setupTicks: { ...row.setupTicks!, floor: row.setupTicks!.floor + WILD_LAPS_TICKS, realistic: row.setupTicks!.realistic + WILD_LAPS_TICKS } }) },
+        rows: { 'magic-alch-lundail': row => setup(WILD_LAPS_TICKS)(moreXp('agility', TRIALS_XP)(row)) },
     },
     // Horror from the Deep takes Gunnjorn's key inside the Barbarian Outpost, whose gate needs the Barcrawl of Scorpion
     // Catcher, so both wait. The alch row casts for the Magic XP of Horror, and the bow hunt and the camp give the Ranged XP.
@@ -1673,6 +1679,8 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
         rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
     },
+    // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
+    'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
