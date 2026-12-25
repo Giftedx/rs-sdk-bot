@@ -1,4 +1,4 @@
-// Practice-only: the server drops one skill action in each window of N ticks, as the live server does.
+// Practice-only: the server drops a skill action, then none for N ticks, then the next one, as the live server does.
 // The live server rolls a flag for each account every 500 ticks (World.AFK_EVENTRATE, a chance of 1/24 to 1/12). The next
 // script that asks `afk_event` then ends without an effect and without a message, although no random event can spawn there.
 // The practice engine always answers 0 (patches/rs-sdk.md item 12), so a normal rehearsal never shows a worker that waits
@@ -29,24 +29,24 @@ export function dropEvery(value: string | undefined): number {
 }
 
 /**
- * The answer to `afk_event`: 1 for the first skill action of each window of `every` ticks. The seed moves the windows, so
- * each seed drops other actions. `write` gets one line for each drop, and one for the next action of the same script: its
- * `after` is the time that the worker lost.
+ * The answer to `afk_event`: 1 for the first skill action that comes `every` ticks or more after the last drop, so a worker
+ * never loses two clicks in a row. The seed moves the first drop, so each seed drops other actions. `write` gets one line
+ * for each drop, and one for the next action of the same script: its `after` is the time that the worker lost.
  */
 export function dropRule(every: number, seed: number, tick: () => number, write: (line: string) => void): (state: DropState) => void {
-    const window = new Map<string, number>(), open = new Map<string, Map<string, number>>();
-    const offset = (seed * 37) % every;
+    const next = new Map<string, number>(), open = new Map<string, Map<string, number>>();
+    const first = (seed * 37) % every;
     return state => {
-        const p = state.activePlayer, now = tick(), script = state.script.name, mine = Math.floor((now + offset) / every);
+        const p = state.activePlayer, now = tick(), script = state.script.name;
         const waits = open.get(p.username) ?? open.set(p.username, new Map()).get(p.username)!;
         const since = waits.get(script);
         if (since !== undefined) {
             waits.delete(script);
             write(JSON.stringify({ t: now, player: p.username, again: script, after: now - since }));
         }
-        const drop = window.get(p.username) !== mine;
+        const drop = now >= (next.get(p.username) ?? first);
         if (drop) {
-            window.set(p.username, mine);
+            next.set(p.username, now + every);
             waits.set(script, now);
             write(JSON.stringify({ t: now, player: p.username, drop: script, at: [p.x, p.z, p.level] }));
         }
