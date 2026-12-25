@@ -12,7 +12,8 @@
 import { openQuest } from './quest-lib';
 import { questSail } from '../../packages/workers/src/quest/helpers';
 import { coalStop, hudoStop } from '../../packages/workers/src/quest/passing-stops';
-import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlPostSignDelay, readBarcrawlCard, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
+import { BARCRAWL_CARD, KARAMJA_BARS, SCORPION_TOUR, barcrawlCost, barcrawlCostFrom, barcrawlPostSignDelay, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar, type ScorpionVisit } from '../../packages/workers/src/quest/barcrawl';
+import { onKaramja } from '../../packages/core/src/spawn-index';
 
 type Quest = Awaited<ReturnType<typeof openQuest>>;
 
@@ -80,13 +81,14 @@ export const barcrawlTeleportOrder = (canCast: (comp: string) => boolean, laws: 
 
 // The bar order of a Barcrawl that goes on from a card: Varrock, Falador and Port Sarim, Karamja, Ardougne and Yanille,
 // Seers' Village, the Gnome Stronghold, then the guard. The walks between them are multimodal (teleports and transports).
+// A card that stopped in the teleport order (barcrawl.ts stoppedInTeleportOrder) goes on in that order.
 export const BARCRAWL_RESUME_ORDER: readonly BarcrawlBar[] = [
     'jollyboar', 'bluemoon', 'risingsun', 'rustyanchor', 'zambo', 'deadman', 'flyinghorse', 'dragoninn', 'foresters', 'blurberry',
 ];
 
 // The reason that a Barcrawl cannot start: fewer coins than the bars left and their ships cost.
-export function barcrawlCoinRefusal(coins: number, signed: ReadonlySet<BarcrawlBar>): string | null {
-    const cost = barcrawlCost(signed);
+export function barcrawlCoinRefusal(coins: number, signed: ReadonlySet<BarcrawlBar>, fromKaramja = false): string | null {
+    const cost = barcrawlCostFrom(signed, fromKaramja);
     return coins < cost ? `barcrawl short of coins: held ${coins}, the ${10 - signed.size} bars left and their ships cost ${cost}` : null;
 }
 
@@ -122,7 +124,9 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
         if (!read) await q.fail('barcrawl card unread');
         signedAtStart = read!;
     }
-    const coinRefusal = barcrawlCoinRefusal(q.cnt(995), signedAtStart);
+    // The ship's deck off Musa Point (level 1) counts: that fare is paid too.
+    const islandNow = (): boolean => { const p = q.pos(); return !!p && onKaramja({ x: p.worldX, z: p.worldZ }); };
+    const coinRefusal = barcrawlCoinRefusal(q.cnt(995), signedAtStart, resume && islandNow());
     console.log(`BARCRAWL_PLAN ${JSON.stringify({ resume, signed: [...signedAtStart], cost: barcrawlCost(signedAtStart), coins: q.cnt(995) })}`);
     if (coinRefusal) await q.fail(coinRefusal);
     let signed = signedAtStart.size;
@@ -201,7 +205,10 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
     const toKaramja = () => sail('to karamja', /^(seaman lorris|seaman thresnor|captain tobias)$/i, [/^yes please/i], SARIM_SAILOR, MUSA_DECK);
     const toArdougne = () => sail('to ardougne', /^customs officer$/i, [/can i journey on this ship/i, /search away/i, /^ok\.?$/i], BRIM_CUSTOMS, ARDY_DECK);
 
-    if (resume) {
+    const goOn = resume && stoppedInTeleportOrder(signedAtStart) && barcrawlTeleportOrder(q.canCast, q.cnt(563));
+    if (goOn) {
+        q.milestone(`card resume ${signed} in the teleport order`);
+    } else if (resume) {
         // The bars that the card does not name as signed, in BARCRAWL_RESUME_ORDER from where the account stands.
         q.milestone(`card resume ${signed}`);
         const karamja = KARAMJA_BARS.filter(b => !signedAtStart.has(b));
@@ -235,13 +242,21 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
             if (stop.bar === 'blurberry') await q.travel('to blurberry', { ...BAR.blurberry.at, level: 1, tol: 4 });
             await bar(stop.bar);
         }
-    } else if (!resume) {
-        await blurberryIn();
-        await bar('blurberry');
-        const teleports = barcrawlTeleportOrder(q.canCast, q.cnt(563));
+    } else if (!resume || goOn) {
+        const left = (name: BarcrawlBar): boolean => !signedAtStart.has(name);
+        // The teleport to a bar that is signed, or that a resumed account stands nearer to, is not cast.
+        const castTo = async (label: string, comp: string, name: BarcrawlBar): Promise<void> => {
+            const at = TELEPORT_AT[comp]!;
+            if (left(name) && (!resume || q.nearer(at, BAR[name].at))) await q.teleport(label, comp, at.x, at.z);
+        };
+        if (left('blurberry')) {
+            await blurberryIn();
+            await bar('blurberry');
+        }
+        const teleports = goOn || barcrawlTeleportOrder(q.canCast, q.cnt(563));
         q.milestone(teleports ? 'order teleports' : 'order walk');
         if (teleports && q.canCast('magic:falador_teleport')) {
-            await q.teleport('falador teleport', 'magic:falador_teleport', 2965, 3378);
+            await castTo('falador teleport', 'magic:falador_teleport', 'risingsun');
         } else {
             if (!teleports) {
                 await bar('jollyboar');
@@ -251,18 +266,20 @@ export async function runBarcrawl(q: Quest, opts: BarcrawlOptions = {}): Promise
         }
         await bar('risingsun');
         await bar('rustyanchor');
-        await toKaramja();
+        // On the deck of the ship to Musa Point (level 1) the gangplank is left.
+        if (KARAMJA_BARS.some(left) && !(islandNow() && q.lvl() === 0)) await toKaramja();
         await bar('zambo');
         await bar('deadman');
-        await toArdougne();
+        if (!resume || islandNow() || q.lvl() === 1 && q.near(ARDY_DECK.x, ARDY_DECK.z, 6)) await toArdougne();
         await bar('flyinghorse');
         await bar('dragoninn');
         if (teleports) {
-            await q.teleport('varrock teleport', 'magic:varrock_teleport', 3213, 3424);
+            await castTo('varrock teleport', 'magic:varrock_teleport', 'bluemoon');
             await bar('bluemoon');
             await bar('jollyboar');
         }
-        await q.teleport('camelot teleport', 'magic:camelot_teleport', 2757, 3478);
+        await castTo('camelot teleport', 'magic:camelot_teleport', 'foresters');
+        if (left('foresters')) await opts.visits?.seer?.();
         await bar('foresters');
     }
 

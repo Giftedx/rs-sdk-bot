@@ -7,7 +7,8 @@
 // Any other started quest ends at entry with a named refusal, and the planner does not choose it for that account.
 import { journalText } from '../../../core/src/quest-journal';
 import { UPASS_STAGES, upassInPlace } from './upass-resume';
-import { BARCRAWL_CARD, SCORPION_CAGES_WITH_C, barcrawlDoneByCage } from './barcrawl';
+import { onKaramja } from '../../../core/src/spawn-index';
+import { BARCRAWL_CARD, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_C, SCORPION_CASTS, barcrawlCostFrom, barcrawlDoneByCage, castRunes } from './barcrawl';
 
 export type QuestJournalState = 'not started' | 'started' | 'complete' | 'unknown';
 
@@ -89,6 +90,49 @@ export const SCORPION_OUTPOST_WEST = { x: 2538, z: 3570, level: 0 } as const;
 // The tile that quest-scorpion.ts walks to for the Seer (SEER 2702,3475, z - 2), and Thormac's empty cage (obj 456).
 export const SCORPION_SEERS = { x: 2702, z: 3473, level: 0 } as const;
 export const SCORPION_CAGE_EMPTY = 456;
+const SCORPION_CAGE_FULL = 463;
+
+export type ScorpionPlace = 'ladder' | 'cell' | 'gate' | 'room';
+/**
+ * The part of the Taverley dungeon that holds the tile, on the way of quest-scorpion.ts to scorpion A. 'ladder': the landing,
+ * the jail and the east side of the dusty key gate (2924,9803). 'cell': Velrak's cell. 'gate': past the gate, up to the secret
+ * wall. 'room': behind that wall. The corridor of the landing (x 2881-2888) is walled off from the hall behind the gate.
+ */
+export function scorpionPlace(p: { x: number; z: number }): ScorpionPlace | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (!within(2868, 2960, 9680, 9840)) return undefined;
+    if (within(2873, 2879, 9793, 9798)) return 'room';
+    if (within(2928, 2934, 9683, 9689)) return 'cell';
+    return within(2868, 2923, 9768, 9815) && !within(2881, 2888, 9792, 9815) ? 'gate' : 'ladder';
+}
+
+const SCORPION_CAVE_LEGS = [
+    { label: 'to south cave', x: 2894, z: 9776, tol: 2, ticks: 30 },
+    { label: 'to wall corridor', x: 2877, z: 9788, tol: 2, ticks: 34 },
+    { label: 'to wall', x: 2875, z: 9799, tol: 1, ticks: 24 },
+] as const;
+/** The legs from the dusty key gate to the secret wall that are left from a tile past the gate. */
+export function scorpionCaveLegs(p: { x: number; z: number }): readonly (typeof SCORPION_CAVE_LEGS)[number][] {
+    return SCORPION_CAVE_LEGS.slice(p.x <= 2877 && p.z >= 9788 ? 2 : p.x <= 2890 && p.z < 9792 ? 1 : 0);
+}
+
+/**
+ * Where quest-scorpion.ts goes on without a bank pass: in the dungeon and inside the outpost yard with scorpion B in the
+ * cage (the ladder, the jail and the gates would come again), with the full cage beside the tower or with the runes of the
+ * Camelot Teleport, and on Karamja, which has no bank, with the runes and the coins of the bars left. Elsewhere the bank is
+ * near the way, and it brings the law rune that the last teleport can lack.
+ */
+export function scorpionInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
+    if (stage < 2) return undefined;
+    const within = (x0: number, x1: number, z0: number, z1: number) => here.x >= x0 && here.x <= x1 && here.z >= z0 && here.z <= z1;
+    const holds = (casts: readonly string[]) => [...castRunes(casts)].every(([id, n]) => held(id) >= n);
+    const [, varrock, camelot] = SCORPION_CASTS.plain;
+    if (barcrawlDoneByCage(held) && (scorpionPlace(here) !== undefined || within(2546, 2552, 3560, 3580))) return 2;
+    if (held(SCORPION_CAGE_FULL) > 0) return within(2640, 2790, 3380, 3510) || holds([camelot]) ? 2 : undefined;
+    // Three laws: quest-barcrawl.ts barcrawlTeleportOrder. The least cost is that of the last Karamja bar signed.
+    return onKaramja(here) && held(BARCRAWL_CARD) > 0 && held(563) >= 3 && holds([varrock, camelot])
+        && held(995) >= barcrawlCostFrom(new Set(BARCRAWL_TELEPORT_BARS.slice(0, 5)), true) ? 2 : undefined;
+}
 
 // The Knight's Sword: %squire (varp 122), quests/quest_squire/configs/quest_squire.constant and quest.constant:55. The
 // active lines of squire_journal.rs2, from the highest stage down.
@@ -1363,6 +1407,24 @@ export function chompybirdSpent(stage: number): readonly number[] {
 }
 // The bellows (the chest gives none while one is held or banked, ogre_chest.rs2), Rantz's bow (from 45 he sells another
 // only for coins, rantz.rs2:2-21), the raw chompy, and at 60 the cooked one.
+// The onion, the equa leaves and the tomato: this engine's random(1) is always 0, so the ogres ask for no other seasoning
+// (sweep-plan.ts CHOMPY_NEVER_ASKED).
+const CHOMPY_SEASONINGS = [1957, 2128, 1982];
+/**
+ * In the hills around Rantz (the wolves, the swamp bubbles, the clearing) and in his cave the script goes on where it stands
+ * when the pack holds what the stages left need. The Yanille bank and a new load of feathers cost 469 ticks.
+ */
+export function chompybirdInPlace(stage: number, here: { x: number; z: number }, held: (id: number) => number): number | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => here.x >= x0 && here.x <= x1 && here.z >= z0 && here.z <= z1;
+    if (stage < 5 || !(within(2580, 2680, 2930, 3020) || within(2624, 2687, 9344, 9407))) return undefined;
+    if (stage >= 60) return held(2882) > 0 ? stage : undefined;
+    if (!CHOMPY_SEASONINGS.every((id) => held(id) > 0)) return undefined;
+    // Knife, chisel and bronze axe make arrows of the headless ones and of four feathers each (prep-utils.ts chompyNeedArrows).
+    const arrows = held(2866);
+    const craftable = [946, 1755, 1351].every((id) => held(id) > 0) ? held(2865) + Math.floor(held(314) / 4) : 0;
+    if (stage < 10) return craftable > 0 && arrows + craftable >= 9 ? stage : undefined;
+    return held(2876) > 0 || arrows + craftable > 0 ? stage : undefined;
+}
 export function chompybirdHeld(stage: number): readonly number[] {
     if (stage >= 60) return [2882];
     return [
@@ -2152,6 +2214,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     // SCORPION_TOUR) signs bars and catches scorpion C before the Seer, so a card in the pack goes on in place at stage 1
     // too, and a cage with C (462) stands for the empty one.
     scorpion: {
+        inPlace: scorpionInPlace,
         key: 'scorpcatcher', title: /Scorpion Catcher/i, stage: scorpionJournalStage, complete: 6,
         from: (stage) => (stage >= 2 ? 2 : stage === 1 ? 1 : undefined),
         held: (stage, count) => (stage === 1 && !(count && SCORPION_CAGES_WITH_C.some((id) => count(id) > 0)) ? [SCORPION_CAGE_EMPTY] : []),
@@ -2240,7 +2303,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         held: (stage) => (stage === 4 ? [MERLIN_LIT_CANDLE, MERLIN_UNLIT_CANDLE, MERLIN_EXCALIBUR] : stage === 5 ? [MERLIN_EXCALIBUR] : []),
         spent: (stage) => (stage >= 6 ? [MERLIN_WAX, MERLIN_BREAD] : stage === 5 ? [MERLIN_WAX] : []),
     },
-    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
+    chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld, inPlace: chompybirdInPlace },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
     // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
