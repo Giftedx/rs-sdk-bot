@@ -5,9 +5,10 @@ import {
     DIG_STAGES, digFrom, digHeld, digJournalStage, druidspiritFrom, druidspiritHeld, druidspiritJournalStage, druidspiritSpent,
     EADGAR_STAGES, eadgarFrom, eadgarHeld, eadgarJournalStage, eadgarSpent,
     fishingcompoFrom, fishingcompoJournalStage, itwatchtowerDirectFrom, itwatchtowerFrom, itwatchtowerJournalStage, itwatchtowerOgreTasks, QUEST_RESUME, REGICIDE_STAGES,
-    regicideFrom, regicideHeld, regicideJournalStage, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
+    regicideFrom, regicideHeld, regicideJournalStage, regicideMade, regicideSpent, resumeStart, sheepJournalStage, TROLL_STAGES, trollFrom,
     trollHeld, trollJournalStage, TROLLLOVE_STAGES, trollloveFrom, trollloveHeld, trollloveJournalStage, trollloveSpent,
 } from '../src/quest/resume';
+import { questPrepStage, type QuestPrepHandle } from '../src/quest/prep-utils';
 import { REPO_ROOT } from '../src/quest/types';
 
 const QUESTS = 'vendor/rs-sdk/server/content/scripts/quests';
@@ -70,11 +71,30 @@ describe('regicide resume', () => {
         expect([0, 1].map(regicideFrom)).toEqual([0, 0]);
         for (let s = 2; s <= 14; s++) expect(REGICIDE_STAGES[regicideFrom(s)!] as string).toBe(`j${s}`);
         expect(regicideFrom(15)).toBeUndefined();
-        expect([0, 1, 11, 12, 13].map(regicideSpent)).toEqual([[], [3206], [3206], [3206, 233, 1931, 3211, 1759],
+        expect([0, 1, 11, 12, 13].map((s) => regicideSpent(s))).toEqual([[], [3206], [3206], [3206, 233, 1931, 3211, 1759],
             [3206, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954]]);
         expect([3, 4, 5, 9, 11, 12, 13].map(regicideHeld)).toEqual([[], [3216, 3224], [3216, 3224, 3208],
             [3216, 3220, 3224, 3209, 3215], [3219, 3218, 3223, 3222, 3221, 3214, 3213, 3220, 3215, 3224, 3226, 3228], [], [3207]]);
         expect(resumeStart(QUEST_RESUME.regicide!, 'Regicide', 1)).toEqual({ kind: 'resume', from: 0, spent: [3206], held: [], extra: [] });
+    });
+
+    test('the held parts of the bomb show what the furnace, the still and the loom took', () => {
+        const held = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        // Live MoreHaggis plan-54 started twice at 11 with the fused bomb (3219): each prep mined a second limestone.
+        expect(regicideSpent(11, held(3219))).toEqual([3206, 233, 1931, 3211, 1759]);
+        expect(regicideSpent(11, held(3214, 3224))).toEqual([3206, 233, 1931, 3211, 1759]);
+        expect(regicideMade(11, held(3214, 3224))).toEqual({ lime: true, naphtha: false, cloth: true });
+        // Quicklime still goes through the pestle into the pot, and naphtha alone shows no lime dust.
+        expect(regicideSpent(11, held(3213))).toEqual([3206, 3211]);
+        expect(regicideSpent(11, held(3221))).toEqual([3206]);
+        expect(regicideSpent(5, held(3224))).toEqual([3206, 1759]);
+        expect(regicideSpent(11, held())).toEqual([3206]);
+        expect(regicideMade(12)).toEqual({ lime: true, naphtha: true, cloth: true });
+    });
+
+    test('a start at 11 stays where the bank pass ends: the script teleports to Falador first', () => {
+        const here = { x: 2946, z: 3368, level: 0 };
+        expect([10, 11, 12].map((s) => QUEST_RESUME.regicide!.start?.(s, () => 0, here))).toEqual([undefined, here, undefined]);
     });
 });
 
@@ -276,5 +296,26 @@ describe('watch tower resume', () => {
         expect(itwatchtowerOgreTasks(held)).toEqual({ og: 'asked', grew: 'open', toban: 'asked' });
         const done = head + journal(F, 'I returned Og\'s stolen gold.', 'I knocked out one of Gorad\'s teeth', 'I gave the bones to Toban.');
         expect(itwatchtowerOgreTasks(done)).toEqual({ og: 'done', grew: 'done', toban: 'done' });
+    });
+});
+
+describe('the journal stage for a prep', () => {
+    // The quest list shows a started quest in yellow, a complete one in green and any other in red (quest-status.ts).
+    const handle = (colour: number) => ({
+        s: { client: { ingame: true, ifType: () => ({ colour }) } },
+        waitUntil: async (f: () => boolean) => f(),
+    }) as unknown as QuestPrepHandle;
+    const read = (async () => 11) as never;
+    const unread = (async () => { throw Error('regicide stage unobserved within deadline'); }) as never;
+
+    test('only a started quest opens its journal', async () => {
+        expect(await questPrepStage(handle(0xf8f800), 'regicide', read)).toBe(11);
+        expect(await questPrepStage(handle(0xf80000), 'regicide', read)).toBe(0);
+        expect(await questPrepStage(handle(0x00f800), 'regicide', read)).toBe(15);
+    });
+
+    test('a started quest with no stage read counts as its first stage, so nothing is taken but the start item', async () => {
+        expect(await questPrepStage(handle(0xf8f800), 'regicide', unread)).toBe(1);
+        expect(await questPrepStage(handle(0xf80000), 'regicide', unread)).toBe(0);
     });
 });

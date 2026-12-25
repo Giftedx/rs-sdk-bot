@@ -190,6 +190,28 @@ function legendsPrepCases(): BenchCase[] {
           { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
           { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /mining=10000\b/.test(s) },
+    // The Regicide row again after a stop at journal stage 11: the made parts of the bomb say what the prep still fetches,
+    // and none of these starts needs a mine. bomb and bomb-banked: the two live restarts of MoreHaggis plan-54, by the
+    // Ardougne teleport with the fused bomb and no rope, and in the chemist's house with the bomb in the bank. still: the
+    // chemist's house with the lime dust made and the tar not yet in the still.
+    ...([
+      ['bomb', { x: 2660, z: 3300, level: 0 }, [[995, 60]], [841, 3219, 590, 3228, 952], []],
+      ['bomb-banked', { x: 2927, z: 3211, level: 0 }, [[884, 2], [563, 4], [555, 4]],
+        [954, 954, 841, 590, 952, 3214, 3228, ...Array(8).fill(453), ...Array(4).fill(1759)], [[3219, 1]]],
+      ['still', { x: 2927, z: 3211, level: 0 }, [[884, 2], [563, 4], [555, 4]],
+        [954, 954, 841, 590, 952, 3214, 3228, 3215, 3224, 3220, 3220, ...Array(8).fill(453)], []],
+    ] as Array<[string, { x: number; z: number; level: number }, number[][], number[], number[][]]>).map(([name, position, stacks, items, banked]): BenchCase => ({
+      key: `extra:regicide-row-${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_regicide', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'regicide'],
+      presetConfig: { ...PRESETS.quest_regicide!, position, coins: 0,
+        skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Magic', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Herblore: 45, Agility: 82, Prayer: 81 },
+        varps: { ...PRESETS.quest_legends!.varps, 162: PRESETS.quest_regicide!.varps![162]!, 165: 30, 328: 11 },
+        inventory: [...stacks.map(([id, count]) => ({ id: id!, count: count! })),
+          ...[...items, ...Array(Math.min(10, 28 - stacks.length - items.length)).fill(329)].map(id => ({ id, count: 1 }))],
+        bank: [...banked, [884, 138], [563, 45], [556, 30], [555, 51], [554, 47], [560, 29], [1409, 1], [329, 160], [995, 5_044], [3206, 1], [233, 1], [1931, 1], [1265, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^RESULT ok regicide-prep /m.test(s) && !/^RESULT ok regicide-prep .*mining=/m.test(s)
+        && /^PLAN_ROW_STEP .* sweep regicide","result":"RESULT ok/m.test(s) && /^PLAN_ROW_DONE /m.test(s) })),
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS: the Lundail float and the Legends laws)
     // from live IronKilt's bank before plan-59: 1 law, 100 air, 0 cosmic, 49,317 coins. It holds the float laws and
     // Regicide's 5, 107 air and 4 cosmics after Lundail and keeps the 32,000 pickaxe coins.

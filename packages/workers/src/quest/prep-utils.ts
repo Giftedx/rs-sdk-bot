@@ -5,10 +5,13 @@ import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
 import { countById } from '../../../core/src/inventory-count';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
+import { readQuestJournalStage } from '../../../core/src/quest-journal';
+import { questFlags } from '../../../core/src/quest-status';
 import { offMap } from '../../../core/src/shop-index';
 import { itemStackable } from '../bank-artisan/catalog';
 import { dropSlotsBurst } from '../gather/knife-reset';
 import { loadoutSlotsNeeded, PACK_SLOTS } from '../logistics/loadout-space';
+import { QUEST_RESUME } from './resume';
 import { fireMeleeWeapon } from './sweep-plan';
 import { MINING_PICKAXES_DESC } from '../gather/tools';
 
@@ -43,6 +46,26 @@ export interface QuestPrepHandle {
     waitTicks: (ticks?: number) => Promise<void>;
     waitUntil: (pred: () => boolean, ticks?: number) => Promise<boolean>;
     fail: (msg: string) => Promise<never>;
+}
+
+/**
+ * The journal stage of the quest `slug` (resume.ts QUEST_RESUME) for its prep: 0 before the start, the last stage of a
+ * complete quest. A started quest whose journal names no stage counts as its first stage: the prep then fetches all that
+ * the quest can still take, because a missing item costs more than a second prep.
+ */
+export async function questPrepStage(q: QuestPrepHandle, slug: string, read = readQuestJournalStage): Promise<number> {
+    const r = QUEST_RESUME[slug];
+    if (!r) throw Error(`${slug} has no resume entry (packages/workers/src/quest/resume.ts)`);
+    const flag = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => r.title.test(f.name))?.state ?? 'unknown';
+    await q.waitUntil(() => flag() !== 'unknown', 20);
+    if (flag() === 'complete') return r.complete;
+    if (flag() !== 'started') return 0;
+    try {
+        return await read(q as never, r.key, r.title, r.stage);
+    } catch (e) {
+        console.log(`QUEST_PREP_STAGE_UNREAD ${JSON.stringify({ quest: slug, error: String(e).slice(0, 120) })}`);
+        return 1;
+    }
 }
 
 export function bankCounts(s: Session): Record<number, number> {

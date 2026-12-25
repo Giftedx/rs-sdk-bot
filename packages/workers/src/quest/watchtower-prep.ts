@@ -4,12 +4,11 @@ import { PLAIN_FOOD } from '../../../core/src/eat-guard';
 import type { Session } from '../../../core/src/inprocess';
 import { componentId } from '../../../core/src/logout';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { readQuestJournalStage } from '../../../core/src/quest-journal';
 import { questFlags } from '../../../core/src/quest-status';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { COMBAT_WINDOW_TICKS, classifyDruidRefusal, messageCursor } from '../bank-artisan/druid-loop-steps';
 import { runGenericCombatSession, TAVERLEY_ROUTE } from '../combat/melee-gather';
-import { itwatchtowerHeld, itwatchtowerJournalStage, itwatchtowerSpent } from './resume';
+import { itwatchtowerHeld, itwatchtowerSpent } from './resume';
 import { resolveOpenQuest } from './runtime';
 import {
     bankCounts,
@@ -24,6 +23,7 @@ import {
     pickupGroundItem,
     unequipAll,
     withdrawIdsChecked,
+    questPrepStage,
     type QuestPrepHandle,
 } from './prep-utils';
 
@@ -915,19 +915,6 @@ async function stageFinalPackAndShop(
     await closeBankChecked(q);
 }
 
-/** The journal stage of a started Watch Tower. 0 for a quest not started and for a journal that names no stage: the prep then fetches every supply. */
-async function watchtowerStage(q: QuestPrepHandle): Promise<number> {
-    const flag = () => questFlags((q.s as { client?: unknown }).client)?.find((f) => f.name === 'Watch Tower')?.state ?? 'unknown';
-    await q.waitUntil(() => flag() !== 'unknown', 20);
-    if (flag() !== 'started') return 0;
-    try {
-        return await readQuestJournalStage(q as never, 'itwatchtower', /Watch Tower/i, itwatchtowerJournalStage);
-    } catch (e) {
-        console.log(`WATCHTOWER_PREP_STAGE_UNREAD ${String(e).slice(0, 120)}`);
-        return 0;
-    }
-}
-
 /**
  * How an account with the kit in the pack goes on: 'here' in the tower, on the ogre hill and in the shaman enclave,
  * 'walk' to the tower first from other ground. Undefined in a skavid cave or on another floor: the normal prep.
@@ -947,7 +934,7 @@ export function watchtowerGoesOn(p: { worldX: number; worldZ: number; level: num
  * Benches: extra:watchtower-row-crystals, extra:watchtower-row-banked and extra:watchtower-row-potion-lost.
  */
 export async function ensureWatchtowerPrep(q: QuestPrepHandle): Promise<boolean> {
-    const stage = await watchtowerStage(q);
+    const stage = await questPrepStage(q, 'itwatchtower');
     const held: Record<number, number> = {};
     for (const it of [...q.inv(), ...(q.st()?.equipment ?? [])]) if (it && it.id > 0) held[it.id] = (held[it.id] ?? 0) + (it.count ?? 1);
     const goesOn = watchtowerKitHeld(stage, held) ? watchtowerGoesOn(q.pos(), stage) : undefined;
