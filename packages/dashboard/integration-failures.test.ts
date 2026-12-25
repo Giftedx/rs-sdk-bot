@@ -24,20 +24,42 @@ test('the asset route serves the NPC table requested by opponent information',as
  expect(run(new URL('http://localhost/client-assets/private.env'),Bun,join,import.meta.dir,new Request('http://localhost/')).status).toBe(400);
 });
 
+// The rank reader of server/world.ts with a stub for each thing that it reads.
+const rankCode=transpile(world.slice(world.indexOf('// A quiet account is read'),world.indexOf('type RankDelta')));
+function rankReader(fetch:unknown,opts:{names?:string[];ranks?:Map<string,any>;ironman?:Map<string,any>;fetchIronman?:unknown}={}){
+ return new Function('fetch','Bun','gameDialAddress','hiscoreRows','ranks','ironmanByAccount','fetchIronman','names',
+  `const liveAccounts=()=>names,remoteNames=()=>[],DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={},append=()=>{};${rankCode};return refreshRanks;`)
+  (fetch,{sleep:async()=>{}},gameDialAddress,()=>[],opts.ranks??new Map(),opts.ironman??new Map(),opts.fetchIronman??(async()=>null),opts.names??['Worker']);
+}
+
 test('failed rank reads preserve the last observation and have a request deadline',async()=>{
- const code=transpile(world.slice(world.indexOf('let ranksRefreshing'),world.indexOf('function rankDelta(')));
  const previous={at:1,rows:[{board:'Mining',rank:2,level:50,time:'1m'}]},ranks=new Map([['Worker',previous]]);let signal:any;
- const run=new Function('fetch','Bun','ranks','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ironmanByAccount=new Map(),ironmanFetchedAt=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async(_url:any,options:any)=>{signal=options?.signal;return new Response('unavailable',{status:503});},{sleep:async()=>{}},ranks,gameDialAddress,marketPages);
- await run();expect(ranks.get('Worker')).toEqual(previous);expect(signal).toBeInstanceOf(AbortSignal);
+ await rankReader(async(_url:any,options:any)=>{signal=options?.signal;return new Response('unavailable',{status:503});},{ranks})();expect(ranks.get('Worker')).toEqual(previous);expect(signal).toBeInstanceOf(AbortSignal);
 });
 
-test('failed Ironman fetches retry after 5 minutes instead of backing off 30 minutes',async()=>{
- const code=transpile(world.slice(world.indexOf('let ranksRefreshing'),world.indexOf('function rankDelta(')));
- const ironmanFetchedAt=new Map<string,number>(),before=Date.now();
- const run=new Function('fetch','Bun','ranks','gameDialAddress','marketPages','ironmanFetchedAt',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ironmanByAccount=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async()=>new Response('unavailable',{status:503}),{sleep:async()=>{}},new Map(),gameDialAddress,marketPages,ironmanFetchedAt);
+test('failed Ironman fetches retry after 5 minutes instead of backing off 30 minutes, and keep the last status',async()=>{
+ const before=Date.now(),info={ironman:true,reason:''},ironman=new Map([['worker',{at:1,info}]]);
+ await rankReader(async()=>new Response('unavailable',{status:503}),{ironman})();
+ expect(ironman.get('worker')!.at).toBeLessThan(before-1_400_000);
+ expect(ironman.get('worker')!.info).toBe(info);
+});
+
+test('a rank pass reads only the accounts that are due, the most overdue one first',async()=>{
+ const now=Date.now(),minute=60_000,ago=(m:number,changed:number)=>({at:now-m*minute,rows:[],changedAt:now-changed*minute}),asked:string[]=[];
+ const ranks=new Map([['Fresh',ago(1,1)],['Active',ago(10,60)],['Quiet',ago(10,300)],['Overdue',ago(200,300)]]);
+ await rankReader(async(url:any)=>{asked.push(/player\/([^?]+)/.exec(String(url))![1]!);return new Response('page');},{names:['Active','Fresh','New','Overdue','Quiet'],ranks})();
+ expect(asked).toEqual(['new','overdue','active']);
+ expect(ranks.get('Overdue')!.at).toBeGreaterThanOrEqual(now);
+});
+
+test('an account with no hiscore page is read, with no ranks, and is not asked for at each pass',async()=>{
+ const ranks=new Map<string,any>();let calls=0;const run=rankReader(async()=>{calls++;return new Response('unknown player',{status:404});},{ranks});
+ await run();await run();
+ expect(ranks.get('Worker')!.rows).toEqual([]);expect(calls).toBe(1);
+ // An account that had ranks keeps them: that answer is a fault of the server.
+ ranks.set('Worker',{at:1,rows:[{board:'Mining',rank:3}]});
  await run();
- const stamped=ironmanFetchedAt.get('worker')!;
- expect(stamped).toBeLessThan(before-1_400_000);
+ expect(ranks.get('Worker')!.rows).toHaveLength(1);expect(calls).toBe(2);
 });
 
 test('a failed market page cannot publish fresh prices or partial data',async()=>{
@@ -60,12 +82,12 @@ test('opponent information retries a failed NPC table load',async()=>{
  expect(calls).toBe(2);expect(el.innerHTML).toContain('Goblin');
 });
 
-test('slow rank refreshes cannot overlap on the minute timer',async()=>{
- const start=world.indexOf('let ranksRefreshing');
- const code=transpile(world.slice(start<0?world.indexOf('async function refreshRanks()'):start,world.indexOf('function rankDelta(')));
- let calls=0,release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});
- const run=new Function('fetch','Bun','gameDialAddress','marketPages',`const liveAccounts=()=>['Worker'],remoteNames=()=>[],ranks=new Map(),ironmanByAccount=new Map(),ironmanFetchedAt=new Map(),fetchIronman=async()=>null,DEMO='http://example.test',SKILL_BOARDS=[],rankHist=new Map(),FILES={};const hiscoreRows=()=>[],append=()=>{};${code};return refreshRanks;`)(async()=>{calls++;await pending;return new Response('unavailable',{status:503});},{sleep:async()=>{}},gameDialAddress,marketPages);
- const first=run(),second=run();release();await Promise.all([first,second]);expect(calls).toBe(1);
+test('a slow hiscore pass cannot overlap itself on the minute timer',async()=>{
+ const code=transpile(world.slice(world.indexOf('function eachMinute('),world.indexOf('function startHiscoresRefresh(')));
+ let calls=0,tick!:()=>void,release!:()=>void;
+ new Function('setInterval','pass',`${code};eachMinute(pass);`)((run:()=>void)=>{tick=run;},()=>{calls++;return new Promise<void>(resolve=>{release=resolve;});});
+ tick();expect(calls).toBe(1);
+ release();await Bun.sleep(0);tick();expect(calls).toBe(2);
 });
 
 test('a complete market refresh replaces removed listings and publishes its timestamp',async()=>{
