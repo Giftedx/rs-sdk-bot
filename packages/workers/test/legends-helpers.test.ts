@@ -1033,6 +1033,17 @@ describe('ensurePrayerPots', () => {
         expect(legendsRubySoldOut('A', 1_000, [look(0, 0), look(500, 1)])).toBe(false);
         expect(legendsRubySoldOut('A', refill - 1, [look(0, 0)])).toBe(true);
         expect(legendsRubySoldOut('A', refill, [look(0, 0)])).toBe(false);
+        // The refills come on fixed world ticks. The live looks of 24 December: the ruby came back between 09:14 and 10:54, so
+        // also between 22:34 and 00:15, after the empty shelf of 22:25.
+        const day = 24 * 3_600_000, at = (h: number, m: number) => 100 * day + (h * 60 + m) * 60_000;
+        const seen = [look(at(9, 14), 0), look(at(10, 54), 1), look(at(14, 33), 0), look(at(19, 7), 1), look(at(19, 28), 0), look(at(22, 25), 0)];
+        expect(legendsRubySoldOut('A', at(23, 50), seen)).toBe(true);
+        expect(legendsRubySoldOut('A', at(24, 25), seen)).toBe(false);
+        // The rise of 14:33 to 19:07 allows a refill before the look of 22:25, so alone it proves none before 05:05.
+        expect(legendsRubySoldOut('A', at(28, 55), seen.slice(2))).toBe(true);
+        expect(legendsRubySoldOut('A', at(29, 10), seen.slice(2))).toBe(false);
+        // A rise of three days ago proves none: the server can restart in between.
+        expect(legendsRubySoldOut('A', at(28, 45), [look(at(28, 45) - 3 * day, 0), look(at(28, 40) - 3 * day, 1), look(at(28, 40), 0)])).toBe(true);
         // With the Soul rune still owned the prep's shops are ahead: four law runes and the fares.
         const shops = { 566: 1, 558: 7, 557: 1, 555: 39, 556: 14, 1523: 1 };
         expect(legendsRowCoins({ ...shops, 563: 2 }, true)).toBeGreaterThan(4 * 240 + LEGENDS_FARE_COINS);

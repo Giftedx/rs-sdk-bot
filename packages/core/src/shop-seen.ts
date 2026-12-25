@@ -89,16 +89,39 @@ export function readShopSeenFor(account: string, shop: string, base = repoRoot):
     return readShopSeen(practice ? 'localhost:8888' : 'live', shop, base);
 }
 
+/** Live ticks run up to this part slower than LIVE_TICK_MS, so a refill counts only this much later. */
+const REFILL_DRIFT = 0.01;
+/** A server restart moves the refills, so a rise older than this says nothing about them. */
+const REFILL_RECORD_MS = 48 * 3_600_000;
+
+/**
+ * Whether the looks prove a refill of `itemId` after the newest look. The server refills on fixed world ticks
+ * (World.ts: tick % stockrate === 0). A count that rose between two looks had a refill between them, and each later one
+ * comes a whole number of periods after it.
+ */
+function refilledSince(seen: readonly ShopSeen[], itemId: number, last: number, now: number, periodMs: number): boolean {
+    const looks = [...seen].filter(r => r.at >= now - REFILL_RECORD_MS).sort((a, b) => a.at - b.at)
+        .map(r => ({ at: r.at, count: r.items.find(i => i.id === itemId)?.count ?? 0 }));
+    return looks.some((b, i) => {
+        const a = looks[i - 1];
+        if (!a || b.count <= a.count) return false;
+        const k = Math.floor((last - a.at) / periodMs) + 1;
+        return b.at + k * periodMs * (1 + REFILL_DRIFT) <= now;
+    });
+}
+
 /**
  * The units of `itemId` on the shelf now: the count of the newest look plus one unit for each `refillTicks` (the third
- * number of the item's stock line in the shop .inv), at most `stock`. Null with no look on record.
+ * number of the item's stock line in the shop .inv) or one for a refill that older looks prove, at most `stock`. Null with
+ * no look on record.
  */
 export function shelfNow(seen: readonly ShopSeen[], itemId: number, o: { stock: number; refillTicks: number; now?: number; tickMs?: number }): number | null {
     const last = seen.reduce<ShopSeen | null>((a, r) => (!a || r.at >= a.at ? r : a), null);
     if (!last) return null;
     const count = last.items.find(i => i.id === itemId)?.count ?? 0;
-    const ticks = Math.max(0, (o.now ?? Date.now()) - last.at) / (o.tickMs ?? LIVE_TICK_MS);
-    return Math.min(o.stock, count + Math.floor(ticks / o.refillTicks));
+    const now = o.now ?? Date.now(), tickMs = o.tickMs ?? LIVE_TICK_MS;
+    const refills = Math.floor(Math.max(0, now - last.at) / tickMs / o.refillTicks);
+    return Math.min(o.stock, count + (refills || Number(refilledSince(seen, itemId, last.at, now, o.refillTicks * tickMs))));
 }
 const LIVE_TICK_MS = 400;
 
