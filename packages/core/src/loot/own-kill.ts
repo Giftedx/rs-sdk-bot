@@ -22,6 +22,11 @@ export interface FixedGroundSpawn {
     radius?: number;
     /** Player-private `obj_add` or required co-op `obj_addall` (e.g. Grips' keyring). */
     playerPrivate?: boolean;
+    /**
+     * An untradeable item that reaches the ground by a drop or an `obj_add` only: the server never shows such a pile to
+     * another player (Zone.revealObj), so each pile in view is the account's own, also one from before the login.
+     */
+    untradeable?: boolean;
     label?: string;
 }
 
@@ -49,8 +54,9 @@ export const EXPLICIT_GROUND_SPAWNS: readonly FixedGroundSpawn[] = [
     { id: 1484, x: 2416, z: 9698, level: 0, radius: 1, label: 'upass_orb_4' },
     { id: 19, x: 2649, z: 4684, level: 2, radius: 1, label: 'holy_grail' },
     // Player-private `obj_add` quest spawns & co-op Hero's Quest `obj_addall` key
-    { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, label: 'magic_whistle_obj_add' },
-    { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, label: 'grail_bell_obj_add' },
+    { id: 16, x: 3107, z: 3359, level: 2, radius: 3, playerPrivate: true, untradeable: true, label: 'magic_whistle_obj_add' },
+    { id: 17, x: 2762, z: 4694, level: 0, radius: 3, playerPrivate: true, untradeable: true, label: 'grail_bell_obj_add' },
+    { id: 35, playerPrivate: true, untradeable: true, label: 'excalibur_own_drop' },
     { id: 730, x: 2765, z: 9297, level: 0, radius: 3, playerPrivate: true, label: 'legends_book_of_binding' },
     { id: 740, playerPrivate: true, label: 'legends_viyeldi_hatchet' },
     { id: 2412, playerPrivate: true, label: 'mage_arena_saradomin_cape' },
@@ -122,19 +128,24 @@ function loadJm2GroundSpawns(): Map<number, Array<{ x: number; z: number; level:
     return map;
 }
 
+function coversGroundItem(entry: FixedGroundSpawn, item: { id: number; x: number; z: number }, level: number): boolean {
+    if (entry.id !== item.id) return false;
+    if (entry.playerPrivate && entry.x === undefined && entry.z === undefined) return true;
+    if (entry.level !== undefined && entry.level !== level) return false;
+    if (entry.x === undefined || entry.z === undefined) return false;
+    const r = entry.radius ?? 1;
+    return Math.max(Math.abs(item.x - entry.x), Math.abs(item.z - entry.z)) <= r;
+}
+
+const isUntradeableOwn = (item: { id: number; x: number; z: number }, level: number): boolean =>
+    EXPLICIT_GROUND_SPAWNS.some(entry => !!entry.untradeable && coversGroundItem(entry, item, level));
+
 export function isAllowlistedGroundSpawn(
     item: { id: number; x: number; z: number },
     level = 0,
     extraAllowlist: readonly FixedGroundSpawn[] = [],
 ): boolean {
-    const checkList = (entries: readonly FixedGroundSpawn[]) => entries.some(entry => {
-        if (entry.id !== item.id) return false;
-        if (entry.playerPrivate && entry.x === undefined && entry.z === undefined) return true;
-        if (entry.level !== undefined && entry.level !== level) return false;
-        if (entry.x === undefined || entry.z === undefined) return false;
-        const r = entry.radius ?? 1;
-        return Math.max(Math.abs(item.x - entry.x), Math.abs(item.z - entry.z)) <= r;
-    });
+    const checkList = (entries: readonly FixedGroundSpawn[]) => entries.some(entry => coversGroundItem(entry, item, level));
     if (checkList(extraAllowlist) || checkList(EXPLICIT_GROUND_SPAWNS)) return true;
 
     const jm2 = loadJm2GroundSpawns().get(item.id);
@@ -838,9 +849,12 @@ export function createOwnKillLootGuard(opts: { maxKillAgeTicks?: number; maxSelf
                 if (publicAmmoTiles.size && publicAmmoTiles.has(groundPileKey(item, level))
                     && st?.nearbyPlayers?.some((p: any) => p && (!p.name || p.name !== st.player?.name))) return false;
                 // A fixed spawn has no owner, but a pickup takes the first pile on the tile: with two piles of the item
-                // there, one may be another player's drop, unless the account's own script added them all.
-                // A pile that turned public on the spawn tile is another player's drop, even while the spawn is taken.
-                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return !own.isRevealed(item) && (own.pilesAt(item) <= 1 || own.isOwn(item));
+                // there, one may be another player's drop, unless the account's own script added them all or the item is
+                // untradeable. A pile that turned public on the spawn tile is another player's drop, even while the spawn
+                // is taken.
+                if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) {
+                    return !own.isRevealed(item) && (own.pilesAt(item) <= 1 || own.isOwn(item) || isUntradeableOwn(item, level));
+                }
                 if (!own.isOwn(item)) return false;
             } else if (isAllowlistedGroundSpawn(item, level, canOpts.extraAllowlist)) return true;
 

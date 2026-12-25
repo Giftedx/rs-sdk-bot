@@ -122,7 +122,7 @@ export function loadoutTargets(loadout:ProgressiveLoadout,pin:ReconcileOptions['
     return out.sort((a,b)=>Number(b.slot==='weapon')-Number(a.slot==='weapon'));
 }
 
-/** The loadout choice of an account: the one call that the reconcile and the planner's gear pass (scripts/gear-wants.ts) share. */
+/** The loadout choice of an account: the one call that each gear pass shares. */
 export function loadoutFor(style:CombatFocus,stock:readonly Count[],levels:GearSkillLevels,quests:QuestInput,options:ProgressiveLoadoutOptions):ProgressiveLoadout{
     return selectProgressiveLoadout(style,stock,levels,quests,options);
 }

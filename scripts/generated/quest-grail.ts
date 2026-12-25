@@ -14,10 +14,12 @@
 // Sir Percival; Camelot teleport, Ardougne, Brimhaven, the whistle to the restored realm, the Holy Grail (level 2);
 // the whistle back; Camelot teleport, King Arthur.
 // Helper items (tradeable): 100 coins, runes. HG_FROM=<milestone> starts later (debug presets); HG_STOP ends early.
-// On a started journal the quest sweep reads %grail from the journal (packages/workers/src/quest/resume.ts) and the
-// script starts from the start tile: %grail 2 at milestone 1, 3 at 2 (the Falador teleport when not by Port Sarim), 4
-// and 7 at 3, 8 at 7, 9 at 8. A napkin in the pack skips Galahad, two whistles skip the manor, the grail skips the
-// restored realm. Short of whistles at Sir Percival or the restored realm, the account gets them again at the manor
+// On a started journal the quest sweep reads %grail from the journal (packages/workers/src/quest/resume.ts): %grail 2
+// starts at milestone 1, 3 at 2, 4 and 7 at 3, 8 at 7, 9 at 8. The script goes on where the account stands
+// (grailInPlace): Entrana, the dock, the manor, Brimhaven and both realms have their own way in, and a teleport is cast
+// only when its landing is nearer to the next target than the account. A napkin in the pack skips Galahad, two whistles
+// skip the manor, the grail skips the restored realm. %grail stays 4 until the Fisher King, so the tile tells that the
+// titan is beaten. Short of whistles at Sir Percival or the restored realm, the account gets them again at the manor
 // (the napkin again from Galahad, brother_galahad.rs2:69-76); without Excalibur before the realm, from the Lady of the
 // Lake for 500 coins (lady_of_the_lake.rs2:4-35).
 import { openQuest } from './quest-lib';
@@ -28,6 +30,8 @@ import type { Session } from '../../packages/core/src/inprocess';
 import { grailBellTile, grailTitanProgress, questSail } from '../../packages/workers/src/quest/helpers';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
 import { bartenderStop, entranaGlassStop, outpostPlankStop, passingStopsOn, woadStop } from '../../packages/workers/src/quest/passing-stops';
+import { closeBankChecked, openBankChecked, prepHandle, withdrawIdsChecked } from '../../packages/workers/src/quest/prep-utils';
+import { grailPlace } from '../../packages/workers/src/quest/resume';
 import { STAIRS_DOWN, STAIRS_UP } from '../../packages/workers/src/quest/sweep-plan';
 
 const ARTHUR = { x: 2764, z: 3515 };
@@ -48,6 +52,8 @@ const FISHER_KING = { x: 2762, z: 4688 };                 // level 1, maps/m43_7
 const SACKS = { x: 2960, z: 3507 };                       // percy_sacks 23 (maps/m46_54.jm2 0 16 51)
 const GRAIL = { x: 2649, z: 4684 };                       // level 2, maps/m41_73.jm2 obj 2 25 12
 const LADY = { x: 2924, z: 3405 };                        // ladyofthelake 250 (maps/m45_53.jm2 0 44 13)
+const FALADOR = { x: 2965, z: 3378 }, CAMELOT = { x: 2757, z: 3478 }; // the landings of the two teleports
+const FALADOR_BANK = { x: 2946, z: 3368, level: 0 };
 const ITEM = { excalibur: 35, scimitar: 1333, napkin: 15, whistle: 16, bell: 17, grail: 19, coins: 995, food: 379 };
 // RS2-verified inline burst plan from [oploc2,percy_sacks] -> @percival_found -> @percival_father -> @percival_told_that
 // (quest_grail.rs2:22, sir_percival.rs2:14-48): 11 tokens ending on inv_del(magic_whistle, 1).
@@ -113,12 +119,16 @@ try {
     let questDone = false;
     const offDone = q.s.onTick(() => { if (q.msgCount(/quest complete|completed the\s+holy grail/i) > 0) questDone = true; });
     const ms = async (k: number): Promise<void> => { q.milestone(k); if (k >= STOP) await q.end(true, `stopped at ${k}`); };
-    const tele = async (label: string, comp: string, x: number, z: number): Promise<void> => {
-        if (q.canCast(comp)) await q.teleport(label, comp, x, z);
+    const place = () => { const p = q.pos(); return p ? grailPlace({ x: p.worldX, z: p.worldZ }) : undefined; };
+    // A resumed account can stand past the landing already: it then walks on and keeps the law rune.
+    const nearer = (landing: { x: number; z: number }, dest: { x: number; z: number }): boolean =>
+        Math.max(Math.abs(landing.x - dest.x), Math.abs(landing.z - dest.z)) + 12 < q.cheb(dest.x, dest.z);
+    const tele = async (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number }): Promise<void> => {
+        if (nearer(landing, dest) && q.canCast(comp)) await q.teleport(label, comp, landing.x, landing.z);
     };
-    const teleOrTravel = async (label: string, comp: string, tx: number, tz: number, dest: { x: number; z: number; tol?: number }): Promise<void> => {
-        if (q.canCast(comp)) {
-            await q.teleport(label, comp, tx, tz);
+    const teleOrTravel = async (label: string, comp: string, landing: { x: number; z: number }, dest: { x: number; z: number; tol?: number }): Promise<void> => {
+        if (q.canCast(comp) || !nearer(landing, dest)) {
+            await tele(label, comp, landing, dest);
             await q.walk(`${label} dest`, [{ x: dest.x, z: dest.z, tol: dest.tol ?? 2 }]);
         } else {
             await q.travel(`${label} dest`, { x: dest.x, z: dest.z, tol: dest.tol ?? 2 });
@@ -160,7 +170,10 @@ try {
         await blow(`${label} whistle`, inRealm);
     };
     const toRealm = async (label: string): Promise<void> => {
-        if (q.canCast('magic:ardougne_teleport')) {
+        if (place() === 'brimhaven') return cross(label);
+        if (!nearer(CAMELOT, BARNABY)) {
+            await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
+        } else if (q.canCast('magic:ardougne_teleport')) {
             await q.teleport(`${label} ardougne teleport`, 'magic:ardougne_teleport', 2661, 3300);
             await q.walk(`${label} to barnaby`, [{ x: BARNABY.x, z: BARNABY.z + 1, tol: 2 }]);
         } else if (q.canCast('magic:camelot_teleport')) {
@@ -190,32 +203,46 @@ try {
     // Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack and it holds fewer
     // than two (quest_grail.rs2:30-35); the pick-ups stop at `want`.
     const manorWhistles = async (want: number): Promise<void> => {
-        // Stop south of the Draynor Manor dead-tree avoid corridor, then click directly up the path to the front door.
-        if (q.cheb(MANOR_DOOR.x, 3326) > 55) {
-            // Route via Varrock NE spirit tree (3179,3507) from Galahad when out of Falador teleports, avoiding the slow Al Kharid glider.
-            if (q.pos() && q.pos()!.worldX < 2700 && q.pos()!.worldZ > 3400) {
-                await q.travel('to varrock spirit tree', { x: 3179, z: 3507, tol: 4 });
+        if (place() !== 'manor') {
+            // Stop south of the Draynor Manor dead-tree avoid corridor, then click directly up the path to the front door.
+            if (q.cheb(MANOR_DOOR.x, 3326) > 55) {
+                // Route via Varrock NE spirit tree (3179,3507) from Galahad when out of Falador teleports, avoiding the slow Al Kharid glider.
+                if (q.pos() && q.pos()!.worldX < 2700 && q.pos()!.worldZ > 3400) {
+                    await q.travel('to varrock spirit tree', { x: 3179, z: 3507, tol: 4 });
+                    await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
+                } else {
+                    await q.travel('to manor gate', { x: MANOR_DOOR.x, z: 3326, tol: 2 });
+                }
+            } else if (!q.near(MANOR_DOOR.x, MANOR_DOOR.z - 1, 5)) {
                 await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
-            } else {
-                await q.travel('to manor gate', { x: MANOR_DOOR.x, z: 3326, tol: 2 });
             }
-        } else if (!q.near(MANOR_DOOR.x, MANOR_DOOR.z - 1, 5)) {
-            await q.walk('to manor gate', [{ x: MANOR_DOOR.x, z: 3326, tol: 2 }]);
+            await q.dash('to manor door', MANOR_DOOR.x, MANOR_DOOR.z - 1, 0, 35);
+            const front = () => q.findLoc(l => l.id === 134 && l.x === MANOR_DOOR.x && l.z === MANOR_DOOR.z) ?? { id: 134, x: MANOR_DOOR.x, z: MANOR_DOOR.z };
+            await q.step('manor door', () => q.opLoc(front(), 1), () => (q.pos()?.worldZ ?? 0) > MANOR_DOOR.z, 6, 4);
+            // The double door still holds movement on the first interior tile.
+            if (q.pos()?.worldZ === MANOR_DOOR.z + 1) await q.waitTicks(1);
         }
-        await q.dash('to manor door', MANOR_DOOR.x, MANOR_DOOR.z - 1, 0, 35);
-        const front = () => q.findLoc(l => l.id === 134 && l.x === MANOR_DOOR.x && l.z === MANOR_DOOR.z) ?? { id: 134, x: MANOR_DOOR.x, z: MANOR_DOOR.z };
-        await q.step('manor door', () => q.opLoc(front(), 1), () => (q.pos()?.worldZ ?? 0) > MANOR_DOOR.z, 6, 4);
-        // The double door still holds movement on the first interior tile.
-        if (q.pos()?.worldZ === MANOR_DOOR.z + 1) await q.waitTicks(1);
-        await q.walk('to manor stairs', [{ x: 3108, z: 3362, tol: 1 }]);
-        await q.climb('manor stairs', stairs(STAIRS_UP, { x: 3108, z: 3363 }, 3), STAIRS_UP, levelIs(1));
-        await q.walk('to spiral stairs', [{ x: 3104, z: 3364, tol: 2 }]);
-        await q.climb('spiral stairs', stairs(/climb-up/i, { x: 3104, z: 3362 }, 3), /climb-up/i, levelIs(2));
-        await q.walk('to whistle door', [{ x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z + 1, tol: 0 }]);
+        if (q.lvl() === 0) {
+            await q.walk('to manor stairs', [{ x: 3108, z: 3362, tol: 1 }]);
+            await q.climb('manor stairs', stairs(STAIRS_UP, { x: 3108, z: 3363 }, 3), STAIRS_UP, levelIs(1));
+        }
+        if (q.lvl() === 1) {
+            await q.walk('to spiral stairs', [{ x: 3104, z: 3364, tol: 2 }]);
+            await q.climb('spiral stairs', stairs(/climb-up/i, { x: 3104, z: 3362 }, 3), /climb-up/i, levelIs(2));
+        }
         const wdoor = () => q.findLoc(l => l.id === 22 && l.x === WHISTLE_DOOR.x && l.z === WHISTLE_DOOR.z) ?? { id: 22, x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z };
         // quest_grail.rs2 [oploc1,whistledoor]: each opening adds 2 whistles on 3107,3359,2 for this account.
         ownKillLootGuardOf(q.s)?.expectScriptSpawn?.(3107, 3359, 2, q.s.tick(), ITEM.whistle, 2 * 6);
-        await q.step('whistle door', () => q.opLoc(wdoor(), 1), () => !!ground(ITEM.whistle), 6, 4);
+        // A resumed account can stand in the whistle room: with no whistle left there, the door adds two on the way out.
+        const inRoom = () => q.near(WHISTLE_DOOR.x, WHISTLE_DOOR.z, 5) && (q.pos()?.worldZ ?? 0) < WHISTLE_DOOR.z;
+        const startedInside = inRoom();
+        if (startedInside && !(await q.waitUntil(() => !!ground(ITEM.whistle), 2))) {
+            await q.step('leave whistle room', () => q.opLoc(wdoor(), 1), () => !inRoom(), 8, 3);
+        }
+        if (!inRoom()) {
+            await q.walk('to whistle door', [{ x: WHISTLE_DOOR.x, z: WHISTLE_DOOR.z + 1, tol: 0 }]);
+            await q.step('whistle door', () => q.opLoc(wdoor(), 1), () => !!ground(ITEM.whistle) && (!startedInside || inRoom()), 6, 4);
+        }
         for (let i = q.cnt(ITEM.whistle); i < want; i++) await pickUp(`whistle ${i + 1}`, ITEM.whistle);
     };
     // A resumed account short of whistles: the napkin again from Galahad when the pack has none ("Why did you leave?"
@@ -223,13 +250,36 @@ try {
     const whistlesFor = async (want: number): Promise<void> => {
         if (q.cnt(ITEM.whistle) >= want) return;
         if (!q.has(ITEM.napkin)) {
-            await teleOrTravel('camelot teleport napkin', 'magic:camelot_teleport', 2757, 3478, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
+            await teleOrTravel('camelot teleport napkin', 'magic:camelot_teleport', CAMELOT, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
             await q.talk('galahad napkin', /^galahad$/i, [/quest to find the holy grail/i, /why did you leave/i], () => q.has(ITEM.napkin), GALAHAD, 60);
         }
-        await tele('falador teleport whistles', 'magic:falador_teleport', 2965, 3378);
+        await tele('falador teleport whistles', 'magic:falador_teleport', FALADOR, MANOR_DOOR);
         await manorWhistles(want);
         q.milestone('whistles again');
     };
+    // A resumed account without Excalibur (an earlier run left it on the Port Sarim dock, 300 ticks, drop.rs2:22): the
+    // Lady of the Lake gives it again for 500 coins when the pack, worn slots and bank hold none
+    // (lady_of_the_lake.rs2:4-35); the two Brimhaven trips take 30 coins each (sailors.rs2:24-30). `passing` takes the
+    // stop only when the account stands in Falador or Taverley.
+    const excaliburAgain = async (passing: boolean): Promise<void> => {
+        if (q.has(ITEM.excalibur) || worn(ITEM.excalibur) || (passing && !(q.lvl() === 0 && q.near(LADY.x, LADY.z, 70)))) return;
+        const need = 560 - q.cnt(ITEM.coins);
+        if (need > 0) {
+            await tele('falador teleport coins', 'magic:falador_teleport', FALADOR, FALADOR_BANK);
+            const bank = prepHandle(q), held = await openBankChecked(bank, 'excalibur coins', FALADOR_BANK);
+            await withdrawIdsChecked(bank, held[ITEM.excalibur] ? [{ id: ITEM.excalibur, amount: 1 }] : [{ id: ITEM.coins, amount: Math.min(need, held[ITEM.coins] ?? 0) }]);
+            await closeBankChecked(bank);
+            if (q.has(ITEM.excalibur)) return;
+        }
+        if (q.cnt(ITEM.coins) < 560) await q.fail(`excalibur lost: the Lady of the Lake takes 500 coins and the ships 60, the pack holds ${q.cnt(ITEM.coins)}`);
+        await teleOrTravel('falador teleport excalibur', 'magic:falador_teleport', FALADOR, { x: LADY.x, z: LADY.z - 1, tol: 2 });
+        await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.has(ITEM.excalibur), LADY, 40);
+        q.milestone('excalibur again');
+    };
+
+    // A stop on a ship: the gangplank comes first.
+    const gangplank = () => q.findLoc(l => /gangplank/i.test(l.name) && (l.optionsWithIndex ?? []).length > 0 && l.distance <= 8);
+    if (FROM > 0 && q.lvl() === 1 && gangplank()) await q.climb('leave the ship', gangplank, /cross|walk|disembark/i, levelIs(0), 4);
 
     // 1. King Arthur: the grail quest (%grail 2).
     if (FROM < 1) {
@@ -242,40 +292,56 @@ try {
             await q.walk('to camelot stairs', [{ x: 2752, z: 3510, tol: 1 }]);
             await q.climb('camelot stairs up', stairs(/climb-up/i, { x: 2750, z: 3510 }, 3), /climb-up/i, levelIs(1));
         }
-        await q.walk('to workshop door', [{ x: MERLIN_DOOR.x, z: MERLIN_DOOR.z, tol: 0 }]);
         const door = () => q.findLoc(l => l.id === 24 && l.x === MERLIN_DOOR.x && l.z === MERLIN_DOOR.z) ?? { id: 24, x: MERLIN_DOOR.x, z: MERLIN_DOOR.z };
-        await q.step('workshop door in', () => q.opLoc(door(), 1), () => (q.pos()?.worldX ?? 0) > MERLIN_DOOR.x, 6, 4);
+        const leaveWorkshop = async (): Promise<void> => {
+            await q.dash('to workshop door inside', MERLIN_DOOR.x + 1, MERLIN_DOOR.z, 0, 10);
+            await q.step('workshop door out', () => q.opLoc(door(), 1), () => (q.pos()?.worldX ?? 99999) <= MERLIN_DOOR.x, 6, 4);
+        };
+        // A resumed account can stand in the workshop: Merlin stays 500 ticks, and the next opening brings him again.
+        const inWorkshop = () => q.near(MERLIN.x, MERLIN.z, 6) && (q.pos()?.worldX ?? 0) > MERLIN_DOOR.x;
+        if (inWorkshop() && !(await q.waitUntil(() => !!q.npc(/^merlin$/i), 2))) await leaveWorkshop();
+        if (!inWorkshop()) {
+            await q.walk('to workshop door', [{ x: MERLIN_DOOR.x, z: MERLIN_DOOR.z, tol: 0 }]);
+            await q.step('workshop door in', () => q.opLoc(door(), 1), () => (q.pos()?.worldX ?? 0) > MERLIN_DOOR.x, 6, 4);
+        }
         await q.talk('merlin', /^merlin$/i, [/thank you for the advice/i], () => q.sawText(/speaking to sir galahad/i), MERLIN, 40);
-        await q.dash('to workshop door inside', MERLIN_DOOR.x + 1, MERLIN_DOOR.z, 0, 10);
-        await q.step('workshop door out', () => q.opLoc(door(), 1), () => (q.pos()?.worldX ?? 99999) <= MERLIN_DOOR.x, 6, 4);
+        await leaveWorkshop();
         await q.walk('to camelot stairs top', [{ x: 2752, z: 3511, tol: 1 }]);
         await q.climb('camelot stairs down', stairs(/climb-down/i, { x: 2750, z: 3511 }, 3), /climb-down/i, levelIs(0));
         await ms(2);
     }
     // 3. Entrana: Excalibur stays on the Port Sarim dock (300 ticks, drop.rs2); the High Priest spawns the crone
     // (%grail 4).
-    if (FROM < 3) {
-        // A resume at %grail 3 starts beside King Arthur; the debug preset quest_grail_s2 stands on the Port Sarim dock.
-        if (passingStopsOn() && q.canCast('magic:falador_teleport') && !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) {
-            await tele('falador teleport', 'magic:falador_teleport', 2965, 3378);
-            // Both stops come before the drop: a dropped scimitar is public after 100 ticks.
-            await woadStop(q);
-            await bartenderStop(q);
-            await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
-        } else if (FROM < 2 || !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) await teleOrTravel('falador teleport', 'magic:falador_teleport', 2965, 3378, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
-        else await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
-        const dropAt = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
-        const dropped: number[] = [], droppedAt = q.T();
-        for (const id of [ITEM.excalibur, ...GRAIL_MELEE_WEAPONS]) {
-            if (!q.has(id)) continue;
-            await q.step(`drop ${id}`, () => q.s.sdk.sendDropItem(q.slot(id)!), () => !q.has(id), 4, 3);
-            dropped.push(id);
+    const onEntrana = place() === 'entrana';
+    if (FROM < 3 || onEntrana) {
+        const dropped: number[] = [];
+        let dropAt = { x: SARIM_MONK.x, z: SARIM_MONK.z + 3 }, droppedAt: number | undefined;
+        if (!onEntrana) {
+            if (passingStopsOn() && q.canCast('magic:falador_teleport') && !q.near(SARIM_MONK.x, SARIM_MONK.z, 30)) {
+                await tele('falador teleport', 'magic:falador_teleport', FALADOR, SARIM_MONK);
+                // Both stops come before the drop: a dropped scimitar is public after 100 ticks.
+                await woadStop(q);
+                await bartenderStop(q);
+                await q.walk('to sarim monks', [{ x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 }]);
+            } else await teleOrTravel('falador teleport', 'magic:falador_teleport', FALADOR, { x: SARIM_MONK.x, z: SARIM_MONK.z + 3, tol: 1 });
+            // A stop between the drop and the ship: the sword goes down again, for the full 300 ticks.
+            if (!q.has(ITEM.excalibur) && ground(ITEM.excalibur)) await pickUp(`take ${ITEM.excalibur} back`, ITEM.excalibur);
+            dropAt = { x: q.pos()!.worldX, z: q.pos()!.worldZ };
+            droppedAt = q.T();
+            for (const id of [ITEM.excalibur, ...GRAIL_MELEE_WEAPONS]) {
+                if (!q.has(id)) continue;
+                await q.step(`drop ${id}`, () => q.s.sdk.sendDropItem(q.slot(id)!), () => !q.has(id), 4, 3);
+                dropped.push(id);
+            }
+            await sail('entrana monk', /^monk of entrana$/i, [/ready to go/i], SARIM_MONK, { x: 2834, z: 3331 });
         }
-        await sail('entrana monk', /^monk of entrana$/i, [/ready to go/i], SARIM_MONK, { x: 2834, z: 3331 });
-        await q.walk('to high priest', [{ x: PRIEST.x, z: PRIEST.z - 1, tol: 2 }]);
-        await q.talk('priest', /^high priest( of entrana)?$/i, [/ok,? i will go searching/i], () => q.sawText(/good luck with that/i), PRIEST, 60);
-        // The dropped weapons lie 300 ticks (drop.rs2); the last glass leg, the dock and the ship take up to 60.
-        await entranaGlassStop(q, droppedAt + 220);
+        if (FROM < 3) {
+            await q.walk('to high priest', [{ x: PRIEST.x, z: PRIEST.z - 1, tol: 2 }]);
+            await q.talk('priest', /^high priest( of entrana)?$/i, [/ok,? i will go searching/i], () => q.sawText(/good luck with that/i), PRIEST, 60);
+        }
+        // The dropped weapons lie 300 ticks (drop.rs2); the last glass leg, the dock and the ship take up to 60. After a
+        // stop on Entrana the time of the drop is not known: the account goes straight back.
+        if (droppedAt !== undefined) await entranaGlassStop(q, droppedAt + 220);
         await q.walk('to entrana monks', [{ x: ENTRANA_MONK.x, z: ENTRANA_MONK.z + 2, tol: 2 }]);
         await sail('leave entrana', /^monk of entrana$/i, [/yes,? i'm ready to go/i], ENTRANA_MONK, { x: 3048, z: 3231 });
         for (const id of dropped) {
@@ -288,36 +354,40 @@ try {
         if (q.has(weapon)) await wield(weapon);
         await ms(3);
     }
+    // After a stop on Entrana or on the dock the sword lies where the first run dropped it. The server shows an
+    // untradeable drop to its owner only. A scimitar there is public and can be another player's, so it stays.
+    if ((FROM === 2 || FROM === 3) && place() === 'dock' && !q.has(ITEM.excalibur) && !worn(ITEM.excalibur)) {
+        if (await q.waitUntil(() => !!ground(ITEM.excalibur), 3)) await pickUp(`take ${ITEM.excalibur}`, ITEM.excalibur);
+        else console.log(`GRAIL_WEAPON_GONE ${ITEM.excalibur}`);
+    }
+    if (FROM < 4) await excaliburAgain(true);
     // 4. Galahad, west of McGrubor's Wood: the holy table napkin. At %grail 7 he gives another only when the pack and
     // the bank have none, with no tea (brother_galahad.rs2:9-24).
     if (FROM < 4 && !q.has(ITEM.napkin)) {
-        await teleOrTravel('camelot teleport 1', 'magic:camelot_teleport', 2757, 3478, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
+        await teleOrTravel('camelot teleport 1', 'magic:camelot_teleport', CAMELOT, { x: GALAHAD.x + 1, z: GALAHAD.z, tol: 2 });
         await q.talk('galahad', /^galahad$/i, [/item from the realm of the fisher king/i, /lost the holy table napkin/i], () => q.has(ITEM.napkin) && (q.sawText(/cup of tea/i) || q.sawText(/try not to lose this one/i)), GALAHAD, 60);
         await ms(4);
         if (q.canCast('magic:falador_teleport')) await outpostPlankStop(q);
     }
     // 5. Draynor Manor level 2: the whistle door spawns two whistles while the napkin is in the pack.
     if (FROM < 5 && q.cnt(ITEM.whistle) < 2) {
-        if (FROM < 4) await tele('falador teleport 2', 'magic:falador_teleport', 2965, 3378);
+        if (FROM < 4) await tele('falador teleport 2', 'magic:falador_teleport', FALADOR, MANOR_DOOR);
+        await excaliburAgain(true);
         await manorWhistles(2);
         await ms(5);
     }
-    // A resumed account without Excalibur (an earlier run left it on the Port Sarim dock, 300 ticks, drop.rs2:22): the
-    // Lady of the Lake gives it again for 500 coins when the pack, worn slots and bank hold none
-    // (lady_of_the_lake.rs2:4-35); the two Brimhaven trips take 30 coins each (sailors.rs2:24-30).
-    if (FROM < 6 && !q.has(ITEM.excalibur) && !worn(ITEM.excalibur)) {
-        if (q.cnt(ITEM.coins) < 560) await q.fail(`excalibur lost: the Lady of the Lake takes 500 coins and the ships 60, the pack holds ${q.cnt(ITEM.coins)}`);
-        await teleOrTravel('falador teleport excalibur', 'magic:falador_teleport', 2965, 3378, { x: LADY.x, z: LADY.z - 1, tol: 2 });
-        await q.talk('lady', /^(the )?lady of the lake$/i, [/seek the sword excalibur/i], () => q.has(ITEM.excalibur), LADY, 40);
-        q.milestone('excalibur again');
-    }
     // 6. The Fisher Realm: the fisherman's bell, the Black Knight Titan, the castle, the Fisher King (%grail 8).
-    if (FROM < 6) await toRealm('realm 1');
-    if (FROM < 7) {
+    if (FROM < 6 && !inRealm()) {
+        await excaliburAgain(false);
+        await toRealm('realm 1');
+    }
+    // The whistle lands east of the bridge that the titan holds; all the rest of the realm is behind him.
+    const titanAhead = () => (q.pos()?.worldX ?? 0) >= TITAN.x + 1 && (q.pos()?.worldZ ?? 0) >= TITAN.z - 12;
+    if (FROM < 7 && titanAhead()) {
         // The best owned speed-4 scimitar does the bulk damage; Excalibur goes on at GRAIL_EXCALIBUR_SWITCH_HP or less,
         // so it is worn when the Titan dies (black_knight_titan.rs2:30 defeat_titan).
-        const mainWeapon = grailMainWeapon(id => q.has(id));
-        if (mainWeapon !== undefined) await wield(mainWeapon);
+        const mainWeapon = grailMainWeapon(id => q.has(id)) ?? (GRAIL_MELEE_WEAPONS.some(worn) ? undefined : ITEM.excalibur);
+        if (mainWeapon !== undefined && q.has(mainWeapon)) await wield(mainWeapon);
         await setPfm(true);
         const titanPfm = q.prayerGuardOn() ? q.protectPrayer(PFM) : null;
         const titan = () => (q.st()?.nearbyNpcs ?? []).find((n: any) => n.id === NPC.titan);
@@ -399,12 +469,18 @@ try {
         if (!worn(ITEM.excalibur)) await wield(ITEM.excalibur);
         q.milestone('6titan');
         await setPfm(false);
-        await q.talk('fisherman', /^fisherman$/i, [/how to get into the castle/i], () => !!ground(ITEM.bell) || q.sawText(/always bells there/i), FISHERMAN, 40);
-        await q.walk('to bell', [{ x: BELL.x, z: BELL.z, tol: 1 }]);
-        await pickUp('take bell', ITEM.bell);
+    }
+    const here = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ, level: q.lvl() });
+    const reach = clientReach((q.s as any).client, here);
+    // The castle wall runs along z 4693; the fisherman and the bell are north and east of it.
+    const inCastle = () => q.lvl() > 0 || ((q.pos()?.worldX ?? 9999) <= 2771 && (q.pos()?.worldZ ?? 9999) <= 4692);
+    if (FROM < 7 && !inCastle()) {
+        if (!q.has(ITEM.bell)) {
+            if (!ground(ITEM.bell)) await q.talk('fisherman', /^fisherman$/i, [/how to get into the castle/i], () => !!ground(ITEM.bell) || q.sawText(/always bells there/i), FISHERMAN, 40);
+            await q.walk('to bell', [{ x: BELL.x, z: BELL.z, tol: 1 }]);
+            await pickUp('take bell', ITEM.bell);
+        } else if (!q.near(BELL.x, BELL.z, 10)) await q.walk('to bell', [{ x: BELL.x, z: BELL.z, tol: 1 }]);
         // The bell works only with a grail maiden (she wanders inside the wall) within 4 tiles (opheld1 grail_bell).
-        const here = () => ({ x: q.pos()!.worldX, z: q.pos()!.worldZ, level: 0 });
-        const reach = clientReach((q.s as any).client, here);
         const inside = () => q.near(2761, 4692, 0);
         for (let t = 0; t < 80 && !inside(); t++) {
             await q.guard('ring bell');
@@ -423,15 +499,25 @@ try {
         if (!inside()) await q.fail(`ring bell: maidens ${(q.st()?.nearbyNpcs ?? []).filter((n: any) => /maiden/i.test(n.name)).map((n: any) => `${n.x},${n.z}`).join(' ')}`);
         await q.converse([], () => !q.dialogOpen(), 10);
         q.milestone('6castle');
-        await q.walk('to castle stairs', [{ x: 2761, z: 4682, tol: 2 }]);
-        await q.climb('castle stairs', stairs(/climb-up/i, { x: 2761, z: 4680 }, 3), /climb-up/i, levelIs(1));
+    }
+    if (FROM < 7) {
+        if (q.lvl() === 0) {
+            await q.walk('to castle stairs', [{ x: 2761, z: 4682, tol: 2 }]);
+            await q.climb('castle stairs', stairs(/climb-up/i, { x: 2761, z: 4680 }, 3), /climb-up/i, levelIs(1));
+        }
         // The king's room: door 1530 at 2766,4684 (west wall), then the diagonal door 1530 at 2766,4688
-        // (maps/m43_73.jm2 1 14 12 and 1 14 16); the SDK plan does not cross the diagonal one.
-        await q.walk('to king door 1', [{ x: 2765, z: 4684, tol: 0 }]);
-        await q.openDoor('king door 1', 2766, 4684);
-        await q.dash('past king door 1', 2767, 4687, 0, 10);
-        await q.openDoor('king door 2', 2766, 4688);
-        await q.dash('into king room', 2765, 4689, 0, 10);
+        // (maps/m43_73.jm2 1 14 12 and 1 14 16); the SDK plan does not cross the diagonal one. A resumed account can
+        // stand behind either door.
+        const open = (x: number, z: number) => reach?.({ x, z, level: 1 }) === true;
+        if (!open(2765, 4689)) {
+            if (!open(2767, 4687)) {
+                await q.walk('to king door 1', [{ x: 2765, z: 4684, tol: 0 }]);
+                await q.openDoor('king door 1', 2766, 4684);
+            }
+            await q.dash('past king door 1', 2767, 4687, 0, 10);
+            await q.openDoor('king door 2', 2766, 4688);
+            await q.dash('into king room', 2765, 4689, 0, 10);
+        }
         await q.talk('fisher king',/^the fisher king$/i, [/you don't look too well/i], () => q.sawText(/see if i can find him/i), FISHER_KING, 60);
         await blow('whistle back 1', () => !inRealm());
         await ms(6);
@@ -439,8 +525,8 @@ try {
     // 7. The Goblin Village sacks: Sir Percival takes a whistle (%grail 9); the restored realm needs the other.
     if (FROM < 8) {
         await whistlesFor(2);
-        if (q.canCast('magic:falador_teleport')) {
-            await q.teleport('falador teleport 3', 'magic:falador_teleport', 2965, 3378);
+        if (q.canCast('magic:falador_teleport') || !nearer(FALADOR, SACKS)) {
+            await tele('falador teleport 3', 'magic:falador_teleport', FALADOR, SACKS);
         } else if (q.near(CROSSING.x, CROSSING.z, 8)) {
             await q.walk('Musa Point customs', [{ x: 2953, z: 3147, tol: 2 }]);
             await sail('to Port Sarim', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok\.?$/i], { x: 2953, z: 3147 }, { x: 3032, z: 3217 });
@@ -461,11 +547,15 @@ try {
     // 8. The restored realm: the Holy Grail on level 2 of the castle. A resumed account with the grail in the pack
     // goes to King Arthur (a held grail also stops a second pick-up, quest_grail.rs2:69-72).
     if (FROM < 9 && !q.has(ITEM.grail)) {
-        await whistlesFor(1);
-        await toRealm('realm 2');
-        await q.walk('to grail stairs', [{ x: 2647, z: 4682, tol: 2 }]);
-        await q.climb('grail stairs', stairs(/climb-up/i, { x: 2648, z: 4683 }, 3), /climb-up/i, levelIs(1));
-        await q.climb('grail ladder', stairs(/climb-up/i, { x: 2651, z: 4684 }, 4), /climb-up/i, levelIs(2));
+        if (!inRealm()) {
+            await whistlesFor(1);
+            await toRealm('realm 2');
+        }
+        if (q.lvl() === 0) {
+            await q.walk('to grail stairs', [{ x: 2647, z: 4682, tol: 2 }]);
+            await q.climb('grail stairs', stairs(/climb-up/i, { x: 2648, z: 4683 }, 3), /climb-up/i, levelIs(1));
+        }
+        if (q.lvl() === 1) await q.climb('grail ladder', stairs(/climb-up/i, { x: 2651, z: 4684 }, 4), /climb-up/i, levelIs(2));
         await pickUp('take grail', ITEM.grail);
         await blow('whistle back 2', () => !inRealm());
         await ms(8);
@@ -477,7 +567,7 @@ try {
             await q.walk('Brimhaven customs', [{ x: 2772, z: 3231, tol: 2 }]);
             await sail('to ardougne', /^customs officer$/i, [/can i journey/i, /search away/i, /^ok\.?$/i], { x: 2772, z: 3231 }, { x: 2683, z: 3268 });
         }
-        await teleOrTravel('camelot teleport 9', 'magic:camelot_teleport', 2757, 3478, { x: ARTHUR.x, z: ARTHUR.z, tol: 4 });
+        await teleOrTravel('camelot teleport 9', 'magic:camelot_teleport', CAMELOT, { x: ARTHUR.x, z: ARTHUR.z, tol: 4 });
         await q.talk('arthur 2', /^king arthur$/i, [], () => questDone, ARTHUR, 40);
         await ms(9);
     }

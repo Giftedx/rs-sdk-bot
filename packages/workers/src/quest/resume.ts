@@ -30,8 +30,8 @@ export type QuestResume = {
     // pack and the worn slots do not hold them. An id that stands twice asks for two.
     readonly held?: (stage: number, count?: (id: number) => number) => readonly number[];
     // Items that the sweep stages beyond the preset pack at a stage: the price of a lost quest item that the script
-    // gets again.
-    readonly extra?: (stage: number) => readonly { readonly id: number; readonly count: number }[];
+    // gets again. `count` gives the items that the account holds at entry (pack and worn).
+    readonly extra?: (stage: number, count?: (id: number) => number) => readonly { readonly id: number; readonly count: number }[];
     // The tile that the sweep stages a resume at in place of the preset start, from the items the account holds after
     // the bank pass (pack and worn). Undefined: the preset start.
     readonly start?: (stage: number, held: (id: number) => number, here?: { x: number; z: number; level: number }) => { readonly x: number; readonly z: number; readonly level: number } | undefined;
@@ -403,31 +403,79 @@ export function grailFrom(stage: number): number | undefined {
     }
 }
 
-const GRAIL_NAPKIN = 15, GRAIL_WHISTLE = 16, HOLY_GRAIL = 19, EXCALIBUR = 35, RUNE_SCIMITAR = 1333;
+const GRAIL_NAPKIN = 15, GRAIL_WHISTLE = 16, HOLY_GRAIL = 19, EXCALIBUR = 35, GRAIL_LAW = 563;
+// The scimitars that quest-grail.ts wields against the titan (GRAIL_MELEE_WEAPONS), the preset's own first.
+const GRAIL_SCIMITARS = [1333, 1331, 1329] as const;
 
 // The napkin opens the whistle door (quest_grail.rs2:31), the whistles cross to the realm and back
 // (quest_grail.rs2:37-50) and one goes to Sir Percival (sir_percival.rs2:43-47); King Arthur takes the grail from the
-// pack only, and a banked grail stops a second pick-up (quest_grail.rs2:69-72). Before the titan the script needs
-// Excalibur: a banked one is withdrawn.
+// pack only, and a banked grail stops a second pick-up (quest_grail.rs2:69-72). Before the titan the script fights with
+// Excalibur and a scimitar: the banked ones are withdrawn.
 export function grailHeld(stage: number): readonly number[] {
-    if (stage >= 2 && stage <= 3) return [EXCALIBUR];
-    if (stage === 4 || stage === 7) return [GRAIL_NAPKIN, GRAIL_WHISTLE, EXCALIBUR];
+    if (stage >= 2 && stage <= 3) return [EXCALIBUR, ...GRAIL_SCIMITARS];
+    if (stage === 4 || stage === 7) return [GRAIL_NAPKIN, GRAIL_WHISTLE, EXCALIBUR, ...GRAIL_SCIMITARS];
     if (stage === 8) return [GRAIL_NAPKIN, GRAIL_WHISTLE];
     if (stage === 9) return [GRAIL_NAPKIN, GRAIL_WHISTLE, HOLY_GRAIL];
     return [];
 }
 
-// The script leaves Excalibur on the Port Sarim dock before Entrana (a drop lasts 300 ticks, drop.rs2:22), so a run
-// that ended there has lost it. Before the titan the sweep does not ask for Excalibur, and stages the 500 coins for
-// which the Lady of the Lake gives it again to a player who holds none (lady_of_the_lake.rs2:4-35). From 8 the titan
-// is behind the account and no block wields Excalibur or the rune scimitar.
+// The script leaves Excalibur and the scimitar on the Port Sarim dock before Entrana (a drop lasts 300 ticks,
+// drop.rs2:22), so a run that ended there has lost both. The sweep does not ask for them: Excalibur alone beats the
+// titan, and the Lady of the Lake gives it again for 500 coins to a player who holds none (lady_of_the_lake.rs2:4-35).
+// From 8 the titan is behind the account and no block wields a weapon.
 export function grailSpent(stage: number): readonly number[] {
-    if (stage >= 8) return [EXCALIBUR, RUNE_SCIMITAR];
-    return stage >= 2 ? [EXCALIBUR] : [];
+    return stage >= 2 ? [EXCALIBUR, GRAIL_SCIMITARS[0]] : [];
 }
 
-export function grailExtra(stage: number): readonly { id: number; count: number }[] {
-    return stage >= 2 && stage <= 7 ? [{ id: 995, count: 500 }] : [];
+export function grailExtra(stage: number, count: (id: number) => number = () => 0): readonly { id: number; count: number }[] {
+    return stage >= 2 && stage <= 7 && count(EXCALIBUR) === 0 ? [{ id: 995, count: 500 }] : [];
+}
+
+export type GrailPlace = 'entrana' | 'dock' | 'manor' | 'brimhaven' | 'realm' | 'restored';
+/**
+ * The part of the route of quest-grail.ts that holds the tile: Entrana, the Port Sarim dock, Draynor Manor, Brimhaven,
+ * the realm of the Fisher King (map square 43,73) and the restored realm that %grail 9 opens (41,73).
+ */
+export function grailPlace(p: { x: number; z: number }): GrailPlace | undefined {
+    const within = (x0: number, x1: number, z0: number, z1: number) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1;
+    if (within(2752, 2815, 4672, 4735)) return 'realm';
+    if (within(2624, 2687, 4672, 4735)) return 'restored';
+    if (within(2800, 2880, 3325, 3395)) return 'entrana';
+    if (within(3026, 3056, 3215, 3250)) return 'dock';
+    if (within(3097, 3119, 3354, 3373)) return 'manor';
+    if (within(2735, 2800, 3140, 3245)) return 'brimhaven';
+    return undefined;
+}
+
+/**
+ * The law runes that the rest of quest-grail.ts takes, one for each teleport: Falador, Falador again after the
+ * Goblin Diplomacy talk (passing-stops.ts bartenderStop), Camelot (Galahad), Falador (the manor), Camelot (the realm),
+ * Falador (Sir Percival), Camelot (the restored realm), Camelot (King Arthur).
+ */
+export function grailLaws(stage: number, here: { x: number; z: number }, held: (id: number) => number): number {
+    const place = grailPlace(here);
+    const east = place === 'entrana' || (here.x >= 2900 && here.z < 4000);
+    if (stage <= 2) return 8;
+    if (stage === 3) return east ? 6 : 8;
+    if (stage >= 9) return held(HOLY_GRAIL) > 0 || !east ? 1 : 2;
+    if (stage >= 8) return east ? 2 : 3;
+    if (held(GRAIL_WHISTLE) >= 2) return east ? 4 : 3;
+    if (held(GRAIL_NAPKIN) > 0) return east ? 4 : 5;
+    return east ? 6 : 5;
+}
+
+/**
+ * quest-grail.ts goes on where the account stands when the pack holds the law runes of the rest of the route. Before
+ * the titan it also needs Excalibur; on Entrana and on the dock the sword lies where the script dropped it. A bank pass
+ * from the realm costs the way back over Ardougne and the ship, and one from Entrana the 300 ticks of the dropped sword.
+ */
+export function grailInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const from = grailFrom(stage), place = grailPlace(here);
+    if (from === undefined || stage < 2 || held(GRAIL_LAW) < grailLaws(stage, here, held)) return undefined;
+    if (stage < 8 && held(EXCALIBUR) === 0 && place !== 'entrana' && place !== 'dock') return undefined;
+    // King Arthur and Merlin stand in Camelot: a resume before Merlin goes on there only.
+    if (stage === 2 && Math.max(Math.abs(here.x - 2764), Math.abs(here.z - 3508)) > 40) return undefined;
+    return from;
 }
 
 // Goblin Diplomacy: %goblinquest (varp 62; quest_gobdip.constant: bartender 1, orange asked 2, orange given 3, blue
@@ -2195,7 +2243,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     chompybird: { key: 'chompybird', title: /Big Chompy Bird Hunting/i, stage: chompybirdJournalStage, complete: 65, spent: chompybirdSpent, held: chompybirdHeld },
     dragon: { key: 'dragon', title: /Dragon Slayer/i, stage: dragonJournalStage, complete: 100, from: dragonFrom, held: dragonHeld, spent: dragonSpent, start: dragonStart, inPlace: dragonInPlace },
     ikov: { key: 'ikov', title: /Temple of Ikov/i, stage: ikovJournalStage, complete: 80, from: ikovFrom, held: ikovHeld, spent: ikovSpent, inPlace: ikovInPlace },
-    grail: { key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra },
+    // After Merlin the script starts from any tile: a bank pass does not go back to King Arthur.
+    grail: {
+        key: 'grail', title: /Holy Grail/i, stage: grailJournalStage, complete: 10, from: grailFrom, held: grailHeld, spent: grailSpent, extra: grailExtra,
+        inPlace: grailInPlace, start: (stage, _held, here) => (stage >= 3 ? here : undefined),
+    },
     gobdip: {
         key: 'gobdip', title: /Goblin Diplomacy/i, stage: gobdipJournalStage, complete: 6, spent: gobdipSpent, extra: gobdipExtra, held: gobdipHeld,
         start: () => GOBDIP_GENERALS,
@@ -2362,7 +2414,7 @@ export function resumeStart(resume: QuestResume, name: string, stage: number, at
         const tile = at && resume.inPlace ? ` or from ${at.here.x},${at.here.z},${at.here.level}` : '';
         return { kind: 'refuse', reason: `refused: ${name} journal stage ${stage} has no resume from the start tile${tile}` };
     }
-    return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage) ?? [] };
+    return { kind: 'resume', from, spent: resume.spent?.(stage, at?.held) ?? [], held: resume.held?.(stage, at?.held) ?? [], extra: resume.extra?.(stage, at?.held) ?? [] };
 }
 
 // The refusal text starts with "refused:": the supervisor ends the job on it and does not log in again

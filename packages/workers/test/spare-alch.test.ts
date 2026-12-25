@@ -138,6 +138,8 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     const loop = guildRunesOrder({ LAWS: '36', WATER_STAFF: '1', RUNES_HELD: '556:560' });
     expect(guildRunesShort(owned({ 563: 6, 556: 60 }), loop)).toEqual([{ id: 1383, short: 1 }, { id: 556, short: 500 }, { id: 563, short: 30 }]);
     expect(guildRunesCost([{ id: 1383, short: 1 }])).toBe(1500);
+    // Water and earth runes at the low shelf that a live visit found, not at the full one.
+    expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
 });

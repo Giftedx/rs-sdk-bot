@@ -79,3 +79,23 @@ test('resolveSuperGitDir uses .git directory directly and checkoutSdk sparse che
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a fetch that stalls is ended, and a second one gets its turn', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'checkout-sdk-stall-'));
+  let asked = 0;
+  // The first request gets no answer. The second one gets an error at once, so the test ends there.
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: () => ++asked === 1 ? new Promise<Response>(() => {}) : new Response('no', { status: 404 }) });
+  try {
+    mkdirSync(join(dir, '.git'), { recursive: true });
+    const t0 = performance.now();
+    await expect(checkoutSdk({ repoRoot: dir, url: `http://127.0.0.1:${server.port}/sdk.git`, sha: 'a'.repeat(40), fetchLimitMs: 1_500 })).rejects.toThrow(/fetch .* failed \(\d+\)/);
+    expect(asked).toBeGreaterThanOrEqual(2);
+    expect(performance.now() - t0).toBeLessThan(10_000);
+  } finally {
+    server.stop(true);
+    // The helper process of the ended git keeps the folder for a moment after the server is gone.
+    for (let i = 0; i < 40; i++) {
+      try { rmSync(dir, { recursive: true, force: true }); break; } catch { await Bun.sleep(100); }
+    }
+  }
+});

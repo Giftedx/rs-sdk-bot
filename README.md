@@ -38,7 +38,7 @@ A split is green when it is faster than our best finished run and red when it is
 | Work on the project | [The working guide](AGENTS.md), then the [current plan](docs/plans/joined-plan.md) |
 | Write or reuse a script | [The script contract](docs/script-contract.md), for scripts, account admission, progress and recovery |
 | Run or repair the fleet | [The operations runbook](docs/fleet-operations.md) |
-| See how the parts connect | [The fleet system map](docs/fleet-system-map.html), in a browser: control paths, job choices, recovery and shared data |
+| See how the parts connect | [The fleet system map](docs/fleet-system-map.html): control paths, job choices, recovery and shared data. GitHub shows its source, so open the file of your clone in a browser |
 | Look up a finding | [The research map](research/INDEX.md) |
 | Look up a word | [The glossary](GLOSSARY.md) |
 
@@ -49,7 +49,7 @@ The project uses the MIT-licensed rs-sdk for [Max Bittker’s live server](GLOSS
 Prerequisites: Bun 1.4.5 (`.bun-version`), Git for Windows (or any Git); Node is not required.
 
 ```
-git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules <this repo>
+git -c core.autocrlf=false -c core.eol=lf clone --recurse-submodules https://github.com/Giftedx/rs-sdk-bot.git
 cd rs-sdk-bot
 git -C vendor/rs-sdk config core.autocrlf false
 git -C vendor/rs-sdk config core.eol lf
@@ -83,7 +83,7 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
 | `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |
 | `bun packages/brain/src/shadow-cli.ts` | Full-fleet offline Fleet Brain shadow verification (zero live logins) |
-| `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
+| `schtasks /Run /TN rs-sdk-coordinator-watchdog` | Runs one watchdog pass (status pruning, controller health, standalone session recovery). Started by hand, `bun packages/fleet/src/watchdog.ts` makes each controller that it starts a child of your shell, and the controller ends with it |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
 
 The Fleet Brain (`packages/brain/`) plans each account, the supplies and the live slots of all fleet sides. The controllers in [Fleet operations](#fleet-operations) run the plan with the nine worker engines in `packages/workers/`. See [fleet-brain-architecture.md](docs/plans/fleet-brain-architecture.md) and [script-contract.md](docs/script-contract.md).

@@ -94,11 +94,15 @@ function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv): void {
   if (r.exitCode !== 0) throw new Error(`git ${args.slice(0, 4).join(' ')} failed (${r.exitCode})`);
 }
 
-async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv): Promise<void> {
-  const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv, limitMs?: number): Promise<void> {
+  const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true, ...(limitMs ? { timeout: limitMs } : {}) });
   const code = await p.exited;
+  if (p.signalCode && limitMs) throw new Error(`${cmd.join(' ')} in ${cwd} did not end in ${limitMs / 1000} s`);
   if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
 }
+
+/** A fetch of the SDK takes 1 to 9 s in CI. One that stalls must leave time for a second try inside the minute of the step. */
+const FETCH_LIMIT_MS = 20_000;
 
 // Headless tests use the bot and webclient installs. SDK prompts, MCP and browser launch are separate entry points.
 // Fall back to the full frozen install when a new dependency could be needed by the in-process client.
@@ -121,6 +125,8 @@ export async function checkoutSdk(opts: {
   install?: boolean;
   url?: string;
   sha?: string;
+  /** The time limit of the first fetch (default FETCH_LIMIT_MS). */
+  fetchLimitMs?: number;
 }): Promise<void> {
   const t0 = performance.now();
   const repoRoot = resolve(opts.repoRoot);
@@ -150,10 +156,14 @@ export async function checkoutSdk(opts: {
   }
   const tFetch = performance.now();
   const fetchEnv = githubAuthFetchEnv(env, url);
+  const fetch = ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha];
   try {
-    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], fetchEnv);
-  } catch {
-    await runAsync(vendorDir, ['git', '-c', 'protocol.version=2', 'fetch', '--depth=1', '--no-tags', 'origin', sha], env);
+    await runAsync(vendorDir, fetch, fetchEnv, opts.fetchLimitMs ?? FETCH_LIMIT_MS);
+  } catch (error) {
+    console.log(`checkout-sdk: second fetch, because ${error instanceof Error ? error.message : error}`);
+    // A git that the limit ended leaves its lock.
+    rmSync(join(moduleGitDir, 'shallow.lock'), { force: true });
+    await runAsync(vendorDir, fetch, env);
   }
   const tCo = performance.now();
   await runAsync(vendorDir, ['git', '-c', 'core.autocrlf=false', '-c', 'checkout.workers=0', 'checkout', '-q', '--detach', 'FETCH_HEAD'], env);

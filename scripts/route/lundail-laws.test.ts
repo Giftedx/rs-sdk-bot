@@ -2,21 +2,27 @@ import { expect, test } from 'bun:test';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LUNDAIL_TOPUP_MIN, lundailRawLawShort, lundailSuperheatShort, lundailTripLawShort, parseSuperheatTopUp, lundailHeldShort, lundailNaturesShort, lundailTripRunes, lundailRunesShort, mergeRuneShort, lundailFundedRunes, parseLundailLawArgs, parseNaturesToLevel, parseRunesHeld } from './lundail-laws';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import type { QuestPrepHandle } from '../../packages/workers/src/quest/prep-utils';
 import {
+    acquireCosmicRunes,
     ARDY_LEVER_TELEPORT_TICKS,
     GUNDAI_BANK_TILE,
     LUNDAIL_COIN_MARGIN,
     LUNDAIL_COIN_SPARE,
     LUNDAIL_WILD_HP_GAP,
+    inLundailCellar,
     lundailCoinNeed,
     lundailCoinTake,
     lundailSlashSource,
     lundailTopUpFood,
+    lundailWayIn,
+    lundailWayOut,
+    onLundailWay,
     openGundaiBank,
     pickArdyLeverDialogOption,
     pullArdyLever,
 } from '../../packages/workers/src/quest/legends-prep';
-import { LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
+import { HIGH_ALCH_XP, LUNDAIL_DELTA, LUNDAIL_SELL, LUNDAIL_SHELF, lundailMaxAffordableNatures, lundailNatureCostRange, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import { shopRules, shopUnitPrice } from '../../packages/workers/src/market/shop-price';
 import { loadItems } from '../../packages/knowledge/src/runtime-catalog';
 import { lundailLawTrip } from './regicide-prep';
@@ -189,6 +195,87 @@ test('lundailSelfFundPlan self-funds 250 natures + laws/presets from banked iron
     expect(lundailSelfFundPlan({ magicXp: xpForLevel(56), toLevel: 99, bank: { 1387: 1, 847: 10 }, otherRunesCost }).eligible).toBe(false);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20), 250, 250)).toBe(20);
     expect(lundailMaxAffordableNatures(lundailNatureCostRange(0, 20) - 1, 250, 250)).toBe(19);
+});
+
+test('a self-fund trip that stopped goes on with its notes, natures and coins, and asks for no more coins than it has', () => {
+    const casts = 150, otherRunesCost = 9_000, magicXp = xpForLevel(99) - casts * HIGH_ALCH_XP;
+    const at = (coins: number, natures: number, owned: Record<number, number>) =>
+        lundailSelfFundPlan({ magicXp, toLevel: 99, bank: { 1387: 1, 995: coins, 561: natures, ...owned }, otherRunesCost });
+    const seedCoins = lundailNatureCostRange(0, 20) + 100;
+    // Right after a buy: 3 coins, 40 natures, and notes for all but 5 of the casts.
+    const mid = at(3, 40, { 848: casts - 5, 847: 200 });
+    expect(mid).toMatchObject({ eligible: true, seedCoins: 3, naturesHeld: 40, naturesNeeded: casts - 40 });
+    expect(mid.alchPlan).toEqual([{ id: 847, name: 'willow_longbow', count: casts }]);
+    // The natures of the last buy, and none left to buy.
+    expect(at(50, casts, { 848: casts })).toMatchObject({ eligible: true, seedCoins: 50, naturesHeld: casts, naturesNeeded: 0, rounds: 0 });
+    // Before the first buy the trip holds the seed.
+    expect(at(seedCoins, 0, { 1116: 49, 848: casts })).toMatchObject({ eligible: true, seedCoins, naturesHeld: 0 });
+    // Natures in the bank without notes are no trip: they stay for the alch step after it.
+    expect(at(3, 40, { 847: 401 })).toMatchObject({ eligible: true, seedCoins, naturesHeld: 0, naturesNeeded: casts - 40 });
+});
+
+// The Wilderness from the Deserted Keep lever to Lundail's cellar: three webs, two ladders, a lever. A walk that meets a
+// web which stands has no way.
+function lundailWorld(x: number, z: number, worn: number) {
+    const at = { worldX: x, worldZ: z, level: 0 }, labels: string[] = [];
+    const web = (wx: number, wz: number) => ({ id: 733, x: wx, z: wz, name: 'Web', optionsWithIndex: [{ text: 'Slash', opIndex: 1 }] });
+    const webs = [web(3158, 3951), web(3095, 3957), web(3093, 3957)];
+    const locs = [...webs, { id: 2871, x: 3091, z: 3957, name: 'Ladder' }, { id: 2872, x: 2542, z: 4713, name: 'Ladder' }, { id: 1815, x: 3153, z: 3923, name: 'Lever' }];
+    // Web k stands between room k and room k + 1: the lever, the way, the gap between the two webs, the hut.
+    const room = (p: { x: number; z: number }) => p.z > 4600 ? -10 : p.z < 3500 ? -20 : p.x <= 3092 ? 3 : p.x <= 3094 ? 2 : p.z <= 3950 ? 0 : 1;
+    const go = (p: { x: number; z: number }) => {
+        const [from, to] = [room({ x: at.worldX, z: at.worldZ }), room(p)];
+        if (from !== to && (from < 0 || to < 0)) throw Error(`no way from ${at.worldX},${at.worldZ} to ${p.x},${p.z}`);
+        for (let k = Math.min(from, to); k < Math.max(from, to); k++) if (locs.includes(webs[k]!)) throw Error(`web ${k + 1} stands on the way to ${p.x},${p.z}`);
+        Object.assign(at, { worldX: p.x, worldZ: p.z });
+    };
+    const lands: Record<number, [number, number]> = { 2871: [2543, 4713], 2872: [3091, 3958], 1815: [2562, 3311] };
+    const st = () => ({ tick: 1, player: at, equipment: [{ id: worn }], nearbyNpcs: [], gameMessages: [], bank: { isOpen: false, items: [] } });
+    const q = {
+        s: {
+            sdk: { getState: st, getSkill: () => ({ baseLevel: 99 }) },
+            direct: async (a: { type: string; x: number; z: number }) => { if (a.type === 'walkTo') go(a); },
+        },
+        st, inv: () => [], has: () => false, cnt: () => 0, hp: () => 99, pos: () => at, lvl: () => 0,
+        cheb: (a: number, b: number) => Math.max(Math.abs(a - at.worldX), Math.abs(b - at.worldZ)),
+        dialogOpen: () => false, guard: async () => {}, waitTicks: async () => {}, waitUntil: async (pred: () => boolean) => pred(),
+        findLoc: (pred: (l: unknown) => boolean) => locs.find((l) => Math.abs(l.x - at.worldX) <= 14 && Math.abs(l.z - at.worldZ) <= 14 && pred(l)),
+        walk: async (label: string, points: { x: number; z: number }[]) => { labels.push(label); for (const p of points) go(p); },
+        opLoc: async (l: { id: number }) => {
+            labels.push(`op ${l.id}`);
+            if (l.id === 733) locs.splice(locs.indexOf(l as never), 1);
+            else Object.assign(at, { worldX: lands[l.id]![0], worldZ: lands[l.id]![1] });
+        },
+        fail: async (msg: string) => { throw Error(msg); },
+    };
+    return { q: q as unknown as QuestPrepHandle, labels, at };
+}
+const RUNE_SCIMITAR = 1333, ARDOUGNE_LEVER = { worldX: 2562, worldZ: 3311 };
+
+test('from each place where a Lundail trip can stop, the way in ends in the cellar and the way out at Ardougne', async () => {
+    for (const [x, z] of [[3154, 3924], [3158, 3950], [3158, 3952], [3140, 3957], [3104, 3955], [3096, 3957], [3094, 3957], [3092, 3957], [3091, 3958]] as const) {
+        expect(onLundailWay({ worldX: x, worldZ: z, level: 0 })).toBe(true);
+        const inward = lundailWorld(x, z, RUNE_SCIMITAR);
+        await lundailWayIn(inward.q, RUNE_SCIMITAR);
+        expect(inLundailCellar(inward.at)).toBe(true);
+        const outward = lundailWorld(x, z, RUNE_SCIMITAR);
+        await lundailWayOut(outward.q, RUNE_SCIMITAR);
+        expect(outward.at).toMatchObject(ARDOUGNE_LEVER);
+    }
+    for (const [x, z] of [[2561, 3311], [3185, 3440], [3091, 3500]] as const) expect(onLundailWay({ worldX: x, worldZ: z, level: 0 })).toBe(false);
+});
+
+test('a trip that stopped in the cellar with nothing left to buy leaves by the ladder, not by the Ardougne lever', async () => {
+    const world = lundailWorld(2535, 4719, RUNE_SCIMITAR);
+    let banked: Record<number, number> | undefined;
+    await acquireCosmicRunes(world.q, { [RUNE_SCIMITAR]: 1 }, 0, 0, [], { onGundaiBanked: (info) => { banked = info.bank; } });
+    expect(world.labels).toEqual(['to lundail ladder up', 'op 2872', 'op 733', 'op 733', 'to wildy web 1 out', 'op 733', 'to wildoutlever lundail', 'op 1815']);
+    expect(world.at).toMatchObject(ARDOUGNE_LEVER);
+    expect(banked).toBeDefined();
+    // On the surface a trip with nothing to buy does not start.
+    const surface = lundailWorld(2618, 3332, RUNE_SCIMITAR);
+    await acquireCosmicRunes(surface.q, { [RUNE_SCIMITAR]: 1 }, 0, 0);
+    expect(surface.labels).toEqual([]);
 });
 
 test('lundailTripLawShort buys full law shortfall when cellar self-fund pays despite seed-only bank coins', () => {
