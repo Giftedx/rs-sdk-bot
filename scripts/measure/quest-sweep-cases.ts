@@ -9,7 +9,7 @@ import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
 import { completeQuestVarps } from './skiller-bench-cases';
-import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
+import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, DIG_ROPE_STEP, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
 export const RANGED_PACK = 600;
@@ -25,6 +25,28 @@ export const STRICT_SWEEP_CASE_ENV = [
 ];
 // STAGE_STATE of live MoreHaggis plan-30-wc-36-unlock.
 const LIVE_GRAIL_SKILLS = { ...PRESETS.quest_grail!.skills, Attack: 99, Strength: 99, Defence: 91, Hitpoints: 99, Ranged: 1, Prayer: 47, Magic: 63, Agility: 82, Crafting: 66, Herblore: 60, Runecraft: 1 };
+// STAGE_STATE of live HaggisNew plan-12-knights-sword, with the Woodcutting of plan-14-wc-3t-draynor.
+const LIVE_BALL_SKILLS = { Attack: 99, Strength: 83, Defence: 1, Hitpoints: 44, Ranged: 1, Prayer: 47, Magic: 44, Cooking: 33, Woodcutting: 99, Firemaking: 31, Thieving: 99 };
+// The first rows of live HaggisNew. After Cook's Assistant: the levels and the pack with the knife, the ghost's amulet worn.
+const KITCHEN_SKILLS = { Hitpoints: 10, Prayer: 47, Cooking: 30 };
+const KITCHEN_PACK = [...[1351, 590, 303, 2309, 1265, 1205, 1277, 1171, 841, 946].map(id => ({ id, count: 1 })),
+  { id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }];
+const AMULET_WORN = { id: 552, count: 1, slot: 2 }, GLOVES_WORN = { id: 1059, count: 1, slot: 9 }, SWORD_WORN = { id: 1277, count: 1, slot: 3 };
+const LOGS_OF = (count: number) => Array.from({ length: count }, () => ({ id: 1511, count: 1 }));
+// The settings of fm-30-unlock for the six logs of Tree Gnome Village and the pack of the next rows (route/fm-unlock.ts).
+const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277';
+// The Waterfall row of the plan: the tomato of Big Chompy Bird Hunting, the cheese of Witch's House, a live record of Betty's
+// earth runes (QUEST_SWEEP_STRICT_SOURCES counts a shop only with an open record of the world), then the quest by two boats.
+const WATERFALL_ERRANDS = ['scripts/aio-skiller.ts foraging spawn 1982 1 TICKS=400 NEAR=3087,3261,0', 'scripts/aio-skiller.ts foraging spawn 1985 1 TICKS=800',
+  'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 557 30 1 1'];
+const ALMERA_WALK = 'scripts/aio-logistics.ts walk-to 2523 3495 0';
+const chainOk = (steps: readonly string[], s: string) => s.includes(`ok=${steps.length} failed=0`);
+// After Fight Arena: the pack without the logs and without what the Draynor bank keeps in the carry plan.
+const ARENA_END_PACK = [{ id: 296, count: 1 }, { id: 995, count: 1117 }, { id: 954, count: 1 }, { id: 292, count: 1 }, { id: 1601, count: 1 }, { id: 1601, count: 1 },
+  { id: 294, count: 1 }, { id: 2309, count: 1 }, { id: 556, count: 19 }, { id: 2357, count: 1 }, { id: 2357, count: 1 }, { id: 1265, count: 1 }, { id: 76, count: 1 },
+  { id: 946, count: 1 }, { id: 293, count: 1 }, { id: 299, count: 40 }];
+// What the pack still holds there today and the sorted pack leaves in the bank.
+const ARENA_JUNK = [{ id: 1171, count: 1 }, { id: 841, count: 1 }, { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }];
 const IRONMAN_MM_SKILLS = { Attack: 99, Strength: 83, Prayer: 47, Magic: 61, Agility: 82, Hitpoints: 37, Thieving: 57 };
 // Live HaggisAgain at its stop in Varrock after the temple: the levels, the pack and the bank that the quest uses.
 const MM_VARROCK_SKILLS = { Attack: 99, Defence: 50, Strength: 85, Hitpoints: 76, Prayer: 47, Magic: 62, Agility: 82, Thieving: 99,
@@ -439,11 +461,133 @@ export function buildQuestSweepCases(): BenchCase[] {
       scriptArgs: ['cook-job', 'CAP=1500', 'COOK_ROUTE_END_KITCHEN=1', ...(mode === 'knife' ? ['COOK_ROUTE_KNIFE=1'] : [])],
       pass: s => ok(s) && /^QUEST_COOK_JOB_END .*"at":"kitchen"/m.test(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
       presetConfig: { position: { x: 3248, z: 3193, level: 0 }, coins: 25, inventory: [1351, 590, 303, 1925, 1931, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 } } } as BenchCase)),
-    // The first plan stage as a new account starts it: `knife` takes the Lumbridge knife between Aereck and Urhney.
-    ...(['plain', 'knife'] as const).map(mode => ({ key: `extra:ghost-fresh-${mode}`, script: 'scripts/generated/quest-priest.ts', preset: 'fresh_lumbridge',
-      scriptArgs: mode === 'knife' ? ['GHOST_ROUTE_KNIFE=1'] : [],
-      pass: s => ok(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s)),
+    // The first plan stage as a new account starts it: `knife` takes the Lumbridge knife between Aereck and Urhney, `gloves`
+    // also the leather gloves in Urhney's hut, `logs` also three logs at the ladder of the Wizards' Tower (quest/passing-stops.ts).
+    ...([['plain', []], ['knife', ['GHOST_ROUTE_KNIFE=1']], ['gloves', ['GHOST_ROUTE_KNIFE=1', 'GHOST_ROUTE_GLOVES=1']],
+      ['logs', ['GHOST_ROUTE_KNIFE=1', 'GHOST_ROUTE_GLOVES=1', 'GHOST_ROUTE_LOGS=1']]] as const).map(([mode, flags]) => ({ key: `extra:ghost-fresh-${mode}`, script: 'scripts/generated/quest-priest.ts', preset: 'fresh_lumbridge',
+      scriptArgs: [...flags],
+      pass: s => ok(s) && (mode === 'plain' || /^LUMBRIDGE_KNIFE \{"taken":true/m.test(s))
+        && (mode === 'gloves' || mode === 'logs') === /^QUEST_PASSING_STOP \{"stop":"urhney-gloves","item":1059,"took":1,/m.test(s)
+        && (mode === 'logs') === /^QUEST_PASSING_STOP \{"stop":"tower-logs","item":1511,"took":3,/m.test(s),
       presetConfig: { position: { x: 3222, z: 3218, level: 0 }, coins: 25, inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 })), varps: { 107: 0 } } } as BenchCase)),
+    // The rows fm-30-unlock and dorics-quest in one piece from the kitchen where Cook's Assistant ends. 'plain' is today's
+    // pack and row. 'spare' starts with the three logs of the Wizards' Tower and the worn gloves, leaves the six logs of Tree
+    // Gnome Village and sorts the pack at the Draynor bank. The first quest turned auto retaliate off (varp 172).
+    ...([['plain', '', 0], ['spare', FM_CARRY, 3]] as const).map(([mode, flags, logs]) => ({
+      key: `extra:fm-30-kitchen-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [`scripts/route/fm-unlock.ts 30 ${flags}`.trim(), 'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1'],
+      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: KITCHEN_SKILLS,
+        equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
+    // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
+    // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
+    // 'walk' goes to Almera over White Wolf Mountain. 'cheese' also takes the cheese of Witch's House between Ned and Betty: 25
+    // ticks more than 'walk' when sweep-plan.ts INPUTS_BEFORE_GIVES names Doric's ores, and a bank trip more without them.
+    // Before '-low' and '-dear' another player buys Betty's earth runes down to 0 and to 830. One comes back each 10 ticks, so
+    // the account finds about 40 and 870, and two of them cost 48 and 18 coins.
+    ...([['live', ''], ['kit', ''], ['walk', ''], ['cheese', ''], ['live', '-low'], ['walk', '-low'], ['walk', '-dear']] as const).map(([mode, shelf]) => ({ mode, shelf, steps: [
+        ...(shelf ? [`scripts/measure/shop-drain.ts --as {bot:b} --leave ${shelf === '-low' ? 0 : 830} 583 3012 3259 0 557`] : []),
+        mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1${mode === 'cheese' ? ' FM_UNLOCK_CHEESE=1' : ''}`,
+        'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
+        ...(mode === 'live' ? WATERFALL_ERRANDS : mode === 'kit' ? [] : [ALMERA_WALK]),
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`] })).map(({ mode, shelf, steps }) => ({
+      key: `extra:kitchen-to-waterfall-${mode}${shelf}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
+      ...(shelf ? { companions: [{ suffix: 'b', preset: 'fresh_lumbridge', presetConfig: { position: { x: 3012, z: 3259, level: 0 }, inventory: [{ id: 995, count: 1_000_000 }] } }] } : {}),
+      presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
+        equipment: [AMULET_WORN, ...(mode === 'live' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(mode === 'live' ? 0 : 3)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => chainOk(steps, s) && (!shelf || mode === 'live' || (shelf === '-low' ? /QUEST_BETTY_TRADE \{"shelf":[1-4]?\d\d,/ : /QUEST_BETTY_TRADE \{"shelf":[89]\d\d,/).test(s))
+        && (mode === 'cheese') === /QUEST_PASSING_STOP \{"stop":"aggie-cheese","item":1985,"took":1,/.test(s)
+        && (mode !== 'live') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
+    // The first rows of a new account in one piece from Lumbridge. 'plan' ends with Fight Arena, because the plan's Tree Gnome
+    // Village row then stops for logs. 'carry' takes the gloves, the six logs, the rope and the earth runes on the way, walks
+    // over White Wolf Mountain and plays Tree Gnome Village too.
+    ...(['plan', 'carry'] as const).map(mode => ({ mode, steps: [`scripts/generated/quest-priest.ts GHOST_ROUTE_KNIFE=1${mode === 'carry' ? ' GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1' : ''}`,
+        'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1 COOK_ROUTE_KNIFE=1',
+        `scripts/route/fm-unlock.ts 30${mode === 'carry' ? ` ${FM_CARRY} FM_UNLOCK_WATERFALL=1` : ''}`,
+        'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
+        ...(mode === 'carry' ? [ALMERA_WALK] : WATERFALL_ERRANDS),
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'carry' ? '' : ' QUEST_SWEEP_CARRY=1059:1'}`,
+        ...(mode === 'carry' ? ['arena', 'tree'] : ['arena']).map(q => `scripts/aio-quester.ts sweep ${q} ${STRICT_SWEEP_CASE_ENV.join(' ')}`)] })).map(({ mode, steps }) => ({
+      key: `extra:first-rows-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_800_000, scriptArgs: steps,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 17: 0, 29: 0, 31: 0, 65: 0, 107: 0, 111: 0 }, bank: [{ id: 995, count: 25 }],
+        inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 }))
+          .concat([{ id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }]) },
+      pass: (s: string) => chainOk(steps, s) && !/QUEST_SWEEP_GATHER_WALK .*"item":1511/.test(s) } as BenchCase)),
+    // White Wolf Mountain on foot with 10 Hitpoints: the prayer guard blocks each wolf at Prayer 47 (danger/exposure.ts).
+    { key: 'extra:walk-wolf-mountain-prayer-47', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, scriptArgs: ['walk-to', '2523', '3495', '0'],
+      pass: (s: string) => ok(s) && /WALK_START /.test(s),
+      presetConfig: { position: { x: 2952, z: 3453, level: 0 }, varps: { 31: 100, 172: 1 }, skills: { ...KITCHEN_SKILLS, Woodcutting: 26, Firemaking: 31, Mining: 51 }, coins: 182,
+        equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN], inventory: [946, 1265, 2309, 954].map(id => ({ id, count: 1 })).concat([{ id: 556, count: 25 }, { id: 555, count: 6 }, { id: 557, count: 6 }], LOGS_OF(6)) } } as BenchCase,
+    // The carry row after a stop: 'chop' at the trees with 7 of the 14 logs, 'burn' on the burn line with 3 logs left to burn
+    // over the six (Firemaking 25). No log is cut twice.
+    ...([['chop', { x: 3192, z: 3234, level: 0 }, 1, 7], ['burn', { x: 3080, z: 3246, level: 0 }, 25, 9]] as const).map(([mode, position, level, logs]) => ({
+      key: `extra:fm-30-resume-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000,
+      scriptArgs: [`scripts/route/fm-unlock.ts 30 ${FM_CARRY}`],
+      presetConfig: { position, varps: { 107: 5, 29: 2, 31: 0, 172: 1 }, skills: { ...KITCHEN_SKILLS, Firemaking: level }, equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }],
+        inventory: [...KITCHEN_PACK.filter(i => i.id !== 1277 && i.id !== 1171), ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && /FM_UNLOCK_KIT \{"ok":true,.*"logs":6,"coins":25,/.test(s)
+        && (mode === 'burn') === !/FM_UNLOCK_CHOP /.test(s) } as BenchCase)),
+    // Doric's Quest from the Draynor bank with the whole pack of the live row: 'live' banks four tools and takes the log and the
+    // coins out, 'carry' starts with the pack that fm-30-unlock sorted and opens no bank.
+    ...(['live', 'carry'] as const).map(mode => ({ key: `extra:sweep-doric-row-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_doric', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'doric', 'QUEST_SWEEP_NO_TOLL_BANK=1'],
+      presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: PRESETS.quest_doric!.varps, skills: { ...KITCHEN_SKILLS, Woodcutting: 26, Firemaking: 31 },
+        equipment: [AMULET_WORN, ...(mode === 'carry' ? [GLOVES_WORN, SWORD_WORN] : [])],
+        inventory: mode === 'live' ? KITCHEN_PACK : [946, 1265, 2309].map(id => ({ id, count: 1 })).concat([{ id: 995, count: 25 }, { id: 556, count: 25 }, { id: 555, count: 6 }, { id: 557, count: 4 }], LOGS_OF(6)),
+        bank: mode === 'live' ? [{ id: 995, count: 25 }, { id: 1511, count: 1 }] : [1351, 590, 303, 1205, 1171, 841].map(id => ({ id, count: 1 })).concat([{ id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }]) },
+      pass: ok } as BenchCase)),
+    // Tree Gnome Village with the levels, the prayer points and the pack of live HaggisNew. 'rest' is the plan's row after its
+    // stop at the log spawns: 4 logs, 22 of the prayer points of Fight Arena less 5. The part before the stop is 92 ticks and a
+    // relog. 'logs' starts where Fight Arena ends and holds the six logs of the first rows. The account has seen its bank, so
+    // the sweep goes to it only for a missing item.
+    ...([['rest', 4, { x: 2458, z: 3191, level: 0 }, 17], ['logs', 6, { x: 2567, z: 3197, level: 0 }, 22]] as const).map(([mode, logs, position, points]) => ({
+      key: `extra:sweep-tree-arena-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_tree', timeoutMs: 900_000, bankSeen: true,
+      scriptArgs: ['sweep', 'tree', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
+      presetConfig: { position, varps: { 111: 1, 172: 1 }, skills: { Attack: 93, Strength: 83, Hitpoints: 31, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Mining: 51, Thieving: 57 },
+        current: { Prayer: points }, equipment: [{ id: 74, count: 1, slot: 0 }, AMULET_WORN, SWORD_WORN, { id: 75, count: 1, slot: 4 }, ...(mode === 'logs' ? [GLOVES_WORN] : [])],
+        inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : ARENA_JUNK)],
+        bank: [1351, 590, 303, 1205].map(id => ({ id, count: 1 })).concat(mode === 'logs' ? ARENA_JUNK : [{ id: 1982, count: 1 }, { id: 1985, count: 1 }]) },
+      pass: (s: string) => ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
+    // From the imps to the Ardougne bank with the four beads, at the levels and with the pack of live HaggisNew plan-08.
+    // 'aemad' buys the ropes of Digsite Quest and Shilo Village and the wool of Monkey Madness on the way (passing-stops.ts).
+    ...(['plain', 'aemad'] as const).map(mode => ({ key: `extra:imp-exit-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
+      scriptArgs: [`scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank${mode === 'aemad' ? ' STRICT_IMP_AEMAD=1' : ''}`],
+      presetConfig: { position: { x: 2625, z: 3217, level: 0 }, varps: { 172: 1 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 57 },
+        equipment: [{ id: 74, count: 1, slot: 0 }, AMULET_WORN, SWORD_WORN, { id: 75, count: 1, slot: 4 }, { id: 1171, count: 1, slot: 5 }],
+        inventory: [...ARENA_END_PACK.filter(i => i.id !== 296 && i.id !== 293), ...[297, 298, 589, 841, 1470, 1472, 1474, 1476].map(id => ({ id, count: 1 })), { id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }] },
+      pass: (s: string) => /ok=1 failed=0/.test(s) && (mode === 'aemad') === /QUEST_PASSING_STOP \{"stop":"aemad","item":1759,"took":1,(?!.*"why")/.test(s) } as BenchCase)),
+    // The rope step of thieve-knights and the Imp Catcher row from the knights' square, or Imp Catcher alone with the ropes owned.
+    ...(['ropes', 'owned'] as const).map(mode => ({ key: `extra:knights-to-imp-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 900_000,
+      scriptArgs: [...(mode === 'ropes' ? [DIG_ROPE_STEP.text] : []), `scripts/aio-quester.ts sweep imp ${STRICT_SWEEP_CASE_ENV.join(' ')}`],
+      presetConfig: { position: { x: 2665, z: 3303, level: 0 }, varps: { 172: 1 }, skills: { Attack: 99, Strength: 83, Hitpoints: 44, Prayer: 47, Thieving: 99 }, coins: 20_800,
+        inventory: [], bank: [{ id: 995, count: 1539 }, { id: 946, count: 1 }, { id: 954, count: mode === 'ropes' ? 1 : 3 }, ...[1470, 1472, 1474, 1476].map(id => ({ id, count: 1 }))] },
+      pass: (s: string) => (mode === 'ropes' ? /ok=2 failed=0/ : /ok=1 failed=0/).test(s) } as BenchCase)),
+    // Fletching 10 from the willows of Draynor, where wc-3t-draynor ends, to the Draynor bank, where The Tourist Trap takes its
+    // kit. 'live' is the row of the plan (the wool of Monkey Madness, then shafts at Lumbridge), 'owned' the row with the wool
+    // owned. 'fold' takes the trees beside the bank (route/fletch-unlock.ts), 'fold-bank' from the bank door, where the willow
+    // row ends after a bank trip, and 'fold-resume' after a stop at the fourth tree with half of the XP and one log.
+    ...(['live', 'owned', 'fold', 'fold-bank', 'fold-resume'] as const).map(mode => ({ mode, fold: mode.startsWith('fold') })).map(({ mode, fold }) => ({ mode, fold, steps: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1'] : []),
+        fold ? 'scripts/route/fletch-unlock.ts 10' : 'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000',
+        'scripts/aio-logistics.ts walk-to 3092 3245 0'] })).map(({ mode, fold, steps }) => ({
+      key: `extra:fletch-10-row-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, bankSeen: true, scriptArgs: steps,
+      presetConfig: { position: mode === 'fold-bank' ? { x: 3092, z: 3247, level: 0 } : mode === 'fold-resume' ? { x: 3099, z: 3246, level: 0 } : { x: 3083, z: 3239, level: 0 },
+        varps: { 172: 1 }, skills: { ...LIVE_BALL_SKILLS, ...(mode === 'fold-resume' ? { Fletching: 6 } : {}) }, equipment: [{ id: 1355, count: 1, slot: 3 }],
+        inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, ...(mode === 'live' ? [] : [{ id: 1759, count: 1 }])] },
+      pass: (s: string) => chainOk(steps, s) && (fold ? /RESULT ok fletch-unlock \{"ok":true,"fletching":10,/ : /FLETCH_RESULT mode=shafts fletching=1\d /).test(s) } as BenchCase)),
+    // Live DeadHaggis after Druidic Ritual, beside Kaqemeex, to the start of The Tourist Trap with its kit (the ticks of 'staged
+    // at', after the ticks of the steps before it). 'live' plays the row fletch-10-unlock first. 'folded' owns the wool and has
+    // Fletching 10, as the stop at Aemad's and the trees beside the Draynor bank leave it.
+    ...(['live', 'folded'] as const).map(mode => ({ mode, steps: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1',
+        'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000'] : []),
+        `scripts/aio-quester.ts sweep desertrescue ${STRICT_SWEEP_CASE_ENV.join(' ')} IRONMAN_ELIGIBLE=1 TOURIST_TRAP_PICKS=agility,smithing`] })).map(({ mode, steps }) => ({
+      key: `extra:druid-to-trap-${mode}`, script: 'scripts/chain.ts', preset: 'quest_desertrescue', timeoutMs: 1_200_000, bankSeen: true, scriptArgs: steps,
+      presetConfig: { position: { x: 2924, z: 3485, level: 0 }, varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 160: 2, 172: 1, 197: 0, 226: 7 },
+        skills: { ...LIVE_BALL_SKILLS, Defence: 42, Hitpoints: 75, Smithing: 82, Mining: 56, Herblore: 28, Firemaking: 99, Fletching: mode === 'live' ? 1 : 10 },
+        equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }],
+        inventory: [{ id: 1353, count: 1 }, { id: 1265, count: 1 }, { id: 556, count: 19 }, { id: 995, count: 164 }],
+        bank: [[995, 23_000], [954, 3], [946, 1], [1511, 1], [2349, 12], [1893, 4], [882, 25], [841, 1], [1519, 147], ...(mode === 'live' ? [] : [[1759, 1]])]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => chainOk(steps, s) && /MILESTONE quest-sweep desertrescue staged at \{.*"ticks":\d+\}/.test(s) } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
     ...(['gather', 'owned'] as const).map(mode => ({ key: `extra:sweep-ball-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
@@ -451,6 +595,16 @@ export function buildQuestSweepCases(): BenchCase[] {
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2945, z: 3368, level: 0 }, equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         inventory: mode === 'owned' ? [{ id: 1059, count: 1 }] : [], bank: [{ id: 379, count: 4 }, ...(mode === 'owned' ? [{ id: 1985, count: 1 }] : [])] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
+    // Witch's House from the Draynor bank, where wc-3t-draynor leaves a new account before it, at the levels, the weapon and
+    // the food of live HaggisNew plan-12. 'gather' owns the cheese and walks to the gloves at Edgeville, 'worn' has both,
+    // 'worn-cheese' wears the gloves of The Restless Ghost and gathers the cheese.
+    ...(['gather', 'worn', 'worn-cheese'] as const).map(mode => ({ key: `extra:sweep-ball-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
+      scriptArgs: ['sweep', 'ball', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { position: { x: 3083, z: 3239, level: 0 }, varps: { 226: 0 }, skills: LIVE_BALL_SKILLS,
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'gather' ? [] : [{ id: 1059, count: 1, slot: 9 }])],
+        inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
+      pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
+        && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
     // Live HaggisAgain after the stall of sheep 4: three bones, the feed and the suit in the pack, so no walk to Halgrive.
     { key: 'extra:sweep-sheepherder-last-sheep', script: 'scripts/aio-quester.ts', preset: 'quest_sheepherder', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'sheepherder'],
@@ -609,16 +763,19 @@ export function buildQuestSweepCases(): BenchCase[] {
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
     // The plan row's order: Scorpion Catcher before Big Chompy Bird Hunting, from Seers, so the tour buys the Chompy
-    // seasonings at Hudo. -hudo-chompybird: Big Chompy Bird Hunting from Thormac with those seasonings.
-    { key: 'extra:sweep-scorpion-hudo', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+    // seasonings at Hudo. -hudo-tomato: no tomato in the bank either, so he sells all three. The stop's line names the first
+    // item and gives the others only when they were not bought ("why"). -hudo-chompybird: Big Chompy Bird Hunting from
+    // Thormac with those seasonings.
+    ...([['', 1], ['-tomato', 0]] as const).map(([name, tomatoes]) => ({ key: `extra:sweep-scorpion-hudo${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
       scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62', 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30, Mining: 99 },
         inventory: [{ id: 995, count: 154 }],
-        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1982, 1], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
-          .map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '')
-        && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) },
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1982, tomatoes], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
+          .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s)
+        && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
+        && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
     // Rising Sun. The box of that level is no page of the barmaid.
     { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
@@ -1028,8 +1185,10 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The MoreHaggis fight-arena row in melee (route chain 50231091788 seed 7 STAGE_STATE: Attack and Strength 83,
     // Hitpoints 10, Prayer 43, Defence and Magic 1; 130 coins; no food), from journal stage 3 with the Khazard armour
     // worn. Only the weapon differs: the bronze sword it owns, and the best buys within its coins (iron sword 91 coins,
-    // Varrock; iron scimitar 112 coins, Al Kharid). The tick gap is the most a weapon buy can save before the detour.
-    ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323]] as const).map(([name, id]): BenchCase => ({
+    // Varrock; iron scimitar 112 coins, Al Kharid). The black scimitar lies in the south-west tower of Ardougne
+    // Castle at 2572,3284,1, but its only way in is the door at 2572,3288,1, a lock of Thieving 61 (locked_door.dbrow). The tick
+    // gap is the most a weapon can save before the detour.
+    ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323], ['black-scimitar', 1327]] as const).map(([name, id]): BenchCase => ({
       key: `extra:arena-melee-weapon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_arena', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'arena', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_arena!, position: { x: 2655, z: 3283, level: 0 }, inventory: [], coins: 0,
