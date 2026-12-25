@@ -2828,8 +2828,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             }
             const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
             if (hubBank.length) {
-                for (const item of hubBank) hubIds.add(item.id);
-                p.withdraw.push(...hubBank);
+                for (const item of hubBank) {
+                    hubIds.add(item.id);
+                    const at = p.withdraw.findIndex(w => w.id === item.id);
+                    if (at < 0) p.withdraw.push(item);
+                    else p.withdraw[at] = { ...p.withdraw[at]!, count: p.withdraw[at]!.count + item.count };
+                }
                 console.log(`QUEST_SWEEP_HUB_PRESTAGE ${JSON.stringify({ quest, upcoming: upcomingQuests.slice(0, 4), items: hubBank })}`);
             }
             const passing = passingWithdraw(quest, questFlags(s.client), { pack: pack(), bank: rows(), free: 28 - stays - requiredSlots() });

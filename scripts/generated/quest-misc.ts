@@ -87,8 +87,9 @@ export function miscExitCamelotWithdraw(o: {
     return out;
 }
 
-export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }): boolean {
-    return o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
+/** MISC_EXIT=boat: the next step buys at the Rellekka dock, and casts the teleport from there. */
+export function shouldMiscExitCamelotTele(o: { magicLevel: number; laws: number; airs: number }, exit = process.env.MISC_EXIT): boolean {
+    return exit !== 'boat' && o.magicLevel >= MISC_CAMELOT_MAGIC && o.laws >= 1 && o.airs >= 5;
 }
 
 /** Read live %misc_approval (0..127) from transmitted varp 361 (misc_varbit_1), or undefined if unavailable. */

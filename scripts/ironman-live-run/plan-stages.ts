@@ -139,7 +139,7 @@ const DRAGON_BONES = 536, GOLD_RING = 1635;
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** Skulgrimen's steel warhammer beside the Rellekka dock: three bars less for the steel of the Morytania prep. */
 const WARHAMMER_STEP: RowStep = { text: `${MORYTANIA_PREP} warhammer`, skipIfQuest: 'In Search of the Myreque', skipIfOwnedIds: [1339] };
-/** Rommik's sickle mould beside Hetty: the Morytania prep then needs no trip to Al Kharid. */
+/** Dommik's sickle mould beside the end of Prince Ali Rescue: the Morytania prep then needs no trip to Al Kharid. */
 const SICKLE_MOULD_STEP: RowStep = { text: `${MORYTANIA_PREP} mould`, skipIfQuest: 'Nature Spirit', skipIfOwnedIds: [2961, 2976] };
 /** Toban's dragon bone, or the relic part that he gives for it. */
 const TOBAN_BONE = [DRAGON_BONES, 2375];
@@ -1069,7 +1069,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'extra:wc-magic-log-1, extra:fletch-magic-shortbow-cut, extra:ranged-dragons-97, extra:ranged-dragons-prayer-99, and extra:snape-grass-from-falador',
     },
     'witchs-potion': {
-        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }, SICKLE_MOULD_STEP],
+        steps: [{ text: 'scripts/aio-quester.ts cook-job hetty CAP=6000', quest: "Witch's Potion" }],
         evidence: 'route ironman-strict 02-hetty',
     },
     'family-crest': {
@@ -1471,16 +1471,42 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
 }
 
 /**
- * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the Clock Tower to the last
- * quest the sweeps cast 18 to 21 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56 laws and
- * 51782529436 with 19). The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
+ * The runes of the last quests when Slayer comes before them. Slayer leaves 1 to 56 laws. From the dwarf cannon
+ * to the last quest the rows cast 21 to 25 teleports, each about 90 ticks shorter than the walk (hosted runs 51776516224 with 56
+ * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 24;
+export const LATE_QUEST_LAWS = 27;
 const LATE_QUEST_RUNES_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 16,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
 };
+
+/**
+ * The free quests after Slayer, with Sheep Shearer in the wool visit of Prince Ali Rescue. 20 more balls and Fred take about 300
+ * ticks there, and a row of its own took 598 to 730 (hosted runs 51783233724 and 51784369973). Prince Ali Rescue ends 35 tiles
+ * from Dommik, who sells the sickle mould of the Morytania prep.
+ */
+function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
+    const at = steps.findIndex(s => s.text === 'scripts/route/strict-wool.ts 3'), end = steps.findIndex(s => s.text === 'scripts/aio-quester.ts sweep prince');
+    if (at < 1 || end < at) throw Error('qp-free-late has no wool visit before Prince Ali Rescue');
+    const quest = 'Sheep Shearer', balls = 23;
+    return [
+        // Demon Slayer's 25 bones leave no slot for runes: a walk of 387 tiles from the bank at Seers' Village.
+        { text: 'scripts/aio-logistics.ts walk-to 3185 3436 0', quest: 'Demon Slayer' },
+        ...steps.slice(0, at - 1),
+        { ...steps[at - 1]!, quest, needsFreeSlots: balls + 1 },
+        { text: `scripts/route/strict-wool.ts ${balls}`, quest },
+        sweep('sheep', quest),
+        { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
+        ...steps.slice(at + 1, end + 1),
+        SICKLE_MOULD_STEP,
+        // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
+        // then the quest starts its supplies from Al Kharid and not from Lumbridge (120 ticks and a walk back).
+        { text: 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0', skipIfQuest: "Monk's Friend", skipIfOwnedIds: [1937] },
+        ...steps.slice(end + 1),
+    ];
+}
 
 export const PLAN_ROW_SCRIPT = 'scripts/ironman-live-run/plan-row-live.ts';
 
@@ -1699,12 +1725,14 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
 /** The spec of `row` with the quest moves alone: the steps of a moved quest leave `from` and close `to`, or open it (`first`).
  *  The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 function movedRowSpec(row: string, order: readonly string[], cuts: readonly string[]): RowSpec | undefined {
-    const spec = PLAN_ROWS[row];
-    if (!spec || !('steps' in spec)) return spec;
+    const listed = PLAN_ROWS[row];
+    if (!listed || !('steps' in listed)) return listed;
     const moves = questMoves(order, cuts);
-    const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     const at = order.indexOf(row), slayer = order.indexOf('slayer-99');
-    if (row === 'dwarf-cannon' && questsLate(order) && slayer >= 0 && slayer < at) return { ...spec, steps: [LATE_QUEST_RUNES_STEP, ...spec.steps] };
+    const spec = !questsLate(order) ? listed
+        : row === 'qp-free-late' && order.indexOf('sheep-shearer') > at ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
+        : row === 'dwarf-cannon' && slayer >= 0 && slayer < at ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps] } : listed;
+    const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
         const from = PLAN_ROWS[m.from]!;
@@ -1718,7 +1746,8 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
         : gone.has('Haunted Mine') && s.quest === 'Shades of Mortton' ? { ...s, text: `${s.text} MORYTANIA_EXIT=1` } : s);
     // The Haunted Mine ends below the ground of Morytania, and the row's own steps start at a shop in Varrock.
     const exit = opening.some(s => s.quest === 'Haunted Mine') ? [{ text: `${MORYTANIA_PREP} exit` }] : [];
-    const closing = added(false);
+    // The boat home lands beside the warhammer shop. The teleport of the quest's end would pass it.
+    const closing = added(false).map(s => s.text === 'scripts/aio-quester.ts sweep misc' ? { ...s, text: `${s.text} MISC_EXIT=boat` } : s);
     const warhammer = closing.some(s => s.quest === 'Throne of Miscellania') ? [WARHAMMER_STEP] : [];
     return { ...spec, steps: [...prep, ...opening, ...exit, ...kept, ...closing, ...warhammer] };
 }
