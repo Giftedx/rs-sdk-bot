@@ -271,8 +271,9 @@ export const MORYTANIA_LAW_STEP: RowStep = {
  * asked Lundail for 86 laws, found 95 and came away with 53, and FastHaggis had none left for craft-flax. The door needs
  * Magic 66.
  */
-const guildRunes = (args: string, laws: number, held: Readonly<Record<number, number>>): string =>
-    `scripts/route/guild-runes.ts ${args}LAWS=${laws} RUNES_HELD=${Object.entries(held).filter(([id]) => id !== '564').map(([id, n]) => `${id}:${n}`).join(',')}`;
+const runeOrder = (laws: number, held: Readonly<Record<number, number>>): string =>
+    `LAWS=${laws} RUNES_HELD=${Object.entries(held).filter(([id]) => id !== '564').map(([id, n]) => `${id}:${n}`).join(',')}`;
+const guildRunes = (args: string, laws: number, held: Readonly<Record<number, number>>): string => `scripts/route/guild-runes.ts ${args}${runeOrder(laws, held)}`;
 const GUILD_DOOR = { skill: 'Magic', level: 66 };
 /** The laws of the Slayer row: live NotHaggis spent 38 on 18 tasks and then 312 ticks on a visit for 18 more. */
 export const SLAYER_ROW_LAWS = 56;
@@ -287,6 +288,23 @@ export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 620, RUNECRAFT_WATERS = 40, W
 /** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
 export const RUNECRAFT_KEEP_LAWS = 100;
 export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;
+/**
+ * The Guild visit of an order that plays the late quests before Runecraft (questsBeforeRunecraft). Behind Runecraft and Slayer
+ * these quests cast with the laws of the Runecraft loop and the airs of the Slayer row, and they buy the rest on two shop trips
+ * (hosted run 51764915080: Yanille 402 and 411 ticks, Port Sarim 525 and 526). Its seed 8 spent 35 laws up to vampire-slayer
+ * and played qp-fenkenstrain in 5,719 ticks with 14 left. Seed 7 had 1 left and took 7,171. The other runes are the kit of
+ * Horror from the Deep (HORROR_TRIP_RUNES) and the teleports before it. The runes that stay lower the bill of Runecraft.
+ */
+export const LATE_QUEST_LAWS = 80;
+export const LATE_QUEST_RUNES: Readonly<Record<number, number>> = { 554: 140, 555: 115, 556: 300, 557: 110, 562: 50 };
+/** The gear that pays for it, one High Alchemy cast each (spare-alch.ts SPARE_ALCH_ITEMS): the staff of iban, the rune axe,
+ *  the ring of forging, the magic shortbow and the pearls. No row after Legends' Quest needs them. */
+export const LATE_QUEST_GEAR = [1409, 1359, 2568, 861, 413] as const;
+const LATE_QUEST_RUNE_STEPS: readonly RowStep[] = [
+    { text: `scripts/route/spare-alch.ts ${LATE_QUEST_GEAR.join(' ')} ${runeOrder(LATE_QUEST_LAWS, LATE_QUEST_RUNES)}`, needsOwnedId: LATE_QUEST_GEAR[0] },
+    // The same visit without the staff, for a run that sold it or stopped before the runes.
+    { text: guildRunes('', LATE_QUEST_LAWS, LATE_QUEST_RUNES), needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: LATE_QUEST_LAWS - 24 },
+];
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -434,8 +452,9 @@ export const HERO_TELEPORT_LAWS = heroTeleportBill()[LAW_RUNE]!;
  * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
  * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
-/** `optional`: teleports that a later row can also walk, so a short bank gives them to the row that runs (shortBankHolds). */
-export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string; optional?: true }
+/** `optional`: teleports that a later row can also walk, so a short bank gives them to the row that runs (shortBankHolds).
+ *  `lateFrom`: more rows that start the hold in an order with late quests. */
+export interface RuneHold { name: string; count: number; from: readonly string[]; until: string; why: string; optional?: true; lateFrom?: readonly string[] }
 export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: TELEGRAB_GLASS.law, from: ['lundail-runes'], until: 'craft-flax', why: 'Telekinetic Grab of the Entrana seaweed' },
     { name: 'lawrune', count: HERO_TELEPORT_LAWS, from: ['lundail-runes'], until: 'heroes-quest', why: "Heroes' Quest teleports (the glass row grabs with the rest)" },
@@ -450,7 +469,7 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: LEGENDS_BANK_LAWS, from: ['magic-alch-lundail', 'regicide'], until: 'legends-quest', why: 'Legends bank laws (no Lundail trip of its own)' },
     { name: 'lawrune', count: DWARF_CANNON_LAWS, from: ['magic-alch-lundail'], until: 'dwarf-cannon', why: 'Dwarf Cannon Falador + Camelot teleports (Nulodion round-trip)', optional: true },
     { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)', optional: true },
-    { name: 'lawrune', count: 1, from: ['slayer-99'], until: 'qp-fenkenstrain', why: 'Varrock Teleport out of the Haunted Mine (the walk out took 406 ticks)' },
+    { name: 'lawrune', count: 1, from: ['slayer-99'], lateFrom: ['qp-free-late'], until: 'qp-fenkenstrain', why: 'Varrock Teleport out of the Haunted Mine (the walk out took 406 ticks)' },
 ];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
@@ -461,7 +480,7 @@ export function runeHolds(row: string, order: readonly string[], holds: readonly
     for (const h of holds) {
         const until = order.indexOf(h.until);
         if (until < 0 || (h.optional && late)) continue;
-        const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
+        const starts = [...h.from, ...(late ? h.lateFrom ?? [] : [])].map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
         if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
     }
@@ -1552,11 +1571,16 @@ export function lateQuests(order: readonly string[], cuts: readonly string[]): s
     return questMoves(order, cuts).filter(m => !tables.some(t => t.quest === m.quest && t.to === m.to) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
 }
 
+/** Do the late quests (questsLate) come before Runecraft? No row before them then brings their runes. */
+const questsBeforeRunecraft = (order: readonly string[]): boolean => questsLate(order) && order.indexOf('qp-free-late') < order.indexOf('rc-fire-yanille');
+
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it and the changes of its `cuts`. */
 export function planRowSpec(row: string, order: readonly string[], cuts: readonly string[] = []): RowSpec | undefined {
     let spec = movedRowSpec(row, order, cuts);
-    if (!spec || !('steps' in spec) || !cuts.length) return spec;
+    if (!spec || !('steps' in spec)) return spec;
+    if (row === 'qp-free-late' && questsBeforeRunecraft(order)) spec = { ...spec, steps: [...LATE_QUEST_RUNE_STEPS, ...spec.steps] };
+    if (!cuts.length) return spec;
     spec = cuts.reduce((s, cut) => CUT_ROWS[cut]?.[row]?.(s) ?? s, spec);
     const late = row === 'magic-alch-lundail' ? lateQuests(order, cuts) : [];
     return late.length ? stepSetting(spec, 'lundail-laws.ts', JSON.stringify(`LATE_QUESTS=${late.join(',')}`)) : spec;

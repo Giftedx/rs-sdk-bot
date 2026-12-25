@@ -864,14 +864,6 @@
       "legends-quest",
       "pray-finish",
       "herb-druids",
-      "rune-pickaxe",
-      "body-talisman",
-      "rc-fire-yanille",
-      "slayer-99",
-      "curse-kit",
-      "water-talisman",
-      "magic-66-curse",
-      "magic-curse-99",
       "qp-free-late",
       "dwarf-cannon",
       "qp-mid-late",
@@ -880,8 +872,16 @@
       "fishing-contest",
       "sheep-shearer",
       "vampire-slayer",
-      "ranged-30-unlock",
-      "qp-fenkenstrain"
+      "qp-fenkenstrain",
+      "rune-pickaxe",
+      "body-talisman",
+      "rc-fire-yanille",
+      "slayer-99",
+      "curse-kit",
+      "water-talisman",
+      "magic-66-curse",
+      "magic-curse-99",
+      "ranged-30-unlock"
     ]
   },
   "cuts": {

@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
 import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { SPARE_ALCH_ITEMS } from '../../packages/workers/src/market/spare-alch';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
-    planStageForRow, planStages, runeHolds, usePlanAccount,
+    AGILITY_99_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp,
+    planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -208,6 +209,8 @@ describe('the cuts of an account order', () => {
     });
 
     describe('the quests of no open skill', () => {
+        const LATE_ROWS = ['qp-free-late', 'dwarf-cannon', 'qp-mid-late', 'qp-early-late', 'witchs-potion', 'fishing-contest', 'sheep-shearer', 'vampire-slayer', 'qp-fenkenstrain'];
+
         test('questsLate gives each stored order the quest moves and the holds of an order that plays them behind Slayer 99', () => {
             const { orders, accounts, next } = seeds as unknown as { orders: Record<string, string[]>; accounts: Record<string, string[]>; next: string[] };
             const stored = { ...orders, ...accounts, next };
@@ -219,6 +222,32 @@ describe('the cuts of an account order', () => {
                 if (name === 'HardRockCafe') continue;
                 for (const hold of RUNE_HOLDS.filter(h => h.optional)) expect({ name, until: hold.until, late: slayer >= 0 && slayer < order.indexOf(hold.until) }).toEqual({ name, until: hold.until, late: behind });
             }
+        });
+
+        test('the next account plays them between Herblore and Runecraft, with the moves and holds of late quests', () => {
+            const first = NEXT.indexOf('qp-free-late');
+            expect(NEXT.slice(first - 2, first + 13)).toEqual(['pray-finish', 'herb-druids', ...LATE_ROWS, 'rune-pickaxe', 'body-talisman', 'rc-fire-yanille', 'slayer-99']);
+            expect(questMoves(NEXT)).toEqual(questMoves(BASE));
+            // No row before Runecraft walks for a law of a later quest. The one law is the way out of the Haunted Mine.
+            expect(LATE_ROWS.map(row => runeHolds(row, NEXT).lawrune ?? 0)).toEqual([0, 1, 1, 1, 1, 1, 1, 1, 0]);
+            expect(LATE_ROWS.map(row => runeHolds(row, BASE).lawrune ?? 0)).toEqual([1, 1, 1, 1, 1, 1, 1, 1, 0]);
+            for (const row of ['magic-alch-lundail', 'regicide', 'qp-morytania-chain', 'legends-quest', 'herb-druids']) expect(runeHolds(row, NEXT)).toEqual(runeHolds(row, BASE));
+        });
+
+        test('one Guild visit buys their runes with spare gear, and a second start does not repeat it', () => {
+            const steps = (order: string[]) => (planRowSpec('qp-free-late', order, []) as { steps: RowStep[] }).steps;
+            const [sale, visit, ...rest] = steps(NEXT);
+            expect(rest).toEqual(steps(BASE));
+            const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
+            expect(parseStep(sale!.text)).toMatchObject({ script: 'scripts/route/spare-alch.ts', args: gear, env: parseStep(visit!.text).env });
+            expect(LATE_QUEST_GEAR.map(String)).toEqual(gear);
+            // The runes of Horror from the Deep (sweep.ts resolveHorrorCastRunes) stay after the teleports before it.
+            for (const [id, n] of [[555, 100], [556, 200], [557, 100], [562, 50]] as const) expect(LATE_QUEST_RUNES[id]).toBeGreaterThanOrEqual(n);
+            const at = (owned: [number, number][]) => ({ ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) });
+            const runs = (owned: [number, number][]) => [sale!, visit!].map(s => stepDecision(s, at(owned)).run);
+            expect(runs([[1409, 1], [563, 25]])[0]).toBe(true);
+            expect(runs([[563, LATE_QUEST_LAWS]])).toEqual([false, false]);
+            expect(runs([[563, 25]])).toEqual([false, true]);
         });
     });
 
