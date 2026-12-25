@@ -432,7 +432,7 @@ export function woolBridgePlan(player: { worldX: number; worldZ: number; level: 
     };
 }
 
-/** The fixed shears west of Fred's farm (maps/m49_51.jm2). No wall or door stands near them. */
+/** The fixed shears west of Fred's farm (maps/m49_51.jm2). No wall or door stands near them. Bench: extra:strict-wool-ground-shears. */
 export const GROUND_SHEARS = { x: 3152, z: 3306, id: 1735 } as const;
 
 /** Takes the ground shears. A click that the server drops leaves them on the ground, so the next try clicks again. */
