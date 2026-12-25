@@ -1,5 +1,7 @@
 // AIO bench coverage manifest: thin aggregator over domain case modules (pvp, quest/sweep, skiller/worker)
 // plus specialist and progression suites. benchCoverage() lists any catalog coverage gaps.
+import { nearestNames, Refusal } from '../../packages/core/src/known-name';
+import { entryLines, typedPattern } from '../../packages/core/src/word-search';
 import { aioCatalog } from '../aio';
 import type { BenchCase } from './bench-case-types';
 import { FISHING_BENCH_CASES } from './fishing-bench-cases';
@@ -115,8 +117,34 @@ export function benchCases(): BenchCase[] {
   return [...cachedCases];
 }
 
+/** Every case that a bench pattern can name. */
+export const allBenchCases = (): BenchCase[] => [...benchCases(), ...FISHING_BENCH_CASES];
+
+type NamedCase = Pick<BenchCase, 'key' | 'script' | 'scriptArgs' | 'known'>;
+/** Which cases a run takes: those with a key that `pattern` finds, of the smoke set alone with `smoke`. A case marked `known` cannot pass yet, so a run takes it only with `all`. */
+export interface CaseChoice { pattern?: string; smoke?: boolean; all?: boolean }
+
+/** The cases of a run. It refuses a choice of no case: such a run would pass and prove nothing. */
+export function selectCases<T extends NamedCase>(cases: readonly T[], { pattern, smoke, all }: CaseChoice): T[] {
+  const re = pattern ? typedPattern(pattern) : undefined, named = cases.filter(c => !re || re.test(c.key));
+  const inSet = named.filter(c => !smoke || SMOKE_KEYS.includes(c.key)), run = inSet.filter(c => all || !c.known);
+  if (run.length) return run;
+  const near = nearestNames(pattern ?? '', cases.map(c => c.key)).slice(0, 5).join(', ') || 'none';
+  throw new Refusal(
+    !named.length ? `no case matches ${pattern}. The nearest: ${near}. \`bun run bench --list <word ...>\` finds a case`
+      : !inSet.length ? `no case of the smoke set matches ${pattern}. Without --smoke it names ${named.length}: ${named.slice(0, 5).map(c => c.key).join(', ')}`
+        : `${pattern} names no case that can pass yet. With --all it runs ${inSet.slice(0, 5).map(c => `${c.key} (${c.known})`).join('; ')}`);
+}
+
+/** The lines of `bun run bench --list [word ...]`: the key, the script and the arguments of each case. */
+export function caseLines(cases: readonly NamedCase[], words: readonly string[], smoke = false): string[] {
+  const entries = cases.filter(c => !smoke || SMOKE_KEYS.includes(c.key))
+    .map(c => ({ name: c.key, more: [...c.known ? ['[cannot pass yet: --all runs it]'] : [], c.script, ...c.scriptArgs].join(' ') }));
+  return entryLines('case', entries, words, "bun run bench '^<key>$'");
+}
+
 export function benchCoverage() {
-  const all = [...benchCases(), ...FISHING_BENCH_CASES], routes = aioRouteKeys(), have = new Set(all.filter(c => !c.known).map(c => c.key));
+  const all = allBenchCases(), routes = aioRouteKeys(), have = new Set(all.filter(c => !c.known).map(c => c.key));
   const covered = routes.filter(k => have.has(k)), gaps = routes.filter(k => !have.has(k));
   const known = Object.fromEntries(all.filter(c => c.known).map(c => [c.key, c.known!]));
   const blocked = Object.fromEntries(Object.entries(BLOCKED_ROUTES).filter(([k]) => !have.has(k)));

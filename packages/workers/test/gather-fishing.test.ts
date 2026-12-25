@@ -3,7 +3,12 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, spyOn, test } from 'bun:test';
+import { afterAll, expect, spyOn, test } from 'bun:test';
+
+// The shark loop prints a trace line on each tick. A test that needs the lines spies on console.log.
+const print = console.log;
+console.log = (...args: unknown[]) => { if (!String(args[0]).startsWith('SHARK_FISH_TRACE ')) print(...args); };
+afterAll(() => { console.log = print; });
 
 function startTickPump(step: () => void): () => void {
     let active = true, handle: ReturnType<typeof setImmediate> | undefined;

@@ -6,6 +6,9 @@ does not matter. The quest helper can add cannon rows from Dwarf Cannon under "C
 
 Paths start at `vendor/rs-sdk/server/content/scripts/`.
 
+The names `army-*` and `kit-buy:*` label the jobs that these measurements played. No planner starts them. To use one,
+run the worker command of its paragraph or add that command to `swarm.json`.
+
 ## Result
 
 | Planner row | MEASURED floor / realistic |
@@ -194,8 +197,8 @@ Ranged it adds is not needed at that point.
 - **Claim.** A melee-maxed account trains Prayer on the troopers at about 3.8 Prayer XP per tick: it kills them only
   for their bones and buries each on the spot.
 - **Conditions.** Three accounts at once, every melee skill 99, an adamant scimitar, sharks banked, Prayer 89.
-  Trooper mode with `TRAIN_SKILL=Hitpoints GIANT_KILLS=500 GIANT_FOOD=20 GIANT_BURY=1`, cap 1,500 (the planner's
-  `army-trooper-prayer-99`):
+  Trooper mode with `TRAIN_SKILL=Hitpoints GIANT_KILLS=500 GIANT_FOOD=20 GIANT_BURY=1`, cap 1,500
+  (`army-trooper-prayer-99`):
 
   | Account | Kills | Bones buried | Prayer XP | Ticks | Prayer XP per tick | Sharks eaten | Lowest HP |
   |---|---|---|---|---|---|---|---|
@@ -206,8 +209,7 @@ Ranged it adds is not needed at that point.
   All three ended `RESULT ok` on the cap. Prayer 89 to 99 is about 500,000 XP at this server's rate, about 130,000
   ticks at this rate. The Hill Giant camp south of Ardougne has two giants in its room (`maps/m39_49.jm2`), so big
   bones there serve one account at most.
-- **Evidence.** `.practice/troopers/prayer.ts` (`prayer.out`); `packages/planner/test/autopilot.test.ts` (a
-  melee-maxed army account buries trooper bones).
+- **Evidence.** `.practice/troopers/prayer.ts` (`prayer.out`).
 - **Gap.** Practice only; one set of three. A faster bone source for many accounts at once is not found. Of the
   ticks a buried kill costs, about 4 go to the pickup and 2 to the bury; sending the pickup packet directly gave no
   gain (median 3.75 against 3.84 Prayer XP per tick).
@@ -229,8 +231,7 @@ Ranged it adds is not needed at that point.
 ## The army's blade
 
 - **Claim.** An army account that fights with a bronze sword gains a quarter to a third in maximum hit from an
-  adamant scimitar, and the planner buys it one (`kit-buy:army-weapon`, before its Ranged band, two accounts away at
-  a time).
+  adamant scimitar.
 - **Conditions.** `combat.rs2` `combat_maxhit`: (effective level x (64 + strength bonus) + 320) / 640, effective level
   107 on an accurate or defensive style and 110 on an aggressive one at Strength 99. Strength bonus: bronze sword 5,
   mithril sword 17, adamant sword 24, adamant scimitar 28, rune scimitar 44 (`melee/scimitars.obj`). That gives 12
@@ -239,7 +240,7 @@ Ranged it adds is not needed at that point.
 - **Market (live claude-cloud read).** Adamant scimitar: 42 listed at 72,000, bids at 33,068, volume-weighted
   price 38,089. Rune scimitar: one listed at 567,227. Mithril scimitar: one at 49,999. No adamant or mithril sword
   or longsword is listed. The Varrock sword shop holds 2 adamant swords (one back per 12,000 ticks) and 3 mithril.
-- **Evidence.** `packages/planner/test/autopilot.test.ts` (who buys, the order, two at a time). The trooper results on
+- **Evidence.** The trooper results on
   claude-cloud name the weapon: `"weapon":"Bronze sword"` on Deeppockets, Fatstack, KnightRider and PocketPool.
 - **Live (claude-cloud).** Fingerblastr and Knightstick each bought one for 72,000 (`RESULT ok`, `acquired` 1,
   8,000 refunded). Fatstack's buy failed twice on the trip: its last run had been cut on the trooper field and the
@@ -474,7 +475,7 @@ Ranged it adds is not needed at that point.
   on (`RETREAT ... autoRetaliateRestored=true`). Practice, three bots at a 700-tick cap: all ok, retreats of 83-200
   ticks.
 - **Arrow supply.** Live, the GE has no iron or adamant arrows listed. It asks 746 for mithril and 10,000 for rune, and
-  Aemad's Ardougne shop holds 450 bronze (the planner's source, below). The shops hold more (`packages/workers/src/market/shop-buy.ts` profiles; practice, 100 each):
+  Aemad's Ardougne shop holds 450 bronze (below). The shops hold more (`packages/workers/src/market/shop-buy.ts` profiles; practice, 100 each):
   - `lowe` (Varrock): bronze 2,000, iron 1,500, steel 1,000 in stock. 100 iron for 399.
   - `catherby_arrows` (Hickton): bronze 1,000, iron 800. 100 iron for 399.
   - `dargaud` (Ranging Guild, Ranged 40 at the door): every arrow to rune (mithril 500, adamant 450, rune 400 in stock)
@@ -536,9 +537,8 @@ Ranged it adds is not needed at that point.
   its cap it skipped the last bank trip and logged out with the arrows in the pack; the last trip now runs past the cap.
 - **Estimate.** At 1.90 arrows lost per 1,000 XP and 44.7 XP per tick an archer loses about 510 arrows in 6,000
   ticks. The shelf gives back 600 in that time, so this shop carries about one archer once its first 500 are sold.
-- **Evidence.** `.practice/arrows/shop.ts` and its `s3`, `s4`, `s5` logs in the Claude cloud container that ran them;
-  `packages/planner/test/autopilot.test.ts` (the band order, one account at the shop).
-- **Gap.** Practice only. The Ranging Guild shelf (Ranged 40) and Hickton's are not in the planner.
+- **Evidence.** `.practice/arrows/shop.ts` and its `s3`, `s4`, `s5` logs in the Claude cloud container that ran them.
+- **Gap.** Practice only.
 - **Claim.** A second account short of arrows buys them at Lowe's in Varrock (`army-arrows-lowe`:
   `packages/workers/src/market/shop-buy.ts <bot> lowe 2500` with `ITEMS='iron arrow|bronze arrow' STOCK_TARGET=1000 BANK_AT=0`), and
   the Ranged template then walks back from Varrock East and trains with the iron arrows.
@@ -555,8 +555,7 @@ Ranged it adds is not needed at that point.
   at the Port Sarim dock, where the first plan to Varrock East found no route and the second did
   (`WALK_RETRY try=1 ... no route to 3253,3420,0`). The trip back took 842-916 ticks, inside the Ranged run's food
   stage.
-- **Evidence.** `.practice/arrows/shop2.ts` and its `l1`-`l3` logs in the Claude cloud container that ran them;
-  `packages/planner/test/autopilot.test.ts` (one account at each shop).
+- **Evidence.** `.practice/arrows/shop2.ts` and its `l1`-`l3` logs in the Claude cloud container that ran them.
 - **Gap.** Practice only. Why the first plan from the Port Sarim dock to Varrock East fails is not found.
 - **Claim.** Hickton's shop in Catherby is the nearest large shelf: a walk from Ardougne with no ferry
   (`army-arrows-catherby`: `packages/workers/src/market/shop-buy.ts <bot> catherby_arrows 600`, the same settings as Lowe's).
@@ -587,8 +586,7 @@ Ranged it adds is not needed at that point.
   takes the best kind it holds 50 of, else its largest stack (`selectGiantArrows`). Each run logged two or three
   `WALK fail ... walk rejected` lines at the guild door and went on.
 - **Evidence.** `.practice/arrows/shop3.ts` and its `h1`-`h4`, `v1`-`v3` logs in the Claude cloud container that ran
-  them; `packages/planner/test/autopilot.test.ts` (one account at each shop, the guild first from Ranged 40);
-  `scripts/gather-combat-giant.test.ts` (the arrow choice).
+  them; `scripts/gather-combat-giant.test.ts` (the arrow choice).
 - **Gap.** Practice only. The shelves together give back about 3,700 arrows in 6,000 ticks (Aemad 600, Hickton 900,
   Lowe 1,000, the guild 1,150): an estimate of about seven archers at 510 lost each.
 
@@ -668,15 +666,6 @@ runes, asks Magic 66.
   per tick as one: the cows' regrowth is the limit, about one cast in ten ticks for the field.
 - **Evidence.** `.practice/splash/run.ts` (`h`, `i`, `j`), `.practice/splash/probe2.ts` (the fence tile, ranges 5 to
   9), `.practice/splash/probe.ts` (a cow with no armour) in the Claude cloud container that ran them.
-- **Claim.** The band starts with ten casts' runes and casts what the account holds; a buy or a send brings what its
-  level still casts. **Conditions.** `army-splash-magic-66` needs `SPLASH_START` (10 body, 30 earth, 30 water runes:
-  ten casts of any of its spells, the casts of the last level) and `splashKit(level)` sizes the kit buy, a send and
-  what the account keeps of its own runes (135 curses from Magic 21, 42 from 61, ten from 65). The run takes from the
-  bank the runes its plan needs, as far as they go, and a batch that ran out of runes after a gained level ends `ok`.
-  A water shop run is for an account under the start's 30 water runes. A whole kit as the start need held back three
-  live accounts that could cast: Magic 61 with 258 water runes (84 needed), Magic 65 with 50 (20 needed) and Magic 21
-  with 200. **Evidence.** `packages/planner/test/autopilot.test.ts` (the curse band); the planner replayed on the
-  `claude-cloud` snapshot gives the first two the fence. **Gap.** No live run from a part kit.
 - **Claim.** From Magic 66 the Magic Guild's shelf is the whole kit of the alchemy band, and the band casts on air
   runes. **Conditions.** `magic_guild.inv`, `runes.obj`, `staves.obj`: a staff of fire (2 in stock, base 1,500
   coins), nature runes (1,000, base 20, one back every 300 ticks), air runes (3,000, base 4); alchemy refuses only
@@ -802,9 +791,8 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
 
   Each shop run stood about 300 ticks at the start while the world loaded and 100 on each ferry. The alchemy run's
   ticks include the trip back to Ardougne. **Evidence.** `.practice/staff/run.ts` and its `z1`-`z3` logs in the
-  Claude cloud container that ran them; `packages/planner/test/autopilot.test.ts` (the kit buy leaves the fire line
-  to the shop job; the job's needs). **Gap.** Practice only. Zaff's shelf serves one account per 1,000 ticks once its
-  2 staffs are sold; the Magic Guild's 2 are not in the planner.
+  Claude cloud container that ran them. **Gap.** Practice only. Zaff's shelf serves one account per 1,000 ticks once
+  its 2 staffs are sold.
 - **Claim.** On an empty shelf the shop run waits for the staff to come back (`NO_BUY_TICKS=1100`, `STALL_TICKS=0`).
   **Conditions.** Practice, three accounts at once from Ardougne on a shelf of 2. Two bought on arrival (713 ticks
   each). The third logged `SHOP_NONE` with a count of 0, stood 255 ticks at the shop and bought the staff that came
@@ -817,8 +805,8 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   logs for those accounts. **Gap.** The Magic Guild's shelf (2 staffs, Magic 66 at the door) and Aubury's fire runes
   are not tried live; no account under Magic 99 has fire for alchemy.
 
-- **Claim.** The alchemy band gets its feathers and fire from three shelves the army can reach, each a planner job
-  that runs after the account holds its nature runes: feathers at Gerrant's in Port Sarim (`army-feathers-sarim`),
+- **Claim.** The alchemy band gets its feathers and fire from three shelves the army can reach, after the
+  account holds its nature runes: feathers at Gerrant's in Port Sarim (`army-feathers-sarim`),
   fire runes at Aubury's in Varrock under Magic 66 (`army-fire-aubury`), and from Magic 66 a staff of fire and fire
   runes at the Magic Guild in Yanille (`army-staff-guild`).
 - **Conditions.** Practice. Every other combat skill 99, at the Ardougne north bank with 60,000 coins and 1,000
@@ -837,17 +825,17 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   fire runes take Magic 21 past 66, the Magic Guild door. An account that finds the staff shelf empty still leaves
   with fire runes and comes back when they run under 250.
 - **Evidence.** `.practice/magic/chain.ts` and its `f1`, `f2`, `y1`-`y3` logs in the Claude cloud container that ran
-  them; `packages/planner/test/autopilot.test.ts` (the order of the three jobs).
+  them.
 - **Gap.** Practice only. Whether another player empties the Magic Guild's staff shelf as Zaff's is not known.
 
 ### Prayer from bought bones
 
 - **Claim.** A bought dragon bone buried at the bank is worth 1,800 Prayer XP and a big bone 375, at about 815 and 172
-  XP a tick, against 3.84 a tick for burying trooper bones on the field. The planner buys them for an account with
-  no other band to start (`kit-buy:army-bury-dragon-99`, then `army-bury-big-99`) and the bury band runs where the
-  Grand Exchange buy leaves the account.
-- **Conditions.** Practice at xpRate 25, the planner's bury templates (`packages/workers/src/bank-artisan/prayer.ts 99` with
-  `BURY_HELD=1 BONE_ID=536|532 BONE_RESERVE=6`). Every melee skill, Ranged and Magic 99; the bones banked.
+  XP a tick, against 3.84 a tick for burying trooper bones on the field. They suit an account with
+  no other band to start: buy the dragon bones first, then the big bones, and bury where the Grand Exchange buy
+  leaves the account.
+- **Conditions.** Practice at xpRate 25, `packages/workers/src/bank-artisan/prayer.ts 99` with
+  `BURY_HELD=1 BONE_ID=536|532 BONE_RESERVE=6`. Every melee skill, Ranged and Magic 99; the bones banked.
 
   | Run | Bones banked | Start | Buried | XP | Prayer | Ticks | XP per tick | Stop |
   |---|---|---|---|---|---|---|---|---|
@@ -867,7 +855,6 @@ TrouserSnake holds 13,450 feathers and 13 bones, UnderMyKilt holds 15,036 feathe
   TheFullMonty 443 from their levels), so only an account with Ranged and Magic at 90 buys them; one with either
   still under 99 keeps 100,000 coins back for arrows, a staff and a blade.
 - **Evidence.** `.practice/bones/run.ts` and its `d1`-`d3`, `b1` logs in the Claude cloud container that ran them;
-  `packages/planner/test/autopilot.test.ts` (who buys, how many, the order of the two bones);
   `scripts/train-prayer.test.ts` (dragon bone XP, a batch with no level).
 - **Gap.** The buy is not run live and the Grand Exchange is not on practice. The listings above the caps are not
   bought, so less than the listed total is in reach.
