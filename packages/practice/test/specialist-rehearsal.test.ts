@@ -141,6 +141,7 @@ test('isolated rehearsal defaults to no-gateway lockstep with 400ms scored playt
     expect(unscored.gateway).toBe(false);
     expect(unscored.lockstep).toEqual({ackMs: 30_000});
     expect(unscored.tickMs).toBe(150);
+    expect(unscored.enginePreload?.module).toBe(join(import.meta.dir, '../src/save-endpoint.ts'));
 
     const scored = isolatedStackOptions({ledger: 'trades.jsonl', market: 'market.sqlite'}, {});
     expect(scored.gateway).toBe(false);

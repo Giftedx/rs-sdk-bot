@@ -214,9 +214,12 @@ const publicGoal=(g:any,itemName:ItemNamer=()=>null)=>{
  if(/^[\w-]+\.ts$/.test(g.trim()))return g.trim().replace(/\.ts$/,'').replace(/[-_]+/g,' ');
  return g.replace(/\s*\[task-[^\]]*\]/g,'').split(':')[0]!.replace(/\s*\([^)]*\)/g,'').replace(/\s{2,}/g,' ').trim();
 };
-// The server has read the market and the board tops since it started: what the public page shows first.
-// The server starts with pricesAt 0 and sets it when a market read finishes.
-export const stateWarm=(s:any)=>Array.isArray(s?.rivals)&&s.rivals.length>0&&Number(s?.economy?.pricesAt)>0;
+// The server has read what the public page shows first: the market, the board tops, and the ranks of 9 in 10 of the
+// accounts that played. It starts with pricesAt 0 and sets it when a market read finishes.
+export const stateWarm=(s:any)=>{
+ const played=(Array.isArray(s?.bots)?s.bots:[]).filter((b:any)=>b?.at>0&&!b.practice);
+ return Array.isArray(s?.rivals)&&s.rivals.length>0&&Number(s?.economy?.pricesAt)>0&&played.filter((b:any)=>b.ranksAt).length>=0.9*played.length;
+};
 const observedAt=(at:any,now:any):number|null=>Number.isFinite(now)&&now>0&&Number.isFinite(at)&&at>0&&at<=now?at:null;
 function publicQuestPoints(value:any,now:any){
  const at=observedAt(value?.at,now);

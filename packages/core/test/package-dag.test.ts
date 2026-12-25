@@ -35,6 +35,12 @@ const ALLOWED_PACKAGE_IMPORTS: Readonly<Record<PackageName, readonly PackageName
 const LOWER_LAYERS: ReadonlySet<PackageName> = new Set(['knowledge', 'core', 'planner', 'workers']);
 const UPPER_LAYERS: ReadonlySet<PackageName> = new Set(['brain', 'fleet', 'practice', 'dashboard']);
 
+/** The session-recovery proofs of packages/practice drive the swarm, which packages/fleet owns, through its script. */
+const ALLOWED_SCRIPT_IMPORTS: ReadonlySet<string> = new Set(['practice -> scripts/swarm.ts']);
+
+/** Parts of a split module that other files import on purpose, not through its facade. */
+const OPEN_PARTS = ['packages/planner/src/haggis/', 'packages/fleet/src/live-update/pending.ts'];
+
 function walkProductionTs(rootDir: string, out: string[] = []): string[] {
     if (!existsSync(rootDir)) return out;
     for (const entry of readdirSync(rootDir).sort()) {
@@ -190,6 +196,13 @@ export function auditCrossLayerViolations(
 
         const fromPkg = packageOfPath(edge.from);
         const toPkg = packageOfPath(edge.resolved);
+        const target = `${fromPkg} -> ${edge.resolved}`;
+        if (fromPkg && edge.resolved.startsWith('scripts/') && !ALLOWED_SCRIPT_IMPORTS.has(target)) {
+            packageLayerViolations.push(`${edge.from} -> ${edge.resolved}`);
+        }
+        if (fromPkg === 'knowledge' && edge.resolved.startsWith('vendor/')) {
+            packageLayerViolations.push(`${edge.from} -> ${edge.resolved}`);
+        }
         if (fromPkg && toPkg && fromPkg !== toPkg) {
             pkgEdges.get(fromPkg)!.add(toPkg);
             const allowed = ALLOWED_PACKAGE_IMPORTS[fromPkg];
@@ -215,6 +228,31 @@ export function auditCrossLayerViolations(
     };
 }
 
+/**
+ * Edges that go past a facade. A module `x.ts` with a folder `x/` is imported as `x.ts`, and a part never imports
+ * `x.ts` back. `tools/` may read the parts, because it inspects them.
+ */
+export function auditFacades(
+    files: readonly string[],
+    edges: readonly { readonly from: string; readonly resolved: string | null }[],
+): string[] {
+    const known = new Set(files);
+    const violations: string[] = [];
+    for (const { from, resolved } of edges) {
+        if (!resolved || from.startsWith('tools/')) continue;
+        if (known.has(resolved) && from.startsWith(`${resolved.slice(0, -'.ts'.length)}/`)) {
+            violations.push(`${from} -> ${resolved} (a part imports its facade)`);
+        }
+        if (OPEN_PARTS.some((part) => resolved.startsWith(part))) continue;
+        for (let dir = dirname(resolved); dir.includes('/'); dir = dirname(dir)) {
+            if (known.has(`${dir}.ts`) && from !== `${dir}.ts` && !from.startsWith(`${dir}/`)) {
+                violations.push(`${from} -> ${resolved} (import ${dir}.ts)`);
+            }
+        }
+    }
+    return violations;
+}
+
 describe('CI package dependency DAG & runtime boundary enforcement', () => {
     test('Tarjan SCC detector and layer auditor catch cycles, reverse edges, tools/ imports, and @rsbot/*', () => {
         const acyclic = new Map<string, readonly string[]>([
@@ -235,10 +273,36 @@ describe('CI package dependency DAG & runtime boundary enforcement', () => {
             { from: 'packages/core/src/x.ts', spec: '@rsbot/knowledge', resolved: null },
             { from: 'packages/core/src/x.ts', spec: '../../brain/src/contracts', resolved: 'packages/brain/src/contracts.ts' },
             { from: 'scripts/aio-skiller.ts', spec: '../tools/now', resolved: 'tools/now.ts' },
+            { from: 'packages/core/src/x.ts', spec: '../../../scripts/swarm', resolved: 'scripts/swarm.ts' },
+            { from: 'packages/practice/src/x.ts', spec: '../../../scripts/swarm', resolved: 'scripts/swarm.ts' },
+            { from: 'packages/knowledge/src/x.ts', spec: '../../../vendor/rs-sdk/sdk/x', resolved: 'vendor/rs-sdk/sdk/x.ts' },
         ]);
         expect(audit.workspaceImports).toEqual(['packages/core/src/x.ts -> @rsbot/knowledge']);
         expect(audit.toolsRuntimeImports).toEqual(['scripts/aio-skiller.ts -> tools/now.ts']);
-        expect(audit.packageLayerViolations.some((v) => v.includes('core') && v.includes('brain'))).toBe(true);
+        expect(audit.packageLayerViolations).toEqual([
+            'core (packages/core/src/x.ts) -> brain (packages/brain/src/contracts.ts)',
+            'reverse layer edge core -> brain: packages/core/src/x.ts -> packages/brain/src/contracts.ts',
+            'packages/core/src/x.ts -> scripts/swarm.ts',
+            'packages/knowledge/src/x.ts -> vendor/rs-sdk/sdk/x.ts',
+        ]);
+    });
+
+    test('the facade auditor catches an import past a facade and a part that imports its facade', () => {
+        const facade = 'packages/core/src/x.ts', part = 'packages/core/src/x/part.ts', inner = 'packages/core/src/x/part/inner.ts';
+        expect(auditFacades([facade, part, inner], [
+            { from: facade, resolved: part },
+            { from: part, resolved: inner },
+            { from: inner, resolved: 'packages/core/src/x/model.ts' },
+            { from: 'packages/core/src/y.ts', resolved: facade },
+            { from: 'tools/look.ts', resolved: part },
+            { from: 'packages/core/src/y.ts', resolved: part },
+            { from: facade, resolved: inner },
+            { from: part, resolved: facade },
+        ])).toEqual([
+            `packages/core/src/y.ts -> ${part} (import ${facade})`,
+            `${facade} -> ${inner} (import ${part})`,
+            `${part} -> ${facade} (a part imports its facade)`,
+        ]);
     });
 
     const graph = buildImportGraph(['packages', 'scripts', 'tools']);
@@ -262,6 +326,10 @@ describe('CI package dependency DAG & runtime boundary enforcement', () => {
             (e) => e.spec.includes('@rsbot/router') || e.resolved?.startsWith('packages/router/'),
         );
         expect(routerRefs).toEqual([]);
+    });
+
+    test('a module split into a folder is imported only through its facade', () => {
+        expect(auditFacades(graph.files, graph.rawEdges)).toEqual([]);
     });
 
     test('zero circular module dependencies across all production TypeScript files in packages/, tools/, and scripts/', () => {

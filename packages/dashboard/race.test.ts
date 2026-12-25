@@ -217,3 +217,9 @@ test('the news of a visitor gives no place among runs that the page does not sho
  const [end]=race.news(visitor({state:'done'},IDS),known).items;
  expect(end.place).toBe('');expect(race.newsText(end,false)).toBe('All 22 boards are done. The score is 11,231.');
 });
+
+test('an account of a finished run still belongs to the race, so its step codes stay out of the chat',()=>{
+ const s=state(run());
+ expect(race.isRunner(s,'deadhaggis')).toBe(true);expect(race.isRunner(s,'MoreHaggis')).toBe(true);
+ expect(race.isRunner(s,'Bankbot')).toBe(false);expect(race.isRunner(null,'MoreHaggis')).toBe(false);expect(race.isRunner(s,null)).toBe(false);
+});

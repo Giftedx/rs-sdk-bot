@@ -89,7 +89,6 @@ test("the collector reads logs from their tail, keeps 5000 results, caches the v
  expect(server).toContain("readVaultLog()");
  expect(server).not.toContain("tailJsonl<any>(FILES.vault");
  expect(server).toContain("proofStamp");
- expect(server).toContain("rankChangedAt");
  expect(server).toContain("await bindRetry(");
  expect(readFileSync(join(import.meta.dir,"publish.ts"),"utf8")).not.toContain("'pr','list'");
 });

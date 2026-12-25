@@ -288,7 +288,12 @@ async function pollCommands(now:number,_nonce:string|null):Promise<number>{
  return applied;
 }
 
-let lastSitePush=0,lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
+// The time of the last site push stays on disk, so a publisher that starts again waits out the period of that push.
+const SITE_PUSH_FILE=join(DIR,'site-push-at');
+export function sitePushAt(file:string,now=Date.now()):number{
+ try{const at=Number(readFileSync(file,'utf8'));return at>0&&at<=now?at:0;}catch{return 0;}
+}
+let lastSitePush=sitePushAt(SITE_PUSH_FILE),lastPublic:{stable:string;at:number}|null=null,lastControl:{stable:string;at:number}|null=null,coldSince=0;
 let pagesWatch:PagesWatch|null=null;
 export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
@@ -524,7 +529,7 @@ async function cycle(){
    if(names)generated.set('api/our-names',Buffer.from(names));
    const sync=syncSiteFiles(source,site,generated);
    note+=` written=${sync.written} removed=${sync.removed}`;
-   const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;
+   const {result}=await pushAuditedSite(site);note+=` site=${result}`;lastSitePush=now;writeAtomic(SITE_PUSH_FILE,String(now));
    if(result==='pushed'||result==='unchanged'){lastPublic={stable:withoutClocksHashValue(pubObj),at:now};deployedPage=page;}
    if(result==='pushed'){
     const head=await git(site,'rev-parse','HEAD');

@@ -725,8 +725,8 @@ export const OWNER_IDEAS: readonly Capability[] = [
         owner: [{ words: "we really need a quicker way to update live swarms and fleets planner and coordinators", source: "owner, 14 messages on 7 days; owner-ideas audit" }],
         words: ["merged code goes live fast and is verified live", "dev-workflow-ci"],
         scope: "The main checkout, local swarm, fleet agent, Fleet Brain, cloud sides, the dashboard and its hosted copy, and the Iron Man live runners.",
-        served: "`packages/fleet/src/live-update.ts` (fast-forward and reload, drains live runs; run by `packages/fleet/src/fleet-agent.ts`); `tools/now.ts` (main checkout against origin/master).",
-        modules: ["packages/fleet/src/live-update.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"],
+        served: "`packages/fleet/src/live-update.ts` (fast-forward and reload, drains live runs); `packages/fleet/src/master-watch.ts` (asks for the head of master every 30 s; run by `packages/fleet/src/fleet-agent.ts`); `packages/fleet/src/git.ts` (the git calls of the update and the fleet sync); `tools/now.ts` (main checkout against origin/master).",
+        modules: ["packages/fleet/src/live-update.ts", "packages/fleet/src/master-watch.ts", "packages/fleet/src/git.ts", "packages/fleet/src/fleet-agent.ts", "tools/now.ts"],
         places: [
             { place: "no automatic check that the merged behaviour ran after reload (live proof is a manual step)", kind: "tool", files: [] },
             { place: "the Iron Man live runner keeps its pinned WORKER_RELEASE until the next stage edge, so a merged fix reaches it late", kind: "tool", files: [] },

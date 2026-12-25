@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Dirty, Git } from './inspect';
+import { spawnSyncTimed } from '../../../core/src/proc';
+import { GIT_TIMEOUT_MS, type Git } from '../git';
+import type { Dirty } from './inspect';
 
 type WorkingCopy = { kind: 'missing' } | { kind: 'file'; bytes: Buffer; mode: number } | { kind: 'link'; target: string };
 type IndexCopy = { mode: string; object: string } | null;
@@ -58,7 +60,7 @@ function workAtTarget(copy: WorkingCopy, target: IndexCopy, git: Git, file: stri
 
 function indexBytes(root: string, entry: IndexCopy): Buffer | undefined {
     if (!entry) return undefined;
-    const result = Bun.spawnSync(['git', 'cat-file', 'blob', entry.object], { cwd: root, windowsHide: true, stdout: 'pipe', stderr: 'pipe' });
+    const result = spawnSyncTimed(['git', 'cat-file', 'blob', entry.object], { cwd: root, windowsHide: true, stdout: 'pipe', stderr: 'pipe', timeout: GIT_TIMEOUT_MS });
     if (result.exitCode !== 0) throw Error('cannot preserve original staged blob: ' + entry.object);
     return Buffer.from(result.stdout);
 }

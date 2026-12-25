@@ -45,7 +45,7 @@ test('one live tick: the engine default, with the logout click interval under it
  expect(routing.LIVE_TICK_MS).toBe(400);
  const {LOGOUT_RETRY_MS}=await import('../src/logout');
  expect(LOGOUT_RETRY_MS).toBeLessThan(routing.LIVE_TICK_MS);
- // Read as text: only the inprocess facade may import its submodules (inprocess-structure.test.ts).
+ // Read as text: the module does not export how it picks its defaults.
  const lockstep=readFileSync(new URL('../src/inprocess/lockstep.ts',import.meta.url),'utf8');
  expect(lockstep).toContain('export const LOCKSTEP_ANIM_TICK_MS = 300;');
  expect(lockstep).toContain('process.env.SIM_TICK_MS ?? LOCKSTEP_ANIM_TICK_MS');
