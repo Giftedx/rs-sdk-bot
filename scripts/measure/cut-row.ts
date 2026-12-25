@@ -33,6 +33,12 @@ export const CUT_GAP_TICKS = 120;
  */
 export const CRASH_STAND_MAX_TICKS = 1_200;
 
+/**
+ * The status row that a crash leaves behind is at most 12 ticks old live. In lockstep a row is written each 1,000 ticks and
+ * on this wall-clock heartbeat (status.ts statusHeartbeatMs), and a lockstep tick takes 2 to 4 ms.
+ */
+const CRASH_STATUS_MS = 25;
+
 export interface CutArgs { account: string; tick: number; crash: boolean; tasks: number; gap: number; first: boolean; module: string[] }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
@@ -172,7 +178,8 @@ async function main(): Promise<number> {
         const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
-    const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module], {},
+    const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module],
+        cut.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {},
         line => console.log(firstEntryLine(line)));
     rmSync(flag, { force: true });
     const first = existsSync(handoff) ? JSON.parse(readFileSync(handoff, 'utf8')) as Handoff : null;
