@@ -110,8 +110,8 @@ describe('the agent answers a new head of master', () => {
 
     test('the result line says if a pass is done, waits or failed', () => {
         const last = (line: string) => ({ at: 0, head: A, outcome: updateOutcome(line), since: 0 });
-        for (const line of [CURRENT, MOVED, 'RESULT ok live-update vendor: applied the SDK patch to vendor/rs-sdk']) expect(updateDue(last(line), A, WAIT_RETRY_MS)).toBe(false);
-        for (const line of [WAIT, 'RESULT ok live-update paused by stop file', 'RESULT ok live-update vendor: the SDK patch waits for the live run of X']) {
+        for (const line of [CURRENT, MOVED, 'RESULT ok live-update vendor: moved to 3b613eff2']) expect(updateDue(last(line), A, WAIT_RETRY_MS)).toBe(false);
+        for (const line of [WAIT, 'RESULT ok live-update paused by stop file']) {
             expect(updateDue(last(line), A, MASTER_POLL_MS)).toBe(false);
             expect(updateDue(last(line), A, WAIT_RETRY_MS)).toBe(true);
         }

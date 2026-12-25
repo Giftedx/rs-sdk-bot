@@ -344,7 +344,7 @@
    {
     "skill": "attack",
     "xp": 4825,
-    "src": "scripts/quests/quest_vampire/scripts/quest_vampire.rs2:42"
+    "src": "scripts/quests/quest_vampire/scripts/quest_vampire.rs2:46"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:155",
@@ -469,12 +469,12 @@
    {
     "skill": "strength",
     "xp": 18650,
-    "src": "scripts/quests/quest_dragon/scripts/quest_dragon.rs2:33"
+    "src": "scripts/quests/quest_dragon/scripts/quest_dragon.rs2:37"
    },
    {
     "skill": "defence",
     "xp": 18650,
-    "src": "scripts/quests/quest_dragon/scripts/quest_dragon.rs2:34"
+    "src": "scripts/quests/quest_dragon/scripts/quest_dragon.rs2:38"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:176",
@@ -1010,7 +1010,7 @@
    {
     "skill": "crafting",
     "xp": 3875,
-    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1637"
+    "src": "scripts/quests/quest_zombiequeen/scripts/quest_zombiequeen.rs2:1642"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:236",
@@ -1624,17 +1624,17 @@
    {
     "skill": "magic",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:491"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:495"
    },
    {
     "skill": "strength",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:492"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:496"
    },
    {
     "skill": "ranged",
     "xp": 4662,
-    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:493"
+    "src": "scripts/quests/quest_horror/scripts/quest_horror.rs2:497"
    }
   ],
   "src": "scripts/general/scripts/quests.rs2:287",

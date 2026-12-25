@@ -125,7 +125,7 @@ export function shardCount(wanted: number, free: number, floor: number, cpu: num
 }
 
 // A change to one of these can reach any test, so every test runs.
-const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|patches\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc))/;
+const WIDE = /^(package\.json|bun\.lock|bunfig\.toml|rs-sdk\.pin|tsconfig[^/]*\.json|\.gitmodules|\.github\/|vendor\/|tools\/(?:test-shards|test-budget|test-times|ci-gate|heavy-admission|fast-tsc))/;
 // A test (or helper it imports) with one of these reads a set of files it does not name, so it runs for every change.
 const SCANS = /readdir(?:Sync)?\(|new Glob\(|ls-files|aioCatalog|benchCoverage/;
 const REPO_ANCHOR = /import\.meta\.(?:dir|url)|__dirname|repoRoot|rootDir|contentRoot|process\.cwd\(\)/;
@@ -640,7 +640,7 @@ if (import.meta.main) {
         if (!mergeBase) throw new Error(`--changed: no merge base with ${changedRef}`);
         const changed = [...new Set([
             ...gitRaw('diff', '--name-only', '--no-renames', mergeBase, 'HEAD').trim().split(/\r?\n/),
-            // A worktree holds the SDK patch as edits inside vendor/rs-sdk: only a moved commit of it is a change.
+            // An edit inside vendor/rs-sdk is no change of this repository: only a moved commit of it is one.
             ...parsePorcelainPaths(gitRaw('status', '--porcelain', '--untracked-files=all', '--ignore-submodules=dirty')),
         ])].filter(Boolean).map(f => f.replaceAll('\\', '/'));
         if (list) {

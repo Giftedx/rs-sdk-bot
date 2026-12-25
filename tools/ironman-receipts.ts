@@ -1,12 +1,12 @@
 // Offline audit of downloaded, uncached ironman-plan-stages runs. No client or campaign starts.
 // bun tools/ironman-receipts.ts <artifact parent directory> <tested commit> [7,8,9]
-// Append --qualify to check the full three-seed rehearsal against this clean, patched checkout (using either a measured IRONMAN_PUBLIC_PLAN or --account <name>).
+// Append --qualify to check the full three-seed rehearsal against this clean checkout (using either a measured IRONMAN_PUBLIC_PLAN or --account <name>).
 // Add --account <name> to audit or qualify a run of that live account's 79-stage order (ironman-seeds.json accounts; IRONMAN_PLAN_ACCOUNT).
 // Add --workflow-sha <40-hex> when workflow artifact names use github.sha distinct from the checked-out bench_ref SHA.
 import { deepStrictEqual, ok, strictEqual as eq } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { ironmanOfSave, parsePracticeSave, relogsOfSave, saveClock, saveFingerprint, saveMetaOf } from '../packages/core/src/player-save';
 import { LIVE_TICK_MS } from '../packages/core/src/websocket-proxy';
 import { xpForLevel } from '../packages/core/src/xp-curve';
@@ -128,7 +128,6 @@ export function proofSettings(input: ProofTargetInput): { sets: string[]; caseEn
     caseEnvironment: { ...profile, ...selector },
   };
 }
-const patched = ['vendor/rs-sdk'];
 
 // Reconstruct hosted Linux checkout bytes only for SDK files Git reports as LF in
 // the index and CRLF in this worktree. Mixed endings and binary files stay exact.
@@ -182,21 +181,19 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   checkPublicRoute(order, groups.flat().map(s => s.id), stages.map(s => s.id));
   eq(segments.length, groups.length, 'partial chain: segment count differs from sessionGroups');
   deepStrictEqual(segments.flatMap(s => s.rows ?? [s.id]), stages.map(s => s.args![1]!), 'route segments differ from planStages');
-  deepStrictEqual(sourceRevision(ROOT), { sha, dirty: patched }, 'expected tested checkout with only the SDK patch');
-  const sdk = join(ROOT, patched[0]!);
+  deepStrictEqual(sourceRevision(ROOT), { sha, dirty: [] }, 'expected tested checkout without a local change');
+  const sdk = join(ROOT, 'vendor', 'rs-sdk');
   // Worker revisions cover gameplay only. A local workflow or verifier edit also invalidates the audit.
-  for (const [dir, expected] of [[ROOT, ' M vendor/rs-sdk'], [sdk, ' M server/webclient/src/lite/session.ts']] as const) {
+  for (const dir of [ROOT, sdk]) {
     const status = Bun.spawnSync(['git', '-C', dir, 'status', '--porcelain=v1', '--untracked-files=normal', '--ignore-submodules=none'],
       { windowsHide: true });
     eq(status.exitCode, 0, 'cannot establish audit checkout');
-    eq(status.stdout.toString().trimEnd(), expected, 'audit checkout must contain only the SDK observer patch');
+    eq(status.stdout.toString().trimEnd(), '', 'audit checkout must have no local change');
   }
   const pin = checkPin(sdk, join(ROOT, 'rs-sdk.pin'), ROOT);
-  ok(pin.ok && SHA40.test(pin.actual), 'SDK HEAD, gitlink, pin or observer patch mismatch');
-  eq(Bun.spawnSync(['git', '-C', sdk, 'apply', '--reverse', '--check', join(ROOT, 'patches/rs-sdk-working.patch')],
-    { windowsHide: true }).exitCode, 0, 'SDK patch not applied');
+  ok(pin.ok && SHA40.test(pin.actual), 'SDK HEAD, gitlink or pin mismatch');
   const { benchHarnessFiles, caseClosureFiles, caseHashPrefix, entryClosureFiles, harnessDigest, resolveCaseEntries,
-    sdkAndPatchesDigest, sdkAndPatchesFiles, vendorWorkingTreeDigest } = await import('../scripts/measure/bench-exec');
+    vendorWorkingTreeDigest } = await import('../scripts/measure/bench-exec');
   const { BENCH_JOB_FILES } = await import('../scripts/measure/skiller-bench-cases');
   const { PRESETS } = await import('../packages/practice/src/presets');
   const { IRONMAN_PLAN_STAGES, segmentKey } = await import('../scripts/measure/route-cases');
@@ -204,13 +201,13 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   const segmentSignatures = segments.map((s, i) => ({ key: segmentKey(routePlan, i), signature: segmentSignature(s) }));
   const vendorTreeDigest = vendorWorkingTreeDigest();
   ok(/^[a-f0-9]{64}$/.test(vendorTreeDigest), 'unreadable SDK tree');
-  const harnessFiles = benchHarnessFiles(), sdkPatchFiles = sdkAndPatchesFiles().map(p => relative(ROOT, p).replaceAll('\\', '/'));
+  const harnessFiles = benchHarnessFiles();
   const bytes = sdkCheckoutReader(paths => {
     const eol = Bun.spawnSync(['git', '-C', sdk, 'ls-files', '--eol', '-z', '--', ...paths], { windowsHide: true });
     eq(eol.exitCode, 0, 'SDK file identity unavailable');
     return eol.stdout.toString();
   }, file => readFileSync(join(ROOT, file)));
-  const harness = harnessDigest(harnessFiles, bytes), sdkDigest = sdkAndPatchesDigest();
+  const harness = harnessDigest(harnessFiles, bytes);
   const vendorHashes = new Map<string, string>();
   const digestOf = (path: string) => {
     ok(!path.includes('\\') && !path.includes(':') && !path.startsWith('/') && !path.split('/').includes('..'), 'bad dependency path');
@@ -228,12 +225,12 @@ async function qualification(sha: string, workflowSha: string = sha, accountArg?
   };
   return (seed: number) => ({
     sdk: pin.actual, workflowSha, route, seed, sets, env: Object.entries(caseEnvironment), segmentSignatures, harnessFiles,
-    sdkPatchFiles, vendorTreeDigest, digestOf, modules,
+    vendorTreeDigest, digestOf, modules,
     caseHashes: segments.map((s, i) => caseHashPrefix({
       key: segmentSignatures[i]!.key, script: s.script, scriptArgs: s.args, preset: 'fresh_lumbridge',
       pass: s.pass, timeoutMs: s.timeoutMs, companions: s.companions,
     }, { seed, runs: 1, timeout: 600000, env: caseEnvironment, setKeys: [], presets: PRESETS, sharedJobFiles: BENCH_JOB_FILES },
-    harness, sdkDigest).digest('hex').slice(0, 32)),
+    harness, vendorTreeDigest).digest('hex').slice(0, 32)),
   });
 }
 
@@ -257,7 +254,7 @@ export function checkPracticeManifest(manifest: RouteManifest, expected: Manifes
       [row.i, row.id, row.key, row.caseHash, row.startFingerprint, row.endFingerprint, row.ticks, row.ok, row.cached], s.key + ' manifest row');
     for (const [file, digest] of Object.entries(s.deps)) eq(manifest.allDeps[file], digest, file);
   }
-  for (const [file, digest] of Object.entries({ ...manifest.harness, ...manifest.sdkAndPatches })) {
+  for (const [file, digest] of Object.entries(manifest.harness)) {
     ok(/^[a-f0-9]{64}$/.test(digest), file + ' missing digest');
     eq(manifest.allDeps[file], digest, file);
   }
@@ -777,7 +774,7 @@ export function verifyPracticeSeed(root: string, sha: string, seed: number, targ
     for (const [j, receipt] of stageReceipts.entries()) {
       eq(receipt.source.sha, sha, name + ' source');
       if (target) {
-        deepStrictEqual(receipt.source.dirty, patched, name + ' source changes');
+        deepStrictEqual(receipt.source.dirty, [], name + ' source changes');
         deepStrictEqual(receipt.state.skills, states[j].skills, name + ' receipt XP');
         eq(receipt.state.qp, states[j].qp, name + ' receipt QP');
         eq(receipt.state.completedQuests, states[j].completedQuests, name + ' receipt quest count');

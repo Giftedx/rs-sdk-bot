@@ -15,7 +15,7 @@ export type Dirty = { path: string; sameAsTarget: boolean; untracked: boolean; m
 // `unknown`: the entry of the run gives no file here, so the files that the run loads are not known.
 // `trade`: the run's worker is the trade worker (plan.ts TRADE_ENTRY).
 export type LiveRun = { name: string; files: readonly string[]; unknown?: true; trade?: true };
-// `vendorRelease`: the worker release files that the update changes through the SDK patch (vendorReleaseFiles).
+// `vendorRelease`: the worker release files that the move of vendor/rs-sdk to its new commit changes (planSdkMove).
 // `qualifications`: the running qualifications (`qualification <id> runs`); they hold only an update that changes a
 // file they can check (qualificationSource).
 // `bunfigPreloadOnly`: the incoming bunfig.toml changes only its `preload` lines, and each preload file that it adds is in the

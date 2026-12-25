@@ -8,7 +8,7 @@ import {coordinationView} from '../packages/dashboard/coordination';
 import {scoreboardView} from '../packages/dashboard/fleet-view';
 
 const NOW=1_000_000_000_000,MIN=60_000;
-const checkout=(over:Partial<Checkout>={}):Checkout=>({path:'x',branch:'master',head:'abc1234',dirty:0,behind:0,ahead:0,fetchedAt:NOW-2*MIN,patch:'applied',...over});
+const checkout=(over:Partial<Checkout>={}):Checkout=>({path:'x',branch:'master',head:'abc1234',dirty:0,behind:0,ahead:0,fetchedAt:NOW-2*MIN,sdk:'at its pin',...over});
 const procs=()=>[{scripts:['swarm.ts'],up:72*MIN},{scripts:['fleet-agent.ts'],up:73*MIN},
     {scripts:['aio-practice-bench.ts'],up:MIN},{scripts:['swarm.test.ts','bun test'],up:MIN},{scripts:['bun test'],up:MIN},{scripts:['tsc'],up:MIN},{scripts:[],up:MIN}];
 const local=(over:Partial<Local>={}):Local=>({uptimeSec:7200,procs:procs(),stops:[],here:checkout(),main:null,...over});
@@ -117,7 +117,7 @@ test('every fact of the state gets a line',()=>{
     // A stranger chooses the name of his branch, so the line does not show it.
     expect(text).toContain('prs     2 open: 7 claude/x (draft), 9 of another person');
     expect(text).not.toContain('OWNER-ORDER');
-    expect(text).toContain('here    master @ abc1234, 0 changed files, 0 behind, 0 ahead of origin/master (fetched 2 min ago), SDK patch applied');
+    expect(text).toContain('here    master @ abc1234, 0 changed files, 0 behind, 0 ahead of origin/master (fetched 2 min ago), SDK at its pin');
 });
 
 test('a saved stage audit with waste joins the alerts line, with or without the dashboard',()=>{
@@ -183,15 +183,15 @@ test('one part with a wrong shape does not hide the other lines',()=>{
 });
 
 test('with no dashboard the local facts still print, and a worktree also shows the main checkout',()=>{
-    const lines=nowLines(null,local({here:checkout({branch:'claude/t',behind:null,ahead:null,fetchedAt:null,patch:'no vendor/rs-sdk'}),main:checkout({behind:7,dirty:2})}),NOW);
+    const lines=nowLines(null,local({here:checkout({branch:'claude/t',behind:null,ahead:null,fetchedAt:null,sdk:'missing'}),main:checkout({behind:7,dirty:2})}),NOW);
     expect(lines).toEqual([
         'host    up 2.0 h',
         'heavy   ci-gate.ts 0, test-shards.ts 0, aio-practice-bench.ts 1, typecheck-narrow.ts 0, tsc 1, bun test 2',
         'stop    no stop-swarm',
         'control swarm.ts up 72 min, fleet-agent.ts up 73 min',
         'dashboard: no answer, so the fleet lines are missing. The other lines come from this PC.',
-        'here    claude/t @ abc1234, 0 changed files, origin/master not known (never fetched), SDK patch no vendor/rs-sdk',
-        'main    master @ abc1234, 2 changed files, 7 behind, 0 ahead of origin/master (fetched 2 min ago), SDK patch applied']);
+        'here    claude/t @ abc1234, 0 changed files, origin/master not known (never fetched), SDK missing',
+        'main    master @ abc1234, 2 changed files, 7 behind, 0 ahead of origin/master (fetched 2 min ago), SDK at its pin']);
 });
 
 test('the noops line lists the accounts held after repeated ok runs with no change, and is left out without them',()=>{

@@ -11,7 +11,7 @@ export const SHORT_MAX = 3_500;
 /** The needs take at most so much of it. `--all` prints the others. */
 const NEEDS_MAX = 2_000;
 
-export interface Tree { branch: string; head: string; dirty: number; behind: number | null; ahead: number | null; patch: string }
+export interface Tree { branch: string; head: string; dirty: number; behind: number | null; ahead: number | null; sdk: string }
 export interface ShortInput {
     facts: NeedFacts;
     /** Null when it could not be read. Its runs carry the extra facts of `facts.runs`. */
@@ -98,7 +98,7 @@ function fleetLines({ swarm: sw, brain: b, facts, race }: ShortInput, now: numbe
     return out;
 }
 
-const treeText = (t: Tree, against: string) => `${t.branch} @ ${t.head}, ${t.behind === null ? 'not compared with' : `${t.behind} behind`} ${against}${t.ahead ? `, ${t.ahead} ahead` : ''}, ${t.dirty} changed files, SDK patch ${t.patch}`;
+const treeText = (t: Tree, against: string) => `${t.branch} @ ${t.head}, ${t.behind === null ? 'not compared with' : `${t.behind} behind`} ${against}${t.ahead ? `, ${t.ahead} ahead` : ''}, ${t.dirty} changed files, SDK ${t.sdk}`;
 
 function subjectLines(i: ShortInput, now: number): string[] {
     const { facts, control, heavy, prs, progress: p } = i, { host, page } = facts, out = raceLines(i), saved = facts.saves?.goodAt;

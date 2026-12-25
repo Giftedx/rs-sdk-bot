@@ -232,7 +232,6 @@ test('downloadMasterHydrationArtifact and analyzeRouteCache hydrate partial/stal
             route: route.name,
             seed: 7,
             harness: {},
-            sdkAndPatches: {},
             vendorTreeDigest: 'v1',
             segments: [
               {

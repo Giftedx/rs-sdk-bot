@@ -55,7 +55,7 @@ export type DashState={
 // One bun or node process: the script files that its command line names, how long it has run, and the value of its
 // `--account` argument when it has one.
 export type Proc={scripts:string[];up:number;account?:string};
-export type Checkout={path:string;branch:string;head:string;dirty:number;behind:number|null;ahead:number|null;fetchedAt:number|null;patch:'applied'|'not applied'|'no vendor/rs-sdk'};
+export type Checkout={path:string;branch:string;head:string;dirty:number;behind:number|null;ahead:number|null;fetchedAt:number|null;sdk:'at its pin'|'not at its pin'|'missing'};
 // `procs` is null when the process scan failed. Then the heavy jobs and the controllers are not known.
 // `loops`: the fast-fail loops of the main checkout's results (tools/fail-loops.ts); null when they were not read.
 // `progress`: the game progress of the main checkout's records (tools/progress.ts); null when it was not read.
@@ -109,7 +109,7 @@ export function scriptsOf(commandLine:string):string[]{
 function checkoutLine(label:string,c:Checkout,now:number):string{
     const against=c.behind==null?'origin/master not known':`${c.behind} behind, ${c.ahead} ahead of origin/master`;
     const fetched=c.fetchedAt==null?'never fetched':`fetched ${age(now-c.fetchedAt)} ago`;
-    return `${label} ${c.branch} @ ${c.head}, ${c.dirty} changed files, ${against} (${fetched}), SDK patch ${c.patch}`;
+    return `${label} ${c.branch} @ ${c.head}, ${c.dirty} changed files, ${against} (${fetched}), SDK ${c.sdk}`;
 }
 
 export function nowLines(state:DashState|null,local:Local,now:number):string[]{
@@ -338,28 +338,25 @@ async function readCheckoutAsync(path:string):Promise<Checkout>{
         const r=await spawnText(['git','-C',path,...args]);
         return r.exitCode===0?r.stdout.trim():null;
     };
-    const vendor=join(path,'vendor','rs-sdk');
-    const hasVendor=existsSync(join(vendor,'package.json'));
-    const [countsRaw,gitPathsRaw,branch,head,dirtyRaw,patchOk]=await Promise.all([
+    const hasVendor=existsSync(join(path,'vendor','rs-sdk','package.json'));
+    const [countsRaw,gitPathsRaw,branch,head,dirtyRaw,sdkPin,sdkHead]=await Promise.all([
         git('rev-list','--left-right','--count','HEAD...origin/master'),
         git('rev-parse','--path-format=absolute','--git-common-dir','--git-path','FETCH_HEAD'),
         git('rev-parse','--abbrev-ref','HEAD'),
         git('rev-parse','--short','HEAD'),
         git('status','--porcelain'),
-        hasVendor
-            ?(async()=>{try{const p=Bun.spawn(['git','-C',vendor,'apply','--check','-R',join(path,'patches','rs-sdk-working.patch')],{stdout:'ignore',stderr:'ignore',windowsHide:true});return await p.exited===0;}catch{return false;}})()
-            :Promise.resolve(false),
+        git('rev-parse','HEAD:vendor/rs-sdk'),
+        git('-C','vendor/rs-sdk','rev-parse','HEAD'),
     ]);
     const counts=countsRaw?.split(/\s+/).map(Number);
     // A fetch writes FETCH_HEAD in the git folder of the worktree that ran it. Any of them moves origin/master.
     const [common,worktreeFetch]=gitPathsRaw?gitPathsRaw.split(/\r?\n/):[];
     const fetched=[worktreeFetch,common&&join(common,'FETCH_HEAD')]
         .filter((f):f is string=>!!f&&existsSync(f)).map(f=>statSync(f).mtimeMs);
-    const patch=!hasVendor?'no vendor/rs-sdk':patchOk?'applied':'not applied';
     return {path,branch:branch??'?',head:head??'?',
         dirty:(dirtyRaw??'').split('\n').filter(Boolean).length,
         ahead:counts?.[0]??null,behind:counts?.[1]??null,
-        fetchedAt:fetched.length?Math.max(...fetched):null,patch};
+        fetchedAt:fetched.length?Math.max(...fetched):null,sdk:!hasVendor?'missing':sdkHead===sdkPin?'at its pin':'not at its pin'};
 }
 
 export function isPortUnbound(port:number):boolean{

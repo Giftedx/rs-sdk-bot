@@ -163,7 +163,8 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(setupAction).toContain('actions/cache/restore@');
     expect(setupAction).toContain('route-static-v1');
     expect(setupAction).toContain('route-legs-v3');
-    expect(setupAction).toContain('bun tools/pack-cache-key.ts');
+    // The packed game content depends on the SDK commit alone.
+    expect(setupAction).toContain('key=engine-pack-v4-${{ runner.os }}-$(git rev-parse HEAD:vendor/rs-sdk)');
     expect(setupAction).not.toContain('github.run_id');
     expect(yml).not.toMatch(/route-static-v1[^\n]*github\.run_id/);
 
@@ -177,9 +178,9 @@ test('ci.yml caches Bun/route/pack across setup-practice, measure, route-key-par
     expect(measureSection).not.toMatch(/\.practice\/deliveries\/\*\*|\.practice\/deliveries\/[^\n]*\.(sav|sqlite|ts)\b/);
 
     const paritySection = /\n  route-key-parity:[\s\S]*?(?=\n  \w[\w-]*:)/.exec(yml)?.[0] ?? '';
-    expect(paritySection).toContain('tools/checkout-sdk.ts --sparse --apply-patch --install');
+    expect(paritySection).toContain('tools/checkout-sdk.ts --sparse --install');
     expect(paritySection).toContain('route-static-v1');
-    expect(paritySection).not.toContain('pack-cache-key.ts');
+    expect(paritySection).not.toContain('engine-pack');
 });
 
 // setup-practice separates immutable static route caches (route-static-v1: snapshot + area labels) from rolling walk

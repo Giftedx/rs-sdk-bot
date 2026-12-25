@@ -427,7 +427,7 @@ any other case.
   waited 40-100 ms for each tick; a client held a tick 9 ms at the median and 24 ms at the 90th percentile).
 - One unpack of the game archives for all clients of a process (`bunzip2` in `webclient/src/io/JagFile.ts`, a third
   of the worker's CPU time) gave no gain outside the noise: 34 s against 35-36 s for the batch. It is not in the
-  vendor patch.
+  SDK.
 - The wait of a tick is the clients of one worker process: they share one thread, and each held a tick 12 to 20 ms
   behind the others (`SIM_ACK_FILE`). With 16 clients in one process the engine waits 54 ms for each tick; with the
   pairs in 8 processes (`SPAR_PROCS=8`) it waits 12 ms. `extra:spar-x8`, seed 1: 89 s in one process, 64 s in 4, 54 s

@@ -7,14 +7,14 @@ import { hasStopFile } from '../../../core/src/practice-paths';
 import { spawnSyncTimed } from '../../../core/src/proc';
 import { RECOVERY_SCRIPT } from '../../../core/src/session-recovery-permit';
 import { cachedReleaseFiles } from '../../../core/src/worker-release';
+import { moveSdk } from '../../../core/src/worktree-setup';
 import { fetchMaster, GIT_TIMEOUT_MS, gitIn, LS_MASTER, masterCommit, nonInteractiveGitEnv, ORIGIN_MASTER, type Git } from '../git';
 import { applyUpdate } from './adopt';
 import { gitHash, importClosure, mergedDeliveryCopies, mergeText, readCheckout, readRebased, rebasableDeliveryEdits, REBASED_FILE } from './inspect';
-import { coordinatorHolds, LIVE_SERVER, liveRuns, planUpdate, releaseClosure, type LiveRunsOptions } from './plan';
-import { few } from './inspect';
+import { coordinatorHolds, LIVE_SERVER, liveRuns, planUpdate, releaseClosure, vendorWait, type LiveRunsOptions } from './plan';
 import { clearPendingUpdate, readPendingUpdate, renewedPendingUpdate, writePendingUpdate } from './pending';
 import { routeCodeChanged, startRoutePrewarm } from './prewarm';
-import { gitlinkAt, moveVendor, patchCollisions, planGitlinkMove, resetVendor, SDK, SDK_PATCH, vendorExact, vendorReleaseFiles, vendorState } from './vendor';
+import { gitlinkAt, planSdkMove, SDK } from './vendor';
 
 export const DAEMONS: Record<string, string[]> = {
     swarm: ['scripts/swarm.ts'],
@@ -43,34 +43,6 @@ export function daemonFiles(name: string, starts: readonly string[], root: strin
 export function reloadsFor(incoming: readonly string[], closures: Readonly<Record<string, readonly string[]>>): string[] {
     const changed = new Set(incoming);
     return Object.keys(closures).filter(name => closures[name]!.some(f => changed.has(f))).sort();
-}
-
-// Worker release files that moveVendor/resetVendor will touch on disk, including patched files stripped and reapplied
-// across a gitlink checkout or patch reset even when their patch hunk itself is unchanged.
-export function plannedVendorRelease(input: {
-    resets: boolean;
-    oldPatch: string;
-    nextPatch: string;
-    link?: { ok: true; release: readonly string[] } | null;
-    linkPatch: string;
-    linkNextPatch?: string;
-    trees?: readonly string[];
-}): string[] {
-    const out = new Set<string>();
-    const addPatch = (patch: string) => {
-        if (!patch) return;
-        for (const f of vendorReleaseFiles('', patch, input.trees)) out.add(f);
-    };
-    if (input.resets) {
-        addPatch(input.oldPatch);
-        addPatch(input.nextPatch);
-    }
-    if (input.link?.ok) {
-        for (const f of input.link.release) out.add(f);
-        addPatch(input.linkPatch);
-        addPatch(input.linkNextPatch ?? '');
-    }
-    return [...out].sort();
 }
 
 // One update of a checkout at a time: the fleet agent answers each merge, and a person or an agent often starts an
@@ -185,26 +157,15 @@ function landMaster({ root, env, log, finish, cannotLand, spawnSync, dry, told }
             { head: show('HEAD'), target: show(target), local: path => { try { return readFileSync(join(root, path), 'utf8'); } catch { return null; } } }, mergeText) : new Map();
         const checkout = { ...read, dirty: marked.map(d => rebases.has(d.path) ? { ...d, rebase: rebases.get(d.path)!.text } : d) };
         const holds = () => coordinatorHolds(root, c => workspaceRoot(root, c));
-        const patchMoves = checkout.incoming.includes(SDK_PATCH);
-        const sdk = patchMoves ? vendorExact(root) : null;
-        const oldPatch = sdk === 'applied' ? readFileSync(join(root, SDK_PATCH), 'utf8') : '';
-        const shown = sdk === 'applied' || sdk === 'clean' ? git('show', `${target}:${SDK_PATCH}`) : null, nextPatch = shown?.ok ? shown.out + '\n' : '';
-        const inTheWay = shown ? patchCollisions(root, oldPatch, nextPatch) : [];
-        const resets = shown !== null && !inTheWay.length;
-        // A pin change moves vendor/rs-sdk itself after the pull (moveVendor), so its gitlink is no local edit.
-        const linkMoves = checkout.incoming.includes(SDK);
-        const linkState = linkMoves ? (sdk ?? vendorExact(root)) : null;
-        const link = linkMoves ? planGitlinkMove(gitIn(join(root, SDK)), gitlinkAt(git, 'HEAD'), gitlinkAt(git, target), linkState) : null;
-        if (link && !link.ok) return finish(`RESULT ok live-update wait: ${link.reason} (behind ${checkout.behind})`);
-        const linkPatch = link?.ok && linkState === 'applied' ? readFileSync(join(root, SDK_PATCH), 'utf8') : '';
-        const linkNextPatch = link?.ok
-            ? (patchMoves ? nextPatch : existsSync(join(root, SDK_PATCH)) ? readFileSync(join(root, SDK_PATCH), 'utf8') : '')
-            : '';
-        if (link?.ok) checkout.dirty = checkout.dirty.filter(d => d.path !== SDK);
-        const vendorRelease = plannedVendorRelease({ resets, oldPatch, nextPatch, link, linkPatch, linkNextPatch });
+        // vendor/rs-sdk follows its pin. A pass with no new commit also moves an SDK that an earlier pass could not move.
+        const sdkGit = gitIn(join(root, SDK)), sdkMoves = checkout.incoming.includes(SDK);
+        const sdk = existsSync(join(root, SDK, '.git')) && (sdkMoves || !checkout.behind) ? planSdkMove(sdkGit, gitlinkAt(git, checkout.behind ? target : 'HEAD')) : null;
+        if (sdkMoves && sdk?.ok === false) return finish(`RESULT ok live-update wait: ${sdk.reason} (behind ${checkout.behind})`);
+        // The move comes after the pull, so the gitlink of the SDK is no local edit.
+        if (sdkMoves) checkout.dirty = checkout.dirty.filter(d => d.path !== SDK);
         const liveOpts: LiveRunsOptions | undefined = env.FLEET_DIR ? { fleetDir: resolve(env.FLEET_DIR) } : undefined;
         const runs = () => liveRuns(root, LIVE_SERVER, releaseClosure(root), Date.now(), liveOpts);
-        const plan = planUpdate({ ...checkout, branch: branch.out, vendorRelease, ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
+        const plan = planUpdate({ ...checkout, branch: branch.out, vendorRelease: sdk?.ok ? sdk.release : [], ...(checkout.behind ? { ...holds(), liveRuns: runs() } : { holds: [], heldFiles: [] }) });
         if (!dry) {
             if (plan.action === 'wait' && plan.drain?.length) {
                 const head = git('rev-parse', target);
@@ -212,18 +173,16 @@ function landMaster({ root, env, log, finish, cannotLand, spawnSync, dry, told }
                 writePendingUpdate(root, renewedPendingUpdate(readPendingUpdate(root, now), { at: now, target: head.ok ? head.out : target, files: plan.drain, others: plan.others ?? [] }));
             } else clearPendingUpdate(root);
         }
-        if (plan.action === 'none' && plan.reason === 'current') {
-            const state = vendorState(root), held = holds();
-            if (state === 'clean' && !dry && !held.holds.length && !held.qualifications.length) {
-                const live = vendorReleaseFiles('', readFileSync(join(root, SDK_PATCH), 'utf8')).length ? runs() : [];
-                if (live.length) return finish(`RESULT ok live-update vendor: the SDK patch waits for the live run of ${live[0]!.name}`);
-                const apply = gitIn(join(root, SDK))('apply', join(root, SDK_PATCH));
-                return finish(apply.ok ? `RESULT ok live-update vendor: applied the SDK patch to ${SDK}` : `RESULT fail live-update vendor: ${apply.out.slice(0, 200)}`, apply.ok ? 0 : 1);
-            }
-            if (state === 'other') return finish(`RESULT ok live-update vendor: ${SDK} does not hold the SDK patch of this commit; bun tools/worktree-setup.ts --reset-vendor restores it`);
+        if (sdk && plan.action === 'none') {
+            if (!sdk.ok) return finish(`RESULT ok live-update vendor: ${sdk.reason}`);
+            const wait = holds().holds[0] ?? vendorWait(sdk.release, sdk.release.length ? runs() : []);
+            if (wait) return finish(`RESULT ok live-update wait: ${wait}`);
+            if (dry) return finish(`RESULT ok live-update dry: would move ${SDK} to ${sdk.to.slice(0, 9)}`);
+            const move = moveSdk(sdkGit, sdk.to);
+            return finish(`RESULT ${move.ok ? 'ok' : 'fail'} live-update vendor: ${move.ok ? `moved to ${sdk.to.slice(0, 9)}` : move.detail}`, move.ok ? 0 : 1);
         }
         if (plan.action !== 'update') return finish(`RESULT ok live-update ${plan.action}: ${plan.reason}${plan.action === 'wait' ? ` (behind ${checkout.behind})` : ''}`);
-        if (dry) return finish(`RESULT ok live-update dry: would move ${checkout.behind} commits, ${checkout.incoming.length} files, adopt ${plan.adopt.length}${patchMoves ? (resets ? `, apply the SDK patch to ${SDK}` : `, keep ${SDK} as it is`) : ''}`);
+        if (dry) return finish(`RESULT ok live-update dry: would move ${checkout.behind} commits, ${checkout.incoming.length} files, adopt ${plan.adopt.length}${sdk?.ok ? `, move ${SDK} to ${sdk.to.slice(0, 9)}` : ''}`);
         const from = git('rev-parse', '--short', 'HEAD').out;
         // The merge that waited longest: `lag` in the result line is the time from it to the end of this update.
         const merges = git('log', '--format=%ct', `HEAD..${target}`), oldest = merges.ok ? Math.min(...merges.out.split('\n').map(Number)) : NaN;
@@ -246,10 +205,9 @@ function landMaster({ root, env, log, finish, cannotLand, spawnSync, dry, told }
         writeLiveUpdate(root, mark);
         // New route code or data: the slow walks of the last day are planned again in the background (prewarm.ts).
         if (routeCodeChanged(checkout.incoming, root) && startRoutePrewarm(root, env)) log('LIVE_UPDATE route prewarm started (.practice/route-prewarm/run.log)');
-        const vendor = link?.ok ? moveVendor(root, linkPatch, link.to) : !patchMoves || sdk === null ? null : resets ? resetVendor(root, oldPatch)
-            : { ok: true, detail: inTheWay.length ? `kept: ${few(inTheWay)} in ${SDK} is in the way of the new SDK patch` : `kept: ${SDK} has edits that are not the SDK patch` };
-        const note = !vendor ? '' : !vendor.ok ? ` vendor=FAILED ${vendor.detail}` : ` vendor=${vendor.detail || 'patched'}`;
+        const move = sdk?.ok ? moveSdk(sdkGit, sdk.to) : null;
+        const note = !move || !sdk?.ok ? '' : move.ok ? ` vendor=moved to ${sdk.to.slice(0, 9)}` : ` vendor=FAILED ${move.detail}`;
         const times = `${Number.isFinite(oldest) ? ` lag=${Math.round(Date.now() / 1000 - oldest)}s` : ''} fetch=${fetched.seconds === null ? 'none' : `${fetched.seconds.toFixed(1)}s`}`;
-        return finish(`RESULT ${vendor && !vendor.ok ? 'fail' : 'ok'} live-update moved ${from}..${to} files=${checkout.incoming.length} adopted=${plan.adopt.length} reload=${reload.join(',') || 'none'}${times}${note}`, vendor && !vendor.ok ? 1 : 0);
+        return finish(`RESULT ${move?.ok === false ? 'fail' : 'ok'} live-update moved ${from}..${to} files=${checkout.incoming.length} adopted=${plan.adopt.length} reload=${reload.join(',') || 'none'}${times}${note}`, move?.ok === false ? 1 : 0);
     } catch (error) { return finish(`RESULT fail live-update ${String(error).slice(0, 300)}`, 1); }
 }

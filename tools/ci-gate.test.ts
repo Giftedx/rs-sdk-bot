@@ -3,11 +3,11 @@ import {existsSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {gateSteps,statusBody,checkoutProblem,localSteps,partSteps,postScopeProblem,skipArgs,skipSteps,parallelCheckOrder,runParallelChecks} from './ci-gate';
 
-test('a posted status needs the SDK patch and no changed or untracked files',()=>{
- expect(checkoutProblem('',true,true)).toBeNull();
- expect(checkoutProblem('?? scripts/new-helper.ts\n',true,true)).toContain('scripts/new-helper.ts');
- expect(checkoutProblem(' M scripts/a.ts\n',true,false)).toBeNull();
- expect(checkoutProblem('',false,false)).toContain('rs-sdk-working.patch');
+test('a posted status needs no changed or untracked files',()=>{
+ expect(checkoutProblem('',true)).toBeNull();
+ expect(checkoutProblem('?? scripts/new-helper.ts\n',true)).toContain('scripts/new-helper.ts');
+ expect(checkoutProblem(' M vendor/rs-sdk\n',true)).toContain('vendor/rs-sdk');
+ expect(checkoutProblem(' M scripts/a.ts\n',false)).toBeNull();
 });
 
 test('the gate runs exactly the workflow\'s one-line bun checks from the linux job, with resolved env',()=>{
