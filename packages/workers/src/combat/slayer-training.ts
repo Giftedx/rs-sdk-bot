@@ -1689,7 +1689,8 @@ async function bankSpareKit(s: Session, name: SlayerTaskName, walk: Walk, stop: 
 /** Free slots for two ropes and the pass stack; the shop check counts two passes as two slots. */
 const KALPHITE_SPARE_SLOTS = 4;
 
-/** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 40 Hitpoints. */
+/** With `poison`, a poisoned account drinks a dose at the end of the trip: the way back to the camp costs about 30 Hitpoints.
+ *  Case extra:slayer-crawlers-poisoned-trip. */
 export async function slayerSupplies(s: Session, name: SlayerTaskName, walk: Walk, stop: () => boolean, left = 12, poison?: PoisonState) {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
