@@ -3945,7 +3945,7 @@ export async function runEntranaGlass(
                 }
             }
             // The glass of an earlier load is blown on the way. A batch that the buckets hold takes one load.
-            const walkLoad: typeof walkLocal = (to, tol, stopEarly) =>
+            const walkLoad: typeof walkLocal = (to, tol = 1, stopEarly) =>
                 held(1775) > 0 && !blowsDone() && fastLevelUp() ? walkWhileBlowingAndDropping(to, tol, stopEarly, false) : walkLocal(to, tol, stopEarly);
             const moreLoads = () => o.seaweedBatch > o.bucketCount && held(1781) > 0 && (!blowsDone() || needReserveGlass()) && !over();
             for (let left = activeBatch, load = 0; load === 0 || (left > 0 && moreLoads()); load++) {
