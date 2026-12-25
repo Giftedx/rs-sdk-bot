@@ -354,7 +354,8 @@ const TBWT_ARROWS = 15;
  * and the hobgoblins in melee. The monkey dodges each melee hit but no arrow (quest_tbwt/scripts/monkey.rs2), so the owned
  * bow kills it. Without a bow, 12 casts of Fire Strike do. The staff of fire gives each fire rune, and the tinderbox burns
  * the bones when no nature rune is owned. No shop of Karamja sells a rune: a rune that the account lacks there ends the
- * sweep with "no seller within 800 tiles". `stock` is the pack and the bank.
+ * sweep with "no seller within 800 tiles". `stock` is the pack and the bank. Benches: extra:tbwt-few-runes-bow and
+ * extra:tbwt-few-runes-strikes.
  */
 export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: readonly Item[], worn: readonly Item[], ranged: number): Map<number, number> {
     const out = new Map(base);

@@ -1074,7 +1074,7 @@ test('Tai Bwo Wannai Trio takes no rune that the account lacks: the bow, the sta
     expect(kit([[884, 353]], [[841, 1], [884, 9]])).toEqual([[233, 1], [884, 6]]);
 
     // No bow, too few arrows or a low Ranged level: 12 Fire Strikes, and the staff gives their fire runes.
-    const strikes = [[233, 1], [556, 24], [558, 12], [1387, 1]];
+    const strikes: [number, number][] = [[233, 1], [556, 24], [558, 12], [1387, 1]];
     expect(kit([[558, 14], [556, 156], [554, 79], [1387, 1]])).toEqual(strikes);
     expect(kit([[558, 14], [556, 156], [1387, 1], [841, 1], [884, 5]])).toEqual(strikes);
     expect(kit(seed8, [], 39)).toEqual(strikes);
