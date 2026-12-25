@@ -135,7 +135,7 @@ export async function fletchUnlock(s: Session, level = 10, cap = 400) {
         }
         if ((still || goal !== to) && cheb(here, to) > 0) await s.sdk.sendWalk(to.x, to.z);
         goal = to;
-        const button = enough ? (n > 1 ? 'make5_a' : 'make1_a') : cutOnWalk(tiles, n - 1, chained);
+        const button: ReturnType<typeof cutOnWalk> = enough ? (n > 1 ? 'make5_a' : 'make1_a') : cutOnWalk(tiles, n - 1, chained);
         chained = false;
         if (!button) { await waitTicks(s, 1); continue; }
         await knife(button);

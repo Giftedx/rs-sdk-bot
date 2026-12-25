@@ -8,7 +8,6 @@ import { openQuest } from './quest-lib';
 import type { Session } from '../../packages/core/src/inprocess';
 import {waitUntil} from '../../packages/core/src/ticks';
 import {leaveGhostBasement,retainedGhostSkull,takeLumbridgeKnife,takesLumbridgeKnife} from '../../packages/workers/src/quest/helpers';
-import {towerLogsStop,urhneyGlovesStop} from '../../packages/workers/src/quest/passing-stops';
 import {questFlags} from '../../packages/core/src/quest-status';
 import {readSkullResume,validateSkullResume,SKULL_WAIT_TICKS} from '../ghost-skull-entry';
 
@@ -39,6 +38,8 @@ const ONION = 1957;
 export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, options: { aereckOnly?: boolean; onionFirst?: boolean; knife?: boolean; gloves?: boolean; logs?: boolean } = {}) {
     let questDone = false;
     const off = q.s.onTick(() => { if (q.msgCount(/quest complete/i) > 0) questDone = true; });
+    // The stops bring the gather code, which a run without them does not load. The load starts here and ends before the first stop.
+    const stops = options.gloves || options.logs ? import('../../packages/workers/src/quest/passing-stops') : undefined;
     try {
     const inBasement = () => (q.pos()?.worldZ ?? 0) > 9000;
     // Line 139 of restless_ghost.rs2 runs strictly after %prieststart = ^priest_spoken_ghost at line 138.
@@ -94,7 +95,7 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
         if (!q.near(3234, 3157, 6)) await q.walk('to urhney', [{ x: 3234, z: 3157, tol: 6 }]);
         await q.openDoor('urhney door', 3234, 3156);
         // GHOST_ROUTE_GLOVES=1: the leather gloves of Witch's House lie in this hut.
-        if (options.gloves) await urhneyGlovesStop(q);
+        if (options.gloves) await (await stops)?.urhneyGlovesStop(q);
         await q.talk('urhney', /^father urhney$/i, [/father aereck sent me/i, /got a ghost haunting/i], () => q.has(ITEM.amulet), URHNEY, 60, true, URHNEY_PLAN);
     }
     q.milestone(2);
@@ -116,7 +117,7 @@ export async function executePriest(q: Awaited<ReturnType<typeof openQuest>>, op
     await q.openDoor('tower north door', 3109, 3166);
     await q.openDoor('tower inner door', 3107, 3162);
     // GHOST_ROUTE_LOGS=1: three logs of Tree Gnome Village lie beside the ladder.
-    if (options.logs) await towerLogsStop(q);
+    if (options.logs) await (await stops)?.towerLogsStop(q);
     await q.climb('ladder down', () => q.locAt(LADDER_TOP.x, LADDER_TOP.z) ?? LADDER_TOP, /climb-down/i, inBasement);
     await q.dash('corridor', 3109, 9560, 7);
     await q.openDoor('skull door', 3111, 9559);
