@@ -1620,6 +1620,9 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
 /**
  * A change of rows that one account's order plays (ironman-seeds.json `cuts`). An order without cuts keeps every row, so a
  * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
+ * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row shoots its
+ * monkey and leaves the bow in the hand, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need a blade
+ * (hosted runs 51764164067 and 51764167670).
  */
 export interface OrderCut {
     /** Quests that another row plays. They stand before the SKILLS_FIRST_MOVES of the same row and replace a move of the same quest. */
@@ -1647,8 +1650,12 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // The Fremennik Trials wait for Throne of Miscellania, the one row that needs them. Laps of the Wilderness course on
     // the way from Lundail give the Agility XP in about an eighth of the ticks.
     'trials-late': {
-        moves: [{ quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late',
-            xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) }],
+        moves: [
+            { quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true,
+                xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) },
+            // Its ship leaves from Rellekka, where the Trials end.
+            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true },
+        ],
         rows: { 'magic-alch-lundail': row => ({ ...moreXp('agility', TRIALS_XP)(row),
             setupTicks: { ...row.setupTicks!, floor: row.setupTicks!.floor + WILD_LAPS_TICKS, realistic: row.setupTicks!.realistic + WILD_LAPS_TICKS } }) },
     },
@@ -1656,14 +1663,14 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     // Catcher, so both wait. The alch row casts for the Magic XP of Horror, and the bow hunt and the camp give the Ranged XP.
     'horror-scorpion-late': {
         moves: [
-            { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', xp: { strength: 165_625 } },
-            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
+            { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { strength: 165_625 } },
+            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
         ],
     },
     // Big Chompy Bird Hunting is the one quest before Hero's Quest that needs Ranged 30. An order with this cut plays
     // ranged-30-unlock after Ranged 99, where the row skips itself.
     'chompy-late': {
-        moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
+        moves: [{ quest: 'Big Chompy Bird Hunting', qp: 2, ticks: 1_127, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { ranged: 18_375, fletching: 6_550, cooking: 36_750 } }],
         rows: { 'qp-mid-skilling': ({ minLevel: { ranged, ...minLevel } = {}, ...row }) => ({ ...row, minLevel, requires: row.requires?.filter(id => id !== 'ranged-30-unlock') }) },
     },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),

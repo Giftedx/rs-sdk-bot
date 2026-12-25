@@ -126,8 +126,9 @@ describe('the cuts of an account order', () => {
         const cuts = ['trials-late', 'pirate-early'];
         expect(texts('qp-frem-ikov-misc', cuts).filter(t => t.includes('viking'))).toEqual([]);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
-        expect(at('sweep viking')).toBeGreaterThan(-1);
-        expect(at('sweep misc')).toBeGreaterThan(at('sweep viking'));
+        // The Trials end in Rellekka, where the ship of the Throne leaves. Tai Bwo Wannai Trio leaves a bow in the hand.
+        expect(['prep.ts sharks', 'sweep viking', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3]);
+        expect(at('sweep tbwt')).toBe(mid.length - 1);
         expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
         expect(lateQuests(NEXT, [])).toEqual([]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!);
@@ -152,7 +153,7 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-frem-ikov-misc', cuts).some(t => /horror/.test(t))).toBe(false);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
         // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the nails and the ring come before the walk north.
-        expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([4, 5, 6, 7, 9]);
+        expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
         expect(trip).not.toHaveProperty('RUNES_IF_FUNDED');

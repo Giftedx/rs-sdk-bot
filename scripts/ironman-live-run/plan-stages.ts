@@ -1527,7 +1527,7 @@ function stepSetting(spec: StepRow, script: string, setting: string): StepRow {
 /** The quests that the cuts of an order move past Legends' Quest. The rows before it wait for a level 99, so the XP of these comes too late to count. */
 export function lateQuests(order: readonly string[], cuts: readonly string[]): string[] {
     const legends = order.indexOf('legends-quest'), tables = questMoves(order);
-    return questMoves(order, cuts).filter(m => !tables.includes(m) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
+    return questMoves(order, cuts).filter(m => !tables.some(t => t.quest === m.quest && t.to === m.to) && order.indexOf(m.from) < legends && order.indexOf(m.to) > legends).map(m => m.quest);
 }
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
