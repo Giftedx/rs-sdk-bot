@@ -9,13 +9,12 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { legFrom, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
+import { legFrom, REGICIDE_RESERVED_FOOD, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
 import {
     LEG,
     REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
     REGICIDE_CATAPULT_WAIT_TICKS,
     REGICIDE_FOOD,
-    REGICIDE_RESERVED_FOOD,
     RETURN_SUPPLY,
     ambushBusy,
     crossingRecoveryTicks,

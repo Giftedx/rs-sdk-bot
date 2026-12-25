@@ -33,6 +33,7 @@ import {
     prepHandle,
     questPrepStage,
 } from '../../packages/workers/src/quest/prep-utils';
+import { REGICIDE_RESERVED_FOOD } from '../../packages/workers/src/quest/regicide-place';
 import { regicideHeld, regicideMade, regicideSpent } from '../../packages/workers/src/quest/resume';
 import { canSlashLundail, acquireCosmicRunes, lundailCoinNeed, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
@@ -850,6 +851,7 @@ export async function runRegicidePrep(account?: string, existingSession?: Sessio
         cap: Number(process.env.CAP ?? 20000),
         eatAt: 50,
         food: [...FOOD_TIERS],
+        reservedFood: REGICIDE_RESERVED_FOOD,
         ...(account ? { name: account } : {}),
         session,
         ownsSession: !existingSession,

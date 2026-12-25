@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { QUEST_RESUME, resumeStart } from '../src/quest/resume';
 import { passStep, passTakes, PASS_STEPS, type PassStep } from '../src/quest/upass-resume';
-import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicidePart, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
+import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart, type TirannwnArea } from '../src/quest/regicide-place';
 
 const tile = (x: number, z: number, level = 0) => ({ x, z, level });
 const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
@@ -101,6 +101,12 @@ describe('Regicide goes on where the account stands', () => {
         for (const [stage, t, on] of rows) expectPart(stage, t, holding(), on ? 'tirannwn 1' : undefined);
         // Falador, after the logout spell of an earlier stop.
         expectPart(10, tile(2964, 3378), holding(I.tar, I.sulphurDust, I.cloth), undefined);
+    });
+    test('a still that a logout emptied sends the run to the prep for new coal', () => {
+        const left = [I.limeDust, I.tar, I.barrel, I.sulphurDust, I.cloth, I.rabbit], coal = (n: number) => Array.from({ length: n }, () => I.coal);
+        expectPart(11, tile(2927, 3211), holding(...left, ...coal(1)), undefined);
+        expectPart(11, tile(2927, 3211), holding(...left, ...coal(STILL_COAL)), 'falador');
+        expectPart(11, tile(2927, 3211), holding(...left.filter(id => id !== I.barrel)), 'falador');
     });
     test('at stage 11 the parts of the bomb go to the still and the bomb goes back to the catapult', () => {
         const parts = [I.limestone, I.pestle, I.pot, I.tar, I.sulphurDust, I.cloth], bomb = [I.fused, I.rabbit];

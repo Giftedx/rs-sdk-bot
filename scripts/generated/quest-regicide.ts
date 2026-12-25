@@ -30,7 +30,7 @@ import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, pitTop, regicidePart, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, legFrom, pitTop, REGICIDE_RESERVED_FOOD, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -96,12 +96,6 @@ export const REGICIDE_FOOD: readonly number[] = [385, 379, 373, 365, 361, 329, 3
 // (~17t) before inv_del(regicide_barrel_lid_fused), and :594-597 runs p_teleport(2183,3185) + p_delay(3) (4 delayed ticks).
 export const REGICIDE_CATAPULT_WAIT_TICKS = 24;
 export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
-
-// The cooked rabbit is the lazy guard's quest item. The quest sustain also eats it as fallback food (heal 5), and it
-// takes the first fitting food in slot order: the rabbit cooked from a Tirannwn kill sits before the Falador sharks.
-// An eaten rabbit leaves the guard's rabbit bit clear, and the catapult only gives "Oi! Don't mess with that."
-// (quest_regicide.rs2:500-503).
-export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [ITEM.rabbit]: 1 };
 
 // Refill after the still frees the coal slots. Keep room for cloth, orbs and badges.
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
@@ -742,7 +736,7 @@ try {
         // Store the pestle during the Falador pass for the next quest's herb preparation.
         await drop('limestone', [ITEM.limestone]);
         // A run that goes on past the bank holds what the bank gives.
-        const banked = part === 'falador' && (!needNaphtha || q.cnt(ITEM.coal) >= 7) && q.has(ITEM.rope) && held(ITEM.rabbit, ITEM.rawRabbit);
+        const banked = part === 'falador' && (!needNaphtha || q.cnt(ITEM.coal) >= STILL_COAL) && q.has(ITEM.rope) && held(ITEM.rabbit, ITEM.rawRabbit);
         if (!banked) {
             if (q.inv().length < 28 && (q.s.sdk.getEquipment?.() ?? []).some((e: any) => e?.slot === 3)) {
                 await q.s.direct({ type: 'useEquipmentItem', slot: 3, optionIndex: 1, reason: 'SDK' });
@@ -769,7 +763,7 @@ try {
             await closeBankChecked(prepHandle(q));
             if (q.st()?.bank?.isOpen) await q.fail('Falador bank stayed open');
         }
-        if ((needNaphtha && q.cnt(ITEM.coal) < 7) || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
+        if ((needNaphtha && q.cnt(ITEM.coal) < STILL_COAL) || !q.has(ITEM.rope) || (!q.has(ITEM.rabbit) && !q.has(ITEM.rawRabbit))) await q.fail(`bank items coal=${q.cnt(ITEM.coal)}`);
         q.milestone('bank');
         // 7. Cook raw rabbit at Rimmington range if Falador bank had no cooked rabbit, then the chemist's still.
         if (q.has(ITEM.rabbit)) {
@@ -788,6 +782,8 @@ try {
             await q.walk('to still', [{ x: 2927, z: 3211, tol: 1 }]);
         }
         const click = (com: number) => q.s.direct({ type: 'clickComponent', componentId: componentId(`regicide_still:com_${com}`), reason: 'SDK' });
+        // A logout empties the still: the tar and the burnt coal are gone. So a planned stop waits for the naphtha.
+        const still = needNaphtha ? await q.holdStop() : undefined;
         for (let attempt = 0; needNaphtha && attempt < 2 && !q.has(ITEM.naphtha) && q.has(ITEM.tar); attempt++) {
             const t0 = q.s.tick();
             await q.step(`still ${attempt}`, () => q.useOnLoc(ITEM.tar, q.findLoc((l: any) => l.id === STILL.id) ?? STILL), () => msgSince(/add the coal tar to the still/i, t0), 12, 3);
@@ -807,6 +803,8 @@ try {
         }
         if (!held(ITEM.naphtha, ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.fail('no naphtha');
         q.milestone('naphtha');
+        await still?.safePoint();
+        still?.release();
         // 8. The bomb (quest_regicide.rs2:717-788).
         if (!held(ITEM.mixQ, ITEM.lid, ITEM.fused)) await q.step('mix quicklime', () => q.useOnItem(ITEM.limeDust, ITEM.naphtha), () => q.has(ITEM.mixQ), 6, 3);
         if (!held(ITEM.lid, ITEM.fused)) await q.step('mix sulphur', () => q.useOnItem(ITEM.sulphurDust, ITEM.mixQ), () => q.has(ITEM.lid), 6, 3);

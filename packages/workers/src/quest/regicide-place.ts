@@ -10,8 +10,14 @@ const inBox = (t: Tile, [x0, x1, z0, z1]: Box): boolean => t.level === 0 && t.x 
 export const REGICIDE_ITEM = {
     summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214, sulphurDust: 3215,
     barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixQ: 3223, cloth: 3224, rawRabbit: 3226, rabbit: 3228, pestle: 233,
-    pot: 1931, wool: 1759, bow: 841, unlit: 2532, lit: 2533, arrow: 884, tinderbox: 590, rope: 954, spade: 952, law: 563,
+    pot: 1931, wool: 1759, bow: 841, unlit: 2532, lit: 2533, arrow: 884, tinderbox: 590, rope: 954, spade: 952, law: 563, coal: 453,
 } as const;
+// The cooked rabbit is the lazy guard's quest item. A quest session also eats it as fallback food (heal 5), and it takes the
+// first fitting food in slot order: the rabbit cooked from a Tirannwn kill sits before the Falador sharks. An eaten rabbit
+// leaves the guard's rabbit bit clear, and the catapult only gives "Oi! Don't mess with that." (quest_regicide.rs2:500-503).
+export const REGICIDE_RESERVED_FOOD: Readonly<Record<number, number>> = { [REGICIDE_ITEM.rabbit]: 1 };
+/** The coal that one filling of the still burns (quest-regicide.ts COAL_PLAN). */
+export const STILL_COAL = 7;
 // One Falador and two Ardougne teleports. The last one leaves Tirannwn, which has no other way back.
 const TELEPORT_LAWS = 5;
 const I = REGICIDE_ITEM;
@@ -136,7 +142,10 @@ export function regicidePart(stage: number, here: Tile, held: (id: number) => nu
         if (!has(I.fused) || byStill(here)) {
             const parts = (has(I.limeDust, I.mixQ, I.lid, I.fused) || (has(I.quicklime, I.limestone) && all(I.pestle, I.pot)))
                 && has(I.tar, I.naphtha, I.mixQ, I.lid, I.fused) && has(I.sulphurDust, I.lid, I.fused) && has(I.cloth, I.fused);
-            return parts && (area !== undefined || byStill(here)) ? 'falador' : undefined;
+            // A logout empties the still. It leaves an empty barrel and the coal that did not burn, and the bank holds no
+            // more, so the prep mines the rest.
+            const refill = has(I.naphtha, I.mixQ, I.lid, I.fused) || !has(I.barrel) || held(I.coal) >= STILL_COAL;
+            return parts && refill && (area !== undefined || byStill(here)) ? 'falador' : undefined;
         }
         // The lazy guard by the catapult takes the rabbit.
         if (!has(I.rabbit) && area !== 'catapult') return undefined;
