@@ -15,7 +15,8 @@
  // A job in words: who does it, what it does and how far it is. Its id and its chain stand on its own page.
  const JOB_STATE={running:'Runs',pending:'Waits',failed:'Fault',succeeded:'Done'};
  const jobButton=t=>`<button class="op-task" data-op="task" data-value="${E(t.id)}"><div class="op-card-title"><strong>${E(t.account?safeName(t.account):plain(t.capability||t.goal))}</strong>${badge(t.status,JOB_STATE[t.status]||t.status)}</div><p>${E(plain(String(t.detail||t.why||t.capability||t.id).replace(/\s*\(\d+\/h\)$/,'')))}</p><small>${E([t.goal&&t.goal!=='fleet'?plain(t.goal):'',t.finishedAt?'ended '+age(t.finishedAt)+' ago':t.startedAt?'for '+age(t.startedAt):''].filter(Boolean).join(' · '))}</small></button>`;
- function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation));}
+ // A run of the race waits logged out between two stages: its old status is no fault. The list of needs watches the runs.
+ function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation)&&!(b.operation==='active-stale'&&window.atlasRace?.find(S,b.name)));}
  function page(html){return '<div class="op-page">'+html+'</div>';}
  // A side that has said nothing for 7 days is retired, not late (the rule of LEASE_RETIRED_MS in server/state/results.ts).
  const retiredSide=x=>x.at!=null&&S.now-x.at>=7*864e5;
@@ -53,7 +54,8 @@
  const fact=(name,note,end='')=>'<div class="op-dependency"><div>'+name+'<div class="op-diag-meta">'+E(note)+'</div></div>'+end+'</div>';
  const accountLink=name=>'<button data-op="account" data-value="'+E(name)+'">'+E(safeName(name))+'</button>';
  function operations(){
-  const c=S?.coordination||{},cap=S?.capacity,board=S?.scoreboard,all=bots(),playing=all.filter(b=>b.operation==='observed'),attention=issues(),rec=recoveryRows();
+  // The world feed shows who is logged in. Without the feed, a fresh status of the worker is the best sign.
+  const feed=S?.world?.connected===true,c=S?.coordination||{},cap=S?.capacity,board=S?.scoreboard,all=bots(),playing=all.filter(b=>feed?b.inWorld:b.operation==='observed'),attention=issues(),rec=recoveryRows();
   const wild=S?.wilderness||[],rivals=wild.filter(x=>!x.fleet).length,sides=S?.fleetSides?.sides||[],loops=S?.diagnostics?.failLoops||[],leases=S?.diagnostics?.leases||[];
   // A side is late when its data or its controller went silent. After 7 days it is retired.
   const late=new Map([...sides.filter(x=>x.late&&!retiredSide(x)).map(x=>[x.side,x.at?'data '+span(S.now-x.at)+' old':'no data yet']),...leases.filter(l=>l.stale===true&&!l.retired).map(l=>[l.side,'controller silent for '+span(l.ageMs)])]);
@@ -66,7 +68,7 @@
    if(n==null)return;if(!n){none.push(zero);return;}
    tiles.push('<button class="op-kpi'+(bad?' op-kpi-bad':'')+'" data-op="'+op+'" data-value="'+E(value)+'"><b>'+E(n)+'</b><span>'+E(label)+'</span>'+(small?'<small>'+E(small)+'</small>':'')+'</button>');
   };
-  tile(playing.length,'no account plays',playing.length===1?'account plays':'accounts play',some(playing.map(b=>b.name)),'fleet-open','working');
+  tile(playing.length,'no account plays',playing.length===1?'account plays':'accounts play',some(playing.map(b=>b.name)),'fleet-open',feed?'inworld':'working');
   tile(free==null?null:cap.active+' / '+cap.cap,'','bot slots in use',free+' free'+(cap?.queued?' · '+count(cap.queued,'account waits','accounts wait'):''),'open','machine',free===0);
   tile(cap?.freeGB==null?null:cap.freeGB.toFixed(1)+' GB','','of memory is free',cap?.headroomGB==null?'':cap.headroomGB<0?'a new bot waits for '+(-cap.headroomGB).toFixed(1)+' GB':'new bots can use '+cap.headroomGB.toFixed(1)+' GB','open','machine',cap?.headroomGB<0);
   tile(attention.length,'no account needs attention',attention.length===1?'account needs attention':'accounts need attention',some(attention.map(b=>b.name)),'fleet-open','attention',true);

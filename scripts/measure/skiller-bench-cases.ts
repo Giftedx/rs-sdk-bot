@@ -1930,6 +1930,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 329, count: 114 }, { id: 333, count: 139 }, { id: 1231, count: 1 }, { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 },
           { id: 1495, count: 1 }, { id: 1409, count: 1 }, { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }, { id: 2351, count: 117 },
           { id: 564, count: 13 }, { id: 1619, count: 1 }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 1595, count: 1 }] } },
+    // The row of an account that never owned a dragon dagger: its best weapons are an adamant sword, a mithril scimitar and
+    // Excalibur. The row sells the staff of Iban and buys the dagger, with no coin farm. -own-weapon starts at the worker after
+    // the sale of the staff, with no diamond for the market door and too few coins for a rune sword, so it fights the whole row
+    // with what it has. -few-coins owns the dagger and 9,000 coins: the laws and the antipoison come before a mirror shield.
+    ...([['no-dagger', 19_508], ['no-dagger-own-weapon', 15_000], ['few-coins', 9_000]] as const).map(([name, coins]) => [name, coins, name === 'no-dagger'] as const).map(([name, coins, buys]): BenchCase => ({
+      key: 'extra:slayer-row-' + name, script: buys ? 'scripts/ironman-live-run/run-module.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: buys ? ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'] : ['99'], timeoutMs: 1_200_000,
+      pass: (s: string) => /^RESULT ok Slayer .*"level":99/m.test(s) && /^SLAYER_HAND_OVER \{"ok":true/m.test(s) && !/^(PLAN_ROW_FARM|HP_FLOOR escape)/m.test(s) && / weapon=1215 /.test(s) === (name !== 'no-dagger-own-weapon'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2965, z: 3380, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1387, count: 1, slot: 3 }, { id: 3105, count: 1, slot: 10 }], inventory: [],
+        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, ...(buys ? [{ id: 1601, count: 1 }, { id: 1409, count: 1 }] : []), ...(name === 'few-coins' ? [{ id: 1215, count: 1 }] : []), { id: 294, count: 1 }, { id: 1590, count: 1 },
+          { id: 563, count: buys ? 28 : 56 }, { id: 556, count: buys ? 43 : 300 }, { id: 555, count: 59 }, { id: 557, count: 94 }, { id: 554, count: 80 },
+          { id: 329, count: 108 }, { id: 333, count: 129 }, { id: 1287, count: 1 }, { id: 1329, count: 1 }, { id: 35, count: 1 }, { id: 1313, count: 1 },
+          { id: 1731, count: 1 }, { id: 1478, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1063, count: 1 }, { id: 1495, count: 1 }, { id: 1169, count: 1 },
+          { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 413, count: 1 }, { id: 2351, count: 117 }, { id: 564, count: 13 }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 1595, count: 1 }, { id: 177, count: 1 }] },
+    })),
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({
       key: 'extra:slayer-salve-' + key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
@@ -3414,6 +3433,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
+    // The same trip when another miner has emptied the three adamantite rocks: it mines its other ore, waits logged out for
+    // the first rock and still makes the adamant axe.
+    {
+      key: 'extra:steel-nails-12-adamant-axe-bare-rocks',
+      offlineWait: true,
+      script: 'scripts/measure/steel-nails-bare.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3041, z: 9773, level: 0 },
+        skills: { Mining: 70, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+        inventory: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+        bank: [{ id: 995, count: 200 }, { id: 1353, count: 1 }],
+        varps: { 31: 100 },
+      },
+      pass: (s: string) => /^RESULT ok steel-nails-bare \{"axe":"adamant","nails":12,/m.test(s),
+    },
     // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs:
     // with no coins it buys no arrow at Lowe.
     {

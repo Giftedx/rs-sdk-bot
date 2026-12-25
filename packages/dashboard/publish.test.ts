@@ -1,3 +1,4 @@
+import {deflateSync} from 'node:zlib';
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import {createHash,randomBytes} from 'node:crypto';
 import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlinkSync,unlinkSync,utimesSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
@@ -548,27 +549,24 @@ test('clearStaleGitIndexLock removes stale or empty index.lock in repos and work
 
 describe('the packing of the publisher clone',()=>{
  let dir:string,repo:string,lock:string;
- const git=(...args:string[])=>{
-  const r=Bun.spawnSync(['git','-C',repo,...args],{stdout:'pipe',stderr:'pipe',windowsHide:true});
-  if(r.exitCode!==0)throw Error(r.stderr.toString());
-  return r.stdout.toString().trim();
- };
  const packs=()=>{const folder=join(repo,'.git','objects','pack');return existsSync(folder)?readdirSync(folder).filter(n=>n.endsWith('.pack')).length:0;};
  const age=(ms:number)=>{writeFileSync(lock,'');const at=new Date(Date.now()-ms);utimesSync(lock,at,at);};
  beforeAll(()=>{
   dir=mkdtempSync(join(tmpdir(),'dash-pack-'));repo=join(dir,'repo');lock=join(repo,'.git','objects','maintenance.lock');
-  mkdirSync(repo);git('init','-q');git('config','user.name','t');git('config','user.email','t@example.invalid');git('config','commit.gpgsign','false');git('config','core.autocrlf','false');
-  // Each command of git that starts its own cleaning does it at once in this clone.
-  git('config','gc.auto','1');git('config','maintenance.loose-objects.enabled','true');git('config','maintenance.loose-objects.auto','-1');git('config','maintenance.autoDetach','false');
-  for(let i=0;i<PACK_BATCH+20;i++)writeFileSync(join(repo,`f${i}.txt`),`file ${i}\n`);
+  const init=Bun.spawnSync(['git','init','-q',repo],{stdout:'ignore',stderr:'pipe',windowsHide:true});
+  if(init.exitCode!==0)throw Error(init.stderr.toString());
+  // The test writes the loose objects itself, because git needs seconds to add and push so many on a loaded Windows runner.
+  for(let i=0;i<PACK_BATCH+20;i++){
+   const text=Buffer.from(`file ${i}`),raw=Buffer.concat([Buffer.from(`blob ${text.length}`),Buffer.alloc(1),text]);
+   const id=createHash('sha1').update(raw).digest('hex'),folder=join(repo,'.git','objects',id.slice(0,2));
+   mkdirSync(folder,{recursive:true});writeFileSync(join(folder,id.slice(2)),deflateSync(raw));
+  }
  });
  afterAll(()=>{rmSync(dir,{recursive:true,force:true});});
 
- test('a commit of the publisher does not start the cleaning of git',async()=>{
-  const remote=join(dir,'remote.git');
-  Bun.spawnSync(['git','init','-q','--bare',remote],{windowsHide:true});git('remote','add','origin',remote);
-  expect(await pushSingleCommit(repo,'site','state')).toBe('pushed');
-  expect(packs()).toBe(0);
+ test('each command of the publisher tells git not to clean by itself',async()=>{
+  // With this setting, git starts no cleaning after a commit, a fetch or a pull.
+  expect(await run(['git','config','--get','maintenance.auto'],dir)).toEqual({ok:true,out:'false'});
  });
  test('a fresh lock blocks the packing and stays',async()=>{
   age(10_000);
@@ -586,10 +584,10 @@ describe('the packing of the publisher clone',()=>{
   expect(packs()).toBe(1);
   expect(existsSync(lock)).toBe(false);
  });
- test('a run that ends with an error leaves no lock',async()=>{
-  // A limit of 1 ms stops the run, as the normal limit does on a loaded PC.
-  writeFileSync(join(repo,'late.txt'),'late\n');
-  expect(await packLooseObjects(repo,1)).toBe('stopped');
+ test('a run that the limit stops leaves no lock',async()=>{
+  // The test kills no git: Windows can hold the folder of a killed process, and then afterAll cannot delete it.
+  const stopped=async()=>{writeFileSync(lock,'');return {ok:false,out:'git maintenance stopped'};};
+  expect(await packLooseObjects(repo,undefined,stopped)).toBe('stopped');
   expect(existsSync(lock)).toBe(false);
  });
 });

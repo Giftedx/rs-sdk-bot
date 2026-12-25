@@ -123,3 +123,17 @@ test.concurrent('a shortcut plan that comes after the account walked past 64 til
         3600,
     ));
 }, 15_000);
+
+test.concurrent('a planned spell longer than the straight line is cast when the ground path is much longer', async () => {
+    // 3200,3200 to 3300,3200 is 100 tiles straight, and the shut toll gate makes the ground path far longer.
+    await run(probe(
+        `return { status: 'ok', plan: { cost: 120, legs: [{ kind: 'travel', at: null, to: { x: 3300, z: 3200, level: 0 }, travel: {
+            id: 'spell:probe', kind: 'spell', name: 'Probe teleport', from: null, to: { x: 3300, z: 3200, level: 0 }, coins: 0, needs: [], runes: [], cost: 5,
+            run: { how: 'spell', component: 'magic:falador_teleport' } } }] } };`,
+        `const spell = logs.find(l => l.startsWith('QUEST_SWEEP_SPELL '));
+         const line = spell && JSON.parse(spell.slice(18));
+         assert.ok(line && line.cost === 120 && line.hopLength === 100 && line.ground > 140 && line.taken === true, logs.join(' | '));
+         assert.ok(!logs.some(l => l.startsWith('QUEST_SWEEP_CORRIDOR ')), 'no ground walk: ' + logs.join(' | '));
+         assert.match(String(r.detail), /Probe teleport/);`,
+    ));
+}, 15_000);

@@ -196,11 +196,13 @@
 @media (max-width: 740px) {
     .rt { --name: 100px; --end: 0px; --gap: 66px; --bar: 8px; width: 100vw; height: 100dvh; padding: 0 6px max(6px, env(safe-area-inset-bottom)); gap: 6px; border-width: 5px; }
     .rt header { margin: 0 -6px; }
-    .rt .rt-close { min-width: 40px; min-height: 28px; }
+    /* A finger needs 40 px. */
+    .rc-page .rc-open { min-height: 40px; }
+    .rt .rt-close { min-width: 40px; min-height: 40px; }
     .rt-pick, .rt-choice { flex-wrap: nowrap; gap: 6px; }
     .rt-body { gap: 6px; }
     .rt-pick label { min-width: 0; font-size: 0; }
-    .rt-pick select, .rt-pick button { min-height: 34px; max-width: 100%; }
+    .rt-pick select, .rt-pick button { min-height: 40px; max-width: 100%; }
     .rt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .rt-facts > div { padding: 5px 7px 5px; }
     .rt-facts strong { margin: 2px 0; font-size: 16px; text-shadow: 1px 1px #000; }

@@ -102,6 +102,24 @@ test('the miner primes the knife every 3 ticks while it waits: knife, close, idl
     expect(primeAction(99, 100)).toBe('idle');
 });
 
+test('the prime sends its close one tick after each cut, with no look at the menu, so it keeps its log', async () => {
+    const { sendPrime } = await import('../src/gather/runite-spot');
+    const cut = [{ type: 'useItemOnItem', sourceSlot: 1, targetSlot: 2 }, { type: 'clickComponent', componentId: 7 }] as const;
+    // The server's weak queue (cut_logs.rs2): the cut runs 2 ticks after "Make 1" and takes the log, unless a close clears it.
+    let logs = 1, due = -1;
+    for (let tick = 100; tick < 130; tick++) {
+        if (tick === due) { logs--; due = -1; }
+        await sendPrime(async a => {
+            if (a.type === 'clickComponent') due = tick + 2;
+            if (a.type === 'closeModal') due = -1;
+        }, tick, 100, logs ? cut : undefined);
+    }
+    expect(logs).toBe(1);
+    const sent: string[] = [];
+    expect(await sendPrime(async a => { sent.push(a.type); }, 100, 100, undefined)).toBe('idle');
+    expect(sent).toEqual([]);
+});
+
 test('a logged-out miner wakes when the spotter sees a rock up or due back within the lead', async () => {
     const { spotterWake, writeRuniteSpot, SNIPE_LEAD_TICKS, SPOT_RESPAWN_TICKS } = await import('../src/gather/runite-spot');
     const { mkdtempSync, rmSync } = await import('node:fs');
