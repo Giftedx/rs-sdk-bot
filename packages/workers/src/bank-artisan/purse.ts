@@ -18,7 +18,10 @@ export const PURSE_WALLS: readonly PurseWall[] = [
     { id: 2583, x: 2869, z: 9492 },
     { id: 2583, x: 2850, z: 9476 },
 ];
-/** The one wall that no jogre reaches: they hunt 2 tiles off (all.npc jogre huntrange) and wander 3 from their spawns. */
+/**
+ * The one wall that no jogre reaches. A jogre hunts 2 tiles off, wanders 3 tiles from its spawn and drops a target more
+ * than 6 tiles from it (all.npc jogre; NpcType.ts maxrange; Npc.ts targetWithinMaxRange). The nearest spawn is 7 off.
+ */
 export const QUIET_WALL = PURSE_WALLS[2]!;
 /** A jogre (level 53) leaves a player above twice its level alone (hunt mode cowardly, Npc.ts checkNotTooStrong). */
 export const JOGRE_IGNORES_ABOVE = 106;
@@ -29,8 +32,14 @@ export const PURSE_XP = 2.5 * XP_RATE;
 export const PURSE_LEVEL = 3;
 /** One slot takes the new herb while the purse in the other is identified and dropped. */
 export const PURSE_SLOTS = 2;
-/** With no XP for this many ticks the wall gives nothing: the quest stage is too early, or the content changed. */
+/** With no XP for this many ticks at the wall it gives nothing: the quest stage is too early, or the content changed. */
 export const PURSE_DRY_TICKS = 45;
+/** A walk through the whole cave takes 24 ticks at a run and 47 with no run energy. */
+export const PURSE_WALK_TICKS = 120;
+/** Leave the wall at this share of the Hitpoints while a monster still hits and the pack holds no food. */
+export const PURSE_LEAVE_HP = 0.4;
+/** Two attacks of a jogre (all.npc attackrate 6). */
+export const PURSE_HIT_TICKS = 12;
 
 const isPurse = (i: HeldItem) => i.id === UNID_PURSE || i.id === CLEAN_PURSE;
 
@@ -48,7 +57,12 @@ export function purseWall(combatLevel: number): PurseWall {
     return combatLevel > JOGRE_IGNORES_ABOVE ? PURSE_WALLS[0]! : QUIET_WALL;
 }
 
-/** Why the account cannot train at the wall, or undefined. `quests` holds the journal states by quest name. */
+/** Low Hitpoints alone are no reason to leave: no jogre reaches the quiet wall, and the way out passes them again. */
+export function purseUnsafe(o: { hp: number; maxHp: number; sinceHit: number; food: boolean }): boolean {
+    return !o.food && o.sinceHit <= PURSE_HIT_TICKS && o.hp <= o.maxHp * PURSE_LEAVE_HP;
+}
+
+/** Why the account cannot train at the wall, or undefined. `ritual` and `potion` are the journal states of the quests. */
 export function purseRefusal(o: { herblore: number; ritual: string | undefined; potion: string | undefined }): string | undefined {
     if (o.herblore < PURSE_LEVEL) return `Herblore ${PURSE_LEVEL} needed, the account has ${o.herblore}`;
     if (o.ritual !== 'complete') return `Druidic Ritual must be complete, the journal shows ${o.ritual ?? 'nothing'}`;
@@ -84,18 +98,20 @@ export interface PurseRun {
     /** Ticks at the wall in which no herb was identified. */
     idle: number;
     hpMin: number;
-    end: 'target' | 'cap' | 'stop' | 'room' | 'dry' | 'left';
+    end: 'target' | 'cap' | 'stop' | 'hp' | 'room' | 'dry' | 'left';
 }
 
 /** Searches `wall` until `targetXp`, from any tile of the cave: the first Search walks to the wall. */
 export async function runPurseWall(s: Session, o: {
     wall: PurseWall; targetXp: number; deadline?: number; stop?: () => boolean; log?: (line: string) => void;
+    /** Whether the eater of the session still has food in the pack. */
+    food?: () => boolean;
 }): Promise<PurseRun> {
     const log = o.log ?? (line => console.log(line));
     const xp = () => s.sdk.getSkillXp('Herblore') ?? 0;
     const start = s.tick(), startXp = xp();
     const r: PurseRun = { herbs: 0, xp: 0, ticks: 0, idle: 0, hpMin: 999, end: 'stop' };
-    let lastXp = startXp, gainAt = start, logAt = start, atWall = -1, lastTile = '';
+    let lastXp = startXp, gainAt = start, logAt = start, atWall = -1, lastTile = '', lastHp = 0, hitAt = -Infinity;
     for (;;) {
         const t = s.tick(), p = s.sdk.getState()?.player, now = xp(), pack = s.sdk.getInventory();
         // One Search walks the whole way, so the next one waits until the player stands.
@@ -104,7 +120,12 @@ export async function runPurseWall(s: Session, o: {
         r.ticks = t - start;
         r.xp = now - startXp;
         r.herbs = Math.round(r.xp / PURSE_XP);
-        r.hpMin = Math.min(r.hpMin, s.sdk.getSkill('Hitpoints')?.level ?? r.hpMin);
+        const hitpoints = s.sdk.getSkill('Hitpoints'), hp = hitpoints?.level ?? 0;
+        if (hp > 0) {
+            r.hpMin = Math.min(r.hpMin, hp);
+            if (hp < lastHp) hitAt = t;
+            lastHp = hp;
+        }
         if (atWall < 0 && p?.worldX === o.wall.x && p?.worldZ === o.wall.z) { atWall = t; gainAt = t; }
         if (now > lastXp) gainAt = t;
         else if (atWall >= 0 && t > atWall + 2) {
@@ -121,9 +142,10 @@ export async function runPurseWall(s: Session, o: {
         if (o.deadline !== undefined && t >= o.deadline) { r.end = 'cap'; break; }
         if (o.stop?.()) { r.end = 'stop'; break; }
         if (!inPurseCave(p)) { r.end = 'left'; break; }
+        if (hp > 0 && purseUnsafe({ hp, maxHp: hitpoints?.baseLevel ?? hp, sinceHit: t - hitAt, food: o.food?.() ?? false })) { r.end = 'hp'; break; }
         if (purseSlots(pack) < 1) { r.end = 'room'; break; }
-        if (t - gainAt >= PURSE_DRY_TICKS) { r.end = 'dry'; break; }
-        if (!walking || atWall >= 0) for (const click of purseClicks(pack, o.wall, o.targetXp - now)) await s.direct(click as Parameters<Session['direct']>[0]);
+        if (t - gainAt >= (atWall < 0 ? PURSE_WALK_TICKS : PURSE_DRY_TICKS)) { r.end = 'dry'; break; }
+        if (!walking) for (const click of purseClicks(pack, o.wall, o.targetXp - now)) await s.direct(click as Parameters<Session['direct']>[0]);
         await waitTicks(s, 1);
     }
     log(`PURSE_WALL ${JSON.stringify(r)}`);

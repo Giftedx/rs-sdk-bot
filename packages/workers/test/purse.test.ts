@@ -1,7 +1,7 @@
 // The Rogue's Purse loop against a model of the server rules it depends on: 5 clicks a tick, the held-item id check
 // (OpHeldHandler.ts), a held click clears the object click, one object interaction a tick, a herb goes into the first free slot.
 import { expect, test } from 'bun:test';
-import { inPurseCave, PURSE_WALLS, PURSE_XP, purseClicks, purseRefusal, purseSlots, purseStageOpen, purseWall, QUIET_WALL, CLEAN_PURSE, UNID_PURSE, type PurseClick } from '../src/bank-artisan/purse';
+import { inPurseCave, PURSE_WALLS, PURSE_XP, purseClicks, purseRefusal, purseSlots, purseStageOpen, purseUnsafe, purseWall, QUIET_WALL, CLEAN_PURSE, UNID_PURSE, type PurseClick } from '../src/bank-artisan/purse';
 import { parsePurseArgs } from '../../../scripts/route/herb-purse';
 
 function world(filled: number) {
@@ -67,6 +67,23 @@ test('the needs refuse before any walk', () => {
     expect(purseRefusal({ ...ok, potion: undefined })).toContain('Jungle Potion');
     expect(purseStageOpen('I need to pick some fresh Rogues Purse for Trufitus.')).toBe(true);
     expect(purseStageOpen('I need to pick some fresh Volencia Moss for Trufitus.')).toBe(false);
+});
+
+test('low Hitpoints end the loop only while a monster hits and no food is left', () => {
+    const hurt = { hp: 30, maxHp: 85, sinceHit: 6, food: false };
+    expect(purseUnsafe(hurt)).toBe(true);
+    expect(purseUnsafe({ ...hurt, food: true })).toBe(false);
+    expect(purseUnsafe({ ...hurt, sinceHit: 40 })).toBe(false);
+    expect(purseUnsafe({ ...hurt, sinceHit: Infinity })).toBe(false);
+    expect(purseUnsafe({ ...hurt, hp: 60 })).toBe(false);
+});
+
+test('no jogre spawn is within its chase range of the quiet wall', () => {
+    // m44_148.jm2: npc 113. A jogre drops a target more than 6 tiles from its spawn (Npc.ts targetWithinMaxRange).
+    const spawns = [[10, 46], [18, 27], [18, 41], [20, 50], [22, 18], [32, 11], [33, 45], [41, 29], [41, 51], [44, 45], [47, 21], [50, 40]];
+    const nearest = (w: { x: number; z: number }) => Math.min(...spawns.map(([x, z]) => Math.max(Math.abs(w.x - 2816 - x!), Math.abs(w.z - 9472 - z!))));
+    expect(nearest(QUIET_WALL)).toBeGreaterThan(6);
+    expect(PURSE_WALLS.map(nearest)).toEqual([5, 6, 7]);
 });
 
 test('purses count as free slots, and the wall follows the combat level', () => {

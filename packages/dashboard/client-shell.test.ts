@@ -27,7 +27,8 @@ test('the owner overlay shows current goal evidence without a target for every b
  expect(html).toContain('1 observed');expect(html).toContain('45 / 68');expect(html).toContain('2 / 6');
  expect(html).not.toContain('Race to #1');expect(html).not.toContain(' / 1');
  expect(fleetOverlay({...goals,main:{rank:1,rankAt:now-3_600_001}})).toContain('Rank stale');
- expect(fleetOverlay({...goals,main:{rank:null,rankAt:null}})).toContain('Rank unknown');
+ // A fact that nobody measured takes no line.
+ expect(fleetOverlay({...goals,main:{rank:null,rankAt:null}})).not.toContain('Main Overall');
 });
 
 test('the public overlay uses observed fleet hiscores and omits private owner goals',()=>{
@@ -41,7 +42,7 @@ test('goal evidence uses the server clock and continues aging on a stale hosted 
  const observed=Date.now()+7_200_000,goals={version:1,main:{rank:1,rankAt:observed-1000},specialists:{rank1s:[{board:'Mining',at:observed-1000}]}};
  expect(fleetOverlay(goals,true,{now:observed})).toContain('1 observed');
  const old=fleetOverlay(goals,true,{now:observed,hosted:{at:observed},hostedAge:3_600_001});
- expect(old).toContain('Rank stale');expect(old).toContain('0 observed');
+ expect(old).toContain('Rank stale');expect(old).not.toContain('Specialist #1s');
 });
 
 test('the fleet search shortcut focuses the visible search control',()=>{

@@ -17,6 +17,7 @@ import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
 import {pidStartedAfter} from '../core/src/proc';
+import {ensureLiveProcessPriority} from '../core/src/process-priority';
 import {expandQuests} from './quest-pack';
 import {startLiveStream} from './live-stream';
 import {controlView,publicView,stateWarm,withSides,MAIN_ACCOUNT,pushDue,withoutClocksHashValue} from './publish-relay';
@@ -549,6 +550,7 @@ if(import.meta.main){
   const child=spawn(process.execPath,['--smol',join(root,'packages','dashboard','publish.ts')],{cwd:root,detached:true,windowsHide:true,stdio:['ignore',out,out],env:leanBunEnv({...process.env,PUBLISH_LOG_DIRECT:'1'})});
   closeSync(out);child.unref();console.log(`PUBLISH started pid ${child.pid} (log .practice/dashboard-publish.log)`);process.exit(0);
  }
+ ensureLiveProcessPriority(log);
  if(existsSync(lock)){const pid=Number(readFileSync(lock,'utf8'));if(pid>0&&pid!==process.pid&&alive(pid)&&!pidStartedAfter(pid,statSync(lock).mtimeMs)){log(`PUBLISH already running pid ${pid}`);process.exit(0);}}
  mkdirSync(prac,{recursive:true});writeFileSync(lock,String(process.pid));
  const release=()=>{try{if(readFileSync(lock,'utf8')===String(process.pid))rmSync(lock);}catch{/* gone */}};

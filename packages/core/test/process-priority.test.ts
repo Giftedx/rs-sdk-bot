@@ -28,6 +28,18 @@ test('the swarm controller and the route service raise their own priority at sta
     expect(cpu).toBeLessThan(main.indexOf('serveRoutes('));
 });
 
+// The dashboard server, the publisher and the fleet agent start under the same task, and their children inherit from them.
+test('the dashboard server, the publisher and the fleet agent raise their own priority before they work', () => {
+    const before = (path: string, from: string, call: string, work: string) => {
+        const text = source(path), body = text.slice(text.indexOf(from));
+        expect(body.indexOf(call)).toBeGreaterThan(0);
+        expect(body.indexOf(call)).toBeLessThan(body.indexOf(work));
+    };
+    before('packages/dashboard/server.ts', "import { join }", '\nensureLiveProcessPriority();\n', 'await bindRetry(() => claimPort(PORT)');
+    before('packages/dashboard/publish.ts', '\nif(import.meta.main){', '\n ensureLiveProcessPriority(log);\n', 'startLiveStream(');
+    before('packages/fleet/src/fleet-agent.ts', 'export async function runFleetAgentCli(', '\n    ensureLiveProcessPriority(log);\n', 'takeLease(');
+});
+
 test('the route service raises its CPU priority to above normal and never lowers it', () => {
     expect(ROUTE_SERVICE_CPU_PRIORITY).toBe(-7);
     const run = (start: number | null) => {

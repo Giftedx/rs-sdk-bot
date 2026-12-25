@@ -24,11 +24,21 @@ test('the panel says if the run takes Overall from rank 1, and the finish and th
  const splits=[{id:'overall',label:'Overall',state:'open',ticks:276503,delta:null,rank:null,leader:null}];
  const s:any=state(run({toBeat:-4356,splits}));s.splits.target={name:'<b>rival',ticks:280859};
  const html=race.html(s);
- expect(html).toContain('<strong class="ahead">4,356 ahead</strong>');expect(html).toContain('276,503');expect(html).toContain('&lt;b&gt;rival <b>280,859</b>');
- expect(html).toContain('<em class="ahead">4,356 ahead</em>');expect(html).toContain('left:100.00%');
- s.splits.runs[0].toBeat=9;expect(race.html(s)).toContain('9 behind');
- expect(race.lines(s,'DeadHaggis')).toContainEqual(['Overall','9 behind']);
- s.splits.target=null;expect(race.html(s)).not.toContain('rc-goal');
+ expect(html).toContain('<strong class="ahead">4,356</strong><span>ahead, on Overall, forecast</span><span>rank 1 &lt;b&gt;rival 280,859</span>');expect(html).toContain('<b>276,503</b>');
+ // The flag of rank 1 stands on the Overall lane, on the same axis as the clock.
+ expect(html).toContain('<i class="rc-flag" style="left:99.01%">');
+ s.splits.runs.push(run({account:'NotHaggis',toBeat:9}));expect(race.html(s)).toContain('<em class="behind">9 behind</em>');
+ expect(race.lines(s,'NotHaggis')).toContainEqual(['Overall','9 behind']);
+ s.splits.target=null;expect(race.html(s)).not.toContain('rc-flag');
+});
+test('a lead that is smaller than the usual miss of the forecast is too close to call, until Overall is done',()=>{
+ const overall=(state:string)=>[{id:'overall',label:'Overall',state,ticks:276503,delta:null,rank:null,leader:null}];
+ const of=(over:any)=>{const s:any=state(run({toBeat:-4356,splits:overall('open'),...over}));s.splits.target={name:'rival',ticks:280859};return s;};
+ expect(race.html(of({miss:5300}))).toContain('<strong class="">4,356</strong><span>ahead, too close to call</span>');expect(race.lines(of({miss:5300}),'DeadHaggis')).toContainEqual(['Overall','too close to call']);
+ expect(race.html(of({miss:900}))).toContain('<strong class="ahead">4,356</strong><span>ahead, give or take 900</span>');
+ expect(race.html(of({miss:5300,splits:overall('done')}))).toContain('<strong class="ahead">4,356</strong><span>ahead, on Overall, final</span>');
+ const track=(over:any)=>race.trackHtml(race.trackModel(of(over),'DeadHaggis'));
+ expect(track({miss:5300})).toContain('too close to call: forecast 276,503, give or take 5,300');expect(track({miss:900})).not.toContain('too close to call');
 });
 test('the page never prints a name or a note as HTML',()=>{
  const bad='<img src=x onerror=1>',s=run().stage;
@@ -39,7 +49,10 @@ test('no data, no run and no stage each have their own words',()=>{
  expect(race.html(null)).toContain('No race data yet');
  expect(race.html(state())).toContain('No run is in play');expect(race.html(state())).toContain('MoreHaggis');
  expect(race.html(state(run({stage:null})))).toContain('Between two stages');
- expect(race.has(null)).toBe(false);expect(race.has(state())).toBe(true);expect(race.playing(state(run({state:'held'})))).toBe(false);
+ expect(race.html(state(run({stage:null,state:'done'})))).not.toContain('Between two stages');expect(race.html(state(run({stage:null,state:'done'})))).toContain('All 3 boards done');
+ expect(race.html(state(run({stage:null,state:'done'})))).not.toContain('forecast</small>');expect(race.html(state(run()))).toContain('forecast</small>');
+ expect(race.has(null)).toBe(false);expect(race.has(state())).toBe(true);
+ expect(race.playing(state(run({state:'held'}),run({account:'NotHaggis'})))).toBe('NotHaggis');expect(race.playing(state(run({state:'held'})))).toBe(null);
 });
 test('the clock runs on in the world only, and stops a minute after the last read',()=>{
  const r=run();
@@ -48,10 +61,12 @@ test('the clock runs on in the world only, and stops a minute after the last rea
  expect(race.running(1000,r,10_000,1e9,400)).toBe(1150);
  expect(race.running(1000,{...r,state:'offline'},10_000,14_000,400)).toBe(1000);
  const el={dataset:{raceTicks:'1000'},textContent:''};
- race.tick({querySelectorAll:()=>[el]},state(r),'DeadHaggis',14_000);expect(el.textContent).toBe('1,010');
+ const line:any={dataset:{raceEnd:'2020'},style:{setProperty(k:string,v:string){line[k]=v;}}},of={dataset:{raceTicks:'50',raceOf:' / 200'},textContent:''};
+ race.tick({querySelectorAll:(q:string)=>q==='[data-race-end]'?[line]:[el,of]},state(r),'DeadHaggis',14_000);
+ expect(el.textContent).toBe('1,010');expect(of.textContent).toBe('60 / 200');expect(line['--now']).toBe('50.00%');
 });
 test('the overlay lines are for a run account only',()=>{
- expect(race.lines(state(run()),'deadhaggis')).toEqual([['Stage','Runecraft: fire Yanille'],['Stage ticks','50 / 200'],['Board clock','1,000'],['Boards','1 / 3']]);
+ expect(race.lines(state(run()),'deadhaggis')).toEqual([['Stage','Runecraft: fire Yanille'],['Stage ticks','50 / 200',50,' / 200'],['Board clock','1,000',1000,''],['Boards','1 / 3']]);
  expect(race.lines(state(run()),'Other')).toEqual([]);
 });
 
@@ -62,7 +77,7 @@ test('old numbers show their age, and a file that cannot be read is named',()=>{
  expect(race.html({...s,now:s.splits.at+9*3_600_000})).toContain('9 h old');
  s.splits.faults=['NotHaggis is not shown: <b>state.json</b>'];
  const html=race.html(s);
- expect(html).toContain('NotHaggis is not shown: &lt;b&gt;');expect(html.indexOf('rc-note')).toBeLessThan(html.indexOf('rc-runs'));
+ expect(html).toContain('NotHaggis is not shown: &lt;b&gt;');expect(html.indexOf('rc-note')).toBeLessThan(html.indexOf('rc-head'));
  expect(race.has({splits:{runs:[],finished:[],faults:['x']}})).toBe(true);
 });
 
@@ -87,11 +102,11 @@ test('the lanes run in the order of their finish, and an open board never ends b
 });
 test('the score is the sum of the lanes, and each open board adds one for each tick',()=>{
  const m=race.trackModel(trackState(),'Live'),now=frame(m,100,true);
- expect(now.parts.score.textContent).toBe('240');expect(now.parts.open.textContent).toBe('2 open: each tick adds 2');
+ expect(now.parts.score.textContent).toBe('240');expect(now.parts.open.textContent).toBe('+2 a tick: 2 boards burn');
  expect(now.parts.when.textContent).toBe('Clock, in the world');expect(now.lanes.map((l:any)=>l.dataset.state)).toEqual(['done','open','open']);
  // Best at clock 100: attack 50 and two open boards, 250 in all.
  expect(now.parts.gap.textContent).toBe('10 ahead');expect(now.parts.gap.className).toBe('ahead');
- const then=frame(m,30);expect(then.parts.when.textContent).toBe('Clock, back then');expect(then.parts.score.textContent).toBe('90');expect(then.parts.open.textContent).toContain('3 open');
+ const then=frame(m,30);expect(then.parts.when.textContent).toBe('Clock, back then');expect(then.parts.score.textContent).toBe('90');expect(then.parts.open.textContent).toBe('+3 a tick: 3 boards burn');
  const end=frame(m,300);expect(end.parts.when.textContent).toBe('Clock, forecast');expect(end.parts.open.textContent).toBe('all boards done');
  expect(end.lanes.map((l:any)=>l.dataset.state)).toEqual(['done','will','will']);expect(end.parts.score.textContent).toBe('420');
 });
@@ -102,7 +117,9 @@ test('the gap line meets the score gap at each corner',()=>{
 });
 test('the best of all runs takes the best finish of each board and no forecast',()=>{
  const m=race.trackModel(trackState(),'Live','Best of all runs');
- expect(m.rival.times).toEqual({attack:30,overall:300,slayer:250});expect(m.others.map((r:any)=>r.name)).toEqual(['Best','Other']);
+ expect(m.rival.times).toEqual({attack:30,overall:300,slayer:250});expect(m.rival.by).toEqual({attack:'Other',overall:'Best',slayer:'Best'});
+ // Each lane names the run that holds its best time.
+ expect(race.trackHtml(m)).toContain('10 behind Other (30)');
 });
 test('the race track prints names as text, and stands with one run and with none',()=>{
  const bad='<img src=x onerror=1>',s=trackState({run:{account:bad}});s.splits.finished[0].account=bad+'2';s.splits.target.name=bad;s.splits.runs[0].splits[0].leader.name=bad;
@@ -111,4 +128,35 @@ test('the race track prints names as text, and stands with one run and with none
  const alone=race.trackModel(trackState({finished:[]}),'Live');
  expect(alone.rival).toBe(null);expect(race.trackHtml(alone)).toContain('Overall against rank 1');expect(frame(alone,100,true).parts.score.textContent).toBe('240');
  expect(race.trackModel({splits:{runs:[],finished:[]}},'x')).toBe(null);expect(race.trackModel(null,'x')).toBe(null);
+});
+test('an open board with no forecast has no rope, and a finished run has no flame to wait for',()=>{
+ const m=race.trackModel(trackState({run:{splits:[split('attack',40,'done'),split('slayer',null)]}}),'Live'),lanes=race.trackHtml(m).split('<li ').slice(1);
+ expect(lanes[0]).toContain('data-lane="attack"');expect(lanes[0]).toContain('rt-rope');expect(lanes[1]).toContain('data-lane="slayer"');expect(lanes[1]).not.toContain('rt-rope');
+});
+
+// ---- the news of the race ----
+test('a board that closes is news once, and the first look of a visitor is not',()=>{
+ const before=trackState(),first=race.news(before,{});
+ expect(first.items).toEqual([]);expect(first.known.Live).toEqual(['attack']);expect(first.known.Best).toEqual(['attack','overall','slayer']);
+ const after=trackState({run:{splits:[split('attack',40,'done'),split('overall',280),split('slayer',90,'done',{delta:-160})],open:1}}),next=race.news(after,first.known);
+ expect(next.items).toHaveLength(1);expect(next.items[0]).toMatchObject({account:'Live',open:1,over:false});
+ expect(race.newsText(next.items[0],false)).toBe('slayer is done at 90, 160 ahead of Best. 1 board still runs.');
+ expect(race.newsText(next.items[0],true)).toBe('Since your last visit slayer is done. 1 board still runs.');
+ expect(race.news(after,next.known).items).toEqual([]);
+ // A late hiscore row can open a board again for a moment. It gives no second news.
+ expect(race.news(after,race.news(before,next.known).known).items).toEqual([]);
+});
+test('the Overall news compares with rank 1, and a run that left the live list still tells its end',()=>{
+ const known=race.news(trackState(),{}).known;
+ const gold=trackState({run:{toBeat:-10,splits:[split('attack',40,'done'),split('overall',280,'done'),split('slayer',90)],open:1}});
+ expect(race.newsText(race.news(gold,known).items[0],false)).toBe('overall is done at 280, 10 ahead of rank 1. 1 board still runs.');
+ const over=trackState({finished:[{account:'Best',score:600,times:{attack:50,overall:300,slayer:250}},{account:'Live',score:410,times:{attack:40,overall:280,slayer:90}}]});over.splits.runs=[];
+ const [end]=race.news(over,known).items;
+ expect(end).toMatchObject({account:'Live',over:true,score:410});expect(race.newsText(end,true)).toBe('All 22 boards are done. The score is 410, place 1 of 2 runs.');
+});
+test('the lane of a board flashes after its news, in the panel and on the race track',()=>{
+ const s=trackState({run:{account:'Flash'}}),m=race.trackModel(s,'Flash');
+ expect(race.html(s,'Flash')).not.toContain(' fresh');
+ race.flash({account:'Flash',boards:[{id:'attack'}]});
+ expect(race.html(s,'Flash').match(/ fresh"/g)).toHaveLength(1);expect(race.trackHtml(m).match(/ fresh"/g)).toHaveLength(1);
 });

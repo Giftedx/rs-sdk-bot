@@ -533,7 +533,7 @@ function pick(n){if(!n)return;const b=S?.bots?.find(b=>b.name===n),live=!!b?.inW
 // Any online player, followed by the 3D camera (a player lookup's Follow button); picking one of our accounts returns.
 window.atlasFollow3d=(name,allowLoading=false)=>{const frame=$('#rsw').contentWindow,ready=mode==='3d'&&VIEWER.state==='ready'&&frame;if(!/^[A-Za-z0-9_ -]{1,12}$/.test(name)||!ready&&!(allowLoading&&['checking','loading'].includes(VIEWER.state)))return false;window.atlasFreeCamera=false;window.atlasDestination=null;window.atlasFollowOther=name;if(ready)frame.postMessage({follow:name.replaceAll('_',' ')},VIEWER.origin);render();return true;};
 function choose(v){view=v;detailPage=0;render();}
-function render(){if(!S)return;lastRenderAt=Date.now();S.bots??=[];if(!window.atlasFreeCamera&&!picked&&!S.bots.some(b=>b.name===sel&&b.operation==='observed'))sel=liveBots().find(b=>b.operation==='observed')?.name||(S.bots.some(b=>b.name===sel)?sel:null);
+function render(){if(!S)return;lastRenderAt=Date.now();S.bots??=[];if(!window.atlasFreeCamera&&!picked&&!S.bots.some(b=>b.name===sel&&b.operation==='observed'))sel=(liveBots().find(b=>b.operation==='observed'&&b.name===window.atlasRace?.playing(S))??liveBots().find(b=>b.operation==='observed'))?.name||(S.bots.some(b=>b.name===sel)?sel:null);
  $('#pause').textContent=S.objectives?.paused?'Ⅱ GAME WORK PAUSED':S.objectives?.available?'PLAN ACTIVE':'PLAN UNKNOWN';
  capacityView();goalCards();roster();inspect();boardGrid();syncWorld();if(mode==='2d')loadMap();drawMap();
  allocationView();
