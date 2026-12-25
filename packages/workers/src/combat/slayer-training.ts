@@ -345,7 +345,7 @@ const SLAYER_LAW_MIN_XP = 75_000;
  *  A law costs 240 on the empty live shelf, so the least spend buys 6 laws: three tasks with teleports. */
 const SLAYER_LAW_KEEP_COINS = CHAELDAR_MIN_COINS + 500, SLAYER_LAW_MIN_SPEND = 1_500, SLAYER_LAW_PRICE = 240;
 /** Coins that a mirror shield must leave: the next Chaeldar task and the laws that the rest of the row lacks. A law saves
- *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. */
+ *  about 180 ticks for 240 coins. The shield saves about 260 ticks a cockatrice task for 5,000. Case extra:slayer-row-few-coins. */
 export const slayerCoinReserve = (remainingXp: number, magic: number, laws: number): number => magic < 66 || remainingXp < SLAYER_LAW_MIN_XP
     ? 0 : SLAYER_LAW_KEEP_COINS + Math.max(0, Math.ceil(remainingXp / SLAYER_XP_PER_LAW) - laws) * SLAYER_LAW_PRICE;
 /** The Magic Guild store order when the laws run out, else null. Cases extra:slayer-ironman-few-laws and extra:slayer-ironman-late. */
