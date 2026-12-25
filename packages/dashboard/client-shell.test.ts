@@ -2429,14 +2429,14 @@ test('Wilderness & PvP HUD displays skull bracket, multiway crossed swords, sa_e
  expect(active.pvpHtml).toContain('TB 60s');
  expect(active.pvpHtml).toContain('ANTIFIRE 30s');
  expect(active.pvpHtml).toContain('ANTIPOISON 18s');
- // Operator titlebar shows capacity + unused slots, RAM headroom, masked loop alerts, and stale leases.
+ // The title bar of the owner: bot slots, free memory, loops while the server sends no list of needs, and stale leases.
  expect(active.diagHidden).toBe(false);
  expect(active.diagHtml).toContain('14/25');
  expect(active.diagHtml).toContain('(11 free)');
- expect(active.diagHtml).toContain('RAM <b>+2.8G</b>');
+ expect(active.diagHtml).toContain('<button class="title-chip" data-open-plugin="machine" title="New bots can use 2.8 GB.">Free memory <b>6.8 GB</b>');
  expect(active.diagHtml).toContain('<b>1</b> loop');
  expect(active.diagHtml).toContain('IronHaggis');
- expect(active.diagHtml).toContain('<b>1</b> stale lease');
+ expect(active.diagHtml).toContain('<b>1</b> side is silent');
  // Unreported sa_energy and prayers stay unknown rather than fabricating values; outside multiway shows Single; spectator hides title diagnostics.
  const minimal=run({name:'Tribrid',inWorld:true,combat:90,pos:{x:3090,z:3536,level:0},equipment:[{slot:3,name:'Magic shortbow'}]},false);
  expect(minimal.pvpHtml).toContain('class="pvp-single"');
