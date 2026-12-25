@@ -83,6 +83,8 @@ test('stageTail with no header for the account counts the whole tail as partial'
     const s = 'plan-26-y';
     expect(stageTail([health(s, 10, 1), health(s, 60, 2), planRow(s, 'y')].join('\n'), 'A'))
         .toEqual({ stage: null, row: 'y', ticks: 50, partial: true, idlePct: 2, session: null });
+    // The idle ticks of a fight are mostly the weapon's own cooldown, so the share of ticks in which nothing ran comes first.
+    expect(stageTail(health(s, 10, 40.2).replace('% combos', '% still=1.8% combos'), 'A').idlePct).toBe(1.8);
     expect(stageTail('', 'A')).toEqual({ stage: null, row: null, ticks: 0, partial: true, idlePct: null, session: null });
     // A cut PLAN_ROW_START line keeps the row before it.
     expect(stageTail([header(s, 'A'), planRow(s, 'y'), 'PLAN_ROW_START {"stage":'].join('\n'), 'A').row).toBe('y');
