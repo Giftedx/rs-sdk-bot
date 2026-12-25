@@ -80,7 +80,7 @@ On hosted practice the 22 board times of the order sum to 1,759,238 (mean of 17 
 - `pirate-early`, `sheep-herder-early` and `monks-friend-early` give the Quest Points for Legends' Quest that the late quests leave open.
 - With Horror from the Deep after Slayer, no dagannoth task comes up (HaggisNew's order gets 17 in 9 seeds). The Slayer row takes a mean of 60,605 ticks (25 seeds) against 59,189 with the quest before it (51 seeds). The standard error of the difference is 627.
 - The late quests cast 22 laws more than the last rows of HaggisNew, so the Magic Guild visit before the dwarf cannon buys 48 (`lateLaws` in `plan-stages.ts`). The rows from `dwarf-cannon` on take 21,798 ticks with them (51804245488) and 22,505 without (14 seeds), with one board open.
-- The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.8. Seven of the routes had 0.75 to 0.79. They walked to Varrock for chaos runes and left the mine on foot, about 900 ticks more with one board open.
+- The boss fight of the Haunted Mine takes at most 0.40 of a full rune kit (144 whole routes), and `HAUNTED_OWNED_SHARE` in `sweep.ts` asks for 0.7. Below that share the row walks to Varrock for chaos runes and leaves the mine on foot, about 900 ticks more with one board open.
 - **Gap:** no live run. The risk of player killers on the Wilderness course (12 or 13 laps) and at the Bone Yard is not measured.
 
 ## Open cuts for the next account, ranked by board ticks
