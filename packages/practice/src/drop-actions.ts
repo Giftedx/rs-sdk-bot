@@ -4,12 +4,18 @@
 // The practice engine always answers 0 (patches/rs-sdk.md item 12), so a normal rehearsal never shows a worker that waits
 // for a dropped action. stack.ts preloads this module into a local practice engine when SIM_DROP_EVERY holds N.
 // It changes no pinned source: it replaces one entry of the command table.
-import { appendFileSync } from 'node:fs';
+//
+// A probe or a whole route takes it as a setting: tools/hosted-route.ts --args "... --set SIM_DROP_EVERY=60".
+// Read the result: bun tools/run-files.ts <run> drops.ndjson --get, then
+//   bun packages/practice/src/drop-actions.ts .practice/run-files/<run>
+import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMainThread } from 'node:worker_threads';
 
 export const DROP_EVERY_ENV = 'SIM_DROP_EVERY';
+/** engineCommand gives this one to the engine process alone. Bench and worker processes hold SIM_DROP_EVERY and may import this module. */
+export const ENGINE_DROP_ENV = 'SIM_ENGINE_DROP_EVERY';
 
 export interface DropPlayer { username: string; x: number; z: number; level: number }
 interface DropState { activePlayer: DropPlayer; script: { name: string }; pushInt(value: number): void }
@@ -56,6 +62,38 @@ export function dropWriter(env: Readonly<Record<string, string | undefined>>): (
     return line => appendFileSync(file, line + '\n');
 }
 
+interface DropLine { t: number; player: string; drop?: string; at?: [number, number, number]; again?: string; after?: number }
+
+/**
+ * One line for each script: its drops, and the ticks until its next action. A drop has no next action when it hit the last
+ * one of a step, or when the worker stopped there. The waits of more than `long` ticks follow, the longest first.
+ */
+export function dropTable(files: readonly { name: string; text: string }[], long = 12): string {
+    const scripts = new Map<string, { waits: number[]; last: number }>(), slow: { after: number; line: string }[] = [];
+    for (const { name, text } of files) {
+        const open = new Map<string, DropLine>();
+        for (const row of text.split('\n').filter(Boolean)) {
+            const l = JSON.parse(row) as DropLine, script = (l.drop ?? l.again)!, key = `${l.player} ${script}`;
+            const sum = scripts.get(script) ?? scripts.set(script, { waits: [], last: 0 }).get(script)!;
+            if (l.drop) { open.set(key, l); sum.last++; continue; }
+            const from = open.get(key);
+            open.delete(key);
+            sum.last--;
+            sum.waits.push(l.after!);
+            if (l.after! > long) slow.push({ after: l.after!, line: `${l.after} ticks after ${script} at tick ${from?.t} on ${from?.at?.join(',')} in ${name}` });
+        }
+    }
+    const lines = [...scripts].map(([script, { waits, last }]) => {
+        const sorted = waits.toSorted((a, b) => a - b);
+        return { n: waits.length + last, text: `${script}: ${waits.length + last} drops, ${sorted[sorted.length >> 1] ?? '-'} ticks lost in the middle, ${sorted.at(-1) ?? '-'} at most, ${last} with no next action` };
+    });
+    return [...lines.sort((a, b) => b.n - a.n).map(l => l.text), ...slow.sort((a, b) => b.after - a.after).map(s => s.line)].join('\n');
+}
+
+/** The drops.ndjson files at or below a path. */
+export const dropFiles = (path: string): string[] =>
+    !statSync(path).isDirectory() ? [path] : (readdirSync(path, { recursive: true }) as string[]).filter(f => /(?:^|[\\/])drops\.ndjson$/.test(f)).map(f => join(path, f));
+
 async function install(engineRoot: string, every: number) {
     const load = (p: string) => import(pathToFileURL(join(engineRoot, p)).href);
     // The import order of save-endpoint.ts: the pack tools first, then World.
@@ -69,5 +107,10 @@ async function install(engineRoot: string, every: number) {
 }
 
 // Main engine thread only: the worker threads must never load a second World.
-if (!import.meta.main && isMainThread && process.env[DROP_EVERY_ENV] && process.env.SIM_LOCKSTEP === '1')
-    await install(process.cwd(), dropEvery(process.env[DROP_EVERY_ENV]));
+if (!import.meta.main && isMainThread && process.env[ENGINE_DROP_ENV])
+    await install(process.cwd(), dropEvery(process.env[ENGINE_DROP_ENV]));
+
+if (import.meta.main) {
+    const files = process.argv.slice(2).flatMap(dropFiles);
+    console.log(files.length ? dropTable(files.map(name => ({ name, text: readFileSync(name, 'utf8') }))) : 'no drops.ndjson there');
+}

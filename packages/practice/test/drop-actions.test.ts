@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { dropEvery, dropRule, dropWriter, type DropPlayer } from '../src/drop-actions';
+import { join, resolve } from 'node:path';
+import { dropEvery, dropFiles, dropRule, dropTable, dropWriter, type DropPlayer } from '../src/drop-actions';
 import { engineCommand } from '../src/stack';
 
 const rig = (every: number, seed: number) => {
@@ -41,9 +41,17 @@ test('the lockstep engine alone gets the drops, and only with a tick count', () 
     expect(cmd('60')).toMatch(/--preload \S*drop-actions\.ts/);
     expect(cmd(undefined)).not.toContain('drop-actions');
     expect(cmd('60', false)).not.toContain('drop-actions');
+    expect(engineCommand({ lockstep: { seed: 7 } }, 8888, 'linux', undefined, false, '60').env).toMatchObject({ SIM_ENGINE_DROP_EVERY: '60' });
+    expect(() => cmd('5')).toThrow('SIM_DROP_EVERY');
     expect(dropEvery(undefined)).toBe(0);
     expect(dropEvery('60')).toBe(60);
     for (const bad of ['5', 'x', '1.5', '100001']) expect(() => dropEvery(bad)).toThrow('SIM_DROP_EVERY');
+});
+
+test('a worker process with the setting imports the module and starts nothing', () => {
+    const run = Bun.spawnSync(['bun', '-e', `await import(${JSON.stringify(resolve(import.meta.dir, '../src/drop-actions.ts'))}); console.log('imported')`],
+        { env: { ...process.env, SIM_DROP_EVERY: '60', SIM_LOCKSTEP: '1' }, windowsHide: true });
+    expect(run.stdout.toString().trim()).toBe('imported');
 });
 
 test('the drops stand beside the tick record', () => {
@@ -51,5 +59,17 @@ test('the drops stand beside the tick record', () => {
     try {
         dropWriter({ SIM_TRACE_FILE: join(dir, 'case.trace') })('{"t":1}');
         expect(readFileSync(join(dir, 'drops.ndjson'), 'utf8')).toBe('{"t":1}\n');
+        expect(dropFiles(dir)).toEqual([join(dir, 'drops.ndjson')]);
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the table gives the lost ticks of each script, then the long waits', () => {
+    const { ask, lines } = rig(100, 0);
+    for (const [tick, script] of [[5, 'spin'], [10, 'spin'], [105, 'cast'], [130, 'cast'], [205, 'spin'], [212, 'spin'], [305, 'cook']] as const) ask(tick, script);
+    expect(dropTable([{ name: 'a', text: lines.map(l => JSON.stringify(l)).join('\n') + '\n' }]).split('\n')).toEqual([
+        'spin: 2 drops, 7 ticks lost in the middle, 7 at most, 0 with no next action',
+        'cast: 1 drops, 25 ticks lost in the middle, 25 at most, 0 with no next action',
+        'cook: 1 drops, - ticks lost in the middle, - at most, 1 with no next action',
+        '25 ticks after cast at tick 105 on 3209,3213,1 in a',
+    ]);
 });
