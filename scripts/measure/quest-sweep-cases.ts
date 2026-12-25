@@ -1370,12 +1370,12 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s) && /^MILESTONE 11 /m.test(s)
         && !/^MILESTONE key /m.test(s) && (stage === 5) === /^MILESTONE cart sent /m.test(s) && (stage >= 9) === !/^MILESTONE 9 /m.test(s) } as BenchCase)),
     // Live HaggisBTW outside the boss door after the lost fight: a walk out of the mine for food, back in and the fight.
-    // extra:sweep-hauntedmine-resume-7-room: a stop inside the boss room, which has no way to the west stairs.
-    ...([['8-boss', 2808, 4453, 8], ['7-room', 2788, 4454, 7]] as const).map(([mode, x, z, stage]): BenchCase => ({
+    // extra:sweep-hauntedmine-resume-8-room: a stop of the fight inside the boss room, which has no way to the west stairs.
+    ...([['8-boss', 2808, 4453], ['8-room', 2788, 4454]] as const).map(([mode, x, z]): BenchCase => ({
       key: `extra:sweep-hauntedmine-resume-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_hauntedmine', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'hauntedmine', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_hauntedmine!, position: { x, z, level: 0 }, coins: 0,
-        varps: { ...PRESETS.quest_hauntedmine!.varps, 382: stage, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_hauntedmine!.varps, 382: 8, 383: (1 << 10) | (1 << 22) }, equipment: [{ id: 1387, count: 1, slot: 3 }],
         inventory: [{ id: 1755, count: 1 }, { id: 562, count: 57 }, { id: 4078, count: 1 }, { id: 995, count: 3507 }, { id: 556, count: 171 }, { id: 2958, count: 4 }, { id: 329, count: 1 }, { id: 4075, count: 1 }],
         bank: [{ id: 329, count: 91 }, { id: 333, count: 129 }, { id: 554, count: 76 }, { id: 555, count: 39 }, { id: 556, count: 15 }, { id: 557, count: 82 }, { id: 563, count: 18 }, { id: 995, count: 1092 }, { id: 560, count: 13 }, { id: 558, count: 15 }] },
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":7,/m.test(s) && /^MILESTONE 11 /m.test(s) })),

@@ -1200,7 +1200,8 @@ export function hauntedmineJournalStage(body: string): number | undefined {
 // The lift key opens the valve (hauntedmine_lift.rs2:72-91) until the lift is used (5), after which the lift needs no
 // power (:8-16); the Zealot gives another to a pickpocket whatever the bank holds (zealot.rs2:287-303). A glowing
 // fungus kept from before the relog lights the dark stairs to 7 (hauntedmine_darkstairs.rs2:36) and spares the cart
-// puzzle; from 7 the stairs need none. The reward key opens the reward door (hauntedmine_crystals.rs2:6-29).
+// puzzle; from 8 the stairs need none, and the script takes the 7 of the journal for 8 (quest-hauntedmine.ts). The reward
+// key opens the reward door (hauntedmine_crystals.rs2:6-29).
 export function hauntedmineHeld(stage: number): readonly number[] {
     return [...(stage >= 1 && stage < 5 ? [4078] : []), ...(stage >= 3 && stage < 7 ? [4075] : []), ...(stage >= 9 ? [4077] : [])];
 }
