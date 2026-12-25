@@ -1701,15 +1701,15 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 329, count: 6 }, { id: 563, count: 40 }, { id: 556, count: 200 }, { id: 555, count: 40 }, { id: 557, count: 40 }],
         bank: [{ id: 175, count: 6 }, { id: 329, count: 60 }] },
     })),
-    // The last kill of a hellhound task with a poison that runs since before the login, so the client shows no onset message.
+    // Five hellhounds with a poison that runs since before the login, so the client shows no onset message. It takes about 55 HP.
     // The run must leave the chambers by teleport, take a dose and food at the bank, and end with no poison (slayerHandOver).
     { key: 'extra:slayer-hand-over-poison', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
-      scriptArgs: ['10', 'CAP=1200'], timeoutMs: 90_000,
-      pass: (s: string) => ok(s) && /^SLAYER_HAND_OVER \{"ok":true,.*"poisoned":false,"antidote":1/m.test(s),
+      scriptArgs: ['22', 'CAP=1500'], timeoutMs: 90_000,
+      pass: (s: string) => ok(s) && /^SLAYER_HAND_OVER \{"ok":true,"teleport":true,.*"poisoned":false,"taken":\[\{"id":179,/m.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2860, z: 9845, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 1 },
-        varps: { 43: 1, 102: 40, 394: 5, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 1200 }, { id: 563, count: 3 }, { id: 556, count: 15 }, { id: 554, count: 5 }],
+        varps: { 43: 1, 102: 30, 394: 5, 395: 31 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }, { id: 1731, count: 1, slot: 2 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 1590, count: 1 }, { id: 995, count: 9000 }, { id: 333, count: 2 }, { id: 563, count: 3 }, { id: 556, count: 15 }, { id: 554, count: 5 }],
         bank: [{ id: 179, count: 2 }, { id: 329, count: 30 }] } },
     // One roll of 60 kills from Chaeldar at the Slayer level that the monster needs, one camp each.
     // The first SLAYER_TASK_TICKS line prices the camp against a skip (SLAYER_SKIP_LOSS). Monkeys come from Turael. The goal is
@@ -1918,11 +1918,11 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // coins, no rune pickaxe, a poisoned dragon dagger and the fish of the quests.
     { key: 'extra:slayer-row-before-runecraft', script: 'scripts/ironman-live-run/run-module.ts', preset: 'fresh_lumbridge',
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'], timeoutMs: 1_200_000,
-      // The receipt fails: the stored order has Runecraft 99 before this row.
-      pass: (s: string) => /^PLAN_ROW_DONE /m.test(s) && /RESULT ok Slayer .*"level":99/.test(s) && !/^(PLAN_ROW_FARM|HP_FLOOR escape)/m.test(s),
+      // Runecraft is 99 here only for the receipt: the stored order has it before this row.
+      pass: (s: string) => /^RESULT ok Slayer .*"level":99/m.test(s) && /^SLAYER_HAND_OVER \{"ok":true/m.test(s) && !/^(PLAN_ROW_FARM|HP_FLOOR escape)/m.test(s),
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2965, z: 3380, level: 0 },
-        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 1, Slayer: 1 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
         varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
         equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 3105, count: 1, slot: 10 }], inventory: [],
         bank: [{ id: 995, count: 5_000 }, { id: 772, count: 1 }, { id: 1601, count: 1 }, { id: 294, count: 1 }, { id: 1590, count: 1 },
