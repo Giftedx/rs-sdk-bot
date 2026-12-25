@@ -139,7 +139,10 @@ describe('the optimized-order stage plan', () => {
         // 23 balls, the shears, a tinderbox and two logs: with fewer free slots the pack goes to the bank first.
         expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[wool - 1]!.needsFreeSlots).toBe(23 + 1 + fireKitSlots([]));
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
-        expect(free.slice(0, 3)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
+        // A short stock of laws is filled before the first quest, for the laws of the later visit too.
+        expect(free[0]).toStartWith('scripts/route/guild-runes.ts ALCH=1 LAWS=41 ');
+        expect((planRowSpec('qp-free-late', order) as { steps: RowStep[] }).steps[0]).toMatchObject({ skipIfOwnedMin: 13, extra: true });
+        expect(free.slice(1, 4)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon', 'scripts/aio-skiller.ts foraging spawn 1951 1 TICKS=100 HOLD=1']);
         // Legends' Quest opens at 107 Quest Points, with every skill board closed before the last quests.
         const plan = simulateIronmanSchedule(order, loadIronmanActivities(), { takenAt: 'none', boards: new Map() }, 'realistic');
         const before = plan.order.slice(0, plan.order.findIndex(s => s.id === 'legends-quest'));
