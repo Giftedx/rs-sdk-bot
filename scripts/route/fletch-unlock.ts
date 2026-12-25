@@ -24,9 +24,14 @@ import { AXES, DRAYNOR_BANK, TREE_STAND, hasAxe } from './fm-unlock';
 import { walk } from './smith-unlock';
 
 type Tile = { x: number; z: number };
+/** A tree can stand behind a wall: from a `hidden` tile the way leads over the corner and then `rest` tiles. */
+type Tree = Tile & { wall?: { corner: Tile; rest: number; hidden: (p: Tile) => boolean } };
 /** The normal trees (2x2, maps/m48_50.jm2) from the willows to the east side of the bank. Their west sides lie outside the reach
- *  of the jail guard at 3109,3237. */
-export const BANK_TREES: readonly Tile[] = [{ x: 3083, z: 3242 }, { x: 3086, z: 3243 }, { x: 3099, z: 3242 }, { x: 3099, z: 3247 }, { x: 3101, z: 3252 }, { x: 3106, z: 3256 }, { x: 3109, z: 3256 }];
+ *  of the jail guard at 3109,3237. The bank hides the third from the willows, and a fence hides the fifth from the fourth. */
+export const BANK_TREES: readonly Tree[] = [
+    { x: 3083, z: 3242 }, { x: 3086, z: 3243 },
+    { x: 3099, z: 3242, wall: { corner: { x: 3098, z: 3239 }, rest: 3, hidden: p => p.x < 3098 && p.z < 3247 } }, { x: 3099, z: 3247 },
+    { x: 3101, z: 3252, wall: { corner: { x: 3097, z: 3251 }, rest: 4, hidden: p => p.z < 3252 } }, { x: 3106, z: 3256 }, { x: 3109, z: 3256 }];
 const BANK_STAND: Tile = { x: 3092, z: 3245 };
 /** The bot sees locations this far (headless-slim.ts scanNearbyLocs). A tree farther away counts as standing. */
 const VIEW = 15;
@@ -38,11 +43,14 @@ const ROOM = 4;
 
 const cheb = (a: Tile, b: Tile) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
+/** Tiles of running to a side of the tree, 0 when the player can swing. */
+export const tilesTo = (p: Tile, t: Tree): number => t.wall?.hidden(p) ? cheb(p, t.wall.corner) + t.wall.rest : treeEdgeDistance(p.x, p.z, t);
+
 /** The first tree of the shortest way over `count` of these trees to `end`. */
-export function nextTree(from: Tile, trees: readonly Tile[], count: number, end: Tile = BANK_STAND): Tile | undefined {
-    const way = (at: Tile, left: readonly Tile[], n: number): number =>
+export function nextTree(from: Tile, trees: readonly Tree[], count: number, end: Tile = BANK_STAND): Tree | undefined {
+    const way = (at: Tile, left: readonly Tree[], n: number): number =>
         n < 1 || !left.length ? cheb(at, end) : Math.min(...left.map(t => cheb(at, t) + way(t, left.filter(o => o !== t), n - 1)));
-    let best: Tile | undefined, cost = Infinity;
+    let best: Tree | undefined, cost = Infinity;
     for (const t of trees) {
         const c = cheb(from, t) + way(t, trees.filter(o => o !== t), count - 1);
         if (c < cost) { cost = c; best = t; }
@@ -50,13 +58,13 @@ export function nextTree(from: Tile, trees: readonly Tile[], count: number, end:
     return best;
 }
 
-/** The button for the next cut on the walk to a tree `edge` tiles away, with `spare` logs over the one that the knife keeps.
+/** The button for the next cut on the walk to a tree `tiles` away, with `spare` logs over the one that the knife keeps.
  *  A first cut takes 3 ticks. Make 5 starts the next one as it lands, which then takes 2 (cut_logs.rs2 %action_delay).
  *  A cut may cost one tick of the walk, because it saves two after the last tree. */
-export function cutOnWalk(edge: number, spare: number, chained: boolean): 'make1_a' | 'make5_a' | undefined {
-    const tiles = chained ? 4 : 6;
-    if (spare < 1 || edge < SWING_REACH + tiles - 2) return undefined;
-    return spare > 1 && edge - tiles >= SWING_REACH + 2 ? 'make5_a' : 'make1_a';
+export function cutOnWalk(tiles: number, spare: number, chained: boolean): 'make1_a' | 'make5_a' | undefined {
+    const left = tiles - (chained ? 4 : 6);
+    if (spare < 1 || left < SWING_REACH - 2) return undefined;
+    return spare > 1 && left >= SWING_REACH + 2 ? 'make5_a' : 'make1_a';
 }
 
 /** Takes the knife, the best axe and banked logs at the Draynor bank, only when the pack lacks one or has no room. */
@@ -113,7 +121,7 @@ export async function fletchUnlock(s: Session, level = 10, cap = 400) {
             await waitTicks(s, 1);
             continue;
         }
-        const to = tree ?? BANK_STAND, edge = tree ? treeEdgeDistance(here.x, here.z, tree) : 0, click = tree && edge <= SWING_REACH ? chopClick(tree) : undefined;
+        const to = tree ?? BANK_STAND, tiles = tree ? tilesTo(here, tree) : 0, click = tree && tiles <= SWING_REACH ? chopClick(tree) : undefined;
         if (click) {
             await knife('make1_a');
             await s.direct(click);
@@ -124,7 +132,7 @@ export async function fletchUnlock(s: Session, level = 10, cap = 400) {
         }
         if ((still || goal !== to) && cheb(here, to) > 0) await s.sdk.sendWalk(to.x, to.z);
         goal = to;
-        const button = enough ? (n > 1 ? 'make5_a' : 'make1_a') : cutOnWalk(edge, n - 1, chained);
+        const button = enough ? (n > 1 ? 'make5_a' : 'make1_a') : cutOnWalk(tiles, n - 1, chained);
         chained = false;
         if (!button) { await waitTicks(s, 1); continue; }
         await knife(button);

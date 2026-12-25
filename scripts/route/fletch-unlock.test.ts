@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../../packages/core/src/logout';
 import { treeEdgeDistance } from '../../packages/workers/src/gather/woodcutting';
-import { BANK_TREES, SWING_REACH, cutOnWalk, fletchUnlock, nextTree } from './fletch-unlock';
+import { BANK_TREES, SWING_REACH, cutOnWalk, fletchUnlock, nextTree, tilesTo } from './fletch-unlock';
 
 const WILLOWS = { x: 3083, z: 3239 }, BANK_DOOR = { x: 3092, z: 3247 };
 type Tile = { x: number; z: number };
@@ -36,10 +36,11 @@ function world(from: Tile, o: { logs?: number; pack?: number; gone?: readonly Ti
             if (delay < tick) delay = tick + 3;
             else if (delay === tick) { logs++; trees.splice(trees.indexOf(tree), 1); chopped.push(`${tree.x},${tree.z}`); target = null; }
         } else if (walk) for (let i = 0; i < 2; i++) {
-            const at = BANK_TREES.find(t => t.x === walk!.x && t.z === walk!.z);
+            const at = BANK_TREES.find(t => t.x === walk!.x && t.z === walk!.z), wall = at?.wall?.hidden(p) ? at.wall : undefined;
+            const to = wall && (p.x !== wall.corner.x || p.z !== wall.corner.z) ? wall.corner : walk;
             if (at ? beside(at) : p.x === walk.x && p.z === walk.z) { walk = null; break; }
-            p.x += Math.sign(walk.x - p.x);
-            p.z += Math.sign(walk.z - p.z);
+            p.x += Math.sign(to.x - p.x);
+            p.z += Math.sign(to.z - p.z);
         }
         for (const cb of [...listeners]) cb();
     }, 1);
@@ -71,6 +72,15 @@ test('the tour takes the trees on the shortest way to the bank', () => {
     expect(nextTree(WILLOWS, [], 3)).toBeUndefined();
 });
 
+test('the way to a tree behind the bank or the fence leads round the corner', () => {
+    const [, , bankCorner, , fence] = BANK_TREES;
+    expect(tilesTo({ x: 3094, z: 3239 }, bankCorner!)).toBe(7);
+    expect(tilesTo({ x: 3098, z: 3243 }, bankCorner!)).toBe(0);
+    expect(tilesTo(BANK_DOOR, bankCorner!)).toBe(treeEdgeDistance(BANK_DOOR.x, BANK_DOOR.z, bankCorner!));
+    expect(tilesTo({ x: 3099, z: 3246 }, fence!)).toBe(9);
+    expect(tilesTo({ x: 3098, z: 3252 }, fence!)).toBe(2);
+});
+
 test('a cut on the walk leaves the knife its log and costs at most one tick', () => {
     expect(cutOnWalk(12, 0, false)).toBeUndefined();
     expect(cutOnWalk(SWING_REACH + 3, 2, false)).toBeUndefined();
@@ -81,7 +91,7 @@ test('a cut on the walk leaves the knife its log and costs at most one tick', ()
     expect(cutOnWalk(5, 1, true)).toBeUndefined();
 });
 
-test('five trees and the log of the willow row give Fletching 10 in about 30 ticks and end at the bank', async () => {
+test('five trees and the log of the willow row give Fletching 10 in at most 33 ticks and end at the bank', async () => {
     const w = world(WILLOWS);
     try {
         const r = await fletchUnlock(w.s);
