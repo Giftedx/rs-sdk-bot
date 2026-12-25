@@ -60,8 +60,8 @@ const LEG_WIDTH = 2;
 
 /**
  * The part of a Tirannwn leg that is left from the tile `t`: the leg enters each walk area once, and in the area of the
- * tile the walk goes on at the next waypoint, so it keeps to the line that the planner laid off the trap tiles. '' when
- * the leg ends here, undefined when it does not pass the area. A leg is a list of "x,z" waypoints and "K:loc:from>to"
+ * tile the walk goes on at the next waypoint, so it keeps to the line that the planner laid off the trap tiles. '' past
+ * the last crossing of a leg that ends there, undefined when the leg does not pass the area. A leg is a list of "x,z" waypoints and "K:loc:from>to"
  * crossings (quest-regicide.ts LEG).
  */
 export function legFrom(leg: string, t: Tile): string | undefined {

@@ -819,27 +819,22 @@ try {
             await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
             return q.waitUntil(() => q.hp() > before, 3);
         };
-        const refill = async (store: boolean) => {
-            const handle = prepHandle(q);
-            let bank = await openBankChecked(handle, 'return provisions');
-            if (store) {
-                await depositPack(q.s, item => keepForReturn(item.id));
-                bank = await openBankChecked(handle, 'return provisions');
-            }
-            const { requests } = returnMeals(q.hp(), q.inv(), bank);
-            await withdrawIdsChecked(handle, requests);
-            await closeBankChecked(handle);
-            console.log(`REGICIDE_RETURN ${JSON.stringify({ supply: supply(), requests })}`);
-        };
         if (supply() < RETURN_SUPPLY) {
             await q.walk('return provisions', [{ x: 2655, z: 3283, tol: 1 }]);
+            const handle = prepHandle(q), full = q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99;
             // Use a meal before banking so its slot can carry another fish through the pass.
             await eat(79);
-            await refill(false);
-            // A pack that is full of other items has no room for the fish: eat up, and store what the way back does not use.
-            if (supply() < RETURN_SUPPLY) {
-                while (await eat((q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) - 9)) await q.waitTicks(2);
-                await refill(true);
+            // A pack that is full of other items has no room for the fish. Then a second round eats up and stores what the
+            // way back does not use.
+            for (const store of [false, true]) {
+                if (supply() >= RETURN_SUPPLY) break;
+                while (store && await eat(full - 9)) await q.waitTicks(2);
+                let bank = await openBankChecked(handle, 'return provisions');
+                if (store && await depositPack(q.s, item => keepForReturn(item.id))) bank = await openBankChecked(handle, 'return provisions');
+                const { requests } = returnMeals(q.hp(), q.inv(), bank);
+                await withdrawIdsChecked(handle, requests);
+                await closeBankChecked(handle);
+                console.log(`REGICIDE_RETURN ${JSON.stringify({ supply: supply(), requests })}`);
             }
         }
         if (supply() < RETURN_SUPPLY) await q.fail('return trip short of food');
