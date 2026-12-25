@@ -298,7 +298,8 @@ let pagesWatch:PagesWatch|null=null;
 export type BundleAudit={ok:boolean;checkedFiles:number;checkedAssets:number;missing:string[]};
 const STATIC_TEXT_EXT=/\.(html|css|js)$/i;
 const ASSET_PREFIX_PLACEHOLDERS=new Set(['rl-','skill-','spell-','prayer-']);
-const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','items.json','RUNELITE-LICENSE.txt'];
+/** The files that scripts/import-page.ts of the hosted repositories copies out of this folder, with client-assets/. */
+export const IMPORT_PAGE_FILES=['index.html','xp-tracker.js','client-shell.js','client-shell.css','client-viewer.css','map-shell.js','map-shell.css','operations.js','operations.css','race.js','race.css','items.json','RUNELITE-LICENSE.txt'];
 
 export function verifyStaticBundle(
  dir:string,
