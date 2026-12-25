@@ -215,7 +215,7 @@ export interface GuildRunesOrder { alch: boolean; laws: number; held: Readonly<R
 
 /**
  * The settings of the step: ALCH=1 LAWS=<bank count> RUNES_HELD=<id>:<bank count>,... CARRY=<id>:<count>,...
- * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step.
+ * CARRY names the runes that stay in the pack after the visit, for the teleports of the next step. KEEP_COINS=<count> stay unspent.
  */
 export function guildRunesOrder(env: Readonly<Record<string, string | undefined>>): GuildRunesOrder {
     const laws = Number(env.LAWS ?? 0);
@@ -223,7 +223,9 @@ export function guildRunesOrder(env: Readonly<Record<string, string | undefined>
     const held = { ...parseRunesHeld(env.RUNES_HELD), ...(env.WATER_STAFF === '1' ? { 1383: 1 } : {}) } as Record<number, number>;
     // The store sells no cosmic runes. Lundail does.
     if (held[564]) throw Error('RUNES_HELD: the Magic Guild store sells no cosmic runes');
-    return { alch: env.ALCH === '1', laws, held, ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
+    const keepCoins = Number(env.KEEP_COINS ?? 0);
+    if (!Number.isSafeInteger(keepCoins) || keepCoins < 0) throw Error(`KEEP_COINS=${env.KEEP_COINS}: expected a count`);
+    return { alch: env.ALCH === '1', laws, held, ...(keepCoins ? { keepCoins } : {}), ...(env.CARRY ? { carry: parseCarry(env.CARRY) } : {}) };
 }
 
 function parseCarry(text: string): Record<number, number> {
@@ -385,7 +387,7 @@ export async function runGuildRunes(s: Session, o: GuildRunesOrder, stop: () => 
 }
 
 export async function runGuildRunesCli(account: string | undefined, env: Readonly<Record<string, string | undefined>>) {
-    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...]');
+    if (!account) throw Error('Usage: bun scripts/route/guild-runes.ts <account> [ALCH=1] [LAWS=<count>] [WATER_STAFF=1] [RUNES_HELD=<id>:<count>,...] [CARRY=<id>:<count>,...] [KEEP_COINS=<count>]');
     const order = guildRunesOrder(env), holds = stopFilePaths(account);
     if (isStopFilePresent(account, holds)) throw Error('Guild runes owner stop before login');
     const s = await openBot(account);
