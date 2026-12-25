@@ -4,15 +4,18 @@
 // Env: FLEET_COMMAND_REPO  owner/name of the dashboard repository (unset: write the files only, publish nothing)
 //      CYCLE_S  seconds between cycles (60)   PUBLIC_EVERY_S  least seconds between public pushes (600)
 //      FLEET_COMMAND_DIR  clone folder (.practice/fleet-command)   DASH_PORT  the local dashboard's port (3100)
+//      FLEET_COPY_REPO  owner/name of the public copy of the page (empty: none)
 // Each cycle: make sure the local dashboard server (packages/dashboard/server.ts) runs, read its /api/state,
 // /api/control and, once, /api/map; write <dir>/out/control.json and public.json (packages/dashboard/publish-relay.ts).
-// With a repository: force-push control.json to its `data` branch (one commit, no history); copy site/ from its main
+// With a repository: force-push control.json to its `data` branch (one commit, no history); take a changed page of this
+// folder into its main branch and into the public copy (page-import.ts); copy site/ from its main
 // branch plus public.json and map.bin to its `site` branch (GitHub Pages) at most every PUBLIC_EVERY_S, when that folder
 // passes verifyStaticBundle, and read the Pages build of each push PAGES_CHECK_MS later (checkPages); apply the
 // commands the owner committed under commands/ on main (packages/dashboard/publish-commands.ts): the local
 // console's own actions replay into the dashboard's /api/control, the fleet actions go through the stop files.
 import {existsSync,mkdirSync,readdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,appendFileSync,statSync} from 'node:fs';
 import {syncSiteFiles} from './site-files';
+import {followPage} from './page-import';
 import {createHash} from 'node:crypto';
 import {join,posix,resolve} from 'node:path';
 import {spawn} from 'node:child_process';
@@ -33,6 +36,7 @@ const root=resolve(import.meta.dir,'..','..'),prac=join(root,'.practice'),starte
 let expectedDropsCache: ReturnType<typeof expectedLootPrices> | undefined;
 const getExpectedDrops = () => (expectedDropsCache ??= expectedLootPrices(JSON.parse(readFileSync(join(import.meta.dir,'client-assets','npc-loot.json'),'utf8'))));
 const REPO=process.env.FLEET_COMMAND_REPO??'';
+const COPY_REPO=process.env.FLEET_COPY_REPO??(REPO.toLowerCase()==='giftedx/rs-fleet-command'?'Giftedx/rs-fleet-dashboard':'');
 const DIR=resolve(process.env.FLEET_COMMAND_DIR??join(prac,'fleet-command'));
 const CYCLE_MS=Math.max(15,Number(process.env.CYCLE_S)||60)*1000,PUBLIC_MS=Math.max(60,Number(process.env.PUBLIC_EVERY_S)||600)*1000;
 const DASH=`http://127.0.0.1:${Number(process.env.DASH_PORT??3100)}`;
@@ -516,10 +520,13 @@ async function cycle(){
  // change at every checkout update; the hosted tab runs the page deployed on the site branch, so that page's hash goes out.
  if(REPO){deployedPage??=pageHash(join(DIR,'site'));state={...state,pageVersion:deployedPage};}
  // One after the other, so that both multi-MB views are not pinned together.
- const sent=await eachPart({data:()=>sendControl(state,meta,now),site:()=>sendPublic(state,now)});
+ const sent=await eachPart({data:()=>sendControl(state,meta,now),page:()=>takePage(now),site:()=>sendPublic(state,now)});
  log(`PUBLISH ${sent.fault?'part':'ok'} ${new Date(now).toISOString()} ${note}${sent.note}`);
  if(sent.fault)throw Error(sent.fault);
 }
+
+const takePage=async(now:number)=>REPO?followPage({run,root,page:[...IMPORT_PAGE_FILES,'client-assets'].map(f=>'packages/dashboard/'+f),
+ repo:join(DIR,'repo'),copy:join(DIR,'copy'),copyRepo:COPY_REPO,stateFile:join(DIR,'page-import.json'),now}):'';
 
 async function sendPublic(state:any,now:number):Promise<string>{
  let note='';
