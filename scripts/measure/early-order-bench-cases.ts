@@ -19,14 +19,14 @@ const UNLOCK = 'scripts/route/smith-unlock.ts';
 const SQUIRE = `scripts/aio-quester.ts sweep squire ${STRICT_SWEEP_ENV.join(' ')}`;
 const NAILS = 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1';
 const LUNDAIL = 'scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4';
-const LUNDAIL_ALL = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:101,555:28,556:219,557:10,564:4,561:14';
-/** The runes of the unlock's teleport, and coins for the two boats of Imp Catcher (60) and for a bucket. */
-const KEEP = 'PACK_KEEP=563:1,556:3,555:1,995:70';
-const LUNDAIL_FIRST = `${LUNDAIL_ALL} ${KEEP}`;
-/** Mining 69: the ores of the unlock and of the quest lift it to the 70 of the adamantite rock. */
-const ZOO = `scripts/route/zoo-iron.ts 69 BANK_IRON=last ${KEEP}`;
-/** The runes that The Knight's Sword casts (one Varrock and three Falador Teleports), and those of the casts on its sweep. */
-const QUEST_RUNES = { [LAW]: 6, [AIR]: 18, [FIRE]: 2, [WATER]: 4 };
+/**
+ * The Lundail trip with the runes of the rows after it: 8 laws, 21 natures and 86 fires for the casts of the unlock, the
+ * quest and the nail trip. Air rune: the 200 of the shelf beside the 19 of the save. The pack keeps the runes of the
+ * unlock's teleport, and coins for the two boats of Imp Catcher (60) and for a bucket.
+ */
+const LUNDAIL_FIRST = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:129,555:30,556:219,557:10,564:4,561:21 PACK_KEEP=563:1,556:3,555:1,995:70';
+/** The runes that The Knight's Sword casts, and a Falador Teleport from the castle to the east bank after it. */
+const QUEST_RUNES = { [LAW]: 6, [AIR]: 18, [FIRE]: 2, [WATER]: 5 };
 const UNLOCK_SUPERHEAT = `${UNLOCK} UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=${Object.entries(QUEST_RUNES).map(([id, n]) => `${id}:${n}`).join(',')}`;
 
 /** The rows before these: Cook's Assistant, Doric's Quest (his anvils), The Restless Ghost, Waterfall, Fight Arena, Tree Gnome Village. */
@@ -78,29 +78,30 @@ function squireCases(): BenchCase[] {
 
 const RAW_BEEF = 2132, RAW_RAT = 2134, RAW_BEAR = 2136, RAW_CHICKEN = 2138, GLOVES = 1059, CHEESE = 1985;
 /** What the two quests after the nail trip use: three meats, the cheese and the gloves of Witch's House, food and coins. */
-const NAILS_KEEP = `PACK_KEEP=${[RAW_BEEF, RAW_RAT, RAW_CHICKEN, CHEESE, GLOVES].map(id => `${id}:1`).join(',')},1893:4,${COINS}:60`;
+const NAILS_KEEP = `PACK_KEEP=${[RAW_BEEF, RAW_RAT, RAW_CHICKEN, CHEESE, GLOVES].map(id => `${id}:1`).join(',')},1893:4,${COINS}:100`;
+const NAILS_NEW = `${NAILS} GUILD_COAL=1 STEEL_SUPERHEAT=1`, SQUIRE_STOPS = `${SQUIRE} QUEST_PASSING_STOPS=1`;
 const DRUID = 'scripts/aio-quester.ts sweep druid';
 const BALL = `scripts/aio-quester.ts sweep ball ${STRICT_SWEEP_ENV.join(' ')}`;
 /**
  * Druidic Ritual with the raw meats that The Knight's Sword takes on its way (QUEST_PASSING_STOPS=1, quest/passing-stops.ts
  * wydinStop and ratStop): the quest itself with the two stops, the ritual from the squire with three meats, from the door of
- * Witch's House with four, and from the place of the live row with none. The chains play the rows in the live order, with
- * the two quests before the nail trip, and with the nail trip first: it ends at Doric's anvil beside the bears, and
- * PACK_KEEP gives the pack its kit back.
+ * Witch's House with four, and from the place of the live row with none. The two chains play the rows in the live order,
+ * and with the ritual between the nail trip and Witch's House: the trip ends at Doric's anvil beside the bears, and
+ * PACK_KEEP gives the pack its kit back. Their bank holds the cheese that live HaggisNew had.
  */
 function ritualCases(): BenchCase[] {
     const levels = { ...LEVELS, Cooking: 99, Magic: 44, Mining: 56 };
-    const bank = { [COINS]: 12_000, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, [LAW]: 86, [AIR]: 200, [WATER]: 20, [FIRE]: 43, 557: 10 };
+    const bank = { [COINS]: 12_000, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, 1511: 1, [BRONZE_AXE]: 1, [LAW]: 87, [AIR]: 203, [WATER]: 21, [FIRE]: 71, [NATURE]: 7, 557: 10 };
     const done = (s: string) => line(s, /RESULT ok herbloreXp=6250 /);
     const ritual = (name: string, position: { x: number; z: number; level: number }, pack: Readonly<Record<number, number>>, pass: (s: string) => boolean = () => true) =>
         chain(`extra:ritual-${name}`, [DRUID], {
             position, skills: { ...levels, Smithing: 82 }, inventory: [...items({ [COINS]: 93, [LAW]: 1, [AIR]: 5, [FIRE]: 1, [BRONZE_PICKAXE]: 1, ...pack }), ...CAKES], bank: items({ ...bank, [BRONZE_PICKAXE]: 0 }).filter(i => i.count > 0),
         }, s => done(s) && pass(s));
-    const SQUIRE_STOPS = `${SQUIRE} QUEST_PASSING_STOPS=1`;
     const kit = {
-        position: { x: 3013, z: 3355, level: 0 }, skills: { ...levels, Smithing: 15 }, inventory: items({ ...QUEST_RUNES, [GLOVES]: 1 }),
-        bank: items({ ...bank, [IRON_BAR]: 2, [BUCKET]: 1, 1893: 4 }),
+        position: { x: 3013, z: 3355, level: 0 }, skills: { ...levels, Smithing: 15 }, inventory: items(QUEST_RUNES),
+        bank: items({ ...bank, [IRON_BAR]: 2, [BUCKET]: 1, 1893: 4, [GLOVES]: 1 }),
     };
+    const live = { ...kit, bank: [...kit.bank, ...items({ [CHEESE]: 1 })] };
     const meats = (s: string) => line(s, /QUEST_PASSING_STOP \{"stop":"wydin","item":2132,"took":1,/) && line(s, /QUEST_PASSING_STOP \{"stop":"thurgo-rat","item":2134,"took":1,/);
     const stops = chain('extra:ritual-squire-stops', [SQUIRE_STOPS], kit, s => line(s, /MILESTONE 100 /) && meats(s));
     const door = { x: 2928, z: 3458, level: 0 }, squire = { x: 2977, z: 3343, level: 0 };
@@ -113,30 +114,27 @@ function ritualCases(): BenchCase[] {
         chain('extra:ritual-squire-no-stops', [SQUIRE], kit, s => line(s, /MILESTONE 100 /)),
         stops,
         ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /)),
-        chain('extra:ritual-order-after-squire', [SQUIRE_STOPS, DRUID, BALL, `${NAILS} GUILD_COAL=1`], kit, s => done(s) && meats(s)),
-        chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS} GUILD_COAL=1 ${NAILS_KEEP}`, DRUID, BALL], kit, s => done(s) && meats(s)),
-        chain('extra:ritual-order-live', [SQUIRE, `${NAILS} GUILD_COAL=1`, BALL], kit),
+        chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], live, s => done(s) && meats(s)),
+        chain('extra:ritual-order-live', [SQUIRE, NAILS_NEW, BALL], live),
     ];
 }
 
 /**
- * The rows in the order of live HaggisNew, with the Lundail trip first, and with the iron of the nail trip mined at the
- * zoo rocks after it. All start at the Ardougne bank after the knights.
+ * The rows from the Ardougne bank after the knights: in the order of live HaggisNew, with the Lundail trip first, and with
+ * Druidic Ritual between the nail trip and Witch's House too. The gloves and the cheese of Witch's House are in the bank.
  */
 function orderCases(): BenchCase[] {
     const start = {
         position: { x: 2615, z: 3332, level: 0 }, skills: LEVELS,
-        bank: items({ [COINS]: 23_110, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, 1277: 1, [AIR]: 19, 558: 15, 559: 2, 1893: 4, 1470: 1, 1472: 1, 1474: 1, 1476: 1 }),
+        bank: items({ [COINS]: 23_110, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, 1277: 1, [AIR]: 19, 558: 15, 559: 2, 1893: 4, [GLOVES]: 1, [CHEESE]: 1, 1470: 1, 1472: 1, 1474: 1, 1476: 1 }),
     };
     const kept = (s: string) => line(s, /PACK_KEEP \[\{"id":563,"amount":1,"held":1\},\{"id":556,"amount":3,"held":3\},\{"id":555,"amount":1,"held":1\},\{"id":995,"amount":70,"held":70\}\]/);
     const lundail = chain('extra:lundail-pack-keep', [LUNDAIL_FIRST], start, kept);
-    const zoo = chain('extra:zoo-iron-pack-keep', [ZOO], { ...start, bank: [...start.bank, ...items({ [LAW]: 94, [WATER]: 28, [FIRE]: 101, [NATURE]: 14 })] }, kept);
     return [
         lundail, ...stoppedAt(lundail, [75, 150, 225], kept),
-        zoo, ...stoppedAt(zoo, [100, 200, 300, 400], kept),
-        chain('extra:early-order-zoo-iron', [LUNDAIL_ALL, ZOO, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
-        chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS], start),
-        chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
+        chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS, BALL], start),
+        chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE, NAILS_NEW, BALL], start),
+        chain('extra:early-order-all', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE_STOPS, `${NAILS_NEW} ${NAILS_KEEP}`, DRUID, BALL], start),
         // The same trip where live HaggisNew took it: from the coast after Sea Slug.
         chain('extra:lundail-laws-after-slug', [LUNDAIL], {
             position: { x: 2715, z: 3301, level: 0 }, skills: { ...LEVELS, Defence: 40, Hitpoints: 75, Magic: 44 },

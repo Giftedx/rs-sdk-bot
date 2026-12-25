@@ -37,6 +37,7 @@ import {
     GUILD_FIELD,
     minesInGuild,
     steelTripGoals,
+    tripRunes,
 } from './steel-nails';
 import {
     SMITHING_INTERFACE,
@@ -463,6 +464,16 @@ test('a full pack with the coal drops the reset log for the adamantite', async (
     expect(c.count(1511)).toBe(0);
     expect(c.count(COAL)).toBe(18);
     expect(c.count(ADAMANTITE_ORE)).toBe(1);
+});
+
+test('the trip takes the runes of its casts and of the teleport, or none', () => {
+    const bank: Record<number, number> = { 561: 7, 554: 28, 563: 1, 556: 3, 555: 1 };
+    const owned = (stock: Record<number, number>) => (id: number) => stock[id] ?? 0;
+    expect(tripRunes(7, 47, owned(bank)).map(r => [r.id, r.amount])).toEqual([[561, 7], [554, 28], [563, 1], [556, 3], [555, 1]]);
+    expect(tripRunes(7, 47, owned({ ...bank, 563: 0 })).map(r => r.id)).toEqual([561, 554]);
+    expect(tripRunes(7, 47, owned({ ...bank, 561: 6 }))).toEqual([]);
+    expect(tripRunes(7, 42, owned(bank))).toEqual([]);
+    expect(tripRunes(0, 47, owned(bank))).toEqual([]);
 });
 
 test('a rock due back within the price of a relog is waited for in game', async () => {

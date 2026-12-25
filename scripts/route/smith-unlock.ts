@@ -30,6 +30,8 @@ export const FALADOR_TELEPORT_TILE = { x: 2965, z: 3378, level: 0 };
 export const FALADOR_FURNACE_STAND = { x: 2974, z: 3369, level: 0 };
 export const COPPER_ORE = 436, TIN_ORE = 438, IRON_ORE = 440, BRONZE_BAR = 2349, IRON_BAR = 2351, KNIFE = 946, NORMAL_LOG = 1511;
 const AIR_RUNE = 556, WATER_RUNE = 555, LAW_RUNE = 563, COINS = 995;
+/** The runes of one Falador Teleport. */
+export const FALADOR_TELEPORT_RUNES = [{ id: LAW_RUNE, amount: 1 }, { id: AIR_RUNE, amount: 3 }, { id: WATER_RUNE, amount: 1 }] as const;
 export const PICKAXES = [1275, 1271, 1273, 1269, 1267, 1265];
 export const BRONZE_BAR_XP = 155;
 export const IRON_BARS = 2;
@@ -57,7 +59,7 @@ export function unlockOres(bronze: number, slots: number, mining: number): Gathe
     return ores;
 }
 
-const NATURE_RUNE = 561, FIRE_RUNE = 554, SUPERHEAT_MAGIC = 43, FIRES_A_CAST = 4;
+export const NATURE_RUNE = 561, FIRE_RUNE = 554, SUPERHEAT_MAGIC = 43, FIRES_A_CAST = 4;
 export const FALADOR_EAST_BANK = { x: 3013, z: 3355, level: 0 };
 /** The north chamber of the Dwarven Mine beside its stairs to east Falador: 5 tin, 4 copper and 5 iron rocks. */
 export const DWARVEN_ORES = { x: 3054, z: 9778, level: 0 };
@@ -143,12 +145,13 @@ const inFalador = (p: { worldX: number; worldZ: number }) =>
     p.worldX >= 2880 && p.worldX <= 3070 && ((p.worldZ >= 3290 && p.worldZ <= 3460) || (p.worldZ >= 9690 && p.worldZ <= 9860));
 
 /** Falador Teleport from the runes of the pack. False when the runes or the Magic level are short, or when no cast lands. */
-async function castFalador(s: Session): Promise<boolean> {
+export async function castFalador(s: Session): Promise<boolean> {
     const spell = 'magic:falador_teleport', laws = held(s, LAW_RUNE), at = s.tick();
+    const landed = (p: { worldX: number; worldZ: number }) => Math.max(Math.abs(p.worldX - FALADOR_TELEPORT_TILE.x), Math.abs(p.worldZ - FALADOR_TELEPORT_TILE.z)) <= 5;
     for (let tries = 0; tries < 2 && held(s, LAW_RUNE) === laws; tries++) {
         if (!castable(spell, id => held(s, id), s.sdk.getEquipment().map(e => e.id), s.sdk.getSkill('Magic')?.level ?? 1)) break;
         await s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: 'SDK' });
-        if (await waitUntil(s, st => !!st?.player && inFalador(st.player), { timeoutTicks: 10 })) {
+        if (await waitUntil(s, st => !!st?.player && landed(st.player), { timeoutTicks: 10 })) {
             console.log(`SMITH_TELEPORT ${JSON.stringify({ ok: true, ticks: s.tick() - at })}`);
             return true;
         }
@@ -173,6 +176,35 @@ async function buyBucket(s: Session): Promise<void> {
         await s.bot.closeShop();
     }
     console.log(`SMITH_BUCKET ${JSON.stringify({ held: held(s, BUCKET), ticks: s.tick() - at })}`);
+}
+
+type Heat = { metal: 'bronze' | 'iron' | 'steel' | 'mithril' | 'adamantite'; count: number };
+/**
+ * Superheat Item in the pack: `cast` standing, `castOnWalk` on a walk of one floor with no door. The server refuses each
+ * action in the two ticks after a cast (p_delay(1)): `castOver` waits for them. `off` ends the look at the casts.
+ */
+export async function superheater(s: Session) {
+    const { runItemMagic, runWalkWeaveSuperheat } = await import('../../packages/workers/src/bank-artisan/magic');
+    const { itemMagicRecipe } = await import('../../packages/workers/src/bank-artisan/recipes');
+    let xpSeen = s.sdk.getSkillXp('Smithing') ?? 0, castAt = -9;
+    const off = s.onTick(() => { const xp = s.sdk.getSkillXp('Smithing') ?? 0; if (xp !== xpSeen) { xpSeen = xp; castAt = s.tick(); } });
+    const castOver = async () => { const left = castAt + 2 - s.tick(); if (left > 0) await waitTicks(s, left); };
+    const cast = async (metal: Heat['metal'], count: number) => {
+        if (count < 1) return;
+        await castOver();
+        const r = await runItemMagic(s, itemMagicRecipe(`superheat:${metal}`), { count, cap: 8 * count + 20, members: true });
+        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ metal, casts: r.casts, want: count, ticks: r.ticks })}`);
+        if (!r.ok) throw Error(`Superheat ${metal}: ${r.casts} of ${count} (${r.stop})`);
+    };
+    // The casts that the walk leaves are for the caller.
+    const castOnWalk = async (to: { x: number; z: number; level: number }, ...heats: Heat[]) => {
+        const [first, second] = heats.filter(h => h.count > 0).map(h => ({ recipeName: `superheat:${h.metal}`, count: h.count }));
+        if (!first) return;
+        const r = await runWalkWeaveSuperheat(s, { mode: 'weave', destination: to, tolerance: 0, cap: 150, members: true, ...first, ...(second && { after: second }) })
+            .catch(err => ({ ok: false, stop: String(err), casts: 0, ticks: 0 }));
+        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ to: `${to.x},${to.z}`, heats, ok: r.ok, casts: r.casts, stop: r.stop, ticks: r.ticks })}`);
+    };
+    return { cast, castOnWalk, castOver, off };
 }
 
 /**
@@ -228,27 +260,7 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
         if (lacks || !pickaxe() || runesShort(id => held(s, id))) { await leaveBank(s); await bankShut(s); return null; }
     }
     const made = casts();
-    const { runItemMagic, runWalkWeaveSuperheat } = await import('../../packages/workers/src/bank-artisan/magic');
-    const { itemMagicRecipe } = await import('../../packages/workers/src/bank-artisan/recipes');
-    // The server refuses each action in the two ticks after a cast (p_delay(1)).
-    let xpSeen = s.sdk.getSkillXp('Smithing') ?? 0, castAt = -9;
-    const off = s.onTick(() => { const xp = s.sdk.getSkillXp('Smithing') ?? 0; if (xp !== xpSeen) { xpSeen = xp; castAt = s.tick(); } });
-    const castOver = async () => { const left = castAt + 2 - s.tick(); if (left > 0) await waitTicks(s, left); };
-    const cast = async (metal: 'bronze' | 'iron', count: number) => {
-        if (count < 1) return;
-        await castOver();
-        const r = await runItemMagic(s, itemMagicRecipe(`superheat:${metal}`), { count, cap: 8 * count + 20, members: true });
-        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ metal, casts: r.casts, want: count, ticks: r.ticks })}`);
-        if (!r.ok) throw Error(`Superheat ${metal}: ${r.casts} of ${count} (${r.stop})`);
-    };
-    // Casts on a walk of one floor with no door. What it leaves, the casts at the bank make.
-    const castOnWalk = async (to: { x: number; z: number; level: number }, bronze: number, iron: number) => {
-        if (bronze + iron < 1) return;
-        const batch = bronze ? { recipeName: 'superheat:bronze', count: bronze, after: { recipeName: 'superheat:iron', count: iron } } : { recipeName: 'superheat:iron', count: iron };
-        const r = await runWalkWeaveSuperheat(s, { mode: 'weave', destination: to, tolerance: 0, cap: 150, members: true, ...batch })
-            .catch(err => ({ ok: false, stop: String(err), casts: 0, ticks: 0 }));
-        console.log(`SMITH_SUPERHEAT ${JSON.stringify({ to: `${to.x},${to.z}`, bronze, iron, ok: r.ok, casts: r.casts, stop: r.stop, ticks: r.ticks })}`);
-    };
+    const { cast, castOnWalk, castOver, off } = await superheater(s);
     const inMine = () => (s.sdk.getState()?.player?.worldZ ?? 0) > 6400;
     const rockTiles = (id: number) => {
         const p = s.sdk.getState()?.player;
@@ -269,11 +281,12 @@ async function superheatUnlock(s: Session, keep: ReturnType<typeof parsePackKeep
             if (empty >= 3) throw Error(`3 gathers gave no ore: ${JSON.stringify(step.gathers)}`);
         }
         if (inMine()) {
-            await castOnWalk(MINE_STAIRS, Math.min(2, bronzeLeft()), 0);
+            await castOnWalk(MINE_STAIRS, { metal: 'bronze', count: Math.min(2, bronzeLeft()) });
             await castOver();
             await walk(s, STAIRS_HOUSE_EXIT, 'Falador mine stairs');
         }
-        await castOnWalk(FALADOR_EAST_BANK, bronzeLeft(), ironLeft());
+        // The casts at the bank make what this walk leaves.
+        await castOnWalk(FALADOR_EAST_BANK, { metal: 'bronze', count: bronzeLeft() }, { metal: 'iron', count: ironLeft() });
         await castOver();
         await walk(s, FALADOR_EAST_BANK, 'Falador east bank');
         await cast('bronze', bronzeLeft());
