@@ -107,6 +107,7 @@ import {
     type PocketOptions,
 } from '../src/gather';
 import {
+    farmFood,
     DMG,
     KNIGHT_HP_FLOOR,
     knightEatAt,
@@ -3380,4 +3381,16 @@ test('waitPickpocketCombatClear returns immediately when safe, waits until clear
     } finally {
         stuck.stop();
     }
+});
+
+test('the knight farm takes the weakest food first and leaves the food of a quest in the bank', () => {
+    const bank = [{ id: 379, name: 'Lobster', count: 5 }, { id: 329, name: 'Salmon', count: 20 }, { id: 333, name: 'Trout', count: 12 }];
+    const taken = (room: number, keep: [number, number][] = []) =>
+        farmFood(re => bank.find(i => re.test(i.name)), room, new Map(keep)).map(f => [f.item.id, f.amount]);
+    expect(taken(23)).toEqual([[333, 12], [329, 11]]);
+    // Death Plateau: 10 cooked trout stay.
+    expect(taken(23, [[333, 10]])).toEqual([[333, 2], [329, 20], [379, 1]]);
+    expect(taken(Infinity, [[333, 12], [329, 30]])).toEqual([[379, 5]]);
+    expect(taken(0)).toEqual([]);
+    expect(taken(-1)).toEqual([]);
 });

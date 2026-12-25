@@ -33,15 +33,14 @@ export function vampireHasBeerOrCoins(hasBeer: boolean, coins: number): boolean 
 /** Fights the Count until `done`, for 200 ticks at most. The quest ends in a queue three ticks after the stake
  *  (count_draynor.rs2:78-79), and a queue waits while a chat box is open. No command follows the stake, so a box that opens
  *  then, such as the kitten's "I think it's hungry!", stays open: the loop closes it. */
-export async function fightCount(q: Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'guard' | 'npc' | 'has' | 'engaged' | 'opLoc' | 'dialogOpen' | 'waitTicks'>, done: () => boolean): Promise<void> {
-    const attack = (n: any) => q.s.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: n.optionsWithIndex?.find((o: any) => /attack/i.test(o.text))?.opIndex ?? 2, reason: 'SDK' });
+export async function fightCount(q: Pick<Awaited<ReturnType<typeof openQuest>>, 's' | 'attack' | 'guard' | 'npc' | 'has' | 'engaged' | 'opLoc' | 'dialogOpen' | 'waitTicks'>, done: () => boolean): Promise<void> {
     for (let t = 0; t < 200 && !done(); t++) {
         await q.guard('count');
         const n = q.npc(/^count draynor$/i);
         if (!q.has(ITEM.stake)) {
             if (q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' });
         } else if (n) {
-            if (!q.engaged(n)) await attack(n);
+            if (!q.engaged(n)) await q.attack(n);
         } else if (t % 10 === 9) await q.opLoc(COFFIN, 1);
         await q.waitTicks(1);
     }
