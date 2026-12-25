@@ -236,7 +236,7 @@ and the north. The bot takes the spot with the shortest way to it and to the fir
 stands in the south with 17 or more raw fish, it cooks them first. The door of the house at (3246,3244) shuts 500 ticks after
 each open, and the bot opens it from each side. An empty shelf at Gerrant fills by one feather a tick, so the row ends with
 `wait_offline` and the run waits logged out.
-**Gap:** practice only. The row ends with 22 or 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
+**Gap:** practice only. The row ends with 20 to 23 cooked fish in the pack, and the Shilo Village row banks 266 to 269.
 
 ## Contested respawns: the take on the first state
 
