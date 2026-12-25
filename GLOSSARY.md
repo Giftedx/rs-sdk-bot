@@ -172,9 +172,9 @@ _Avoid_: flood fill (without the setting name)
 _Source_: `packages/core/src/world/pathfinding.ts` (`floodLength`), `packages/core/test/route-flood.test.ts`, `packages/core/src/leg-cache.ts`
 
 **DELIVERY_DIR**:
-The output folder that a practice proof harness gives the script it starts. The proof and check scripts refuse to run without it. The harnesses that set it include `scripts/measure/session-recovery-qualify.ts` and `packages/practice/src/quest-items-order-proof.ts`.
+The output folder that a practice proof harness gives the script it starts. The proof and check scripts refuse to run without it. `scripts/measure/session-recovery-qualify.ts` sets it, and so do the practice proof steps of `.github/workflows/ci.yml`.
 _Avoid_: output dir
-_Source_: `scripts/measure/session-recovery-qualify.ts`, `packages/practice/src/quest-items-order-proof.ts`, `scripts/session-check.ts`
+_Source_: `scripts/measure/session-recovery-qualify.ts`, `packages/practice/src/quest-sweep-proof.ts`, `scripts/session-check.ts`
 
 **Local gate**:
 The optional `local-gate` commit status that `tools/ci-gate.ts --post` writes. No merge rule reads it; the merge gate is hosted CI.

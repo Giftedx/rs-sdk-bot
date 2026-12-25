@@ -4,7 +4,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 import * as sessionRecoveryProof from '../src/session-recovery-proof';
 import * as questSweepProof from '../src/quest-sweep-proof';
-import * as cowProgressIsolatedProof from '../src/cow-progress-isolated-proof';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 const SKIP_DIRS = new Set(['node_modules', 'vendor', '.git', '.practice', 'generated-assets']);
@@ -281,42 +280,6 @@ test('quest-sweep-proof facade preserves all 12 external/test runtime exports an
         'selectQuestSweepProofEndpoints',
         'startQuestSweepProofStack',
     ]);
-});
-
-test('cow-progress-isolated-proof tightens exports to the 28 referenced runtime symbols and preserves import.meta.main', () => {
-    expect(Object.keys(cowProgressIsolatedProof).sort()).toEqual([
-        'GIANT_HITPOINTS_XP',
-        'MIGHTYROD',
-        'NABTHEKNOB',
-        'SWORDINHAND',
-        'cases',
-        'claimCowStop',
-        'cowChildChecks',
-        'cowChildConfiguration',
-        'cowEntry',
-        'cowFixture',
-        'cowResult',
-        'cowSaveChecks',
-        'cowSequenceChecks',
-        'giantChildChecks',
-        'giantChildConfiguration',
-        'giantEntry',
-        'giantFixture',
-        'giantResult',
-        'giantSaveChecks',
-        'refusedCow',
-        'retainCowStop',
-        'trooperCases',
-        'trooperChildChecks',
-        'trooperChildConfiguration',
-        'trooperEntry',
-        'trooperFixture',
-        'trooperSaveChecks',
-        'xpForLevel',
-    ]);
-    const source = readFileSync(join(repoRoot, 'packages/practice/src/cow-progress-isolated-proof.ts'), 'utf8');
-    expect(source).toContain('import.meta.main');
-    expect(source).not.toMatch(/^export\s+(?:type\s+CowStop\b|const\s+giantCases\b|function\s+verifyCow\b)/m);
 });
 
 test('packages/practice/src has zero SCCs across all production modules', () => {

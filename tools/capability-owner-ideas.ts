@@ -2537,9 +2537,9 @@ export const OWNER_IDEAS: readonly Capability[] = [
         modules: ["packages/practice/src/fresh-rune-supply-proof.ts", "scripts/measure/route-cases.ts"],
         places: [
             { place: "AIO bench cases in scripts/measure/aio-bench-cases.ts start from presets with staged levels and gear (memory reference-practice-pass-limits.md: presets are 99 with rune gear)", kind: "tool", files: ["scripts/measure/aio-bench-cases.ts"], via: ["packages/practice/src/fresh-rune-supply-proof.ts", "scripts/measure/route-cases.ts"] },
-            { place: "packages/practice/src/shark-supply-order-proof.ts, wine-order-proof.ts and shop-supply-order-proof.ts have no fresh-start variant like fresh-rune-supply-proof.ts", kind: "tool", files: ["packages/practice/src/shark-supply-order-proof.ts"], via: ["packages/practice/src/fresh-rune-supply-proof.ts", "scripts/measure/route-cases.ts"] },
+            { place: "packages/practice/src/shop-supply-order-proof.ts has no fresh-start variant like fresh-rune-supply-proof.ts", kind: "tool", files: ["packages/practice/src/shop-supply-order-proof.ts"], via: ["packages/practice/src/fresh-rune-supply-proof.ts", "scripts/measure/route-cases.ts"] },
         ],
-        check: "bun tools/brief.ts OI-184", next: "packages/practice/src/shark-supply-order-proof.ts.",
+        check: "bun tools/brief.ts OI-184", next: "packages/practice/src/shop-supply-order-proof.ts.",
     },
     {
         id: "OI-185", title: "public code repos, private fleet data", harm: 7,

@@ -1,12 +1,10 @@
 // Skiller, fighter, boss, market, logistics, guard, same-job, and progression bench cases.
 import { readFileSync } from 'node:fs';
-import { agilityFixturePreset } from '../../packages/practice/src/agility-order-proof';
-import { firemakingFixture } from '../../packages/practice/src/firemaking-order-proof';
 import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
+import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -440,7 +438,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('cooking', 'wine', 'fresh_lumbridge', ['99', '80'], { pass: s => ok(s) || (/WINE_ORDER_RESULT/.test(s) && !/^RESULT fail/m.test(s)), presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 1995, count: 150 }], inventory: [{ id: 1996, count: 600 }] } }),
     skiller('cooking', 'batch', 'cook_food_catherby', ['cooking_generic_lobster', 'range', '10', '400']),
     skiller('woodcutting', 'edgeville', 'fresh_lumbridge', ['STALL_TICKS=0'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 67, Strength: 25, Defence: 24, Hitpoints: 52, Woodcutting: 15 }, inventory: Array.from({ length: 8 }, () => ({ id: 385, count: 1 })), bank: [{ id: 1351, count: 1 }, { id: 1521, count: 5 }, { id: 995, count: 216372 }] } }),
-    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=15', 'LOG=normal', 'TOOL_BUDGET=0', 'CASH_RESERVE=0', 'CAP=2000', 'MAX_LOGS=2'], { presetConfig: firemakingFixture('entry') }),
+    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=15', 'LOG=normal', 'TOOL_BUDGET=0', 'CASH_RESERVE=0', 'CAP=2000', 'MAX_LOGS=2'], { presetConfig: FIREMAKING_ORDER_PRESET }),
     { key: 'skiller:firemaking:line', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['firemaking', 'line', '{bot:b}', '{bot:c}', 'TARGET_LEVEL=62', 'CAP=1500'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: { 173: 1 }, inventory: [{ id: 590, count: 1 }] },
       companions: [

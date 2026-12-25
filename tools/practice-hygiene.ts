@@ -34,9 +34,9 @@ export {
 
 export const GRACE_MS=3600_000;
 const SCRATCH_DIRS=/^(recovery-permit|session-recovery|recovery-cli-[a-z]+|recovery-stop)-[A-Za-z0-9]{6}$/;
-// The first words of the stop files that the native proofs write themselves (session-recovery-proof.ts, cow-progress-order-proof.ts).
+// The first words of the stop files that packages/practice/src/session-recovery-proof.ts writes itself.
 // Any other text is an owner's or an agent's note and stays.
-export const PROOF_STOP_TEXT=/^(native recovery proof stop |native completed stop |cow-progress-order proof stop )/;
+export const PROOF_STOP_TEXT=/^(native recovery proof stop |native completed stop )/;
 const FIXTURE_STOP=/^stop-(fl[a-z]*x[a-z0-9]+|fb\d[a-z0-9]*|rngex[a-z0-9]+)$/;
 
 export type Kind='scratch-dir'|'fixture-stop';

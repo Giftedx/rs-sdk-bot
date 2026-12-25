@@ -44,7 +44,6 @@ export const OUTSIDE_CATALOG: Readonly<Record<string, string>> = {
  'scripts/microbot-action-replay.ts': 'replays a recorded action list; it needs a recording file and a bindings file, and no route supplies them',
  'scripts/monitor.ts': 'fleet control: the watchdog of the machine and the swarm',
  'scripts/provision-readiness.ts': 'fleet control: checks the crew of an account provision',
- 'scripts/quest-order.ts': 'compatibility shim routed through packages/workers/src/quest/order for packages/practice/src/quest-order-proof.ts',
  'scripts/pvp-relog-combat.ts': 'overall combat trainer: 1-tick action_delay PvP relog trainer at Deserted Keep for Haggis Overall',
  'scripts/ranged-live-prep.ts': 'specialist prep worker for Ranged live kit: buys Thessalia leather body, brews and decants Prayer potions (scripts/ranged-specialist.ts)',
  'scripts/session-check.ts': 'fleet control: the login and logout check of a session recovery',

@@ -1,5 +1,6 @@
 // Shared fixture caches and assertion predicates for modular AIO bench case manifests.
 import { kitItems as rawKitItems, kitSkills as rawKitSkills, kitVarps as rawKitVarps, levelsBeforeRoute as rawLevelsBeforeRoute } from '../../packages/planner/src/pk-kits';
+import type { SaveConfig } from '../../packages/practice/src/presets';
 import type { BenchCase } from './bench-case-types';
 
 export const ok = (s: string) => /^RESULT ok\b/m.test(s);
@@ -46,4 +47,26 @@ export const levelsBeforeRoute = (kit: string): ReturnType<typeof rawLevelsBefor
   let tpl = levelsBeforeRouteCache.get(kit);
   if (!tpl) { tpl = rawLevelsBeforeRoute(kit); levelsBeforeRouteCache.set(kit, tpl); }
   return { ...tpl };
+};
+
+/** The permanent coord and boolean varps. The engine starts them at -1, and a generated save holds 0: without these
+ *  seeds the second login of a fixture reads other values than the first. */
+export const NATIVE_NULL_VARPS: Readonly<Record<number, number>> = { 4: -1, 9: -1, 13: -1, 16: -1, 28: -1, 64: -1, 181: -1, 209: -1 };
+
+/** A preset with the null varps and full special energy (varp 300 at 1000). A varp of the preset wins. */
+export const agilityFixturePreset = (preset: SaveConfig): SaveConfig =>
+  ({ ...preset, varps: { ...NATIVE_NULL_VARPS, 300: 1000, ...preset.varps } });
+
+/** The levels, stock and position of a live account at the far entry of the Firemaking order, with no combat, access or
+ *  movement unlock added. */
+export const FIREMAKING_ORDER_PRESET: SaveConfig = {
+  position: { x: 2863, z: 3428, level: 0 },
+  skills: { Attack: 2, Defence: 1, Strength: 1, Hitpoints: 10, Woodcutting: 99, Fletching: 99 },
+  varps: { ...NATIVE_NULL_VARPS, 300: 1000 },
+  inventory: [{ id: 995, count: 80 }, ...Array.from({ length: 3 }, () => ({ id: 1933, count: 1 }))],
+  bank: [
+    [995, 19895], [590, 1], [303, 1], [1925, 1], [1931, 1], [1265, 1], [1205, 1], [1277, 1], [1171, 1], [841, 1], [882, 25],
+    [556, 25], [558, 15], [555, 6], [557, 4], [559, 2], [52, 100], [314, 100], [53, 195], [1521, 25], [1777, 45], [845, 955],
+    [946, 1], [1351, 1], [2309, 1], [315, 1], [1511, 5074],
+  ].map(([id, count]) => ({ id: id!, count: count! })),
 };
