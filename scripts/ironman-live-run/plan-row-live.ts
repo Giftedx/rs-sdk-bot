@@ -646,7 +646,9 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
         const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
-        const laws = (view.skills.Runecraft ?? 0) >= xpForLevel(54) ? 0 : Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
+        // The store visit ends at level 54, and a restarted loop has spent part of its runes: nothing to buy.
+        if ((view.skills.Runecraft ?? 0) >= xpForLevel(54)) return 0;
+        const laws = Math.max(0, RUNECRAFT_LAWS - have(LAW_RUNE));
         return (have(1383) ? 0 : WATER_STAFF_COINS) + guildRunesCost([[555, RUNECRAFT_WATERS], [556, RUNECRAFT_AIRS]].map(([id, n]) => ({ id: id!, short: Math.max(0, n! - have(id!)) }))) + laws * EMPTY_SHELF_LAW_COINS;
     }
     if (row === 'lundail-runes' && view?.bankObserved) {
