@@ -1100,7 +1100,10 @@ async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boo
             trio: flag('Tai Bwo Wannai Trio'), junglePotion: flag('Jungle Potion'), nets: held(s, SMALL_NET),
             level: skill => s.sdk.getSkill(skill)?.baseLevel ?? 1,
         });
-    if (!ready) return false;
+    if (!ready) {
+        console.log(`[TBWT_POT] not around Karamja legs=${known(TOADS_LEGS)} coins=${held(s, COINS)} nets=${held(s, SMALL_NET)}`);
+        return false;
+    }
     const inv = s.sdk.getInventory(), drops = lakeDrops(inv, flag);
     const free = 28 - inv.filter(i => !drops.includes(i.id)).length;
     console.log(`[TBWT_POT] around Karamja free=${free} drops=${drops.join(',')}`);

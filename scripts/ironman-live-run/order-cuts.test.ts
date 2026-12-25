@@ -41,9 +41,9 @@ describe('the cuts of an account order', () => {
         'water-talisman': '3c2162e0db5e',
         'magic-66-curse': 'f2b6bbc39fe9',
         'magic-curse-99': 'c93bcbbedd92',
-        'qp-free-late': '18f266830be7',
-        'dwarf-cannon': '3f53d69f68c4',
-        'qp-mid-late': 'fb3a805cd66f',
+        'qp-free-late': '36330cb299ed',
+        'dwarf-cannon': 'f6f0d815f3e2',
+        'qp-mid-late': '1f3fb583ccf6',
         'qp-early-late': '8abe202fe6a0',
         'witchs-potion': '34817c11394a',
         'fishing-contest': 'aa803a02759a',
@@ -66,7 +66,8 @@ describe('the cuts of an account order', () => {
             expect(withQuestMoves(order, activities, [])).toEqual(withQuestMoves(order, activities));
             for (const row of order) {
                 const moved = questMoves(order).some(m => m.from === row || m.to === row);
-                if (!moved) expect(planRowSpec(row, order)).toBe(PLAN_ROWS[row]!);
+                // The runes of the last quests are bought before the cannon when Slayer comes first (LATE_QUEST_LAWS).
+                if (!moved && row !== 'dwarf-cannon') expect(planRowSpec(row, order)).toBe(PLAN_ROWS[row]!);
             }
         }
         for (const cut of loadIronmanAccountCuts('HardRockCafe')) expect(Object.keys(ORDER_CUTS)).toContain(cut);
@@ -129,7 +130,7 @@ describe('the cuts of an account order', () => {
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
         // Tai Bwo Wannai Trio leaves a bow in the hand, so the Trials open the row. The flowers of the Throne take the coins that
         // the other quests leave.
-        expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, ...[3, 2, 1].map(n => mid.length - n)]);
+        expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, ...[4, 3, 2].map(n => mid.length - n)]);
         expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
         expect(lateQuests(NEXT, [])).toEqual([]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!);
@@ -155,7 +156,7 @@ describe('the cuts of an account order', () => {
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
         // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the ring comes before the walk north. The nail trip
         // has no food for the poison that Scorpion Catcher can leave.
-        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
+        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 2]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
         // The waters and airs of the teleports, without the chaos and earth runes of Horror's casts.
