@@ -592,6 +592,10 @@ export function buildQuestSweepCases(): BenchCase[] {
         for (const [id, count] of extra) if (!inventory.some(i => i.id === id)) inventory.push({ id, count });
         return { ...p, varps: { ...p.varps, 77: 0 }, inventory };
       })() },
+    // The Falador Teleport gives Magic 39 beside the Rising Sun: its level-up box is no page of the barmaid.
+    { key: 'extra:barcrawl-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_barcrawl', scriptArgs: ['barcrawl', 'CAP=4000'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_barcrawl!, skills: { ...PRESETS.quest_barcrawl!.skills, Magic: 38 } },
+      pass: s => ok(s) && /^QUEST_TELEPORT .*falador teleport/m.test(s) && /advanced a magic level/i.test(s) },
     // The live strict account's Scorpion Catcher (DeadHaggis plan-36): from the end of Big Chompy Bird Hunting with the
     // Barcrawl not started, Tree Gnome Village and The Grand Tree done, and the runes, levels and coins it held there.
     { key: 'extra:sweep-scorpion-live', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
