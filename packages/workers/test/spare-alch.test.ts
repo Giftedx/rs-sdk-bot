@@ -145,4 +145,9 @@ test('the Guild order buys the laws first and refuses cosmic runes', () => {
     expect(guildRunesCost([{ id: 555, short: 27 }])).toBe(27 * 24);
     expect(() => guildRunesOrder({ RUNES_HELD: '564:3' })).toThrow('no cosmic runes');
     expect(() => guildRunesOrder({ LAWS: '-1' })).toThrow('LAWS=-1');
+    // The runes of the next step's teleports stay in the pack.
+    expect(guildRunesOrder({ LAWS: '31', CARRY: '563:6,555:5' })).toEqual({ alch: false, laws: 31, held: {}, carry: { 563: 6, 555: 5 } });
+    expect(guildRunesOrder({ LAWS: '45', KEEP_COINS: '900' })).toEqual({ alch: false, laws: 45, held: {}, keepCoins: 900 });
+    expect(() => guildRunesOrder({ KEEP_COINS: '-5' })).toThrow('KEEP_COINS=-5');
+    expect(() => guildRunesOrder({ CARRY: '563' })).toThrow('CARRY=563');
 });
