@@ -1738,15 +1738,6 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
     'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
-    // Goblin Diplomacy costs about 41 goblins for three goblin mails, with twelve boards open in qp-early-xp and six here,
-    // where Pirate's Treasure ends south of the village. Monk's Friend stands on the way from the Observatory to Seers'
-    // Village and gives Hero's Quest its 55th point.
-    'gobdip-late': {
-        moves: [
-            { quest: 'Goblin Diplomacy', qp: 5, ticks: 808, from: 'qp-early-xp', to: 'rune-mysteries', xp: { crafting: 5_000 } },
-            { quest: "Monk's Friend", qp: 1, ticks: 200, from: 'qp-early-late', to: 'qp-early-xp' },
-        ],
-    },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {
