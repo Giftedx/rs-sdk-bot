@@ -603,3 +603,12 @@ export function bloomDropSlot(inv: readonly { id: number; slot: number; name?: s
 export function isMyrequeCutsceneLevel(level: number): boolean {
     return level === 1 || level === 2;
 }
+
+/**
+ * The tiles of the two uncut rubies that the Skeleton Hellhound of In Search of the Myreque gives to its killer
+ * (routequest_myreque.rs2:604-605). They lie two tiles east of its south-west tile, so beside its two by two body.
+ */
+export function hellhoundRubyTiles(npc: { x: number; z: number; tileX?: number; tileZ?: number }): Array<{ x: number; z: number }> {
+    const x = (npc.tileX ?? npc.x) + 2, z = npc.tileZ ?? npc.z;
+    return [{ x, z }, { x, z: z - 1 }];
+}

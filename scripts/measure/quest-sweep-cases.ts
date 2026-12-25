@@ -553,7 +553,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['85', 85, 7 << 20, 31],
         ['97', 97, 7 << 20, 31],
     ] as const).map(([name, stage, multi, bits]) => ({ key: `extra:sweep-routequest-resume-${name}`, script: 'scripts/aio-quester.ts',
-      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_routequest!, varps: { ...PRESETS.quest_routequest!.varps, 387: stage, 388: multi, 389: bits } },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s)
         && (stage < 52) === /^POUCH /m.test(s) && (stage >= 85 || /^MYREQUE_RUBIES 2$/m.test(s)) } as BenchCase)),
