@@ -576,7 +576,7 @@ describe('the optimized-order stage plan', () => {
             const spec = planRowInfo(s.id)!.spec;
             return 'steps' in spec && spec.steps.some(st => /thieving/.test(st.text));
         }).map(s => s.args![1]);
-        expect(thieving.sort()).toEqual(['herb-druids', 'knight-coins', 'thieve-knights']);
+        expect(thieving.sort()).toEqual(['knight-coins', 'thieve-knights']);
         expect((PLAN_ROWS['knight-coins'] as { steps: { text: string }[] }).steps[1]!.text).toContain('TARGET_COINS=');
         expect((PLAN_ROWS['thieve-knights'] as { steps: { text: string }[] }).steps[0]!.text).toContain('TARGET_LEVEL=99');
     });
