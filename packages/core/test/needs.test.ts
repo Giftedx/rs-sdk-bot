@@ -72,7 +72,7 @@ describe('needs', () => {
         expect(ids(calm({ saves: old, controllers: down }))).toEqual(['down:swarm.ts', 'saves']);
         const stop = (owner: boolean, text: string) => ({ saves: old, controllers: down, stops: [{ file: 'stop-swarm', text, owner }] });
         expect(only(stop(true, 'pause for the holiday')).text).toBe('The owner stopped the swarm: "pause for the holiday". Start no bot until the owner lifts the stop.');
-        expect(only(stop(false, 'swarm stopped')).text).toBe('The file .practice/stop-swarm stops the swarm: "swarm stopped". Find the cause before you lift the stop.');
+        expect(only(stop(false, 'swarm stopped')).text).toBe('The stop file stop-swarm stops the swarm: "swarm stopped". Find the cause before you lift the stop.');
     });
 
     test('the PC: refused logins, a full CPU, little memory, a silent dashboard', () => {
@@ -83,6 +83,10 @@ describe('needs', () => {
         expect(only({ host, page: 'slow' }).text).toContain('of 16 cores. The dashboard did not answer in 3 s. Start no heavy job.');
         expect(only({ page: 'slow' })).toEqual({ id: 'page', panel: 'machine', text: 'The dashboard did not answer in 3 s. Read the end of .practice/dashboard.err.log.' });
         expect(ids(calm({ page: 'down', host: { cpu: 89, freeGB: 4.9, floorGB: 4 } }))).toEqual(['memory', 'page']);
+        const memory = (freeGB: number, runs = [run()]) => only({ runs, host: { cpu: 40, freeGB, floorGB: 4 } }).text;
+        expect(memory(3.26)).toBe('Only 3.3 GiB of memory is free. HaggisNew logs out at its next stage if that stays under 4.5 GiB. Start nothing, and stop what you started and no longer need.');
+        expect(memory(4.7)).toContain('HaggisNew logs out at its next stage if that falls under 4.5 GiB.');
+        expect(memory(4.7, [])).toBe('Only 4.7 GiB of memory is free, and the floor is 4.0 GiB. Start nothing.');
         expect(ids(calm({ host: { freeGB: 5, floorGB: 4 } }))).toEqual([]);
     });
 
@@ -120,7 +124,7 @@ describe('needs', () => {
             brain: { defects: 3, first: long, infraOpen: true }, loops: [{ name: 'A', runs: 3, error: long }], repeats: [{ accounts: 3, error: long }],
             prs: [1, 2, 3, 4].map(number => ({ number, title: long, own: number < 4, updatedAt: 0 })),
         }, NOW);
-        expect(list.map(x => x.id)).toEqual(['over:HaggisNew', 'still:HaggisNew', 'offline:NextHaggis', 'down:swarm.ts', 'down:fleet-agent.ts', 'logins', 'cpu', 'memory', 'page', 'not-live', 'infra', 'defects', 'loops', 'repeats', 'prs', 'prs-of-others']);
+        expect(list.map(x => x.id)).toEqual(['over:HaggisNew', 'still:HaggisNew', 'offline:NextHaggis', 'memory', 'down:swarm.ts', 'down:fleet-agent.ts', 'logins', 'cpu', 'page', 'not-live', 'infra', 'defects', 'loops', 'repeats', 'prs', 'prs-of-others']);
         for (const x of list) { expect(x.text.length).toBeLessThan(400); expect(x.text).toMatch(/\.$/); expect(x.text).not.toContain('undefined'); }
     });
 });

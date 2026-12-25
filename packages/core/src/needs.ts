@@ -73,6 +73,8 @@ export const SAVE_MS = 35 * MIN;
 /** A merged commit goes live within minutes. One that waits for a live run goes live when its stage ends. */
 export const LIVE_MS = 15 * MIN, LIVE_AFTER_RUN_MS = 120 * MIN;
 export const CPU_HIGH = 90, FREE_MARGIN_GB = 1, PAGE_WAIT_MS = 3_000;
+/** The live runner starts a stage only with this much memory above the floor (live-runner.ts). With less, the run logs out. */
+export const RUN_MARGIN_GB = 0.5;
 /** CI takes 82 s at the median, so an open pull request that rests this long waits for a person. */
 export const PR_RESTS_MS = 30 * MIN;
 
@@ -121,6 +123,9 @@ export function needs(f: NeedFacts, now: number): Need[] {
     const out: Need[] = [], add = (id: string, panel: NeedPanel, text: string) => out.push({ id, text, panel });
     const runs = runsInPlay(f.runs ?? []), playing = runs.find(r => r.state === 'playing');
     for (const r of runs) out.push(...runNeeds(r));
+    const { cpu, cores, top = [], freeGB, floorGB } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
+    const low = freeGB != null && floorGB != null && freeGB < floorGB + FREE_MARGIN_GB, stopsAt = (floorGB ?? 0) + RUN_MARGIN_GB;
+    if (low && playing) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free. ${playing.account} logs out at its next stage if that ${freeGB < stopsAt ? 'stays' : 'falls'} under ${stopsAt.toFixed(1)} GiB. Start nothing, and stop what you started and no longer need.`);
 
     // Under a stop of the whole swarm the watchdog starts no controller, so these two rules then say nothing.
     const stopped = !!f.stops?.length, down = stopped ? [] : (f.controllers ?? []).filter(c => !c.up), saver = !stopped && !down.some(c => c.name === 'fleet-agent.ts');
@@ -129,14 +134,13 @@ export function needs(f: NeedFacts, now: number): Need[] {
     if (saver && goodAt !== null && now - goodAt > SAVE_MS) add('saves', 'machine', `The last good save of the fleet data is ${age(now - goodAt)} old.${error ? ` The last try failed: ${quote(error)}.` : ''} Read the end of .practice/fleet-agent.log.`);
     for (const s of f.stops ?? []) add(`stop:${s.file}`, 'fleet', s.owner
         ? `The owner stopped the swarm: ${quote(s.text || 'no reason given', 120)}. Start no bot until the owner lifts the stop.`
-        : `The file .practice/${s.file} stops the swarm: ${quote(s.text, 120)}. Find the cause before you lift the stop.`);
+        : `The stop file ${s.file} stops the swarm: ${quote(s.text, 120)}. Find the cause before you lift the stop.`);
     const refused = f.loginsRefusedBy ?? [];
     if (refused.length) add('logins', 'fleet', `No account can log in, because the last session of ${refused.slice(0, 3).join(', ')}${refused.length > 3 ? ` and ${refused.length - 3} more` : ''} has no end. That clears after 15 min of silence (bun tools/now.ts --all).`);
 
-    const { cpu, cores, top = [], freeGB, floorGB } = f.host ?? {}, busy = cpu != null && cpu >= CPU_HIGH;
     const late = f.page === 'slow' ? ` The dashboard did not answer in ${PAGE_WAIT_MS / 1000} s.` : '';
     if (busy) add('cpu', 'machine', `The CPU is at ${Math.round(cpu)}%${playing ? ` while ${playing.account} plays` : ''}${top.length ? `: ${top.slice(0, 3).map(x => `${PROGRAMS[x.name] ?? x.name} ${x.cores.toFixed(1)}`).join(', ')}${cores ? ` of ${cores} cores` : ''}` : ''}.${late} Start no heavy job.`);
-    if (freeGB != null && floorGB != null && freeGB < floorGB + FREE_MARGIN_GB) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free, and the floor is ${floorGB.toFixed(1)} GiB. Start nothing.`);
+    if (low && !playing) add('memory', 'machine', `Only ${freeGB.toFixed(1)} GiB of memory is free, and the floor is ${floorGB.toFixed(1)} GiB. Start nothing.`);
     if (f.page === 'down') add('page', 'machine', 'The dashboard does not run. Run bun packages/dashboard/server.ts in the main checkout.');
     else if (late && !busy) add('page', 'machine', `${late.trim()} Read the end of .practice/dashboard.err.log.`);
 

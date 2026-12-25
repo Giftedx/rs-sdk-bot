@@ -495,10 +495,10 @@ if(import.meta.main){
     // Only the main checkout runs the fleet and holds the stop files.
     const main=resolve(mainCheckout(here)),same=main.toLowerCase()===here.toLowerCase();
     const herePromise=readCheckoutAsync(here),mainPromise=same?herePromise:readCheckoutAsync(main);
-    const topPromise=cpuSince(cpuStart)>=CPU_HIGH?topPrograms():Promise.resolve([]);
     const agentLogPromise=readTail(join(main,'.practice','fleet-agent.log'),65_536);
     // The reads below hold the event loop, and a held loop would see the answer of the dashboard too late.
     const state=await statePromise;
+    const topPromise=cpuSince(cpuStart)>=CPU_HIGH?topPrograms():Promise.resolve([]);
     // Dynamic imports: tools/ci-gate.ts imports this file, and the race loads the planner.
     const [short,raceRead,{IRONMAN_HISCORES_FILE}]=await Promise.all([import('./now-short'),import('./race-read'),import('../packages/planner/src/ironman-hiscores')]);
     const githubPromise=spawnText(['gh','api','graphql','-F','owner={owner}','-F','name={repo}','-f',`query=${short.GITHUB_QUERY}`],{cwd:main,timeoutMs:8_000});
@@ -526,7 +526,8 @@ if(import.meta.main){
     const loopLag=readLoopLagSummary(join(main,'.practice','live','loop-lag.jsonl'),now-86_400_000);
     const progressPromise=readProgress(main,24,now,{resultRows}).catch(()=>null);
     let logins:LoginBlocker[]|null=null;
-    try{logins=loginBlockers(LIVE_SERVER,main,Date.now());}catch{/* unreadable rows print as not known */}
+    // A row that its account writes during this read is newer than the clock. The login gate allows for that, so it is no refusal.
+    try{logins=loginBlockers(LIVE_SERVER,main,Date.now()).filter(b=>b.ageMs===null||b.ageMs>=0);}catch{/* unreadable rows print as not known */}
     let race:Race|null=null;
     try{race=raceRead.readRace(main,Date.now());}catch{/* the short text then says so */}
 
