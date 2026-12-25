@@ -1011,8 +1011,17 @@ export const LAKE_FREE_SLOTS = 22;
 // Toad's legs are food too, and the potion needs them.
 const TOTEM_LEFTOVERS: ReadonlySet<number> = new Set([275, 1]);
 const LOW_RUNES: ReadonlySet<number> = new Set([554, 555, 556, 557, 558]);
-export function lakeDrops(inv: readonly { id: number; count: number }[]): number[] {
-    return [...new Set(inv.filter(i => TOTEM_LEFTOVERS.has(i.id) || (LOW_RUNES.has(i.id) && i.count <= 40) || (i.id !== TOADS_LEGS && (foodTotalHeal(i.id) ?? 0) > 0)).map(i => i.id))];
+/** What a finished quest leaves in the pack and no later quest uses. Three of them took the lake's last slot, and the bank
+ *  route is 400 ticks longer. */
+const QUEST_LEFTOVERS: Readonly<Record<string, readonly number[]>> = {
+    // Wolfbone arrowtips, ogre arrow shafts, flighted ogre arrows, ogre arrows, the bellows (empty and with gas).
+    'Big Chompy Bird Hunting': [2861, 2864, 2865, 2866, 2871, 2872, 2873, 2874],
+    // The iron sickle.
+    'Throne of Miscellania': [3899],
+};
+export function lakeDrops(inv: readonly { id: number; count: number }[], questState: (name: string) => string | undefined = () => undefined): number[] {
+    const done = new Set(Object.entries(QUEST_LEFTOVERS).flatMap(([name, ids]) => questState(name) === 'complete' ? ids : []));
+    return [...new Set(inv.filter(i => TOTEM_LEFTOVERS.has(i.id) || done.has(i.id) || (LOW_RUNES.has(i.id) && i.count <= 40) || (i.id !== TOADS_LEGS && (foodTotalHeal(i.id) ?? 0) > 0)).map(i => i.id))];
 }
 
 /**
@@ -1092,7 +1101,7 @@ async function potionAroundKaramja(s: Session, stop: () => boolean): Promise<boo
             level: skill => s.sdk.getSkill(skill)?.baseLevel ?? 1,
         });
     if (!ready) return false;
-    const inv = s.sdk.getInventory(), drops = lakeDrops(inv);
+    const inv = s.sdk.getInventory(), drops = lakeDrops(inv, flag);
     const free = 28 - inv.filter(i => !drops.includes(i.id)).length;
     console.log(`[TBWT_POT] around Karamja free=${free} drops=${drops.join(',')}`);
     if (free < LAKE_FREE_SLOTS) return false;
