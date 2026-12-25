@@ -216,12 +216,13 @@ try {
         else if (wLast === undefined || now - wSeen > 1) wDir = 0;
         wLast = w.x; wSeen = now;
     });
-    // A path starts at its first tile, or at the tile of it where a resumed run stands.
+    // A path starts at its first tile, or at the tile of it where a resumed run stands. A catch ends the run at once: at
+    // stage 3 it needs a new cheese and a new magnet, and at 6 the way in by the front door.
     const sneak = async (label: string, path: Tile[]): Promise<void> => {
         let at = 0;
         let sentIdx = -1;
         let stuck = 0;
-        for (let k = 0; k < 400 && at < path.length - 1; k++) {
+        for (let k = 0; k < 400 && inGarden && at < path.length - 1; k++) {
             await q.guard(label);
             const cur = q.pos();
             if (cur) {
@@ -250,7 +251,7 @@ try {
             }
             await q.waitTicks(1);
         }
-        if (at < path.length - 1) await q.fail(`sneak ${label}`);
+        if (at < path.length - 1) await q.fail(`sneak ${label}${inGarden ? '' : ': the witch caught the account'}`);
     };
     const line = (x0: number, z0: number, x1: number, z1: number): Tile[] => {
         const out: Tile[] = [];

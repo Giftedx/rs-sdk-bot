@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { stopStep } from '../src/bot/rules';
 import { BORROWED_FROM } from '../src/relog-chain';
+import { workerExecution } from '../src/worker-execution';
 import { PLANNED_STOP, STOP_HOLD_TICKS, awaitStopHold, holdSessionStop, scriptStopHolds, stopAsked, stopMayWait, stopStays, stopWaits } from '../src/stop-hold';
 
 const STOP = 'stop file';
@@ -121,6 +122,14 @@ describe('a script holds the stop of its session', () => {
         delete bare[Symbol.for('rs-sdk.hpFloor')];
         holdSessionStop(bare.sdk);
         expect(stopWaits(bare, STOP)).toBe(false);
+    });
+
+    test('a step that was ended holds nothing', () => {
+        const { s } = session(), step = workerExecution(() => {});
+        void step.run(async () => { holdSessionStop(s.sdk); });
+        expect(stopWaits(s, STOP)).toBe(true);
+        step.stop(new Error('worker finished'));
+        expect(stopWaits(s, STOP)).toBe(false);
     });
 
     test('a stop does not wait for longer than its limit, counted from its first request', async () => {

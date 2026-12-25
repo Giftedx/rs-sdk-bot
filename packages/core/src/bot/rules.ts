@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { connectInProcess, Session } from '../inprocess';
 import { isLocalServer } from '../localserver';
 import { countWhere } from '../inventory-count';
+import { LEASE_LOST, STOP_FILE } from '../stop-hold';
 
 // Ticks without xp, an item change, a new dialog (the same dialog words count for DIALOG_TICKS ticks) or a walk of
 // FAR_WALK tiles (ledger.ts stalled) before a session counts as stalled and stops (STALL_TICKS=0: never).
@@ -74,9 +75,6 @@ export function deathStep(born: LifeFields, now: LifeFields, keep: boolean, seen
     const alive = !!now && now.isDead !== true;
     return { died: false, born: alive ? now : born, seen: !alive, announce: !seen };
 }
-
-/** The planned stops of the tick check. */
-export const STOP_FILE = 'stop file', LEASE_LOST = 'fleet controller lease unavailable';
 
 // The reason that a tick ends the session, or null: a death, a lost fleet lease, a stop file or no progress. The checks of
 // the lease and the stop file run every 25 ticks and the stall check every 50. A controller that loses its lease also
