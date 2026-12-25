@@ -357,6 +357,8 @@ if (import.meta.main) {
       if (parallelCheckpoints || fastSim || route !== 'ironman-plan-stages') throw Error('a stage probe requires the Ironman route alone');
       parseHostedProbe(effectiveArgs);
     }
+    // The route table builds the order of this account when it loads (plan-stages.ts).
+    if (account) process.env.IRONMAN_PLAN_ACCOUNT = account;
     const table = await routesAt(ref);
     if (typeof table === 'string') console.error(`hosted-route: route check skipped: ${table}`);
     else {
