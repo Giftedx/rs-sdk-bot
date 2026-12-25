@@ -428,9 +428,9 @@ _Avoid_: board (a hiscore board), timeline
 _Source_: `openTrack` in `packages/dashboard/race.js`
 
 **Time to beat**:
-The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower.
+The board time of rank 1 on the Iron Man Overall board, once that account has completed all skills. A run is ahead when its own Overall forecast is lower. The run that holds rank 1 itself is set against rank 2.
 _Avoid_: target, record (the rank 1 time of a specialist board)
-_Source_: `overallTarget` in `packages/planner/src/race-splits.ts`
+_Source_: `overallTarget` and `overallRival` in `packages/planner/src/race-splits.ts`
 
 **Usual miss**:
 The mean difference between the Overall forecast and the later finish, over our finished runs at the same part of the run. The forecast shows it as "give or take". A run is level with rank 1 while the difference is smaller than the usual miss.

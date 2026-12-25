@@ -268,7 +268,7 @@ test('the ticks of a stage are not sure when a session broke off, or when only a
 });
 
 test('the text names each run, and says so when there is none', () => {
-    const race: Race = { at: 0, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: null, second: null, best: null, gold: null, finished: [], runs: [], faults: [] };
     expect(raceText(race)).toBe('No run is in play.');
     expect(raceText(race, 'Nobody')).toBe('No run has the name Nobody. Live: none. Finished: none.');
 });
@@ -278,7 +278,7 @@ test('the forecast comes with its usual miss, and a lead inside the miss is leve
         account: 'Runner', state: 'playing', note: null, clock: 100, stage: null, next: [], done: 1, open: 21, score: null, delta: null, toBeat: overall - 1_000, miss, source: 'practice run 7', waiting: [], lost: [],
         splits: [{ id: 'overall', label: 'Overall', state, ticks: overall, delta: null, rank: null, leader: null }],
     });
-    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
+    const say = (r: RaceRun) => raceText({ at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, second: null, best: null, gold: null, finished: [], runs: [r], faults: [] }).split('\n')[1];
     expect(say(run(700, 200))).toBe('  Overall forecast at 700, give or take 200: 300 ticks ahead of rank 1 rival (1,000)');
     expect(say(run(801, 200))).toBe('  Overall forecast at 801, give or take 200: level with rank 1 rival (1,000)');
     expect(say(run(1_150, 200))).toBe('  Overall forecast at 1,150, give or take 200: level with rank 1 rival (1,000)');
@@ -290,12 +290,14 @@ test('the forecast comes with its usual miss, and a lead inside the miss is leve
 test('a finished run shows its board times in the order it completed them, against our best run and rank 1', () => {
     const run = (account: string, overall: number) => ({ account, score: overall + 21 * 100, times: Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? overall : 100])) });
     const best = run('Best', 900), slow = run('Slow', 1_200);
-    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, best, gold: null, finished: [best, slow], runs: [], faults: [] };
+    const race: Race = { at: 0, snapshotAt: null, target: { name: 'rival', ticks: 1_000 }, second: null, best, gold: null, finished: [best, slow], runs: [], faults: [] };
     const lines = raceText(race, 'slow').split('\n');
     expect(lines.slice(0, 2)).toEqual(['Slow  finished  score 3,300 (+300 against Best)', '  Overall at 1,200: 200 ticks behind rank 1 rival (1,000)']);
     expect(lines).toHaveLength(2 + 22);
     expect(lines.at(-1)).toMatch(/x Overall +1,200 +\+300$/);
     expect(raceText(race, 'Best')).toContain('(our best)\n  Overall at 900: 100 ticks ahead of rank 1 rival (1,000)');
+    // Our own run on rank 1 is not set against itself.
+    expect(raceText({ ...race, target: { name: 'best', ticks: 900 }, second: { name: 'rival', ticks: 1_000 } }, 'Best')).toContain('\n  Overall at 900: rank 1, 100 ticks ahead of rank 2 rival (1,000)\n');
 });
 
 test('the stage logs come in plan order and without the logs of a helper', () => {

@@ -392,7 +392,7 @@ export function readRace(main: string, now: number): Race {
     });
     runs.sort((a, b) => Number(b.state === 'playing') - Number(a.state === 'playing') || b.clock - a.clock);
     return {
-        at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), best, gold: goldSplits(gold),
+        at: now, snapshotAt: Number.isFinite(takenAt) ? takenAt : null, target: overallTarget(snapshot), second: overallTarget(snapshot, 2), best, gold: goldSplits(gold),
         finished: finished.map(f => ({ ...f, lost: lostRows(blockPasses(passesOf(f.account)), gold, labels) })), runs, faults,
     };
 }
