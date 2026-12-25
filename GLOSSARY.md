@@ -418,7 +418,7 @@ _Avoid_: playtime (it has no relog cost), wall time
 _Source_: `tools/race-read.ts`, `RELOG_PENALTY_TICKS` in `vendor/rs-sdk/server/engine/src/util/Playtime.ts`
 
 **Split**:
-One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the expected ticks of each row still to play. A run with its own order expects the ticks of the practice run of that order. Another run expects the usual ticks of a row: the middle one of its last three passes by our runs. The difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
+One board of a run on the board clock: the hiscore time when it is done, else the forecast: the clock plus the expected ticks of each row still to play. A run with its own order expects the ticks of the practice run of that order, at the pace of our finished runs against their practice and then more and more at its own. Another run expects the usual ticks of a row: the middle one of its last three passes by our runs. The difference is against the best finished run, the one with the lowest sum of 22 boards. A negative difference is faster.
 _Avoid_: lap, milestone
 _Source_: `packages/planner/src/race-splits.ts`
 

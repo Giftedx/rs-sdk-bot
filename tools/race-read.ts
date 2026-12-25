@@ -87,16 +87,27 @@ export const PRACTICE_CLOSES_FILE = join(import.meta.dir, 'ironman-practice-clos
 export type PracticeTicks = Readonly<Record<string, { run: string; ticks: Readonly<Record<string, number>> } | undefined>>;
 export type PracticeCloses = Readonly<Record<string, { run: string; closes: Readonly<Record<string, string>> } | undefined>>;
 
+/** The short rows that a run passed: their ticks in the run, and in the practice of its own order. */
+export function shortRowTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[]): { live: number; planned: number } {
+    const short = passes.filter(p => practice[p.row] !== undefined && practice[p.row]! < LONG_ROW_TICKS);
+    return { live: short.reduce((n, p) => n + p.ticks, 0), planned: short.reduce((n, p) => n + practice[p.row]!, 0) };
+}
+
+/**
+ * The practice ticks of short rows after which the pace of a run itself counts as much as the pace that it starts with.
+ * The first rows tell little: `start` takes 3 ticks in practice and 6 live, which is no sign that a quest takes double.
+ */
+const PACE_TICKS = 20_000;
+
 /**
  * The ticks to expect of each row in the order of one account: its practice ticks, and for a short row times the pace of
- * this run against practice over the short rows that it passed. The other runs do not tell this. They play the same row
+ * this run against practice. The pace starts at `usual`, that of our finished runs against their own practice, and the
+ * short rows that the run passed move it. The row ticks of the other runs do not tell this. They play the same row
  * at another place: Herblore takes them 22,000 ticks or more before Slayer and 5 ticks after it, because the Slayer kills
  * drop the herbs, and a quest that moves to another row takes its ticks along.
  */
-export function ownOrderTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[]): Map<string, number> {
-    const short = passes.filter(p => practice[p.row] !== undefined && practice[p.row]! < LONG_ROW_TICKS);
-    const live = short.reduce((n, p) => n + p.ticks, 0), planned = short.reduce((n, p) => n + practice[p.row]!, 0);
-    const pace = live > 0 && planned > 0 ? live / planned : 1;
+export function ownOrderTicks(practice: Readonly<Record<string, number>>, passes: readonly { row: string; ticks: number }[], usual = 1): Map<string, number> {
+    const { live, planned } = shortRowTicks(practice, passes), pace = (live + PACE_TICKS * usual) / (planned + PACE_TICKS);
     return new Map(Object.entries(practice).map(([row, ticks]) => [row, ticks < LONG_ROW_TICKS ? Math.round(ticks * pace) : ticks]));
 }
 
@@ -350,6 +361,8 @@ export function readRace(main: string, now: number): Race {
     const labels = new Map((inPlay.length ? inPlay : rows.slice(0, 1)).flatMap(r => accountPlanSchedule(r.account).order.map(row => [row.id, row.label] as const)));
     const gold = goldPasses([...labels.keys()], rows.flatMap(r => blockPasses(passesOf(r.account))));
     const practice = readJson(PRACTICE_TICKS_FILE) as PracticeTicks, practiceCloses = readJson(PRACTICE_CLOSES_FILE) as PracticeCloses;
+    const paces = [...done].flatMap(account => practice[account] ? [shortRowTicks(practice[account]!.ticks, passesOf(account))] : []);
+    const sum = (of: 'live' | 'planned') => paces.reduce((n, p) => n + p[of], 0), usualPace = sum('live') > 0 && sum('planned') > 0 ? sum('live') / sum('planned') : 1;
     const readRun = (r: IronmanRow) => {
         const file = files.get(r.account)!;
         if (file instanceof Error) throw file;
@@ -361,7 +374,7 @@ export function readRace(main: string, now: number): Race {
         const session = readSession(main, r.account);
         const current = r.stage && r.stage.status !== 'passed' ? rowOf(r.stage.stage) : undefined;
         const own = practice[r.account], ownOrder = loadIronmanAccountOrder(r.account);
-        const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes)]) : usual;
+        const expected = own ? new Map([...usual, ...ownOrderTicks(own.ticks, file.passes, usualPace)]) : usual;
         const planned = plannedRows(r.account, expected), passed = new Set(file.rows.keys());
         const closed = closedBoards(planned, file.rows);
         const { clock, stageTicks, endOf } = readClock(file.log, current, session, closed, seen);
