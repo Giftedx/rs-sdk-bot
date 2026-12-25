@@ -794,12 +794,20 @@ export function regicideFrom(stage: number): number | undefined {
     return at < 0 ? undefined : at;
 }
 const RG = { summons: 3206, pendant: 3208, sulphur: 3209, quicklime: 3213, limeDust: 3214, sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224, rawRabbit: 3226, rabbit: 3228, message: 3207 };
-// The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
-// and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
-export function regicideSpent(stage: number): readonly number[] {
-    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954];
-    if (stage >= 12) return [RG.summons, 233, 1931, 3211, 1759];
-    return stage >= 1 ? [RG.summons] : [];
+// The parts of the bomb that are made: the lime dust (furnace, pestle and pot, quest_regicide.rs2:649-712), the naphtha
+// (the still) and the cloth (the loom, :672-691). A later product shows the parts in it, and the catapult (12) took the
+// bomb. The journal shows 11 from Iorwerth's book to the catapult, so there the held items tell. No count: nothing is made.
+export function regicideMade(stage: number, count?: (id: number) => number): { lime: boolean; naphtha: boolean; cloth: boolean } {
+    const made = (...ids: number[]) => stage >= 12 || ids.some((id) => (count?.(id) ?? 0) > 0);
+    return { lime: made(RG.limeDust, RG.mixQ, RG.lid, RG.fused), naphtha: made(RG.naphtha, RG.mixQ, RG.lid, RG.fused), cloth: made(RG.cloth, RG.fused) };
+}
+// The lime dust took the pestle, the pot and the limestone, and the cloth took the wool; the second pass and the
+// Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
+export function regicideSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const made = regicideMade(stage, count);
+    const burnt = made.lime || (count?.(RG.quicklime) ?? 0) > 0;
+    return [...(stage >= 1 ? [RG.summons] : []), ...(made.lime ? [233, 1931] : []), ...(burnt ? [3211] : []), ...(made.cloth ? [1759] : []),
+        ...(stage >= 13 ? [884, 841, 590, 952, 954] : [])];
 }
 export function regicideHeld(stage: number): readonly number[] {
     if (stage === 5) return [RG.barrel, RG.cloth, RG.pendant];
@@ -1360,6 +1368,28 @@ export function itwatchtowerFrom(stage: number): number | undefined {
 // from every stage: quest-itwatchtower.ts gates each block on its stage. Stage 2 also reads the ogre tasks.
 export function itwatchtowerDirectFrom(stage: number): number | undefined {
     return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
+}
+// Whether the potion for the shamans needs no more parts: the wizard's magic potion (2395) or the crystal that it won
+// (2382) is there. The wizard makes a lost potion again at 10 (watchtower_wizard.rs2:298-307, 403-406).
+export function itwatchtowerBrewed(stage: number, count?: (id: number) => number): boolean {
+    return stage >= 11 || (stage === 10 && [2395, 2382].some((id) => (count?.(id) ?? 0) > 0));
+}
+// Toban takes the dragon bone for a relic part (toban.rs2:39) before 3, the city guard the death rune before 6
+// (city_guard.rs2:50-52), the east gate the gold bar before the mad skavid's crystal, 7 (ogre_guard.rs2:11), and the
+// potion the guam, the water, the bat bones and the berries. Each crossing to Grew's island takes a rope
+// (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
+export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const brewed = itwatchtowerBrewed(stage, count);
+    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
+        ...(brewed ? [249, 227, 2391, 247] : [])];
+}
+// The fingernails for the wizard (1), Grew's crystal from the relic on, the relic itself (3), the city guard's map (6),
+// the mad skavid's crystal (7) and the four crystals for the lever (11, quest_itwatchtower.rs2:518).
+export function itwatchtowerHeld(stage: number): readonly number[] {
+    if (stage === 1) return [2384];
+    if (stage === 11) return [2380, 2381, 2382, 2383];
+    return stage < 3 || stage > 11 ? [] : [2380, ...(stage === 3 ? [2372] : []), ...(stage >= 6 ? [2376] : []), ...(stage >= 7 ? [2381] : [])];
 }
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
@@ -1979,7 +2009,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
-    regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
+    regicide: {
+        key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,
+        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first.
+        start: (stage, _held, here) => (stage === 11 ? here : undefined),
+    },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
@@ -2007,8 +2041,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
     dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
     itwatchtower: {
-        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom,
-        held: (stage) => (stage === 1 ? [2384] : []),
+        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
+        held: itwatchtowerHeld,
     },
     horror: {
         key: 'horror',

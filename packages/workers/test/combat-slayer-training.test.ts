@@ -8,9 +8,10 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, dagannothFoodShort, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, maybeCurePoison } from '../src/combat/slayer-training';
+import { trollheimRunes, FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS, dagannothFoodShort, maybeCurePoison } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
+import { amuletMenu } from '../src/bank-artisan/amulet-trip';
 import { guildAffordable } from '../src/market/spare-alch';
 
 test('the three Priest in Peril gated camps need the Salve crossing, including the west tower wing', () => {
@@ -538,6 +539,15 @@ test('extra:slayer-crawlers-full needs 50 credits, and one shop visit buys the d
     // A short shelf sells what it holds. An empty shelf stops the task.
     expect(await supplies(50, [], 2)).toEqual([2]);
     await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
+});
+
+test('a troll task keeps off the arena path when the pack or the bank holds the Trollheim Teleport', () => {
+    const runes = (laws: number, fires: number) => [{ id: 563, count: laws }, { id: 554, count: fires }];
+    expect(trollheimRunes(runes(2, 2), [], 61)).toBe(true);
+    expect(trollheimRunes(runes(1, 0), runes(3, 75), 61)).toBe(true);
+    expect(trollheimRunes(runes(1, 0), runes(2, 75), 61)).toBe(false); // the way to the bank takes the spare laws
+    expect(trollheimRunes([], runes(9, 1), 61)).toBe(false);
+    expect(trollheimRunes(runes(9, 9), [], 60)).toBe(false);
 });
 
 test('a crawler task drinks its antipoison only at low Hitpoints', async () => {
@@ -1554,4 +1564,35 @@ test('chooseSlayerAmulet makes the neck item whose trip the rest of the grind pa
     expect(choose(998_000, { 1731: 1, 1619: 1 }, { legendsDone: true, amuletMoulds: 1 })?.kind).toBe('amulet_of_strength');
     expect(choose(998_000, { 1725: 1, 1619: 2 })).toBeNull();
     expect(choose(400_000, { 1731: 1, 1619: 2 })).toBeNull();
+});
+
+test('the games necklace takes its parts from the bank, and the rest from the gem shop and the vault', () => {
+    const plan = (owned: Record<number, number>, o: { remainingXp?: number; magic?: number } = {}) =>
+        planGamesNecklace({ remainingXp: 1_000_000, crafting: 99, magic: 70, ...o, count: id => owned[id] ?? 0 });
+    const kit = { 563: 50, 556: 200, 555: 40, 1597: 1, 564: 10 };
+    const ids = (p: ReturnType<typeof plan>) => p?.parts.map(r => r.id);
+    const full = plan({ ...kit, 2357: 1, 1607: 1 });
+    expect(full).toMatchObject({ gem: 'bank', bar: 'bank' });
+    expect(ids(full)).toEqual([1597, 564, 2357, 1607]);
+    expect(ids(plan({ ...kit, 2357: 1, 1623: 1, 1755: 1 }))).toEqual([1597, 564, 2357, 1623, 1755]);
+    // An uncut sapphire without a chisel is no gem.
+    expect(plan({ ...kit, 2357: 1, 1623: 1 })).toMatchObject({ gem: 'shop', bar: 'bank' });
+    const bare = plan({ ...kit, 1755: 1 });
+    expect(bare).toMatchObject({ gem: 'shop', bar: 'vault' });
+    expect(ids(bare)).toEqual([1597, 564, 1755]);
+    // The charges must pay for the way: near the end of the row only a full set of parts does.
+    expect(plan({ ...kit, 1755: 1 }, { remainingXp: 250_000 })).toBeNull();
+    expect(plan({ ...kit, 2357: 1, 1607: 1 }, { remainingXp: 250_000 })).not.toBeNull();
+    // An owned necklace of any charge, no mould, no Falador Teleport.
+    expect(plan({ ...kit, 2357: 1, 1607: 1, 3867: 1 })).toBeNull();
+    expect(plan({ ...kit, 1597: 0, 2357: 1, 1607: 1 })).toBeNull();
+    expect(plan({ ...kit, 2357: 1, 1607: 1 }, { magic: 36 })).toBeNull();
+    expect(amuletMenu('games_necklace')).toEqual({ component: 'crafting_jewelry:necklaces_inv', slot: 1, option: 1 });
+});
+
+test('a bank stop takes one games necklace and no second one', () => {
+    const bank = [{ id: 3855, count: 1 }, { id: 3857, count: 1 }, { id: 995, count: 1000 }];
+    const necklaces = (pack: { id: number; count: number }[]) => slayerWithdrawals(pack, bank).filter(r => r.id >= 3853 && r.id <= 3867);
+    expect(necklaces([])).toEqual([{ id: 3855, amount: 1 }]);
+    expect(necklaces([{ id: 3867, count: 1 }])).toEqual([]);
 });
