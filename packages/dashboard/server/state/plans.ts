@@ -235,7 +235,7 @@ function race() {
     } catch (e) { const value = { error: String(e) }; raceCache = { key, value }; return value; }
 }
 // The live Iron Man runs as splits (packages/planner/src/race-splits.ts). The reader needs the stage plan of scripts/, so
-// it runs as its own process, about 1 s of CPU for each read. A failed read keeps the last good race.
+// it runs as its own process, about 0.7 s of CPU for each read. A failed read keeps the last good race.
 // News is a new stage or a closed board (the state file of a run), a changed job, or new hiscores: it is read within
 // SPLITS_NEWS_MS. The status and the stage log of an account in play change all the time, but they move only its clock.
 // The page runs that clock on for 60 s (race.js RUN_ON_MS), so a read each SPLITS_MS keeps it going.
@@ -266,7 +266,7 @@ function raceSplits(now: number): Race | null {
             splitsSeen = '';
             console.error(`race splits not read: ${String(e)}`);
             // The page keeps the last numbers with their own time, and says why no newer ones come.
-            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
+            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, gold: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
         }).finally(() => { splitsReading = false; });
     }
     return splits;

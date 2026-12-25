@@ -130,7 +130,7 @@ test('ironmanLines alerts for an account offline with no runner and no hold', ()
 
 test('a finished run is one line with its Overall time and rank, and it raises no alert', () => {
     const times = Object.fromEntries(ironmanBoards().map(b => [boardIdOf(b.category)!, b.board === 'Overall' ? 290_610 : 100]));
-    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [], faults: [], ...over });
+    const race = (over: Partial<Race>): Race => ({ at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [], faults: [], ...over });
     // The same row alerts twice without the race: offline with no hold, and a stage over its plan.
     const over = row({ online: false, runner: false, tail: { ...row().tail!, ticks: 3 * 7603 } });
     expect(ironmanLines([over]).alerts).toHaveLength(2);
@@ -166,8 +166,8 @@ test('the receipts finish a run before the hiscores show it, and a run in play b
 
 test('ironmanLines takes the usual ticks of the race for the stage in play, not the budget of the planner', () => {
     const stage = { row: 'wc', title: 'Woodcutting', detail: '', place: 25, of: 79, ticks: 4171, planned: 2854, idlePct: null };
-    const run = { account: 'HaggisIron', state: 'playing' as const, note: null, clock: 1, stage, next: [], splits: [{ id: 'overall', label: 'Overall', state: 'open' as const, ticks: null, delta: null, rank: null, leader: null }], done: 0, open: 22, toBeat: null, miss: null, source: null, waiting: [], score: null, delta: null };
-    const race: Race = { at: 0, snapshotAt: 0, target: null, best: null, finished: [], runs: [run], faults: [] };
+    const run = { account: 'HaggisIron', state: 'playing' as const, note: null, clock: 1, stage, next: [], splits: [{ id: 'overall', label: 'Overall', state: 'open' as const, ticks: null, delta: null, rank: null, leader: null }], done: 0, open: 22, toBeat: null, miss: null, source: null, waiting: [], lost: [], score: null, delta: null };
+    const race: Race = { at: 0, snapshotAt: 0, target: null, best: null, gold: null, finished: [], runs: [run], faults: [] };
     expect(ironmanLines([row()], race).lines[0]).toBe('ironman HaggisIron online, runner up, plan-24-wc running, 4171 of 2854 usual ticks (1.5x), idle 27.4%');
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { boardIdOf, boardMax, ironmanBoards, type IronSnapshot } from '../src/ironman-hiscores';
-import { bestRun, BOARD_COUNT, finishedRun, overallTarget, raceRun, rowTitle, usualMiss, type PlannedRow, type RunInput } from '../src/race-splits';
+import { bestRun, blockPasses, BOARD_COUNT, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle, usualMiss, type PlannedRow, type RowPass, type RunInput } from '../src/race-splits';
 
 const ids = ironmanBoards().map(b => boardIdOf(b.category)!);
 /** A snapshot where `done` maps an account to its finished boards by id. An account in `others` is not on the Iron Man boards. */
@@ -134,5 +134,61 @@ describe('race splits', () => {
         expect(rowTitle('fletch-10-unlock', '')).toBe('Fletching to 10');
         expect(rowTitle('witchs-house', "Witch's House (Hitpoints)")).toBe("Witch's House");
         expect(rowTitle('rune-axe', 'Mine and smith a rune axe > bank > next: a long plan')).toBe('Rune axe');
+    });
+});
+
+describe('where the ticks went', () => {
+    const pass = (account: string, row: string, ticks: number, over: Partial<RowPass> = {}): RowPass =>
+        ({ account, row, ticks, at: 0, open: 20, clean: true, work: { qp: 1, xp: {} }, ...over });
+    const xp = (skills: Record<string, number>, qp = 1) => ({ work: { qp, xp: skills } });
+    const best = (plan: string[], passes: RowPass[]) => goldSplits(goldPasses(plan, passes));
+
+    test('the best pass of a row is the least clean one with the work that most runs did', () => {
+        const passes = [pass('A', 'a', 100), pass('B', 'a', 95), pass('C', 'a', 40, { clean: false }), pass('D', 'a', 30, xp({}, 3)), pass('E', 'a', 20, { work: null }), pass('A', 'gone', 5)];
+        expect(best(['a', 'b'], passes)).toEqual({ ticks: 95, rows: { a: { ticks: 95, account: 'B' } } });
+        expect(best(['a'], [passes[2]!, passes[4]!])).toBeNull();
+        // The XP can differ by a tenth, or by 25,000 when that is more.
+        const like = (a: number, b: number) => best(['a'], [pass('A', 'a', 100, xp({ mining: a })), pass('B', 'a', 95, xp({ mining: b })), pass('C', 'a', 99, xp({ mining: a }))])!.rows.a!.account;
+        expect([like(500_000, 455_000), like(500_000, 440_000), like(0, 24_000), like(0, 26_000)]).toEqual(['B', 'C', 'B', 'C']);
+    });
+
+    test('rows that share work compare as one block, and the best block is one pass, not the sum of the row minimums', () => {
+        const runs = [
+            [pass('A', 'holy-grail', 1_000, xp({ defence: 0 })), pass('A', 'dragon-slayer', 3_000, { ...xp({ defence: 400_000 }), open: 12 })],
+            [pass('B', 'holy-grail', 3_100, xp({ defence: 400_000 })), pass('B', 'dragon-slayer', 1_200, { ...xp({ defence: 0 }), open: 11 })],
+        ].map(blockPasses);
+        expect(runs[1]).toEqual([{ ...pass('B', 'holy-grail+dragon-slayer', 4_300, xp({ defence: 400_000 }, 2)), open: 11 }]);
+        expect(best(['dragon-slayer', 'holy-grail'], runs.flat())).toEqual({ ticks: 4_000, rows: { 'holy-grail+dragon-slayer': { ticks: 4_000, account: 'A' } } });
+        expect(lostRows(runs[1]!, goldPasses(['holy-grail'], runs.flat()))).toEqual([
+            { row: 'holy-grail+dragon-slayer', title: 'Holy Grail and Dragon Slayer', ticks: 4_300, best: 4_000, bestBy: 'A', open: 11, cost: 3_300 },
+        ]);
+        // One part that is not clean, or that has no receipt, spoils the block. A part that still runs hides it.
+        const [grail, slayer] = [pass('C', 'holy-grail', 1), pass('C', 'dragon-slayer', 1)];
+        expect(blockPasses([grail, { ...slayer, clean: false }])).toMatchObject([{ clean: false }]);
+        expect(blockPasses([grail, { ...slayer, work: null }])).toMatchObject([{ work: null }]);
+        expect(blockPasses([grail, { ...slayer, running: true }])).toEqual([]);
+    });
+
+    test('the rows that cost a run the most board ticks come first, at most eight', () => {
+        const rows = Array.from({ length: 10 }, (_, i) => `row-${i}`), gold = goldPasses(rows, rows.map(row => pass('Best', row, 100)));
+        // Row 0 is even with the best and row 1 is faster. Row 9 did other work.
+        const mine = rows.map((row, i) => pass('Me', row, i === 1 ? 90 : 100 + i, { open: 22 - i, ...i === 9 ? xp({}, 5) : {} }));
+        const lost = lostRows(mine, gold, new Map([['row-8', 'Row eight']]));
+        expect(lost.map(l => l.cost)).toEqual([8 * 14, 7 * 15, 6 * 16, 5 * 17, 4 * 18, 3 * 19, 2 * 20]);
+        expect(lost[0]).toEqual({ row: 'row-8', title: 'Row eight', ticks: 108, best: 100, bestBy: 'Best', open: 14, cost: 112 });
+        const many = Array.from({ length: 12 }, (_, i) => `many-${i}`);
+        expect(lostRows(many.map(row => pass('Me', row, 101)), goldPasses(many, many.map(row => pass('Best', row, 100))))).toHaveLength(8);
+    });
+
+    test('the row that runs counts as soon as it is over the best, when the plan gives it the same work', () => {
+        // Its side XP is not known yet, so only the skills that the plan closes in it compare.
+        const gold = goldPasses(['a'], [pass('Best', 'a', 100, xp({ mining: 600_000, attack: 90_000 }))]);
+        const now = (ticks: number, work: RowPass['work']) => lostRows([pass('Me', 'a', ticks, { running: true, clean: false, work })], gold).length;
+        expect([now(100, { qp: 1, xp: { mining: 590_000 } }), now(101, { qp: 1, xp: { mining: 590_000 } }), now(101, { qp: 1, xp: { mining: 300_000 } }), now(101, { qp: 2, xp: {} })]).toEqual([0, 1, 0, 0]);
+    });
+
+    test('a run without passes has lost no ticks', () => {
+        expect(raceRun(input(), snapshot({}), null).lost).toEqual([]);
+        expect(goldSplits(new Map())).toBeNull();
     });
 });
