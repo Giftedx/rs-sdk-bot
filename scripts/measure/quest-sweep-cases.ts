@@ -574,6 +574,20 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { 172: 1 }, skills: { ...LIVE_BALL_SKILLS, ...(mode === 'fold-resume' ? { Fletching: 6 } : {}) }, equipment: [{ id: 1355, count: 1, slot: 3 }],
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, ...(mode === 'live' ? [] : [{ id: 1759, count: 1 }])] },
       pass: (s: string) => chainOk(steps, s) && (fold ? /RESULT ok fletch-unlock \{"ok":true,"fletching":10,/ : /FLETCH_RESULT mode=shafts fletching=1\d /).test(s) } as BenchCase)),
+    // Live DeadHaggis after Druidic Ritual, beside Kaqemeex, to the start of The Tourist Trap with its kit (the ticks of 'staged
+    // at', after the ticks of the steps before it). 'live' plays the row fletch-10-unlock first. 'folded' owns the wool and has
+    // Fletching 10, as the stop at Aemad's and the trees beside the Draynor bank leave it.
+    ...(['live', 'folded'] as const).map(mode => ({ mode, steps: [...(mode === 'live' ? ['scripts/route/strict-wool.ts 1',
+        'scripts/aio-skiller.ts woodcutting fresh45 TARGET=1 WC_SITE=lumbridge WC_TREE=tree WC_FLETCH=shafts FLETCH_TARGET=10 CAP=4000'] : []),
+        `scripts/aio-quester.ts sweep desertrescue ${STRICT_SWEEP_CASE_ENV.join(' ')} IRONMAN_ELIGIBLE=1 TOURIST_TRAP_PICKS=agility,smithing`] })).map(({ mode, steps }) => ({
+      key: `extra:druid-to-trap-${mode}`, script: 'scripts/chain.ts', preset: 'quest_desertrescue', timeoutMs: 1_200_000, bankSeen: true, scriptArgs: steps,
+      presetConfig: { position: { x: 2924, z: 3485, level: 0 }, varps: { 17: 14, 29: 2, 31: 100, 65: 10, 80: 4, 107: 5, 111: 9, 122: 7, 160: 2, 172: 1, 197: 0, 226: 7 },
+        skills: { ...LIVE_BALL_SKILLS, Defence: 42, Hitpoints: 75, Smithing: 82, Mining: 56, Herblore: 28, Firemaking: 99, Fletching: mode === 'live' ? 1 : 10 },
+        equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN, { id: 1171, count: 1, slot: 5 }],
+        inventory: [{ id: 1353, count: 1 }, { id: 1265, count: 1 }, { id: 556, count: 19 }, { id: 995, count: 164 }],
+        bank: [[995, 23_000], [954, 3], [946, 1], [1511, 1], [2349, 12], [1893, 4], [882, 25], [841, 1], [1519, 147], ...(mode === 'live' ? [] : [[1759, 1]])]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => chainOk(steps, s) && /MILESTONE quest-sweep desertrescue staged at \{.*"ticks":\d+\}/.test(s) } as BenchCase)),
     // Witch's House from the Falador bank, as the live stage starts it: 'gather' fetches the cheese and the gloves itself,
     // 'owned' has the cheese banked and the gloves in the pack, as the Waterfall row leaves them (plan-stages.ts).
     ...(['gather', 'owned'] as const).map(mode => ({ key: `extra:sweep-ball-strict-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
@@ -749,16 +763,18 @@ export function buildQuestSweepCases(): BenchCase[] {
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
     // The plan row's order: Scorpion Catcher before Big Chompy Bird Hunting, from Seers, so the tour buys the Chompy
-    // seasonings at Hudo. -hudo-chompybird: Big Chompy Bird Hunting from Thormac with those seasonings.
-    { key: 'extra:sweep-scorpion-hudo', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+    // seasonings at Hudo. -hudo-tomato: no tomato in the bank either, so he sells all three. -hudo-chompybird: Big Chompy
+    // Bird Hunting from Thormac with those seasonings.
+    ...([['', 1], ['-tomato', 0]] as const).map(([name, tomatoes]) => ({ key: `extra:sweep-scorpion-hudo${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
       scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=4500', 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62', 'QUEST_PASSING_STOPS=1'],
       presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 2715, z: 3481, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
         skills: { ...PRESETS.quest_scorpion!.skills, Defence: 90, Ranged: 47, Prayer: 70, Magic: 68, Agility: 71, Herblore: 45, Runecraft: 1, Fletching: 30, Mining: 99 },
         inventory: [{ id: 995, count: 154 }],
-        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1982, 1], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
-          .map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '')
-        && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) },
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 1], [554, 31], [557, 5], [558, 60], [329, 181], [841, 1], [882, 15], [1351, 1], [946, 1], [1511, 1], [1982, tomatoes], [1265, 1], [1733, 1], [1734, 20], [1741, 3], [2347, 1]]
+          .filter(([, count]) => count! > 0).map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && [2128, ...(tomatoes ? [] : [1982])].every(id => new RegExp(`^QUEST_PASSING_STOP .*"stop":"hudo","item":${id},"took":1`, 'm').test(s))
+        && !/^QUEST_PASSING_STOP .*"stop":"hudo".*"why"/m.test(s)
+        && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) }) as BenchCase),
     // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
     // Rising Sun. The box of that level is no page of the barmaid.
     { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
