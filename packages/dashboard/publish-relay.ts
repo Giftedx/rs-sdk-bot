@@ -298,7 +298,10 @@ export function publicRace(race:Race):PublicRace{
   runs:race.runs.map(r=>({account:r.account,state:r.state==='playing'||r.state==='done'?r.state:'waiting',clock:ticks(r.clock)??0,
    times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;}),forecast:forecast(r)}))};
 }
-export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[]){
+// `skew` is what the clock of this PC is short of the clock of the page's server, in ms (publish.ts serverSkew). The page
+// takes the time from that server, and counts the clock of a run from `race.at`. Each other time stays in the clock of this
+// PC, because the page judges each row against the time of the file (`hosted.at`), and its shortest limit is 20 s.
+export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[],skew=0){
  const s=trimState(state);
  const pick=(o:any,keys:readonly string[])=>{
   const res:Record<string,unknown>={};
@@ -324,7 +327,7 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  });
  const out:any=pick(s,PUBLIC_KEYS);
  // The owner's state has its own `race`, the plan of the main account: it does not travel.
- if(s.splits)out.race=publicRace(s.splits);
+ if(s.splits){const race=publicRace(s.splits);out.race={...race,at:race.at+skew};}
  // Retained data still needs a fault flag; the collector's exception can contain private paths and names.
  if(s.stateError)out.stateError='Fleet data could not be refreshed; showing the last snapshot.';
  out.bots=bots;

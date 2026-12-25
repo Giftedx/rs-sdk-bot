@@ -62,6 +62,11 @@ on:
         type: string
         required: false
         default: ''
+      route_goods:
+        description: The goods of a live account for a --probe with --goods (tools/hosted-route.ts --live-goods writes both)
+        type: string
+        required: false
+        default: ''
       public_plan:
         description: Practice only. Use trial for unpriced Slayer and Fenkenstrain or pass the planner publicPlan JSON
         type: string
@@ -483,7 +488,8 @@ jobs:
   route-probe:
     if: github.event_name == 'workflow_dispatch' && inputs.route_chain != '' && contains(inputs.route_args, '--probe') && !contains(inputs.route_args, '--probe-cuts')
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    # A probe with the goods of a live account plays every row that the account still has to play.
+    timeout-minutes: ${{ contains(inputs.route_args, '--goods') && 20 || 2 }}
     permissions:
       contents: read
       actions: read
@@ -514,10 +520,10 @@ jobs:
           test "$ROUTE" = ironman-plan-stages && test "$MODE" != parallel-checkpoints || exit 1
           bun -e '
             const { parseHostedProbe } = await import("./scripts/measure/route-probe.ts");
-            const { run, id, sets } = parseHostedProbe(process.env.ROUTE_ARGS);
+            const { run, id, sets, goods } = parseHostedProbe(process.env.ROUTE_ARGS);
             console.log("run=" + run);
             console.log("stage=" + id);
-            console.log("sets=" + sets.map(s => "--set " + s).join(" "));
+            console.log("sets=" + sets.map(s => "--set " + s).concat(goods ? "--goods " + goods : []).join(" "));
           ' > "$RUNNER_TEMP/probe-source"
           cat "$RUNNER_TEMP/probe-source" >> "$GITHUB_OUTPUT"
           run=$(sed -n 's/^run=//p' "$RUNNER_TEMP/probe-source")
@@ -539,7 +545,8 @@ jobs:
         env:
           STAGE: ${{ steps.source.outputs.stage }}
           SETS: ${{ steps.source.outputs.sets }}
-        # SETS holds only `--set KEY=value` words that parseProbeArgs checked, so it splits on spaces alone.
+          ROUTE_GOODS: ${{ inputs.route_goods }}
+        # SETS holds only `--set KEY=value` and `--goods <id>` words that parseProbeArgs checked, so it splits on spaces alone.
         run: bun scripts/measure/route-chain.ts ironman-plan-stages --probe "$STAGE" --hydrate-from "$RUNNER_TEMP/rehearsal/seed-$SEED" --seed "$SEED" $SETS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}

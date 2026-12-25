@@ -6,8 +6,8 @@ const code = html.slice(html.indexOf('const VIEWER_RETRY_MS='), html.indexOf('as
 const status = html.slice(html.indexOf('function viewerMessage('), html.indexOf('function setMode('));
 const message = html.slice(html.indexOf("window.addEventListener('message',e=>{"), html.indexOf('function syncWorld(){'));
 const request = html.slice(html.indexOf('async function request3D(){')).split('\n}')[0]!.replace('request3D', 'ask3D') + '\n}';
-/** The page of the owner or of a visitor. `file` is the world file that the hosted page counts, and `gl` the WebGL2 context. */
-function page(bots: any[] = [], { visitor = false, file = null as { loaded: number; total: number } | null, gl = {} as object | null } = {}) {
+/** The page of the owner or of a visitor. `shell` says that client-shell.js has run, `file` is the world file that the hosted page counts, and `gl` the WebGL2 context. */
+function page(bots: any[] = [], { visitor = false, shell = true, file = null as { loaded: number; total: number } | null, gl = {} as object | null } = {}) {
     const timers: { fn: () => void; ms: number }[] = [], listeners: (() => void)[] = [], hears: ((e: any) => void)[] = [];
     const document: any = { hidden: false, addEventListener: (_: string, fn: () => void) => listeners.push(fn), createElement: (tag: string) => tag === 'canvas' ? { getContext: () => gl && { getExtension: () => null } } : { textContent: '', setAttribute() {} } };
     const nodes: Record<string, any> = {};
@@ -19,7 +19,7 @@ function page(bots: any[] = [], { visitor = false, file = null as { loaded: numb
     };
     const api = new Function('document', 'setTimeout', 'clearTimeout', '$', 'S', 'sel', 'window', 'globalThis', `let VIEWER={state:'loading',detail:''},VIEWER_TIMER,VIEWER_REQUEST=1,rswFor=null,mode='3d',requests=0;
         const setMode=m=>{mode=m;showViewerStatus()},request3D=()=>{requests++;VIEWER={...VIEWER,state:'loading',detail:''};mode='3d';showViewerStatus()};${status}${code}${request}${message};
-        return {ask:ask3D,show3D:showViewerStatus,unavailable:viewerUnavailable,arm:armViewerTimer,state:()=>VIEWER,requests:()=>requests,readyFor:ms=>{VIEWER_READY_AT=Date.now()-ms;}};`)(document, (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }, () => {}, $, { bots }, 'Bob', { atlasOperator: () => !visitor, addEventListener: (_: string, fn: (e: any) => void) => hears.push(fn) }, { __atlasCachePrefetch: file && { progress: file } });
+        return {ask:ask3D,show3D:showViewerStatus,unavailable:viewerUnavailable,arm:armViewerTimer,state:()=>VIEWER,requests:()=>requests,readyFor:ms=>{VIEWER_READY_AT=Date.now()-ms;}};`)(document, (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }, () => {}, $, { bots }, 'Bob', { ...(shell ? { atlasOperator: () => !visitor } : {}), ...(visitor ? { FleetShim: {} } : {}), addEventListener: (_: string, fn: (e: any) => void) => hears.push(fn) }, { __atlasCachePrefetch: file && { progress: file } });
     // What stands over the view: the line on the map, the loading bar, or nothing.
     const over = () => { const n = nodes['#viewer-status']; return !n || n.hidden ? '' : (n.classes.has('down') ? 'map: ' : 'bar: ') + n.textContent; };
     const card = () => { const n = nodes['.visitor-world']; return !n || n.hidden ? '' : n.textContent; };
@@ -143,6 +143,12 @@ test('a visitor sees how much of the world file is there, and the view is not do
     // Nothing more came for 45 s: that is a fault.
     p.timers.at(-1)!.fn();
     expect(p.over()).toBe('map: 3D view is down. Showing the map, trying again soon.');
+});
+test('the view starts before the shell of the page is there, and its first words are for a visitor too', () => {
+    const visitor = page([], { visitor: true, shell: false }), owner = page([], { shell: false });
+    visitor.show3D();
+    owner.show3D();
+    expect([visitor.over(), owner.over()]).toEqual(['bar: Loading the world…', 'bar: Loading 3D scene… 2D remains available.']);
 });
 test('with no count of the world file a visitor reads that the world loads, and the owner reads the state of the view', () => {
     const p = page([], { visitor: true });
