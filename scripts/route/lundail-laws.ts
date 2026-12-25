@@ -14,7 +14,7 @@ import {
     unequipAll,
     type QuestPrepHandle,
 } from '../../packages/workers/src/quest/prep-utils';
-import { canSlashLundail, acquireCosmicRunes, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
+import { canSlashLundail, acquireCosmicRunes, inLundailCellar, lundailStartBank, lundailTravelLaws, onLundailWay } from '../../packages/workers/src/quest/legends-prep';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { pendingQuestMagicXp, LUNDAIL_FOR_PRESETS, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE as NATURE, SELF_FUND_ALCH_ITEMS, SELF_FUND_FIRE_STAVES, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import PRESETS from '../../packages/workers/src/quest/presets-data.json';
@@ -176,14 +176,28 @@ if (import.meta.main) {
             waitTicks: (ticks = 1) => q.waitTicks(ticks),
             waitUntil: (pred, ticks = 10) => q.waitUntil(pred, ticks),
         };
-        let bank = await openBankChecked(handle, 'lundail laws start');
+        const resumed = inLundailCellar(q.pos()) || onLundailWay(q.pos());
+        let bank = await lundailStartBank(handle);
+        const inCellar = inLundailCellar(q.pos());
+        const worn = (): { id: number }[] => (q.st()?.equipment ?? []).filter((e: any) => typeof e?.id === 'number');
+        const addCounts = (to: Readonly<Record<number, number>>, items: readonly { id: number; count?: number }[]) => {
+            const out: Record<number, number> = { ...to };
+            for (const i of items) out[i.id] = (out[i.id] ?? 0) + (i.count ?? 1);
+            return out;
+        };
+        // Read before the deposit, which turns the notes of a trip that stopped into items.
+        const owned = addCounts(bank, [...q.inv(), ...worn()]);
         // A knight farm or Staff-of-fire buy just before this step can leave coins, the fire staff, or alchables in
         // pack/equipment, and lundailLawTrip / lundailSelfFundPlan size from bank counts (route chain 50026144190 s7).
         const hasHeldSelfFund = !topUp && naturesTo !== undefined && (
             SELF_FUND_FIRE_STAVES.some((id) => q.cnt(id) > 0 || (q.st()?.equipment ?? []).some((e: any) => e?.id === id))
             || SELF_FUND_ALCH_ITEMS.some((it) => q.cnt(it.id) > 0)
         );
-        if (q.cnt(995) > 0 || hasHeldSelfFund) {
+        if (inCellar) {
+            await depositAllExcept(handle, new Set());
+            // The trip goes on with what is worn: the staff of its casts, or the weapon that cut the webs.
+            bank = addCounts(bankCounts(q.s), worn());
+        } else if (q.cnt(995) > 0 || hasHeldSelfFund) {
             if (hasHeldSelfFund && SELF_FUND_FIRE_STAVES.some((id) => (q.st()?.equipment ?? []).some((e: any) => e?.id === id))) {
                 await unequipAll(handle);
             }
@@ -201,11 +215,13 @@ if (import.meta.main) {
         const selfFundOtherCost = (rawLawShort > 0 ? lundailShelfCost(LAW, rawLawShort + travelLaws) : 0)
             + runes.filter((r) => r.id !== NATURE).reduce((sum, r) => sum + lundailShelfCost(r.id, r.short), 0);
         const selfFund = !topUp && naturesTo !== undefined
-            ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank, otherRunesCost: selfFundOtherCost })
+            ? lundailSelfFundPlan({ magicXp, toLevel: naturesTo, bank: owned, otherRunesCost: selfFundOtherCost })
             : undefined;
         if (selfFund?.eligible) runes = mergeRuneShort(runes, lundailFundedRunes(runes, lundailHeldShort(bank, funded), selfFund.endCoins));
         const lawShort = lundailTripLawShort(bank, parsed.want, Boolean(selfFund?.eligible));
-        if (lawShort > 0 || runes.length > 0) {
+        // The runner leaves its alch steps out after this line (plan-row-live.ts): the stop came after the casts of the trip.
+        if (resumed && !selfFund?.eligible) console.log(`LUNDAIL_SELF_FUND_ALCH ${JSON.stringify({ naturesBought: 0, alchCasts: 0 })}`);
+        if (lawShort > 0 || runes.length > 0 || inCellar) {
             let gundaiBank: Record<number, number> | undefined;
             await acquireCosmicRunes(
                 handle,
@@ -213,19 +229,20 @@ if (import.meta.main) {
                 0,
                 lawShort,
                 runes,
-                selfFund?.eligible
-                    ? {
+                {
+                    ...(selfFund?.eligible ? {
                         selfFundAlch: {
                             toLevel: naturesTo!,
                             totalNatures: selfFund.naturesNeeded,
+                            heldNatures: selfFund.naturesHeld,
                             seedCoins: selfFund.seedCoins,
                             alchPlan: selfFund.alchPlan,
                         },
-                        onGundaiBanked: (info) => {
-                            gundaiBank = info.bank;
-                        },
-                    }
-                    : {},
+                    } : {}),
+                    onGundaiBanked: (info) => {
+                        gundaiBank = info.bank;
+                    },
+                },
             );
             if (gundaiBank) {
                 bank = gundaiBank;
