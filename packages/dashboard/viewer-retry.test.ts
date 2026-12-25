@@ -3,26 +3,27 @@ import { readFileSync } from 'node:fs';
 
 const html = readFileSync(import.meta.dir + '/index.html', 'utf8');
 const code = html.slice(html.indexOf('const VIEWER_RETRY_MS='), html.indexOf('async function request3D(){'));
-const status = html.slice(html.indexOf('function viewerStatusText('), html.indexOf('function setMode('));
+const status = html.slice(html.indexOf('function viewerMessage('), html.indexOf('function setMode('));
+const message = html.slice(html.indexOf("window.addEventListener('message',e=>{"), html.indexOf('function syncWorld(){'));
 const request = html.slice(html.indexOf('async function request3D(){')).split('\n}')[0]!.replace('request3D', 'ask3D') + '\n}';
-/** The page of the owner or of a visitor. `file` is the world file that the hosted page counts, and `gl` the WebGL2 context. */
-function page(bots: any[] = [], { visitor = false, file = null as { loaded: number; total: number } | null, gl = {} as object | null } = {}) {
-    const timers: { fn: () => void; ms: number }[] = [], listeners: (() => void)[] = [];
+/** The page of the owner or of a visitor. `shell` says that client-shell.js has run, `file` is the world file that the hosted page counts, and `gl` the WebGL2 context. */
+function page(bots: any[] = [], { visitor = false, shell = true, file = null as { loaded: number; total: number } | null, gl = {} as object | null } = {}) {
+    const timers: { fn: () => void; ms: number }[] = [], listeners: (() => void)[] = [], hears: ((e: any) => void)[] = [];
     const document: any = { hidden: false, addEventListener: (_: string, fn: () => void) => listeners.push(fn), createElement: (tag: string) => tag === 'canvas' ? { getContext: () => gl && { getExtension: () => null } } : { textContent: '', setAttribute() {} } };
     const nodes: Record<string, any> = {};
     // A node as the page uses it: new text drops the children.
     const $ = (id: string) => nodes[id] ??= {
-        hidden: true, text: '', spoken: 0, child: null, bar: '', classes: new Set<string>(), removeAttribute() {}, append(el: any) { this.child = el; }, querySelector() { return this.child; },
+        contentWindow: {}, hidden: true, text: '', spoken: 0, child: null, bar: '', classes: new Set<string>(), removeAttribute() {}, append(el: any) { this.child = el; }, querySelector() { return this.child; },
         get textContent() { return this.text + (this.child?.textContent ?? ''); }, set textContent(text: string) { this.text = text; this.child = null; this.spoken++; },
         style: { setProperty(_: string, value: string) { nodes[id].bar = value; } }, classList: { toggle(name: string, on: boolean) { nodes[id].classes[on ? 'add' : 'delete'](name); } },
     };
     const api = new Function('document', 'setTimeout', 'clearTimeout', '$', 'S', 'sel', 'window', 'globalThis', `let VIEWER={state:'loading',detail:''},VIEWER_TIMER,VIEWER_REQUEST=1,rswFor=null,mode='3d',requests=0;
-        const setMode=m=>{mode=m;showViewerStatus()},request3D=()=>{requests++;VIEWER={...VIEWER,state:'loading',detail:''};mode='3d';showViewerStatus()};${status}${code}${request};
-        return {ask:ask3D,show3D:showViewerStatus,unavailable:viewerUnavailable,arm:armViewerTimer,state:()=>VIEWER,requests:()=>requests,readyFor:ms=>{VIEWER_READY_AT=Date.now()-ms;}};`)(document, (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }, () => {}, $, { bots }, 'Bob', { atlasOperator: () => !visitor }, { __atlasCachePrefetch: file && { progress: file } });
+        const setMode=m=>{mode=m;showViewerStatus()},request3D=()=>{requests++;VIEWER={...VIEWER,state:'loading',detail:''};mode='3d';showViewerStatus()};${status}${code}${request}${message};
+        return {ask:ask3D,show3D:showViewerStatus,unavailable:viewerUnavailable,arm:armViewerTimer,state:()=>VIEWER,requests:()=>requests,readyFor:ms=>{VIEWER_READY_AT=Date.now()-ms;}};`)(document, (fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }, () => {}, $, { bots }, 'Bob', { ...(shell ? { atlasOperator: () => !visitor } : {}), ...(visitor ? { FleetShim: {} } : {}), addEventListener: (_: string, fn: (e: any) => void) => hears.push(fn) }, { __atlasCachePrefetch: file && { progress: file } });
     // What stands over the view: the line on the map, the loading bar, or nothing.
     const over = () => { const n = nodes['#viewer-status']; return !n || n.hidden ? '' : (n.classes.has('down') ? 'map: ' : 'bar: ') + n.textContent; };
     const card = () => { const n = nodes['.visitor-world']; return !n || n.hidden ? '' : n.textContent; };
-    return { ...api, timers, document, over, card, line: () => nodes['#viewer-status'], show() { document.hidden = false; for (const fn of listeners) fn(); } };
+    return { ...api, timers, document, over, card, line: () => nodes['#viewer-status'], say: (viewerState: object) => { for (const fn of hears) fn({ source: $('#rsw').contentWindow, data: { viewerState } }); }, show() { document.hidden = false; for (const fn of listeners) fn(); } };
 }
 
 test('a hidden page keeps waiting for the scene instead of giving up on 3D', () => {
@@ -102,6 +103,17 @@ test('a browser with no WebGL2 gets the map and the reason at once, with no new 
     await practice.ask();
     expect(practice.over()).toBe('');
 });
+test('a view that alone gets no WebGL2 gives the same reason and no new try; another fault of the view tries again', () => {
+    const none = page([], { visitor: true });
+    none.say({ state: 'error', detail: 'WebGL2 is unavailable; use the 2D map.', reason: 'webgl2' });
+    expect(none.over()).toBe('map: This browser has no WebGL2, so it cannot draw the 3D view. The map shows the same world.');
+    expect(none.timers).toHaveLength(0);
+    const load = page([], { visitor: true });
+    load.say({ state: 'error', detail: 'No caches found', reason: 'load' });
+    expect(load.over()).toBe('map: 3D view is down. Showing the map, trying again soon.');
+    expect(load.timers.at(-1)!.ms).toBe(5000);
+});
+
 test('a visitor sees how much of the world file is there, and the view is not down while the file grows', () => {
     const file = { loaded: 0, total: 7_911_480 }, p = page([], { visitor: true, file });
     p.show3D();
@@ -131,6 +143,12 @@ test('a visitor sees how much of the world file is there, and the view is not do
     // Nothing more came for 45 s: that is a fault.
     p.timers.at(-1)!.fn();
     expect(p.over()).toBe('map: 3D view is down. Showing the map, trying again soon.');
+});
+test('the view starts before the shell of the page is there, and its first words are for a visitor too', () => {
+    const visitor = page([], { visitor: true, shell: false }), owner = page([], { shell: false });
+    visitor.show3D();
+    owner.show3D();
+    expect([visitor.over(), owner.over()]).toEqual(['bar: Loading the world…', 'bar: Loading 3D scene… 2D remains available.']);
 });
 test('with no count of the world file a visitor reads that the world loads, and the owner reads the state of the view', () => {
     const p = page([], { visitor: true });

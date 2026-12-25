@@ -16,6 +16,7 @@ import {
     flowerApprovalCoinsMin,
     flowerApprovalCoinsTarget,
     flowerApprovalCoinsToWithdraw,
+    giftGiven,
     miscExitCamelotWithdraw,
     readMiscApproval,
     shouldMiscExitCamelotTele,
@@ -91,6 +92,17 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         expect(src).toContain('dropSlotsBurst');
         expect(src).toContain('miscExitCamelotWithdraw(');
         expect(src).toContain('shouldMiscExitCamelotTele(');
+    });
+
+    test('a gift is given while a second one stays in the pack', () => {
+        expect(giftGiven(1, 0)).toBe(true);
+        // The row qp-mid-late shoots the monkey of Tai Bwo Wannai Trio with one shortbow and brings one for the princess.
+        expect(giftGiven(2, 1)).toBe(true);
+        expect(giftGiven(2, 2)).toBe(false);
+        const src = readFileSync(join(import.meta.dir, 'quest-misc.ts'), 'utf8');
+        const give = src.slice(src.indexOf('const give = async'), src.indexOf('// One Astrid talk per call'));
+        expect(give).toContain('giftGiven(held, q.cnt(item))');
+        expect(give).not.toContain('q.has(item)');
     });
 
     test('miscExitCamelotWithdraw and shouldMiscExitCamelotTele gate throne-room Camelot exit on live stage, Magic 45, bank stock, and pack room', () => {

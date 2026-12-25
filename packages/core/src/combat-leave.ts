@@ -1,12 +1,12 @@
 // Safe combat exit primitives: leave monster aggro ground and wait for the logout quiet window.
 // Split from combat-end.ts so bot/settle.ts can call leaveCombat without forming a cycle back into ./bot.
 import type { Session } from './inprocess';
-import type { PathLength, Tile } from './world';
+import type { DoorBlock, PathLength, Tile } from './world';
 import { rsPathLength } from './world';
 import { combatLevel, loadHunters, loadRoamers, hunts, type Hunter, type Roamer } from './danger';
 import { defaultEatAt, holdSessionEater, questFoodDefinitions, selectQuestFood, type FoodItem } from './sustain';
 import { waitTicks, waitUntil, type TickSource } from './ticks';
-import { sessionWalker, walkPath } from './walk';
+import { applyKnownDoorBlocks, sessionWalker, walkPath } from './walk';
 
 import { LOGOUT_QUIET_TICKS, logoutQuiet } from './logout';
 import { inWilderness, RETALIATE_OFF, RETALIATE_ON } from './retaliate';
@@ -65,8 +65,9 @@ export function crossesWildernessCeiling(from: { x: number; z: number }, to: { x
     return !inWilderness(from) || to.z > from.z;
 }
 
+const MAX_RING = 96;
 // Tiles outside every square, the nearest ring first: 16 directions on each ring around `at`, out to `maxRing` tiles.
-export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = 96, skipSelf = false): Tile[] {
+export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = MAX_RING, skipSelf = false): Tile[] {
     if (!skipSelf && outside(at, squares)) return [at];
     const out: Tile[] = [], seen = new Set<number>();
     for (let r = 2; r <= maxRing; r += 2) {
@@ -86,7 +87,7 @@ export function safeCandidates(at: Tile, squares: readonly Square[], maxRing = 9
 export function nearestSafeTile(at: Tile, squares: readonly Square[], length: (from: Tile, to: Tile) => number | null, tries = 24): Tile | null {
     const skipSelf = length(at, at) === null;
     let best: Tile | null = null, bestLength = Infinity, checked = 0;
-    for (const t of safeCandidates(at, squares, 96, skipSelf)) {
+    for (const t of safeCandidates(at, squares, MAX_RING, skipSelf)) {
         if (best && cheb(t, at) > bestLength) break; // no later ring can give a shorter walk
         if (checked++ >= tries && best) break;
         const n = t.x === at.x && t.z === at.z ? 0 : length(at, t);
@@ -168,7 +169,9 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
             await waitUntil(s, () => st()?.autoRetaliateEnabled === on, { timeoutTicks: 5 });
         };
         const measure: PathLength | undefined = deps.pathLength ? undefined : await rsPathLength();
-        const length = deps.pathLength ?? ((a: Tile, b: Tile) => measure!(a, b, [], 1));
+        // The doors that this account cannot open: a tile behind one is no way out.
+        let shut: DoorBlock[] = [];
+        const length = deps.pathLength ?? ((a: Tile, b: Tile) => measure!(a, b, shut, 1));
         const walk = deps.walk ?? (async (to: Tile) => {
             await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 1 }], { maxTicks: deps.walkTicks ?? 120, stop: () => ended });
             const p = me(); return !!p && cheb(p, to) <= 2;
@@ -184,6 +187,7 @@ export async function leaveCombat(s: Session, deps: LeaveDeps = {}): Promise<Com
             for (; moves < (deps.moves ?? 2) && !ended && !quiet(); moves++) {
                 const at = me(); if (!at) break;
                 const squares = combatSquares(at, st()?.nearbyNpcs ?? [], Object.fromEntries((st()?.skills ?? []).map((k: { name: string; baseLevel?: number; level: number }) => [k.name.toLowerCase(), k.baseLevel ?? k.level])), deps.data);
+                if (measure) shut = applyKnownDoorBlocks(s.sdk, at.level, { x: at.x - MAX_RING, z: at.z - MAX_RING }, { x: at.x + MAX_RING, z: at.z + MAX_RING });
                 const target = nearestSafeTile(at, squares, untried);
                 log(`COMBAT_END leave ${JSON.stringify({ tick: s.tick(), at, squares: squares.length, to: target })}`);
                 if (!target) { detail = 'no safe tile in reach'; break; }

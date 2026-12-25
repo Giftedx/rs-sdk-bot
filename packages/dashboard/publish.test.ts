@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {NAMES} from '../core/src/names';
-import {checkPages,clearStaleGitIndexLock,eachPart,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,eachPart,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,serverSkew,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
 import {clearDeadMaintenanceLock,MAINTENANCE_LOCK_MS,PACK_BATCH,packLooseObjects} from './publish';
 import {publicView} from './publish-relay';
 
@@ -366,6 +366,20 @@ test('a site that fails the audit is not pushed, and a site that passes it is',a
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
+describe('the clock of the server of the public page',()=>{
+ const DATE='Fri, 25 Dec 2026 08:00:12 GMT',second=Date.parse(DATE);
+ // The PC asks at 08:00:00.100 of its own clock and has the answer at 08:00:00.300.
+ const measure=(ask:(url:string)=>Promise<Response>)=>{let at=second-12_100;return serverSkew('Giftedx/rs-fleet-command',ask,()=>at+=200);};
+ test('is compared with the middle of the request, and its whole second counts as half past',async()=>{
+  const asked:string[]=[];
+  expect(await measure(async url=>{asked.push(url);return new Response(null,{headers:{date:DATE}});})).toBe(12_300);
+  expect(asked).toEqual(['https://giftedx.github.io/rs-fleet-command/']);
+ });
+ test('gives no number without an answer or without a date in it',async()=>{
+  expect(await measure(async()=>{throw Error('no network');})).toBeNull();
+  expect(await measure(async()=>new Response(null))).toBeNull();
+ });
+});
 describe('the Pages build check after a site push',()=>{
  const repo='owner/dash',commit='e'.repeat(40),now=10_000_000;
  const fake=(answers:Record<string,{ok:boolean;out:string}>)=>{
