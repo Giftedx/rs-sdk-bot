@@ -488,7 +488,7 @@ _Avoid_: pre-plan, warm cache
 _Source_: `tools/route-prewarm.ts`, `packages/fleet/src/live-update/prewarm.ts`, `packages/core/src/route-plan.ts`
 
 **Relog**:
-A login after the first login of an account. Each relog adds `RELOG_PENALTY_TICKS` (6) to every open board. A takeover and a reconnect are not relogs. A stun relog logs out during a pickpocket stun. `STUN_RELOG` in the thieving worker sets when it does that. The planner counts the charge. No worker reads the constant.
+A login after the first login of an account. Each relog adds `RELOG_PENALTY_TICKS` (6) to every open board. A takeover and a reconnect are not relogs. A stun relog logs out during a pickpocket stun. `STUN_RELOG` in the thieving worker sets when it does that. The planner counts the charge, and a worker that can wait logged out compares the wait with it (`packages/core/src/relog-cost.ts`).
 _Avoid_: log out thing, reconnect (for a relog)
 _Source_: `vendor/rs-sdk/server/engine/src/util/Playtime.ts`, `packages/planner/src/haggis/model.ts`, `packages/workers/src/gather/thieving.ts`, `packages/core/src/bot/relog.ts`
 
