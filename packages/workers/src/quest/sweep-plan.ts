@@ -2985,6 +2985,18 @@ const MORTTON_KIT_COINS = 12_000;
 export const morttonExtraCoins = (pack: number, withdrawn: number, bank: number): number =>
     Math.max(0, Math.min(MORTTON_KIT_COINS - pack - withdrawn, bank - withdrawn));
 
+/** The doses in the four vials of Serum 207. */
+export const morttonDoses = (held: (id: number) => number): number => held(3414) + 2 * held(3412) + 3 * held(3410) + 4 * held(3408);
+/** The doses that the quest still takes from a stage: one for the store until the temple stands, one for Ulsquire's last talk. */
+export const morttonDosesNeeded = (stage: number): number => (stage >= 60 ? 1 : 2);
+/** What one more brew takes from the bank when a resumed quest holds too few doses: a tarromin (clean, else unidentified),
+ * the ashes and a vial (of water, else empty). Nothing when the account does not own all three. */
+export function morttonBrewKit(stage: number, pack: (id: number) => number, bank: (id: number) => number): Item[] {
+    if (stage < 10 || stage >= 85 || morttonDoses(pack) + morttonDoses(bank) >= morttonDosesNeeded(stage)) return [];
+    const kit = [[253, 203], [592], [227, 229]].map((ids) => ids.find((id) => pack(id) > 0) ?? ids.find((id) => bank(id) > 0));
+    return kit.some((id) => id === undefined) ? [] : kit.map((id) => ({ id: id!, count: 1 }));
+}
+
 /** The temple sets (a plank, a brick, 5 pastes in one stack) that the pack holds after a store trip, at most 8: the free
  * slots and the slots of the pieces that it holds now. Each more trip can cost the last dose of serum. */
 export const morttonSets = (free: number, planks: number, bricks: number, paste: number): number =>

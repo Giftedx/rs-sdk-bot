@@ -2168,13 +2168,13 @@ export function buildQuestSweepCases(): BenchCase[] {
       output: /RESULT ok morytania-exit \{[^}]*"ticks":(\d+)/,
       pass: (s: string) => /^RESULT ok chain rounds=1 ok=2 failed=0$/m.test(s) && s.includes('RESULT ok morytania-exit {"exited":true,"tele":true') && / trips=1 /.test(s)
         && /QUEST_SWEEP_WITHDRAW \{"id":995,"count":12000,/.test(s) } as BenchCase,
-    // The repair again after a stop in Varrock with an empty purse and two doses of serum (live HaggisNew plan-58).
+    // The repair again after a stop in Varrock with an empty purse and one dose of serum (live HaggisNew plan-58).
     { key: 'extra:sweep-mortton-coins-again', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'mortton', 'MORYTANIA_EXIT=1', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { ...PRESETS.quest_mortton!, position: { x: 3213, z: 3422, level: 0 }, varps: { ...PRESETS.quest_mortton!.varps, 302: 61, 307: 0, 339: 55 }, coins: 0,
-        inventory: [[2347, 1], [590, 1], [3424, 1], [1511, 1], [229, 1], [3412, 1], [995, 5], [329, 1], [329, 1], [3396, 1], ...[960, 960, 960, 960, 960, 3420, 3420, 3420, 3420].map(id => [id, 1]), [1941, 4]].map(([id, count]) => ({ id: id!, count: count! })),
-        bank: [[995, 19_508], [563, 28], [556, 43], [555, 60], [554, 71], [329, 108], [1511, 1], [592, 1]].map(([id, count]) => ({ id: id!, count: count! })) },
-      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":55,/m.test(s) && /^TEMPLE done ops=\d+ trips=2 /m.test(s) } as BenchCase,
+        inventory: [[2347, 1], [590, 1], [3424, 1], [1511, 1], [229, 1], [3414, 1], [995, 5], [329, 1], [329, 1], [3396, 1], ...[960, 960, 960, 960, 960, 3420, 3420, 3420, 3420].map(id => [id, 1]), [1941, 4]].map(([id, count]) => ({ id: id!, count: count! })),
+        bank: [[995, 19_508], [563, 28], [556, 43], [555, 60], [554, 71], [329, 108], [1511, 1], [592, 1], [203, 3]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":55,/m.test(s) && /^MORTTON_BREW doses=1->4 /m.test(s) && /^TEMPLE done ops=\d+ trips=2 /m.test(s) } as BenchCase,
     { key: 'extra:mortton-no-vials', script: 'scripts/aio-quester.ts', preset: 'quest_mortton', scriptArgs: ['mortton'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_mortton!, inventory: [...(PRESETS.quest_mortton!.inventory ?? []).filter(i => i.id !== 227 && i.id !== 3410), { id: 253, count: 1 }, { id: 592, count: 1 }] },
       pass: s => ok(s) && /^VIALS \d+ water=2 empty=0 short=0$/m.test(s) },

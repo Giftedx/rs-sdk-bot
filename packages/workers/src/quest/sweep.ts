@@ -200,6 +200,7 @@ import {
     miscIsleBankNeeds,
     type Buy,
     type CastSwap,
+    morttonBrewKit,
     morttonExtraCoins,
 } from './sweep-plan';
 import { landmass } from '../../../core/src/spawn-index';
@@ -2736,6 +2737,12 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
             }
             if (quest === 'mortton') {
+                const brew = resumed ? morttonBrewKit(resumed.stage, (id) => countItems(pack(), id), (id) => countItems(rows(), id)) : [];
+                for (const { id, count } of brew) {
+                    need.set(id, Math.max(need.get(id) ?? 0, count));
+                    if (!countItems(pack(), id) && !p.withdraw.some((w) => w.id === id)) p.withdraw.push({ id, count });
+                }
+                if (brew.length) console.log(`QUEST_SWEEP_MORTTON_BREW ${JSON.stringify(brew)}`);
                 const at = p.withdraw.find((w) => w.id === COINS), withdrawn = at?.count ?? 0;
                 const extra = morttonExtraCoins(countItems(pack(), COINS), withdrawn, countItems(rows(), COINS));
                 if (extra && at) at.count += extra;
