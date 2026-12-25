@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {closeSync,existsSync,mkdirSync,mkdtempSync,openSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {AGENT_LOG_DIRECT,agentAlive,agentDaemonEnv,agentLog,readAgentJobs,swarmBusy,syncResult,tradeEnvironment,tradeStop} from '../packages/fleet/src/fleet-agent';
+import {AGENT_LOG_DIRECT,agentAlive,agentDaemonEnv,agentLog,agentResult,readAgentJobs,swarmBusy,tradeEnvironment,tradeStop} from '../packages/fleet/src/fleet-agent';
 import {SWARM_STOP} from '../packages/fleet/src/swarm';
 import {leanBunEnv} from '../packages/core/src/lean-bun-env';
 import {serviceWanted} from '../packages/core/src/route-query';
@@ -80,9 +80,13 @@ test('trade workers delegate routing to route-service by default and honor expli
  expect(serviceWanted(disabledEnv)).toBe(false);
 });
 
-test('a sync child reports its own RESULT line, or its exit code when it printed none',()=>{
- expect(syncResult('pulling\nRESULT ok fleet-sync side=claude-cloud accounts=4 lease=none committed=false pushed=false\n',0)).toBe('RESULT ok fleet-sync side=claude-cloud accounts=4 lease=none committed=false pushed=false');
- expect(syncResult('error: cannot pull\n',1)).toBe('RESULT fail fleet-sync exit 1');
+test('a child reports its own RESULT line, or its exit code and its reason when it printed none',()=>{
+ const ok='RESULT ok fleet-sync side=claude-cloud accounts=4 lease=none committed=false pushed=false';
+ expect(agentResult('fleet-sync',`pulling\n${ok}\n`,0)).toBe(ok);
+ expect(agentResult('fleet-sync','error: cannot pull\n    at pull (x.ts:1)\n\nBun v1.3.14\n',1)).toBe('RESULT fail fleet-sync exit 1: error: cannot pull');
+ expect(agentResult('live-update','fatal: https://me:secret@github.com/a/b.git\n',128)).toBe('RESULT fail live-update exit 128: fatal: https://github.com/a/b.git');
+ expect(agentResult('fleet-sync','subprocess timed out after 180s',null)).toBe('RESULT fail fleet-sync: subprocess timed out after 180s');
+ expect(agentResult('fleet-sync','',3)).toBe('RESULT fail fleet-sync exit 3');
 });
 
 test('a lock PID counts as a running agent only while that PID still runs a fleet agent',()=>{

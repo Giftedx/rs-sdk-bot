@@ -18,7 +18,8 @@ import { fleetStateFile, lifecycleReadRoots, lifecycleRootForRead, liveRoot, pra
 import { listAttempts, localSwarmObservation, readLogoutProof } from '../../core/src/session-lifecycle';
 import { isLiveWorld } from '../../core/src/websocket-proxy';
 import { savedProcessAlive } from '../../core/src/session-takeover';
-import { ensureFleetWorktree, FETCH_FLEET_DATA, FLEET_DATA_BRANCH, pullFleetData, reattach, restoreAutostashes, STRAY_COMMITS, worktreeProblem } from './fleet-worktree';
+import { ensureFleetWorktree, FETCH_FLEET_DATA, FLEET_DATA_BRANCH, originHasFleetData, pullFleetData, reattach, restoreAutostashes, STRAY_COMMITS, UNREADABLE, worktreeProblem } from './fleet-worktree';
+import { gitIn } from './git';
 import { selectBrainDispatchStep } from './swarm';
 import { loadEnded, swarmWroteStop } from './swarm-stop';
 import { brainBusyAccounts, CLAIM_MAX_AGE_MS, claimFor, jobAccounts } from './trade-plan';
@@ -227,12 +228,7 @@ export function brainPlannedJobs(base: string, existingJobs: readonly any[], now
     return out;
 }
 
-const git = (cwd: string, ...args: string[]) => {
-    const p = Bun.spawnSync(['git', ...args], {
-        cwd, stdout: 'pipe', stderr: 'pipe', windowsHide: true, timeout: 15_000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-    });
-    return { ok: p.exitCode === 0, out: `${p.stdout.toString()}${p.stderr.toString()}`.trim() };
-};
+const git = (cwd: string, ...args: string[]) => gitIn(cwd)(...args);
 
 export function ensureWorktree(dir = FLEET_WORKTREE, base = root): string {
     return ensureFleetWorktree(dir, base);
@@ -628,9 +624,9 @@ export function runSync(push = true, base = root): string {
     const dir = ensureWorktree(FLEET_WORKTREE, base);
     git(base, ...FETCH_FLEET_DATA);
     const problem = worktreeProblem(dir);
-    if (problem) throw Error(`fleet worktree ${dir}: ${problem}; scripts/cloud-side.ts replaces it, or remove it with git worktree remove --force`);
+    if (problem) throw Error(`fleet worktree ${dir}: ${problem}${problem.startsWith(UNREADABLE) ? '' : '; scripts/cloud-side.ts replaces it, or remove it with git worktree remove --force'}`);
     reattach(dir);
-    const hasRemote = git(dir, 'ls-remote', '--exit-code', '--heads', 'origin', BRANCH).ok;
+    const hasRemote = originHasFleetData(dir);
     const restored = hasRemote ? pullFleetData(dir) : restoreAutostashes(dir);
     const statuses = readSyncStatuses(base);
     const owners = loadOwners(join(dir, 'fleet', 'owners.json'));
@@ -683,10 +679,14 @@ export function runSync(push = true, base = root): string {
         try { heldForPrune = readHeldFleetTradeClaims(base); } catch { heldForPrune = null; }
         pruneExpiredOrdersAndReceipts(dir, heldForPrune);
     }
-    git(dir, 'add', '--', 'fleet');
-    if (existsSync(join(dir, 'fleet', 'vault'))) git(dir, 'add', '-f', '--', 'fleet/vault');
+    for (const args of [['--', 'fleet'], ...(existsSync(join(dir, 'fleet', 'vault')) ? [['-f', '--', 'fleet/vault']] : [])]) {
+        const added = git(dir, 'add', ...args);
+        if (!added.ok) throw Error(`add: ${added.out}`);
+    }
     const keptOrders = keepClaimedOrders(dir, () => readHeldFleetTradeClaims(base));
-    const staged = !git(dir, 'diff', '--cached', '--quiet').ok;
+    const index = git(dir, 'diff', '--cached', '--name-only');
+    if (!index.ok) throw Error(`staged changes: ${index.out}`);
+    const staged = index.out !== '';
     if (staged) { const c = git(dir, 'commit', '-m', `fleet: ${snap.side} sync (${snap.accounts.length} accounts)`); if (!c.ok) throw Error(`commit: ${c.out}`); }
     const ahead = !hasRemote || git(dir, 'rev-list', '--count', `origin/${BRANCH}..HEAD`).out !== '0';
     if (push && ahead) { const p = git(dir, 'push', '-u', 'origin', BRANCH); if (!p.ok) throw Error(`push: ${p.out}`); }
