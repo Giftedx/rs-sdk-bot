@@ -296,8 +296,7 @@ try {
 
     // ---- Step 2: boat to Ardougne (copy of scripts/generated/boatardy.ts).
     // Long legs use walkPath (packages/core/src/walk.ts): it clicks ahead every few tiles, opens a gate with one
-    // click, and never waits at a corner (research/walking.md). glide (packages/core/src/glide.ts) was slower on the
-    // full boat trip (Ardougne at tick 669-670 vs 499-604). A failed walk gets 2 more tries from where the bot stands.
+    // click, and never waits at a corner (research/walking.md). A failed walk gets 2 more tries from where the bot stands.
     const walk = async (points: [number, number, number][]): Promise<boolean> => {
         const [gx, gz, gtol] = points[points.length - 1]!;
         let remainingPath = points.map(([x, z, tol]) => ({ x, z, tol }));

@@ -3,7 +3,6 @@
 import { aioCatalog } from '../aio';
 import type { BenchCase } from './bench-case-types';
 import { FISHING_BENCH_CASES } from './fishing-bench-cases';
-import { OVERALL_PVP_CASES } from './overall-pvp-cases';
 import { PROGRESSION_BENCH_CASES } from './progression-bench-cases';
 import { routeCases } from './route-cases';
 import {
@@ -108,7 +107,6 @@ export function benchCases(): BenchCase[] {
       ...SPECIALIST_FAST_SKILLS_EXTERNAL_CASES,
       ...SPECIALIST_COMBAT_QUESTS_CASES,
       ...SUPPLY_BENCH_CASES,
-      ...OVERALL_PVP_CASES,
       ...SPECIALIST_AGILITY_CASES,
       ...routeCases(),
     ];

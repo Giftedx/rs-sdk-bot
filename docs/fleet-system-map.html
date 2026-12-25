@@ -302,7 +302,7 @@ footer{color:var(--muted);font-size:.85rem;border-top:1px solid var(--rule);padd
   <tr><td>Couriers, staging &amp; loadouts</td><td><code>packages/workers/src/logistics/</code></td><td><code>scripts/aio-logistics.ts</code></td></tr>
   </tbody></table></div>
  <p class="to">Package dependencies follow a strict downward acyclic DAG enforced in CI by <code>packages/core/test/package-dag.test.ts</code>: <code>knowledge → core → planner → workers → brain → fleet</code>, with <code>practice</code> and <code>dashboard</code> at the top and zero runtime imports from <code>tools/</code>.</p>
- <p class="sources">Source: <a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/workers/src/contracts.ts">WorkerModule contract</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/workers/src/index.ts">worker registry</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/scripts/aio.ts">AIO catalog</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/core/test/package-dag.test.ts">package DAG test</a></p>
+ <p class="sources">Source: <a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/workers/src/contracts.ts">WorkerModule contract</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/workers/src/registry.ts">worker registry</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/scripts/aio.ts">AIO catalog</a><a href="https://github.com/Giftedx/rs-sdk-bot/blob/master/packages/core/test/package-dag.test.ts">package DAG test</a></p>
 </section>
 
 <section id="proof">

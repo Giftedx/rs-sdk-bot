@@ -161,7 +161,7 @@ const CORE_CAPABILITIES: readonly Capability[] = [
             job: 'picks a melee weapon and attack style',
             members: [
                 { path: 'scripts/gear-reconcile.ts' }, { path: 'packages/planner/src/gear-progression.ts' },
-                { path: 'scripts/ranged-specialist.ts' }, { path: 'scripts/pvp-relog-combat.ts' },
+                { path: 'scripts/ranged-specialist.ts' },
                 { path: 'scripts/combat-quest-specialists.ts' }, { path: 'packages/workers/src/quest/sweep-plan.ts' },
                 { path: 'packages/workers/src/combat/ranged-dragons.ts' },
             ],
