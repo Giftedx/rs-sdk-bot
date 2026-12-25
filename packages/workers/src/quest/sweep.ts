@@ -2245,7 +2245,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 }
                 console.log(`QUEST_SWEEP_BARE ${JSON.stringify({ worn: removedIds, left: s.sdk.getEquipment().length, pack: pack().map((i) => i.id) })}`);
             } else {
-                const offIds = wornStacksToPack(need, pack(), s.sdk.getEquipment()).slice(0, Math.max(0, 28 - pack().length));
+                const offIds = wornStacksToPack(need, pack(), s.sdk.getEquipment(), quest).slice(0, Math.max(0, 28 - pack().length));
                 const offErr = await takeOffWornStacks(offIds, {
                     bankOpen: () => !!st()?.bank?.isOpen,
                     closeBank: async () => { await s.bot.closeBank(); },
@@ -2832,7 +2832,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 const fExtra = countItems(rows(), 314) - (fw?.count ?? 0);
                 if (fw && fExtra > 0) fw.count += Math.min(fExtra, 200 - fw.count);
             }
-            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots);
+            const hubBank = lowFoodFiller ? [] : prestageBankHubItems(quest, upcomingQuests, here(), pack(), rows(), p.withdraw, 28 - stays - curSlots, baseLevel('Magic'));
             if (hubBank.length) {
                 for (const item of hubBank) {
                     hubIds.add(item.id);
