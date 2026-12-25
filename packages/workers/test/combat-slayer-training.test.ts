@@ -625,7 +625,6 @@ async function handOver(o: { start: { worldX: number; worldZ: number }; hp: numb
         tick: () => tick,
         onTick(cb: () => void) { const t = setInterval(() => { tick++; cb(); }, 0); return () => clearInterval(t); },
         client: o.splat ? { localPlayer: { damageTypes: [2], damageValues: [2], damageCycles: [500] }, getClientCycle: () => 440 } : undefined,
-        bankView: () => [{ id: 179, count: 2 }, { id: 329, count: 60 }],
         sdk: {
             getState: () => ({ player: { hp, maxHp: 99, ...at }, gameMessages: messages }),
             getInventory: () => pack,
@@ -636,7 +635,7 @@ async function handOver(o: { start: { worldX: number; worldZ: number }; hp: numb
     const poison = { seenTick: 0, poisoned: false, immuneUntil: 0 };
     await slayerHandOver(s, async p => { steps.push('teleport'); at = { worldX: p.x, worldZ: p.z, level: 0 }; }, () => false, poison, {
         leave: async () => { steps.push('foot'); if (o.poisonOnFoot) { poisoned = true; messages.push({ tick, text: 'You have been poisoned!' }); } },
-        withdraw: async (_s, _w, _stop, reqs) => { steps.push('bank ' + reqs.map(r => r.id + 'x' + r.amount).join(' ')); pack = reqs.map((r, i) => ({ slot: 10 + i, id: r.id, count: r.amount, optionsWithIndex: drink })); return true; },
+        withdraw: async (_s, _w, _stop, pick) => { const reqs = typeof pick === 'function' ? pick([{ id: 179, count: 2 }, { id: 329, count: 60 }]) : pick; steps.push('bank ' + reqs.map(r => r.id + 'x' + r.amount).join(' ')); pack = reqs.map((r, i) => ({ slot: 10 + i, id: r.id, count: r.amount, optionsWithIndex: drink })); return true; },
         eat: async (_s, line) => { const food = pack.find(i => i.id === 329); while (food && hp <= line && food.count-- > 0) hp += 9; return hp > line; },
     });
     return { steps, hp, poisoned, open: poison.poisoned };
