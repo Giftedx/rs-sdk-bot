@@ -9,6 +9,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 // Editing any of these runs the full CI matrix.
 export const TEST_READ_DOCS = new Set<string>([
   'docs/plans/joined-plan.md',
+  'research/capability-tables.md',
   'research/runelite-parity.md',
   'research/owner-requests.md',
   'research/haggis-run.md',

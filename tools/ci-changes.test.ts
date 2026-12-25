@@ -39,6 +39,8 @@ test('ci.yml inline changes classifier matches isDocOnlyChange across doc-only, 
   const yml = readFileSync(resolve(import.meta.dir, '../.github/workflows/ci.yml'), 'utf8');
   const m = /changes:[\s\S]*?node -e '\r?\n([\s\S]*?)\r?\n\s*'/.exec(yml);
   expect(m).not.toBeNull();
+  // The workflow has its own copy of the list, because it runs before the checkout.
+  expect(new Set(JSON.parse(/testRead = new Set\((\[[^\]]*\])\)/.exec(m![1]!)![1]!))).toEqual(TEST_READ_DOCS);
   const dir = mkdtempSync(join(tmpdir(), 'ci-changes-'));
   try {
     const outFile = join(dir, 'gh-out');
@@ -58,7 +60,6 @@ test('ci.yml inline changes classifier matches isDocOnlyChange across doc-only, 
       [],
       ['AGENTS.md', 'docs/script-contract.md'],
       ['docs/plans/joined-plan.md'],
-      ['research/runelite-parity.md'],
       ['AGENTS.md', 'tools/fast-tsc.mjs'],
       ['.github/workflows/ci.yml'],
       ['patches/rs-sdk-working.patch'],

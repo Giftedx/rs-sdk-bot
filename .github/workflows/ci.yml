@@ -124,7 +124,7 @@ jobs:
           printf '%s\n' "$files" | node -e '
             const fs = require("node:fs");
             const files = fs.readFileSync(0, "utf8").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-            const testRead = new Set(["docs/plans/joined-plan.md", "research/runelite-parity.md", "research/owner-requests.md", "research/haggis-run.md"]);
+            const testRead = new Set(["docs/plans/joined-plan.md", "research/capability-tables.md", "research/runelite-parity.md", "research/owner-requests.md", "research/haggis-run.md"]);
             const docsOnly = files.length > 0 && files.every(f => {
               const p = f.replaceAll("\\", "/").replace(/^\.\//, "");
               if (!/\.md$/i.test(p) || testRead.has(p)) return false;

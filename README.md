@@ -2,13 +2,19 @@
 
 A team of bots that speedruns a 2004 RuneScape world. **One clock, 22 boards.**
 
-Each Iron Man run races Overall, 20 skills and Quest Points at the same time, alone, with no help from another account. Every logged-in tick costs one tick on every board that is still open. So the project has one question for each change: does it save ticks on the board clock?
+An Iron Man run is one account that plays alone, with no help from another account. It races 22 hiscore boards at the same time: Overall, 20 skills and Quest Points.
+
+Its clock counts each tick (0.4 seconds) that the account is logged in, and each tick counts on every board that is still open. At the start of a run, one wasted minute costs 150 ticks on 22 boards: 3,300 in all. So the project has one question for each change: does it save ticks?
 
 The other accounts hunt specialist rank 1s, supply the main account, and fight in the Wilderness.
 
 ![The race track of a live run: 22 lanes, one for each board, and one yellow clock line. Green is ahead of our best run, red is behind it, a white mark is rank 1](docs/images/race-track.webp)
 
 ## See the race
+
+**[Open the live page](https://giftedx.github.io/rs-fleet-command/)** in a browser. It shows the bots in the 3D game world, their levels, the hiscores and the race. The numbers are renewed about every 10 minutes.
+
+On the PC that runs the bots, three commands show more:
 
 ```
 bun tools/race.ts                 # every live run: Overall forecast against rank 1, clock, stage, next boards
@@ -22,7 +28,7 @@ In the dashboard, open the Race panel, then **Race track**. Drag the clock to se
 
 ![The dashboard on a live run: the game world on the left, the Race panel on the right, with the time to beat, the board clock and the splits](docs/images/race-panel.webp)
 
-A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the ticks that our last runs took for the stages still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
+A split is green when it is faster than our best finished run and red when it is slower. A board that is not done has a forecast: the clock now, plus the expected ticks of each stage still to play. [Split](GLOSSARY.md#language) and [board clock](GLOSSARY.md#language) have exact meanings.
 
 ## Find your way
 
@@ -70,8 +76,8 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 |---|---|
 | `bun tools/now.ts` | Says what needs you now, then shows the live run, the controllers, the PC and the checkout (`--all` prints every detail) |
 | `bun tools/race.ts` | Prints the live Iron Man runs, or one named run, as splits: one clock, 22 boards, each against our best finished run |
-| `bun tools/typecheck-narrow.ts` | Narrow `< 3 min` TypeScript check on changed files and 1-hop reverse importers (full `bun run typecheck` runs on CI) |
-| `bun test <changed-files>` | Focused `< 3 min` unit tests (full `bun test ./scripts ./packages ./tools` runs via `gh workflow run CI --ref <branch>`) |
+| `bun tools/typecheck-narrow.ts` | Checks the types of the changed files and of the files that import them (CI checks all files) |
+| `bun test <changed-files>` | Runs the unit tests of the changed files (CI runs all tests on each pull request) |
 | `bun tools/check-no-diary.ts --list` | Enforces present-state prose in docs, research, and configs |
 | `bun tools/check-doc-links.ts` | Checks broken repo links, anchors, and `.practice/` link hygiene |
 | `bun run check-pin` | Checks `vendor/rs-sdk` commit, gitlink, and observer patch parity against `rs-sdk.pin` |
@@ -79,27 +85,27 @@ To choose another case, run `bun scripts/aio.ts --list`, then pass a skill or a 
 | `bun packages/fleet/src/watchdog.ts` | Runs one watchdog pass (status pruning, controller health, standalone session recovery) |
 | `bun packages/fleet/src/hygiene.ts` | Scans stale auto-stops, expired holds, and dead locks (`--apply` cleans safe findings) |
 
-The Fleet Brain (`packages/brain/`) owns deterministic account planning, supply prioritization, and slot scheduling across all fleet sides. Runtime execution lives in `packages/fleet/` (`swarm.ts`, `fleet-agent.ts`, `fleet-sync.ts`, `cloud-side.ts`, `session-recovery.ts`) and the nine unified worker engines in `packages/workers/`. See [fleet-brain-architecture.md](docs/plans/fleet-brain-architecture.md) and [script-contract.md](docs/script-contract.md).
+The Fleet Brain (`packages/brain/`) plans each account, the supplies and the live slots of all fleet sides. The controllers in [Fleet operations](#fleet-operations) run the plan with the nine worker engines in `packages/workers/`. See [fleet-brain-architecture.md](docs/plans/fleet-brain-architecture.md) and [script-contract.md](docs/script-contract.md).
 
 ## Safety
 
 - The default server is the local practice server (`localhost:8888`). Connecting anywhere else needs `DEMO_OK=1` set on purpose (`packages/core/src/bot.ts`).
-- The dashboard listens on `127.0.0.1` by default and serves full owner state (including `Haggis`, `bots[].bank`, `requests`, `prs`, and `sys.procs`) to loopback clients. `DASH_HOST=0.0.0.0` binds all interfaces; non-loopback clients receive only `publicView` (hiding `Haggis`, `bots[].bank`, `requests`, `prs`, and `sys.procs`) and are blocked from loopback-only reveal routes, while loopback retains full state.
+- The dashboard listens on `127.0.0.1` by default. A browser on this PC gets the full owner state. `DASH_HOST=0.0.0.0` opens it to the network. Then every other client gets only `publicView` (`packages/dashboard/publish-relay.ts`): levels, quests, worn items, ranks, the kind of each job and the race. Banks, packs, positions, owner requests, pull requests and the process list stay on this PC. Account names are public ([OD-23](docs/plans/joined-plan.md#owner-decisions)).
 - `bot.env` holds bot credentials. It is gitignored. Never commit it or print its `PASSWORD=` line.
 - The core attempts logout before exit. Check `LOGOUT logged-out`: failed logout can leave scored playtime running until the server timeout. Stop-file handling is in `packages/core/src/bot.ts`. Preserve bots owned by another task.
 
 ## Layout
 
 - `packages/knowledge` - builds `knowledge/*.json` from rs-sdk content (`bun packages/knowledge/src/build.ts`)
-- `packages/core` - in-process bot session, walking, guards, session proofs, leases, encrypted vault
+- `packages/core` - bot session, walking, safety guards, session proofs, leases, encrypted vault
 - `packages/workers` - nine parameterized worker engines (`gather`, `bank-artisan`, `combat`, `agility`, `runecraft`, `quest`, `market`, `logistics`, `pvp`)
 - `packages/planner` - route, gear, and board models (`haggis-cli.ts`, `cairn-cli.ts`, `scout-cli.ts`)
 - `packages/brain` - deterministic Fleet Brain (`WorldSnapshot`, `ActivityCatalog`, `DemandEngine`, `AccountPlanner`, `FleetScheduler`)
-- `packages/fleet` - live controllers and daemons (`swarm.ts`, `fleet-agent.ts`, `fleet-sync.ts`, `cloud-side.ts`, `watchdog.ts`, `session-recovery.ts`, `live-update.ts`)
+- `packages/fleet` - live controllers and daemons (entry points in [Fleet operations](#fleet-operations))
 - `packages/practice` - local practice presets, lockstep bench, supervisors, rehearsals
 - `packages/dashboard` - local web dashboard (`bun packages/dashboard/server.ts`) and hosted relay (`packages/dashboard/publish.ts`)
-- `scripts/` - AIO dispatchers (`aio*.ts`), fleet/cloud utilities (`fleet.ts`, `fleet-order.ts`, `fleet-vault.ts`, `cloud-launch.ts`, `cloud-recover.ts`, plus thin shims `swarm.ts`, `fleet-agent.ts`, `fleet-sync.ts`, `cloud-side.ts` forwarding to `packages/fleet/src/`), generated quest scripts (`scripts/generated/`), and bench runners (`scripts/measure/`)
-- `tools/` - repo, CI, and diagnostic CLIs (`now.ts`, `progress.ts`, `fail-loops.ts`, `typecheck-narrow.ts`, `check-pin.ts`, `check-no-diary.ts`, `check-doc-links.ts`, `check-rev289-names.ts`, `check-rev289-parity.ts`, `ci-gate.ts`, `hosted-bench.ts`, `gear.ts`, `script-index.ts`, `heavy-admission.ts`, `route-audit.ts`, `worktree-setup.ts`)
+- `scripts/` - AIO dispatchers (`aio*.ts`), fleet and cloud commands, generated quest scripts (`scripts/generated/`), the live Iron Man runner (`scripts/ironman-live-run/`) and bench runners (`scripts/measure/`)
+- `tools/` - repository, CI and diagnostic commands (the table under [Commands](#commands) has the first ones to know)
 - `vendor/` - third-party reference clones (`vendor/rs-sdk` is the tracked submodule; others are created by `scripts/clone-vendor.sh`)
 - `docs/` and `research/` - design architecture, contract, operations runbook, plans, and measured results (`research/INDEX.md`)
 - `patches/rs-sdk.md` - how we work around rs-sdk behaviour
@@ -113,7 +119,7 @@ The [public hiscore schema](packages/planner/src/public-hiscores.json) tracks Ma
 Slayer occupies skill slot 18 and hiscore category 19. Runecraft remains category 21. The SDK defaults to 10× XP for Slayer and 25× for other skills.
 Creature of Fenkenstrain adds two quest points. A complete run needs 20 skill finishes, Overall level 1,980 and 147 points from 69 quests.
 
-Keep Ironman runs offline until the complete route passes practice with the live settings.
+A run with `--ready-only` plays a row only after its practice proof is in `scripts/ironman-live-run/ready-rows.json`. It waits logged out at the first row that is not ready.
 Use `bun tools/ironman-receipts.ts <artifact-parent> <commit> 7,8,9 --qualify` to check the source, saves and clocks.
 Check the action and packet traces separately. Qualification never starts a live run.
 
