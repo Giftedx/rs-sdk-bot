@@ -49,6 +49,8 @@ export async function readQuestJournalStage<T>(
                 stage = parseStage(body);
                 return stage !== undefined;
             }, ticks);
+            // The window comes after the texts. When no hit closed it, it can show one tick later, and close() must see it.
+            if (seen && c.mainModalId !== 8134) await q.waitUntil(() => c.mainModalId === 8134, 1);
             return seen ? stage : undefined;
         };
         let stage = await openAndRead(5);

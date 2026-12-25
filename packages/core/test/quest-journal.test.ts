@@ -15,6 +15,8 @@ function createJournalSession(opts: {
     dialogOpen?: boolean;
     /** An attacker hits in the tick that opens the journal, and the hit closes it (npc_combat_melee.rs2 if_close). */
     hitOnOpen?: boolean;
+    /** The window reaches the client after the tick that shows the texts. */
+    lateWindow?: boolean;
     /** The body that an earlier read of the same journal left in the client. */
     oldBody?: string;
 }) {
@@ -30,6 +32,7 @@ function createJournalSession(opts: {
     const sent: any[] = [];
     let togglesDuringJournal = 0;
     let journalActive = false;
+    let windowComes = false;
     const texts: Record<number, { text: string }> = { 8144: { text: opts.title }, 8145: { text: opts.oldBody ?? opts.bodyLine } };
 
     const client: any = {
@@ -82,6 +85,7 @@ function createJournalSession(opts: {
         // enqueue into the same tick's outbound buffer after the script's clickComponent, then the server
         // processes the tick's FIFO packets (clickComponent opens 8134, same-tick togglePrayer calls if_close).
         tick++;
+        if (windowComes) { windowComes = false; mainModalId = 8134; }
         published = makeState();
         for (const cb of [...listeners]) cb();
         for (const a of inbox.splice(0, 5)) {
@@ -96,7 +100,8 @@ function createJournalSession(opts: {
                 } else {
                     texts[8144]!.text = opts.title;
                     texts[8145]!.text = opts.bodyLine;
-                    mainModalId = opts.hitOnOpen ? -1 : 8134;
+                    windowComes = !!opts.lateWindow;
+                    mainModalId = opts.hitOnOpen || opts.lateWindow ? -1 : 8134;
                 }
             }
         }
@@ -193,6 +198,16 @@ describe('quest-journal', () => {
         const stage = await readQuestJournalStage(sim.q, 'tree', /Tree Gnome Village/i,
             body => (journalText(body).includes('King Bolren') ? 2 : journalText(body).includes('start this quest') ? 0 : undefined));
         expect(stage).toBe(2);
+        expect(sim.sent.filter(a => a.type === 'clickComponent')).toHaveLength(1);
+    });
+
+    test('closes a journal window that comes after the texts', async () => {
+        const sim = createJournalSession({
+            questKey: 'tree', title: 'Tree Gnome Village', bodyLine: 'King Bolren wants me to find the orbs.', oldBody: 'I can start this quest.', lateWindow: true,
+        });
+        expect(await readQuestJournalStage(sim.q, 'tree', /Tree Gnome Village/i, body => (journalText(body).includes('King Bolren') ? 2 : undefined))).toBe(2);
+        sim.advance();
+        expect(sim.mainModalId).toBe(-1);
         expect(sim.sent.filter(a => a.type === 'clickComponent')).toHaveLength(1);
     });
 
