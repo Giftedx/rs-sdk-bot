@@ -1765,7 +1765,7 @@ export function questMoves(order: readonly string[], cuts: readonly string[] = [
 const movedLists = new WeakSet<readonly IronmanActivity[]>();
 /** `activities` with the points, ticks and XP of each moved quest in the row that plays it in `order`, and with the rows of its cuts. A second call changes nothing. */
 export function withQuestMoves(order: readonly string[], activities: readonly IronmanActivity[], cuts: readonly string[] = []): readonly IronmanActivity[] {
-    const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => c.rows ?? []);
+    const moves = questMoves(order, cuts), changed = orderCuts(cuts).flatMap(c => (c.rows ? [c.rows] : []));
     if ((!moves.length && !changed.length) || movedLists.has(activities)) return activities;
     const out = activities.map(a => {
         const own = (row: IronmanActivity) => changed.reduce((r, c) => c[a.id]?.(r) ?? r, row);
