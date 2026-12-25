@@ -451,13 +451,10 @@ export function summonsPickAllowed(level: number, held: number, banked: number):
     return level === 99 && held + banked < PICKAXE_COINS;
 }
 
-/**
- * The coin job of the messenger wait. STUN_RELOG=0: a login starts the messenger timer again (login.rs2).
- * BANK_FOOD_KEEP: Tenzing of Death Plateau takes 10 cooked trout, and the farm eats trout first.
- */
+/** The coin job of the messenger wait. STUN_RELOG=0: a login starts the messenger timer again (login.rs2). */
 export const summonsFundingJob = (held: number, banked: number, maxTicks: number) => normalizeGatherConfig({
     skill: 'thieving', method: 'knights',
-    env: { TARGET_COINS: String(PICKAXE_COINS - held - banked), TICKS: String(maxTicks), STUN_RELOG: '0', BANK_FOOD_KEEP: '333:10' },
+    env: { TARGET_COINS: String(PICKAXE_COINS - held - banked), TICKS: String(maxTicks), STUN_RELOG: '0' },
 });
 
 /**

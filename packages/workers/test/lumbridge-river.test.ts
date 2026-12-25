@@ -76,8 +76,11 @@ describe('the catches of a load', () => {
     });
 
     test('one full load among the last few goes to the bank, and the very last load stays in the pack', () => {
-        const load = { toBank: 1, raw: 23, rawXp: 23 * 1965 };
+        const load = { toBank: 1, raw: 23, trout: 9, rawXp: 23 * 1965 };
         expect(riverFoodLoad({ ...load, cookingLeft: 300_000 })).toBe(false);
+        // 10 trout are the food of Tenzing, so such a load may come three loads earlier.
+        expect(riverFoodLoad({ ...load, trout: 10, cookingLeft: 300_000 })).toBe(true);
+        expect(riverFoodLoad({ ...load, trout: 10, cookingLeft: 330_000 })).toBe(false);
         expect(riverFoodLoad({ ...load, cookingLeft: 150_000 })).toBe(true);
         expect(riverFoodLoad({ ...load, raw: 7, rawXp: 7 * 1965, cookingLeft: 100_000 })).toBe(false);
         expect(riverFoodLoad({ ...load, cookingLeft: 40_000 })).toBe(false);

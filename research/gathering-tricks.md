@@ -215,7 +215,8 @@ river needs no quest. The bot fishes trout and salmon with the knife reset and c
 Sarim sells the rod and 598 feathers for 4,376 coins. The south spots are 10 to 11 steps from the fire, the north spots 18
 to 21. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and ends. The tile is the next place of the run: the log and the knife come
 from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of these items out of the bank with the kit.
-`FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns.
+`FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns. A load with 10 trout goes
+first, because Tenzing of Death Plateau takes 10.
 **Evidence:** ticks of hosted run 51771059157 (lockstep, `bun tools/hosted-bench.ts`):
 
 | Case | What it plays | Seed 7 | Seed 8 | Seed 9 |

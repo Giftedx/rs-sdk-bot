@@ -5232,7 +5232,7 @@ const RIVER_LAST_MARGIN = 1500;
  */
 const RIVER_COOK_FIRST = 17;
 /** The raw fish of a full pack beside the kit, and the fewest that pay for the walk of a food load to the bank. */
-const RIVER_FULL_LOAD = 23, RIVER_FOOD_LOAD = 18;
+const RIVER_FULL_LOAD = 23, RIVER_FOOD_LOAD = 18, RIVER_FOOD_TROUT = 10;
 
 /**
  * The river spot with the fewest steps to its stand, and while the pack still goes to the fire also from there to the
@@ -5274,11 +5274,13 @@ export function lumbridgeLoad(o: { trout: number; salmon: number; free: number; 
 
 /**
  * Whether the raw fish of the pack are a load for the bank (FISH_FOOD_LOADS): a full load among the last few, where no
- * cook burns. The very last load stays in the pack and is no load for the bank.
+ * cook burns. Tenzing of Death Plateau takes 10 cooked trout, so a load with fewer waits for one of the last. The very
+ * last load stays in the pack and is no load for the bank.
  */
-export function riverFoodLoad(o: { toBank: number; raw: number; rawXp: number; cookingLeft: number }): boolean {
+export function riverFoodLoad(o: { toBank: number; raw: number; trout: number; rawXp: number; cookingLeft: number }): boolean {
     const after = o.cookingLeft - o.rawXp;
-    return o.toBank > 0 && o.raw >= RIVER_FOOD_LOAD && after > 0 && after <= (o.toBank + 2) * RIVER_FULL_LOAD * RIVER_MEAN_COOK_XP;
+    const window = o.toBank + (o.trout >= RIVER_FOOD_TROUT ? 5 : 2);
+    return o.toBank > 0 && o.raw >= RIVER_FOOD_LOAD && after > 0 && after <= window * RIVER_FULL_LOAD * RIVER_MEAN_COOK_XP;
 }
 
 /** The feathers for `fishingLeft` XP at the river: a kit is bought for 1,400 XP a feather, and a pack with one for each 1,440 goes on. A catch gives 1,465 on average. */
@@ -5605,7 +5607,7 @@ export async function runLumbridgeFlyCooking(s: Session, cfg: NormalizedGatherCo
     const cookLoad = async () => {
         const t0 = s.tick(), before = { ...got };
         // The load that finishes Cooking stays in the pack as food for the next rows, and a food load goes to the bank.
-        const toBank = riverFoodLoad({ toBank: foodLoads, raw: rawHeld(), rawXp: rawXp(), cookingLeft: cookingLeft() });
+        const toBank = riverFoodLoad({ toBank: foodLoads, raw: rawHeld(), trout: held(RAW_TROUT), rawXp: rawXp(), cookingLeft: cookingLeft() });
         const keep = toBank || rawXp() >= cookingLeft();
         const spent = () => food().filter(i => !keep || i.id === RIVER_BURNT).slice(0, USER_EVENT_CAP - 1);
         for (let miss = 0; miss < 5 && !over() && rawHeld() > 0 && cookingLeft() > 0;) {

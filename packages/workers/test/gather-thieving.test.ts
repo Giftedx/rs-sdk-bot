@@ -3388,7 +3388,7 @@ test('the knight farm takes the weakest food first and leaves the food of a ques
     const taken = (room: number, keep: [number, number][] = []) =>
         farmFood(re => bank.find(i => re.test(i.name)), room, new Map(keep)).map(f => [f.item.id, f.amount]);
     expect(taken(23)).toEqual([[333, 12], [329, 11]]);
-    // Death Plateau: 10 cooked trout stay (BANK_FOOD_KEEP=333:10).
+    // Death Plateau: 10 cooked trout stay.
     expect(taken(23, [[333, 10]])).toEqual([[333, 2], [329, 20], [379, 1]]);
     expect(taken(Infinity, [[333, 12], [329, 30]])).toEqual([[379, 5]]);
     expect(taken(0)).toEqual([]);

@@ -42,7 +42,6 @@ import type { BotWorldState } from '../../../../vendor/rs-sdk/sdk/types';
 import { defaultWalkTargetPersist, productionStopRequested, watchProductionLife } from './runtime';
 import { type GatherExternalDeps, type GatherOutcome, type NormalizedGatherConfig, resolveSetting } from './types';
 import { countById, countWhere, sumCounts } from '../../../core/src/inventory-count';
-import { parseStageKit } from '../logistics/stage-kit';
 import { BAKER_TUCK_TILE, stealAtBakerTuck } from './baker-tuck';
 import {
     type BakerNpc,
@@ -1838,9 +1837,11 @@ const BIG_FOOD = /^(trout|salmon|lobster|shark)$/i;
 const BAKER_SHOP_SPOT: Tile = { x: 2655, z: 3310 };
 const BAKER = /^baker$/i;
 export const FOOD_ORDER = [/^slice of cake$/i, /^2\/3 cake$/i, /^cake$/i, /^chocolate slice$/i, /^bread$/i, /^trout$/i, /^salmon$/i, LOBSTER_RE, /^shark$/i];
+/** Tenzing of Death Plateau takes 10 cooked trout, and the farm eats trout first. */
+const TENZING_TROUT: ReadonlyMap<number, number> = new Map([[333, 10]]);
 /**
  * The food that a bank trip of the farm takes, in the order of BANK_FOOD_PATTERNS, until `room` slots are full. `keep`
- * is the count of an item that stays in the bank for a quest (BANK_FOOD_KEEP).
+ * is the count of an item that stays in the bank for a quest.
  */
 export function farmFood<T extends { id: number; count: number }>(
     find: (re: RegExp) => T | null | undefined, room: number, keep: ReadonlyMap<number, number>,
@@ -2773,8 +2774,8 @@ export async function runGoldfarmKnights(s: Session, cfg: NormalizedGatherConfig
     const explicitBankAt = resolveSetting(cfg, 'BANK_AT');
     const TARGET_LEVEL = parseGoldfarmTargetLevel(cfg);
     const FOOD_FROM = resolveSetting(cfg, 'FOOD_FROM')?.trim() || '';
-    const foodKeep = new Map(parseStageKit(resolveSetting(cfg, 'BANK_FOOD_KEEP')).map(k => [k.itemId, k.count]));
-    const bankFood = (room: number) => farmFood(re => s.sdk.findBankItem(re), room, foodKeep);
+    const plateauDone = () => questFlags(s.client)?.some(f => f.name === 'Death Plateau' && f.state === 'complete') === true;
+    const bankFood = (room: number) => farmFood(re => s.sdk.findBankItem(re), room, plateauDone() ? new Map() : TENZING_TROUT);
     const STALL_FILL = Number(resolveSetting(cfg, 'STALL_FILL') ?? 10);
     const STALL_SIGHT = resolveSetting(cfg, 'STALL_SIGHT') !== '0';
     const PICK_TICKS = Number(resolveSetting(cfg, 'PICK_TICKS') ?? 2);
