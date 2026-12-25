@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { legendsCaveEscapeStep, legendsWallResume } from '../src/quest/legends-helpers';
+import { inLegendsJungle, inLegendsLowerCaves, legendsCaveDepth, legendsCaveEscapeStep } from '../src/quest/legends-helpers';
 
 const pf: any = await import('../../../vendor/rs-sdk/sdk/pathfinding');
 pf.initPathfinding();
@@ -29,11 +29,22 @@ test('each part of the trial cave gets the next step of the return path', () => 
     expect(step(2816, 2936)).toBe('none'); // the Kharazi jungle belt
 });
 
-test('a run resumes at the rune wall only inside the trials, with the pure water bowl and no book', () => {
-    const p = { x: 2788, z: 9296, level: 0 };
-    expect(legendsWallResume(p, 'jagged', true, false)).toBe(true);
-    expect(legendsWallResume(p, 'jagged', true, true)).toBe(false);
-    expect(legendsWallResume(p, 'jagged', false, false)).toBe(false);
-    expect(legendsWallResume({ x: 2795, z: 9338, level: 0 }, 'exit', true, false)).toBe(false);
-    expect(legendsWallResume({ x: 2816, z: 2936, level: 0 }, 'none', true, false)).toBe(false);
+test('the way out covers the rooms behind the rune wall and the ring of flames', () => {
+    expect(step(2762, 9313)).toBe('gemWall'); // the south side of the magic gate
+    expect(step(2762, 9320)).toBe('winch');
+    expect(step(2760, 9328)).toBe('winch');
+    expect(step(2792, 9328)).toBe('octagram');
+    expect(step(2787, 9326)).toBe('exit'); // in front of the flames
+});
+
+test('a stopped run starts at the first trial that is not behind it', () => {
+    const depth = (x: number, z: number) => legendsCaveDepth({ z }, step(x, z));
+    expect([depth(2795, 9338), depth(2809, 9333), depth(2809, 9330), depth(2809, 9322)]).toEqual([0, 1, 2, 2]);
+    expect([depth(2809, 9312), depth(2790, 9295), depth(2789, 9296), depth(2780, 9305)]).toEqual([3, 3, 4, 4]);
+    expect([depth(2774, 9301), depth(2762, 9313), depth(2760, 9328)]).toEqual([5, 5, 6]);
+});
+
+test('the jungle ends north of its tree belt, and the lower caves are apart from it', () => {
+    expect([inLegendsJungle({ x: 2816, z: 2936 }), inLegendsJungle({ x: 2816, z: 2938 }), inLegendsJungle({ x: 2816, z: 2940 })]).toEqual([true, true, false]);
+    expect([inLegendsJungle({ x: 2388, z: 4690 }), inLegendsLowerCaves({ x: 2388, z: 4690 }), inLegendsLowerCaves({ x: 2816, z: 2936 })]).toEqual([false, true, false]);
 });

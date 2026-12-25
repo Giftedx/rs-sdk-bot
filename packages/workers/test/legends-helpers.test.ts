@@ -42,7 +42,7 @@ import {
 } from '../src/quest/legends-helpers';
 import { campReservedSlots, enterLegendsOctagram, mineAndCutShiloGems, prepareLegendsSummon, shiloGemsLeave } from '../src/quest/legends-prep';
 import { behindYanilleWeb, enterArdyDruidTower, ensurePrayerPots, farmRanarrFor, ICE_DUNGEON_CAMP, LAW_TRAVEL_RESERVE, inArdyDruidTower, inCampBox, inYanilleAgilityDungeon, pickYanilleBars, pickYanilleLedge, YANILLE_LEDGE_SOUTH_STAND, nearestLegendsCoinSeller, snapeGrassToPick } from '../src/quest/legends-prep';
-import { LEGENDS_FARE_COINS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
+import { LEGENDS_FARE_COINS, LEGENDS_GEM_PAIRS, LEGENDS_STARTED_COINS, legendsGuildDone, legendsKitHeld, legendsRowCoins, legendsRubySoldOut, planLegendsCoinBudget } from '../src/quest/legends-helpers';
 
 import { campFightActive, interruptedCampTarget, leaveKaramjaForAltar } from '../src/quest/legends-prep';
 import { druidSitesTakenError, LEGENDS_DRUID_OFFLINE_TICKS, LEGENDS_DRUID_RESOURCE_SITE, legendsDruidWalk } from '../src/quest/legends-prep';
@@ -1250,12 +1250,17 @@ describe('Legends journal', () => {
         [32, [...D32, 'and the @dre@Viyeldi fighters@dbl@ in order to replace']],
         [35, [...D32, '@str@I fought Nezikchened and finally', 'I need to replace the @dre@evil totem pole']],
         [45, [...D32, '@str@I fought Nezikchened and finally', '@str@I replaced the evil totem', '@str@Gujuo gave me a fine gilded']],
+        [50, ["I've handed the totem pole and map over", 'asked me to join him inside the']],
     ];
+    // The script fills these two words in: Radimus trains four times, and each session is a stage of its own.
+    const trained = (left: string, sessions: string) => page(["I've handed the totem pole and map over", 'I still have @dre@'])
+        .replace('<$training_sessions>', left).replace('<$session_left>', sessions);
     test('each journal names its stage', () => {
         for (const [stage, parts] of cases) expect([stage, legendsJournalStage(page(parts))]).toEqual([stage, stage]);
+        expect([['three', 'sessions'], ['two', 'sessions'], ['one', 'session']].map(([n, s]) => legendsJournalStage(trained(n!, s!)))).toEqual([55, 60, 65]);
         expect(legendsJournalStage('The Legends Quest')).toBeUndefined();
     });
-    test('a stage where a segment begins starts it; another stage has no entry', () => {
+    test('every stage has the segment that plays it, so no stopped run asks Radimus for the notes again', () => {
         expect(legendsJournalEntry(5)).toEqual({ from: 'B' });
         expect(legendsJournalEntry(8)).toEqual({ from: 'B', env: 'LEG_B_BOWL' });
         expect(legendsJournalEntry(11)).toEqual({ from: 'B', env: 'LEG_B2' });
@@ -1264,7 +1269,25 @@ describe('Legends journal', () => {
         expect(legendsJournalEntry(30)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(32)).toEqual({ from: 'D', env: 'LEG_D2' });
         expect(legendsJournalEntry(45)).toEqual({ from: 'E' });
-        for (const stage of [0, 3, 7, 13, 19, 35, 50]) expect(legendsJournalEntry(stage)).toBeUndefined();
+        for (const [from, stages] of [['A', [0, 1, 2, 3, 4]], ['B', [5, 6, 7, 8, 10, 11]], ['C', [12, 13, 14, 15, 16, 17, 18, 19]], ['D', [20, 21, 22, 25, 30, 32, 35, 40]], ['E', [45, 50, 55, 60, 65]]] as const) {
+            expect([from, stages.map(stage => legendsJournalEntry(stage).from)]).toEqual([from, stages.map(() => from)]);
+        }
+        // The two stages at which HaggisNew's practice row stopped (cuts at 50% and 75%).
+        expect(legendsJournalEntry(15)).toEqual({ from: 'C', env: 'LEG_C2' });
+        expect(legendsJournalEntry(25)).toEqual({ from: 'D', env: 'LEG_D_WATER' });
+    });
+    test('a run that still holds the kit of a segment skips the bank trip', () => {
+        const kit = (seg: 'B' | 'C') => new Set(shiloSwapLoadout(seg, Object.fromEntries([...Object.values(LEGENDS_ITEMS), ...LEGENDS_GEM_PAIRS.map(([cut]) => cut)].map(id => [id, 50]))).map(i => i.id));
+        for (const seg of ['B', 'C'] as const) {
+            const held = kit(seg);
+            expect([seg, legendsKitHeld(seg, id => held.has(id))]).toEqual([seg, true]);
+            held.delete(LEGENDS_ITEMS.lockpick);
+            expect([seg, legendsKitHeld(seg, id => held.has(id))]).toEqual([seg, false]);
+        }
+        // The guild trades the notes for nothing more: the finished map stands for them.
+        expect(legendsGuildDone(id => id === LEGENDS_ITEMS.comp || id === LEGENDS_ITEMS.machete)).toBe(true);
+        expect(legendsKitHeld('A', id => id === LEGENDS_ITEMS.comp || id === LEGENDS_ITEMS.axe)).toBe(true);
+        expect(legendsKitHeld('A', id => id === LEGENDS_ITEMS.axe)).toBe(false);
     });
     test('summon patterns match server fire and water Nezikchened messages', () => {
         expect(LEGENDS_FIRE_SUMMON_RE.test('Nezikchened: Your faith will help you little here.')).toBe(true);
