@@ -429,6 +429,7 @@ test('a visitor sees a run that waits, a run that is done, and no run at all, in
  for(const state of ['held','offline']){const html=race.html(visitor({state,note:'SecretNote'}),'x');noHoles(html);expect(html).toContain('clock stands, 20 open');expect(html).toContain('<span>waiting</span>');}
  const over=visitor({state:'done'},IDS),html=race.html(over,'x');
  noHoles(html);expect(html).toContain('All 22 boards done');expect(html).toContain('ahead of Best');expect(html).toContain('rc-sum');expect(html).toContain('ahead of rank 1</span><span>rank 1 at 4,000</span>');
+ expect(html).toContain('<span>Our best run before this one</span>');expect(race.html(visitor(),'x')).toContain('<span>Our best run</span>');
  expect(race.rowText(over,'DeadHaggis')).toBe('Race done: 22 of 22 boards · 900 ticks');
  const none=race.html(visitor({},[],{runs:[]}),'x');noHoles(none);expect(none).toContain('No run is in play. Our best run stays here');expect(none).toContain('<b>Best</b>');
  expect(none).toContain('All 22 boards done');expect(none).toContain('22 of 22 done</span>');expect(none).toContain('rc-sum');
