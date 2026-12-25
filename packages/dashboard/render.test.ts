@@ -18,6 +18,29 @@ test('a hosted release or a fallback snapshot keeps the current page and accepts
  expect(seen.at(-1)).toBe(4);
 });
 
+test('a shared link names the race and shows a picture that the public page serves',()=>{
+ const meta=(name:string)=>html.match(new RegExp('<meta (?:name|property)="'+name+'" content="([^"]+)">'))?.[1]??'';
+ expect(html).toContain('<title>RuneLite — Swarm · One clock, 22 boards: a live bot speedrun</title>');
+ expect(meta('og:title')).toBe('One clock, 22 boards: a live bot speedrun');
+ expect(meta('og:description')).toBe(meta('description'));expect(meta('twitter:card')).toBe('summary_large_image');
+ // A reader of the link has no base address, so the picture has a full one.
+ const image=meta('og:image'),page=meta('og:url');
+ expect(image).toStartWith(page+'client-assets/');expect(new URL(page).protocol).toBe('https:');
+ const picture=readFileSync(new URL('./'+image.slice(page.length),import.meta.url));
+ expect(picture.subarray(1,4).toString()).toBe('PNG');expect(picture.length).toBeLessThan(300_000);
+ expect([picture.readUInt32BE(16),picture.readUInt32BE(20)]).toEqual([Number(meta('og:image:width')),Number(meta('og:image:height'))]);
+ expect([meta('og:image:width'),meta('og:image:height')]).toEqual(['1200','630']);
+});
+
+test('the tab of a visitor keeps the name of the page, and the tab of the owner names the open panel',()=>{
+ const line=readFileSync(new URL('./client-shell.js',import.meta.url),'utf8').split('\n').find(l=>l.includes('const followTitle='))!;
+ for(const owner of [true,false]){
+  const document={title:'The page',getElementById:()=>({textContent:'Race'})};
+  new Function('window','document','writeLink',line+';followTitle();')({atlasOperator:()=>owner},document,()=>{});
+  expect(document.title).toBe(owner?'RuneLite — Swarm · Race':'The page');
+ }
+});
+
 test('unchanged live rows reuse the expanded journal without mutating packed transport data',()=>{
  const code=html.match(/function expandQuests\(state\)\{[\s\S]*?\n\}\n/)![0];
  const expand=new Function(code+';return expandQuests;')();

@@ -120,6 +120,28 @@ test('an account that is not under attack stays where it is, and a walk that doe
     } finally { stuck.end(); }
 }, 30_000);
 
+// The Mercenary Captain of The Tourist Trap fights beside the gate of the mining camp (knowledge/doors.json: metal_key).
+test('the safe tile is not behind a gate that the account has no key for', async () => {
+    const at = { x: 3271, z: 3029, level: 0 }, METAL_KEY = 1839;
+    const leaves = async (pack: number[]) => {
+        let tick = 100, to: { x: number; z: number } | undefined;
+        const callbacks = new Set<() => void>(), timer = setInterval(() => { tick++; for (const cb of [...callbacks]) cb(); }, 1);
+        const state = () => ({
+            inGame: true, player: { worldX: at.x, worldZ: at.z, level: 0, combat: { inCombat: true, lastDamageTick: tick } }, autoRetaliateEnabled: false,
+            skills: Object.entries({ Attack: 75, Strength: 75, Defence: 75, Hitpoints: 75, Prayer: 43 }).map(([name, level]) => ({ name, level, baseLevel: level })),
+            inventory: pack.map((id, slot) => ({ id, slot, count: 1 })), equipment: [],
+            nearbyNpcs: [{ id: 830, name: 'Mercenary Captain', x: 3272, z: 3029, hp: 26, combatTargetType: 'player', inCombat: true }],
+        });
+        const s: any = { name: 'Fixture', sdk: { getState: state }, tick: () => tick, ended: new Promise(() => {}), direct: async () => ({ success: true }),
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => { callbacks.delete(cb); }; } };
+        try { await leaveCombat(s, { walk: async t => { to = t; return true; }, log: () => {}, moves: 1, quietTicks: 1 }); } finally { clearInterval(timer); }
+        return to!;
+    };
+    expect((await leaves([])).x).toBeLessThan(3274);
+    // With the key the camp is the nearest way out.
+    expect((await leaves([METAL_KEY])).x).toBeGreaterThan(3274);
+}, 30_000);
+
 test('the end step eats by itself while it walks and waits, and holds the eat guard of the session for that time', async () => {
     const heal = questFoodDefinitions().get(TROUT)!.heal, eatAt = defaultEatAt(60);
     // Hitpoints 12 of 60, a pack with a lobster pot and 5 trout. The walk takes 8 ticks, then the wait.

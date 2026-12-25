@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { playerKey } from './player-name';
 import {priceName,projectItemPrices,type ItemPrice,type ItemPrices,type PriceIdentity} from './item-prices';
 import {examineName,projectItemExamine,type ExamineTables} from './item-examine';
+import {isProtectedIronmanName} from '../core/src/ironman-accounts';
 import publicBoards from '../planner/src/public-hiscores.json';
 import type {Race} from '../planner/src/race-splits';
 
@@ -164,6 +165,8 @@ export function controlView(state:any,controlMeta:any){
  const control=controlMeta?{...meta,...(Array.isArray(meta.capabilities)?{capabilities:meta.capabilities.map((c:any)=>c&&Array.isArray(c.checks)?{...c,checks:c.checks.map(({id,phase,timeoutMs}:any)=>({id,phase,timeoutMs}))}:c)}:{})}:null;
  return {...s,...(bots!==undefined?{bots}:{}),...(vault!==undefined?{vault}:{}),...(scoreboard!==undefined?{scoreboard}:{}),...(fleetSides!==undefined?{fleetSides}:{}),...(icons!==undefined?{icons}:{}),control,hosted:{at:Date.now(),kind:'control'}};
 }
+// An account that stands still for this many ticks is idle (index.html has the same number).
+export const IDLE_TICKS=10;
 // The public page is open to anyone with its link, rival players included. It carries a whitelist, so a new state
 // field stays private until it is added here: each bot's levels, quests, worn items and ranks, and other players.
 // A bot's position (pos, live, and the tiles of the floor items near it), its pack and its goal (the goal texts, the
@@ -268,24 +271,32 @@ function publicExamines(economy:any,visible:any[]){
 // The 22 boards of a run, by board id (packages/planner/src/ironman-hiscores.ts boardIdOf), in the order of the hiscores.
 const RACE_BOARDS=['overall',...publicBoards.categoriesAfterOverall.filter(n=>n!==null).map(n=>n.toLowerCase()),'questpoints'];
 export interface PublicRace{
- /** When the server read these numbers. The page runs the clock on from here. */
+ /** When the server read these numbers. The page counts the ticks since then. */
  at:number;
  /** The Overall ticks of rank 1. */
  target:number|null;
  best:{account:string;times:Record<string,number|null>}|null;
- /** `times` holds the finish of each closed board, and null for an open one. */
- runs:{account:string;state:'playing'|'waiting'|'done';clock:number;times:Record<string,number|null>}[];
+ /**
+  * `times` holds the finish of each closed board, and null for an open one. `forecast` is the Overall finish of a run that
+  * still has it to do, with the usual miss of that number.
+  */
+ runs:{account:string;state:'playing'|'waiting'|'done';clock:number;times:Record<string,number|null>;forecast:{ticks:number;miss:number|null}|null}[];
 }
 // The race as a visitor sees it (race.js draws it). Each field is named here, so a new field of the race stays with the
-// owner. An open board says only that it is open: its ticks are a forecast, and the owner's list stands in the order of
-// that forecast, which is the plan. A held run and a run that is offline are both waiting.
+// owner. Only the Overall forecast, its usual miss and so the lead over rank 1 leave this PC, never the order of the open
+// boards: that order is the plan, and the forecasts of the other boards show it. So such a board says only that it is open.
+// A held run and a run that is offline are both waiting.
 export function publicRace(race:Race):PublicRace{
  const ticks=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?Math.round(v):null;
  const times=(of:(id:string)=>unknown)=>Object.fromEntries(RACE_BOARDS.map(id=>[id,ticks(of(id))]));
+ const forecast=(r:Race['runs'][number])=>{
+  const overall=r.splits.find(s=>s.id==='overall'),finish=r.state==='done'||overall?.state==='done'?null:ticks(overall?.ticks);
+  return finish===null?null:{ticks:finish,miss:ticks(r.miss)};
+ };
  const {best}=race;
  return{at:race.at,target:ticks(race.target?.ticks),best:best?{account:best.account,times:times(id=>best.times[id])}:null,
   runs:race.runs.map(r=>({account:r.account,state:r.state==='playing'||r.state==='done'?r.state:'waiting',clock:ticks(r.clock)??0,
-   times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;})}))};
+   times:times(id=>{const s=r.splits.find(s=>s.id===id);return s?.state==='done'?s.ticks:null;}),forecast:forecast(r)}))};
 }
 export function publicView(state:any,expectedDrops:readonly (PriceIdentity|string)[]=[]){
  const s=trimState(state);
@@ -307,6 +318,8 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
   if(Object.hasOwn(b,'hpAt')){const at=observedAt(copy.hpAt,s.now),accountAt=observedAt(copy.at,s.now);copy.hpAt=at!==null&&accountAt!==null&&at<=accountAt?at:null;}else delete copy.hpAt;
   if(Object.hasOwn(b,'questPoints'))copy.questPoints=publicQuestPoints(copy.questPoints,s.now);else delete copy.questPoints;
   if(copy.death)copy.death={at:copy.death.at,text:'died'};
+  // The action is that of one tick, and a visitor reads this file for ten minutes: one still tick is not an idle account.
+  if(copy.action==='idle'&&b.tickStats&&!(b.tickStats.currentStandStill>=IDLE_TICKS))delete copy.action;
   return copy;
  });
  const out:any=pick(s,PUBLIC_KEYS);
@@ -316,7 +329,10 @@ export function publicView(state:any,expectedDrops:readonly (PriceIdentity|strin
  if(s.stateError)out.stateError='Fleet data could not be refreshed; showing the last snapshot.';
  out.bots=bots;
  // A finished or stopped run, by its goal: the run's counters (coins banked, items bought) are the owner's.
- out.results=(s.results??[]).filter((r:any)=>!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
+ const results:{at:number;name:string;ok:boolean;text:string}[]=(s.results??[]).filter((r:any)=>!r?.practice).map((r:any)=>({at:r.at,name:r.name,ok:r.ok,text:publicGoal(r.goal,itemName)??''}));
+ // An ok result of an Iron Man run ends one session, not the run, and the race shows the run. A partner carries the goal of its run.
+ const runGoals=new Set(results.filter(r=>r.text&&isProtectedIronmanName(r.name)).map(r=>r.text));
+ out.results=results.filter(r=>!(r.ok&&(isProtectedIronmanName(r.name)||runGoals.has(r.text))));
  out.events=[];out.alerts=[];
  // Market prices are public; the fleet's income and its farmers are the owner's.
  // Item values only for what a public bot wears: packs and the bank's item list are the owner's.

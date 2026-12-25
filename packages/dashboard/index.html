@@ -1,8 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RuneLite — Swarm</title>
-<meta name="description" content="Watch a bot team play live on the rs-sdk demo world in 3D, with its hiscores, skills and gear.">
-<meta property="og:title" content="RuneLite — Swarm">
-<meta property="og:description" content="Watch a bot team play live on the rs-sdk demo world in 3D, with its hiscores, skills and gear.">
+<title>RuneLite — Swarm · One clock, 22 boards: a live bot speedrun</title>
+<meta name="description" content="Watch a bot finish all 22 high score boards of a 2004 RuneScape world on one clock, live in 3D.">
+<meta property="og:title" content="One clock, 22 boards: a live bot speedrun">
+<meta property="og:description" content="Watch a bot finish all 22 high score boards of a 2004 RuneScape world on one clock, live in 3D.">
+<meta property="og:type" content="website"><meta property="og:url" content="https://giftedx.github.io/rs-fleet-command/"><meta property="og:image" content="https://giftedx.github.io/rs-fleet-command/client-assets/race-share.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="The race track: one lane for each of the 22 boards, the clock line, and the gap to our best run."><meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#1e1e1e">
 <link rel="icon" type="image/png" href="/client-assets/runelite.png">
 <link rel="preload" as="font" type="font/ttf" href="/client-assets/RuneScape-Plain-12.ttf" crossorigin><link rel="preload" as="font" type="font/ttf" href="/client-assets/RuneScape-Plain-11.ttf" crossorigin>
@@ -295,13 +296,30 @@ function viewerStatusText(v,m){
   if(m==='3d'&&v.state==='ready')return v.feed===true?'3D scene ready · live feed connected':v.feed===false?'3D scene ready · live feed disconnected':'3D scene ready · feed status unknown';
   return '2D collision map · click a dot';
 }
-// The line over the map while the 3D view is down. A practice account has no 3D view, so its map needs no line.
-function viewerDownText(v){return v.state!=='unavailable'||v.practice?'':'3D view is down. Showing the map'+(v.retry?', trying again soon.':'. Reload the page to try again.');}
+// The line over the map while there is no 3D view. A practice account has none by design, so its map needs no line.
+function viewerDownText(v){
+  if(v.state!=='unavailable'||v.practice)return '';
+  if(v.never)return 'This browser has no WebGL2, so it cannot draw the 3D view. The map shows the same world.';
+  return '3D view is down. Showing the map'+(v.retry?', trying again soon.':'. Reload the page to try again.');
+}
+// The hosted page counts the bytes of the world file while they come (its shim.js). That file is most of a first visit.
+function worldFile(){const p=globalThis.__atlasCachePrefetch?.progress;return p?.total>0?p:null;}
 function showViewerStatus(){
-  const text=viewerStatusText(VIEWER,mode),down=viewerDownText(VIEWER),line=down||(window.atlasOperator?.()===false?'Loading the world…':text),notice=$('#viewer-status');
+  const text=viewerStatusText(VIEWER,mode),down=viewerDownText(VIEWER),visitor=window.atlasOperator?.()===false,file=visitor&&!down?worldFile():null,part=file&&file.loaded<file.total;
+  const line=down||(visitor?'Loading the world'+(part?'':'…'):text),notice=$('#viewer-status');
   $('#map-h').textContent=text;$('#map-h').title=text;
   notice.hidden=!down&&!['checking','loading'].includes(VIEWER.state);notice.classList.toggle('down',!!down);
-  if(notice.textContent!==line)notice.textContent=line;   // a status region: the same text again is not news
+  // A status region: the same text again is not news, and a number that runs is for the eyes only.
+  if(notice._line!==line){notice._line=line;notice.textContent=line;}
+  notice.classList.toggle('counted',!!part);
+  if(part){
+    const mb=n=>(n/1e6).toFixed(1),say=', '+mb(file.loaded)+' of '+mb(file.total)+' MB';let number=notice.querySelector('span');
+    if(!number){number=document.createElement('span');number.setAttribute('aria-hidden','true');notice.append(number);}
+    if(number.textContent!==say)number.textContent=say;notice.style.setProperty('--loaded',(file.loaded/file.total*100).toFixed(1)+'%');
+  }
+  // The dim layer of the welcome card hides this line, so the card says the same words.
+  const card=$('.visitor-world'),told=notice.hidden?'':notice.textContent;
+  if(card&&card.textContent!==told){card.textContent=told;card.hidden=!told;}
   $('#mw').classList.toggle('loading3d',mode==='3d'&&VIEWER.state!=='ready');
   $('#b3').textContent=['checking','loading'].includes(VIEWER.state)?'3D…':'3D';
 }
@@ -318,18 +336,24 @@ function setMode(m,preserve=false){
 // them up and stays on the 2D map, so a fault that comes back after every load does not reload the view without end.
 const VIEWER_RETRY_MS=[5000,30000,120000],VIEWER_STABLE_MS=120000;let VIEWER_RETRIES=0,VIEWER_RETRY_TIMER,VIEWER_RETRY_DUE=false,VIEWER_READY_AT=0;
 function retryViewer(){VIEWER_RETRY_DUE=true;if(document.hidden)return;VIEWER_RETRY_DUE=false;if(VIEWER.state==='unavailable'&&mode==='2d')request3D();}
-function viewerUnavailable(reason){
+// `never` is a fault that no new try repairs.
+function viewerUnavailable(reason,never=false){
   if(VIEWER_READY_AT&&Date.now()-VIEWER_READY_AT>=VIEWER_STABLE_MS)VIEWER_RETRIES=0;VIEWER_READY_AT=0;
-  const practice=!!S?.bots?.find(b=>b.name===sel)?.practice,retry=VIEWER_RETRIES<VIEWER_RETRY_MS.length&&!practice;
-  clearTimeout(VIEWER_TIMER);clearTimeout(VIEWER_RETRY_TIMER);VIEWER_RETRY_DUE=false;VIEWER={...VIEWER,state:'unavailable',detail:(String(reason||'viewer did not become ready').slice(0,180))+(retry?' · trying again':''),retry,practice,feed:null};
+  const practice=!!S?.bots?.find(b=>b.name===sel)?.practice,retry=VIEWER_RETRIES<VIEWER_RETRY_MS.length&&!practice&&!never;
+  clearTimeout(VIEWER_TIMER);clearTimeout(VIEWER_RETRY_TIMER);VIEWER_RETRY_DUE=false;VIEWER={...VIEWER,state:'unavailable',detail:(String(reason||'viewer did not become ready').slice(0,180))+(retry?' · trying again':''),retry,practice,never,feed:null};
   $('#rsw').removeAttribute('src');rswFor=null;setMode('2d',true);
   if(retry)VIEWER_RETRY_TIMER=setTimeout(retryViewer,VIEWER_RETRY_MS[VIEWER_RETRIES++]);
 }
-// A hidden page draws no frames, so its time does not count against the scene.
-function armViewerTimer(request){clearTimeout(VIEWER_TIMER);VIEWER_TIMER=setTimeout(()=>{if(request!==VIEWER_REQUEST||VIEWER.state!=='loading')return;if(document.hidden)armViewerTimer(request);else viewerUnavailable('scene readiness timed out');},45000);}
+// A hidden page draws no frames, so its time does not count against the scene. Nor does the time in which the world file grows.
+function armViewerTimer(request){
+  clearTimeout(VIEWER_TIMER);const loaded=worldFile()?.loaded??0;
+  VIEWER_TIMER=setTimeout(()=>{if(request!==VIEWER_REQUEST||VIEWER.state!=='loading')return;if(document.hidden||(worldFile()?.loaded??0)>loaded)armViewerTimer(request);else viewerUnavailable('scene readiness timed out');},45000);
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)return;if(VIEWER.state==='loading')armViewerTimer(VIEWER_REQUEST);if(VIEWER_RETRY_DUE)retryViewer();});
+function draws3D(){try{const gl=document.createElement('canvas').getContext('webgl2');gl?.getExtension('WEBGL_lose_context')?.loseContext();return !!gl;}catch{return false;}}
 async function request3D(){
   if(S?.bots?.find(b=>b.name===sel)?.practice){viewerUnavailable('Practice observations use the 2D map. The 3D viewer shows the live world.');return;}
+  if(!draws3D()){viewerUnavailable('this browser has no WebGL2',true);return;}
   const request=++VIEWER_REQUEST;clearTimeout(VIEWER_TIMER);VIEWER={...VIEWER,state:'checking',detail:'',feed:null};showViewerStatus();
   try{
     const response=await fetch('/api/viewer-health',{signal:AbortSignal.timeout(3000)});
@@ -344,6 +368,7 @@ async function request3D(){
   }catch(e){if(request===VIEWER_REQUEST)viewerUnavailable(e.message||'viewer health check failed');}
 }
 $('#b3').onclick=request3D;$('#b2').onclick=()=>setMode('2d');
+setInterval(()=>{if(VIEWER.state==='loading'&&worldFile())showViewerStatus();},500);
 $('#rsw').onerror=()=>{if(mode==='3d')viewerUnavailable('viewer page failed to load');};
 $('#rsw').onload=()=>{if(mode==='3d'&&VIEWER.state==='loading'){VIEWER.detail='3D page loaded · waiting for scene rendering.';showViewerStatus();}};
 window.addEventListener('message',e=>{
@@ -351,7 +376,7 @@ window.addEventListener('message',e=>{
   if(e.source!==frame||e.origin!==VIEWER.origin)return;
   const v=viewerMessage(e,frame,VIEWER.origin);
   if(v&&mode==='3d'){
-    if(v.state==='error'){viewerUnavailable(v.detail||'viewer reported an error');return;}
+    if(v.state==='error'){viewerUnavailable(v.detail||'viewer reported an error',v.reason==='webgl2');return;}
     if(viewerCanReveal(v)){clearTimeout(VIEWER_TIMER);if(VIEWER.state!=='ready')VIEWER_READY_AT=Date.now();const first=VIEWER.state!=='ready',target=window.atlasFollowOther||(!window.atlasFreeCamera&&sel);VIEWER={...VIEWER,state:'ready',detail:'',feed:typeof v.feedConnected==='boolean'?v.feedConnected:null};if(first)window.atlasViewerBudget?.(true);if(first&&typeof groundReady==='function')groundReady();if(window.atlasFreeCamera&&!window.atlasFollowOther&&first)frame?.postMessage({atlasFreeCamera:true},VIEWER.origin);else if(first&&target)frame?.postMessage({follow:target.replaceAll('_',' ')},VIEWER.origin);}
     else if(VIEWER.state==='loading'&&typeof v.detail==='string')VIEWER.detail=v.detail.slice(0,180);
     showViewerStatus();
@@ -488,6 +513,8 @@ window.addEventListener('resize',scheduleRender);window.onerror=m=>{$('#connecti
 const LIVE_ROSTER_MS=30000;let LIVE_ROSTER=null,followedLive=null,SNAPSHOT=null;
 function withLiveRoster(j,live,now){
   if(!j)return j;
+  // The state and the clock of a race run follow the same rosters.
+  j=globalThis.atlasRace?.follow?.(j,live,now)??j;
   if(!live||now-live.at>LIVE_ROSTER_MS)return withoutStalePresence(j,now);
   // Keep the account spelling for fleet markers and the original display names for other players.
   const aliases=new Map();
@@ -524,8 +551,9 @@ window.atlasLiveRoster=()=>!!LIVE_ROSTER&&Date.now()-LIVE_ROSTER.at<=LIVE_ROSTER
 function liveRosterIn(r){
   if(!Array.isArray(r?.players))return;
   if(r!==LIVE_ROSTER)LIVE_ROSTER={at:Date.now(),players:r.players};
-  // The live feed still updates presence when the published snapshot cannot refresh.
-  if(typeof document!=='undefined'&&document.hidden)return;
+  // The live feed still updates presence when the published snapshot cannot refresh. A hidden page draws nothing, but the
+  // race clock counts each roster.
+  if(typeof document!=='undefined'&&document.hidden){globalThis.atlasRace?.look?.(SNAPSHOT,LIVE_ROSTER);return;}
   if(SNAPSHOT){S=withLiveRoster(SNAPSHOT,LIVE_ROSTER,Date.now());render();}
   const key=name=>String(name).toLowerCase().replace(/[ \u00a0]/g,'_');
   const selected=key(sel),here=!!sel&&r.players.some(p=>key(p[0])===selected);

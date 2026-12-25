@@ -773,7 +773,7 @@ test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, 
     expect(dialog.getAttribute('role')).toBe('dialog');
     expect(dialog.getAttribute('aria-modal')).toBe('true');
     expect(dialog.getAttribute('aria-labelledby')).toBe('visitor-card-title');
-    expect(dash1.doc.activeElement.getAttribute('data-card')).toBe('tour');
+    expect(dash1.doc.activeElement.getAttribute('data-card')).toBe('boards');
 
     // Escape through the global keydown handler closes the modal and restores focus.
     dash1.dispatchWindow('keydown', { key: 'Escape', target: dash1.doc.activeElement, preventDefault() {}, stopPropagation() {} });
@@ -794,6 +794,23 @@ test('2. Welcome modal centers inside a backdrop with Escape, backdrop dismiss, 
     expect(dash3.win.atlasClient.selectedPlugin()).toBe('boards');
 });
 
+test('the welcome card comes with the first data, whatever the 3D view does, and the owner gets none', () => {
+    for (const [mode, state] of [['3d', 'loading'], ['2d', 'unavailable'], ['3d', 'ready']] as const) {
+        const dash = mountDashboard({ owner: false });
+        dash.setViewer(mode, { state, origin: 'http://127.0.0.1:3100', url: '/viewer/' });
+        expect(dash.hud.querySelector('.visitor-backdrop')).toBeNull();
+        dash.setState({ now: 1000, bots: [] });
+        expect(dash.hud.querySelector('.visitor-backdrop .visitor-world')).not.toBeNull();
+        // It comes once.
+        dash.dispatchWindow('keydown', { key: 'Escape', target: dash.doc.activeElement, preventDefault() {}, stopPropagation() {} });
+        dash.setState({ now: 2000, bots: [] });
+        expect(dash.hud.querySelector('.visitor-backdrop')).toBeNull();
+    }
+    const owner = mountDashboard({ owner: true });
+    owner.setState({ now: 1000, bots: [] });
+    expect(owner.hud.querySelector('.visitor-backdrop')).toBeNull();
+});
+
 test('a visitor gets the race panel, its rail button and a welcome card that leads to it; without a race there is none of them', () => {
     const race = { at: 1000, target: 4000, best: { account: 'Best', times: { attack: 900, overall: 3000 } }, runs: [{ account: 'Racer', state: 'playing', clock: 700, times: { attack: 600, overall: null } }] };
     const visit = (state: any) => {
@@ -804,13 +821,53 @@ test('a visitor gets the race panel, its rail button and a welcome card that lea
     };
     const dash = visit({ race });
     const card = dash.hud.querySelector('.visitor-backdrop')!;
+    expect(card.innerHTML).toContain('Watch our bots race, live');
     expect(card.innerHTML).toContain('one clock');
+    // One account in the world makes no tour. Two do.
+    expect(card.querySelector('[data-card="tour"]')).toBeNull();
+    const two = visit({ race, bots: ['Racer', 'Second'].map(name => ({ name, operation: 'observed', inWorld: true, fresh: true, at: 1000 })) });
+    expect(two.hud.querySelector('[data-card="tour"]')).not.toBeNull();
+    expect(two.doc.activeElement.getAttribute('data-card')).toBe('race');
     card.onclick({ target: card.querySelector('[data-card="race"]')! });
     expect(dash.win.atlasClient.selectedPlugin()).toBe('race');
     expect(dash.body.innerHTML).toContain('1 of 2 done, against Best');
     const quiet = visit({});
     expect(quiet.hud.querySelector('[data-card="race"]')).toBeNull();
+    const plain = quiet.hud.querySelector('.visitor-backdrop')!.innerHTML;
+    expect(plain).toContain('Watch our bots play, live');
+    expect(plain).toContain('the gold names are our team of bots.</p>');
+    expect(plain).not.toMatch(/race|clock/i);
     expect(quiet.win.atlasClient.selectedPlugin()).toBe('fleet');
+    // The Info panel says what the race is only where there is one, and leads to the code and to the server.
+    for (const [page, races] of [[dash, true], [quiet, false]] as const) {
+        page.win.atlasClient.openPlugin('info');
+        expect(page.body.innerHTML.includes('One new account must finish all 22 high score boards')).toBe(races);
+        expect(page.body.innerHTML).toContain('href="https://github.com/Giftedx/rs-sdk-bot"');
+        expect(page.body.innerHTML).toContain('href="https://rs-sdk.maxbittker.com"');
+    }
+});
+
+test('a visitor starts on the skills, because the public file holds no inventory; the owner starts on the inventory', () => {
+    for (const owner of [true, false]) {
+        const dash = mountDashboard({ owner }), panel = dash.hud.querySelector('#game-panel')!;
+        dash.setState({ now: 1000, bots: [{ name: 'Racer', operation: 'observed', inWorld: true, fresh: true, at: 1000 }] });
+        expect(panel.dataset.tab).toBe(owner ? 'inventory' : 'skills');
+        dash.win.atlasClient.gameTab('inventory');
+        expect(panel.innerHTML).toContain(owner ? 'Select an account with a reported inventory.' : 'Inventories are not public.');
+    }
+});
+
+test('no text of the Gear Advisor is under 11 px, and the account menu of a phone stands in the middle of the title bar', () => {
+    const rules = getCssRules(), sizes = rules.filter(rule => /\.gear-/.test(rule.selector)).flatMap(rule => {
+        const size = /([\d.]+)px/.exec(rule.decls['font-size'] ?? rule.decls.font ?? '');
+        return size ? [[rule.selector, Number(size[1])] as const] : [];
+    });
+    expect(sizes.length).toBeGreaterThan(4);
+    expect(sizes.filter(([, px]) => px < 11)).toEqual([]);
+    // The general rule for <small> makes 7.7 px of the 11 px of a bonus.
+    expect(cssPropsFor(rules, '.gear-bonus small')).toMatchObject({ 'font-size': '11px' });
+    expect(cssPropsFor(rules, '.focus', 'max-width:740px')).toMatchObject({ position: 'static' });
+    expect(cssPropsFor(rules, '.focus-menu')).toMatchObject({ left: '50%', width: '280px', 'margin-left': '-140px' });
 });
 
 test('Fleet opens with the list first and keeps operator tools inside the live panel', () => {
