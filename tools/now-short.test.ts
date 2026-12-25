@@ -16,7 +16,7 @@ function input(over: Partial<ShortInput> = {}, runs = [run()]): ShortInput {
     const finished = Array.from({ length: 9 }, (_, k) => ({ account: `Done${k}`, score: 2_000_000 + k, times: {} }));
     return {
         race: { at: NOW, snapshotAt: NOW, target: { name: 'rival', ticks: 280_859 }, second: { name: 'next', ticks: 290_525 }, best: null, gold: null, finished, faults: [], runs },
-        firsts: [{ board: 'Quest Points', name: 'Done0' }], control: [{ name: 'swarm.ts', up: 10 * MIN }, { name: 'fleet-agent.ts', up: 48 * MIN }], heavy: [], up: 72 * 60 * MIN,
+        firsts: [{ board: 'Quest Points', name: 'Done0' }], control: [{ name: 'swarm.ts', up: 10 * MIN }, { name: 'fleet-agent.ts', up: 48 * MIN }], heavy: [], unsaved: [], up: 72 * 60 * MIN,
         swarm: { at: NOW - 1_000, running: 1, maxBots: 29, starting: 0, jobs: [{ account: 'HaggisNew', state: 'running' }, ...finished.map(f => ({ account: f.account, state: 'paused: stop file' }))] },
         brain: { goals: 404, chains: [], idle: [['paused_owner', 95]] }, progress: { ok: 75, stopped: 2, failed: 4, xp: 35_380_342, levels: 341, quests: 2 },
         prs: [], main: { ...tree, github: true }, here: null, more: ['alerts', 'ideas'], ...over,
@@ -34,6 +34,15 @@ describe('shortLines', () => {
             expect(lines.filter(l => l.startsWith(word))).toHaveLength(1);
         expect(lines.filter(l => l.includes('Done')).length).toBe(1);   // the finished runs share one line
         expect(lines.join('\n').length).toBeLessThan(1_800);
+    });
+
+    test('the live accounts with no copy of the login in the vault have a line, and it is no need', () => {
+        expect(lineOf(input(), 'logins ')).toEqual([]);
+        expect(lineOf(input({ unsaved: null }), 'logins ')).toEqual([]);
+        const four = input({ unsaved: ['A', 'B', 'C', 'D'] });
+        expect(lineOf(four, 'logins ')).toEqual(['logins  4 live accounts have no copy of the login in the vault (A, B, C, +1): bun scripts/fleet-vault.ts status']);
+        expect(shortLines(four, NOW)[0]).toEndWith('Nothing needs you.');
+        expect(lineOf(input({ unsaved: ['A'] }), 'logins ')[0]).toStartWith('logins  1 live account has no copy');
     });
 
     test('the run line has the numbers of race.ts', () => {

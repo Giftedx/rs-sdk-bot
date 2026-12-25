@@ -1,11 +1,14 @@
 // The readers of four facts of needs.ts, shared by `bun tools/now.ts` and the dashboard: the last words of the fleet
-// agent, how long an account does nothing, whether a hold is a pause, and the free space of a drive. All but the last are
-// pure: the caller reads the files.
+// agent, how long an account does nothing, whether a hold is a pause, and the free space of a drive. The last reader,
+// unsavedLogins, is for `bun tools/now.ts` and `bun scripts/fleet-vault.ts status`. The first three are pure: the caller
+// reads the files.
 // No worker imports this file, so an edit changes no worker release (worker-release.ts).
-import { realpathSync, statfsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statfsSync, statSync } from 'node:fs';
 import { join, parse } from 'node:path';
 import type { NeedFacts, NeedRun } from './needs';
 import { activePlannedWait } from './planned-wait';
+import { liveStatusDir, resolveFleetDataDir } from './practice-paths';
+import { MAIN_ACCOUNT } from './specialist-boards';
 import { isAutoStopText } from './stop-text';
 
 /** A status file older than this is not of a session that plays. */
@@ -50,4 +53,25 @@ export function driveFact(...folders: string[]): NonNullable<NeedFacts['host']>[
         } catch { return []; }
     });
     return drives.sort((a, b) => a.freeGB - b.freeGB)[0] ?? null;
+}
+
+/**
+ * The accounts that play live from this PC and have no copy of their login in the vault (fleet-vault.ts): a bot.env here
+ * and no entry there. If the disk fails, that login is lost. They are the accounts with a live status file, the
+ * jobs of swarm.json and those of `more`, with the newest play first. The main account is never sealed, so it does not
+ * count. Null when this checkout has no vault.
+ */
+export function unsavedLogins(base: string, more: Iterable<string> = []): string[] | null {
+    const vault = join(resolveFleetDataDir(base), 'fleet', 'vault'), status = liveStatusDir(base);
+    if (!existsSync(vault)) return null;
+    const saved = new Set(readdirSync(vault).map(f => f.replace(/\.json$/, '').toLowerCase()));
+    const played = existsSync(status) ? readdirSync(status).filter(f => f.endsWith('.json')).map(f => ({ name: f.slice(0, -5), at: statSync(join(status, f)).mtimeMs })).sort((a, b) => b.at - a.at) : [];
+    let jobs: { account?: string }[] = [];
+    try { jobs = (JSON.parse(readFileSync(join(base, 'swarm.json'), 'utf8')) as { jobs?: typeof jobs }).jobs ?? []; } catch { /* no swarm on this PC */ }
+    const seen = new Set<string>([MAIN_ACCOUNT, ...saved]);
+    return [...played.map(p => p.name), ...jobs.flatMap(j => j.account ?? []), ...more].filter(name => {
+        const id = name.toLowerCase(), first = !seen.has(id);
+        seen.add(id);
+        return first && existsSync(join(base, 'vendor', 'rs-sdk', 'bots', name, 'bot.env'));
+    });
 }

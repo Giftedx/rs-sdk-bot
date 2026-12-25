@@ -1,6 +1,6 @@
 // The default text of `bun tools/now.ts`: what needs a hand (packages/core/src/needs.ts), then one line for each subject.
 // Pure: tools/now.ts reads the files, the processes and GitHub, and these functions turn them into facts and lines.
-// The first word of each line is fixed, because agents filter on it: ironman <name>, control, host, heavy, stop, swarm, jobs.
+// The first word of each line is fixed, because agents filter on it: ironman <name>, control, host, logins, heavy, stop, swarm, jobs.
 // No worker imports this file, so an edit changes no worker release (packages/core/src/worker-release.ts).
 import { age, needs, needsTitle, runsInPlay, type NeedFacts, type NeedRun } from '../packages/core/src/needs';
 import { overallWords, type Race, type RaceRun } from '../packages/planner/src/race-splits';
@@ -21,6 +21,8 @@ export interface ShortInput {
     /** The controllers with the age of their process, null when it does not run. The list is null when the process scan failed. */
     control: { name: string; up: number | null }[] | null;
     heavy: [name: string, count: number][] | null;
+    /** The live accounts of this PC with no copy of their login in the vault, null when not known (unsavedLogins of need-facts.ts). */
+    unsaved: readonly string[] | null;
     /** How long the PC runs, in ms. */
     up: number;
     swarm: { at: number; running: number; maxBots: number; starting: number; jobs: { account: string; state: string }[] } | null;
@@ -39,6 +41,10 @@ export interface ShortInput {
 const n = (v: number) => Math.round(v).toLocaleString('en-US');
 const some = (list: readonly string[], max: number) => `${list.slice(0, max).join(', ')}${list.length > max ? `, +${list.length - max}` : ''}`;
 const cut = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 3)}...` : text;
+
+/** The line on the accounts that a failed disk takes away. It is no need: the owner decides what goes into the public vault. */
+export const unsavedLine = (names: readonly string[] | null | undefined): string | null => names?.length
+    ? `logins  ${names.length} live account${names.length === 1 ? ' has' : 's have'} no copy of the login in the vault (${some(names, 3)}): bun scripts/fleet-vault.ts status` : null;
 
 /** The commits of master, newest first, and the open pull requests, in one request. gh fills in the owner and the name. */
 export const GITHUB_QUERY = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){owner{login}
@@ -105,6 +111,8 @@ function subjectLines(i: ShortInput, now: number): string[] {
     out.push(control ? `control ${[...control.map(c => c.up === null ? `${c.name} DOWN` : `${c.name} up ${age(c.up)}`), page ? `dashboard ${page === 'up' ? 'answers' : page === 'slow' ? 'SLOW' : 'DOWN'}` : ''].filter(Boolean).join(', ')}${saved ? `; fleet data saved ${age(now - saved)} ago` : ''}`
         : 'control not known: the process scan failed');
     if (host?.freeGB != null && host.floorGB != null) out.push(`host    free ${host.freeGB.toFixed(1)} GiB, ${Math.max(0, host.freeGB - host.floorGB).toFixed(1)} above the floor; cpu ${Math.round(host.cpu ?? 0)}%; ${host.drive ? `drive ${host.drive.name} ${Math.round(host.drive.freeGB)} GiB free; ` : ''}up ${age(i.up)}`);
+    const unsaved = unsavedLine(i.unsaved);
+    if (unsaved) out.push(unsaved);
     out.push(heavy ? `heavy   ${heavy.map(([name, count]) => `${name} ${count}`).join(', ') || 'none'}` : 'heavy   not known: the process scan failed. Do not start a heavy job.');
     out.push(`stop    ${facts.stops?.map(s => `${s.file}: "${cut(s.text, 120)}"`).join('; ') || 'no stop-swarm'}`);
     out.push(...fleetLines(i, now));
