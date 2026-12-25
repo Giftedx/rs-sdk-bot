@@ -54,6 +54,8 @@ try {
     });
     const x = () => q.pos()?.worldX ?? 0;
     const z = () => q.pos()?.worldZ ?? 0;
+    // Guidor's room is 3283-3286,3380-3384 (maps/m51_52.jm2). The counter of the fancy dress shop (3283,3396) is as far east.
+    const inGuidorsRoom = () => x() > GUIDOR_DOOR.x && Math.abs(z() - GUIDOR_DOOR.z) <= 2;
     const sawMsg = (re: RegExp) => q.msgCount(re) > 0;
     const canArdougneTele = (): boolean => !ardyScrollLocked && q.canCast('magic:ardougne_teleport');
     const cross = async (label: string, l: { id: number; x: number; z: number }, op: RegExp, through: () => boolean): Promise<void> => {
@@ -107,8 +109,8 @@ try {
     const stageFrom = q.stageFrom('BH_FROM');
     // At 12 (resume.ts biohazardFrom) an account with the sample on the land from Rimmington to Varrock walks on from
     // where it stands; one that the sweep staged in Elena's house, or that lost the sample, goes on from 10.
-    // Benches: extra:sweep-biohazard-resume-12-boys, extra:sweep-biohazard-resume-12-vials and
-    // extra:sweep-biohazard-resume-12-elena.
+    // Benches: extra:sweep-biohazard-resume-12-boys, extra:sweep-biohazard-resume-12-vials,
+    // extra:sweep-biohazard-resume-12-shop and extra:sweep-biohazard-resume-12-elena.
     const onFoot12 = stageFrom === 12 && q.has(ITEM.sample) && biohazardMainland({ x: x(), z: z(), level: q.lvl() });
     const from = stageFrom === 12 && !onFoot12 ? 10 : stageFrom;
     if (!q.has(ITEM.distillator) && from <= 7) {
@@ -381,9 +383,9 @@ try {
         }
         if (!worn(ITEM.gown)) await wear('priest gown', ITEM.gown);
         if (!worn(ITEM.robe)) await wear('priest robe', ITEM.robe);
-        if (x() <= GUIDOR_DOOR.x) {
+        if (!inGuidorsRoom()) {
             await q.walk('to guidor', [{ x: GUIDOR_DOOR.x, z: GUIDOR_DOOR.z, tol: 0 }]);
-            await cross('guidor door', GUIDOR_DOOR, /^open$/i, () => x() > GUIDOR_DOOR.x);
+            await cross('guidor door', GUIDOR_DOOR, /^open$/i, inGuidorsRoom);
         }
         await q.talk('guidor', /^guidor$/i, [/assistance in stopping a plague/i, /sent by your old pupil elena/i, /that's why elena wanted you/i], () => q.sawText(/the only question is/i), GUIDOR, 120);
         q.milestone(14);
@@ -395,9 +397,9 @@ try {
             await q.teleport('ardougne teleport 2', 'magic:ardougne_teleport', 2661, 3301, { noWalkFallback: true });
         }
         if (!q.near(2661, 3301, 20)) {
-            if (x() > GUIDOR_DOOR.x) {
+            if (inGuidorsRoom()) {
                 await q.walk('to guidor door out', [{ x: GUIDOR_DOOR.x + 1, z: GUIDOR_DOOR.z, tol: 0 }]);
-                await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => x() <= GUIDOR_DOOR.x);
+                await cross('guidor door out', GUIDOR_DOOR, /^open$/i, () => !inGuidorsRoom());
             }
             // Travel inside Elena's door (2592,3338, tol 0) so walkPath finishes elenadoor2 (open_and_close_door2 p_delay(0))
             // rather than exiting on the door tile (2592,3339) right before intoElena clicks it.
