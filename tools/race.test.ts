@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { countedTicks, countFile, countLog, countText, emptyCount, joinLogs, stageLedger, stageLogNames, sumParts, withKeptCounts } from '../scripts/ironman-live-run/stage-clock';
 import { RUNNER_SCRIPT } from './live-rows';
 import { xpForLevel } from '../packages/core/src/xp-curve';
-import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
+import { boardIdOf, boardMax, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import { blockPasses, goldPasses, type Race, type RaceRun } from '../packages/planner/src/race-splits';
 import {
@@ -134,12 +134,19 @@ test('the usual ticks of a row are the middle one of its last three passes', () 
 });
 
 test('a run with its own practice expects the practice ticks, and its own pace only on the short rows', () => {
-    const practice = { quests: 1_000, slayer: 60_000, runes: 40_000, herbs: 5 };
-    // This run took 10% more ticks than practice. Its row `other` has no practice ticks, so it sets no pace.
-    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'other', ticks: 9_000 }])).toEqual(new Map([['quests', 1_100], ['slayer', 60_000], ['runes', 40_000], ['herbs', 6]]));
+    const practice = { start: 3, quests: 9_000, dungeon: 8_000, skills: 3_000, slayer: 60_000, runes: 40_000, herbs: 1_000 };
+    const expected = (pace: number) => new Map(Object.entries(practice).map(([row, ticks]) => [row, ticks < 10_000 ? Math.round(ticks * pace) : ticks]));
+    expect(ownOrderTicks(practice, [])).toEqual(expected(1));
+    // The login took 6 ticks and not 3. The other rows do not take double for that.
+    expect(ownOrderTicks(practice, [{ row: 'start', ticks: 6 }]).get('quests')).toBe(9_001);
+    // After 20,000 practice ticks at 20% more, half of that counts. The row `other` has no practice ticks, so it sets no pace.
+    const slow = [{ row: 'quests', ticks: 10_800 }, { row: 'dungeon', ticks: 9_600 }, { row: 'skills', ticks: 3_600 }];
+    expect(ownOrderTicks(practice, [...slow, { row: 'other', ticks: 9_000 }])).toEqual(expected(1.1));
     // A long row that ran at half the ticks says nothing about the short rows.
-    expect(ownOrderTicks(practice, [{ row: 'quests', ticks: 1_100 }, { row: 'slayer', ticks: 30_000 }]).get('herbs')).toBe(6);
-    expect(ownOrderTicks(practice, [])).toEqual(new Map(Object.entries(practice)));
+    expect(ownOrderTicks(practice, [...slow, { row: 'slayer', ticks: 30_000 }])).toEqual(expected(1.1));
+    // The pace starts at that of our finished runs.
+    expect(ownOrderTicks(practice, [], 1.05)).toEqual(expected(1.05));
+    expect(ownOrderTicks(practice, slow, 1.05)).toEqual(expected(1.125));
 });
 
 test('a helper bot in the same log starts no session of the account', () => {
@@ -435,6 +442,20 @@ test('a run names the source of its row ticks, and a run with its own order need
     });
     expect(practiceFault('A', ['x', 'y'], { run: '7', ticks: { start: 1, y: 2, x: 1 } })).toBeNull();
     expect(practiceFault('A', ['x', 'y'], { run: '7', ticks: { start: 1, x: 1, z: 2 } })).toBe('The practice run 7 of A has other rows than its order (not in practice: y; not in the order: z), so the forecast of those rows is not from practice.');
+});
+
+test('the pace of a new run starts at that of our finished run against its own practice', () => {
+    const practice = JSON.parse(readFileSync(PRACTICE_TICKS_FILE, 'utf8')) as PracticeTicks, [done, next] = ['HaggisNew', 'WeeHaggis'] as const;
+    const ticks = practice[done]!.ticks['cooks-assistant']!, stages = (n: number) => [{ row: 'cooks-assistant', log: ['START 1 1 0', health(50), `LEDGER ticks=${n} xp=1`] }];
+    const boards = Object.fromEntries(ironmanBoards().map(b => [b.board, [boardMax(b.category), 90_000] as [number, number]]));
+    const overall = (live: number) => withRuns([{ account: done, stages: stages(live), boards }, { account: next, stages: [] }], race => {
+        expect([race.finished.map(f => f.account), race.runs.map(r => r.account)]).toEqual([[done], [next]]);
+        return splitOf(race, 'overall').ticks;
+    });
+    // Overall ends with the last skill, so the rows after Slayer do not count.
+    const rows = Object.entries(practice[next]!.ticks).filter(([row]) => row !== 'start'), sum = (pace: number) => rows.slice(0, rows.findIndex(([row]) => row === 'slayer-99') + 1)
+        .reduce((n, [, x]) => n + (x < 10_000 ? x * pace : x), 0);
+    expect([overall(ticks), overall(ticks * 2)]).toEqual([sum(1), sum(2)]);
 });
 
 test('each stored practice run has the rows of the order that its account plays, and its closing rows are of the same run', () => {
