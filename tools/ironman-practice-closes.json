@@ -1,6 +1,6 @@
 {
   "HaggisNew": {
-    "run": "51697512011",
+    "run": "51706275123",
     "closes": {
       "attack": "knight-coins",
       "thieving": "thieve-knights",
@@ -20,8 +20,8 @@
       "agility": "qp-troll-chain",
       "prayer": "legends-quest",
       "herblore": "herb-druids",
-      "slayer": "slayer-99",
       "runecraft": "rc-fire-yanille",
+      "slayer": "slayer-99",
       "questpoints": "qp-fenkenstrain"
     }
   }

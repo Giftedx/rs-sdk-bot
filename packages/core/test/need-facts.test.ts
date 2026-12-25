@@ -1,0 +1,49 @@
+import { describe, expect, test } from 'bun:test';
+import { agentWords, idleNow, ownerHold } from '../src/need-facts';
+
+const at = (iso: string) => Date.parse(iso);
+const OK = 'FLEET_AGENT sync RESULT ok fleet-sync side=local accounts=92 claims=0 lease=ours committed=true pushed=true adoption=none at 2026-12-25T01:08:47.342Z';
+const FAIL = 'FLEET_AGENT sync RESULT fail fleet-sync Error: pull: fetch:  at 2026-12-25T01:20:20.446Z';
+
+describe('agentWords', () => {
+    test('the last good save, and why the last one failed', () => {
+        expect(agentWords([OK, FAIL, ''].join('\n')).saves).toEqual({ goodAt: at('2026-12-25T01:08:47.342Z'), error: 'pull: fetch' });
+        expect(agentWords([FAIL, OK, ''].join('\r\n')).saves).toEqual({ goodAt: at('2026-12-25T01:08:47.342Z'), error: null });
+        expect(agentWords('FLEET_AGENT sync RESULT fail fleet-sync exit null at 2026-12-25T00:30:27.930Z\n').saves.error).toBe('exit null');
+    });
+
+    test('with no good save in the tail, the first line tells how old it is at least', () => {
+        const later = FAIL.replace('01:20', '01:50');
+        expect(agentWords([FAIL, later].join('\n')).saves).toEqual({ goodAt: at('2026-12-25T01:20:20.446Z'), error: 'pull: fetch' });
+        expect(agentWords('no line of the agent\n')).toEqual({ saves: { goodAt: null, error: null }, update: null });
+    });
+
+    test('the last word on the live updates, not on the saves', () => {
+        const wait = 'FLEET_AGENT RESULT ok live-update wait: the live run of HaggisNew loads packages/core/src/bot.ts (behind 2) at 2026-12-25T01:31:02.277Z';
+        const moved = 'FLEET_AGENT RESULT ok live-update moved 0ce5a98610..16ee6b942a files=98 adopted=0 reload=swarm at 2026-12-25T01:19:43.722Z';
+        expect(agentWords([moved, wait, FAIL].join('\n')).update).toEqual({ text: 'wait: the live run of HaggisNew loads packages/core/src/bot.ts (behind 2)', at: at('2026-12-25T01:31:02.277Z') });
+    });
+});
+
+describe('idleNow', () => {
+    const now = 1_000_000_000_000, status = { at: now - 1_000, tick: 500, tickStats: { currentStandStill: 12, currentDialogTicks: 60, currentWindowTicks: 3 } };
+    test('the longest wait of the moment', () => {
+        expect(idleNow(status, now)).toEqual({ how: 'dialogue', ticks: 60 });
+        expect(idleNow({ ...status, tickStats: {} }, now)).toEqual({ how: 'still', ticks: 0 });
+    });
+
+    test('says nothing for an old status and for a wait on purpose', () => {
+        expect(idleNow({ ...status, at: now - 61_000 }, now)).toBeNull();
+        expect(idleNow(null, now)).toBeNull();
+        expect(idleNow({ ...status, plannedWait: { reason: 'coffin respawn', from: 440, until: 600 } }, now)).toBeNull();
+    });
+});
+
+test('ownerHold tells a pause from a stop of a controller and from a fault', () => {
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew: "owner hold: wait"')).toBe(true);
+    expect(ownerHold('stop file .practice/ironman-live-run/stop-HaggisNew.held: "claude: wait for the herb order"')).toBe(true);
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew')).toBe(true);   // a file with no text
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew: "fleet-health auto-paused: 3 fails"')).toBe(false);
+    expect(ownerHold('the account belongs to another side')).toBe(false);
+    expect(ownerHold(null)).toBe(false);
+});

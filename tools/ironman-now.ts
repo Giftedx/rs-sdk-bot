@@ -32,15 +32,17 @@ export function ironmanLines(rows: readonly IronmanRow[], race: Race | null = nu
         const parts: string[] = [];
         parts.push(r.online ? 'online' : `OFFLINE${r.seenAgoMs === null ? ' (no status file)' : ` ${ageText(r.seenAgoMs)}`}`);
         parts.push(r.runner === null ? 'runner not known' : r.runner ? 'runner up' : 'no runner');
+        // The race knows the usual ticks of the row. The planner's number is another budget, so it stands only without one.
+        const usual = race?.runs.find(x => x.account === r.account)?.stage?.planned, planned = usual ?? r.planned;
         if (r.stage) {
             const t = r.tail;
             let stage = `${r.stage.stage} ${r.stage.status}`;
             if (t && t.stage === r.stage.stage) {
                 const ticks = Math.max(t.ticks, r.stageTicks ?? 0);
                 stage += `, ${t.partial ? '>=' : ''}${ticks}`;
-                if (r.planned) {
-                    const ratio = ticks / r.planned;
-                    stage += ` of ${r.planned} plan ticks (${ratio.toFixed(1)}x)`;
+                if (planned) {
+                    const ratio = ticks / planned;
+                    stage += ` of ${planned} ${usual ? 'usual' : 'plan'} ticks (${ratio.toFixed(1)}x)`;
                     if (ratio > OVERRUN_FACTOR) over.push(`${r.account} ${r.stage.stage} ${ratio.toFixed(1)}x`);
                 } else stage += ' ticks (no plan ticks for the row)';
                 if (t.idlePct !== null) stage += `, idle ${t.idlePct}%`;

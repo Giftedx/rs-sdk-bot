@@ -37,7 +37,7 @@ import {
     type WorkerAccountView,
     type WorkerModule,
     type WorkerWorldView,
-} from '../src';
+} from '../src/contracts';
 
 const repoRoot = resolve(import.meta.dir, '..', '..', '..');
 

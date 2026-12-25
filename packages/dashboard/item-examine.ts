@@ -32,13 +32,15 @@ export function itemExamine(tables:ExamineTables,item:ExamineIdentity|string|nul
  const name=examineName(typeof item==='string'?item:item?.name);return Object.hasOwn(tables.byName,name)?tables.byName[name]!:null;
 }
 export function projectItemExamine(tables:ExamineTables,visible:readonly(ExamineIdentity|string)[]){
- const itemExamineById:Record<string,string>={},itemExamineByName:Record<string,string>={};
+ const itemExamineById:Record<string,string>={},itemExamineByName:Record<string,string>={},names=new Set<string>();
  for(let i=0;i<visible.length;i++){
   const item=visible[i]!;
   const id=examineId(item),name=examineName(typeof item==='string'?item:item?.name);
   if(id!==null&&Object.hasOwn(tables.byId,id))itemExamineById[id]=tables.byId[id]!;
-  if(name&&Object.hasOwn(tables.byName,name))itemExamineByName[name]=tables.byName[name]!;
+  names.add(name);
  }
+ // Sorted, as the prices: the same items in another order give the same text.
+ for(const name of [...names].sort())if(name&&Object.hasOwn(tables.byName,name))itemExamineByName[name]=tables.byName[name]!;
  return{itemExamineById,itemExamineByName};
 }
 // Different raw IDs have different sprite cells, including certificates. A name alone must identify one raw ID.

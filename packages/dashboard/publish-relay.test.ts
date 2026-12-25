@@ -12,7 +12,7 @@ const state=()=>({now:1,bots:[
   {name:MAIN,reserved:true,bank:[],env:{}},
  ],coordination:{available:true,tasks:[{id:'t1',why:'w'.repeat(1000),detail:'d'.repeat(1000),status:'pending'}]},
  sys:{freeGB:5,procs:[{pid:1,script:'swarm.ts'}]},viewerTimings:[{ms:1}],vault:{coins:9},collection:{items:[]},economy:{supplies:[{name:'Lobster',ask:100}],pricesAt:7,goldPerTick:3,farmers:[{name:'CoinCock'}],trend:[1]},mainPlan:{rows:[{board:'Overall',note:`${MAIN} first`}]},requests:{open:[{id:'1',request:'owner words'}]},race:{rows:[]},gates:{go:false},
- fleetSides:{at:1,sides:[{side:'cloud',at:1,late:false,accounts:[{name:'TossTheCaber',at:1,total:40,coins:900},{name:MAIN,at:1,total:1,coins:1}]}],orders:[{from:'BowBeforeMe',to:'Shaftsinker',item:'Air talisman',count:1}]},
+ fleetSides:{sides:[{side:'cloud',at:1,late:false,accounts:[{name:'TossTheCaber',at:1,total:40,coins:900},{name:MAIN,at:1,total:1,coins:1}]}],orders:[{from:'BowBeforeMe',to:'Shaftsinker',item:'Air talisman',count:1}]},
  roster:[['Zezima',1,2,0,99],[MAIN,3,4,0,3]],rivals:[{board:'Attack',at:1,ours:{rank:2,name:MAIN},rows:[{rank:1,name:'Zezima'},{rank:2,name:MAIN}]}],
  contention:[{side:'local',resource:'knight:1,2',others:['Zezima',MAIN],ours:[MAIN]}],lookups:{zezima:{name:'Zezima'},[MAIN]:{name:MAIN}},
  farms:[{label:'Money ##',names:['Money 01',MAIN]}],overtake:[{board:'Attack',account:'CoinCock'},{board:'Magic',account:MAIN}]});
@@ -77,7 +77,7 @@ describe('hosted views',()=>{
   const s={now:10,bots:[{name:'Haggis',at:5,reserved:true,skills:[{name:'Attack',level:50}]},{name:'IronHaggis',at:6,skills:[{name:'Mining',level:60}]},{name:'CoinCock',at:7,skills:[]}],
    results:[{at:1,name:'IronHaggis',ok:true,goal:'give to Haggis'}],
    boards:[{board:'Overall',top:{name:'Haggis',level:1881},best:{name:'IronHaggis',rank:2,level:1200},gap:{kind:'level',text:'-681 lvl'},kind:'skill'}],
-   fleetSides:{at:1,sides:[{side:'cloud',accounts:[{name:'IronHaggis',at:1,total:9,coins:5}]}]}};
+   fleetSides:{sides:[{side:'cloud',accounts:[{name:'IronHaggis',at:1,total:9,coins:5}]}]}};
   let p:any;
   expect(()=>{p=publicView(s);}).not.toThrow();
   expect(p.bots.map((b:any)=>b.name)).toEqual(['Haggis','IronHaggis','CoinCock']);
@@ -206,7 +206,7 @@ test('no list of the public file places a fleet account: roster, board rows, cla
  // Tiles that only fleet accounts stand on; a rival stands on 3001,3002.
  const s:any={now:10,
   bots:[{name:'Worker',at:5,skills:[{name:'Mining',level:40}]},{name:'Practiceone',practice:true,at:5,skills:[]}],
-  fleetSides:{at:1,sides:[{side:'cloud',accounts:[{name:'CloudOne',at:1,total:40}]}]},
+  fleetSides:{sides:[{side:'cloud',accounts:[{name:'CloudOne',at:1,total:40}]}]},
   roster:[['Worker',3101,3102,0,40],['practiceone',3111,3112,0,3],['CloudOne',3121,3122,0,50],['Zezima',3001,3002,0,99]],
   rivals:[{board:'Mining',at:1,ours:{rank:2,name:'Worker'},rows:[{rank:1,name:'Zezima',fleet:false,online:true,x:3001,z:3002},{rank:2,name:'Worker',fleet:true,online:true,x:3101,z:3102},{rank:3,name:'CloudOne',fleet:false,online:true,x:3121,z:3122}]}],
   contention:[{side:'local',resource:'knight:2582,3297',kind:'knight',x:2582,z:3297,others:['Zezima','CloudOne'],ours:['Worker']}],
@@ -399,7 +399,7 @@ test('relay Views strip redundant defaults, raw collector blobs, unused vault ta
   vault:{coins:5000,value:5000,countsComplete:true,items:[{id:995}],holders:{h:1},log:[{at:1}],flow:[{from:'A',to:'B',items:[{name:'Coins',count:5}]}]},
   scoreboard:{available:true,version:1,at:99,skillLevels:100,skills99:1,quests:{live:2,total:3,remaining:['Q3']},items:{held:4,total:5},done:false,remaining:['Q3'],
    metrics:{heavy:1},goals:{version:1,at:99,main:{rank:2,rankAt:98,extra:1},specialists:{rank1s:[{board:'Cooking',at:99}],targets:{big:1}},quests:{complete:2,total:3,evidence:[]},collection:{missing:[{item:'Whip',need:1}],evidence:[]},army:{maxed:1,roster:[{name:'A'}],accounts:[{big:1}]}}},
-  fleetSides:{at:99,sides:[{side:'local',accounts:[]}],orders:[{id:'o1',start:10,end:20,from:'A',to:'B',item:'Coins',count:100,state:'open',late:false}]},
+  fleetSides:{sides:[{side:'local',accounts:[]}],orders:[{id:'o1',start:10,end:20,from:'A',to:'B',item:'Coins',count:100,state:'open',late:false}]},
   race:{supplies:[{item:'Shark',need:10}]},
   icons:{Lobster:379,'Rune scimitar':1333,Coins:995,Shark:385,Whip:4151,'Unused item':999},
  };

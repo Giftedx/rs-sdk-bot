@@ -329,6 +329,12 @@ describe('crest resume start', () => {
         expect(crestSpent(3)).toEqual([373, 365, 361, 329, 315]);
         expect(crestSpent(5)).toEqual([373, 365, 361, 329, 315]);
         expect(crestSpent(6)).toEqual([373, 365, 361, 329, 315, 2365, 1603]);
+        // At 5 the pack tells: both pieces of jewellery in it mean that the bars and rubies are spent.
+        const holds = (...ids: number[]) => (id: number) => (ids.includes(id) ? 1 : 0);
+        expect(crestSpent(5, holds(773, 774))).toEqual(crestSpent(6));
+        expect(crestSpent(5, holds(773))).toEqual(crestSpent(3));
+        const made = resumeStart(QUEST_RESUME.crest!, 'Family Crest', 5, { here: { x: 3278, z: 3404, level: 0 }, held: holds(773, 774) });
+        expect(made).toMatchObject({ kind: 'resume', from: 5, spent: crestSpent(6), held: [779, 773, 774] });
         expect(crestHeld(2)).toEqual([]);
         expect(crestHeld(4)).toEqual([779]);
         expect(crestHeld(7)).toEqual([779, 773, 774]);

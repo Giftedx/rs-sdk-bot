@@ -577,10 +577,10 @@ describe('tools/specialist-launch CLI', () => {
         expect(swarm.jobs.map((j: { account: string; script: string }) => `${j.account}:${j.script}`)).toEqual([
             `tipmyshaft:${fx.script}`,
             'YewFirst:scripts/aio-logistics.ts',
-            'TankOne:scripts/pvp-relog-combat.ts',
-            'TankTwo:scripts/pvp-relog-combat.ts',
+            'TankOne:scripts/companion-tank.ts',
+            'TankTwo:scripts/companion-tank.ts',
         ]);
-        expect(swarm.jobs[3].args).toEqual(['--companion-tank', 'tipmyshaft', '1', '200']);
+        expect(swarm.jobs[3].args).toEqual(['tipmyshaft', '1', '200']);
         expect(swarm.jobs[0].env).toMatchObject({
             CAP: '200',
             SUPPLIER: 'YewFirst',
@@ -649,9 +649,9 @@ describe('specialist launch companions', () => {
         });
         expect(jobs.map((j) => [j.account, j.script, ...j.args])).toEqual([
             ['Woodenstaff', 'scripts/aio-logistics.ts', 'specialist-supplier', 'bigswinger', '--kit=strength'],
-            ['Shaftsinker', 'scripts/pvp-relog-combat.ts', '--companion-tank', 'bigswinger', '0', '6000'],
-            ['Spitroaster', 'scripts/pvp-relog-combat.ts', '--companion-tank', 'bigswinger', '1', '6000'],
-            ['Unsheathed', 'scripts/pvp-relog-combat.ts', '--companion-tank', 'bigswinger', '2', '6000'],
+            ['Shaftsinker', 'scripts/companion-tank.ts', 'bigswinger', '0', '6000'],
+            ['Spitroaster', 'scripts/companion-tank.ts', 'bigswinger', '1', '6000'],
+            ['Unsheathed', 'scripts/companion-tank.ts', 'bigswinger', '2', '6000'],
         ]);
         expect(jobs.every((j) => j.enabled && !j.repeat && j.env.FLEET_RUN_ID === 'specialist-bigswinger-1')).toBe(true);
         expect(companionJobs({ account: 'x', board: 'Agility', requirements: [], runId: 'r', cap: '1' })).toEqual([]);

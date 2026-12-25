@@ -989,7 +989,6 @@ jobs:
     env:
       TEST_SHARDS_JUNIT: .practice/test-times/junit
       FAST_TSC_BUILDINFO: ${{ matrix.role == 'typecheck' && '.practice/cache/ci.tsbuildinfo' || '' }}
-      FAST_TSC_NATIVE: ${{ matrix.role == 'typecheck' && '1' || '' }}
       CI_HEADLESS_TESTS: ${{ matrix.tests != '' }}
     # Part 1 runs typecheck with a cached incremental tsbuildinfo; parts 2-9 each run an eighth of the test files
     # (tools/test-shards.ts --part, split by tools/test-shards.times.json); part 10 runs the remaining checks in parallel.
@@ -1118,11 +1117,9 @@ jobs:
         if: matrix.role == 'checks'
         run: |
           bun packages/core/src/worker-release.ts scripts/ranged-train.ts
-      - name: Typecheck (tsc needs more than the default Node heap for this repo)
+      - name: Typecheck
         if: matrix.role == 'typecheck'
         run: bun run typecheck
-        env:
-          NODE_OPTIONS: --max-old-space-size=6144
       - name: Save incremental tsc buildinfo
         if: ${{ success() && matrix.role == 'typecheck' && steps.tsc-cache.outputs.cache-hit != 'true' && (github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch') }}
         continue-on-error: true

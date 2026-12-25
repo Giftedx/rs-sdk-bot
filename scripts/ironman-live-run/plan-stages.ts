@@ -258,8 +258,16 @@ const guildRunes = (args: string, laws: number, held: Readonly<Record<number, nu
 const GUILD_DOOR = { skill: 'Magic', level: 66 };
 /** The laws of the Slayer row: live NotHaggis spent 38 on 18 tasks and then 312 ticks on a visit for 18 more. */
 export const SLAYER_ROW_LAWS = 56;
-/** Its air runes: a Camelot Teleport takes 5, and the loot brings the rest. */
-export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:140`;
+/** Its air runes: a Camelot Teleport takes 5, and the loot brings more. The last quests cast from what stays (hosted run
+ *  51701547192, seed 9: Tai Bwo Wannai Trio stopped for 4 air runes on Karamja, where no shop sells them). */
+export const SLAYER_ROW_AIRS = 300;
+export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:${SLAYER_ROW_AIRS}`;
+/** The bill of the Runecraft loop: three laws a trip to level 54, three air runes a trip to 99, a staff of water for the trips,
+ *  and for each Falador Teleport of the law batch one water rune (extra:rc-body-loop-99: 41,456 ticks with none, 876 more). */
+export const RUNECRAFT_LAWS = 36, RUNECRAFT_AIRS = 660, RUNECRAFT_WATERS = 40, WATER_STAFF_COINS = 1_500;
+/** The laws that the loop's batch leaves for the Slayer row and the last quests, 100 laws for about 200 ticks. */
+export const RUNECRAFT_KEEP_LAWS = 100;
+export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRAFT_LAWS} WATER_STAFF=1 RUNES_HELD=555:${RUNECRAFT_WATERS},556:${RUNECRAFT_AIRS}`;
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
@@ -268,8 +276,10 @@ const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 export const CURSE_SHOP_BODY = 1239;
 /** Thread the curse-kit row banks for the vambraces leg (magic-own-curse.ts VAMBRACES_THREAD_NEED, held equal by its test). */
 export const CURSE_KIT_THREAD = 2;
-/** The Curse kit rows (curse-kit, water-talisman, body-talisman) supply only the own-curse rows to Magic 99. */
+/** The Curse kit rows (curse-kit, water-talisman) supply only the own-curse rows to Magic 99. */
 const CURSE_SUPPLY_DONE = { skill: 'Magic', level: 99 };
+/** The body talisman takes the Runecraft loop to 99 (rc-fire-yanille). */
+const RUNECRAFT_SUPPLY_DONE = { skill: 'Runecraft', level: 99 };
 /** The Superheat row's natures and staff speed up only Smithing XP: at Smithing 99 (IronKilt's order) they buy nothing. */
 const SUPERHEAT_SUPPLY_DONE = { skill: 'Smithing', level: 99 };
 export const threadOrder = (count: number): RowStep => ({
@@ -1140,7 +1150,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         items: ['Staff of earth', 'Thread'], evidence: 'extra:zaff-staff-earth',
     },
     'body-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"', skipAtLevel: CURSE_SUPPLY_DONE }], items: ['Body talisman'],
+        steps: [{ text: 'scripts/aio-fighter.ts ardougne_guard BANK_PACK=1 MAX_KILLS=300 "UNTIL_ITEM=body talisman"', skipAtLevel: RUNECRAFT_SUPPLY_DONE }], items: ['Body talisman'],
         evidence: 'fighter:ardougne_guard hosted run 47449909718',
     },
     'magic-66-curse': {
@@ -1233,14 +1243,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
             if (gained > 0 && banked <= 0) throw Error('mine-zoo-iron gained Mining XP without banking iron for Smithing');
         },
     },
-    'fire-talisman': {
-        steps: [{ text: 'scripts/aio-fighter.ts dark_wizard BANK_PACK=1 MAX_KILLS=600 CAP=20000 "UNTIL_ITEM=fire talisman"' }],
-        items: ['Fire talisman'],
-        evidence: 'fighter:dark_wizard until Fire talisman drops and banks at Falador West',
-    },
     'rc-fire-yanille': {
-        steps: [{ text: 'scripts/aio-skiller.ts runecraft fire-yanille 99 CAP=80000 FINISH_AT_ALTAR=1', trains: { skill: 'Runecraft', level: 99 } }],
-        evidence: 'runecraft:fire-yanille to Runecraft 99 (Distentor essence and Al Kharid Fire Altar); Castle Wars bank burst extra:rc-fire-ring-burst',
+        // The laws of the trips below Runecraft 54, the air runes of all trips and the staff of water. Later laws come from the Law altar.
+        steps: [{ text: RUNECRAFT_GUILD_STEP, trains: { skill: 'Runecraft', level: 54 } },
+            { text: `scripts/route/rc-body-loop.ts 99 CAP=80000 KEEP_LAWS=${RUNECRAFT_KEEP_LAWS}`, trains: { skill: 'Runecraft', level: 99 } }],
+        evidence: 'extra:rc-body-loop-99 (Runecraft 1 to 99 with 36 laws), extra:rc-body-loop-99-no-laws, extra:rc-body-loop-99-law-batch',
     },
 };
 

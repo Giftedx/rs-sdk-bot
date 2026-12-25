@@ -6,11 +6,11 @@ const cut=(s:string,from:string,to:string)=>{const a=s.indexOf(from),b=s.indexOf
 
 const procSource=cut(page,'function procGroups(','\n');
 const procGroups=new Function(procSource+';return procGroups;')();
-const centre=cut(source,' function operations(){',' function jobs(){');
+const centre=cut(source,' // A side that has said nothing',' function jobs(){');
 const helpers=cut(source,' const button=',' const tasks=');
 const summary=cut(source,' const word=',' // One row per cause');
 function command(S:any,meta:any={paused:false,brainRunning:true}){
- return new Function('S','meta','procGroups',`const window={};const E=s=>String(s).replace(/[<>"&]/g,c=>'&#'+c.charCodeAt(0)+';'),age=()=>'1m',page=x=>x,title=()=>'',safeName=String,KV=/(?:^|\\s)(([A-Za-z]+)=(\\S+))/g,readable=E;
+ return new Function('S','meta','procGroups',`const window={};const E=s=>String(s).replace(/[<>"&]/g,c=>'&#'+c.charCodeAt(0)+';'),age=()=>'1m',page=x=>x,title=()=>'',nf=String,ago=String,pluginNames={},safeName=String,KV=/(?:^|\\s)(([A-Za-z]+)=(\\S+))/g,readable=E;
   const tasks=()=>S?.coordination?.tasks||[],bots=()=>S?.bots||[];function issues(){return bots().filter(b=>['blocked','failed','died','active-stale','unobserved'].includes(b.operation));}
   const badge=(s,label=s)=>'<span class="op-badge '+s+'">'+label+'</span>';let metaError='',message='';${helpers}${summary}${centre};return {html:operations(),incidents:incidents()};`)(S,meta,procGroups);
 }

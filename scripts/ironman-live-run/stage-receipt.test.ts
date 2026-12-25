@@ -322,7 +322,7 @@ describe('row items after the supply level', () => {
     test('a curse supply row that skips at Magic 99 needs none of its items there', () => {
         // Bench extra:curse-kit-row (run 50322741171): both steps skipped at Magic 99, then the receipt failed with
         // "item Staff of earth not held; item Thread not held".
-        for (const id of ['curse-kit', 'water-talisman', 'body-talisman']) {
+        for (const id of ['curse-kit', 'water-talisman']) {
             const stage = planStages().find(st => st.id.endsWith(`-${id}`))!;
             expect(stage.outputs.itemsUnlessLevel).toEqual({ skill: 'Magic', level: 99 });
             expect(evaluateStage(stage, maxedMagic({})).missing.filter(m => m.startsWith('item '))).toEqual([]);
@@ -330,9 +330,9 @@ describe('row items after the supply level', () => {
         }
     });
     test('a row with a step that always runs still needs its items', () => {
-        const stage = planStages().find(st => st.id.endsWith('-fire-talisman'))!;
+        const stage = planStages().find(st => st.id.endsWith('-rune-pickaxe'))!;
         expect(stage.outputs.itemsUnlessLevel).toBeUndefined();
-        expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Fire talisman not held');
+        expect(evaluateStage(stage, maxedMagic({})).missing).toContain('item Rune pickaxe not held');
     });
 });
 

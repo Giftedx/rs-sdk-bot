@@ -268,7 +268,7 @@ test('decant production pairs two slots of the same potion and deposits product 
  expect(bank.get(139)).toBe(0);
 });
 
-test('CLI KEY=VALUE args parse autopilot production options, preserve pure-env defaults, and reject unsupported args',()=>{
+test('CLI KEY=VALUE args parse production options, preserve pure-env defaults, and reject unsupported args',()=>{
  const cli=parseProductionCli(['bun','scripts/microbot-production.ts','BoneToPick','strip:swamp-toad','MAX_MAKE=2','CAP=1500','MEMBERS=1','ORDER_MODE=best-effort']);
  expect(cli.account).toBe('BoneToPick');
  expect(cli.recipe.name).toBe('strip:swamp-toad');

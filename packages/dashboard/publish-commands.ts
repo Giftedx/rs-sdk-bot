@@ -3,13 +3,13 @@
 // .practice/stop-swarm), swarm.json under .practice/live's plan-write lock, or Brain operator commands
 // (.practice/live/operator-commands/). The main account and protectedClock campaigns are never targets.
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { withPlanWrite, atomicJson } from '../core/src/plan-lock';
 import { renameRetry } from '../core/src/status';
 import { findStopFile, fleetStateFile, listStopEntries, liveRoot, operatorCommandsDir, practiceRoot, stopFilePaths } from '../core/src/practice-paths';
 import { mySide } from '../core/src/fleet';
+import { readActivityView } from '../brain/src/activity-view';
 import {
  ACCOUNT_ROLES,
  isCampaignState,
@@ -23,10 +23,6 @@ import {
 } from '../brain/src/contracts';
 import { MAIN_ACCOUNT } from './publish-relay';
 
-const require = createRequire(import.meta.url);
-function loadActivityCatalog(root: string): { has: (id: string) => boolean } {
- return (require('../brain/src/catalog') as typeof import('../brain/src/catalog')).defaultActivityCatalog(root);
-}
 export const NAME_RE = /^[A-Za-z0-9]{1,12}$/;
 export const OVERRIDE_ROLES = ACCOUNT_ROLES.filter((role): role is Exclude<AccountRole, 'main'> => role !== 'main');
 
@@ -388,8 +384,10 @@ export async function applyCommand(cmd: Command, ctx: ApplyContext): Promise<Out
    return { status: 'request-recorded', note: `row ${id} in ${REQUEST_FILE}` };
   }
   case 'override-account': {
-   if (cmd.activityId !== undefined && cmd.activityId !== null && !loadActivityCatalog(ctx.root).has(cmd.activityId)) {
-    return { status: 'refused', note: `unknown activity "${cmd.activityId}"` };
+   if (cmd.activityId != null) {
+    const known = readActivityView(ctx.root);
+    if (!known.length) return { status: 'refused', note: 'the swarm controller has written no activities yet' };
+    if (!known.some(a => a.id === cmd.activityId)) return { status: 'refused', note: `unknown activity "${cmd.activityId}"` };
    }
    const mins = cmd.durationMin ?? 30;
    const err = enqueueBrainCommand(ctx.root, {
