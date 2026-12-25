@@ -4077,6 +4077,38 @@ test('leaveLighthouse waits out the 1-tick teleport at (2509,3636) after inPreHo
     }
 });
 
+test('a stop on the basalt rocks goes on from that rock: south to the shore, or north to the lighthouse', async () => {
+    const { crossBasaltRocks, leaveLighthouse } = await import('../src/quest/sweep-travel');
+    const jumps: Record<number, [number, number]> = { 4553: [2522, 3599], 4551: [2522, 3594], 4554: [2515, 3611], 4556: [2514, 3616], 4558: [2514, 3620] };
+    for (const [way, clicks] of [['south', [4553, 4551]], ['north', [4554, 4556, 4558]]] as const) {
+        let tick = 0;
+        const callbacks = new Set<() => void>();
+        const player = { worldX: 2519, worldZ: 3609, level: 0 };
+        const sent: number[] = [];
+        const act = async (id: number) => { sent.push(id); [player.worldX, player.worldZ] = jumps[id]!; return { success: true }; };
+        const s = {
+            tick: () => tick,
+            onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+            client: {},
+            bot: { interactLoc: (l: { id: number }) => act(l.id) },
+            sdk: { getState: () => ({ tick, player: { ...player }, nearbyLocs: [], nearbyNpcs: [], gameMessages: [], inventory: [], equipment: [], skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99 }] }), getInventory: () => [], getEquipment: () => [] },
+            direct: async (a: any) => {
+                if (a.type === 'interactLoc') return act(a.locId);
+                if (a.type === 'walkTo') { player.worldX = a.x; player.worldZ = a.z; }
+                return { success: true };
+            },
+            ended: new Promise(() => {}),
+        } as any;
+        const stop = startTickPump(() => { tick++; for (const cb of callbacks) cb(); });
+        try {
+            if (way === 'south') expect(await leaveLighthouse(s)).toEqual({ ok: true });
+            else await crossBasaltRocks(s, { route: () => { throw Error('no far walk from a rock'); } } as any, { x: 2506, z: 3633 });
+        } finally { stop(); }
+        expect(sent).toEqual([...clicks]);
+        expect(way === 'south' ? player.worldZ <= 3594 : player.worldZ >= 3620).toBe(true);
+    }
+}, 30_000);
+
 test('trimUnder66TeleRunes trims optional laws for fishingcompo, vampire, and dig when live Law shelves are empty', async () => {
     const { trimUnder66TeleRunes } = await import('../src/quest/sweep');
     for (const q of ['fishingcompo', 'vampire', 'dig'] as const) {

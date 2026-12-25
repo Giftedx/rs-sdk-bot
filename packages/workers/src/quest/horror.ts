@@ -82,6 +82,10 @@ export const HORROR_BASALT_SOUTH: readonly BasaltRockStep[] = [
     [4551, 2522, 3597, (_x, z) => z <= 3594],
 ];
 
+/** On a rock between the shore north of the Barbarian Outpost and the lighthouse island (z 3619 and up). Only the jumps leave it. */
+export const onBasaltRocks = (p: { x: number; z: number; level: number } | undefined): boolean =>
+    !!p && p.level === 0 && p.x >= 2514 && p.x <= 2522 && p.z >= 3596 && p.z <= 3618;
+
 export const HORROR_BASALT_NORTH: readonly BasaltRockStep[] = [
     [4550, 2522, 3595, (_x, z) => z >= 3598],
     [4552, 2522, 3600, (_x, z) => z >= 3603],

@@ -27,7 +27,7 @@ import { loadTransports, type Account, type Tile, type World } from '../../../co
 import { executionContext } from '../../../../vendor/rs-sdk/sdk/execution-context';
 import type { clientReach } from '../../../core/src/reach';
 import { walkQuestCorridor } from './helpers';
-import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, OUTPOST_GATE, OUTPOST_PIPE } from './horror';
+import { barbarianOutpost, basaltJumpWaitTicks, HORROR_BASALT_NORTH, HORROR_BASALT_SOUTH, onBasaltRocks, OUTPOST_GATE, OUTPOST_PIPE, type BasaltRockStep } from './horror';
 import { druidBridgeJumpSettled } from './prep-utils';
 import { resolveCrossStrongholdGate, STRONGHOLD_GATE_REF, type GateDepsLike } from './runtime';
 import {
@@ -858,6 +858,10 @@ export async function leaveLighthouse(s: Session): Promise<{ ok: boolean; detail
     const pos = () => st()?.player;
     const p0 = pos();
     if (!p0) return { ok: true };
+    if (onBasaltRocks(atTile(s))) {
+        const fault = await jumpBasalt(s, HORROR_BASALT_SOUTH, (z) => z >= 3619);
+        return fault ? { ok: false, detail: fault } : { ok: true };
+    }
     const inPreCavern = (p: { level: number; worldX: number; worldZ: number }) =>
         p.level === 0 && p.worldX >= 2500 && p.worldX <= 2540 && p.worldZ >= 4625 && p.worldZ <= 4665;
     const inPreBasement = (p: { level: number; worldX: number; worldZ: number }) =>
@@ -963,19 +967,15 @@ export async function leaveBarbarianOutpost(s: Session, walker = () => sessionWa
     return pass(OUTPOST_GATE, { x: OUTPOST_GATE.x + 1, z: OUTPOST_GATE.z }, () => !barbarianOutpost(atTile(s)));
 }
 
-/** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
-export async function crossBasaltRocks(s: Session, world: World, start: { x: number; z: number }, reserve?: ReadonlyMap<number, number>): Promise<void> {
-    const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
-    if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
-    const deps = await sessionWalker(s);
+/** Jump the rocks that the account has not passed yet. The tide can sweep it back to the first one. Returns the fault. */
+async function jumpBasalt(s: Session, rocks: readonly BasaltRockStep[], sweptBack: (z: number) => boolean): Promise<string | undefined> {
     const st = () => s.sdk.getState() as any;
     const pos = () => st()?.player as { worldX: number; worldZ: number; level: number } | undefined;
-    const rocks = HORROR_BASALT_NORTH;
     const tideWatch = () => gameTextWatch(() => st()?.gameMessages, /tide sweeps you back/i);
     for (let i = 0, slips = 0; i < rocks.length; ) {
         const [id, x, z, landed] = rocks[i]!;
         const sweep0 = tideWatch();
-        const swept = () => i > 0 && ((pos()?.worldZ ?? 9999) <= 3596 || sweep0());
+        const swept = () => i > 0 && ((!!pos() && sweptBack(pos()!.worldZ)) || sweep0());
         for (let k = 0; k < 8 && !(pos() && landed(pos()!.worldX, pos()!.worldZ)) && !swept(); k++) {
             const p0 = pos();
             const loc = (st()?.nearbyLocs ?? []).find((l: any) => l.id === id && Math.abs(l.x - x) <= 1 && Math.abs(l.z - z) <= 1);
@@ -995,8 +995,20 @@ export async function crossBasaltRocks(s: Session, world: World, start: { x: num
             i = 0;
             continue;
         }
-        throw Error(`Horror basalt rock jump failed at ${x},${z}`);
+        return `Horror basalt rock jump failed at ${x},${z}`;
     }
+    return undefined;
+}
+
+/** Walk to the basalt rocks north of the Barbarian Outpost, jump them, and stop within 2 tiles of `start` on the lighthouse island. */
+export async function crossBasaltRocks(s: Session, world: World, start: { x: number; z: number }, reserve?: ReadonlyMap<number, number>): Promise<void> {
+    if (!onBasaltRocks(atTile(s))) {
+        const w = await walkFar(s, world, { x: 2522, z: 3594, level: 0 }, 150, { reserve });
+        if (!w.ok) throw Error(`Horror basalt rocks approach failed: ${w.reason} ${w.detail}`);
+    }
+    const deps = await sessionWalker(s);
+    const fault = await jumpBasalt(s, HORROR_BASALT_NORTH, (z) => z <= 3596);
+    if (fault) throw Error(fault);
     const r = await walkPath(deps, [{ x: start.x, z: start.z, tol: 2 }], { maxTicks: 80 });
     if (!r.ok) throw Error(`Horror lighthouse approach failed: ${r.detail}`);
 }
@@ -1971,11 +1983,12 @@ async function walkFarLegs(
         if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveMorytania failed' };
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
-    if (barbarianOutpost(curPos) && !barbarianOutpost(to)) {
+    const fenced = barbarianOutpost(curPos) ? leaveBarbarianOutpost : onBasaltRocks(curPos) ? leaveLighthouse : undefined;
+    if (fenced && !barbarianOutpost(to) && !onBasaltRocks(to)) {
         const routed = await router(to);
         if (routed.ok || stopped() || !/no route/i.test(routed.detail ?? '')) return routed;
-        const left = await leaveBarbarianOutpost(s);
-        if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? 'leaveBarbarianOutpost failed' };
+        const left = await fenced(s);
+        if (!left.ok || stopped()) return stopped() ? STOPPED : { ok: false, reason: 'transition', detail: left.detail ?? `${fenced.name} failed` };
         return walkFarLegs(s, world, to, legTimeoutTicks, signal, routerOverride, reserve);
     }
     if (curPos.level !== 0 && to.level === 0 && !crossesWilderness(curPos, to)) {
