@@ -12,10 +12,12 @@ const escapeText=(text:unknown)=>String(text).replaceAll('&','&amp;').replaceAll
 test('script search trims the query and keeps the count and empty state inside the refreshed list',()=>{
  const code=operations.slice(operations.indexOf(' function library(){'),operations.indexOf(' function transfers(){'));
  const capabilities=[{id:'cook',goal:'Cook sharks',consumer:'Food',entry:'scripts/cook.ts',files:[],checks:[]},{id:'mine',goal:'Mine ore',consumer:'Bars',entry:'scripts/mine.ts',files:[],checks:[]}];
- const html=(query:string)=>new Function('caps','tasks','libraryQuery','E','badge','button','age',code+';return library();')(()=>capabilities,()=>[],query,escapeText,()=>'',()=>'',String) as string;
+ const html=(query:string,limit=40)=>new Function('caps','tasks','libraryQuery','libraryLimit','nf','E','badge','button','age',code+';return library();')(()=>capabilities,()=>[],query,limit,String,escapeText,()=>'',(text:string)=>`<button>${text}</button>`,String) as string;
  const matched=html('  SHARK  '),refresh=matched.slice(matched.indexOf('id="op-library-list"'));
  expect(refresh).toContain('1 of 2 registered capabilities');expect(refresh).toContain('Cook sharks');expect(refresh).not.toContain('Mine ore');
  expect(html('no-match')).toContain('No scripts match your search.');
+ // A long list opens in parts, and its count still names all of it.
+ expect(html('',1)).toContain('2 of 2 registered capabilities');expect(html('',1)).toContain('<button>Show 1 more</button>');expect(html('',1)).not.toContain('Mine ore');expect(html('')).not.toContain('Show ');
 });
 
 test('Configuration keeps its trimmed plugin filter when a periodic render rebuilds the panel',()=>{
