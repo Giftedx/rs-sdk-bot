@@ -90,16 +90,25 @@
     /** The place of a run among all our finished runs, by score: "place 2 of 11 runs". */
     const placeOf = (race, r) => { if (race.visitor) return ''; const others = race.finished.filter(f => f.account !== r.account); return `place ${1 + others.filter(f => f.score < r.score).length} of ${others.length + 1} runs`; };
 
-    function stageCard(race, r) {
+    /** Playing time in words. A forecast misses by an hour or more, so from two hours on it names whole hours only. */
+    const about = (ticks, tickMs) => { const min = Math.max(1, Math.round(ticks * (tickMs || 400) / 60_000)); return min < 120 ? `${min} min` : `${Math.round(min / 60)} h`; };
+    /** The playing time to the forecast finish of the next board, of Overall and of the last board. */
+    function dueLine(r, tickMs) {
+        const due = r.splits.filter(s => s.state !== 'done' && s.ticks > r.clock).sort((a, b) => a.ticks - b.ticks);
+        const named = due.filter((s, i) => !i || s.id === 'overall' || i === due.length - 1);
+        return named.length ? `<div class="rc-then" title="Playing time from now to the forecast finish"><span>To go</span>${named.map(s => `<b>${esc(s.label)} ${about(s.ticks - r.clock, tickMs)}</b>`).join('')}</div>` : '';
+    }
+
+    function stageCard(race, r, tickMs) {
         const s = r.stage, waits = (r.waiting || []).map(w => `<p class="rc-wait">${esc(w)}</p>`).join('');
         if (r.state === 'done') return `<div class="rc-stage"><div class="rc-stage-top"><strong>All ${boards(r.splits.length)} done</strong>${r.score == null ? '' : `<span>${race.visitor ? esc(versus(r.delta, race.best?.account)) : placeOf(race, r)}</span>`}</div></div>`;
         if (race.visitor) return '';
-        if (!s) return `<div class="rc-stage"><div class="rc-stage-top"><strong>Between two stages</strong></div>${thenLine(r)}${waits}</div>`;
+        if (!s) return `<div class="rc-stage"><div class="rc-stage-top"><strong>Between two stages</strong></div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
         const over = s.planned != null && s.ticks > s.planned;
         const part = percent(s.ticks, s.planned || 0);
         return `<div class="rc-stage" title="${esc(s.detail)}"><div class="rc-stage-top"><strong>${esc(s.title)}</strong><span>stage ${s.place}/${s.of}</span></div>
 <div class="rc-bar${over ? ' over' : ''}" role="img" aria-label="${Math.round(part)}% of the usual ticks"><i style="width:${part.toFixed(1)}%"></i></div>
-<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? ` · <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of recent stage ticks with no action">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${waits}</div>`;
+<div class="rc-stage-foot"><span>${live(s.ticks, '')}${s.planned != null ? ' of ' + num(s.planned) : ''} ticks${over ? `, <b class="behind">${num(s.ticks - s.planned)} over the usual</b>` : s.planned > s.ticks ? `, ${about(s.planned - s.ticks, tickMs)} left` : ''}</span>${s.idlePct == null ? '' : `<span title="The share of recent stage ticks with no action">idle ${s.idlePct}%</span>`}</div>${thenLine(r)}${dueLine(r, tickMs)}${waits}</div>`;
     }
     const thenLine = r => r.next.length ? `<div class="rc-then"><span>Next</span>${r.next.map(n => `<b>${esc(n)}</b>`).join('')}</div>` : '';
 
@@ -132,6 +141,18 @@
 ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r.splits.length} board times${best && r.delta != null ? `, ${signed(r.delta)} against ${esc(best)}` : ''}"><i></i><span>Score</span><em class="${pace(r.delta)}">${signed(r.delta)}</em><b>${num(r.score)}</b></div>`}`;
     }
 
+    /** The plan rows that cost the run the most: the ticks over our best clean pass, times the boards that were open. */
+    const LOST_SHOWN = 5;
+    function lostList(race, r) {
+        const rows = (r.lost || []).slice(0, LOST_SHOWN);
+        if (!rows.length) return '';
+        // The best pass of every row, all together: what our own play already allows. The rest needs a better method.
+        const end = Math.max(...r.splits.map(s => s.ticks ?? 0)), gold = race.gold?.ticks;
+        return `<div class="rc-label"><span>Where the ticks went</span><span>cost to the score</span></div><ol class="rc-finished rc-lost">${rows.map(l =>
+            `<li><span title="${num(l.ticks)} ticks, our best clean pass is ${num(l.best)} by ${esc(l.bestBy)}">${esc(l.title)}<small>${num(l.ticks - l.best)} ticks over ${esc(l.bestBy)}, ${boards(l.open)} open</small></span><b>+${num(l.cost)}</b><i style="width:${(l.cost / rows[0].cost * 100).toFixed(1)}%"></i></li>`).join('')}</ol>${
+            gold && end ? `<p class="rc-gold">Our best pass of each row, all together: ${num(gold)} ticks. This run ${r.state === 'done' ? 'took' : 'heads for'} ${num(end)}.</p>` : ''}`;
+    }
+
     function finishedList(race, r) {
         const rows = race.finished.map(f => ({ name: f.account, score: f.score, self: false }));
         if (r?.score != null && !race.visitor) rows.push({ name: r.account, score: r.score, self: true, open: r.state !== 'done' });
@@ -148,6 +169,9 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
         return [...old, ...(race.faults || [])].map(n => `<p class="rc-note" role="status">${esc(n)}</p>`).join('');
     }
 
+    /** Why the run stands. The words of a stop file come without its path; the title keeps the path. */
+    const holdNote = r => r.note ? `<p class="rc-note" title="${esc(r.note)}">${esc(/^stop file \S+: "(.+)"$/.exec(r.note)?.[1] ?? r.note)}</p>` : '';
+
     function html(state, name) {
         const race = raceOf(state);
         if (!race) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
@@ -155,8 +179,8 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
         if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>The next run shows here when it starts.</p>${trackButton(state, null)}</div>${finishedList(race, null)}`;
         return `${notes(state)}${race.runs.length > 1 ? `<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>` : `<div class="rc-label rc-one"><b>${esc(r.account)}</b></div>`}
 ${headCard(race, r)}
-${r.note ? `<p class="rc-note">${esc(r.note)}</p>` : ''}${stageCard(race, r)}
-${splitTable(state, race, r)}${finishedList(race, r)}`;
+${holdNote(r)}${stageCard(race, r, state.world?.tickMs)}
+${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
     }
 
     /** Moves the clock, the stage ticks and the clock line on the page. `root` holds them, `now` is the server's time. */
