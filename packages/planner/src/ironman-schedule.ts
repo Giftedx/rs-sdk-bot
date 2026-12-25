@@ -1620,8 +1620,8 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
 /**
  * A change of rows that one account's order plays (ironman-seeds.json `cuts`). An order without cuts keeps every row, so a
  * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
- * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row shoots its
- * monkey and leaves the bow in the hand, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need a blade
+ * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row ends with a
+ * staff in the hand when the pack holds no blade, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need one
  * (hosted runs 51764164067 and 51764167670). Throne of Miscellania closes the row: with 1,920 coins in the pack and the bank
  * it spends them all on flowers, and Big Chompy Bird Hunting then has none for its feathers (stop tests of run 51782009217).
  */

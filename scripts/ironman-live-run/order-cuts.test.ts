@@ -130,8 +130,8 @@ describe('the cuts of an account order', () => {
         const cuts = ['trials-late', 'pirate-early'];
         expect(texts('qp-frem-ikov-misc', cuts).filter(t => t.includes('viking'))).toEqual([]);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
-        // Tai Bwo Wannai Trio leaves a bow in the hand, so the Trials open the row. The flowers of the Throne take the coins that
-        // the other quests leave.
+        // Tai Bwo Wannai Trio can end with a staff in the hand, so the Trials open the row. The flowers of the Throne take the
+        // coins that the other quests leave.
         expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc', 'prep.ts warhammer'].map(at)).toEqual([0, 1, ...[4, 3, 2, 1].map(n => mid.length - n)]);
         expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
         expect(lateQuests(NEXT, [])).toEqual([]);
