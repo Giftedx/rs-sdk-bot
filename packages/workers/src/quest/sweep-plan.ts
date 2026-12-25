@@ -535,12 +535,22 @@ export function mealPlan(
 // out too.
 export const NO_FIGHT_QUESTS: ReadonlySet<string> = new Set(['sheep', 'doric', 'imp', 'rj', 'elena']);
 
-/** Whether the pack holds too little of the food plan. With `mealsOptional` only the non-meal rows (potions) count. */
+/** Quests that an account with 99 hitpoints ends with 81 or more and no meal eaten (6 practice runs each: hosted runs
+ *  51787805757, 51788225798 and 51788850901). Demon Slayer stays out: Delrith left 63. */
+const LIGHT_DAMAGE_QUESTS: ReadonlySet<string> = new Set(['cog', 'prince', 'totem', 'hazeelcult', 'drunkmonk', 'sheepherder', 'fluffs', 'hunt', 'vampire']);
+
+/** Whether missing meals alone send the sweep to no bank: the bank trip for two salmon before Monk's Friend took 90 ticks.
+ *  A start more than 120 tiles away keeps the trip, because the bank pass plans the teleport there. */
+export function mealsOptional(quest: string, maxHp: number, hp: number, tilesToStart: number): boolean {
+    return NO_FIGHT_QUESTS.has(quest) || (LIGHT_DAMAGE_QUESTS.has(quest) && maxHp >= 90 && hp >= 80 && tilesToStart <= 120);
+}
+
+/** Whether the pack holds too little of the food plan. With `noMeals` only the non-meal rows (potions) count. */
 export function foodShort(
     food: ReadonlyMap<number, number>,
     pack: readonly Item[],
     need: ReadonlyMap<number, number> = new Map(),
-    mealsOptional = false,
+    noMeals = false,
 ): boolean {
     let meals = 0;
     let nonMeals: Map<number, number> | undefined;
@@ -558,7 +568,7 @@ export function foodShort(
         const s = countItems(pack, id) - (need.get(id) ?? 0);
         if (s > 0) held += s;
     }
-    return (!mealsOptional && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
+    return (!noMeals && held < meals) || (!!nonMeals && plan(nonMeals, pack, []).missing.length > 0);
 }
 
 // A tool that a gather uses and keeps (including the melee weapon selected for a kill) and that the quest

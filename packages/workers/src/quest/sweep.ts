@@ -111,7 +111,7 @@ import {
     heckelDustNeed,
     ikovExcessMeals,
     itemIdOf,
-    NO_FIGHT_QUESTS,
+    mealsOptional,
     emptyShopIds,
     emptySteps,
     gatherSeller,
@@ -2052,7 +2052,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             fireKit([]).some((i) => !i.required && !s.sdk.getEquipment().some((e) => e.id === i.id)) ||
             heldMissing().length ||
             plan(need, pack(), []).missing.length ||
-            foodShort(food, pack(), need, NO_FIGHT_QUESTS.has(quest)) ||
+            foodShort(food, pack(), need, mealsOptional(quest, skill('Hitpoints'), st()?.player?.hp ?? 0, travelDistance(here(), preset.position as Tile))) ||
             startLawsShort(quest, skill('Magic'), pack()) ||
             questSkillTraining(quest, skill)
         ) {

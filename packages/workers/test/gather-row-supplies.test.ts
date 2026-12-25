@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { spawnGatherHow } from '../src/gather/foraging';
-import { foodShort, NO_FIGHT_QUESTS, QUEST_FIGHT_DAMAGE } from '../src/quest/sweep-plan';
+import { foodShort, mealsOptional, NO_FIGHT_QUESTS, QUEST_FIGHT_DAMAGE } from '../src/quest/sweep-plan';
 import { REPO_ROOT } from '../src/quest/types';
 
 const pack = (rows: [number, number][]) => rows.map(([id, count]) => ({ id, count }));
@@ -39,6 +39,15 @@ describe('a no-fight quest walks to no bank for optional meals alone', () => {
             const src = readFileSync(resolve(REPO_ROOT, 'scripts', 'generated', `quest-${q}.ts`), 'utf8');
             expect(src).not.toMatch(/attackNpc|\.attack\(|\bkill\(|\bfight|['"]attack['"]|Attack-/i);
         }
+    });
+
+    test('99 hitpoints make the meals of a quest with little damage optional', () => {
+        expect(mealsOptional('drunkmonk', 99, 99, 62)).toBe(true);
+        expect(mealsOptional('hazeelcult', 99, 99, 208)).toBe(false);
+        expect(mealsOptional('drunkmonk', 99, 60, 62)).toBe(false);
+        expect(mealsOptional('drunkmonk', 50, 50, 62)).toBe(false);
+        expect(mealsOptional('sheep', 10, 10, 400)).toBe(true);
+        for (const q of ['demon', 'hauntedmine', 'fenk', 'tbwt']) expect(mealsOptional(q, 99, 99, 0)).toBe(false);
     });
 
     test('with meals optional, a pack with no meals is not short; a missing potion still is', () => {
