@@ -3,7 +3,13 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { cairnClimbState, onCairnIsle, tbwtMeleeChoice } from './quest-tbwt';
+import { cairnClimbState, onCairnIsle, tbwtKeepsKnife, tbwtMeleeChoice } from './quest-tbwt';
+
+test('the knife that sliced the banana stays in a pack with room', () => {
+    // Practice run 51796739570, seed 9: 23 items after the slice, 23 at most later.
+    expect(tbwtKeepsKnife(23)).toBe(true);
+    expect(tbwtKeepsKnife(25)).toBe(false);
+});
 
 test('the jogre cave climb needs the message and an observed surface position',async()=>{
  let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
