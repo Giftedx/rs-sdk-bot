@@ -67,8 +67,11 @@ export function seedRouteCaches(from:string,to:string,dry=false,live=false):[str
     });
 }
 
+// The SDK checkout writes 14,680 files. With workers=0 git writes them with one worker for each CPU core, as in CI.
+export const SDK_CHECKOUT=['git','-c','checkout.workers=0','submodule','update','--init'] as const;
+
 /** Runs the worktree setup CLI steps and returns the process exit code (0 ready, 1 failed, 2 bad options). */
-export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),root=resolve(import.meta.dir,'../../..')):number{
+export async function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),root=resolve(import.meta.dir,'../../..')):Promise<number>{
     const flags=new Set(argv),dry=flags.has('--check');
     const unknown=[...flags].filter(f=>!['--bench','--reset-vendor','--check'].includes(f));
     if(unknown.length){console.error('worktree-setup: unknown option '+unknown.join(' '));return 2;}
@@ -76,11 +79,14 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
     const ok=(cwd:string,cmd:string[])=>run(cwd,cmd).exitCode===0;
     let failed=false;
     const step=(name:string,state:string)=>console.log(`worktree-setup: ${name}: ${state}`);
+    const report=(name:string,cmd:string[],exitCode:number|null,stderr:string)=>{
+        if(exitCode===0){step(name,'done');return true;}
+        step(name,'FAILED: '+cmd.join(' ')+'\n'+stderr.trim().split('\n').slice(-6).join('\n'));failed=true;return false;
+    };
     const act=(name:string,cwd:string,cmd:string[])=>{
         if(dry){step(name,'would run '+cmd.join(' '));return true;}
         const r=run(cwd,cmd);
-        if(r.exitCode===0){step(name,'done');return true;}
-        step(name,'FAILED: '+cmd.join(' ')+'\n'+r.stderr.toString().trim().split('\n').slice(-6).join('\n'));failed=true;return false;
+        return report(name,cmd,r.exitCode,r.stderr.toString());
     };
     const vendor=join(root,'vendor','rs-sdk'),patch=join(root,'patches','rs-sdk-working.patch');
     const main=dirname(resolve(root,run(root,['git','rev-parse','--git-common-dir']).stdout.toString().trim()));
@@ -99,15 +105,15 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
                 // A failed transition must never restore tracked files or apply a patch to the previous SDK.
                 if(!act('SDK URL',root,['git','submodule','sync','--','vendor/rs-sdk']))return 1;
                 if(ok(vendor,['git','checkout','--detach',pinnedSha]))step('submodule',`reset to ${pinnedSha.slice(0,12)}`);
-                else if(!act('submodule',root,['git','submodule','update','--init','--','vendor/rs-sdk']))return 1;
+                else if(!act('submodule',root,[...SDK_CHECKOUT,'--','vendor/rs-sdk']))return 1;
             }
         }else step('submodule','present');
     }
     else{
         const reference=join(main,'vendor','rs-sdk');
-        const withReference=resolve(main)!==resolve(root)&&existsSync(join(reference,'package.json'))&&!dry&&ok(root,['git','submodule','update','--init','--reference',reference,'vendor/rs-sdk']);
+        const withReference=resolve(main)!==resolve(root)&&existsSync(join(reference,'package.json'))&&!dry&&ok(root,[...SDK_CHECKOUT,'--reference',reference,'vendor/rs-sdk']);
         if(withReference)step('submodule','done, from the main checkout');
-        else act('submodule',root,['git','submodule','update','--init','--depth','1','vendor/rs-sdk']);
+        else act('submodule',root,[...SDK_CHECKOUT,'--depth','1','vendor/rs-sdk']);
     }
 
     if(failed)return 1;
@@ -125,20 +131,24 @@ export function runWorktreeSetup(argv:readonly string[]=process.argv.slice(2),ro
         }
     }else if(dry)step('SDK patch','would check after the submodule step');
 
-    // 3. The installs. The root packages go in this worktree itself: a worktree under the main checkout can resolve the
-    // packages of the main checkout, but the gate needs node_modules in the checkout that it tests (scripts/ci-gate.ts).
-    if(existsSync(join(root,'node_modules','typescript')))step('root packages','present');
-    else act('root packages',root,['bun','install','--frozen-lockfile']);
-    const installs:[string,string,string[]][]=[
-        ['SDK packages',vendor,['bun','install','--frozen-lockfile','--production']],
-        ['web client packages',join(vendor,'server','webclient'),['bun','install','--frozen-lockfile']],
-        ...(flags.has('--bench')?[['engine packages',join(vendor,'server','engine'),['bun','install','--frozen-lockfile']] as [string,string,string[]]]:[]),
+    // 3. The installs, all at once. The root packages go in this worktree itself: a worktree under the main checkout can
+    // resolve the packages of the main checkout, but the gate needs node_modules in the checkout that it tests
+    // (scripts/ci-gate.ts).
+    const installs:[string,string,string[],string][]=[
+        ['root packages',root,['bun','install','--frozen-lockfile'],'node_modules/typescript'],
+        ['SDK packages',vendor,['bun','install','--frozen-lockfile','--production'],'node_modules'],
+        ['web client packages',join(vendor,'server','webclient'),['bun','install','--frozen-lockfile'],'node_modules'],
+        ...(flags.has('--bench')?[['engine packages',join(vendor,'server','engine'),['bun','install','--frozen-lockfile'],'node_modules'] as [string,string,string[],string]]:[]),
     ];
-    for(const [name,cwd,cmd] of installs){
-        if(existsSync(join(cwd,'node_modules')))step(name,'present');
+    await Promise.all(installs.map(async([name,cwd,cmd,made])=>{
+        if(existsSync(join(cwd,made)))step(name,'present');
         else if(!existsSync(cwd)){step(name,dry?'would install after the submodule step':'FAILED: '+cwd+' is missing');if(!dry)failed=true;}
-        else act(name,cwd,cmd);
-    }
+        else if(dry)step(name,'would run '+cmd.join(' '));
+        else{
+            const p=Bun.spawn(cmd,{cwd,stdout:'ignore',stderr:'pipe',windowsHide:true}),stderr=await new Response(p.stderr).text();
+            report(name,cmd,await p.exited,stderr);
+        }
+    }));
 
     // 4. The owner's hook switch (disableAllHooks) of the main checkout's .claude/settings.local.json.
     if(resolve(main)===resolve(root))step('hook switch','main checkout, nothing to copy');

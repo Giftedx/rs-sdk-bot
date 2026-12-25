@@ -13,7 +13,7 @@ import { isLocalServer } from '../../core/src/localserver';
 import { gameDialAddress } from '../../core/src/websocket-proxy';
 import { dashboardDir, shellFiles, DEMO, getMapBytes, liveAccounts, PAGE_FILE, remoteNames, root } from './config';
 import { gearCatalogResponse } from './market';
-import { clients, current, FIRST_STATE_MAX_AGE_MS, getLatest, maybeScanProcs, scanProcs, viewerTimings } from './state';
+import { clients, current, FIRST_STATE_MAX_AGE_MS, getLatest, maybeScanProcs, scanProcs } from './state';
 import { lookupPlayer, recapCache, roster, world } from './world';
 
 const operatorControl=createOperatorControl({root,readOnly:process.env.DASH_READ_ONLY==='1'});
@@ -34,7 +34,7 @@ function pageHeaders(): Record<string, string> {
     }
     return pageHeadersCache.headers;
 }
-const POST_ROUTES = new Set(['/api/control', '/api/viewer-timing']);
+const POST_ROUTES = new Set(['/api/control']);
 const SAFE_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' };
 function safe(res: Response): Response {
     for (const [name, value] of Object.entries(SAFE_HEADERS)) if (!res.headers.has(name)) res.headers.set(name, value);
@@ -179,23 +179,6 @@ export function createFetchHandler(deps: FetchHandlerDeps = {}) {
             return new Response(viewerIndexHtml(url.searchParams.get('client')==='1'),{headers:{...VIEWER_ISO,'content-type':'text/html;charset=utf-8','cache-control':'no-store'}});
         }
         const asset=viewerAsset(url.pathname);if(asset)return asset;
-        // The page relays the 3D viewer's follow-change timings (time until the destination is loaded).
-        if (url.pathname === '/api/viewer-timing' && req.method === 'POST') {
-            if (!local) return new Response('forbidden', { status: 403 });
-            const origin = req.headers.get('origin');
-            if (!origin || origin !== url.origin) return new Response('forbidden', { status: 403 });
-            if (!req.headers.get('content-type')?.toLowerCase().startsWith('application/json')) return new Response('unsupported media type', { status: 415 });
-            return req.text().then((raw) => {
-                if (raw.length > 4096) return new Response('too large', { status: 413 });
-                const t = JSON.parse(raw) as any;
-                const nn = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.trunc(v) : 0;
-                if (t && typeof t.ms === 'number' && Number.isFinite(t.ms) && t.ms >= 0) {
-                    viewerTimings.unshift({ at: Date.now(), mode: String(t.mode ?? '').slice(0, 24), ms: t.ms, tiles: nn(t.tiles), frames: nn(t.frames), blankFrames: nn(t.blankFrames), holdFrames: nn(t.holdFrames) });
-                    viewerTimings.length = Math.min(viewerTimings.length, 40);
-                }
-                return new Response('ok');
-            }).catch(() => new Response('bad', { status: 400 }));
-        }
         if (url.pathname === '/api/state') {
             if (local) checkProcs();
             const body = readCurrent();

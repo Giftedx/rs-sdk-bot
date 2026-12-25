@@ -143,11 +143,11 @@ test('a helper bot in the same log starts no session of the account', () => {
 
 test('the clock at an earlier time is never above the ticks that can have passed', () => {
     const starts = [{ at: 1000, clock: 0 }, { at: 101_000, clock: 200 }];
-    expect(loggedAt(starts, 500, 400, 900)).toBe(0);
-    expect(loggedAt(starts, 41_000, 400, 900)).toBe(100);
-    expect(loggedAt(starts, 99_000, 400, 900)).toBe(200);
-    expect(loggedAt(starts, 141_000, 400, 900)).toBe(300);
-    expect(loggedAt(starts, 9_000_000, 400, 900)).toBe(900);
+    expect(loggedAt(starts, 500, 900)).toBe(0);
+    expect(loggedAt(starts, 41_000, 900)).toBe(100);
+    expect(loggedAt(starts, 99_000, 900)).toBe(200);
+    expect(loggedAt(starts, 141_000, 900)).toBe(300);
+    expect(loggedAt(starts, 9_000_000, 900)).toBe(900);
 });
 
 test('stages that share a session lose no ticks between their logs, in the order they were played', () => {
@@ -277,17 +277,18 @@ test('readRace joins the job, the passed rows, the logs of all stages and the re
 /**
  * A run of a fake checkout. `stages` are its stages in the order played, one each hour; the last one runs when `running`
  * is set. A stage has its own log lines, or no log at all (null), else it takes 300 ticks of one session. `boards` are
- * its hiscore rows: a level and a time.
+ * its hiscore rows: a level and a time. `session` is the last session of its status file: its ticks and its milliseconds.
+ * `rest` is the number of minutes that its last stage still waits logged out for runite.
  */
-interface FakeRun { account: string; stages: { row: string; state?: object; log?: string[] | null; failed?: boolean }[]; running?: boolean; swarmLog?: string[]; boards?: Record<string, [level: number, ticks: number]> }
+interface FakeRun { account: string; stages: { row: string; state?: object; log?: string[] | null; failed?: boolean }[]; running?: boolean; swarmLog?: string[]; session?: [ticks: number, ms: number]; rest?: number; boards?: Record<string, [level: number, ticks: number]> }
 function withRuns<T>(runs: FakeRun[], use: (race: Race) => T): T {
     const root = mkdtempSync(join(tmpdir(), 'race-'));
     try {
-        const live = join(root, '.practice', 'ironman-live-run'), hiscores = join(root, '.practice', 'live', 'specialist-launch'), swarmLogs = join(root, '.practice', 'swarm-logs');
+        const live = join(root, '.practice', 'ironman-live-run'), hiscores = join(root, '.practice', 'live', 'specialist-launch'), swarmLogs = join(root, '.practice', 'swarm-logs'), sessions = join(root, '.practice', 'live', 'status'), rests = join(root, '.practice', 'live', 'site-wait');
         const now = 1_800_000_000_000;
-        for (const d of [hiscores, swarmLogs]) mkdirSync(d, { recursive: true });
+        for (const d of [hiscores, swarmLogs, sessions, rests]) mkdirSync(d, { recursive: true });
         writeFileSync(join(root, 'swarm.json'), JSON.stringify({ jobs: runs.map(({ account }) => ({ account, script: RUNNER_SCRIPT, enabled: true, args: ['--account', account] })) }));
-        for (const { account, stages, running, swarmLog } of runs) {
+        for (const { account, stages, running, swarmLog, session, rest } of runs) {
             const logs = join(live, 'logs', account), time = (i: number, minutes = 0) => new Date(now - (stages.length - i) * 3_600_000 + minutes * 60_000).toISOString();
             const id = (i: number) => `plan-${String(i + 1).padStart(2, '0')}-${stages[i]!.row}`;
             mkdirSync(logs, { recursive: true });
@@ -295,6 +296,8 @@ function withRuns<T>(runs: FakeRun[], use: (race: Race) => T): T {
                 ? { status: s.failed ? 'failed' : 'running', startedAt: time(i) } : { status: 'passed', startedAt: time(i), finishedAt: time(i, 10), ...(s.state ? { receipt: { state: s.state } } : {}) }])) }));
             for (const [i, s] of stages.entries()) if (s.log !== null) writeFileSync(join(logs, `${id(i)}.log`), [`=== [${time(i)}] START ${id(i)} account=${account} ===`, ...s.log ?? [...i ? [] : ['START 1 1 0'], health(300 * i + 1), health(300 * (i + 1))], ''].join('\n'));
             writeFileSync(join(swarmLogs, `${account}.log`), (swarmLog ?? []).join('\n'));
+            if (rest) writeFileSync(join(rests, `${account.toLowerCase()}.json`), JSON.stringify({ stage: id(stages.length - 1), result: 'RESULT fail runite: depleted after 0t wait_offline=1557 contested site=heroes-runite', untilMs: now + rest * 60_000 }));
+            if (session) writeFileSync(join(sessions, `${account}.json`), JSON.stringify({ at: now, started: now - session[1], tick: session[0], result: '' }));
         }
         const boards = ironmanBoards().map(b => ({ board: b.board, category: b.category, rows: runs.flatMap(r => r.boards?.[b.board] ? [{ name: r.account.toLowerCase(), rank: 1, level: r.boards[b.board]![0], ticks: r.boards[b.board]![1] }] : []) }));
         writeFileSync(join(hiscores, IRONMAN_HISCORES_FILE), JSON.stringify({ takenAt: new Date(now).toISOString(), boards }));
@@ -311,6 +314,22 @@ test('Herblore 99 on the receipt of Legends\' Quest is a finished board there, a
     withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: 'legends-quest', state: state(full) }, { row: plan, state: state(full + 5) }], { boards: { Herblore: [97, 100] } },
         race => expect(splitOf(race, 'herblore')).toMatchObject({ state: 'done', ticks: 600 }));
     withRun('RaceTest', [{ row: 'cooks-assistant', state: state(5) }, { row: plan, state: state(full - 1) }], {}, race => expect(splitOf(race, 'herblore').state).not.toBe('done'));
+});
+
+test('a run that rests logged out for a contested place says why and until when', () => {
+    const stages = [{ row: 'cooks-assistant' }, { row: 'rune-axe' }], now = new Date(1_800_000_000_000 + 9 * 60_000).toISOString().slice(11, 16);
+    withRun('RaceTest', stages, { running: true, rest: 9 }, race => {
+        expect(race.runs[0]!.waiting).toEqual([`Logged out on purpose until ${now} UTC. It waits for runite ore, and the clock stands.`]);
+        expect(raceText(race)).toContain('It waits for runite ore');
+    });
+    // The rest is over, or it belongs to another stage: the record says nothing.
+    withRun('RaceTest', stages, { running: true, rest: -1 }, race => expect(race.runs[0]!.waiting).toEqual([]));
+});
+
+test('a session of one tick took 21 s to log in, and that time adds no tick to the clock', () => {
+    const stages = ['cooks-assistant', 'witchs-house', 'druidic-ritual', 'family-crest'].map(row => ({ row }));
+    // The newest hiscore time is 1,150, and the logs hold 1,200 ticks: none is missing.
+    withRun('RaceTest', stages, { session: [1, 21_420], boards: { Cooking: [50, 1_150] } }, race => expect(race.runs[0]!.clock).toBe(1_200));
 });
 
 test('the rune axe is not the next row while the runner holds it, and it waits in words when other players hold the rocks', () => {

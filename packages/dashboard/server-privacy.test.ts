@@ -50,7 +50,6 @@ function sampleOwnerState(over: Record<string, unknown> = {}, now = 1_700_000_00
         requests: [{ id: 'req-1', text: 'Move Haggis to haggis_1 spot' }],
         prs: [{ number: 1, title: 'Fix Haggis2 route', headRefName: 'fix/haggis_1-route' }],
         sys: { freeGB: 12, totalGB: 32, procs: [{ pid: 42, script: 'haggis_1.ts', mb: 512, accounts: [MAIN] }] },
-        mainPlan: { source: 'packages/dashboard/haggis-plan.json', boards: [] },
         results: [{ at: now - 500, name: MAIN, ok: true, goal: 'haggis_1', text: 'ok' }],
         events: [{ at: now - 500, name: MAIN, text: 'Secret Haggis event' }],
         alerts: [{ name: MAIN, text: 'Secret Haggis2 alert' }],
@@ -126,7 +125,6 @@ test('createFetchHandler projects non-loopback /api/state and /events through pu
         expect(pubJson.requests).toBeUndefined();
         expect(pubJson.prs).toBeUndefined();
         expect(pubJson.sys).toBeUndefined();
-        expect(pubJson.mainPlan).toBeUndefined();
         const pubTag = pubRes.headers.get('etag');
         expect(pubTag).toBeTruthy();
         expect(pubTag).not.toBe(ownerTag);
@@ -326,8 +324,8 @@ test('a loopback peer under a foreign Host (DNS rebinding) gets the public view,
     await reader.cancel();
     expect(first).toContain('"public"');
 
-    const timing = await fetch(new Request('http://evil.example:3100/api/viewer-timing', { method: 'POST', headers: { origin: 'http://evil.example:3100', 'content-type': 'application/json' }, body: '{"ms":1}' }), loopbackServer);
-    expect(timing.status).toBe(403);
+    const post = await fetch(new Request('http://evil.example:3100/api/control', { method: 'POST', headers: { origin: 'http://evil.example:3100', 'content-type': 'application/json' }, body: '{}' }), loopbackServer);
+    expect(post.status).toBe(403);
 });
 
 test('/api/player refuses cross-site requests before queueing a lookup', async () => {

@@ -1,11 +1,13 @@
+import {deflateSync} from 'node:zlib';
 import {afterAll,beforeAll,describe,expect,test} from 'bun:test';
 import {createHash,randomBytes} from 'node:crypto';
-import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlinkSync,unlinkSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync,mkdtempSync,readdirSync,rmSync,rmdirSync,symlinkSync,unlinkSync,utimesSync,writeFileSync,cpSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {NAMES} from '../core/src/names';
-import {checkPages,clearStaleGitIndexLock,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {checkPages,clearStaleGitIndexLock,eachPart,ensureDashboardWith,IMPORT_PAGE_FILES,isRepoPrivate,ourNamesFile,pageHash,PAGES_CHECK_MS,pushAuditedSite,pushPublicCommit,pushSingleCommit,resolveGitDir,run,sitePushAt,STALE_INDEX_LOCK_MS,verifyStaticBundle,watchPush} from './publish';
+import {clearDeadMaintenanceLock,MAINTENANCE_LOCK_MS,PACK_BATCH,packLooseObjects} from './publish';
 import {publicView} from './publish-relay';
 
 const dashDir=fileURLToPath(new URL('.',import.meta.url));
@@ -473,6 +475,14 @@ test('pushSingleCommit refreshes the author timestamp when amending an older com
  await unwrap(pushSingleCommitRunP);
 },15_000);
 
+test('a private push that fails does not hold back the public page, and its cause is still reported',async()=>{
+ const ran:string[]=[],part=(name:string,note:string)=>async()=>{ran.push(name);return note;},failed=(name:string,cause:string)=>async()=>{ran.push(name);throw Error(cause);};
+ expect(await eachPart({data:failed('data','push data: git push stopped after 120 s'),site:part('site',' site=pushed')})).toEqual({note:' data=failed site=pushed',fault:'data: push data: git push stopped after 120 s'});
+ expect(ran).toEqual(['data','site']);
+ expect(await eachPart({data:part('data',' data=pushed'),site:part('site',' site=pushed')})).toEqual({note:' data=pushed site=pushed',fault:''});
+ expect((await eachPart({data:failed('data','one'),site:failed('site','two')})).fault).toBe('data: one; site: two');
+});
+
 test('pushSingleCommit for data fails closed unless repository is verified private',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'fleet-priv-'));
  try{
@@ -535,6 +545,51 @@ test('clearStaleGitIndexLock removes stale or empty index.lock in repos and work
   expect(clearStaleGitIndexLock(wt,{now:now+STALE_INDEX_LOCK_MS+1000,isGitRunning:()=>false,log:()=>{}})).toBe(true);
   expect(existsSync(wtLock)).toBe(false);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+describe('the packing of the publisher clone',()=>{
+ let dir:string,repo:string,lock:string;
+ const packs=()=>{const folder=join(repo,'.git','objects','pack');return existsSync(folder)?readdirSync(folder).filter(n=>n.endsWith('.pack')).length:0;};
+ const age=(ms:number)=>{writeFileSync(lock,'');const at=new Date(Date.now()-ms);utimesSync(lock,at,at);};
+ beforeAll(()=>{
+  dir=mkdtempSync(join(tmpdir(),'dash-pack-'));repo=join(dir,'repo');lock=join(repo,'.git','objects','maintenance.lock');
+  const init=Bun.spawnSync(['git','init','-q',repo],{stdout:'ignore',stderr:'pipe',windowsHide:true});
+  if(init.exitCode!==0)throw Error(init.stderr.toString());
+  // The test writes the loose objects itself, because git needs seconds to add and push so many on a loaded Windows runner.
+  for(let i=0;i<PACK_BATCH+20;i++){
+   const text=Buffer.from(`file ${i}`),raw=Buffer.concat([Buffer.from(`blob ${text.length}`),Buffer.alloc(1),text]);
+   const id=createHash('sha1').update(raw).digest('hex'),folder=join(repo,'.git','objects',id.slice(0,2));
+   mkdirSync(folder,{recursive:true});writeFileSync(join(folder,id.slice(2)),deflateSync(raw));
+  }
+ });
+ afterAll(()=>{rmSync(dir,{recursive:true,force:true});});
+
+ test('each command of the publisher tells git not to clean by itself',async()=>{
+  // With this setting, git starts no cleaning after a commit, a fetch or a pull.
+  expect(await run(['git','config','--get','maintenance.auto'],dir)).toEqual({ok:true,out:'false'});
+ });
+ test('a fresh lock blocks the packing and stays',async()=>{
+  age(10_000);
+  expect(await packLooseObjects(repo)).toBe('blocked');
+  expect(existsSync(lock)).toBe(true);
+  expect(packs()).toBe(0);
+ });
+ test('a lock older than an hour goes, with one log line, and the batch is packed',async()=>{
+  age(MAINTENANCE_LOCK_MS+60_000);
+  const lines:string[]=[];
+  expect(clearDeadMaintenanceLock(repo,{log:l=>lines.push(l)})).toBe(true);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toContain('maintenance.lock');
+  expect(await packLooseObjects(repo)).toBe('');
+  expect(packs()).toBe(1);
+  expect(existsSync(lock)).toBe(false);
+ });
+ test('a run that the limit stops leaves no lock',async()=>{
+  // The test kills no git: Windows can hold the folder of a killed process, and then afterAll cannot delete it.
+  const stopped=async()=>{writeFileSync(lock,'');return {ok:false,out:'git maintenance stopped'};};
+  expect(await packLooseObjects(repo,undefined,stopped)).toBe('stopped');
+  expect(existsSync(lock)).toBe(false);
+ });
 });
 
 test('ensureDashboardWith retries once after a timeout before spawning and spawns immediately on ECONNREFUSED',async()=>{

@@ -1,11 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { productionReview } from '../../collection';
 import { createOpenFleetOrderReader } from '../../fleet-order-reader';
 import { fleetSidesView } from '../../fleet-view';
 import { COMBAT_READY_WASTE_PCT } from '../../../core/src/ledger';
-import { isLocalServer } from '../../../core/src/localserver';
-import { BANKER, every, FILES, MAIN, placeOf, shortPhase, snapshotFiles, type Status } from '../config';
+import { BANKER, every, FILES, placeOf, snapshotFiles, type Status } from '../config';
 import { world } from '../world';
 import { type SwarmJob } from './plans';
 import { died, results } from './results';
@@ -109,23 +106,6 @@ function roleView(s: Status, job: SwarmJob | null, fresh: boolean, xpRate: numbe
 // Vault value over time (in memory, one point a minute) for the economy sparkline.
 const vaultTrend: { at: number; value: number; coins: number }[] = [];
 
-// Food chain card (research/food-chain.md): the newest fish cook, courier and gold farmers in the live status files
-// of the last 6 hours. A courier that last ran give-to-banker.ts with fish still counts as the courier.
-function foodChain(st: Map<string, Status>, now: number) {
-    const recent = [...st.values()].filter(s => now - s.at < 6 * 3_600_000 && !isLocalServer(s.server) && s.name !== MAIN);
-    const newest = (f: (s: Status) => boolean) => recent.filter(f).sort((a, b) => b.at - a.at)[0] ?? null;
-    const n = (l: any[] | null | undefined, re: RegExp) => (l ?? []).filter((i: any) => re.test(i?.name ?? '')).reduce((k: number, i: any) => k + i.count, 0);
-    const FISH = /^(trout|salmon)$/i, fresh = (s: Status) => now - s.at < 20_000;
-    const cook = newest(s => s.goal === 'fishcook.ts');
-    const courier = newest(s => s.goal === 'foodcourier.ts' || (s.goal === 'give-to-banker.ts' && /trout|salmon/i.test(String(s.phase ?? ''))));
-    if (!cook && !courier) return null;
-    const farmers = recent.filter(s => s.goal === 'goldfarm.ts' && fresh(s)).map(s => ({ name: s.name, fresh: true, food: foodOf(s.inventory), bankFood: foodOf(s.bank) }));
-    return {
-        cook: cook && { name: cook.name, fresh: fresh(cook), at: cook.at, cooked: n(cook.bank, FISH), pack: n(cook.inventory, FISH), raw: n(cook.inventory, /^raw (trout|salmon)$/i), level: (cook.skills ?? []).find((k: any) => k.name === 'Cooking')?.level ?? null },
-        courier: courier && { name: courier.name, fresh: fresh(courier), at: courier.at, fish: n(courier.inventory, FISH), place: placeOf(courier.pos), phase: shortPhase(String(courier.phase ?? '')) },
-        farmers,
-    };
-}
 
 let openFleetOrderReader: { fleetDir: string; reader: ReturnType<typeof createOpenFleetOrderReader> } | null = null;
 function readOpenFleetOrdersAndReceipts(now: number): { orders: any[]; receipts: any[] } {
@@ -258,7 +238,6 @@ function tickHealthView(bots: any[]) {
 export {
     alerts,
     fleetSides,
-    foodChain,
     roleView,
     tickHealthView,
     vaultTrend,

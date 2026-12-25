@@ -8,7 +8,7 @@ import { startPrayerGuard } from '../../core/src/prayer-guard';
 import { isInputDelayed, observeSpecialAttackInputDelay, PUNCTURE_ANIM_ID } from '../../core/src/sustain';
 import { onMorytaniaSurface } from '../src/quest/sweep-travel';
 import { nearestBanks } from '../src/quest/sweep-plan';
-import { FIRE_GIANT_ROOMS, planGamesNecklace, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
+import { FIRE_GIANT_ROOMS, planGamesNecklace, CHAELDAR_MIN_COINS, slayerCoinReserve, dagannothEatAt, dagannothExitWatch, dagannothFoodEnough, inBlackDemonRoom, slayerHandOver, slayerHpSpent, slayerSiteBox, slayerAltarDue, lostUnhitVictim, daggerCoins, lighthouseGuardDue, slayerLawOrder, canCastCamelot, affordableBottles, antidoteWithdrawals, spareForTask, taskKitBanked, dagannothSpare, daggerPoisonSlots, wantsDroppedScimitar, aggressiveFallbackStyle, ALL_SLAYER_CAMPS, dagannothFood, dagannothRestockDue, inLighthouseCavern, slayerFoodHeal, slayerCamp, STRONG_SLAYER_CAMPS, behindTaverleyDustyGate, canTeleportOutOfMorytania, chooseSlayerMaster, chooseSlayerAmulet, chooseSlayerWeaponUpgrade, crawlerPrayer, HELLHOUND_CHAMBERS, inLegendsBasement, inLegendsYard, inSlayerTowerUpper, inTaverleyDungeon, nextSlayerPatrolPoint, onWaterfallIsland, onWaterfallLedge, parseSlayerTrainingArgs, pickSlayerBoostPotion, readSlayerDialogue, readSlayerTask, rechargeSlayerPrayer, runSlayerTraining, runSlayerTrainingCli, sawPoisonMessage, sawTargetRefusalMessage, shouldBuyAdamantSword, shouldBuyTeleportRunes, shouldDropStalledSlayerTarget, shouldFireSlayerSpec, shouldLootSlayerLawRunes, shouldSkipSlayerTask, SLAYER_CAMPS, slayerCreditStalled, slayerGoal, slayerMinCoinReserve, slayerSpecBar, slayerStallBudget, slayerSupplies, slayerTarget, slayerTrainSkill, slayerWithdrawals, taverleyAntipoisonBudget, VANNAKA_CAMPS } from '../src/combat/slayer-training';
 import { pickBestAltar } from '../../core/src/altar-catalog';
 import { createWorld, type PathLength } from '../../core/src/world';
 import { amuletMenu } from '../src/bank-artisan/amulet-trip';
@@ -276,8 +276,8 @@ test('the antidote stock takes two bottles at most, and a banked task kit asks f
     for (const id of [229, 145, 4156, 954]) expect(spareForTask('hellhounds', id)).toBe(true);
     for (const id of [1590, 1540, 4155, 995, 563, 772, 329, 175]) expect(spareForTask('hellhounds', id)).toBe(false);
     expect(spareForTask('basilisks', 4156)).toBe(false);
-    expect(chooseSlayerMaster(500_000, true, 10_000)).toBe('chaeldar');
-    expect(chooseSlayerMaster(500_000, true, 1_000)).toBe('vannaka');
+    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS)).toBe('chaeldar');
+    expect(chooseSlayerMaster(500_000, true, CHAELDAR_MIN_COINS - 1)).toBe('vannaka');
     expect(taskKitBanked([{ id: 295, count: 1 }, { id: 179, count: 3 }], [{ id: 295, count: 1 }])).toBe(false);
 });
 
@@ -521,14 +521,15 @@ test('extra:slayer-crawlers-full needs 50 credits and buys only the uncovered do
         expect(walks).toBe(purchases.length);
         return purchases;
     };
-    expect(await supplies(50, [])).toEqual([5]);
-    expect(await supplies(50, [175, 175])).toEqual([3]);
-    expect(await supplies(50, [185, 179])).toEqual([3]);
+    expect(await supplies(50, [])).toEqual([3]);
+    expect(await supplies(85, [])).toEqual([5]); // Chaeldar's largest roll
+    expect(await supplies(50, [175, 175])).toEqual([1]);
+    expect(await supplies(50, [185, 179])).toEqual([1]);
     expect(await supplies(50, [181])).toEqual([]);
     expect(await supplies(12, [175, 177])).toEqual([]);
     expect(await supplies(1, [179])).toEqual([]);
     // A short shelf sells what it holds. An empty shelf stops the task.
-    expect(await supplies(50, [], 4)).toEqual([4]);
+    expect(await supplies(50, [], 2)).toEqual([2]);
     await expect(supplies(50, [176], 0)).rejects.toThrow('stock');
 });
 
@@ -691,6 +692,13 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldSkipSlayerTask('cockatrice', rich)).toBe(false);
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 4_000 })).toBe(true); // Mirror shield costs 5,000 gp (slayer.obj:864)
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 5_100 })).toBe(false);
+    // The laws of the row come before the shield: 56 owned laws of 77 leave 21 to buy at 240 coins, beside 3,300 for the next task.
+    expect(slayerCoinReserve(998_457, 99, 56)).toBe(8_340);
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_439, keepCoins: 8_340 })).toBe(true);
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, coins: 13_440, keepCoins: 8_340 })).toBe(false);
+    expect(shouldSkipSlayerTask('cockatrice', { ...rich, hasMirrorShield: true, coins: 0, keepCoins: 8_340 })).toBe(false);
+    expect(slayerCoinReserve(998_457, 99, 90)).toBe(3_300);
+    expect([slayerCoinReserve(74_999, 99, 0), slayerCoinReserve(998_457, 65, 0)]).toEqual([0, 0]); // no law visit
     expect(shouldSkipSlayerTask('cockatrice', { ...rich, hasMirrorShield: true, coins: 500 })).toBe(false);
     // Basilisks give less Slayer XP a tick than a Turael task in their place, unless the bot stands at the camp.
     expect(shouldSkipSlayerTask('basilisks', { ...rich, hasMirrorShield: true })).toBe(true);
@@ -749,15 +757,15 @@ test('master selection, Turael skip policy, and Adamant sword ROI gate', () => {
     expect(shouldBuyTeleportRunes(80_000, 99, 20, 10, 10, 5_000)).toEqual({ air: 105, water: 10 });
     expect(shouldBuyTeleportRunes(34_500, 99, 30, 25, 10, 10_000)).toBeNull();
     expect(shouldBuyTeleportRunes(998_458, 99, 30, 25, 10, 6_000)).toBeNull();
-    // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 5,000 coins stay.
-    expect(slayerLawOrder(269_018, 99, 0, 11_121, true)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 5_000 });
-    expect(slayerLawOrder(998_457, 99, 3, 20_000, false)).toMatchObject({ laws: 77, keepCoins: 10_200 });
-    expect(slayerLawOrder(269_018, 99, 4, 11_121, true)).toBeNull(); // laws left
-    expect(slayerLawOrder(269_018, 65, 0, 11_121, true)).toBeNull(); // the Guild door needs Magic 66
-    expect(slayerLawOrder(74_999, 99, 0, 11_121, true)).toBeNull(); // the visit costs more than the walks
-    expect(slayerLawOrder(269_018, 99, 0, 6_499, true)).toBeNull(); // no coins for it
+    // Live NotHaggis at Slayer 94 with its laws spent: 21 laws for the 269,018 XP left, and 3,300 coins stay.
+    expect(slayerLawOrder(269_018, 99, 0, 11_121)).toEqual({ alch: false, laws: 21, held: { 556: 105, 555: 11, 557: 11, 554: 10 }, keepCoins: 3_300 });
+    expect(slayerLawOrder(998_457, 99, 3, 20_000)).toMatchObject({ laws: 77, keepCoins: 3_300 });
+    expect(slayerLawOrder(269_018, 99, 4, 11_121)).toBeNull(); // laws left
+    expect(slayerLawOrder(269_018, 65, 0, 11_121)).toBeNull(); // the Guild door needs Magic 66
+    expect(slayerLawOrder(74_999, 99, 0, 11_121)).toBeNull(); // the visit costs more than the walks
+    expect(slayerLawOrder(269_018, 99, 0, 4_799)).toBeNull(); // no coins for it
     // Live HaggisBTW had 6,515 coins and walked for a session and a half with no laws.
-    expect(slayerLawOrder(269_018, 99, 0, 6_515, true)).toMatchObject({ laws: 21, keepCoins: 5_000 });
+    expect(slayerLawOrder(269_018, 99, 0, 6_515)).toMatchObject({ laws: 21, keepCoins: 3_300 });
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }], 25)).toBe(true);
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 5 }], 45)).toBe(false); // Camelot-only not east
     expect(canTeleportOutOfMorytania([{ id: 563, count: 1 }, { id: 556, count: 2 }, { id: 554, count: 1 }], 99)).toBe(false);

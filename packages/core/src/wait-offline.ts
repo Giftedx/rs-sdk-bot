@@ -132,6 +132,21 @@ export const CONTESTED_WORD = 'contested';
 export const OFFLINE_CONTESTED_MAX_RERUNS = 36;
 export const isContestedWait = (result: string): boolean => /(?:^|\s)contested(?=$|[\s)\],;.])/.test(result);
 
+/**
+ * Counts the logged-out waits of a step that has another way out, by account and resource: 1 to `max`, then 0, which
+ * starts the count again. A rerun is a new run of the step's script in the same row process, so the script's own
+ * variables do not carry the count.
+ */
+const waitsAsked = new Map<string, number>();
+export function nextWait(key: string, max: number): number {
+    const n = (waitsAsked.get(key) ?? 0) + 1;
+    if (n > max) { waitsAsked.delete(key); return 0; }
+    waitsAsked.set(key, n);
+    return n;
+}
+/** Ends the count of `key`: the step has its resource. */
+export const clearWaits = (key: string): void => { waitsAsked.delete(key); };
+
 /** Ticks added to a seen respawn so the rerun logs in after the resource is back, not on its respawn tick. */
 export const RESPAWN_MARGIN_TICKS = 2;
 

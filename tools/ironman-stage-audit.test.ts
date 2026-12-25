@@ -3,11 +3,20 @@ import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-    auditBoards, benchFindings, bestOwnedTool, deadXpFindings, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, parseStageLog, readStageAudits,
+    auditBoards, benchFindings, bestOwnedTool, deadXpFindings, defaultRun, findingLine, itemIndex, kitFindings, measuredRowXp, mergeFights, parseStageLog, readStageAudits,
     sourceFindings, stageAuditAlert, stageItems, stepFight, summaryLine, tickFindings,
     type AuditStage, type Fight, type FightTables, type GearRec, type ItemRef, type LedgerSum, type Owned, type Sources, type StageLive,
     type QuestReward, type ReceiptLike, type XpAccount, type XpModel, type XpRow,
 } from './ironman-stage-audit';
+
+test('without a name the audit reads the run that plays, else a run with open boards, else our best finished run', () => {
+    const run = (account: string, state: 'playing' | 'offline' | 'held' | 'done', note: string | null = null) => ({ account, state, note });
+    const best = { account: 'Best' };
+    expect(defaultRun({ runs: [run('Waits', 'offline'), run('Plays', 'playing')], best })).toBe('Plays');
+    expect(defaultRun({ runs: [run('Over', 'held', '{"reason":"run complete"}'), run('Held', 'held', 'repair')], best })).toBe('Held');
+    expect(defaultRun({ runs: [run('Over', 'done')], best })).toBe('Best');
+    expect(defaultRun({ runs: [], best: null })).toBeNull();
+});
 
 const ITEMS: ItemRef[] = [
     { id: 1446, name: 'Body talisman', debugname: 'body_talisman' },

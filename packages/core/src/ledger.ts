@@ -741,8 +741,11 @@ export function stageLedgerLine(stage: string, bot: string, before: LedgerReadin
         if (d > 0) counts[kind] = d;
     }
     const ticks = after.ticks - before.ticks, idle = counts.idle ?? 0;
-    const idlePct = ticks > 0 ? Math.round((1000 * idle) / ticks) / 10 : 0;
-    return `STAGE_LEDGER ${JSON.stringify({ stage, bot, ticks, idle, idlePct, counts, idleBy: idleByDelta(before.idleBy, after.idleBy) })}`;
+    // `idle` holds the ticks of a fight between two swings too. `standStill` leaves them out (isStandingStillReason).
+    const standStill = Object.entries(idleByDelta(before.idleBy, after.idleBy, Number.POSITIVE_INFINITY))
+        .reduce((a, [why, n]) => isStandingStillReason(why) ? a + n : a, 0);
+    const pct = (n: number) => ticks > 0 ? Math.round((1000 * n) / ticks) / 10 : 0;
+    return `STAGE_LEDGER ${JSON.stringify({ stage, bot, ticks, idle, idlePct: pct(idle), standStill, standStillPct: pct(standStill), counts, idleBy: idleByDelta(before.idleBy, after.idleBy) })}`;
 }
 
 export function formatLedger(sum: ReturnType<typeof summarize> & { pre?: number; post?: number }): string {

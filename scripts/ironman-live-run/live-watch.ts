@@ -359,12 +359,15 @@ export function analyzeLiveStatus(cur: any, prev?: LiveWatchSnapshot | null): Li
     const lTicks = Math.max(1, Number(cur?.ledger?.ticks ?? tick ?? 1));
     const lIdle = Number(cur?.ledger?.idle ?? 0);
     const idlePct = ((lIdle / lTicks) * 100).toFixed(1);
+    // The idle ticks of a fight are mostly the weapon's own cooldown. `still` counts the ticks in which nothing ran.
+    const still = Number(cur?.tickStats?.standStill ?? NaN);
+    const stillPart = Number.isFinite(still) ? ` still=${((still / lTicks) * 100).toFixed(1)}%` : '';
     const topCombos = Object.entries(combos)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4)
         .map(([k, v]) => `${k}:${v}`)
         .join(' ');
-    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}% combos=[${topCombos}]${plannedWait ? ` wait=${plannedWait.reason}<=${plannedWait.until}` : ''}`;
+    const baseInfo = `tick=${tick} pos=${posStr} hp=${hpNow ?? '?'}/${hpMax ?? '?'} inv=${invCount}/28 idle=${idlePct}%${stillPart} combos=[${topCombos}]${plannedWait ? ` wait=${plannedWait.reason}<=${plannedWait.until}` : ''}`;
     const summaryLine = anomalies.length === 0
         ? `[LIVE_HEALTH] ${baseInfo}`
         : `[LIVE_ANOMALY] ${anomalies.map(a => `${a.code}(${a.detail})`).join(' | ')} :: ${baseInfo}`;

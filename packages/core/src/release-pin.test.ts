@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { driftOf, pinFilter, pinKey, readPinManifest } from './release-pin-load';
-import { PIN_KEEP_MS, createReleasePin, pinDir, pinnedEnv, prunePins } from './release-pin';
+import { changedOf, driftOf, pinFilter, pinKey, readPinManifest } from './release-pin-load';
+import { PINNED_JSON, PIN_KEEP_MS, createReleasePin, pinDir, pinnedEnv, prunePins } from './release-pin';
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -115,6 +115,33 @@ describe('release pin', () => {
         expect(driftOf(m, new Map())).toEqual(['knowledge/k.json']);
     });
 
+    test('a pinned JSON file is served from the pin and is no drift', async () => {
+        const base = checkout(), [boards] = PINNED_JSON;
+        mkdirSync(join(base, 'packages', 'planner', 'src'), { recursive: true });
+        writeFileSync(join(base, boards!), '{"price":1}');
+        const manifest = createReleasePin('r'.repeat(64), base, { roots: ['scripts'], releaseFiles: () => [boards!, 'knowledge/k.json'] });
+        const m = readPinManifest(manifest);
+        expect(Object.keys(m.data)).toEqual(['knowledge/k.json']);
+        // One of the two files of PINNED_JSON is not in this checkout: the pin holds the other one.
+        expect(Object.keys(m.code)).toContain(boards!);
+        writeFileSync(join(base, boards!), '{"price":2}');
+        expect(driftOf(m)).toEqual([]);
+        const load = resolve(import.meta.dir, 'release-pin-load.ts').replaceAll('\\', '/');
+        const code = `const { pinnedSource } = await import(${JSON.stringify(load)}); console.log(pinnedSource(${JSON.stringify(join(base, boards!))}));`;
+        expect(await runChild(base, pinnedEnv(process.env, manifest), code)).toBe('{"price":1}');
+        expect(await runChild(base, { ...process.env, RELEASE_PIN: undefined }, code)).toBe('{"price":2}');
+    });
+
+    test('changedOf names the pinned files that the checkout holds with other bytes, of those asked for', () => {
+        const base = checkout(), m = readPinManifest(pin(base));
+        expect(changedOf(m, () => true)).toEqual([]);
+        writeFileSync(join(base, 'scripts', 'b.ts'), 'export const b = 2;\n');
+        expect(changedOf(m, () => true)).toEqual(['scripts/b.ts']);
+        expect(changedOf(m, rel => rel !== 'scripts/b.ts')).toEqual([]);
+        rmSync(join(base, 'scripts', 'lib', 'a.ts'));
+        expect(changedOf(m, () => true).sort()).toEqual(['scripts/b.ts', 'scripts/lib/a.ts']);
+    });
+
     test('the filter matches code under the pinned roots in any case and separator, with an import query', () => {
         // A path of the platform the test runs on: node:path resolves a Windows path only on Windows.
         const win = process.platform === 'win32', base = win ? 'F:\\dev\\repo' : '/dev/repo';
@@ -180,7 +207,7 @@ describe('release pin', () => {
 });
 
 describe('release check of a pinned process', () => {
-    const r = 'a'.repeat(64), held = (drift: string[]) => ({ release: r, manifest: 'm.json', drift: () => drift, source: () => '' });
+    const r = 'a'.repeat(64), held = (drift: string[]) => ({ release: r, manifest: 'm.json', drift: () => drift, changed: () => [], source: () => '' });
     test('the pin answers the check while no data file changed; a WORKER_ENTRY release or no pin checks the checkout', async () => {
         const { pinnedReleaseHold } = await import('./worker-release');
         expect(pinnedReleaseHold(r, {}, held([]))).toBeNull();

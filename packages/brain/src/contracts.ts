@@ -47,12 +47,6 @@ export const RECOVERY_PRIORITY_ORDER = [
     'needs_location_recovery',
 ] as const;
 
-export const UNBLOCK_EXECUTION_ORDER = [
-    'needs_logout_recovery',
-    'needs_location_recovery',
-    'idle',
-] as const;
-
 export const ACCOUNT_ROLES = ['auto', 'army', 'helper', 'specialist', 'main'] as const;
 export type AccountRole = (typeof ACCOUNT_ROLES)[number];
 
@@ -689,7 +683,6 @@ export type OperatorCommand =
 // Shared Internal Validation Primitives
 // ============================================================================
 
-const ACCOUNT_NAME = /^[A-Za-z0-9_ -]{1,12}$/;
 const COINS_ITEM_ID = 995;
 // The main account, the specialists that wait for their launch, and the Iron Man run accounts: Fleet Brain plans,
 // assigns and starts no job on any of them. An Iron Man account plays only its live-runner swarm job.
@@ -703,7 +696,6 @@ const CAMPAIGN_STATE_SET: ReadonlySet<string> = new Set(CAMPAIGN_STATES);
 const MISSION_STATE_SET: ReadonlySet<string> = new Set(MISSION_STATES);
 const ACQUIRE_SOURCE_SET: ReadonlySet<string> = new Set(ACQUIRE_SOURCE_ORDER);
 const TRANSFER_ORDER_STATE_SET: ReadonlySet<string> = new Set(TRANSFER_ORDER_STATES);
-const OPERATOR_COMMAND_KIND_SET: ReadonlySet<string> = new Set(OPERATOR_COMMAND_KINDS);
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
     typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -825,9 +817,6 @@ export const isHubBankId = (v: unknown): v is HubBankId =>
 
 export const isTransferOrderState = (v: unknown): v is TransferOrderState =>
     typeof v === 'string' && TRANSFER_ORDER_STATE_SET.has(v);
-
-export const isOperatorCommandKind = (v: unknown): v is OperatorCommandKind =>
-    typeof v === 'string' && OPERATOR_COMMAND_KIND_SET.has(v);
 
 // ============================================================================
 // Section 3.1 Helpers: Protected Clocks, Offline Bank Trust, TTL Holds, Recovery

@@ -16,7 +16,9 @@ export const gitIn = (
     timeoutMs = GIT_TIMEOUT_MS,
     spawnSync: typeof spawnSyncTimed = spawnSyncTimed,
 ): Git => (...args) => {
-    const p = spawnSync(['git', '-c', 'core.quotepath=off', ...args], {
+    // Git's own maintenance runs inside the command that starts it on Windows. A time limit that stops it leaves
+    // objects/maintenance.lock, and git then packs nothing until a person deletes that file.
+    const p = spawnSync(['git', '-c', 'core.quotepath=off', '-c', 'maintenance.auto=false', ...args], {
         cwd: root,
         env: nonInteractiveGitEnv(),
         windowsHide: true,

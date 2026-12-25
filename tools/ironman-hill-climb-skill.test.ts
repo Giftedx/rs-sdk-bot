@@ -4,6 +4,7 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { PROTECTED_IRONMAN_ACCOUNTS } from '../packages/core/src/ironman-accounts';
 import { extractLinks, headingAnchors } from './check-doc-links';
 import { flag as diaryFlag } from './check-no-diary';
 
@@ -278,6 +279,13 @@ test('findUnknownFlags catches retired --args on bun run bench and invented host
         'scripts/measure/aio-practice-bench.ts:--args',
         'tools/hosted-route.ts:--not-a-real-flag',
     ]);
+});
+
+// The plan gets new rows and new accounts play it, so a count or a name in the text turns a right result into a fault.
+test('the skill names no run and no count of stages or rows', () => {
+    const text = `${readFileSync(SKILL_FILE, 'utf8')}\n${readFileSync(REF_FILE, 'utf8')}`;
+    expect(text.match(/\bstages=\d+|\b\d{2,} (?:plan )?(?:stages|rows)\b/g) ?? []).toEqual([]);
+    expect([...PROTECTED_IRONMAN_ACCOUNTS].filter(name => new RegExp(`\\b${name}\\b`, 'i').test(text))).toEqual([]);
 });
 
 test('SKILL.md frontmatter, line budget, and no-diary compliance hold', () => {

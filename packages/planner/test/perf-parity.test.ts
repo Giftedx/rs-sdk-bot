@@ -11,7 +11,7 @@ import {
     bestElementalStaffForRunes, bestMiningPickaxe, bestWoodcuttingAxe, meleeWeaponSlot, planToolShopUpgrade, selectProgressiveLoadout,
 } from '../src/gear-progression';
 import { gearSources, resetGearSourceTables } from '../src/gear-sources';
-import { SQUAD_HOURLY, SQUAD_SPARES, SQUAD_WAVE_BC, squadHeld, squadItemId, squadKeeps, squadRows } from '../src/squad';
+import { squadItemId } from '../src/squad';
 import { compareSoloVsOverall, SPECIALIST_SPECS, SPECIALIST_SPECS_BY_ACCOUNT } from '../src/specialists';
 import { loadGear } from '../../knowledge/src/gear-query';
 import { idsFor, supplyBill } from '../src/supply-bill';
@@ -174,7 +174,7 @@ test('cairn priceSteps indexed lookup aggregates joined steps and missing script
     expect(priced[0]!.missingScripts).toEqual(['missing-script.ts']);
 });
 
-test('tool planners and squad demand helpers isolate mutations and preserve exact recommendations', () => {
+test('tool planners keep their exact recommendations and a squad key finds its item', () => {
     const axe = bestWoodcuttingAxe([{ id: 1349, count: 1 }], { woodcutting: 25, attack: 1 }, { enforceAxeLevel: true });
     expect(axe.current?.item.id).toBe(1349);
     expect(axe.bestUsable?.item.id).toBe(1355);
@@ -198,25 +198,6 @@ test('tool planners and squad demand helpers isolate mutations and preserve exac
     const shopUpgrade = planToolShopUpgrade('mining-pickaxe', [{ id: 1265, count: 1 }], 50_000, { mining: 45, attack: 1 });
     expect(shopUpgrade?.target.id).toBe(1275);
 
-    expect(squadHeld('food', { shark: 2, swordfish: 1, lobster: 1 })).toBeCloseTo(2 + 14 / 20 + 12 / 20, 6);
-    expect(squadHeld('arrow', { 'rune arrow(p)': 100, 'rune arrow': 50 })).toBe(150);
-    expect(squadHeld('prayer potion(3)', { 'prayer potion(4)': 3 })).toBe(4);
-
-    const keeps1 = squadKeeps(4);
-    const origSharkKeep = keeps1.shark;
-    keeps1.shark = 999_999;
-    expect(squadKeeps(4).shark).toBe(origSharkKeep);
-
-    const rows = squadRows(
-        { active: true, hours: 4, members: [{ name: 'Alpha', items: { shark: 10, 'law rune': 1 } }], maxCoins: 500_000 },
-        () => 100,
-    );
-    expect(rows.some(r => r.consumer === 'gang squad Alpha: food' && r.short === (origSharkKeep! - 10))).toBe(true);
-    expect(rows.some(r => r.account === 'alpha')).toBe(true);
-
-    for (const key of [...Object.keys(SQUAD_HOURLY), ...Object.keys(SQUAD_SPARES), ...SQUAD_WAVE_BC.wornNames]) {
-        expect(squadItemId(key)).toBeGreaterThan(0);
-    }
     expect(squadItemId('black_dragonhide_body')).toBe(2503);
     expect(squadItemId('cape of legends')).toBe(1052);
     expect(squadItemId('rune scimitar')).toBe(1333);

@@ -16,8 +16,8 @@ import {
 import type { Session } from '../../../core/src/inprocess';
 import { watchWorkerStop } from '../stop';
 import { emitRunOutcome } from '../shared/run-outcome';
-import { QUEST_NAMES, questShortfall } from './chain';
-import { assessQuestReadiness, listGeneratedQuestScripts, resolveQuestScript } from './modes';
+import { questShortfall } from './chain';
+import { assessQuestReadiness, resolveQuestScript } from './modes';
 import { REPO_ROOT, type QuestConfig } from './types';
 
 function accountSkillLevels(acct: WorkerAccountView): Record<string, number> {
@@ -426,18 +426,3 @@ export const questModule: WorkerModule<QuestConfig> = {
     estimate: estimateQuest,
     run: async (session, cfg) => emitRunOutcome(await runQuest(session, cfg)),
 };
-
-export function questCatalogSummary() {
-    const { presetFor } = require('./sweep-plan') as typeof import('./sweep-plan');
-    return {
-        generatedScripts: listGeneratedQuestScripts().length,
-        namedQuests: Object.keys(QUEST_NAMES).length,
-        presetsAvailable: (() => {
-            try {
-                return !!presetFor('cook');
-            } catch {
-                return false;
-            }
-        })(),
-    };
-}

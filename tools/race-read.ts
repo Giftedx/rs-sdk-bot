@@ -4,20 +4,23 @@
 // the dashboard's Race panel draws it. The file lies in tools/, which no worker release holds: an edit restarts no run.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { liveRoot } from '../packages/core/src/practice-paths';
+import { parseSiteToken, type ResourceSite } from '../packages/core/src/site-census';
 import { boardIdOf, IRONMAN_HISCORES_FILE, ironmanBoards, LIVE_MAX_QP, QP_CATEGORY, type IronSnapshot } from '../packages/planner/src/ironman-hiscores';
 import { loadIronmanAccountOrder } from '../packages/planner/src/ironman-schedule';
 import {
     bestRun, blockPasses, BOARD_COUNT, completeBoards, finishedRun, goldPasses, goldSplits, lostRows, overallTarget, raceRun, rowTitle,
     type PlannedRow, type Race, type RowPass, type RowWork,
 } from '../packages/planner/src/race-splits';
-import { deferTarget, hardNeedsMet, holdsRow } from '../scripts/ironman-live-run/contested-defer';
+import { deferTarget, hardNeedsMet, holdsRow, readSiteWait } from '../scripts/ironman-live-run/contested-defer';
 import { accountPlanSchedule } from '../scripts/ironman-live-run/plan-stages';
 import { stageLogDir } from '../scripts/ironman-live-run/stage-logs';
 import { XP_99 } from '../scripts/ironman-live-run/stage-receipt';
 import { countFile, readIronmanRows, type IronmanRow, type LogCount } from './live-rows';
 
 const RELOG_TICKS = 6;
-const DEFAULT_TICK_MS = 400;
+/** The length of a server tick. A status file does not tell it: its session starts before the login, and a login can take 21 s. */
+const TICK_MS = 400;
 /** The passes of a row, newest first, that set its usual ticks. */
 const USUAL_PASSES = 3;
 /** A row that ran in more than one attempt starts earlier than its end less its ticks, by about this much. */
@@ -29,8 +32,8 @@ const rowOf = (stage: string): string => stage.replace(/^plan-\d+-/, '');
 /** A row of this many practice ticks or more is one long grind. Its ticks come from its own XP rate, so the pace of the short rows does not tell them. */
 const LONG_ROW_TICKS = 10_000;
 
-/** The last session of a status file: its start, its tick, the time of that tick, and the measured length of a tick. */
-interface Session { started: number; tick: number; at: number; tickMs: number }
+/** The last session of a status file: its start, its tick, and the time of that tick. */
+interface Session { started: number; tick: number; at: number }
 /**
  * A stage in the joined logs: its ticks, its relogs, the board clock at its end, and the time of its first attempt.
  * `fresh` is set when no session was open at that time. `sure` is false when a session of the stage broke off with no
@@ -93,9 +96,9 @@ export function joinLogs(logs: readonly { stage: string; count: LogCount }[]): J
  * The most that the logged clock can show at time `at`. A stage attempt adds at most one tick for each tick length after
  * its start, and at most the ticks up to the next attempt.
  */
-export function loggedAt(starts: JoinedLogs['starts'], at: number, tickMs: number, now: number): number {
+export function loggedAt(starts: JoinedLogs['starts'], at: number, now: number): number {
     const i = starts.findLastIndex(s => s.at <= at);
-    return i < 0 ? 0 : Math.min(starts[i + 1]?.clock ?? now, starts[i]!.clock + (at - starts[i]!.at) / tickMs);
+    return i < 0 ? 0 : Math.min(starts[i + 1]?.clock ?? now, starts[i]!.clock + (at - starts[i]!.at) / TICK_MS);
 }
 
 /**
@@ -270,9 +273,8 @@ function readClock(log: JoinedLogs, row: string | undefined, status: Session | n
         return time === undefined || !stage ? [] : [{ time, end: stage.end, ticks: stage.ticks }];
     }));
     if (seen.newest > 0 && seen.at > 0) {
-        const tickMs = status?.tickMs ?? DEFAULT_TICK_MS;
-        const since = session ? Math.max(0, Math.min(session.tick, (session.at - seen.at) / tickMs)) : 0;
-        missed.push(seen.newest - Math.min(logged - since, loggedAt(log.starts, seen.at, tickMs, logged)));
+        const since = session ? Math.max(0, Math.min(session.tick, (session.at - seen.at) / TICK_MS)) : 0;
+        missed.push(seen.newest - Math.min(logged - since, loggedAt(log.starts, seen.at, logged)));
     }
     const ahead = Math.round(Math.max(0, ...missed));
     return {
@@ -371,10 +373,22 @@ function waitingRows(main: string, account: string, order: readonly PlannedRow[]
     return [`${rowTitle(row.id, row.label)} waits: other players hold ${line.site === 'heroes-runite' ? 'the rocks' : 'its place'}.`];
 }
 
+/** What a run waits for at each contested place. */
+const SITE_WANTS: Readonly<Record<ResourceSite, string>> = {
+    'heroes-runite': 'runite ore', 'shilo-gems': 'the gem rocks of Shilo Village', 'yanille-druids': 'the chaos druids at Yanille',
+    'taverley-druids': 'the chaos druids at Taverley', 'ardougne-druids': 'the chaos druids at Ardougne',
+};
+/** Why a logged-out run is no fault: its stage rests until a contested place is ready again (contested-defer.ts SiteWait). */
+function restingStage(main: string, account: string, stage: string | undefined, now: number): string[] {
+    const wait = stage ? readSiteWait(account, stage, liveRoot(main)) : null;
+    if (!wait || wait.untilMs <= now) return [];
+    return [`Logged out on purpose until ${new Date(wait.untilMs).toISOString().slice(11, 16)} UTC. It waits for ${SITE_WANTS[parseSiteToken(wait.result)!]}, and the clock stands.`];
+}
+
 function readSession(main: string, account: string): Session | null {
     try {
         const s = JSON.parse(readFileSync(join(main, '.practice', 'live', 'status', `${account}.json`), 'utf8')) as { tick?: number; at?: number; started?: number };
-        return s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at!, tickMs: (s.at! - s.started!) / s.tick! } : null;
+        return s.tick! > 0 && s.at! > s.started! ? { started: s.started!, tick: s.tick!, at: s.at! } : null;
     } catch { return null; }
 }
 
@@ -431,7 +445,7 @@ export function readRace(main: string, now: number): Race {
             settled: Object.fromEntries([...closed].map(([board, stage]) => [board, endOf(stage) ?? clock])),
             current: current ? { row: current, ticks: stageTicks, idlePct: r.tail?.idlePct ?? null } : null,
             source: own ? `practice run ${own.run}` : usual.size ? 'our last three runs' : 'the plan',
-            waiting: waitingRows(main, r.account, planned, started),
+            waiting: [...r.online || r.hold ? [] : restingStage(main, r.account, r.stage?.stage, now), ...waitingRows(main, r.account, planned, started)],
             lost: lostRows(blockPasses([...file.passes.filter(p => p.row !== current), ...running]), gold, labels),
         }, snapshot, best);
     };

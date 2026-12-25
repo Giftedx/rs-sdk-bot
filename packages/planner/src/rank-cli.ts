@@ -17,6 +17,13 @@ async function queryGe(query: string): Promise<Market | null> {
 
 if (import.meta.main) {
     const args = process.argv.slice(2);
+    if (args.includes('--help') || args.includes('-h')) {
+        console.log(`Ranks the skill boards by the ticks that a specialist account would finish ahead of rank 1.
+Usage: bun packages/planner/src/rank-cli.ts [<hiscores file>] [--write | --out=<path>] [--ge]
+  --write   writes the table to research/board-ranking.md
+  --ge      adds the live price of dragon bones`);
+        process.exit(0);
+    }
     const writeDefault = args.includes('--write');
     const outArg = args.find(a => a.startsWith('--out='))?.slice('--out='.length);
     const fetchGe = args.includes('--ge');

@@ -45,6 +45,7 @@ import { restoreSessionEater } from '../../packages/core/src/sustain';
 import { cachedReleaseForAsync } from '../../packages/core/src/worker-release';
 import { activePin, pinnedSource } from '../../packages/core/src/release-pin-load';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
+import { setLoginWait } from '../../packages/core/src/relog-chain';
 import { gateRerunLogin, parseSiteToken } from '../../packages/core/src/site-census';
 import { ownedAccounts } from '../../packages/core/src/tradeguard';
 import { isContestedWait, offlineWaitMs, practiceOfflineWait, shouldWaitOffline } from '../../packages/core/src/wait-offline';
@@ -56,7 +57,7 @@ import { sumCounts } from '../../packages/core/src/inventory-count';
 import { levelForXp, xpForLevel } from '../../packages/core/src/xp-curve';
 import type { RunnerContext } from './session-safety';
 import { clearSiteWait, DEFER_SITE_ENV, readSiteWait, rowContestedError, writeSiteWait } from './contested-defer';
-import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_LAWS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
+import { ARROWS_OWN_GOAL, CURSE_KIT_THREAD, FIRE_STAVES, FORGING_TELEPORT_AIRS, GLASS_GUILD_VISIT, GLASS_RUNES_STEP, IRON_ARROW_GOAL, IRON_ARROW_NEED, LEGENDS_PICK_XP, LUNDAIL_ROW_BUY, PLAN_ROWS, RUNECRAFT_AIRS, RUNECRAFT_LAWS, RUNECRAFT_WATERS, SLAYER_ROW_AIRS, WATER_STAFF_COINS, assertStageProfile, legendsPrayerPickMinShortXp, planRowInfo, planRowTicks, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, stageProfile, telegrabAirMin, TELEGRAB_GLASS, type RowStep } from './plan-stages';
 import { pendingQuestMagicXp, LAW_RUNE, LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailAlchCasts, lundailPresetRunes, lundailSelfFundPlan, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { heroResumeFares, heroResumeKitHeld, heroRowCoins } from '../../packages/workers/src/quest/hero-resume';
@@ -576,14 +577,17 @@ export function alchLundailStep(): { laws: number; toLevel: number; held: Record
 }
 export const alchToLevel = (): number => alchLundailStep().toLevel;
 
-const DRAGON_DAGGERS = [1215, 1231, 5698], MIRROR_SHIELD = 4156;
-/** The least coins with which slayer-training.ts keeps its best master and every task but the leaf-blade ones: Chaeldar's
- *  antipoison (CHAELDAR_MIN_COINS) and, without one, the mirror shield (shouldSkipSlayerTask). */
-export const SLAYER_RESUME_COINS = 4_500, SLAYER_MIRROR_COINS = 5_100;
-/** The part of the Slayer cost that buys law and air runes: live, 28 laws at 240 coins from a shelf that others emptied. */
-export const SLAYER_LAW_COINS = 6_500;
-/** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS). */
-export const SLAYER_DAGGER_COINS = 30_500;
+const DRAGON_DAGGERS = [1215, 1231, 5698];
+/** The coins with which slayer-training.ts keeps Chaeldar: the antipoison of one cave crawler task (CHAELDAR_MIN_COINS) and
+ *  500 for the fares. A whole row buys 3,500 coins of antipoison more. Less than that sends the row to Vannaka. */
+export const SLAYER_RESUME_COINS = 3_300, SLAYER_CRAWLER_COINS = 3_500;
+/** Slayer XP a law rune serves (slayer-training.ts SLAYER_XP_PER_LAW). */
+export const SLAYER_LAW_XP = 13_000;
+/** Laws that a started row may lack with no farm: the trip leaves the camp of the task and walks back to it. */
+export const SLAYER_RESUME_LAWS = 10;
+/** The part of the Slayer cost that buys the dragon dagger (slayer-training.ts DRAGON_DAGGER_COINS), and the least XP left
+ *  with which the worker buys it (chooseSlayerWeaponUpgrade). */
+export const SLAYER_DAGGER_COINS = 30_500, SLAYER_DAGGER_XP = 150_000;
 /** A law rune from a Magic Guild shelf below half of its stock (shopUnitPrice: six times the cost of 40). */
 const EMPTY_SHELF_LAW_COINS = 240;
 
@@ -599,14 +603,16 @@ export function purchaseCost(row: string, cost: number, view: AccountView | null
     // arrows-own buys Lowe's iron arrows for those its owned parts do not make: no farm when the arrows or parts are owned.
     if (row === 'arrows-own' && view?.bankObserved) return arrowSupplyCoins(view, ARROWS_OWN_GOAL, true);
     if (row === 'slayer-99' && view) {
-        const have = (id: number) => view.ownedCounts?.get(id) ?? 0, dagger = DRAGON_DAGGERS.some(id => have(id) > 0);
-        // The row's cost holds the 30,000-coin dagger, the shield and all supplies. A resumed row owns the dagger and spent part of
-        // the supplies, so the whole cost sent DeadHaggis to farm 34,580 coins (about 2,400 ticks) that a run with no stop never earns.
-        if (dagger && (view.skills.Slayer ?? 0) > 0) return Math.min(cost, SLAYER_RESUME_COINS + (have(MIRROR_SHIELD) > 0 ? 0 : SLAYER_MIRROR_COINS));
-        // With the dagger owned before the first task, its coins farmed 16,005 for 750 to 820 ticks and 11 to 19 relogs, and the
-        // row ended with 40,000 coins (hosted run 51704214176). The visit that sells the spare gear buys the laws.
-        const laws = view.bankObserved && have(LAW_RUNE) >= SLAYER_ROW_LAWS - 6;
-        return Math.max(0, cost - (dagger ? SLAYER_DAGGER_COINS : 0) - (laws ? SLAYER_LAW_COINS : 0));
+        const have = (id: number) => view.ownedCounts?.get(id) ?? 0;
+        // The dagger gives 1.22 times the Slayer XP a fight tick of an adamant sword (14 matched tasks, hosted run 51714785110,
+        // cases extra:slayer-row-no-dagger and extra:slayer-row-no-dagger-own-weapon): about 10,000 ticks of a whole row for
+        // 30,500 coins, which are 1,860 ticks of knights. A law saves about 180 ticks for 240 coins. The mirror shield gets no
+        // farm: its 5,000 coins are 300 ticks and save less.
+        const rest = Math.max(0, xpForLevel(99) - (view.skills.Slayer ?? 0)), started = rest < xpForLevel(99);
+        const weapon = rest < SLAYER_DAGGER_XP || DRAGON_DAGGERS.some(id => have(id) > 0) ? 0 : SLAYER_DAGGER_COINS;
+        const laws = Math.max(0, Math.ceil(rest / SLAYER_LAW_XP) - have(LAW_RUNE) - (started ? SLAYER_RESUME_LAWS : 0));
+        const start = started ? 0 : SLAYER_CRAWLER_COINS + guildRunesCost([{ id: 556, short: Math.max(0, SLAYER_ROW_AIRS - have(556)) }]);
+        return Math.min(cost, weapon + SLAYER_RESUME_COINS + laws * EMPTY_SHELF_LAW_COINS + start);
     }
     // The Runecraft loop: the staff of water, the air runes, and the laws of the trips below level 54 from a shelf that others emptied.
     if (row === 'rc-fire-yanille' && view?.bankObserved) {
@@ -855,6 +861,22 @@ export async function settleForOfflineWait(ctx: Pick<RunnerContext, 'settle'>, s
 export async function sleepOffline(ms: number, aborted: () => boolean, stepMs = 1000): Promise<void> {
     const end = Date.now() + ms;
     while (Date.now() < end && !aborted()) await Bun.sleep(Math.min(stepMs, end - Date.now()));
+}
+
+/** The fleet claim before a login runs several Git calls to GitHub: 78 s live on a busy PC, with one timeout. */
+export const CLAIM_LEAD_MS = 90_000;
+
+/**
+ * Waits logged out for a resource that comes back at a known time. It ends CLAIM_LEAD_MS early, and the login that follows
+ * holds the rest of the wait between its claim and its dial (relog-chain.ts loginWaitOf). A slow claim then costs no part
+ * of the respawn: live HaggisNew logged in 62 s after a runite rock came back, and the ore was gone. `due(earlyMs)` says
+ * that the resource is up, or due back within `earlyMs` of the login lead. Call the result after the step.
+ */
+export async function restBeforeClaim(o: { account: string; ms: number; due: (earlyMs: number) => boolean; aborted: () => boolean }): Promise<() => void> {
+    const end = Date.now() + o.ms;
+    await sleepOffline(o.ms - CLAIM_LEAD_MS, () => o.aborted() || o.due(CLAIM_LEAD_MS));
+    setLoginWait(o.account, () => sleepOffline(end - Date.now(), () => o.aborted() || o.due(0)));
+    return () => setLoginWait(o.account, null);
 }
 
 /**
@@ -1266,12 +1288,12 @@ export function borrowSession(real: Session, opts: { logoutComponentId?: number 
 export function lendRelog(
     handle: BorrowedSessionHandle,
     real: Session,
-    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; logout?: (s: Session) => Promise<void> },
+    o: { isActive: () => boolean; release: () => void; onLoggedOut: () => void; log?: (line: string) => void; logout?: typeof relogLogout },
 ): void {
     setRelogHook(handle.session, RELOG_LOGOUT, async () => {
         if (!o.isActive()) throw new Error('relog: the borrowed session is not the active session of the row');
         o.release();
-        await (o.logout ?? relogLogout)(real);
+        await (o.logout ?? relogLogout)(real, { log: o.log });
         o.onLoggedOut();
         handle.cleanup();
     });
@@ -1854,7 +1876,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     };
     // When already logged out in PLAN_ROW_WAIT_OFFLINE, reload onto a newly deployed release instead of looping on stale pinned code.
     // With the rock up, a reload takes about two minutes and another player takes the ore. The pinned code goes on, as in an
-    // online step, and the next stage edge loads the new release.
+    // online step, and a later stage edge loads the new release.
     const holdIfOfflineReleaseMoved = async (rockUp = false) => {
         const release = await cachedReleaseForAsync([], ROOT);
         const pin = rockUp ? activePin() : null;
@@ -1913,6 +1935,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                     isActive: () => activeSession === real && !activeEnded,
                     release,
                     onLoggedOut: () => { activeEnded = true; },
+                    log: emit,
                 });
                 await releaseSpentBait(real);
                 if (real.sdk?.getDialog?.()?.isOpen) {
@@ -1968,17 +1991,22 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     const restOffline = async (result: string, ms: number) => {
         // A camped runite rock: wake when the spotter account sees a rock up or due back (gather/runite-spot.ts).
         const runite = isContestedWait(result) && /\brunite\b/.test(result);
-        const stop = () => existsSync(ABORT_FLAG) || (runite && spotterWake(Date.now()));
-        await sleepOffline(ms, stop);
-        if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: spotterWake(Date.now()) })}`);
+        const aborted = () => existsSync(ABORT_FLAG);
+        const due = (earlyMs: number) => runite && spotterWake(Date.now(), undefined, earlyMs);
+        const stop = () => aborted() || due(CLAIM_LEAD_MS);
+        let endHold = () => {};
+        if (runite) endHold = await restBeforeClaim({ account: ctx.account, ms, due, aborted });
+        else await sleepOffline(ms, stop);
+        if (runite) emit(`PLAN_ROW_SPOTTER_WAKE ${JSON.stringify({ stage: stage.id, woke: due(CLAIM_LEAD_MS) })}`);
         // A site that another player still stands at keeps the rerun logged out (core/src/site-census.ts).
         const gate = await gateRerunLogin({
             result, account: ctx.account, server: serverOf(ctx.account), owned: ownedAccounts, stop, sleep: ms => sleepOffline(ms, stop),
         });
         if (gate) emit(`PLAN_ROW_SITE_CENSUS ${JSON.stringify({ stage: stage.id, ...gate })}`);
-        await holdIfOfflineReleaseMoved(runite && spotterWake(Date.now()));
+        await holdIfOfflineReleaseMoved(due(CLAIM_LEAD_MS));
         abortIfFlagged();
         clearSiteWait(ctx.account);
+        return endHold;
     };
     const runStep = async (text: string, step: RowStep | null = null) => {
         markRecords(row, text.slice(0, 120));
@@ -1997,6 +2025,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
             const lostSite = isContestedWait(result) ? parseSiteToken(result) : null;
             if (lostSite && process.env[DEFER_SITE_ENV] === lostSite) throw rowContestedError(stage.id, lostSite);
             emit(`PLAN_ROW_WAIT_OFFLINE ${JSON.stringify({ stage: stage.id, step: text, ticks: wait, rerun: reruns + 1 })}`);
+            let endHold = () => {};
             const port = Number(process.env.BENCH_SNAPSHOT_PORT);
             if (process.env.SIM_LOCKSTEP === '1' && port && isLocalServer(serverOf(ctx.account) ?? '')) {
                 const { start, tick } = await practiceOfflineWait(port, wait);
@@ -2005,10 +2034,11 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
                 if (lostSite) optionalWrite(`site wait of ${ctx.account}`, () => writeSiteWait(ctx.account, { stage: stage.id, result, untilMs: Date.now() + offlineWaitMs(wait) }));
                 // Reload onto a newly deployed release while already logged out instead of looping on stale pinned code.
                 await holdIfOfflineReleaseMoved();
-                await restOffline(result, offlineWaitMs(wait));
+                endHold = await restOffline(result, offlineWaitMs(wait));
             }
             previous = result;
-            result = await execute();
+            try { result = await execute(); }
+            finally { endHold(); }
             if (previous.trim() === result.trim()) emit(`PLAN_ROW_WAIT_OFFLINE_NO_PROGRESS ${JSON.stringify({ stage: stage.id, step: text, rerun: reruns + 1 })}`);
         }
         abortIfFlagged();

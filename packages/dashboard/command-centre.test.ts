@@ -8,10 +8,10 @@ const E = (text: unknown) => String(text).replace(/[<>"&]/g, c => `&#${c.charCod
 const now = 1_800_000_000_000, DAY = 864e5;
 
 /** The panel of a fixed state. `at` is the clock of the browser. */
-function centre(state: any = {}, { meta = null, at = now, connected = true, icon = null }: { meta?: any; at?: number; connected?: boolean; icon?: any } = {}) {
+function centre(state: any = {}, { meta = null, at = now, connected = true, icon = null, runs = [] }: { meta?: any; at?: number; connected?: boolean; icon?: any; runs?: string[] } = {}) {
     const S = { now, bots: [], ...state };
     const env = {
-        S, meta, connected, E, metaError: '', message: '', window: {}, Date: { now: () => at }, isOwner: () => true, observedAt: () => S.now, rail: { querySelector: () => icon },
+        S, meta, connected, E, metaError: '', message: '', window: runs.length ? { atlasRace: { find: (_: unknown, name: string) => runs.includes(name) } } : {}, Date: { now: () => at }, isOwner: () => true, observedAt: () => S.now, rail: { querySelector: () => icon },
         bots: () => S.bots, tasks: () => S.coordination?.tasks ?? [], safeName: String, nf: (n: number) => n.toLocaleString('en-US'), age: () => '1m', ago: (ms: number) => ms > 60_000 ? `${Math.round(ms / 60_000)}m` : '0s', procGroups: () => [], resultSummary: E,
     };
     return new Function(...Object.keys(env), `${code};return{html:operations(),rows:recoveryRows(),badge:needsBadge};`)(...Object.values(env)) as { html: string; rows: any[]; badge: () => void };
@@ -42,6 +42,16 @@ test('old data never says that nothing needs the owner', () => {
     expect(text(centre({}).html)).toContain('The list comes with the next data of the server.');
 });
 
+test('a run between two stages does not play and needs no attention, another account with an old status does', () => {
+    const at = (operation: string, runs: string[], connected = true) => text(centre({ world: { connected }, bots: [{ name: 'Racer', operation, inWorld: false }] }, { runs }).html);
+    expect(at('observed', ['Racer'])).toContain('No account plays, no account needs attention');
+    expect(at('active-stale', ['Racer'])).toContain('No account plays, no account needs attention');
+    expect(at('active-stale', [])).toContain('1 account needs attention Racer');
+    expect(at('failed', ['Racer'])).toContain('1 account needs attention Racer');
+    // Without the world feed, a fresh status of the worker counts.
+    expect(at('observed', [], false)).toContain('1 account plays Racer');
+});
+
 test('a subject that the server has not read stands under the list', () => {
     const { html } = centre({ needs: { ...needs(), unread: ['the race', 'the pull requests'] } });
     expect(html).toContain('Not checked: the race, the pull requests.');
@@ -49,11 +59,11 @@ test('a subject that the server has not read stands under the list', () => {
 
 test('a tile holds a fact of now, a zero goes into one small line, and an unknown number stays out', () => {
     const { html } = centre({
-        bots: [{ name: 'Racer', operation: 'observed' }], coordination: { available: true, fresh: true, counts: { running: 0, pending: 1, failed: 0 }, goals: 6, activeChains: 1 }, wilderness: [],
+        world: { connected: true }, bots: [{ name: 'Racer', operation: 'observed', inWorld: true }], coordination: { available: true, fresh: true, counts: { running: 0, pending: 1, failed: 0 }, goals: 6, activeChains: 1 }, wilderness: [],
         capacity: { fresh: true, active: 14, cap: 25, queued: 1, freeGB: 6.8, floorGB: 4, headroomGB: 2.8 }, scoreboard: { available: false }, diagnostics: { failLoops: [], leases: [] },
     });
     expect(tiles(html)).toEqual([
-        { bad: false, opens: 'fleet-open:working', says: '1 account plays', small: 'Racer' },
+        { bad: false, opens: 'fleet-open:inworld', says: '1 account plays', small: 'Racer' },
         { bad: false, opens: 'open:machine', says: '14 / 25 bot slots in use', small: '11 free · 1 account waits' },
         { bad: false, opens: 'open:machine', says: '6.8 GB of memory is free', small: 'new bots can use 2.8 GB' },
         { bad: false, opens: 'jobs-open:pending', says: '1 job waits', small: '' },

@@ -45,17 +45,16 @@ test('runStats clips run time to the window, merges goals by digits and classes 
         { started: NOW - 2 * MIN, at: NOW - MIN, name: 'B', goal: 'aio-logistics', ok: false, text: 'something new 42' },
         { started: SINCE - 2 * HOUR_MS, at: SINCE - HOUR_MS, name: 'C', goal: 'aio-logistics', ok: true, text: 'ok' },
     ], W);
-    expect([r.ok, r.failed, r.runMs]).toEqual([1, 3, HOUR_MS + 7 * MIN]);
+    expect([r.ok, r.stopped, r.failed, r.runMs]).toEqual([1, 1, 2, HOUR_MS + 7 * MIN]);
     expect(r.byGoal).toEqual([
-        { goal: 'aio-logistics', ms: HOUR_MS + MIN, ok: 1, failed: 1 },
-        { goal: 'campaign:haggis:item:#', ms: 6 * MIN, ok: 0, failed: 2 },
+        { goal: 'aio-logistics', ms: HOUR_MS + MIN, ok: 1, stopped: 0, failed: 1 },
+        { goal: 'campaign:haggis:item:#', ms: 6 * MIN, ok: 0, stopped: 1, failed: 1 },
     ]);
-    expect(r.failClasses.map(c => [c.name, c.n])).toEqual([['other', 1], ['stop file', 1], ['trade', 1]]);
+    expect(r.failClasses.map(c => [c.name, c.n])).toEqual([['other', 1], ['trade', 1]]);
     expect(r.topErrors[0]).toEqual(['fleet-trade xfer-#-# failed #/#: Error: order window ended during work', 1]);
 });
 
 test('failClass and goalKey', () => {
-    expect(failClass('fleet-trade xfer-1 failed: stop file')).toBe('stop file');
     expect(failClass('Error: cargo stopped')).toBe('trade');
     expect(failClass('walk-to {"ok":false,"reason":"precondition","detail":"no route"}')).toBe('route');
     expect(failClass('no_payout: delta=-5 (10 -> 5)')).toBe('no progress');
@@ -172,7 +171,7 @@ test('readResultsSince keeps the rows that finished in the window', () => {
 const report = (over: Partial<ProgressReport> = {}): ProgressReport => ({
     hours: 24, since: SINCE, now: NOW, maxBots: 25,
     sessions: { botMs: 36 * HOUR_MS, logins: 1105, shortLogins: 974, failedLogins: 3, open: 0, byScript: [['scripts/aio-logistics.ts', 20 * HOUR_MS]] },
-    runs: { ok: 522, failed: 308, runMs: 28.1 * HOUR_MS, byGoal: [{ goal: 'aio-logistics', ms: 19 * HOUR_MS, ok: 400, failed: 100 }], failClasses: [{ name: 'trade', n: 130, ms: HOUR_MS }], topErrors: [['Error: cargo stopped', 21]] },
+    runs: { ok: 522, stopped: 6, failed: 302, runMs: 28.1 * HOUR_MS, byGoal: [{ goal: 'aio-logistics', ms: 19 * HOUR_MS, ok: 400, stopped: 0, failed: 100 }], failClasses: [{ name: 'trade', n: 130, ms: HOUR_MS }], topErrors: [['Error: cargo stopped', 21]] },
     gains: { fromAt: SINCE, toAt: NOW, compared: 73, added: 0, removed: 0, xp: 1_085_460, levels: 123, questCompletions: 1, newQuests: [], coins: -272_623, xpBySkill: [['Magic', 449_213]], xpByAccount: [['Woodenstaff', 407_638]] },
     work: { at: NOW - 2000, withWork: 0, idle: [['infra_circuit_breaker_open', 64], ['campaign_state_staging', 20], ['paused_owner', 10]] },
     errors: [], ...over,
@@ -180,7 +179,7 @@ const report = (over: Partial<ProgressReport> = {}): ProgressReport => ({
 
 test('progressLine puts the window, online use, runs, gains and work on one line', () => {
     expect(progressLine(report())).toBe('progress 24 h: 36.0 bot-hours online (average 1.5 bots, 6% of 25 maxBots), 1,105 logins (974 under 5 min); '
-        + 'runs 522 ok, 308 failed, most run time aio-logistics 19.0 of 28.1 h; XP +1,085,460, levels +123, quests +1, coins -272,623; '
+        + 'runs 522 ok, 6 stopped on purpose, 302 failed, most run time aio-logistics 19.0 of 28.1 h; XP +1,085,460, levels +123, quests +1, coins -272,623; '
         + '0 accounts with work (idle: infra_circuit_breaker_open 64, campaign_state_staging 20) (bun tools/progress.ts)');
 });
 
@@ -197,7 +196,7 @@ test('progressLines prints each part and each source that could not be read', ()
     const lines = progressLines(report({ errors: ['gains: no git version of fleet/snapshots/local.json'] }));
     expect(lines[0]).toBe(`progress over 24 h, ${new Date(SINCE).toISOString()} to ${new Date(NOW).toISOString()}`);
     expect(lines).toContain('logins  1,105 logins, 974 under 5 min, 3 with no ready, 0 with no end event (counted online until now)');
-    expect(lines).toContain('runs    830 runs, 522 ok, 308 failed; 28.1 run-hours');
+    expect(lines).toContain('runs    830 runs, 522 ok, 6 stopped on purpose, 302 failed; 28.1 run-hours');
     expect(lines).toContain('  error   21  Error: cargo stopped');
     expect(lines).toContain('gains   XP +1,085,460, levels +123, quest completions +1, new quests fleet-wide 0, coins -272,623');
     expect(lines).toContain('work    0 accounts with work; idle: infra_circuit_breaker_open 64, campaign_state_staging 20, paused_owner 10; fleet state 2 s old');

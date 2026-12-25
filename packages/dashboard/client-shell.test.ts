@@ -257,7 +257,7 @@ test('friends use world presence rather than the age of the last status file',()
 });
 
 test('the Playing overlay excludes a freshly logged-out account',()=>{
- const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    const [,state]=st(b);'));
+ const code=shell.slice(shell.indexOf('  function overlay(){'),shell.indexOf('    // The last job of a held run can have failed.'));
  const element={innerHTML:''};
  new Function('S','account','hud','E','window',`${code}};overlay();`)({bots:[{name:'Stopped',fresh:true,operation:'offline'}]},()=>null,{querySelector:()=>element},String,{atlasOperator:()=>true});
  expect(element.innerHTML).toContain('<span>Playing</span><b>0 / 1</b>');
@@ -1306,6 +1306,11 @@ test('the skilling session box shows the burn rate of the cooked foods',()=>{
  // One item says nothing about a pace.
  b.flow.loot=[{name:'Crest part',count:1}];
  expect(sessionLine(b)).toBe('Food cooked: Crest part 1\n');
+});
+test('the overlay says held for a run that a stop file holds, also after a failed job',()=>{
+ const line=shell.split('\n').find(l=>l.includes('state=run===')&&l.includes("'held'"))!;
+ const state=(race:string|undefined,words='failed')=>new Function('window','S','b','st',line+';return state;')({atlasRace:race?{find:()=>({state:race})}:undefined},{},{name:'A'},()=>['off',words]);
+ expect([state('held'),state('waiting'),state('playing','playing'),state('offline'),state(undefined)]).toEqual(['held','waiting','playing','failed','failed']);
 });
 test('the overlay reads the step code of a quest script in words, and leaves each other phase as it is',()=>{
  const line=shell.split('\n').find(l=>l.includes('const phaseWords='))!,phaseWords=new Function(line+';return phaseWords;')();
@@ -2756,7 +2761,7 @@ test('lookupCard precomputes fleet bestBySkill (including Runecraft and legacy S
 });
 
 test('GEAR_LADDERS includes the ring ladder with Ring of charos and SLAYER_GUIDE covers dustdevil alias',()=>{
- const ladderBlock=shell.slice(shell.indexOf('  const GEAR_LADDERS=['),shell.indexOf('  function skillBaseOf('));
+ const ladderBlock=shell.slice(shell.indexOf('  const GEAR_LADDERS=['),shell.indexOf('  function mergedTierSkills('));
  const ladders=new Function(`${ladderBlock};return GEAR_LADDERS;`)() as any[];
  const ring=ladders.find(l=>l.id==='ring');
  expect(ring).toBeDefined();
