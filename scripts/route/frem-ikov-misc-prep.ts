@@ -7,6 +7,7 @@ import { depositPack } from '../../packages/core/src/deposit';
 import type { Session } from '../../packages/core/src/inprocess';
 import { ownKillLootGuardOf } from '../../packages/core/src/loot';
 import { componentId } from '../../packages/core/src/logout';
+import { castUntilLanded } from '../../packages/core/src/teleport-cast';
 import { accountServer } from '../../packages/core/src/quest-complete';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { cheapestSite, siteCrowd, type RosterRow, type SiteBox } from '../../packages/core/src/site-census';
@@ -258,15 +259,10 @@ export async function castTeleportTo(s: Session, comp: string, dest: { x: number
     // IfButton(teleport) in the same tick as leaveBank() is rejected with modal=5 (isComponentVisible).
     if (bankOpenNow(s)) await leaveBank(s);
     await bankShut(s);
-    await s.direct({ type: 'clickComponent', componentId: componentId(comp), reason: 'SDK' });
-    return waitUntil(
-        s,
-        () => {
-            const p = s.sdk.getState()?.player;
-            return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 12;
-        },
-        { timeoutTicks: 8 },
-    );
+    return castUntilLanded(s, comp, () => {
+        const p = s.sdk.getState()?.player;
+        return !!p && p.level === 0 && Math.max(Math.abs(p.worldX - dest.x), Math.abs(p.worldZ - dest.z)) <= 12;
+    });
 }
 
 async function openBankAt(s: Session, tile: { x: number; z: number; level: number }, label: string) {

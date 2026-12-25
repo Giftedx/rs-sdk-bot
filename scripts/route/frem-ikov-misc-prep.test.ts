@@ -320,6 +320,7 @@ test('castTeleportTo waits for bankShut after leaveBank instead of sending same-
             },
             sdk: {
                 getState: () => ({ tick, bank: { isOpen: bankOpen }, player: pos }),
+                getInventory: () => [],
             },
             direct: async (action: { type: string }) => {
                 sent.push({ tick, type: action.type, bankOpen });

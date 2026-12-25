@@ -501,6 +501,8 @@ export const restoreSessionEater=(sdk:object):boolean=>{const restore=sessionEat
 export const holdSessionEater=(sdk:object):{ateAt:number;release():void}=>sessionEaters.get(unwrapGuarded(sdk))?.()??{ateAt:-Infinity,release(){}};
 
 export type QuestInputLock = (state: { player?: { level: number; worldX: number; worldZ: number } | null; gameMessages?: readonly { type: number; text: string; tick: number }[] }, tick: number) => boolean;
+// The longest hold of a click after a landing is 21 ticks (knowledge/landing-holds.json, landing-hold.ts).
+const HELD_CLICK_TICKS=30;
 export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{success:boolean;message?:string}>},options:Omit<ComboFoodPolicy,'reserved'>&{reserved?:Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>);timeoutTicks?:number;dropRetries?:number;inputLocked?:QuestInputLock;curePoison?:boolean;onConsumed?:(effect:{id:number;hpBefore:number;hpAfter:number})=>void}){
  // `dropRetries`: how many times in a row an eat with no effect at all (the food count and the next item unchanged) is
  // sent again before the eater fails. The game drops an eat sent while the player is delayed or a window is open
@@ -560,7 +562,8 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
     // Avoid wasting a dead tick when a lagged normal eat or zero-delay combo eat already cleared the delay window.
     if(draining||(p.setsDelay&&s.tick()-lastSent<3))return;
    }else{
-    if(s.tick()-p.at>=timeout){
+    // A held click has no answer yet. Its deadline starts when the client sends it.
+    if(s.tick()-p.at>=(p.entries.every(e=>e.accepted)?timeout:HELD_CLICK_TICKS)){
      if(p.entries.every(e=>e.accepted)&&!anyChange&&dropped<dropRetries){dropped++;pending=undefined;return;}
      fail(transformFail?'food transform unobserved':'food debit unobserved');
     }
@@ -635,14 +638,18 @@ export function startQuestSustain(s:TickSource&{direct(action:any):Promise<{succ
   if(setsDelay)lastSent=s.tick();
   for(const e of entries){
    try{void s.direct({type:'useInventoryItem',slot:e.selected.item.slot,optionIndex:e.selected.opIndex,reason:'SDK'}).then(reply=>{
-    if(stopped)return;if(reply.success!==true)fail('consume refused: '+(reply.message??'unknown'));else e.accepted=true;
+    if(stopped)return;
+    if(reply.success!==true){fail('consume refused: '+(reply.message??'unknown'));return;}
+    // The client answers in the tick in which it sends the click. The server counts the food delay from there.
+    e.accepted=true;p.at=s.tick();
+    if(p.setsDelay)lastSent=s.tick();
    }).catch(error=>{if(!stopped)fail('consume failed: '+String(error));});}catch(error){fail('consume failed: '+String(error));}
   }
  });
  void s.ended?.then(stop);
  const settle=async()=>{
   draining=true;
-  if(pending&&!stopped){await waitUntil(s,()=>!pending||!!failure,{timeoutTicks:timeout+1});if(pending&&!failure)fail('final consume effect unobserved');}
+  if(pending&&!stopped){await waitUntil(s,()=>!pending||!!failure,{timeoutTicks:HELD_CLICK_TICKS+timeout+1});if(pending&&!failure)fail('final consume effect unobserved');}
   stop();
  };
  return {stop,settle,failure:()=>failure,aborted:ac.signal};

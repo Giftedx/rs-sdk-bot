@@ -5,7 +5,7 @@ import { directLocRouted } from '../../../core/src/bank-trip';
 import { accountOf as defaultAccountOf, getWorld as defaultGetWorld, sessionDied } from '../../../core/src/bot';
 import type { Session } from '../../../core/src/inprocess';
 import { countById } from '../../../core/src/inventory-count';
-import { componentId } from '../../../core/src/logout';
+import { castUntilLanded } from '../../../core/src/teleport-cast';
 import { waitTicks, waitUntil } from '../../../core/src/ticks';
 import { goTo } from '../../../core/src/walk';
 import type { Tile } from '../../../core/src/world';
@@ -73,21 +73,6 @@ export interface TeleportLoopOptions {
     deps?: Pick<RunecraftExternalDeps, 'getWorld' | 'accountOf'>;
 }
 export interface TeleportLoopResult { ok: boolean; level: number; xp: number; trips: number; essence: number; ticks: number; failure?: string }
-
-/**
- * Casts from the pack until `landed`, at most three times. teleport.rs2 takes the runes on the tick of the cast and drops the cast with
- * no message when a random event is due: law runes that stay in the pack for 5 ticks show it. One dropped cast in the Haunted Mine sent
- * the account out on foot, 304 to 309 ticks (hosted run 51833626953).
- */
-export async function castUntilLanded(s: Session, spell: string, landed: () => boolean, stop: () => boolean = () => false): Promise<boolean> {
-    const laws = () => countById(s.sdk.getInventory(), LAW_RUNE);
-    for (let attempt = 0; attempt < 3 && !stop() && !landed(); attempt++) {
-        const before = laws(), sent = s.tick();
-        await s.direct({ type: 'clickComponent', componentId: componentId(spell), reason: 'SDK' });
-        await waitUntil(s, () => stop() || landed() || (s.tick() - sent >= 5 && laws() === before), { timeoutTicks: 8 });
-    }
-    return landed();
-}
 
 /** Casts from the pack, up to three times. True when the player stands at the landing. */
 export async function castTeleport(s: Session, to: { spell: string; x: number; z: number }, stop: () => boolean): Promise<boolean> {

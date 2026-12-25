@@ -50,7 +50,7 @@ describe('Runecraft teleport loop', () => {
 });
 
 test('a cast that the server drops goes out again after 5 ticks, and a paid one goes out once', async () => {
-    const { castUntilLanded } = await import('../src/runecraft/teleport-loop');
+    const { castUntilLanded } = await import('../../core/src/teleport-cast');
     const play = async (drops: number) => {
         let tick = 0, laws = 3, landing = Infinity;
         const casts: number[] = [];

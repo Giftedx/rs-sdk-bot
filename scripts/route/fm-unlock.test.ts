@@ -68,6 +68,40 @@ test('chop does not spin on stale dialog.isOpen within the same tick as sendInte
     }
 });
 
+test('a tree click that the server drops goes out again after 6 idle ticks', async () => {
+    let tick = 0, logs = 0;
+    const clicks: number[] = [], listeners = new Set<() => void>();
+    const timer = setInterval(() => {
+        tick++;
+        if (clicks.length > 1 && tick - clicks[1]! >= 3) logs = 1;
+        for (const cb of [...listeners]) cb();
+    }, 1);
+    const pack = () => (logs ? [{ id: 1511, count: logs, slot: 0 }] : []);
+    const s = {
+        tick: () => tick,
+        onTick: (cb: () => void) => { listeners.add(cb); return () => listeners.delete(cb); },
+        direct: async () => ({ success: true }),
+        sdk: {
+            getState: () => ({
+                player: { worldX: TREE_STAND.x, worldZ: TREE_STAND.z, level: 0, animId: clicks.length > 1 ? 879 : -1 },
+                inventory: pack(),
+                nearbyLocs: [{ id: 1278, name: 'Tree', x: 3085, z: 3243, level: 0, distance: 1, reachable: true, optionsWithIndex: [{ text: 'Chop down', opIndex: 1 }] }],
+                modalOpen: false,
+            }),
+            getInventory: pack,
+            getDialog: () => ({ isOpen: false }),
+            sendInteractLoc: async () => { clicks.push(tick); return { success: true }; },
+        },
+    } as any;
+    try {
+        await chop(s, 1);
+        expect(clicks).toHaveLength(2);
+        expect(clicks[1]! - clicks[0]!).toBeLessThanOrEqual(8);
+    } finally {
+        clearInterval(timer);
+    }
+});
+
 test('selectChopZone picks Lumbridge west road cluster east of Draynor and Draynor cluster locally', () => {
     expect(selectChopZone({ worldX: 3248, worldZ: 3193, level: 0 }).name).toBe('lumbridge-west');
     expect(selectChopZone({ worldX: 3248, worldZ: 3193, level: 0 }).stand).toEqual(LUMBRIDGE_WEST_TREES);
