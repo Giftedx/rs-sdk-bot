@@ -231,7 +231,7 @@ test('the rows of a probe stand in one table, and a failed probe shows its finis
   expect(formatProbeRows([{ seed: 7, id: 'x', ticks: 59_969, rows: rows(59_904) }, { seed: 8, id: 'x', ticks: 60_065, rows: rows(60_000) }]).split('\n'))
     .toEqual(['row        seed 7  seed 8', 'slayer-99   59904   60000', 'curse-kit      65      65', 'total       59969   60065']);
   const line = (text: string) => `route-probe s7\tReplay one stage\t2026-12-25T08:00:00.0000000Z ${text}`;
-  const log = ['setup', 'ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}', 'ROUTE_CHAIN_FAIL 65-slayer-99', 'WORKER_ERROR no coins', 'AUDIT_STAGE {"ok":false}', 'later'].map(line).join('\n');
+  const log = ['setup', 'ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}', 'ROUTE_CHAIN_FAIL 65-slayer-99', 'STAGE_STATE {"qp":119}', 'WORKER_ERROR no coins', 'AUDIT_STAGE {"ok":false}', 'later'].map(line).join('\n');
   expect(probeFailure(log)).toBe('ROUTE_CHAIN_PARTIAL {"seed":7,"rows":1}\nROUTE_CHAIN_FAIL 65-slayer-99\nWORKER_ERROR no coins');
   expect(probeFailure([line('ok'), line('error: Probe input mismatch')].join('\n'))).toBe('error: Probe input mismatch');
 });

@@ -141,12 +141,15 @@ export function formatProbeRows(rows: readonly { seed: number; id: string; ticks
   return table.map(line => line.map((x, i) => (i ? x.padStart(w[i]!) : x.padEnd(w[i]!))).join('  ')).join('\n');
 }
 
+// Lines of a worker that say nothing about its failure, and the longest part of a line that a reader needs.
+const LOG_NOISE = /^(STAGE_STATE|STAGE_RECEIPT|PRAYER_GUARD|EAT_GUARD|EVENTS|NOTE|LEDGER|LOGOUT) /, LOG_WIDTH = 300;
+
 /** The rows that a failed probe finished, and the last lines of its worker. */
 export function probeFailure(log: string): string {
   const lines = log.split('\n').map(l => l.replace(/^[^\t]*\t[^\t]*\t\S+Z /, '').trimEnd());
   const partial = lines.find(l => l.startsWith('ROUTE_CHAIN_PARTIAL ')), at = lines.findIndex(l => l.startsWith('ROUTE_CHAIN_FAIL '));
   const end = lines.findIndex((l, i) => i > at && l.startsWith('AUDIT_STAGE '));
-  return [partial, ...(at < 0 ? lines.filter(l => /error/i.test(l)).slice(-5) : lines.slice(at, end < 0 ? undefined : end).slice(-25))].filter(Boolean).join('\n');
+  return [partial, ...(at < 0 ? lines.filter(l => /error/i.test(l)).slice(-5) : lines.slice(at, end < 0 ? undefined : end).filter(l => !LOG_NOISE.test(l)).slice(-25))].filter(Boolean).map(l => l!.slice(0, LOG_WIDTH)).join('\n');
 }
 
 // A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
