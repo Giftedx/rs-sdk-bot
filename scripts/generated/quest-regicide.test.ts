@@ -18,6 +18,7 @@ import {
     crossingRecoveryTicks,
     regicideBankWithdrawals,
     keepForRegicide,
+    regicideBombReady,
     returnMeals,
 } from './quest-regicide';
 import { resolveQuestFood } from './quest-lib';
@@ -165,6 +166,14 @@ describe('Regicide cooked rabbit', () => {
         expect(regicideBankWithdrawals(true).some(([re]) => re.test('Cooked rabbit'))).toBe(false);
         expect(regicideBankWithdrawals(false, false).some(([re]) => re.test('Coal'))).toBe(false);
         expect(regicideBankWithdrawals(true, false).some(([re]) => re.test('Coal'))).toBe(false);
+    });
+    test('a start at 11 with the fused bomb and the cooked rabbit has no work in Falador', () => {
+        const has = (...ids: number[]) => (id: number) => ids.includes(id);
+        expect(regicideBombReady(11, has(3219, 3228))).toBe(true);
+        // A raw rabbit needs the Rimmington range, and a lid without its fuse needs the cloth.
+        expect([has(3219, 3226), has(3218, 3228)].map((h) => regicideBombReady(11, h))).toEqual([false, false]);
+        // A run that comes from Tirannwn has no journal start: it makes the bomb first.
+        expect(regicideBombReady(0, has(3219, 3228))).toBe(false);
     });
     test('the Falador deposit keeps both rabbit forms, bomb parts, rope and unlisted items', () => {
         expect(keepForRegicide(233)).toBe(false); // Store the pestle for Eadgar's Ruse.

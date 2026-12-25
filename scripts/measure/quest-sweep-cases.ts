@@ -190,6 +190,28 @@ function legendsPrepCases(): BenchCase[] {
           { id: 233, count: 1 }, { id: 952, count: 1 }, { id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }, { id: 563, count: 20 },
           { id: 556, count: 60 }, { id: 555, count: 20 }, { id: 385, count: 10 }, { id: 995, count: 5000 }] },
       pass: s => ok(s) && /mining=10000\b/.test(s) },
+    // The Regicide row again after a stop at journal stage 11: the made parts of the bomb say what the prep still fetches,
+    // and none of these starts needs a mine. bomb and bomb-banked: the two live restarts of MoreHaggis plan-54, by the
+    // Ardougne teleport with the fused bomb and no rope, and in the chemist's house with the bomb in the bank. still: the
+    // chemist's house with the lime dust made and the tar not yet in the still.
+    ...([
+      ['bomb', { x: 2660, z: 3300, level: 0 }, [[995, 60]], [841, 3219, 590, 3228, 952], []],
+      ['bomb-banked', { x: 2927, z: 3211, level: 0 }, [[884, 2], [563, 4], [555, 4]],
+        [954, 954, 841, 590, 952, 3214, 3228, ...Array(8).fill(453), ...Array(4).fill(1759)], [[3219, 1]]],
+      ['still', { x: 2927, z: 3211, level: 0 }, [[884, 2], [563, 4], [555, 4]],
+        [954, 954, 841, 590, 952, 3214, 3228, 3215, 3224, 3220, 3220, ...Array(8).fill(453)], []],
+    ] as Array<[string, { x: number; z: number; level: number }, number[][], number[], number[][]]>).map(([name, position, stacks, items, banked]): BenchCase => ({
+      key: `extra:regicide-row-${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_regicide', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'regicide'],
+      presetConfig: { ...PRESETS.quest_regicide!, position, coins: 0,
+        skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Magic', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Herblore: 45, Agility: 82, Prayer: 81 },
+        varps: { ...PRESETS.quest_legends!.varps, 162: PRESETS.quest_regicide!.varps![162]!, 165: 30, 328: 11 },
+        inventory: [...stacks.map(([id, count]) => ({ id: id!, count: count! })),
+          ...[...items, ...Array(Math.min(10, 28 - stacks.length - items.length)).fill(329)].map(id => ({ id, count: 1 }))],
+        bank: [...banked, [884, 138], [563, 45], [556, 30], [555, 51], [554, 47], [560, 29], [1409, 1], [329, 160], [995, 5_044], [3206, 1], [233, 1], [1931, 1], [1265, 1]]
+          .map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => /^RESULT ok regicide-prep /m.test(s) && !/^RESULT ok regicide-prep .*mining=/m.test(s)
+        && /^PLAN_ROW_STEP .* sweep regicide","result":"RESULT ok/m.test(s) && /^PLAN_ROW_DONE /m.test(s) })),
     // The same visit with the teleport float (plan-stages.ts REGICIDE_FLOAT_ARGS: the Lundail float and the Legends laws)
     // from live IronKilt's bank before plan-59: 1 law, 100 air, 0 cosmic, 49,317 coins. It holds the float laws and
     // Regicide's 5, 107 air and 4 cosmics after Lundail and keeps the 32,000 pickaxe coins.
@@ -1686,6 +1708,31 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
         varps: { 212: 2, 213: 42 },
         inventory: [...PRESETS.quest_itwatchtower!.inventory!.filter(i => i.id !== 379), { id: 2378, count: 1 }, ...Array.from({ length: 7 }, () => ({ id: 1891, count: 1 }))] } },
+    // The row again after a stop in mid-quest: the journal, and not the bank, says which prep steps still make an item.
+    // crystals: the live stop of NotHaggis plan-51 beside the wizard, with the four crystals in the pack and no dragon
+    // bone (Toban has it). banked: stage 7 with the rest of the kit in the bank, so the prep only stages it.
+    // potion-lost: stage 10 with no magic potion, so the prep stages its parts and the script brews again.
+    // The wizard takes the crystals only after 6 shaman kills (%itwatchtower_bits 213, bits 17-19; the ogre tasks, the
+    // market and the skavid words below them are 130,038). The quests before Legends pay the row's 78 Quest Points.
+    // Underground Pass (161) stays open, as in the plan: after it the King's messenger comes and gives his summons.
+    ...([
+      ['crystals', 10, 6, { x: 2548, z: 3117, level: 1 }, [[995, 1_500], [1265, 1], [2376, 1], [2380, 1], [2381, 1], [2382, 1], [2383, 1], [229, 1], [594, 1]], [],
+        (s: string) => /^RESULT ok watchtower-prep resume: quest started, kit held/m.test(s)],
+      ['banked', 7, 0, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [2398, 1], [1891, 10]],
+        (s: string) => /^RESULT ok watchtower-prep /m.test(s) && s.includes('MILESTONE 8 ')],
+      ['potion-lost', 10, 0, { x: 2655, z: 3283, level: 0 }, [], [[995, 2_000], [1275, 1], [249, 1], [227, 1], [2391, 1], [247, 1], [36, 1], [590, 1], [2376, 1], [2380, 1], [2381, 1], [1891, 10]],
+        (s: string) => /^RESULT ok watchtower-prep /m.test(s) && s.includes('MILESTONE 10 ') && s.includes('MILESTONE 11 ')],
+    ] as const).map(([name, stage, kills, position, pack, bank, prep]) => ({
+      key: `extra:watchtower-row-${name}`, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_itwatchtower', timeoutMs: 900_000,
+      scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'watchtower'],
+      presetConfig: { ...PRESETS.quest_itwatchtower!, position, coins: 0,
+        skills: { ...Object.fromEntries(['Attack', 'Strength', 'Defence', 'Hitpoints', 'Ranged', 'Mining', 'Smithing', 'Fishing', 'Cooking', 'Firemaking', 'Woodcutting', 'Crafting', 'Fletching', 'Thieving'].map(k => [k, 99])), Magic: 87, Herblore: 28, Agility: 82, Prayer: 81 },
+        varps: { ...PRESETS.quest_legends!.varps, 161: 0, 212: stage, 213: 130_038 + (kills << 17), 214: 2 },
+        equipment: [{ id: 1329, count: 1, slot: 3 }, { id: 1540, count: 1, slot: 5 }],
+        inventory: [...pack.map(([id, count]) => ({ id, count })), ...Array.from({ length: pack.length ? 10 : 0 }, () => ({ id: 329, count: 1 }))],
+        bank: [...bank, [861, 1], [563, 32], [556, 300], [555, 100], [557, 100], [554, 100]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => (s.match(new RegExp(`^PLAN_ROW_SKIP .*before journal stage ${stage}"`, 'gm')) ?? []).length === 4 && prep(s)
+        && /^PLAN_ROW_STEP .* itwatchtower","result":"RESULT ok/m.test(s) && /^PLAN_ROW_DONE /m.test(s) } as BenchCase)),
     // Live FastHaggis plan-61 stopped at the Ardougne ship with the quest started (stage 1) and the notes and the machete
     // banked by the next prep: the run sails from Ardougne and never asks the guards, who only nod by then.
     { key: 'extra:legends-started-notes', script: 'scripts/aio-quester.ts', preset: 'quest_legends',

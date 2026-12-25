@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { coldTripScope, type ColdTrip } from '../../packages/core/src/route-plan';
 import { productionBankWalkFailure } from '../../packages/workers/src/bank-artisan/crafting-production';
-import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, parseStatusView, withOfflineTrip } from './plan-row-live';
+import { inPlaceBehindPrep, inPlaceResumeStepIndex, inPlaceStepOrder, journalAsked, parseStatusView, stepDecision, withOfflineTrip } from './plan-row-live';
 import { planRowInfo, planStageForRow, type RowSpec } from './plan-stages';
 import { STEP_RELEASE_HOLD, stepReleaseHold } from './session-plan';
 
@@ -48,8 +48,9 @@ test('offline wait release reload bypasses code-only pin via null drift', () => 
     expect(stepReleaseHold('old-sha', 'new-sha', null)).toBe(STEP_RELEASE_HOLD);
 });
 
+const rowSteps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as Extract<RowSpec, { steps: unknown }>).steps;
+
 test('a started Morytania quest goes on in place before the supply step of the row', () => {
-    const rowSteps = (row: string) => (planRowInfo(planStageForRow(row)!.id)!.spec as Extract<RowSpec, { steps: unknown }>).steps;
     const steps = rowSteps('qp-morytania-chain');
     const mortton = steps.findIndex(s => s.text.endsWith('sweep mortton'));
     const base = parseStatusView({ name: 'Iron', bank: [] }, 'Iron')!;
@@ -62,4 +63,43 @@ test('a started Morytania quest goes on in place before the supply step of the r
     expect(order.slice(0, mortton + 1)).toEqual([...steps.keys()].slice(2, mortton + 1).concat(0, 1));
     expect([...order].sort((a, b) => a - b)).toEqual([...steps.keys()]);
     expect(inPlaceStepOrder(steps, -1)).toEqual([...steps.keys()]);
+});
+
+// Live NotHaggis plan-51-watchtower: a stop at the lever (journal stage 10), and the next attempt bought arrows (234 ticks)
+// and killed a blue dragon (592 ticks) for the bone that Toban had taken.
+test('a prep step does not run again when the journal shows that the quest took its item', () => {
+    const steps = rowSteps('watchtower'), prep = steps.slice(0, 4);
+    const view = parseStatusView({ name: 'Iron', bank: [], quests: [{ name: 'Watch Tower', state: 'started' }] }, 'Iron')!;
+    const at = (stage: number) => ({ ...view, questStages: new Map([['watch tower', stage]]) });
+    const runs = (v: typeof view) => prep.map(s => stepDecision(s, v).run);
+    // No stage read, or Toban still waits for the bone: a missing item costs more than a second prep.
+    expect(runs(view)).toEqual([true, true, true, true]);
+    expect(runs(at(2))).toEqual([true, true, true, true]);
+    expect(runs(at(3))).toEqual([false, false, false, false]);
+    expect(runs(at(10))).toEqual([false, false, false, false]);
+    expect(stepDecision(prep[0]!, at(10)).why).toBe('Watch Tower took item 536 before journal stage 10');
+    // At stage 2 Toban's relic part shows that he has the bone.
+    expect(runs({ ...at(2), ownedIds: new Set([2375]) })).toEqual([false, false, false, false]);
+    expect(steps.slice(4).map(s => stepDecision(s, at(10)).run)).toEqual([true, true]);
+});
+
+test('the journal is read only for a started quest that takes the item of the step', () => {
+    const quest = (name: string, state: string) => parseStatusView({ name: 'Iron', bank: [], quests: [{ name, state }] }, 'Iron')!;
+    const arrows = rowSteps('watchtower')[0]!;
+    expect(journalAsked(arrows, quest('Watch Tower', 'started'))?.key).toBe('itwatchtower');
+    expect(journalAsked(arrows, quest('Watch Tower', 'notstarted'))).toBeUndefined();
+    expect(journalAsked(arrows, null)).toBeUndefined();
+    // Dragon Slayer takes nails and planks, not the food of this step: the read would only cost ticks.
+    const cakes = rowSteps('dragon-slayer').find(s => s.text.includes('stall-cakes'))!;
+    expect(cakes.skipIfOwnedIds?.length).toBeGreaterThan(0);
+    expect(journalAsked(cakes, quest('Dragon Slayer', 'started'))).toBeUndefined();
+});
+
+test('a kit step runs again until the journal shows that the quest took each of its items', () => {
+    const [wire, bar, thread] = rowSteps('qp-fenkenstrain');
+    const view = parseStatusView({ name: 'Iron', bank: [], quests: [{ name: 'Creature of Fenkenstrain', state: 'started' }] }, 'Iron')!;
+    const runs = (stage: number) => [wire!, bar!, thread!].map(s => stepDecision(s, { ...view, questStages: new Map([['creature of fenkenstrain', stage]]) }).run);
+    expect(runs(2)).toEqual([true, true, true]);
+    expect(runs(3)).toEqual([true, true, false]);
+    expect(runs(4)).toEqual([false, false, false]);
 });
