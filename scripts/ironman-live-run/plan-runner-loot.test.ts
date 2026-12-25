@@ -899,7 +899,7 @@ describe('the first decision of a row after a session with no confirmed logout',
             expect(r.result.error).toContain(REACHED);
             expect(r.logins).toBe(1);
             expect(r.said('PLAN_ROW_UNCLEAN_END')).toHaveLength(end === 'held' ? 1 : 0);
-            // The quest sweep of the row reads this (sweep-plan.ts afterCrash). The clean row after it does not keep it.
+            // The quest sweep of the row reads this (sweep.ts afterCrash). The clean row after it does not keep it.
             expect(r.crash).toBe(end === 'held' ? '1' : undefined);
         }
     }, 20_000);

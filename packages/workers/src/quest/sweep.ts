@@ -120,7 +120,6 @@ import {
     shopKnownEmpty,
     START_SHOP_REACH,
     noTollBank,
-    afterCrash,
     sweepCarry,
     carryGathers,
     behindKharidToll,
@@ -1062,12 +1061,17 @@ export function hauntedMineExitTelePlan(opts: {
     return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
 }
 
+// QUEST_SWEEP_AFTER_CRASH=1: the last session of the account has no confirmed logout, so a started quest can be one that a
+// crash cut. plan-row-live.ts sets it for the first row after such an end. The journal alone does not tell: the prep step of
+// Regicide takes the letter that starts the quest, so its sweep finds it started in each clean run too.
+export const afterCrash = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_AFTER_CRASH === '1';
+
 /**
  * The withdrawal of a quest that a crash cut (`resumed`), with fewer meals when they fill the pack. The quest items of the
  * stage stay in the pack, so no deposit can free the MIN_PICKUP_SLOTS of a first pass (slotNeed): Eadgar's Ruse at stage 10
  * put three Salmon into its last three slots, and the thistle, its next pickup, had no place. One meal always goes along. A
- * quest with a fight keeps all its meals, and so does each quest after a clean end (sweep-plan.ts afterCrash). `free` counts
- * the slots that this withdrawal leaves.
+ * quest with a fight keeps all its meals, and so does each quest after a clean end (afterCrash). `free` counts the slots that
+ * this withdrawal leaves.
  */
 export function leavePickupSlots(
     withdraw: Item[],

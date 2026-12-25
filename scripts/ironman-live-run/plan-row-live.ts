@@ -2112,7 +2112,7 @@ export async function run(ctx: RunnerContext, opts: PlanRowRunOptions = {}): Pro
     // adds a login only to a row that then has no step to run. A step that logs out first would pay for it twice.
     const lastLogout = opts.lastLogout ?? (() => readLogoutProof(ctx.account, serverOf(ctx.account) ?? '').state);
     const uncleanEnd = !activeSession && lastLogout() === 'held';
-    // Each row sets or removes it, so it never carries into the next row (sweep-plan.ts afterCrash).
+    // Each row sets or removes it, so it never carries into the next row (sweep.ts afterCrash).
     if (uncleanEnd) process.env.QUEST_SWEEP_AFTER_CRASH = '1';
     else delete process.env.QUEST_SWEEP_AFTER_CRASH;
     if (uncleanEnd) {
