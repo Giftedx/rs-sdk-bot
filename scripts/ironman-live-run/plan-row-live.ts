@@ -179,10 +179,12 @@ export function rowItemsSatisfied(items: readonly string[] | undefined, view: Ac
  * Whether a step's result passes. A step that trains a skill also passes when its worker refuses with the skill
  * already at the target: with no status row the step runs, and an earlier row can reach its level (wc-3t-draynor's burn
  * reaches Firemaking 99, and fm-willows then answered "refused: already at target" on all seeds, route run 47674117973).
+ * The Agility worker answers "Error: already at target" when the quest of the step before gave the last XP and the status
+ * file is older than its reward.
  */
 export const stepResultOk = (step: Pick<RowStep, 'trains' | 'quest'> | null, result: string): boolean =>
     /^RESULT ok(?: |$)/.test(result)
-    || (!!step?.trains && /^RESULT fail .*refused:? already at target/.test(result))
+    || (!!step?.trains && /^RESULT fail (?:.*refused:?|Error:) already at target/.test(result))
     || (!!step?.quest && /^RESULT fail .*refused:? .+ is complete\b/.test(result));
 
 /** Dragon bones still short for Prayer 99 (core/src/prayer-bones.ts), from the account view; 0 with no bank observed. */

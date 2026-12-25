@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
-import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk } from './plan-row-live';
 import {
     AGILITY_99_STEP, CAMP_99_STEP, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, usePlanAccount,
@@ -137,6 +137,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-troll-chain', cuts).at(-1)).toBe(AGILITY_99_STEP.text);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) })).run).toBe(false);
         expect(stepDecision(AGILITY_99_STEP, view({ Agility: xpForLevel(99) - 1 })).run).toBe(true);
+        // Troll Romance gives the last XP. The status file can be older than that, and the worker then refuses.
+        expect(stepResultOk(AGILITY_99_STEP, 'RESULT fail Error: already at target')).toBe(true);
+        expect(stepResultOk(null, 'RESULT fail Error: already at target')).toBe(false);
         // Legends' Quest opens at 107 points: Pirate's Treasure gives two of the three that wait.
         expect(() => qpAfter(['trials-late'], 'qp-morytania-chain')).toThrow('legends-quest requires 107 QP (have 105)');
         expect(qpAfter(cuts, 'qp-morytania-chain')).toBe(107);
