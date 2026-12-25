@@ -192,9 +192,9 @@ export function clearDeadMaintenanceLock(repoDir:string,opts?:{now?:number;maxAg
 // and packs one batch, with no history expiry. The batch ends well inside the limit on a loaded PC.
 // Returns why nothing was packed: `blocked` by a lock, or `stopped` by an error or the limit. An empty text is success.
 export const PACK_BATCH=256,PACK_LIMIT_MS=30_000;
-export async function packLooseObjects(main:string,limitMs=PACK_LIMIT_MS):Promise<''|'blocked'|'stopped'>{
+export async function packLooseObjects(main:string,limitMs=PACK_LIMIT_MS,start=run):Promise<''|'blocked'|'stopped'>{
  if(!clearDeadMaintenanceLock(main))return 'blocked';
- const pack=await run(['git','-c',`maintenance.loose-objects.auto=${PACK_BATCH}`,'-c',`maintenance.loose-objects.batchSize=${PACK_BATCH}`,
+ const pack=await start(['git','-c',`maintenance.loose-objects.auto=${PACK_BATCH}`,'-c',`maintenance.loose-objects.batchSize=${PACK_BATCH}`,
   '-c','pack.threads=1','maintenance','run','--no-detach','--auto','--task=loose-objects'],main,limitMs);
  if(pack.ok)return '';
  // The run is dead now, and so is its lock. Windows needs a moment to close the file.
