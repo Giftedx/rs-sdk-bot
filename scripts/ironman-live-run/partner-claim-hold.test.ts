@@ -40,3 +40,8 @@ test('the runner checks the partner of a stage before the launch, and stops logg
     expect(src.slice(check, check + 300)).toContain("await settleCarried(true, `partner claim before ${stage.id}`);");
     expect(src.slice(check, check + 400)).toContain('throw new StageFailure(`Stopped before ${stage.id}: ${partnerHold}`, false);');
 });
+
+test('the program that prepares a partner gets the release of the checkout, which it loads, and not the pinned one of the runner', () => {
+    const src = readFileSync(join(import.meta.dir, 'live-runner.ts'), 'utf8');
+    expect(src).toContain('runPartnerPrestage(pre, liveStageEnv(target, process.env, await cachedReleaseForAsync([], ROOT)),');
+});

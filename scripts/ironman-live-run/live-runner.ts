@@ -938,7 +938,8 @@ async function main(): Promise<void> {
             for (const pre of partnerPrestages(plan, idx, alt, arravAlt)) {
                 if (prestages.has(pre.stageId) || liveHold(account, pre.alt)) continue;
                 const target = plan.find(s => s.id === pre.stageId)!;
-                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, release),
+                // Its own program loads the checkout, so it gets the release of the checkout and not a pinned one.
+                const run = runPartnerPrestage(pre, liveStageEnv(target, process.env, await cachedReleaseForAsync([], ROOT)),
                     stageLogPath(LIVE_DIR, account, pre.stageId, '.partner-prestage.log'));
                 prestages.set(pre.stageId, run);
                 void run.finally(() => prestagesDone.add(pre.stageId)).catch(() => {});
