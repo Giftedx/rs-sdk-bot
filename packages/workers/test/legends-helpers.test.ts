@@ -1532,15 +1532,18 @@ describe('acquireUnpoweredOrb Entrana contraband check', () => {
             { id: LEGENDS_ITEMS.earth, name: 'Earth rune', count: 99 },
             scimitar,
         ], []);
-        q.useOnItem = async () => { state.modalInterface = 1; };
-        const direct = q.s.direct;
-        q.s.direct = async (cmd: any) => {
-            if (cmd.type === 'clickComponent' && state.modalInterface === 1) {
-                state.modalInterface = -1;
+        // The glass menu is a chat box (chat.rs2 skill_multi3): its buttons are options of the dialog, not a modal window.
+        const orbButton = componentId('skill_multi3:make1_c');
+        let menu = false;
+        q.useOnItem = async () => { menu = true; };
+        q.s.sdk.getDialog = () => ({ isOpen: menu, options: menu ? [{ text: 'Orb', componentId: orbButton }] : [] });
+        q.s.sdk.sendClickComponent = async (id: number) => {
+            if (menu && id === orbButton) {
+                menu = false;
                 rmInv(LEGENDS_ITEMS.moltenGlass, 1);
                 addInv(LEGENDS_ITEMS.orb, 1, 'Unpowered orb');
             }
-            return direct(cmd);
+            return { success: true };
         };
         q.s.sdk.getSkill = () => ({ baseLevel: 99, level: 99 });
         q.s.bot.equipItem = async (item: any) => {

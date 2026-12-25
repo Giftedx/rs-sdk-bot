@@ -6,6 +6,7 @@ import { canSessionLootGroundItem } from '../../packages/core/src/loot';
 import { PROTECT } from '../../packages/core/src/prayer-guard';
 import { questFlags } from '../../packages/core/src/quest-status';
 import { acquireExperiment, castleStairs, clickPastDoor, conductorRunes, createExperimentTracker, crossCastleFront, crossLibraries, crossNorthSouthDoors, FENK_LUMBRIDGE, FENK_VARROCK, GARDEN_ENTRY_DOORS, mausoleumKeyAfter, type FrontDoorsIO } from '../../packages/workers/src/quest/fenk';
+import { makeFromMenu } from '../../packages/workers/src/quest/prep-utils';
 import { fenkPackHolds, fenkRuneHolds } from '../../packages/workers/src/quest/sweep';
 import { openQuest, type Loc } from './quest-lib';
 
@@ -222,9 +223,8 @@ async function conductor() {
         }
         await q.travel('Lumbridge furnace', { x: 3226, z: 3254 });
         const furnace = loc(2781, 3226, 3255);
-        await q.step('silver menu', () => q.useOnLoc(2355, furnace), q.dialogOpen);
         const button = q.has(2976) ? 'skill_multi4:make1_d' : 'skill_multi3:make1_c';
-        await q.step('cast conductor', () => q.s.sdk.sendClickComponent(componentId(button)), () => q.has(4201), 9);
+        if (!(await makeFromMenu(q.s, componentId(button), async () => q.useOnLoc(2355, furnace), () => q.has(4201)))) return q.fail('no conductor cast');
         if (canTeleport(FENK_VARROCK)) await q.teleport('conductor return', FENK_VARROCK, 3212, 3424);
         await reachStart(q.s, await getWorld(), { x: 3548, z: 3534, level: 0 }, 'fenk', undefined, undefined, undefined, holds);
         await front(true);
