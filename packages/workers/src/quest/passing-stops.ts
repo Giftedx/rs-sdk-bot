@@ -375,8 +375,9 @@ export async function urhneyGlovesStop(q: StopHandle): Promise<void> {
     if (slot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
 }
 
-/** Montai of Tree Gnome Village asks for six logs (area_gnome). The three spawns near him respawn too slowly for one visit
- *  (extra:sweep-tree-arena-short, extra:sweep-tree-arena-rest); extra:sweep-tree-arena-logs starts with the six. */
+/** Montai of Tree Gnome Village asks for six logs (area_gnome). The three spawns near him respawn too slowly for one visit, so
+ *  a row that comes with fewer stops and goes on after a relog (extra:sweep-tree-arena-rest). extra:sweep-tree-arena-logs
+ *  starts with the six. */
 const MONTAI_LOGS: Use = { quest: 'Tree Gnome Village', count: 6 };
 /** The nook south of the ladder in the Wizards' Tower. */
 const TOWER_LOGS: readonly Tile[] = [{ x: 3106, z: 3160, level: 0 }, { x: 3106, z: 3159, level: 0 }, { x: 3105, z: 3159, level: 0 }];

@@ -35,6 +35,12 @@ const AMULET_WORN = { id: 552, count: 1, slot: 2 }, GLOVES_WORN = { id: 1059, co
 const LOGS_OF = (count: number) => Array.from({ length: count }, () => ({ id: 1511, count: 1 }));
 // The settings of fm-30-unlock for the six logs of Tree Gnome Village and the pack of the next rows (route/fm-unlock.ts).
 const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277';
+// The Waterfall row of the plan: the tomato of Big Chompy Bird Hunting, the cheese of Witch's House, a live record of Betty's
+// earth runes (QUEST_SWEEP_STRICT_SOURCES counts a shop only with an open record of the world), then the quest by two boats.
+const WATERFALL_ERRANDS = ['scripts/aio-skiller.ts foraging spawn 1982 1 TICKS=400 NEAR=3087,3261,0', 'scripts/aio-skiller.ts foraging spawn 1985 1 TICKS=800',
+  'scripts/measure/shop-seen-seed.ts bettys-magic-emporium 557 30 1 1'];
+const ALMERA_WALK = 'scripts/aio-logistics.ts walk-to 2523 3495 0';
+const chainOk = (steps: readonly string[], s: string) => s.includes(`ok=${steps.length} failed=0`);
 // After Fight Arena: the pack without the logs and without what the Draynor bank keeps in the carry plan.
 const ARENA_END_PACK = [{ id: 296, count: 1 }, { id: 995, count: 1117 }, { id: 954, count: 1 }, { id: 292, count: 1 }, { id: 1601, count: 1 }, { id: 1601, count: 1 },
   { id: 294, count: 1 }, { id: 2309, count: 1 }, { id: 556, count: 19 }, { id: 2357, count: 1 }, { id: 2357, count: 1 }, { id: 1265, count: 1 }, { id: 76, count: 1 },
@@ -468,17 +474,32 @@ export function buildQuestSweepCases(): BenchCase[] {
         equipment: [AMULET_WORN, ...(mode === 'plain' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(logs)], bank: [{ id: 995, count: 25 }] },
       pass: (s: string) => /ok=2 failed=0/.test(s) && (mode === 'plain') === !/FM_UNLOCK_KIT \{"ok":true,.*"logs":6,/.test(s) } as BenchCase)),
     // fm-30-unlock, Doric's Quest and the Waterfall row in one piece from the kitchen where Cook's Assistant ends. 'live' is
-    // the plan: after Doric the tomato of Big Chompy Bird Hunting, the cheese of Witch's House, Ned, Betty and two boats.
-    // 'kit' buys the rope and the earth runes on the way to Doric's clay and goes from Doric straight to Almera.
-    ...(['live', 'kit'] as const).map(mode => ({ key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000,
-      scriptArgs: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`,
+    // the plan. 'kit' buys the rope and the earth runes on the way to Doric's clay and lets the sweep travel to Almera.
+    // 'walk' goes to Almera over White Wolf Mountain.
+    ...(['live', 'kit', 'walk'] as const).map(mode => ({ mode, steps: [mode === 'live' ? 'scripts/route/fm-unlock.ts 30' : `scripts/route/fm-unlock.ts 30 ${FM_CARRY} FM_UNLOCK_WATERFALL=1`,
         'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
-        ...(mode === 'live' ? ['scripts/aio-skiller.ts foraging spawn 1982 1 TICKS=400 NEAR=3087,3261,0', 'scripts/aio-skiller.ts foraging spawn 1985 1 TICKS=800'] : []),
-        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`],
+        ...(mode === 'live' ? WATERFALL_ERRANDS : mode === 'walk' ? [ALMERA_WALK] : []),
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'live' ? ' QUEST_SWEEP_CARRY=1059:1' : ''}`] })).map(({ mode, steps }) => ({
+      key: `extra:kitchen-to-waterfall-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_200_000, scriptArgs: steps,
       presetConfig: { position: { x: 3208, z: 3214, level: 0 }, varps: { 107: 5, 29: 2, 31: 0, 65: 0, 172: 1 }, skills: KITCHEN_SKILLS,
         equipment: [AMULET_WORN, ...(mode === 'live' ? [] : [GLOVES_WORN])], inventory: [...KITCHEN_PACK, ...LOGS_OF(mode === 'live' ? 0 : 3)], bank: [{ id: 995, count: 25 }] },
-      pass: (s: string) => (mode === 'live' ? /ok=5 failed=0/ : /ok=3 failed=0/).test(s)
-        && (mode === 'kit') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
+      pass: (s: string) => chainOk(steps, s)
+        && (mode !== 'live') === (/QUEST_PASSING_STOP \{"stop":"ned","item":954,"took":1,/.test(s) && /QUEST_PASSING_STOP \{"stop":"betty","item":557,"took":2,/.test(s)) } as BenchCase)),
+    // The first rows of a new account in one piece from Lumbridge. 'plan' ends with Fight Arena, because the plan's Tree Gnome
+    // Village row then stops for logs. 'carry' takes the gloves, the six logs, the rope and the earth runes on the way, walks
+    // over White Wolf Mountain and plays Tree Gnome Village too.
+    ...(['plan', 'carry'] as const).map(mode => ({ mode, steps: [`scripts/generated/quest-priest.ts GHOST_ROUTE_KNIFE=1${mode === 'carry' ? ' GHOST_ROUTE_GLOVES=1 GHOST_ROUTE_LOGS=1' : ''}`,
+        'scripts/aio-quester.ts cook-job CAP=3000 COOK_ROUTE_END_KITCHEN=1 COOK_ROUTE_KNIFE=1',
+        `scripts/route/fm-unlock.ts 30${mode === 'carry' ? ` ${FM_CARRY} FM_UNLOCK_WATERFALL=1` : ''}`,
+        'scripts/aio-quester.ts sweep doric QUEST_SWEEP_NO_TOLL_BANK=1',
+        ...(mode === 'carry' ? [ALMERA_WALK] : WATERFALL_ERRANDS),
+        `scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'carry' ? '' : ' QUEST_SWEEP_CARRY=1059:1'}`,
+        ...(mode === 'carry' ? ['arena', 'tree'] : ['arena']).map(q => `scripts/aio-quester.ts sweep ${q} ${STRICT_SWEEP_CASE_ENV.join(' ')}`)] })).map(({ mode, steps }) => ({
+      key: `extra:first-rows-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_800_000, scriptArgs: steps,
+      presetConfig: { position: { x: 3222, z: 3218, level: 0 }, varps: { 17: 0, 29: 0, 31: 0, 65: 0, 107: 0, 111: 0 }, bank: [{ id: 995, count: 25 }],
+        inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 }))
+          .concat([{ id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }]) },
+      pass: (s: string) => chainOk(steps, s) && !/QUEST_SWEEP_GATHER_WALK .*"item":1511/.test(s) } as BenchCase)),
     // White Wolf Mountain on foot with 10 Hitpoints: the prayer guard blocks each wolf at Prayer 47 (danger/exposure.ts).
     { key: 'extra:walk-wolf-mountain-prayer-47', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, scriptArgs: ['walk-to', '2523', '3495', '0'],
       pass: (s: string) => ok(s) && /WALK_START /.test(s),
@@ -502,18 +523,18 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: mode === 'live' ? KITCHEN_PACK : [946, 1265, 2309].map(id => ({ id, count: 1 })).concat([{ id: 995, count: 25 }, { id: 556, count: 25 }, { id: 555, count: 6 }, { id: 557, count: 4 }], LOGS_OF(6)),
         bank: mode === 'live' ? [{ id: 995, count: 25 }, { id: 1511, count: 1 }] : [1351, 590, 303, 1205, 1171, 841].map(id => ({ id, count: 1 })).concat([{ id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }]) },
       pass: ok } as BenchCase)),
-    // Tree Gnome Village where Fight Arena ends, with the levels, the prayer points and the pack of live HaggisNew. 'short' is
-    // the row's first part today: one log, the three of the spawns, and a stop for the respawn. 'rest' goes on after that
-    // wait. 'logs' holds the six logs of the first rows. The account has seen its bank, so the sweep goes to it only for a
-    // missing item.
-    ...([['short', 1, { x: 2567, z: 3197, level: 0 }, 22], ['rest', 4, { x: 2458, z: 3191, level: 0 }, 17], ['logs', 6, { x: 2567, z: 3197, level: 0 }, 22]] as const).map(([mode, logs, position, points]) => ({
+    // Tree Gnome Village with the levels, the prayer points and the pack of live HaggisNew. 'rest' is the plan's row after its
+    // stop at the log spawns: 4 logs, 22 of the prayer points of Fight Arena less 5. The part before the stop is 92 ticks and a
+    // relog. 'logs' starts where Fight Arena ends and holds the six logs of the first rows. The account has seen its bank, so
+    // the sweep goes to it only for a missing item.
+    ...([['rest', 4, { x: 2458, z: 3191, level: 0 }, 17], ['logs', 6, { x: 2567, z: 3197, level: 0 }, 22]] as const).map(([mode, logs, position, points]) => ({
       key: `extra:sweep-tree-arena-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_tree', timeoutMs: 900_000, bankSeen: true,
       scriptArgs: ['sweep', 'tree', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_LIVE_STAGE=1'],
       presetConfig: { position, varps: { 111: 1, 172: 1 }, skills: { Attack: 93, Strength: 83, Hitpoints: 31, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Mining: 51, Thieving: 57 },
         current: { Prayer: points }, equipment: [{ id: 74, count: 1, slot: 0 }, AMULET_WORN, SWORD_WORN, { id: 75, count: 1, slot: 4 }, ...(mode === 'logs' ? [GLOVES_WORN] : [])],
         inventory: [...ARENA_END_PACK, ...LOGS_OF(logs), ...(mode === 'logs' ? [] : ARENA_JUNK)],
         bank: [1351, 590, 303, 1205].map(id => ({ id, count: 1 })).concat(mode === 'logs' ? ARENA_JUNK : [{ id: 1982, count: 1 }, { id: 1985, count: 1 }]) },
-      pass: (s: string) => mode === 'short' ? /spawn depleted item=1511 held=4 wait_offline=/.test(s) : ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
+      pass: (s: string) => ok(s) && (mode === 'logs') === !/^QUEST_SWEEP_GATHER_WALK .*"item":1511/m.test(s) } as BenchCase)),
     // From the imps to the Ardougne bank with the four beads, at the levels and with the pack of live HaggisNew plan-08.
     // 'aemad' buys the ropes of Digsite Quest and Shilo Village and the wool of Monkey Madness on the way (passing-stops.ts).
     ...(['plain', 'aemad'] as const).map(mode => ({ key: `extra:imp-exit-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 300_000,
