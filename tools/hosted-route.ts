@@ -2,13 +2,19 @@
 // seed's segments and totals from the job logs (the ROUTE_CHAIN_* lines), so no artifact download is needed.
 //
 // Usage: bun tools/hosted-route.ts [route] [--seeds 7,8,9] [--ref <branch|sha>] [--args "<route-chain args>"]
-//          [--account <name>] [--fast-sim] [--run <id>] [--no-wait]
+//          [--account <name> [--live-goods]] [--fast-sim] [--run <id>] [--no-wait]
 //   --args "--probe <stage> --hydrate-run <id>" replays one stage. Use <first>..<last> for consecutive stages in one login.
 //   --account plays the plan order of that live account (ironman-seeds.json), not the shared order. A probe needs the
 //           account of the run that it hydrates from.
+//   --live-goods starts the probe with the bank, the pack, the worn items and the XP that the live account has now. With
+//           --probe <next row>..<last row> it plays the rest of the run in minutes, hours before the account gets there.
 //   --ref   the code the runners check out and the branch the workflow runs from (default: the current branch)
 //   --run   collect an earlier run instead of starting one
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { mainCheckout } from '../packages/core/src/heavy-admission';
+import { encodeGoods, goodsId, goodsOf } from '../scripts/measure/live-goods';
 import { parseHostedProbe, parseProbeArgs } from '../scripts/measure/route-probe';
 export { parseProbeArgs } from '../scripts/measure/route-probe';
 
@@ -125,6 +131,22 @@ export function probeResults(log: string, seed: number) {
         new Set(stages.map(s => s.row)).size !== stages.length || stages.reduce((sum, s) => sum + s.ticks, 0) !== row.ticks)))
     throw Error('missing or failed stage probe for seed ' + seed);
   return row;
+}
+
+/** One line for each row of the probes, one column for each seed. */
+export function formatProbeRows(rows: readonly { seed: number; id: string; ticks: number | null; rows?: readonly { row: string; ticks: number }[] }[]): string {
+  const ids = [...new Set(rows.flatMap(r => (r.rows ?? []).map(x => x.row)))];
+  const table = [['row', ...rows.map(r => `seed ${r.seed}`)], ...ids.map(id => [id, ...rows.map(r => String(r.rows?.find(x => x.row === id)?.ticks ?? '-'))]), ['total', ...rows.map(r => String(r.ticks))]];
+  const w = table[0]!.map((_, i) => Math.max(...table.map(line => line[i]!.length)));
+  return table.map(line => line.map((x, i) => (i ? x.padStart(w[i]!) : x.padEnd(w[i]!))).join('  ')).join('\n');
+}
+
+/** The rows that a failed probe finished, and the last lines of its worker. */
+export function probeFailure(log: string): string {
+  const lines = log.split('\n').map(l => l.replace(/^[^\t]*\t[^\t]*\t\S+Z /, '').trimEnd());
+  const partial = lines.find(l => l.startsWith('ROUTE_CHAIN_PARTIAL ')), at = lines.findIndex(l => l.startsWith('ROUTE_CHAIN_FAIL '));
+  const end = lines.findIndex((l, i) => i > at && l.startsWith('AUDIT_STAGE '));
+  return [partial, ...(at < 0 ? lines.filter(l => /error/i.test(l)).slice(-5) : lines.slice(at, end < 0 ? undefined : end).slice(-25))].filter(Boolean).join('\n');
 }
 
 // A dispatch with a route name or a --from/--to segment that route-chain.ts refuses costs a runner and a red check. The
@@ -319,7 +341,10 @@ if (import.meta.main) {
   const has = (flag: string) => { const i = argv.indexOf(flag); if (i < 0) return false; argv.splice(i, 1); return true; };
   const seeds = value('--seeds') ?? '7', args = value('--args') ?? '', runArg = value('--run'), noWait = has('--no-wait');
   const parallelCheckpoints = has('--parallel-checkpoints'), fastSim = has('--fast-sim'), account = value('--account');
-  const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : ''].filter(Boolean).join(' ');
+  const liveGoods = has('--live-goods');
+  if (liveGoods && (!account || !args.includes('--probe'))) throw Error('--live-goods needs --account <name> and --args "--probe <next row>..<last row> --hydrate-run <run id>"');
+  const goods = liveGoods && !runArg ? encodeGoods(goodsOf(JSON.parse(readFileSync(join(mainCheckout(resolve(import.meta.dir, '..')), '.practice/live/status', `${account}.json`), 'utf8')))) : '';
+  const effectiveArgs = [args.trim(), fastSim && !/\bSIM_NPC_NEAR=/.test(args) ? '--set SIM_NPC_NEAR=96' : '', goods && `--goods ${goodsId(goods)}`].filter(Boolean).join(' ');
   const ref = value('--ref') ?? spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const route = argv.shift() ?? 'ironman-plan-stages';
   const repo = repoSlug(spawnSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).stdout);
@@ -345,6 +370,7 @@ if (import.meta.main) {
     const dispatchArgs = ['api', '-X', 'POST', `repos/${repo}/actions/workflows/ci.yml/dispatches`, '-f', `ref=${ref}`, '-f', `inputs[route_chain]=${route}`, '-f', `inputs[bench_seeds]=${seeds}`, '-f', `inputs[route_args]=${effectiveArgs}`];
     if (parallelCheckpoints) dispatchArgs.push('-f', 'inputs[route_mode]=parallel-checkpoints');
     if (account) dispatchArgs.push('-f', `inputs[plan_account]=${account}`);
+    if (goods) dispatchArgs.push('-f', `inputs[route_goods]=${goods}`);
     gh(dispatchArgs);
     // Another dispatch on the same branch (a CI run) can start in the same seconds: the run is the newest one whose
     // title (ci.yml run-name) names this route, these seeds and these arguments.
@@ -363,10 +389,12 @@ if (import.meta.main) {
   const allJobs = (JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run}/jobs?per_page=100`])) as { jobs: { id: number; name: string; conclusion: string | null }[] }).jobs;
   const probes = allJobs.filter(j => /^route-probe s\d+$/.test(j.name));
   if (probes.length) {
-    const rows = await Promise.all(probes.map(async job => {
-      if (job.conclusion !== 'success') throw Error(job.name + ' ' + job.conclusion);
-      return probeResults(await ghAsync(['run', 'view', run, '--repo', repo, '--job', String(job.id), '--log']), Number(job.name.slice(13)));
-    }));
+    const logs = await Promise.all(probes.map(job => ghAsync(['run', 'view', run, '--repo', repo, '--job', String(job.id), '--log'])));
+    const failed = probes.filter(job => job.conclusion !== 'success');
+    for (const job of failed) console.log(`${job.name} ${job.conclusion}\n${probeFailure(logs[probes.indexOf(job)]!)}\n`);
+    const rows = probes.flatMap((job, i) => (failed.includes(job) ? [] : [probeResults(logs[i]!, Number(job.name.slice(13)))])).sort((a, b) => a.seed - b.seed);
+    if (rows.some(r => r.rows)) console.log(formatProbeRows(rows));
+    if (failed.length) process.exit(1);
     if (!runArg && (rows.some(r => r.id !== parseProbeArgs(args).id) ||
         rows.map(r => r.seed).sort().join() !== seeds.split(',').sort().join())) throw Error('probe stage or seeds differ');
     console.log('HOSTED_PROBE ' + JSON.stringify({ run, scope: 'independent practice only', rows }));
