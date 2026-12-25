@@ -209,12 +209,14 @@ gives 1,957 ticks (652 rolls); at the measured 3.06 ticks a cycle, about 2,000. 
 
 **Claim:** Fishing 74 to 99 and Cooking 33 to 99 take 142 ticks less at the Lumbridge river than at Shilo Village, and the
 river needs no quest. The bot fishes trout and salmon with the knife reset and cooks each load on the permanent fire at
-(3245,3246). It uses no bank and makes no fire.
+(3245,3246). It makes no fire. It drops the cooked fish, and the last load stays in the pack.
 **Conditions:** `FISH_BANK=lumbridge FISH_KNIFE=1 FISH_COOK_99=1 FISH_UNTIL_LEVEL=99`
 (`packages/workers/src/gather/fishing.ts` `runLumbridgeFlyCooking`), a knife, a normal log and 5,000 coins. Gerrant in Port
 Sarim sells the rod and 598 feathers for 4,376 coins. The south spots are 10 to 11 steps from the fire, the north spots 18
 to 21. `FISH_KIT_ONLY=<x>/<z>` only gets the kit and ends. The tile is the next place of the run: the log and the knife come
 from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of these items out of the bank with the kit.
+`FISH_FOOD_LOADS=<n>` banks n cooked loads for later rows, late in the row, where no cook burns. A load with 10 trout goes
+first, because Tenzing of Death Plateau takes 10.
 **Evidence:** ticks of hosted run 51771059157 (lockstep, `bun tools/hosted-bench.ts`):
 
 | Case | What it plays | Seed 7 | Seed 8 | Seed 9 |
@@ -228,6 +230,10 @@ from the spawns on the way to it. `FISH_KIT_ALSO=<id,...>` takes one of each of 
 | `extra:river-stops` | the row with a stop each 1,050 ticks, 6 ticks added for each of 3 relogs | 4,190 | 4,142 | 4,159 |
 | `extra:river-stop-at-fire` | a start at Fishing 96 in the shut fire house, raw and cooked fish in the pack | 898 | 865 | 972 |
 | `extra:river-short-shelf` | the kit alone and then the row, while a second account holds the shelf short; 6 ticks added for each of 4 relogs | 4,155 | 4,101 | 4,096 |
+
+One banked load costs 92 to 132 ticks: `extra:fish-cook-lumbridge-food` takes 4,240, 4,200 and 4,194 ticks, and
+`extra:fish-cook-lumbridge-fire` 4,143, 4,068 and 4,102 (run 51783443348, seeds 7, 8, 9). The plan row needs that load. With
+the last load alone (21 or 22 fish) Regicide has too little food, and Dragon Slayer steals cakes first.
 
 `extra:river-order-kit` less `extra:river-order-plain` is the price of the row with the shop and each walk: 3,977, 3,898 and
 3,998 ticks. `extra:fish-cook-lumbridge-fire` plays 22 or 23 loads: 2,220 to 2,292 ticks to fish and to walk back to the
