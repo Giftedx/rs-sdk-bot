@@ -286,14 +286,23 @@ test('CLI KEY=VALUE args parse production options, preserve pure-env defaults, a
 });
 
 // The supervisor reruns a whole chain after a later step fails: with the stock target, a production
-// step of the rerun makes only what the bank lacks.
-for(const [label,banked,target,expected] of [['a banked product that meets the target makes nothing',7,1,0],['a partly banked product makes only the rest',2,5,3]] as const)test('stock target: '+label,async()=>{
- const r=inventoryRecipes().find(r=>r.name==='pie-shell')!;
- let pack:{id:number;slot:number;name:string;count:number}[]=[],generation=1,tick=0,bankOpen=false,withdrawals=0;const callbacks=new Set<()=>void>();
- const stock=new Map([...r.inputs.map(i=>[i.id,i.units*10] as [number,number]),...r.tools.map(id=>[id,1] as [number,number]),[r.product,banked] as [number,number]]);
+// step of the rerun makes only what the bank lacks. A stop in the middle of an order leaves its outputs in the pack:
+// the next entry banks them, and the order makes only the rest.
+type OrderCase={banked?:number;held?:number;units?:number;order:Omit<Parameters<typeof runInventoryBank>[2],'cap'>};
+for(const [label,o,made,uses] of ([
+ ['a banked product that meets the stock target makes nothing',{banked:7,order:{maximum:7,productTarget:1}},0,0],
+ ['a partly banked product makes only the rest',{banked:2,order:{maximum:7,productTarget:5}},3,3],
+ ['the product in the pack counts for the stock target',{banked:2,held:2,order:{maximum:7,productTarget:5}},1,1],
+ ['the product in the pack counts for an exact order',{held:2,order:{maximum:5}},5,3],
+ ['an exact order with all its product in the pack makes nothing',{held:5,order:{maximum:5}},5,0],
+ ['a best-effort order with product in the pack and no input left ends ok',{held:2,units:0,order:{maximum:5,partial:true}},2,0],
+] as [string,OrderCase,number,number][]))test('order totals: '+label,async()=>{
+ const r=inventoryRecipes().find(r=>r.name==='pie-shell')!,banked=o.banked??0,held=o.held??0;
+ let pack:{id:number;slot:number;name:string;count:number}[]=held?[{id:r.product,count:held,slot:0,name:'item-'+r.product}]:[],generation=1,tick=0,bankOpen=false,withdrawals=0,used=0;const callbacks=new Set<()=>void>();
+ const stock=new Map([...r.inputs.map(i=>[i.id,i.units*(o.units??10)] as [number,number]),...r.tools.map(id=>[id,1] as [number,number]),[r.product,banked] as [number,number]]);
  const bankItems=()=>[...stock].filter(([,count])=>count>0).map(([id,count],slot)=>({id,count,slot,name:'item-'+id}));
  const add=(id:number,n:number)=>{const p=pack.find(i=>i.id===id);if(p)p.count+=n;else pack.push({id,count:n,slot:pack.length,name:'item-'+id});};
- const effect=()=>{tick++;for(const i of r.inputs)add(i.id,-i.units);add(r.product,r.productUnits??1);};
+ const effect=()=>{tick++;used++;for(const i of r.inputs)add(i.id,-i.units);add(r.product,r.productUnits??1);};
  const s={name:'fixture',tick:()=>tick,ended:new Promise(()=>{}),onTick:(f:()=>void)=>{callbacks.add(f);return()=>callbacks.delete(f);},
   sdk:{getInventory:()=>pack.filter(i=>i.count>0),getSkill:()=>({level:99}),getSkillXp:()=>100+tick,getDialog:()=>({isOpen:false}),
    getState:()=>({player:{lifeId:1},inventory:pack.filter(i=>i.count>0),bank:{isOpen:bankOpen,noteMode:false,items:bankItems()},interface:{isOpen:false}}),
@@ -304,10 +313,11 @@ for(const [label,banked,target,expected] of [['a banked product that meets the t
    depositItem:async(item:{id:number})=>{const p=pack.find(i=>i.id===item.id)!;stock.set(p.id,(stock.get(p.id)??0)+p.count);p.count=0;generation++;return{success:true};}},
   direct:async()=>({success:true})};
  const timer=setInterval(()=>{tick++;for(const f of callbacks)f();},1);
- const result=await runInventoryBank(s as any,r,{maximum:7,cap:400,productTarget:target}).finally(()=>clearInterval(timer));
- expect(result).toMatchObject({ok:true,made:expected,banked:expected,failure:'-'});
- expect(stock.get(r.product)).toBe(banked+expected);
- if(expected===0)expect(withdrawals).toBe(0);
+ const result=await runInventoryBank(s as any,r,{...o.order,cap:400}).finally(()=>clearInterval(timer));
+ expect(result).toMatchObject({ok:true,made,banked:made,losses:0,failure:'-'});
+ expect(used).toBe(uses);
+ expect(stock.get(r.product)).toBe(banked+held+uses);
+ if(uses===0)expect(withdrawals).toBe(0);
 });
 
 // A planner unlock trains a skill to the level that its next step needs. Each identified herb here
@@ -439,15 +449,15 @@ test('SDK adapter: unequips a worn required input such as Dragon dagger (1215) b
  }
 });
 
-test('cut-bow menu production closes bank via MOVE_GAMECLICK before OpHeldU (Rev 289 ModalState.SIDE)',async()=>{
- const r=inventoryRecipes().find(x=>x.name==='cut-bow:unstrung_willow_longbow')!;
+/** A bank with willow logs for the cut-bow menu, on a direct channel. `held` is the pack that a stop left. */
+const cutBowBank=(bankLogs:number,held:readonly {id:number;name:string;n:number}[]=[])=>{
  let tick=0,bankOpen=false,gen=0,xp=50000;
  const cbs=new Set<()=>void>();
- const inv:{id:number;name:string;count:number;slot:number}[]=[];
+ const inv:{id:number;name:string;count:number;slot:number}[]=held.flatMap(h=>Array.from({length:h.n},()=>({id:h.id,name:h.name,count:1}))).map((i,slot)=>({...i,slot}));
  const bank:{id:number;name:string;count:number;slot:number}[]=[
-  {id:946,name:'Knife',count:1,slot:0},
-  {id:1519,name:'Willow logs',count:28,slot:1},
- ];
+  ...(inv.some(i=>i.id===946)?[]:[{id:946,name:'Knife',count:1}]),
+  {id:1519,name:'Willow logs',count:bankLogs},
+ ].map((i,slot)=>({...i,slot}));
  const packets:string[]=[];
  let opHeldUWhileBankOpen=0,pendingCut=0,menuOpen=false;
  const tickEvents=new Map<number,number>();
@@ -534,11 +544,28 @@ test('cut-bow menu production closes bank via MOVE_GAMECLICK before OpHeldU (Rev
    return{success:true};
   },
  };
+ return{s,inv,packets,tickEvents,opHeldUWhileBankOpen:()=>opHeldUWhileBankOpen,banked:(id:number)=>bank.find(b=>b.id===id)?.count??0,end:()=>clearInterval(timer)};
+};
+const CUT_WILLOW_LONGBOW='cut-bow:unstrung_willow_longbow';
+test('cut-bow menu production closes bank via MOVE_GAMECLICK before OpHeldU (Rev 289 ModalState.SIDE)',async()=>{
+ const r=inventoryRecipes().find(x=>x.name===CUT_WILLOW_LONGBOW)!,f=cutBowBank(28);
  try{
-  const res=await runInventoryBank(s,r,{maximum:28,cap:200,members:true,allowEmpty:true});
+  const res=await runInventoryBank(f.s,r,{maximum:28,cap:200,members:true,allowEmpty:true});
   expect(res).toMatchObject({ok:true,made:28,banked:28});
-  expect(opHeldUWhileBankOpen).toBe(0);
-  expect(packets.filter(p=>p==='moveClose').length).toBeGreaterThanOrEqual(2);
-  expect(Math.max(...tickEvents.values())).toBeLessThanOrEqual(5);
- }finally{clearInterval(timer);}
+  expect(f.opHeldUWhileBankOpen()).toBe(0);
+  expect(f.packets.filter(p=>p==='moveClose').length).toBeGreaterThanOrEqual(2);
+  expect(Math.max(...f.tickEvents.values())).toBeLessThanOrEqual(5);
+ }finally{f.end();}
+});
+// The stop of the row fletch-banked-willows at 50%: knife, cut bows and uncut logs in the pack, more logs in the bank.
+test('cut-bow menu production after a stop banks the bows in the pack, cuts the logs in the pack, then the bank',async()=>{
+ const r=inventoryRecipes().find(x=>x.name===CUT_WILLOW_LONGBOW)!;
+ const f=cutBowBank(11,[{id:946,name:'Knife',n:1},{id:58,name:'Willow longbow (u)',n:10},{id:1519,name:'Willow logs',n:17}]);
+ try{
+  const res=await runInventoryBank(f.s,r,{maximum:10000,cap:400,members:true,partial:true,allowEmpty:true});
+  expect(res).toMatchObject({ok:true,made:38,banked:38,losses:0,failure:'-'});
+  expect(f.banked(58)).toBe(38);
+  expect(f.banked(1519)).toBe(0);
+  expect(f.inv.map(i=>i.id)).toEqual([946]);
+ }finally{f.end();}
 });

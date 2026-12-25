@@ -19,7 +19,7 @@ import { HAMMER, SMITH_POST_DELAY_TICKS, smithBatchClickOption } from '../../pac
 import { KNIFE, NORMAL_LOGS, findKnifeResetLog, knifeCut, pickKnifeResetLog } from '../../packages/workers/src/gather/knife-reset';
 import { HEROES_RUNITE_ROCKS, mineRock, observeHeroesRunite, oreProfileRespawnTicks, runMiningSession, selectAvailableRuniteRock } from '../../packages/workers/src/gather/mining';
 import { normalizeGatherConfig } from '../../packages/workers/src/gather/types';
-import { RUNITE_SPOTTER_SCRIPT, primeAction, readRuniteSpot, snipeStep, snipeTarget } from '../../packages/workers/src/gather/runite-spot';
+import { RUNITE_SPOTTER_SCRIPT, readRuniteSpot, sendPrime, snipeStep, snipeTarget } from '../../packages/workers/src/gather/runite-spot';
 import { PICKAXES } from './smith-unlock';
 import { countById } from '../../packages/core/src/inventory-count';
 
@@ -334,13 +334,8 @@ export async function makeRuneAxe(
                         const primeSpec = !owns(RUNE_PICKAXE) ? findKnifeResetLog(inv(), fletchLv()) : undefined;
                         if (primeSpec && typeof s.direct === 'function' && !s.sdk.getState()?.player?.delayed) {
                             if (primeBase < 0) primeBase = s.tick();
-                            const act = primeAction(s.tick(), primeBase);
-                            if (act === 'knife') {
-                                const cut = knifeCut(inv(), componentId(primeSpec.menu), primeSpec.id);
-                                if (cut) { await Promise.all(cut.map(c => s.direct!({ ...c, reason: 'SDK' } as any))); primes++; }
-                            } else if (act === 'close' && (s.sdk.getState()?.dialog?.isOpen || s.sdk.getState()?.interface?.isOpen || (s.sdk.getState() as any)?.modalOpen)) {
-                                await s.direct({ type: 'closeModal', reason: 'SDK' } as any);
-                            }
+                            const cut = knifeCut(inv(), componentId(primeSpec.menu), primeSpec.id);
+                            if (await sendPrime(a => s.direct!(a as any), s.tick(), primeBase, cut) === 'knife') primes++;
                         }
                         const tBefore = s.tick();
                         await waitTicks(s, 1);

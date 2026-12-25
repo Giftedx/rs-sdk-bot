@@ -1819,8 +1819,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     // Dagannoths below the lighthouse from Vannaka with a live-sized 47 kills left, after Horror from the Deep. The bank holds
     // salmon as DeadHaggis's does. -trout has the weakest food, so the pack runs out and refills at Seers Bank. -resume logs
     // in inside the cavern. -next takes the last kill and then a new task. -ladders does that with no teleport runes.
+    // -long is a whole task of 82 with the poisoned dagger, to the XP of about 63 kills: it measures XP a tick with the food trips.
     // -lean has the least food that keeps the task (dagannothFoodEnough): 37 trout for 47 kills.
-    ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
+    ...([['', 47, 50, 329, 137], ['-trout', 47, 50, 333, 137], ['-lean', 47, 50, 333, 37], ['-long', 82, 57, 329, 137], ['-resume', 8, 30, 329, 137], ['-next', 1, 33, 329, 137], ['-ladders', 1, 33, 329, 137]] as const)
       .map(([name, left, target, food, fish]): BenchCase => ({
       key: 'extra:slayer-dagannoth' + name, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
       scriptArgs: [String(target), 'CAP=4800'], timeoutMs: 120_000,
@@ -1829,8 +1830,8 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       output: /Slayer .*"ticks":(\d+)/,
       presetConfig: { position: name === '-resume' ? { x: 2515, z: 10016, level: 0 } : { x: 3145, z: 9914, level: 0 },
         skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Agility: 99, Slayer: 1 },
-        varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: left, 395: 35 }, equipment: [{ id: 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
-        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 },
+        varps: { 43: 1, 351: 10 + (15 << 12) + (511 << 16), 394: left, 395: 35 }, equipment: [{ id: name === '-long' ? 1231 : 1333, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 995, count: 4000 }, ...(name === '-long' ? [175, 1590, 952].map(id => ({ id, count: 1 })) : []),
           ...(name === '-ladders' ? [] : [{ id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }])],
         bank: [{ id: food, count: fish }, { id: 995, count: 20_000 }] },
     })),
@@ -1847,6 +1848,17 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
         skills: { Attack: 99, Strength: 99, Defence: 90, Hitpoints: 99, Prayer: 60, Slayer: 55 },
         varps: { 394: 50, 395: 37 }, bank: [{ id: 4155, count: 1 }, { id: 1333, count: 1 }, { id: 995, count: 15_000 }, { id: 385, count: 6 }] },
     })),
+    // A Chaeldar crawler task with the poisoned dagger, from Chaeldar, with no antipoison: the way over Jiminua and the doses.
+    {
+      key: 'extra:slayer-crawlers-chaeldar', script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: ['60', 'CAP=4500'], timeoutMs: 120_000,
+      pass: s => ok(s) && /MILESTONE slayer task=cave crawlers credited=58 xp=12760\b/.test(s),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 3214, z: 9554, level: 0 }, skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Slayer: 57 },
+        varps: { 394: 66, 395: 37 }, equipment: [{ id: 1231, count: 1, slot: 3 }, { id: 1731, count: 1, slot: 2 }, { id: 1540, count: 1, slot: 5 }, { id: 1133, count: 1, slot: 4 }],
+        inventory: [{ id: 4155, count: 1 }, { id: 772, count: 1 }, { id: 995, count: 6000 }, { id: 329, count: 6 }, { id: 563, count: 20 }, { id: 556, count: 100 }, { id: 555, count: 20 }],
+        bank: [{ id: 329, count: 60 }] },
+    },
     // The strict Iron Man row slayer-99 from its live start: every quest that opens a camp, the bank kit of the row before it
     // and the 55,000 coins of its budget, levels 1 to 99. -few-laws has the 28 law runes that the live runs bring. -late is
     // live NotHaggis at Slayer 94 with its laws spent.
@@ -1912,7 +1924,9 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 563, count: laws }, { id: 556, count: 45 }, { id: 555, count: 30 }, { id: 557, count: 38 }, { id: 554, count: 14_762 },
           { id: 329, count: 66 }, { id: 333, count: 266 }, { id: 145, count: 7 }, { id: 187, count: 21 },
           { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 3105, count: 1 },
-          { id: 1409, count: 1 }, { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }] },
+          { id: 1409, count: 1 }, { id: 1275, count: 1 }, ...(axes ? [{ id: 1359, count: axes }] : []), { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 },
+          // For the games necklace: a chisel, the mould and the cosmic runes. Legends' Quest took the gold bars and the sapphire.
+          { id: 1755, count: 1 }, { id: 1597, count: 1 }, { id: 564, count: 10 }] },
     })),
     // The row right after Legends' Quest and the Rogue's Purse wall, before Runecraft: Prayer and Herblore 99, few fire runes and
     // coins, no rune pickaxe, a poisoned dragon dagger and the fish of the quests.
@@ -1930,6 +1944,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
           { id: 329, count: 114 }, { id: 333, count: 139 }, { id: 1231, count: 1 }, { id: 1287, count: 1 }, { id: 1731, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 },
           { id: 1495, count: 1 }, { id: 1409, count: 1 }, { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 1387, count: 1 }, { id: 413, count: 1 }, { id: 2351, count: 117 },
           { id: 564, count: 13 }, { id: 1619, count: 1 }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 1595, count: 1 }] } },
+    // The row of an account that never owned a dragon dagger: its best weapons are an adamant sword, a mithril scimitar and
+    // Excalibur. The row sells the staff of Iban and buys the dagger, with no coin farm. -own-weapon starts at the worker after
+    // the sale of the staff, with no diamond for the market door and too few coins for a rune sword, so it fights the whole row
+    // with what it has. -few-coins owns the dagger and 9,000 coins: the laws and the antipoison come before a mirror shield.
+    ...([['no-dagger', 19_508], ['no-dagger-own-weapon', 15_000], ['few-coins', 9_000]] as const).map(([name, coins]) => [name, coins, name === 'no-dagger'] as const).map(([name, coins, buys]): BenchCase => ({
+      key: 'extra:slayer-row-' + name, script: buys ? 'scripts/ironman-live-run/run-module.ts' : 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
+      scriptArgs: buys ? ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'slayer-99'] : ['99'], timeoutMs: 1_200_000,
+      pass: (s: string) => /^RESULT ok Slayer .*"level":99/m.test(s) && /^SLAYER_HAND_OVER \{"ok":true/m.test(s) && !/^(PLAN_ROW_FARM|HP_FLOOR escape)/m.test(s) && / weapon=1215 /.test(s) === (name !== 'no-dagger-own-weapon'),
+      output: /Slayer .*"ticks":(\d+)/,
+      presetConfig: { position: { x: 2965, z: 3380, level: 0 },
+        skills: { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Prayer: 99, Magic: 99, Ranged: 99, Cooking: 99, Woodcutting: 99, Fletching: 99, Fishing: 99, Firemaking: 99, Crafting: 99, Smithing: 99, Mining: 99, Herblore: 99, Agility: 99, Thieving: 99, Runecraft: 99, Slayer: 1 },
+        varps: { ...questPointVarps(147), 165: 30, 212: 14, 43: 1, 65: 10, 116: 15, 139: 75, 147: 6, 161: 10, 175: 12, 219: 80, 302: 61, 314: 80, 315: 8, 317: 50, 328: 15, 335: 110, 351: 10 + (15 << 12) + (511 << 16) },
+        equipment: [{ id: 1387, count: 1, slot: 3 }, { id: 3105, count: 1, slot: 10 }], inventory: [],
+        bank: [{ id: 995, count: coins }, { id: 772, count: 1 }, ...(buys ? [{ id: 1601, count: 1 }, { id: 1409, count: 1 }] : []), ...(name === 'few-coins' ? [{ id: 1215, count: 1 }] : []), { id: 294, count: 1 }, { id: 1590, count: 1 },
+          { id: 563, count: buys ? 28 : 56 }, { id: 556, count: buys ? 43 : 300 }, { id: 555, count: 59 }, { id: 557, count: 94 }, { id: 554, count: 80 },
+          { id: 329, count: 108 }, { id: 333, count: 129 }, { id: 1287, count: 1 }, { id: 1329, count: 1 }, { id: 35, count: 1 }, { id: 1313, count: 1 },
+          { id: 1731, count: 1 }, { id: 1478, count: 1 }, { id: 1540, count: 1 }, { id: 1133, count: 1 }, { id: 1097, count: 1 }, { id: 1063, count: 1 }, { id: 1495, count: 1 }, { id: 1169, count: 1 },
+          { id: 2568, count: 1 }, { id: 861, count: 1 }, { id: 413, count: 1 }, { id: 2351, count: 117 }, { id: 564, count: 13 }, { id: 1755, count: 1 }, { id: 1735, count: 1 }, { id: 1595, count: 1 }, { id: 177, count: 1 }] },
+    })),
     // Priest in Peril unlocks these tasks. All three start west of the Salve.
     ...([['hands', 39, 5], ['banshees', 38, 15], ['werewolves', 33, 1]] as const).map(([key, target, level]): BenchCase => ({
       key: 'extra:slayer-salve-' + key, script: 'scripts/route/slayer-training.ts', preset: 'fresh_lumbridge',
@@ -3414,6 +3447,25 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       },
       pass: (s: string) => ok(s) && /RESULT ok steel-nails \{"nails":12,/.test(s) && (extra.length === 0 || (extra.length === 2 ? /"adamantAxe":true/ : /"mithrilAxe":true/).test(s)),
     })),
+    // The same trip when another miner has emptied the three adamantite rocks: it mines its other ore, waits logged out for
+    // the first rock and still makes the adamant axe.
+    {
+      key: 'extra:steel-nails-12-adamant-axe-bare-rocks',
+      offlineWait: true,
+      script: 'scripts/measure/steel-nails-bare.ts',
+      preset: 'fresh_lumbridge',
+      scriptArgs: [],
+      timeoutMs: 900_000,
+      output: /"ticks":(\d+)/,
+      presetConfig: {
+        position: { x: 3041, z: 9773, level: 0 },
+        skills: { Mining: 70, Smithing: 82, Attack: 99, Strength: 99, Defence: 90, Hitpoints: 90 },
+        inventory: [{ id: 1265, count: 1 }, { id: 946, count: 1 }, { id: 1511, count: 1 }],
+        bank: [{ id: 995, count: 200 }, { id: 1353, count: 1 }],
+        varps: { 31: 100 },
+      },
+      pass: (s: string) => /^RESULT ok steel-nails-bare \{"axe":"adamant","nails":12,/m.test(s),
+    },
     // Strict arrows-own worker crafting >= 1,578 iron arrows from 106 own iron bars, chicken feathers & Draynor normal logs:
     // with no coins it buys no arrow at Lowe.
     {

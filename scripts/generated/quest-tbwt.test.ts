@@ -3,7 +3,7 @@ import {runNpcMagic,nativeNpcSpell} from '../../packages/workers/src/combat';
 import {readFileSync} from 'node:fs';
 import {describe,test,expect} from 'bun:test';
 import { leaveJogreCave } from './jogre-cave';
-import { cairnClimbState, tbwtMeleeChoice } from './quest-tbwt';
+import { cairnClimbState, onCairnIsle, tbwtMeleeChoice } from './quest-tbwt';
 
 test('the jogre cave climb needs the message and an observed surface position',async()=>{
  let at:any={worldX:2830,worldZ:9522,level:0},climbs=0;
@@ -290,4 +290,24 @@ test('TBWT early fire marination and post-Lubufu banana/rum helpers skip redunda
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: true })).toBe(false);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: true, hasMarinade: false, hasJogrePaste: false })).toBe(true);
     expect(tbwtNeedsHolyLakeStep({ hasVessel: false, hasMarinade: true, hasJogrePaste: false })).toBe(true);
+});
+
+test('a resume knows Cairn Isle, its bridge and the foot of the rocks from the shore beside them', () => {
+    // Tinsay, the isle's corners, the bridge, the west side of the climbing rocks.
+    for (const [x, z] of [[2764, 2977], [2758, 2975], [2764, 2990], [2771, 2980], [2780, 2979], [2791, 2979], [2790, 2982]] as const) expect(onCairnIsle(x, z)).toBe(true);
+    // Where a fall off the bridge lands, the village fire, the east side of the rocks, the stepping stones.
+    for (const [x, z] of [[2781, 2982], [2783, 2986], [2789, 3047], [2796, 2979], [2773, 2993], [2925, 2947]] as const) expect(onCairnIsle(x, z)).toBe(false);
+});
+
+test('a resume at Tinsay talks before it hands an item over: he takes none before he asks for it', async () => {
+    const { readFileSync } = await import('node:fs');
+    const tinsay = readFileSync('vendor/rs-sdk/server/content/scripts/quests/quest_tbwt/scripts/tbwt_tinsay.rs2', 'utf8');
+    expect(tinsay).toContain('case tbwt_seaweed_in_monkey_skin_sandwich : if (%tbwt_tinsay = ^tbwt_tinsay_fetch_seaweedsandwich) @tbwt_tinsay_give_seaweedsandwich;');
+    const source = readFileSync(new URL('./quest-tbwt.ts', import.meta.url), 'utf8');
+    for (const [step, give, request] of [['tinsaySandwich', 'tinsay sandwich', 'seaweed in monkey skin sandwich'], ['tinsayBones', 'tinsay bones', 'marinated in karambwanji']] as const) {
+        const ask = source.indexOf(`if (late === TBWT_LATE.${step}) await tinsayAsks(/${request}/i);`);
+        expect(ask).toBeGreaterThan(0);
+        expect(source.indexOf(`await give('${give}'`)).toBeGreaterThan(ask);
+        expect(tinsay.toLowerCase()).toContain(`have you found my ${step === 'tinsayBones' ? 'burnt jogre bones ' : ''}${request} yet?`);
+    }
 });

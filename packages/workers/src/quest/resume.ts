@@ -794,12 +794,20 @@ export function regicideFrom(stage: number): number | undefined {
     return at < 0 ? undefined : at;
 }
 const RG = { summons: 3206, pendant: 3208, sulphur: 3209, quicklime: 3213, limeDust: 3214, sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224, rawRabbit: 3226, rabbit: 3228, message: 3207 };
-// The furnace, the still and the bomb take the pestle, pot, limestone and wool items at stage 11 -> 12; the second pass
-// and the Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
-export function regicideSpent(stage: number): readonly number[] {
-    if (stage >= 13) return [RG.summons, 233, 1931, 3211, 1759, 884, 841, 590, 952, 954];
-    if (stage >= 12) return [RG.summons, 233, 1931, 3211, 1759];
-    return stage >= 1 ? [RG.summons] : [];
+// The parts of the bomb that are made: the lime dust (furnace, pestle and pot, quest_regicide.rs2:649-712), the naphtha
+// (the still) and the cloth (the loom, :672-691). A later product shows the parts in it, and the catapult (12) took the
+// bomb. The journal shows 11 from Iorwerth's book to the catapult, so there the held items tell. No count: nothing is made.
+export function regicideMade(stage: number, count?: (id: number) => number): { lime: boolean; naphtha: boolean; cloth: boolean } {
+    const made = (...ids: number[]) => stage >= 12 || ids.some((id) => (count?.(id) ?? 0) > 0);
+    return { lime: made(RG.limeDust, RG.mixQ, RG.lid, RG.fused), naphtha: made(RG.naphtha, RG.mixQ, RG.lid, RG.fused), cloth: made(RG.cloth, RG.fused) };
+}
+// The lime dust took the pestle, the pot and the limestone, and the cloth took the wool; the second pass and the
+// Underground Pass kit (arrows, bow, tinderbox, spade, rope) are done at 13.
+export function regicideSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const made = regicideMade(stage, count);
+    const burnt = made.lime || (count?.(RG.quicklime) ?? 0) > 0;
+    return [...(stage >= 1 ? [RG.summons] : []), ...(made.lime ? [233, 1931] : []), ...(burnt ? [3211] : []), ...(made.cloth ? [1759] : []),
+        ...(stage >= 13 ? [884, 841, 590, 952, 954] : [])];
 }
 export function regicideHeld(stage: number): readonly number[] {
     if (stage === 5) return [RG.barrel, RG.cloth, RG.pendant];
@@ -1361,13 +1369,46 @@ export function itwatchtowerFrom(stage: number): number | undefined {
 export function itwatchtowerDirectFrom(stage: number): number | undefined {
     return stage >= 2 && stage <= 10 ? stage : itwatchtowerFrom(stage);
 }
+// Whether the potion for the shamans needs no more parts: the wizard's magic potion (2395) or the crystal that it won
+// (2382) is there. The wizard makes a lost potion again at 10 (watchtower_wizard.rs2:298-307, 403-406).
+export function itwatchtowerBrewed(stage: number, count?: (id: number) => number): boolean {
+    return stage >= 11 || (stage === 10 && [2395, 2382].some((id) => (count?.(id) ?? 0) > 0));
+}
+// Toban takes the dragon bone for a relic part (toban.rs2:39) before 3, the city guard the death rune before 6
+// (city_guard.rs2:50-52), the east gate the gold bar before the mad skavid's crystal, 7 (ogre_guard.rs2:11), and the
+// potion the guam, the water, the bat bones and the berries. Each crossing to Grew's island takes a rope
+// (quest_itwatchtower.rs2:301): after the relic the script crosses only for berries that the account does not hold.
+export function itwatchtowerSpent(stage: number, count?: (id: number) => number): readonly number[] {
+    const brewed = itwatchtowerBrewed(stage, count);
+    const crossed = brewed || (stage >= 3 && (count?.(247) ?? 0) > 0);
+    return [...(stage >= 3 ? [536] : []), ...(crossed ? [954] : []), ...(stage >= 6 ? [560] : []), ...(stage >= 7 ? [2357] : []),
+        ...(brewed ? [249, 227, 2391, 247] : [])];
+}
+// The fingernails for the wizard (1), Grew's crystal from the relic on, the relic itself (3), the city guard's map (6),
+// the mad skavid's crystal (7) and the four crystals for the lever (11, quest_itwatchtower.rs2:518).
+export function itwatchtowerHeld(stage: number): readonly number[] {
+    if (stage === 1) return [2384];
+    if (stage === 11) return [2380, 2381, 2382, 2383];
+    return stage < 3 || stage > 11 ? [] : [2380, ...(stage === 3 ? [2372] : []), ...(stage >= 6 ? [2376] : []), ...(stage >= 7 ? [2381] : [])];
+}
 
 // Tai Bwo Wannai Trio: %tbwt_main (varp 320), quests/quest_tbwt/configs/quest_tbwt.constant (started 3,
 // completed_all_brothers 4). Each brother and Lubufu prints its own lines once its track leaves unknown
 // (tbwt_journal.rs2:92-235). The script gives Tamayu, Tiadeche (who asks for the manual) and Lubufu their parts before
 // Tinsay (quest-tbwt.ts steps 4-8), so a run that stops later leaves a journal with all three done. Those journals
-// name the script's late steps (TBWT_LATE), which the script takes as its FROM value. Any other brother progress is -1,
-// which tbwtFrom refuses. The quest's end is TBWT_COMPLETE, above every late step.
+// name the script's late steps (TBWT_LATE), and a journal with Tamayu or Tiadeche half done names a middle step
+// (TBWT_MID). The script takes both as its FROM value. Any other brother progress is -1, which tbwtFrom refuses. The
+// quest's end is TBWT_COMPLETE, above every late step.
+export const TBWT_MID = {
+    // Tamayu showed his hunt: the potion, the poisoned spear and the hunt that kills the Shaikahan.
+    tamayuHunt: 20,
+    // Tamayu is done: the sandwich with his monkey skin, then Tiadeche from his intro.
+    tiadeche: 30,
+    // Tiadeche waits for his first catch, and his talk no longer gives the intro (tbwt_tiadeche.rs2): the loaded vessel.
+    tiadecheVessel: 31,
+    // Tiadeche has the vessel: the talk that ends with his request for the manual.
+    tiadecheTalk: 32,
+} as const;
 export const TBWT_LATE = {
     // Marinate the bones, then Tinsay from his intro: the rum, the sandwich, the bones and the vessel for the manual.
     tinsayIntro: 40,
@@ -1393,7 +1434,7 @@ export function tbwtJournalStage(body: string): number | undefined {
         const tamayuDone = /Tamayu has slain the Shaikahan/i.test(text);
         const manualAsked = /retrieve crafting instructions for Tiadeche/i.test(text);
         const manualHeld = /retrieved crafting instructions for Tiadeche/i.test(text);
-        if (!tamayuDone || !(manualAsked || manualHeld)) return -1;
+        if (!tamayuDone || !(manualAsked || manualHeld)) return tbwtMidStage(text, tamayuDone);
         if (manualHeld) return TBWT_LATE.tiadecheManual;
         if (/I have given him a burnt Jogre bones marinated in/i.test(text)) return TBWT_LATE.tinsayManual;
         if (/I have given him a seaweed in monkey skin sandwich/i.test(text)) return TBWT_LATE.tinsayBones;
@@ -1404,8 +1445,22 @@ export function tbwtJournalStage(body: string): number | undefined {
     return undefined;
 }
 
+function tbwtMidStage(text: string, tamayuDone: boolean): number {
+    // The script does Lubufu in one go and Tinsay last, so a half-done Lubufu or a met Tinsay has no entry.
+    if (/\bTinsay:/i.test(text) || (/\bLubufu:/i.test(text) && !/I have accepted Lubufu's offer/i.test(text))) return -1;
+    if (tamayuDone) {
+        if (/He has successfully caught a Karambwan/i.test(text)) return TBWT_MID.tiadecheTalk;
+        return /once he has caught a Karambwan/i.test(text) ? TBWT_MID.tiadecheVessel : TBWT_MID.tiadeche;
+    }
+    if (/\bTiadeche:/i.test(text)) return -1;
+    // Before the watched hunt nothing is handed over: the vow talk runs again, and the pack tells what else is done.
+    return /difficulty in the hunt/i.test(text) ? TBWT_MID.tamayuHunt : 3;
+}
+
+const isTbwtMid = (stage: number): boolean => stage >= TBWT_MID.tamayuHunt && stage <= TBWT_MID.tiadecheTalk;
+
 export function tbwtFrom(stage: number): number | undefined {
-    return stage === 0 || stage === 3 || stage === 4 || (stage >= TBWT_LATE.tinsayIntro && stage <= TBWT_LATE.tiadecheManual) ? stage : undefined;
+    return stage === 0 || stage === 3 || stage === 4 || isTbwtMid(stage) || (stage >= TBWT_LATE.tinsayIntro && stage <= TBWT_LATE.tiadecheManual) ? stage : undefined;
 }
 
 const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
@@ -1413,7 +1468,18 @@ const TBWT_STAGE4_SPENT = [233, 3032, 303, 401, 554, 556, 558];
 // Timfraku) and, before Tinsay takes the rum, the sliced banana (3162) that a lost rum is made again from.
 const TBWT_LATE_SPENT = [3142, 233, 1239, 3032, 303, 3125, 401, 3159, 554, 561, 556, 558];
 
-export function tbwtSpent(stage: number): readonly number[] {
+const TBWT_KP_SPEARS = [3171, 3172, 3173, 3174, 3175, 3176];
+
+export function tbwtSpent(stage: number, held: (id: number) => number = () => 0): readonly number[] {
+    if (isTbwtMid(stage)) {
+        return [3142, 233, 1239, 3032, 303, 3125, 554, 561, 556, 558,
+            ...(held(3168) > 0 ? [401] : []), ...(stage === TBWT_MID.tiadecheTalk ? [3159] : [])];
+    }
+    // The village fire turns the raw karambwan and the spear into a poisoned spear, and pastes the jogre bones.
+    if (stage === 3) {
+        return [...(TBWT_KP_SPEARS.some(id => held(id) > 0) ? [3142, 1239] : []),
+            ...(held(3128) + held(3130) > 0 ? [3125, 233, 303, 561] : [])];
+    }
     if (stage >= TBWT_LATE.tinsayIntro) return stage <= TBWT_LATE.tinsayRum ? TBWT_LATE_SPENT : [...TBWT_LATE_SPENT, 3162];
     return stage >= 4 ? TBWT_STAGE4_SPENT : [];
 }
@@ -1422,7 +1488,7 @@ export function tbwtSpent(stage: number): readonly number[] {
 // the full run). Only the steps before Tinsay takes the rum can need one: the knife (946) that slices a banana for a banana rum that the customs
 // officer took (live HaggisIron plan-66: "The customs officer confiscates your rum." on the boat from Karamja).
 export function tbwtLateTools(from: number, held: (id: number) => number): readonly number[] | undefined {
-    if (from < TBWT_LATE.tinsayIntro) return undefined;
+    if (from < TBWT_MID.tamayuHunt) return undefined;
     return from <= TBWT_LATE.tinsayRum && held(3164) === 0 && held(3162) === 0 ? [946] : [];
 }
 
@@ -1433,7 +1499,12 @@ export function tbwtHeld(stage: number): readonly number[] {
     switch (stage) {
         // Lubufu's part done early: the raw karambwan, the loaded and the empty vessel, the karambwanji for the paste.
         // An early part that ran out of bait leaves two empty vessels: Tiadeche and Tinsay each take one.
-        case 3: return [3142, 3159, 3157, 3157, 3150];
+        // The rest is what the village fire makes of the kit, and the monkey corpse.
+        case 3: return [3142, 3159, 3157, 3157, 3150, 3130, 3128, 3127, 3164, 3166, ...TBWT_KP_SPEARS];
+        case TBWT_MID.tamayuHunt: return [3032, 3166, 3164, 3130, 3128, 3157, ...TBWT_KP_SPEARS];
+        case TBWT_MID.tiadeche:
+        case TBWT_MID.tiadecheVessel:
+        case TBWT_MID.tiadecheTalk: return [3166, 3167, 3168, 3164, 3130, 3128, 3157];
         case TBWT_LATE.tinsayIntro:
         case TBWT_LATE.tinsayRum: return [3164, 3168, 3130, 3128, 3157];
         case TBWT_LATE.tinsaySandwich: return [3168, 3130, 3128, 3157];
@@ -1455,6 +1526,32 @@ export function tbwtStart(stage: number, held: (id: number) => number): typeof T
     if (stage === 3 && held(3157) > 0 && held(3164) === 0) return TBWT_BANANA;
     if (stage !== 3 || held(3125) + held(3127) < 1 || held(995) < 60) return undefined;
     return TBWT_SPEARS.some(id => held(id) > 0) ? undefined : TBWT_HOBGOBLINS;
+}
+
+/**
+ * From the village fire on the quest stays on Karamja and Cairn Isle, with no bank outside Shilo Village. With the quest
+ * items in the pack the run goes on where it stands; any other start takes the bank pass. From Tinsay on the isle no
+ * walk leads to the start tile: the way back is his climbing rocks.
+ */
+export function tbwtInPlace(stage: number, here: { x: number; z: number; level: number }, held: (id: number) => number): number | undefined {
+    const has = (...ids: readonly number[]) => ids.some(id => held(id) > 0);
+    // The box of trip.ts inShiloVillage: the village has a bank, and its way out is the cart.
+    const shilo = here.x >= 2818 && here.x <= 2866 && here.z >= 2948 && here.z <= 3002;
+    const karamja = here.level === 0 && here.x >= 2740 && here.x <= 2960 && here.z >= 2890 && here.z <= 3240 && !shilo;
+    if (!karamja) return undefined;
+    if (stage === TBWT_LATE.tiadecheManual) return has(3161) ? stage : undefined;
+    const late = stage >= TBWT_LATE.tinsayIntro && stage < TBWT_LATE.tiadecheManual;
+    // Tinsay takes the rum, the sandwich and the bones one after the other, then the vessel.
+    const rum = stage >= TBWT_LATE.tinsaySandwich || has(3164);
+    const sandwich = stage >= TBWT_LATE.tinsayBones || has(3168) || (!late && has(3166, 3167) && has(401));
+    const bones = stage >= TBWT_LATE.tinsayManual || has(3130) || (!late && has(3128));
+    if (!rum || !bones || !has(3157)) return undefined;
+    if (stage === 3) {
+        const monkey = has(3166) || (has(558) && has(556));
+        return has(...TBWT_KP_SPEARS) && has(3032) && has(401) && has(3159) && monkey ? 3 : undefined;
+    }
+    if (!sandwich || !(late || isTbwtMid(stage))) return undefined;
+    return late || stage === TBWT_MID.tiadecheTalk || has(3159) ? stage : undefined;
 }
 
 // Horror from the Deep: %horrorquest (varp 351 bits 0-10), horror_journal.rs2:1-70.
@@ -1912,7 +2009,11 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: (stage) => (stage >= 3 ? [BALL_CHEESE] : []),
         held: (stage) => (stage === 2 ? [BALL_MAGNET] : stage === 3 || stage === 5 ? [BALL_SHED_KEY] : []),
     },
-    regicide: { key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld },
+    regicide: {
+        key: 'regicide', title: /Regicide/i, stage: regicideJournalStage, complete: 15, from: regicideFrom, spent: regicideSpent, held: regicideHeld,
+        // The script begins stage 11 with a teleport, so the sweep does not walk to King Lathas's room first.
+        start: (stage, _held, here) => (stage === 11 ? here : undefined),
+    },
     prince: { key: 'prince', title: /Rescue Of Prince Ali|Prince Ali Rescue/i, stage: princeJournalStage, complete: 110, spent: princeSpent, held: princeHeld },
     troll: { key: 'troll', title: /Troll Stronghold/i, stage: trollJournalStage, complete: 50, from: trollFrom, held: trollHeld },
     mortton: { key: 'mortton', title: /Shades of Mort'ton/i, stage: morttonJournalStage, complete: 85, spent: morttonSpent, held: morttonHeld, inPlace: morttonInPlace },
@@ -1940,8 +2041,8 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     sheep: { key: 'sheep', title: /Sheep Shearer/i, stage: sheepJournalStage, complete: 22, from: (stage) => (stage >= 1 && stage <= 20 ? 1 : undefined) },
     dig: { key: 'itexam', title: /The Dig Site/i, stage: digJournalStage, complete: 9, from: digFrom, held: digHeld },
     itwatchtower: {
-        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom,
-        held: (stage) => (stage === 1 ? [2384] : []),
+        key: 'itwatchtower', title: /Watch Tower/i, stage: itwatchtowerJournalStage, complete: 13, from: itwatchtowerFrom, spent: itwatchtowerSpent,
+        held: itwatchtowerHeld,
     },
     horror: {
         key: 'horror',
@@ -1973,6 +2074,7 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
         spent: tbwtSpent,
         held: tbwtHeld,
         start: tbwtStart,
+        inPlace: tbwtInPlace,
     },
     grandtree: {
         key: 'grandtree', title: /The Grand Tree/i, stage: grandtreeJournalStage, complete: 160, held: grandtreeHeld,

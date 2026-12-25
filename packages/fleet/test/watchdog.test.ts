@@ -1,16 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CONTROLLERS } from '../../core/src/controllers';
+import { SWARM_LOG_MAX_BYTES } from '../../core/src/log-rotate';
 import { importClosure } from '../src/live-update/inspect';
 import { QUALIFY_SCRIPT, qualifyStateFile } from '../src/recovery-qualify';
 import { QUALIFICATION_MISSING } from '../src/session-recovery';
 import {
+    CAPPED_LOGS,
+    passLog,
     publisherRepo,
     publisherState,
     restartCommand,
     runWatchdogPass,
+    startHousekeeping,
     watchdogArgs,
 } from '../src/watchdog';
 import { launcherScript } from '../src/watchdog-install';
@@ -169,6 +173,54 @@ describe('fleet watchdog', () => {
         const logFile = join(customBase, '.practice', 'fleet', 'watchdog.log');
         expect(existsSync(logFile)).toBe(true);
         expect(readFileSync(logFile, 'utf8')).toContain('owner stop present; nothing started');
+    });
+
+    test('a line that the pass before also had is written once a day, and the state file holds the newest pass', () => {
+        const dir = scratch(), at = Date.parse('2026-12-25T10:00:00Z'), hold = 'CLOUD_LAUNCH hold cloud: no owned or stranded accounts';
+        const pass = (minutes: number, ...lines: string[]) => { const log = passLog(dir, at + minutes * 60_000); lines.forEach(log); };
+        const written = () => readFileSync(join(dir, 'watchdog.log'), 'utf8').trim().split('\n').map(l => l.slice(11, 16) + l.slice(24));
+        pass(0, hold, 'swarm restarted pid=1');
+        pass(5, hold);
+        pass(10, hold, 'CLOUD_LAUNCH hold cloud: held by its owner');
+        expect(written()).toEqual([`10:00 ${hold}`, '10:00 swarm restarted pid=1', '10:10 CLOUD_LAUNCH hold cloud: held by its owner']);
+        // A line that was away for one pass is news again.
+        pass(15);
+        expect(JSON.parse(readFileSync(join(dir, 'watchdog-last.json'), 'utf8'))).toEqual({ at: '2026-12-25T10:15:00.000Z', lines: [] });
+        pass(20, hold);
+        pass(14 * 60 + 5, hold);
+        expect(written().slice(3)).toEqual([`10:20 ${hold}`, `00:05 ${hold}`]);
+    });
+
+    test('a pass moves a full log to its old part: its own log, and the logs whose writers are in the worker release', async () => {
+        const base = scratch(), files = ['fleet/watchdog.log', ...CAPPED_LOGS].map(f => join(base, '.practice', f));
+        const full = Buffer.alloc(SWARM_LOG_MAX_BYTES + 1, 'x');
+        for (const file of files) { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, full); }
+        await runWatchdogPass(base, { hasStop: flag => flag === 'swarm', prune: () => ({ moved: [], kept: 0, failed: 0 }) });
+        expect(files.map(f => statSync(`${f}.1`).size)).toEqual(files.map(() => full.length));
+        expect(files.map(f => existsSync(f))).toEqual([true, false, false, false]);
+    });
+
+    test('housekeeping starts once a day, only on a side that names an archive folder and has no stop file', async () => {
+        const base = scratch(), dir = join(base, '.practice', 'fleet'), out = join(dir, 'housekeeping.log'), now = Date.now(), lines: string[] = [], starts: string[][] = [];
+        mkdirSync(dir, { recursive: true });
+        const start = (args: string[], _cwd: string, log: string) => { starts.push(args); writeFileSync(log, 'RESULT ok practice-hygiene generated moved 3 entries\n'); return 7; };
+        const pass = (at = now) => startHousekeeping(base, at, l => lines.push(l), start);
+        pass();
+        expect(starts).toEqual([]);
+        writeFileSync(join(dir, 'housekeeping.json'), JSON.stringify({ archiveDir: 'X:/archive' }));
+        pass();
+        expect(starts.map(a => a.slice(2))).toEqual([['tools/practice-hygiene.ts', '--generated', '--apply', '--archive-dir', 'X:/archive']]);
+        pass();
+        expect(starts).toHaveLength(1);
+        expect(lines).toEqual(['housekeeping started pid=7', 'housekeeping: RESULT ok practice-hygiene generated moved 3 entries']);
+        pass(now + 25 * 3600_000);
+        expect(starts).toHaveLength(2);
+        utimesSync(out, new Date(0), new Date(0));
+        const deps = { prune: () => ({ moved: [], kept: 0, failed: 0 }), spawn: start, log: () => {} };
+        await runWatchdogPass(base, { ...deps, hasStop: flag => flag === 'swarm' || flag === 'housekeeping' });
+        expect(starts).toHaveLength(2);
+        await runWatchdogPass(base, { ...deps, hasStop: flag => flag === 'swarm' });
+        expect(starts).toHaveLength(3);
     });
 
     test('resolves relative swarm plan paths against base and isolates recovery errors', async () => {

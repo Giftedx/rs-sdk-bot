@@ -33,7 +33,7 @@ import {
     SNIPE_LEAD_TICKS,
     SNIPE_ONLINE_MAX_TICKS,
     nextSnipe,
-    primeAction,
+    sendPrime,
     readRuniteSpot,
     respawnBound,
     rockSpotter,
@@ -895,10 +895,7 @@ async function acquireShiloRuby(q: QuestPrepHandle, bank: Readonly<Record<number
                 // The knife prime keeps %action_delay at the clock, so the click on a rock that comes back rolls at once.
                 if (kit && typeof q.s.direct === 'function') {
                     if (primeBase < 0) primeBase = q.s.tick();
-                    const act = primeAction(q.s.tick(), primeBase);
-                    const cut = act === 'knife' ? knifeCut(q.inv(), componentId(kit.menu), kit.id) : undefined;
-                    if (cut) await Promise.all(cut.map(c => q.s.direct!({ ...c, reason: 'SDK' } as any)));
-                    else if (act === 'close' && q.dialogOpen()) await q.s.direct({ type: 'closeModal', reason: 'SDK' } as any);
+                    await sendPrime(a => q.s.direct!(a as any), q.s.tick(), primeBase, knifeCut(q.inv(), componentId(kit.menu), kit.id));
                 }
                 await q.waitTicks(1);
                 continue;

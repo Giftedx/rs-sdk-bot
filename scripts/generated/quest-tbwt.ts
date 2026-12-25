@@ -10,7 +10,8 @@
 //    karambwan-poisoned spear (tbwt_tamayu.rs2:58-132); the killing hunt; he skins a monkey corpse (:32-57).
 //  - Kp spear: raw karambwan on a fire comes out poorly cooked before the final reward (cooking.rs2:36-50), the pestle
 //    makes poisonous paste, the paste goes on the iron spear (weapon_poison.rs2:10-13).
-//  - Monkey corpse: a monkey killed after the start drops one; it dodges melee (monkey.rs2:97-170), so Fire Strike.
+//  - Monkey corpse: a monkey killed after the start drops one; it dodges melee (monkey.rs2:97-170), so the bow or Fire
+//    Strike.
 //  - Tiadeche (2905,3115) lives north of the Karamja stepping stones (2925,2948-2950): the loaded vessel, "No", and he
 //    asks for a manual (tbwt_tiadeche.rs2:65-164); later the manual from Tinsay completes him.
 //  - Lubufu (2770,3169): two talks, 20 raw karambwanji (small net, Holy Lake), three questions, apprentice
@@ -23,12 +24,13 @@
 import { CHOICE_ROOTS, CONTINUE_ROOTS, createBurstPageRecorder, openQuest } from './quest-lib';
 import { leaveJogreCave } from './jogre-cave';
 import { componentId } from '../../packages/core/src/logout';
+import { ARROWS, BOWS, rangedKit } from '../../packages/core/src/gather';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../packages/core/src/loot';
 import { tbwtRawKarambwanWant } from '../../packages/workers/src/quest/tbwt-karambwan';
 import { fireMeleeWeapon } from '../../packages/workers/src/quest/sweep-plan';
 import { loadTravel } from '../../packages/core/src/travel';
 import { walkRoute } from '../../packages/core/src/walk';
-import { TBWT_LATE } from '../../packages/workers/src/quest/resume';
+import { TBWT_LATE, TBWT_MID } from '../../packages/workers/src/quest/resume';
 import type { Session } from '../../packages/core/src/inprocess';
 
 /**
@@ -68,6 +70,12 @@ export function cairnClimbState(x0: number, x: number, fell: boolean): 'climbed'
 }
 
 export const TBWT_PENINSULA_HOBS = { x: 2912, z: 3280 } as const;
+
+/** Cairn Isle, its log bridge and the foot of the climbing rocks: the tiles that no walk from the shore reaches. */
+export function onCairnIsle(x: number, z: number): boolean {
+    if (x < 2755 || x > 2792) return false;
+    return (x <= 2775 && z >= 2965 && z <= 2992) || (z >= 2978 && z <= 2980) || (x >= 2787 && z >= 2976 && z <= 2982);
+}
 
 /**
  * The log line for a spear first seen on the ground at the hobgoblins. `own` is the loot guard's verdict on that tick:
@@ -357,13 +365,14 @@ try {
         }, () => Math.max(Math.abs(x() - x0), Math.abs(z() - z0)) > 8 && q.near(2918, 3176, 6), 10, 3);
     };
     // Cairn Isle: the climbing rocks from the east, the log bridge west (an Agility roll can drop the bot on the shore).
-    // On Cairn Isle: set by the climb west, cleared by the climb back or a fall off the log bridge (the fall washes the
-    // bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
+    // On Cairn Isle: set by the climb west or by the tile that a resume starts on, cleared by the climb back or a fall off
+    // the log bridge (the fall washes the bot onto the main shore). Position alone does not tell: the mainland at 2781,2982 and the fire (2789,3047) are
     // west of the rocks too.
-    let cairn = false;
-    let cairnFalls = 0;
+    let cairn = onCairnIsle(x(), z());
+    const falls = () => q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+    let cairnFalls = falls();
     const syncCairnFall = () => {
-        const f = q.msgCount(/you fall|fall and hurt|drag your pitiful frame|nearly drowned/i);
+        const f = falls();
         if (f > cairnFalls) { cairnFalls = f; cairn = false; }
         if (q.near(2781, 2982, 2)) cairn = false;
     };
@@ -438,6 +447,8 @@ try {
     // A resume at a late step (resume.ts TBWT_LATE): Tamayu, Tiadeche's request and Lubufu are done, so steps 1-8 do
     // not run. Live HaggisIron plan-66 stopped at the Cairn Isle climb on the way to Tinsay.
     const late = FROM >= TBWT_LATE.tinsayIntro ? FROM : 0;
+    // A resume at a middle step (resume.ts TBWT_MID): the pack holds what steps 1-3 make, and steps 4-6 go on inside.
+    const mid = FROM >= TBWT_MID.tamayuHunt && !late ? FROM : 0;
     const tia = /^tiadeche$/i;
     let m = 0;
     // A bench of the Cairn Isle crossing alone (aio-bench case extra:tbwt-cairn-climb): the rocks west, Tinsay, and back.
@@ -532,7 +543,7 @@ try {
     if (!early && q.has(ITEM.vessel) && !q.has(ITEM.bananaRum)) await buyRumAndSlice();
 
     // 1b. Live strict prep: 1x Jogre bones (3125) from Pothole Dungeon (100% drop), then non-bronze spear (1239/1241) from Holy Lake Hobgoblins (2791,3013).
-    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre)) {
+    if (!early && !q.has(ITEM.jogre) && !q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
         await q.walk('to tbwt pothole', [{ x: POTHOLE.x, z: POTHOLE.z + 2, tol: 2 }]);
         await q.step('enter tbwt cave', () => q.opLoc(POTHOLE, 2), () => q.dialogOpen() || z() > 9000, 8, 4);
         await q.converse([/yes, i'll enter/i], () => z() > 9000, 20);
@@ -724,7 +735,7 @@ try {
             ITEM.rawK, ITEM.poorK, ITEM.pPaste, ITEM.pestle, ...KP_SPEARS, ...SPEARS, ITEM.agility, ITEM.net,
             ITEM.jogre, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.seaweed, ITEM.banana, ITEM.bananaRum,
             ITEM.loaded, ITEM.vessel, ITEM.coins, ITEM.mind, ITEM.fire, ITEM.air, ITEM.tinderbox,
-            ITEM.staffFire, ...meleeInPack(), 772, 562, ITEM.nature,
+            ITEM.staffFire, ...meleeInPack(), ...BOWS, ...ARROWS, 772, 562, ITEM.nature,
             ...(!q.has(ITEM.banana) && !q.has(ITEM.bananaRum) ? [ITEM.knife] : []),
         ]);
         if (!early && !q.has(ITEM.vessel)) {
@@ -831,6 +842,7 @@ try {
         await q.step('kp spear', () => q.useOnItem(ITEM.pPaste, spId), () => !!heldKpSpear(), 6, 3);
     }
     if (!q.has(ITEM.burntJogre) && !q.has(ITEM.jogrePaste) && !q.has(ITEM.marinade)) {
+        if (q.has(ITEM.nature)) await ensureFireStaff();
         if (q.has(ITEM.nature) && (hasWorn(ITEM.staffFire) || q.cnt(ITEM.fire) >= 4)) {
             await q.step('superheat jogre bones', () => q.s.direct({ type: 'spellOnItem', slot: q.slot(ITEM.jogre)!, spellComponent: SUPERHEAT, reason: 'SDK' }),
                 () => q.has(ITEM.burntJogre), 6, 4);
@@ -888,53 +900,65 @@ try {
     }
     q.milestone('kit');
 
-    // 3. A monkey corpse with Fire Strike: one locked target; 3 casts with no Magic XP = no line of sight, next monkey.
-    await ensureFireStaff();
+    // 3. A monkey corpse with the bow, or with Fire Strike: one locked target; 3 tries with no XP = no line of sight, next
+    // monkey.
+    const armed = () => [...q.inv(), ...(q.s.sdk.getEquipment?.() ?? [])].map((i: any) => ({ id: i.id, count: i.count ?? 1 }));
+    const shoot = rangedKit(armed()) !== null, xpOf = shoot ? 'Ranged' : 'Magic';
+    if (!shoot) await ensureFireStaff();
     await q.walk('to monkeys', [{ ...T.monkeys, tol: 4 }]);
     {
-        const skip = new Set<number>();
-        let target = -1, tCasts = 0, tXp = q.xp('Magic'), last = -100;
+        const skip = new Set<number>(), seekFrom = q.T();
+        let target = -1, tCasts = 0, tXp = q.xp(xpOf), last = -100;
         for (let t = 0; t < 250 && !q.has(ITEM.corpse); t++) {
             await q.guard('monkey');
             const g = (q.st()?.groundItems ?? []).find((i: any) => i.id === ITEM.corpse && i.distance <= 12 && canLootDrop(i));
             if (g && await tryPickup(g, () => q.has(ITEM.corpse), 12)) { break; }
-            if (!q.has(ITEM.mind) && q.T() - last >= 8) await q.fail('monkey: out of mind runes');
+            if (q.T() - last >= 8 && !armed().some(i => shoot ? ARROWS.includes(i.id) : i.id === ITEM.mind)) await q.fail(`monkey: out of ${shoot ? 'arrows' : 'mind runes'}`);
             const combat = (q.pos() as any)?.combat;
             const myTarget = combat?.inCombat ? combat.targetIndex : undefined;
             const all = (q.st()?.nearbyNpcs ?? []).filter((n: any) => n.id === 132);
             let n = all.find((k: any) => k.index === target);
             if (!n && target >= 0) { target = -1; await q.waitTicks(2); continue; }
-            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp('Magic'); } }
+            if (!n) { n = all.filter((k: any) => k.distance <= 10 && !skip.has(k.index) && (!k.inCombat || k.index === myTarget)).sort((a: any, b: any) => a.distance - b.distance)[0]; if (n) { target = n.index; tCasts = 0; tXp = q.xp(xpOf); } }
             if (!n) { if (skip.size) skip.clear(); await q.waitTicks(2); continue; }
-            if (tCasts >= 3 && q.xp('Magic') === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} casts, no xp`); skip.add(target); target = -1; continue; }
+            if (tCasts >= 3 && q.xp(xpOf) === tXp) { console.log(`NOTE monkey ${target}: ${tCasts} ${shoot ? 'shots' : 'casts'}, no xp`); skip.add(target); target = -1; continue; }
             if (q.T() - last >= 5) {
                 last = q.T();
                 tCasts++;
                 const mSp = hasFire() && q.cnt(ITEM.air) >= 2 ? FIRE_STRIKE : WIND_STRIKE;
-                await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
+                if (shoot) await q.attackNpc(n, { keepTarget: true });
+                else await q.s.direct({ type: 'spellOnNpc', npcIndex: n.index, spellComponent: mSp, reason: 'SDK' });
             }
             await q.waitTicks(1);
         }
         if (!q.has(ITEM.corpse)) await q.fail('no monkey corpse');
+        console.log(`TBWT_MONKEY ${JSON.stringify({ by: shoot ? 'bow' : 'strikes', ticks: q.T() - seekFrom })}`);
     }
     q.milestone('corpse');
+    }
 
+    if (FROM < 4 || mid) {
     // 4. Tamayu: the vow, the watched hunt (cutscene), the potion, the kp spear, the killing hunt, then the skin.
     const tam = /^tamayu$/i;
+    if (!mid) {
     m = mark();
     await q.talk('tamayu 1', tam, [], () => seen(/pitiful whining tires me|tell me more of the shaikahan/i, m) && !q.dialogOpen(), T.tamayu, 40);
     m = mark();
     await watchTamayuHunt(q, () => seen(/healing too quickly|extremely sick|quite sick/i, m));
     q.milestone('hunt watched');
+    }
+    if (mid <= TBWT_MID.tamayuHunt) {
     m = mark();
-    await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
+    // A resume holds the potion and the spear until Tamayu takes them.
+    if (!mid || q.has(ITEM.agility)) await give('tamayu potion', ITEM.agility, tam, T.tamayu, [], () => !q.has(ITEM.agility) && seen(/not sure whether i can match|agile enough to finally match/i, m), 40);
     const kpId = heldKpSpear();
-    if (!kpId) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
-    await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
+    if (!kpId && !mid) { await q.fail('missing kp spear for tamayu'); throw new Error('missing kp spear for tamayu'); }
+    if (kpId) await give('tamayu spear', kpId, tam, T.tamayu, [], () => !heldKpSpear(), 30);
     await watchTamayuHunt(q);
     q.milestone('tamayu');
-    await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
-    await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
+    }
+    if (!q.has(ITEM.skin) && !q.has(ITEM.sandwich)) await give('tamayu skin', ITEM.corpse, tam, T.tamayu, [], () => q.has(ITEM.skin), 30);
+    if (!q.has(ITEM.sandwich)) await q.step('sandwich', () => q.useOnItem(ITEM.skin, ITEM.seaweed), () => q.has(ITEM.sandwich), 6, 3);
 
     // 5. Holy Lake: 21 karambwanji (one becomes paste on the burnt bones at once, so the pack holds the other 20).
     // Skipped when Step 1d already holds the 2nd vessel and Step 2 already pasted/marinated the burnt jogre bones.
@@ -942,7 +966,7 @@ try {
     await q.walk('to holy lake', [{ ...T.lake, tol: 3 }]);
     if (!q.has(ITEM.vessel) || q.inv().length >= 27) {
         const keepFish = new Set([ITEM.net, ITEM.pestle, ITEM.kji, ITEM.kjiPaste, ITEM.burntJogre, ITEM.jogrePaste, ITEM.marinade, ITEM.sandwich, ITEM.banana, ITEM.bananaRum,
-            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), 772,
+            ITEM.loaded, ITEM.vessel, ITEM.coins, ...GLORY, ITEM.staffFire, ...meleeInPack(), ...BOWS, ...ARROWS, 772,
             ...(q.has(ITEM.vessel) ? [ITEM.air, ITEM.mind, ITEM.fire, 562, ITEM.nature] : [])]);
         await drop('before fishing', keepFish);
     }
@@ -987,9 +1011,10 @@ try {
     await q.walk('to tiadeche', [{ ...T.tiadeche, tol: 3 }]);
     m = mark();
     // The intro ends on a 4-way menu (tbwt_tiadeche.rs2:113-126); every answer is a dead end that closes the dialogue.
-    await q.talk('tiadeche 1', tia, [/what is a karambwan/i], () => seen(/return only when i have caught a karambwan/i, m) && !q.dialogOpen(), T.tiadeche, 40);
+    if (mid <= TBWT_MID.tiadeche) await q.talk('tiadeche 1', tia, [/what is a karambwan/i], () => seen(/return only when i have caught a karambwan/i, m) && !q.dialogOpen(), T.tiadeche, 40);
     m = mark();
-    await give('tiadeche vessel', ITEM.loaded, tia, T.tiadeche, [/^no$/i], () => !q.has(ITEM.loaded) && seen(/never mind/i, m), 80);
+    if (mid <= TBWT_MID.tiadecheVessel) await give('tiadeche vessel', ITEM.loaded, tia, T.tiadeche, [/^no$/i], () => !q.has(ITEM.loaded) && seen(/never mind/i, m), 80);
+    else await q.talk('tiadeche asks', tia, [], () => seen(/never mind/i, m) && !q.dialogOpen(), T.tiadeche, 80);
     q.milestone('tiadeche asks');
 
     // 7. Glory to Karamja; Zambo's rum with the sliced banana in it.
@@ -1033,7 +1058,7 @@ try {
         q.milestone('lubufu');
     }
     }
-    if (FROM < 4 || late) {
+    if (FROM < 4 || mid || late) {
     // A late resume: the quest items that the steps left need, from the bank (resume.ts tbwtHeld). A lost banana rum is
     // made again from a picked banana (the knife: resume.ts tbwtLateTools); the others have no second source here.
     if (late) {
@@ -1059,6 +1084,9 @@ try {
 
     // 10. Tinsay: the intro, banana rum, the sandwich, the bones (his part done), then the vessel for the manual.
     const tin = /^tinsay$/i;
+    // Tinsay takes no item between his thanks and his next request (tbwt_tinsay.rs2 opnpcu). A resume cannot tell whether
+    // he has asked, so it talks first: he goes on to the request, or he asks for the item and "Yes." hands it over.
+    const tinsayAsks = (request: RegExp) => q.talk('tinsay asks', tin, [/^yes/i], () => seen(request, m) && !q.dialogOpen(), T.tinsay, 80);
     if (late <= TBWT_LATE.tinsayManual) {
         await stonesSouth();
         await toCairn(T.tinsay);
@@ -1076,16 +1104,18 @@ try {
         }
         if (late <= TBWT_LATE.tinsaySandwich) {
             m = mark();
+            if (late === TBWT_LATE.tinsaySandwich) await tinsayAsks(/seaweed in monkey skin sandwich/i);
             await give('tinsay sandwich', ITEM.sandwich, tin, T.tinsay, [], () => !q.has(ITEM.sandwich) && seen(/marinated in karambwanji/i, m), 80);
         }
         if (late <= TBWT_LATE.tinsayBones) {
             m = mark();
+            if (late === TBWT_LATE.tinsayBones) await tinsayAsks(/marinated in karambwanji/i);
             await give('tinsay bones', ITEM.marinade, tin, T.tinsay, [], () => !q.has(ITEM.marinade) && seen(/meet you in the village once you have helped/i, m), 60);
         }
         await give('tinsay manual', ITEM.vessel, tin, T.tinsay, [], () => q.has(ITEM.manual), 40);
         q.milestone('tinsay');
-        await fromCairn();
     }
+    await fromCairn();
 
     // 11. Tiadeche: the manual completes the last brother (%tbwt_main 4).
     await stonesNorth();

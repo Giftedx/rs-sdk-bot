@@ -129,6 +129,8 @@ export type RowSpec =
 
 const MAGIC_SHORTBOW = 861, UNSTRUNG_MAGIC_SHORTBOW = 72, MAGIC_LOGS = 1513;
 const DRAGON_BONES = 536, GOLD_RING = 1635;
+/** Toban's dragon bone, or the relic part that he gives for it. */
+const TOBAN_BONE = [DRAGON_BONES, 2375];
 // The ranged-dragons route needs 100 usable arrows (MIN_ARROWS) and spends about 25 iron arrows a kill: Hickton's
 // Catherby shop (archeryshop2, 800 iron arrows) fills the account to 200, banked, before the dragon bone trip.
 export const WATCHTOWER_ARROW_STEP = 'scripts/aio-market.ts shop-buy catherby_arrows 1500 ITEMS=^Iron.arrow$ STOCK_TARGET=200 STOP_AT_TARGET=1 BANK_PACK=1 BANK_AT=0 NO_BUY_TICKS=25 FLOAT=2000 COIN_RESERVE=0 MAX_SPEND=2000';
@@ -271,6 +273,11 @@ export const RUNECRAFT_GUILD_STEP = `scripts/route/guild-runes.ts LAWS=${RUNECRA
 export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=20000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
+/** One weapon poison for the dragon dagger of the Slayer row: extra, so the row passes without it. */
+export const WEAPON_POISON_STEP: RowStep = {
+    text: 'scripts/route/weapon-poison.ts', extra: true, skipIfOwnedIds: [187, 1231, 5698],
+    needsLevel: { skill: 'Herblore', level: 60 }, skipAtLevel: { skill: 'Slayer', level: 99 },
+};
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
 /** Curses from Magic 66 to 99 (combat/magic.ts splashPlan with the staff of earth): one body and two water runes each. */
 export const CURSE_SHOP_BODY = 1239;
@@ -1077,13 +1084,13 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
     watchtower: {
         steps: [
             // Toban takes 1 dragon bone. A blue dragon gives one when the bank holds none.
-            { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
+            { text: WATCHTOWER_ARROW_STEP, quest: 'Watch Tower', skipIfOwnedIds: TOBAN_BONE },
             // Ikov can finish Ranged before the camp. Reuse the arrow stock
             // check's bank view and prepare only the missing bow inputs for Toban.
             ...[MAGIC_LOG_STEP, CUT_MAGIC_BOW_STEP].map(({ text, skipIfOwnedIds }) => ({
-                text, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES, ...(skipIfOwnedIds ?? [])],
+                text, quest: 'Watch Tower', skipIfOwnedIds: [...TOBAN_BONE, ...(skipIfOwnedIds ?? [])],
             })),
-            { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: [DRAGON_BONES] },
+            { text: WATCHTOWER_DRAGON_BONE_STEP, quest: 'Watch Tower', skipIfOwnedIds: TOBAN_BONE },
             { text: 'scripts/aio-quester.ts watchtower-prep CAP=4000', quest: 'Watch Tower' },
             { text: 'scripts/aio-quester.ts itwatchtower', quest: 'Watch Tower' },
         ],
@@ -1094,7 +1101,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         // extra:slayer-row-spare-alch plays the row from the end of the Runecraft row with its bank, and
         // extra:slayer-row-sale-laws with the 27 laws of live FastHaggis.
         spareAlch: SLAYER_SALE_RUNES,
-        steps: [{ text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
+        steps: [WEAPON_POISON_STEP, { text: 'scripts/route/slayer-training.ts 99', trains: { skill: 'Slayer', level: 99 } }],
         evidence: 'extra:slayer-training-first checks a fresh task and gem. extra:slayer-bones-blue-dragons and extra:slayer-bones-trolls bury the bones for Prayer. extra:slayer-training-goblins checks resume credit. extra:slayer-crossing-bats and extra:slayer-crossing-kalphite check XP and desert travel. extra:slayer-salve-hands, extra:slayer-salve-banshees and extra:slayer-salve-werewolves check the Priest in Peril unlock. extra:slayer-crossing-skeletons and extra:slayer-crossing-cave-crawlers check dungeon access and credit. Full progression needs the fish from cook-catherby.',
     },
     'qp-fenkenstrain': {
@@ -1227,7 +1234,7 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         fundingBank: 'nearest',
         // In an order with Slayer 99 before this row the dragon dagger pays 14,400 coins, about 700 ticks of the knight farm.
         spareAlch: '',
-        steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }],
+        steps: [{ text: `scripts/aio-market.ts ITEMS=^Rune.pickaxe$ STOCK_TARGET=1 STOP_AT_TARGET=1 MAX_ITEMS=1 MAX_SPEND=${RUNE_PICKAXE_SPEND} FLOAT=${RUNE_PICKAXE_SPEND} COIN_RESERVE=0 BANK_PACK=1 OFFLINE_WAIT_TICKS=700 -- shop-buy nurmof 3000` }, WEAPON_POISON_STEP],
         items: ['Rune pickaxe'],
         evidence: 'route ironman-plan-stages rune-pickaxe (Nurmof, stock one)',
     },

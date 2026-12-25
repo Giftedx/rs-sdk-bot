@@ -1,6 +1,8 @@
 // Strict Regicide preparation: ensures King's summons / message state, 2 iron arrows for the fire arrows,
 // limestone, 8 coal (banked), and 2x rope (1 in sweep pack, 1 in bank)
-// are ready at East Ardougne South Bank for sweep('regicide').
+// are ready at East Ardougne South Bank for sweep('regicide'). A started quest needs only what its journal stage and the
+// made parts of the bomb leave open (benches extra:regicide-row-bomb, extra:regicide-row-bomb-banked and
+// extra:regicide-row-still).
 // Usage: bun scripts/route/regicide-prep.ts <account>
 import type { Session } from '../../packages/core/src/inprocess';
 import { canRelog, finish, getWorld, openBot, relogSession } from '../../packages/core/src/bot';
@@ -29,7 +31,9 @@ import {
     withdrawIdsChecked,
     type QuestPrepHandle,
     prepHandle,
+    questPrepStage,
 } from '../../packages/workers/src/quest/prep-utils';
+import { regicideHeld, regicideMade, regicideSpent } from '../../packages/workers/src/quest/resume';
 import { canSlashLundail, acquireCosmicRunes, lundailCoinNeed, lundailTravelLaws } from '../../packages/workers/src/quest/legends-prep';
 import { lundailHeldShort, parseRunesHeld } from '../../packages/workers/src/quest/lundail-runes';
 import { fillPlannedWait } from '../../packages/workers/src/wait-filler';
@@ -385,20 +389,59 @@ export interface RegicidePrepPlan {
     needSpade: boolean;
 }
 
-export function buildRegicidePrepPlan(bank: Record<number, number>, varp328: number): RegicidePrepPlan {
-    const needSummons = (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) === 0 && varp328 < 1;
-    // The quest makes its fire arrows from Koftik's cloth on its own pass visits (quest-regicide.ts pass), so the prep
-    // makes no Koftik trip; it supplies 2 iron arrows, less the banked iron and unlit arrows.
-    const needIronArrows = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) - (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0));
-    const needLimestone = (bank[REGICIDE_PREP_ITEMS.limestone] ?? 0) === 0;
-    const needCoal = Math.max(0, 8 - (bank[REGICIDE_PREP_ITEMS.coal] ?? 0));
-    const needRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0));
-    const needShortbow = (bank[REGICIDE_PREP_ITEMS.shortbow] ?? 0) === 0;
-    const needWool = Math.max(0, 4 - (bank[REGICIDE_PREP_ITEMS.ballOfWool] ?? 0));
-    const needDruidLaws = (bank[REGICIDE_PREP_ITEMS.law] ?? 0) < 5;
-    const needPestle = (bank[REGICIDE_PREP_ITEMS.pestle] ?? 0) === 0;
-    const needSpade = (bank[REGICIDE_PREP_ITEMS.spade] ?? 0) === 0;
-    return { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle, needSpade };
+/** The supplies that the quest still takes from journal stage `stage` on. `count` gives the parts of the bomb that the account owns. */
+export function regicidePrepWants(stage: number, count: (id: number) => number): ReadonlyMap<number, number> {
+    const item = REGICIDE_PREP_ITEMS;
+    const spent = regicideSpent(stage, count);
+    const wants: ReadonlyArray<readonly [id: number, want: number]> = [
+        [item.ironArrow, 2],
+        [item.limestone, 1],
+        [item.coal, regicideMade(stage, count).naphtha ? 0 : 8],
+        // Each crossing of the pass takes a rope. A start up to stage 10 crosses it twice, a start at 11 or 12 once.
+        [item.rope, stage <= 10 ? 2 : 1],
+        [item.shortbow, 1],
+        [item.ballOfWool, 4],
+        [item.law, REGICIDE_LAWS],
+        [item.pestle, 1],
+        [item.spade, 1],
+    ];
+    return new Map(wants.map(([id, want]) => [id, spent.includes(id) ? 0 : want]));
+}
+
+/** The prep's plan for journal stage `stage` (questPrepStage), from a bank that holds the whole pack. */
+export function buildRegicidePrepPlan(bank: Record<number, number>, stage: number): RegicidePrepPlan {
+    const count = (id: number) => bank[id] ?? 0;
+    const wants = regicidePrepWants(stage, count);
+    const short = (id: number, held = count(id)) => Math.max(0, wants.get(id)! - held);
+    const item = REGICIDE_PREP_ITEMS;
+    return {
+        needSummons: stage < 1 && count(item.summons) === 0,
+        // The quest makes its fire arrows from Koftik's cloth on its own pass visits (quest-regicide.ts pass), so the prep
+        // makes no Koftik trip; it supplies 2 iron arrows, less the banked iron and unlit arrows.
+        needIronArrows: short(item.ironArrow, count(item.ironArrow) + count(item.unlitArrow)),
+        needLimestone: short(item.limestone) > 0,
+        needCoal: short(item.coal),
+        needRopes: short(item.rope),
+        needShortbow: short(item.shortbow) > 0,
+        needWool: short(item.ballOfWool),
+        needDruidLaws: short(item.law) > 0,
+        needPestle: short(item.pestle) > 0,
+        needSpade: short(item.spade) > 0,
+    };
+}
+
+/**
+ * The quest items that the prep leaves in the pack, from an open bank. The sweep reads the made parts from the pack
+ * before it opens a bank: with them banked it would fetch the limestone, the pestle, the pot and the wool itself.
+ */
+export function regicideHandOver(stage: number, bank: Readonly<Record<number, number>>): Array<{ id: number; amount: number }> {
+    return regicideHeld(stage).filter((id) => (bank[id] ?? 0) > 0).map((id) => ({ id, amount: bank[id]! }));
+}
+
+/** The first bank of the prep. A stop at stage 11 in Falador or Rimmington (furnace, still, bomb) goes on there. */
+export function regicidePrepBank(stage: number, p: { worldX: number; worldZ: number; level: number } | undefined): BankTile {
+    const byStill = !!p && p.level === 0 && p.worldX >= 2880 && p.worldX <= 3060 && p.worldZ >= 3180 && p.worldZ <= 3420;
+    return stage === 11 && byStill ? FALADOR_WEST_BANK : ARDY_SOUTH_BANK;
 }
 
 // The messenger must reach the player. Stay in the market on the way back from the grain field.
@@ -502,22 +545,27 @@ export function logsDuringSummons(target: number, owned: number, occupied: numbe
 }
 
 export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
-    let bank = await openBankChecked(q, 'regicide-prep initial bank', ARDY_SOUTH_BANK);
+    const stage = await questPrepStage(q, 'regicide');
+    let bank = await openBankChecked(q, 'regicide-prep initial bank', regicidePrepBank(stage, q.pos()));
     await unequipAll(q);
     await depositAllExcept(q, new Set());
     bank = bankCounts(q.s);
 
-    const varp328 = q.st()?.varps?.[328] ?? 0;
-    let plan = buildRegicidePrepPlan(bank, varp328);
+    let plan = buildRegicidePrepPlan(bank, stage);
+    const count = (id: number) => bank[id] ?? 0;
+    const wants = regicidePrepWants(stage, count);
+    const handOver = regicideHandOver(stage, bank);
+    if (stage > 0) console.log(`REGICIDE_PREP_RESUME ${JSON.stringify({ stage, made: regicideMade(stage, count), plan, handOver })}`);
     // One Lundail visit at most: an empty law shelf leaves the rest to the druids, as before.
     const lundailFirst = lundailLawsFirst(plan, bank) > 0;
     if (lundailFirst) {
         bank = await buyLundailLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, regicideFloatFromEnv(process.env));
-        plan = buildRegicidePrepPlan(bank, varp328);
+        plan = buildRegicidePrepPlan(bank, stage);
     }
     const { needSummons, needIronArrows, needLimestone, needCoal, needRopes, needShortbow, needWool, needDruidLaws, needPestle } = plan;
 
     if (!needSummons && needIronArrows === 0 && !needLimestone && needCoal === 0 && needRopes === 0 && !needShortbow && needWool === 0 && !needDruidLaws) {
+        await withdrawIdsChecked(q, handOver);
         await closeBankChecked(q);
         q.milestone('regicide-prep already satisfied');
         return;
@@ -625,21 +673,21 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
         ...FOOD_TIERS,
     ]));
     bank = bankCounts(q.s);
-    const stillNeedRopes = Math.max(0, 2 - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
+    const stillNeedRopes = Math.max(0, wants.get(REGICIDE_PREP_ITEMS.rope)! - (bank[REGICIDE_PREP_ITEMS.rope] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.rope));
     if (stillNeedRopes > 0) {
         await fromBank(q, () => q.travel('to aemad ropes', { x: 2613, z: 3294, tol: 2 }));
         await buyFromNpcShop(q, /^aemad$/i, [{ id: REGICIDE_PREP_ITEMS.rope, pattern: /^rope$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.rope) + stillNeedRopes }]);
     }
-    const stillNeedWool = Math.max(0, 4 - (bank[REGICIDE_PREP_ITEMS.ballOfWool] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.ballOfWool));
+    const stillNeedWool = Math.max(0, wants.get(REGICIDE_PREP_ITEMS.ballOfWool)! - (bank[REGICIDE_PREP_ITEMS.ballOfWool] ?? 0) - q.cnt(REGICIDE_PREP_ITEMS.ballOfWool));
     if (stillNeedWool > 0) {
         await fromBank(q, () => q.travel('to kortan wool', { x: 2615, z: 3292, tol: 2 }));
         await buyFromNpcShop(q, /^kortan$/i, [{ id: REGICIDE_PREP_ITEMS.ballOfWool, pattern: /^ball of wool$/i, wantTotal: q.cnt(REGICIDE_PREP_ITEMS.ballOfWool) + stillNeedWool }]);
     }
 
-    // Wait outdoors for King's messenger if Regicide not yet started (varp 328 === 0)
+    // Wait outdoors for King's messenger if Regicide is not started yet.
     await openBankChecked(q, 'pre-summons bank check', ARDY_SOUTH_BANK);
     const midBank = bankCounts(q.s);
-    const haveSummons = q.has(REGICIDE_PREP_ITEMS.summons) || (midBank[REGICIDE_PREP_ITEMS.summons] ?? 0) > 0 || (q.st()?.varps?.[328] ?? 0) >= 1;
+    const haveSummons = q.has(REGICIDE_PREP_ITEMS.summons) || (midBank[REGICIDE_PREP_ITEMS.summons] ?? 0) > 0 || stage >= 1;
     const grainTarget = Number(process.env.EADGAR_GRAIN);
     const grainPlan = !haveSummons ? grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length) : 0;
     const logsEnv = process.env.EADGAR_LOGS;
@@ -685,7 +733,7 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     };
 
     if (!haveSummons) {
-        const received = () => q.has(REGICIDE_PREP_ITEMS.summons) || (q.st()?.varps?.[328] ?? 0) >= 1;
+        const received = () => q.has(REGICIDE_PREP_ITEMS.summons);
         const count = grainDuringSummons(grainTarget, (midBank[1947] ?? 0) + q.cnt(1947), q.inv().length + wantLogs);
         if (count && !received() && !q.dialogOpen()) {
             const why = await gatherItems(q.s, await getWorld(), [{ id: 1947, count, how: 'pick' }], async at => {
@@ -755,22 +803,24 @@ export async function ensureRegicidePrep(q: QuestPrepHandle): Promise<void> {
     if ((bank[REGICIDE_PREP_ITEMS.law] ?? 0) < REGICIDE_LAWS) {
         bank = await ensureBankLaws(q, bank, REGICIDE_LAWS, ARDY_SOUTH_BANK, !lundailFirst);
     }
+    await withdrawIdsChecked(q, handOver);
     await closeBankChecked(q);
 
-    const finalVarp328 = q.st()?.varps?.[328] ?? 0;
-    if (finalVarp328 < 1 && (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) < 1) {
-        await q.fail(`regicide-prep missing summons (varp328=${finalVarp328}, summons=${bank[REGICIDE_PREP_ITEMS.summons] ?? 0})`);
+    if (stage < 1 && (bank[REGICIDE_PREP_ITEMS.summons] ?? 0) < 1) {
+        await q.fail(`regicide-prep missing summons (journal stage ${stage}, summons=${bank[REGICIDE_PREP_ITEMS.summons] ?? 0})`);
     }
     const arrows = (bank[REGICIDE_PREP_ITEMS.ironArrow] ?? 0) + (bank[REGICIDE_PREP_ITEMS.unlitArrow] ?? 0);
-    if (arrows < 2) await q.fail(`regicide-prep short on arrows: iron+unlit=${arrows} < 2`);
-    for (const [id, want] of [
-        [REGICIDE_PREP_ITEMS.limestone, 1],
-        [REGICIDE_PREP_ITEMS.coal, 8],
-        [REGICIDE_PREP_ITEMS.rope, 2],
-        [REGICIDE_PREP_ITEMS.shortbow, 1],
-        [REGICIDE_PREP_ITEMS.ballOfWool, 4],
-        [REGICIDE_PREP_ITEMS.law, 5],
-    ] as const) {
+    const wantArrows = wants.get(REGICIDE_PREP_ITEMS.ironArrow)!;
+    if (arrows < wantArrows) await q.fail(`regicide-prep short on arrows: iron+unlit=${arrows} < ${wantArrows}`);
+    for (const id of [
+        REGICIDE_PREP_ITEMS.limestone,
+        REGICIDE_PREP_ITEMS.coal,
+        REGICIDE_PREP_ITEMS.rope,
+        REGICIDE_PREP_ITEMS.shortbow,
+        REGICIDE_PREP_ITEMS.ballOfWool,
+        REGICIDE_PREP_ITEMS.law,
+    ]) {
+        const want = wants.get(id)!;
         if ((bank[id] ?? 0) < want) {
             await q.fail(`regicide-prep short on item ${id}: bank=${bank[id] ?? 0} < ${want}`);
         }
