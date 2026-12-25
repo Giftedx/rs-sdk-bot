@@ -1444,6 +1444,9 @@ function lateFreeQuestSteps(steps: readonly RowStep[]): RowStep[] {
         { ...steps[at]!, skipIfOwnedIds: [BALL_OF_WOOL], skipIfOwnedMin: 3 },
         ...steps.slice(at + 1, end + 1),
         SICKLE_MOULD_STEP,
+        // The jug of water of Monk's Friend stands 26 tiles from Dommik. As an errand it runs before Prince Ali Rescue, and
+        // then the quest starts its supplies from Al Kharid and not from Lumbridge (120 ticks and a walk back).
+        { text: 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0', skipIfQuest: "Monk's Friend", skipIfOwnedIds: [1937] },
         ...steps.slice(end + 1),
     ];
 }

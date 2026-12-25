@@ -132,8 +132,8 @@ describe('the optimized-order stage plan', () => {
         expect(texts('qp-mid-late').at(-2)).toBe('scripts/aio-quester.ts sweep misc MISC_EXIT=boat');
         // One wool visit serves Sheep Shearer and Prince Ali Rescue, who ends beside Dommik.
         const free = texts('qp-free-late'), wool = free.indexOf('scripts/route/strict-wool.ts 23');
-        expect(free.slice(wool + 1, wool + 5)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
-            'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould']);
+        expect(free.slice(wool + 1, wool + 6)).toEqual(['scripts/aio-quester.ts sweep sheep', 'scripts/route/strict-wool.ts 3',
+            'scripts/aio-quester.ts sweep prince', 'scripts/route/morytania-prep.ts mould', 'scripts/aio-skiller.ts foraging spawn 1937 1 TICKS=400 NEAR=3302,3170,0']);
         expect(free.at(-1)).toBe('scripts/aio-quester.ts sweep cog');
         // The bones of Demon Slayer come out of a Varrock bank, after the teleport.
         expect(free.slice(0, 2)).toEqual(['scripts/aio-logistics.ts walk-to 3185 3436 0', 'scripts/aio-quester.ts sweep demon']);
