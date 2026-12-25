@@ -1996,6 +1996,17 @@ export const QUEST_RESUME: Readonly<Record<string, QuestResume>> = {
     cog: { key: 'cog', title: /Clock Tower/i, stage: cogJournalStage, complete: 8, inPlace: cogResumeInPlace },
 };
 
+/** Gertrude's Cat: %fluffs (varp 180) from the lines of quests/quest_fluffs/scripts/fluffs_journal.rs2. */
+export function fluffsJournalStage(body: string): number | undefined {
+    const text = journalText(body);
+    if (/QUEST COMPLETE!/i.test(text)) return 6;
+    if (/I gave Fluffs her kitten back/i.test(text)) return 5;
+    if (/I gave the cat milk and sardines/i.test(text)) return 4;
+    if (/I found the lost cat but it won't come back/i.test(text)) return 3;
+    if (/I spoke to Shilop/i.test(text)) return 2;
+    return /I accepted the challenge of finding Gertrude's lost cat/i.test(text) ? 1 : undefined;
+}
+
 // Quests whose script or sweep branch reads a started journal itself: the journal stage parsers of mm (mm-helpers.ts
 // mmJournal), priestperil, zanaris, rj and totem, the journal-flag branches of cook, fluffs, hetty, hunt, priest, runemysteries, sheepherder
 // and vampire, the held armour and Ceril's greeting of hazeelcult, and the sweep's own Black Knight return to Amik

@@ -138,6 +138,8 @@ try {
         if (left.size) await gateOut();
     };
     const ORDER = [1, 2, 3, 4];
+    // A resumed run that holds the prod stands at Halgrive or further away, out of reach of the dashes below.
+    if (left.size && q.cheb(GATE.x, GATE.z) > 40) await q.walk('to pen gate', [{ x: 2593, z: 3361, tol: 0 }]);
     while (left.size) {
         const n = ORDER.find(k => left.has(k))!;
         // Its bones in the pack (a resume): the server refuses the prod, and the furnace pass below burns them.
