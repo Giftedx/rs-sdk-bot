@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { failedRunEnd } from '../../packages/practice/src/supervise';
 import { loadIronmanNextOrder } from '../../packages/planner/src/ironman-schedule';
-import { PLAN_ACCOUNT_ENV, planStages, usePlanAccount } from './plan-stages';
+import { readyOrderKey, readyRowCheck, readyStopOf } from '../../packages/core/src/ironman-ready-rows';
+import { cutOrder, PLAN_ACCOUNT_ENV, planCuts, planStages, usePlanAccount } from './plan-stages';
 import { READY_ROWS_FILE, loadReadyRows, parseReadyRows, readyCut, readyStopLines, stageRowId } from './ready-gate';
 
 const ok = { reviews: ['#2630'], practice: 'hosted run 47615381221 seeds 7,8,9', method: 'bronze axe is the best axe owned at the row' };
@@ -10,7 +11,7 @@ const plan = ['plan-00-start', 'plan-01-cooks-assistant', 'plan-02-waterfall', '
 
 describe('ready gate', () => {
     test('the committed file parses and names only rows of the fresh order', () => {
-        const rows = [...loadReadyRows(READY_ROWS_FILE).keys()];
+        const rows = [...loadReadyRows(READY_ROWS_FILE).keys()].filter(k => !k.startsWith('order:'));
         const known = new Set(['start', ...(loadIronmanNextOrder() ?? [])]);
         expect(rows.filter(r => !known.has(r))).toEqual([]);
         expect(Object.keys(JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')).rows)).toEqual(rows);
@@ -36,6 +37,43 @@ describe('ready gate', () => {
             if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
             else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
         }
+    });
+
+    test('an order with cuts needs a whole practice route with the same cuts, and an order without cuts does not', () => {
+        const prevAcc = process.env[PLAN_ACCOUNT_ENV], prevPub = process.env.IRONMAN_PUBLIC_PLAN;
+        const rowsOnly = { rows: (JSON.parse(readFileSync(READY_ROWS_FILE, 'utf8')) as { rows: unknown }).rows };
+        const proof = (cuts: string[]) => parseReadyRows(JSON.stringify({ ...rowsOnly, orders: { HardRockCafe: { practice: 'hosted run 1, 3/3 --qualify', cuts } } }));
+        try {
+            delete process.env.IRONMAN_PUBLIC_PLAN;
+            usePlanAccount('HaggisNew');
+            expect(cutOrder()).toBeUndefined();
+            usePlanAccount('HardRockCafe');
+            const stages = planStages(), own = cutOrder()!, cuts = planCuts();
+            // Changed by a cut, and by the place of the row. A row that every order plays alike is not in the list.
+            expect(own.rows.has('smith-superheat-shop-99')).toBe(true);
+            expect(own.rows.has('body-talisman')).toBe(true);
+            expect(own.rows.has('cooks-assistant')).toBe(false);
+            // Without the proof, or with the proof of other cuts, the run stops before the first changed row.
+            for (const ready of [parseReadyRows(JSON.stringify(rowsOnly)), proof(cuts.slice(1))]) {
+                const { run, stop } = readyCut(stages, ready, own);
+                expect(run.length).toBeGreaterThan(0);
+                expect(run.some(s => own.rows.has(stageRowId(s.id)))).toBe(false);
+                expect(own.rows.has(stageRowId(stop!.stage))).toBe(true);
+                expect(stop!.row).toBe(readyOrderKey('HardRockCafe', cuts));
+                // The swarm starts the job again when the list holds the key of the stop line.
+                expect(readyStopOf(readyStopLines(stop!, run.length).at(-1))).toEqual({ stage: stop!.stage, row: stop!.row });
+            }
+            expect(readyCut(stages, proof([...cuts].reverse()), own).stop).toBeNull();
+        } finally {
+            if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
+            else usePlanAccount(prevAcc);
+            if (prevPub === undefined) delete process.env.IRONMAN_PUBLIC_PLAN;
+            else process.env.IRONMAN_PUBLIC_PLAN = prevPub;
+        }
+        const bad = (value: unknown) => () => parseReadyRows(JSON.stringify({ rows: {}, orders: { HardRockCafe: value } }));
+        expect(bad({ cuts: ['camp-99'] })).toThrow(/order HardRockCafe: "practice"/);
+        expect(bad({ practice: 'x', cuts: [] })).toThrow(/order HardRockCafe: "cuts"/);
+        expect(bad(null)).toThrow(/order HardRockCafe/);
     });
 
     test('stage ids map to plan rows', () => {
@@ -82,8 +120,7 @@ describe('ready gate', () => {
 // Live MoreHaggis (.practice/swarm-logs/MoreHaggis.log line 2559): the run stopped before plan-17-tourist-trap, and a
 // later ready-rows.json added the row. The swarm reads the stop from the RESULT line and checks the row in this list.
 describe('the swarm reads a ready stop with the runner\'s reader', () => {
-    test('the stop line gives the stage and the row', async () => {
-        const { readyStopOf } = await import('../../packages/core/src/ironman-ready-rows');
+    test('the stop line gives the stage and the row', () => {
         const lines = readyStopLines({ stage: 'plan-17-tourist-trap', row: 'tourist-trap', index: 8 }, 8);
         expect(lines[1]).toBe('RESULT ok ready-stop before plan-17-tourist-trap: row tourist-trap is not in scripts/ironman-live-run/ready-rows.json; 8 ready stage(s) played, logged out');
         expect(readyStopOf(lines[1])).toEqual({ stage: 'plan-17-tourist-trap', row: 'tourist-trap' });
@@ -91,7 +128,6 @@ describe('the swarm reads a ready stop with the runner\'s reader', () => {
     });
 
     test('the row check sees a row that a new file adds, and fails closed on a bad file', async () => {
-        const { readyRowCheck } = await import('../../packages/core/src/ironman-ready-rows');
         const { mkdtempSync, rmSync, utimesSync, writeFileSync } = await import('node:fs');
         const { tmpdir } = await import('node:os');
         const { join } = await import('node:path');

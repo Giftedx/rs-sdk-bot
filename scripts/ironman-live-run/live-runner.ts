@@ -27,7 +27,7 @@ import { stageRowId } from '../../packages/core/src/tick-record';
 import { assertLiveWorkerReleaseAsync, cachedReleaseForAsync, isWorkerReleaseHold } from '../../packages/core/src/worker-release';
 import { activePin, createReleasePin, installReleasePin, pinnedEnv } from '../../packages/core/src/release-pin';
 import { analyzeLiveStatus, shouldAbortForAnomalies, stageStatusRole, type LiveWatchSnapshot } from './live-watch';
-import { STAGE_GUARDS, stageGameplay, assertStageGuards, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
+import { STAGE_GUARDS, stageGameplay, assertStageGuards, cutOrder, orderPlays, parseStagePlan, planGaps, planRowInfo, planRowTicks, planStages, stageTable, usePlanAccount } from './plan-stages';
 import { STEP_RELEASE_HOLD, carriesSessionInto, inProcessStartLine, keepsPinnedRelease, keepsSessionAfter, partnerWaitLogsOut, releaseMovedSinceStart, runsInProcess, setLoadedRelease, sessionQuestAfter, stepReleaseHold, installLiveStepArgvGetter } from './session-plan';
 export { canShareLiveSession, installLiveStepArgvGetter } from './session-plan';
 import { abortFlagPath, plannedLowHpPath } from './live-flags';
@@ -771,7 +771,7 @@ async function main(): Promise<void> {
     // left ends here, before the route prewarm and the login.
     let readyStop: ReturnType<typeof readyCut>['stop'] = null;
     if (args.includes(READY_ONLY_FLAG)) {
-        const cut = readyCut(plan, loadReadyRows());
+        const cut = readyCut(plan, loadReadyRows(), cutOrder());
         plan = cut.run;
         readyStop = cut.stop;
         if (plan.length === 0) {

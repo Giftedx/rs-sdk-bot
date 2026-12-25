@@ -14,6 +14,7 @@ import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
 import { ALL_BOW_STRINGS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
+import { readyOrderKey } from '../../packages/core/src/ironman-ready-rows';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -1364,6 +1365,17 @@ export function planOrderFor(account: string | undefined): string[] {
 /** The cuts of planOrder: the changes of rows that the order of IRONMAN_PLAN_ACCOUNT names (ironman-schedule.ts ORDER_CUTS). */
 export function planCuts(): string[] {
     return process.env.IRONMAN_PUBLIC_PLAN ? [] : loadIronmanAccountCuts(process.env[PLAN_ACCOUNT_ENV]);
+}
+
+/**
+ * The own order of IRONMAN_PLAN_ACCOUNT for the ready gate (ready-gate.ts), when it has cuts: its key in the ready list and
+ * the rows whose steps are not those of the stored realistic order, by a cut or by the place of the row.
+ */
+export function cutOrder(): { key: string; rows: ReadonlySet<string> } | undefined {
+    const account = process.env[PLAN_ACCOUNT_ENV], cuts = planCuts(), order = planOrder(), base = loadIronmanSeeds('realistic')[0];
+    if (!account || !cuts.length || !base) return undefined;
+    const steps = (row: string, of: readonly string[], by: readonly string[]) => JSON.stringify(planRowSpec(row, of, by));
+    return { key: readyOrderKey(account, cuts), rows: new Set(order.filter(row => steps(row, order, cuts) !== steps(row, base, []))) };
 }
 
 /** Make this process and the stage processes it starts play `account`'s own order. Call it before the first stage read. */

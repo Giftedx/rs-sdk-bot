@@ -2,6 +2,7 @@
 // done (scripts/ironman-live-run/ready-gate.ts has the file format). The --ready-only live-runner reads it before its
 // first login, and the swarm reads it to start a job again that stopped logged out before a row that was not ready.
 // Both use this one reader, so a row is ready for the swarm only when it is ready for the runner.
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 
 export const READY_ONLY_FLAG = '--ready-only';
@@ -13,13 +14,29 @@ export interface ReadyRow {
     note?: string;
 }
 
-/** The ready rows of a ready-rows.json text. A malformed file throws: the gate fails closed before any login. */
-export function parseReadyRows(text: string, file = 'ready-rows.json'): Map<string, ReadyRow> {
+/** The whole practice route of an account whose order has cuts, and the cuts that it played. */
+export interface ReadyOrder {
+    practice: string;
+    cuts: string[];
+}
+
+/**
+ * The key of an account's own order in the ready list. The rows of the list are reviewed as the orders without cuts play
+ * them, so an order with cuts (ironman-seeds.json) needs a proof of its own. The key holds a digest of the cuts: after a
+ * change of the cuts the old proof does not count.
+ */
+export const readyOrderKey = (account: string, cuts: readonly string[]): string =>
+    `order:${account}:${createHash('sha256').update([...cuts].sort().join(',')).digest('hex').slice(0, 8)}`;
+
+const isText = (v: unknown): v is string => typeof v === 'string' && !!v.trim();
+
+/** The ready rows and orders (readyOrderKey) of a ready-rows.json text. A malformed file throws: the gate fails closed before any login. */
+export function parseReadyRows(text: string, file = 'ready-rows.json'): Map<string, ReadyRow | ReadyOrder> {
     let json: unknown;
     try { json = JSON.parse(text); } catch (e) { throw Error(`${file}: not JSON: ${e instanceof Error ? e.message : String(e)}`); }
     const rows = (json as { rows?: unknown } | null)?.rows;
     if (!rows || typeof rows !== 'object' || Array.isArray(rows)) throw Error(`${file}: expected an object "rows" keyed by plan row id`);
-    const out = new Map<string, ReadyRow>();
+    const out = new Map<string, ReadyRow | ReadyOrder>();
     for (const [row, value] of Object.entries(rows as Record<string, unknown>)) {
         const v = value as Partial<ReadyRow> | null;
         if (!/^[a-z0-9][a-z0-9-]*$/.test(row)) throw Error(`${file}: row id ${JSON.stringify(row)} is not a plan row id (lower case, digits and -)`);
@@ -32,10 +49,16 @@ export function parseReadyRows(text: string, file = 'ready-rows.json'): Map<stri
         if (v.note !== undefined && typeof v.note !== 'string') throw Error(`${file}: row ${row}: "note" must be text`);
         out.set(row, { reviews: v.reviews, practice: v.practice, method: v.method, ...(v.note !== undefined ? { note: v.note } : {}) });
     }
+    for (const [account, value] of Object.entries((json as { orders?: Record<string, Partial<ReadyOrder> | null> }).orders ?? {})) {
+        const { practice, cuts } = value ?? {};
+        if (!isText(practice)) throw Error(`${file}: order ${account}: "practice" must name the practice proof`);
+        if (!Array.isArray(cuts) || !cuts.length || !cuts.every(isText)) throw Error(`${file}: order ${account}: "cuts" must list the cuts that the practice run played`);
+        out.set(readyOrderKey(account, cuts), { practice, cuts });
+    }
     return out;
 }
 
-export function loadReadyRows(file: string): Map<string, ReadyRow> {
+export function loadReadyRows(file: string): Map<string, ReadyRow | ReadyOrder> {
     let text: string;
     try { text = readFileSync(file, 'utf8'); } catch (e) { throw Error(`${READY_ONLY_FLAG}: cannot read ${file}: ${e instanceof Error ? e.message : String(e)}`); }
     return parseReadyRows(text, file);
