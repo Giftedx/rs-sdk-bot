@@ -1635,15 +1635,42 @@ export interface OrderCut {
 export const BOW_HUNT_RANGED_XP = 351_000;
 /** The XP that the Fremennik Trials give in each of ten skills (quest_viking.rs2). Agility alone is below 99 by then. */
 export const TRIALS_XP = 70_310;
+/** The XP of Horror from the Deep in Ranged, Magic and Strength (quest_horror.rs2), and the ticks of 72 High Alchemy casts
+ *  (1,625 XP, 5 ticks) for the Magic part. */
+export const HORROR_XP = 116_550;
+const HORROR_ALCH_TICKS = 360;
 /** The way from Lundail's hut to the Wilderness Agility course and four laps of it. Five laps took 475, 510 and 501 ticks
  *  (extra:lundail-wild-laps against extra:lundail-laws-pack-coins, hosted run 51763087306), and a lap takes 66. */
 const WILD_LAPS_TICKS = 430;
 /** The bars and tips that `small-reserve` does not make: 73 fewer bars at 11.8 ticks and 43 fewer bars of tips at 4.3,
  *  less 17 more platebodies at 8.8 for the XP (planSmithFurnaceLoop from 573,122 XP). */
 const SMALL_RESERVE_TICKS = 950;
+/** One lap of the Wilderness course, with its falls. */
+const WILD_LAP_TICKS = 67;
+/** One skill pick of Irena (irena.rs2 irena_xpreward). */
+const TOURIST_TRAP_PICK_XP = 116_250;
+/** The planner restocks Lundail's natures from the Superheat row on, one in 300 ticks, and that row is now shorter. A run
+ *  has the full shelf at the alch row (248 natures bought), because lundail-runes bought the natures of the Superheat row. */
+const SHORT_ROW_CASTS = 20;
+/** The gnome course from level 1 to 25 on the way to The Grand Tree (extra:agility-gnome-25-from-village). */
+const GNOME_25_TICKS = 173;
+/** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
+export const ALL_BOW_STRINGS = 476;
+/** 128 more strings at Seers' Village, and the pace of the willow row with a string for each bow. */
+const ALL_STRINGS_TICKS = 650, ALL_STRINGS_WILLOW_PACE = 1.27;
+/** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
+ *  extra:smith-forging-walk, hosted run 51275484044). */
+const FORGING_LAWS_TICKS = 279;
+/** The steel for 38 nails and a warhammer in the Superheat row: 710, 306 and 33 ticks (extra:smith-steel-kit against
+ *  extra:smith-steel-kit-off, hosted run 51735232701, seeds 7, 8, 9). */
+const STEEL_KIT_TICKS = 350;
 const setup = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
     const { floor, realistic, ...rest } = row.setupTicks!;
     return { ...row, setupTicks: { ...rest, floor: Math.max(0, floor + ticks), realistic: Math.max(0, realistic + ticks) } };
+};
+const work = (ticks: number) => (row: IronmanActivity): IronmanActivity => {
+    const { floor, realistic, ...rest } = row.ticks!;
+    return { ...row, ticks: { ...rest, floor: floor + ticks, realistic: realistic + ticks } };
 };
 const moreXp = (skill: Skill, xp: number) => (row: IronmanActivity): IronmanActivity => ({ ...row, xp: { ...row.xp, [skill]: (row.xp?.[skill] ?? 0) + xp } });
 const skillsOf = (skills: readonly Skill[], xp: number): Partial<Record<Skill, number>> => Object.fromEntries(skills.map(s => [s, xp]));
@@ -1670,8 +1697,9 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'horror-scorpion-late': {
         moves: [
             { quest: 'Scorpion Catcher', qp: 1, ticks: 2_125, from: 'qp-mid-skilling', to: 'qp-mid-late', first: true, xp: { strength: 165_625 } },
-            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], 116_550) },
+            { quest: 'Horror from the Deep', qp: 2, ticks: 985, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true, xp: skillsOf(['ranged', 'magic', 'strength'], HORROR_XP) },
         ],
+        rows: { 'magic-alch-lundail': row => setup(HORROR_ALCH_TICKS)(moreXp('magic', HORROR_XP)(row)) },
     },
     // Big Chompy Bird Hunting is the one quest before Hero's Quest that needs Ranged 30. An order with this cut plays
     // ranged-30-unlock after Ranged 99, where the row skips itself.
@@ -1681,10 +1709,44 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     },
     // The Superheat row banks 4 iron bars and 100 arrowtips for later rows, where it banked 119 and 750.
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
+    // The steel nails and the warhammer of two quests after slayer-99 are made right before those quests.
+    'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
+    // 476 bow strings, 17 loads of flax: fletch-willow strings each longbow that it cuts, where it dropped 45 of them and
+    // 189 logs with 348 strings.
+    'all-strings': {
+        rows: {
+            'flax-bowstrings': row => work(ALL_STRINGS_TICKS)(moreXp('crafting', (ALL_BOW_STRINGS - 348) * 375)(row)),
+            'fletch-willow': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, train: { ...train, xpPerTick: { ...rest, floor: floor * ALL_STRINGS_WILLOW_PACE, realistic: realistic * ALL_STRINGS_WILLOW_PACE } } };
+            },
+        },
+    },
+    // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
+    'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
+    // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and
+    // eight more laps of the Wilderness course give the rest of the Agility pick.
+    'two-smithing-picks': {
+        rows: {
+            'tourist-trap': row => ({ ...row, xp: { smithing: 2 * TOURIST_TRAP_PICK_XP } }),
+            'grand-tree': ({ minLevel: { agility, ...minLevel } = {}, ...row }) => work(GNOME_25_TICKS)(moreXp('agility', xpForLevel(25))({ ...row, minLevel })),
+            'magic-alch-lundail': row => setup(8 * WILD_LAP_TICKS + 5 * SHORT_ROW_CASTS)(
+                moreXp('magic', SHORT_ROW_CASTS * 1_625)(moreXp('agility', TOURIST_TRAP_PICK_XP - xpForLevel(25))(row))),
+        },
+    },
     'sheep-herder-early': early('Sheep Herder', 4, 760, 'qp-morytania-chain'),
     'monks-friend-early': early("Monk's Friend", 1, 200, 'qp-morytania-chain'),
     // Rune Mysteries ends at the Wizards' Tower, and Pirate's Treasure starts at Port Sarim beside it.
     'pirate-early': early("Pirate's Treasure", 2, 320, 'rune-mysteries'),
+    // Goblin Diplomacy costs about 41 goblins for three goblin mails, with twelve boards open in qp-early-xp and six here,
+    // where Pirate's Treasure ends south of the village. Monk's Friend stands on the way from the Observatory to Seers'
+    // Village and gives Hero's Quest its 55th point.
+    'gobdip-late': {
+        moves: [
+            { quest: 'Goblin Diplomacy', qp: 5, ticks: 808, from: 'qp-early-xp', to: 'rune-mysteries', xp: { crafting: 5_000 } },
+            { quest: "Monk's Friend", qp: 1, ticks: 200, from: 'qp-early-late', to: 'qp-early-xp' },
+        ],
+    },
 };
 
 function orderCuts(cuts: readonly string[]): OrderCut[] {

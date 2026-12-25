@@ -2363,6 +2363,50 @@ test('step() suppresses same-tick stale continue ResumePauseButton after non-OpL
  }
 });
 
+test('step() does not take the level-up box of the last action for the page that it waits for', async () => {
+ const { openQuest } = await import('./quest-lib');
+ const page = (text: string) => ({ isOpen: true, isWaiting: false, text, options: [{ index: 0, text: 'Click here to continue' }] });
+ let tick = 1, talkAt = -1;
+ let text = 'Congratulations, you just advanced a magic level.';
+ const sent: string[] = [];
+ const callbacks = new Set<() => void>();
+ const session: any = {
+  name: 'test_step_level_up',
+  tick: () => tick,
+  onTick: (cb: () => void) => { callbacks.add(cb); return () => callbacks.delete(cb); },
+  client: { chatModalId: 6247, getDialogText: () => [text] },
+  sdk: {
+   getState: () => ({
+    inGame: true,
+    player: { lifeId: 1, respawnCount: 0, worldX: 2963, worldZ: 3376, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 13034431 }],
+    inventory: [], equipment: [], nearbyNpcs: [], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {}, dialog: page(text),
+   }),
+   getInventory: () => [], getEquipment: () => [],
+   getDialog: () => page(text),
+   sendClickDialog: async () => { sent.push('click'); return { success: true }; },
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(a.type); if (a.type === 'useItemOnNpc') talkAt = tick; return { success: true }; },
+ };
+ const timer = setInterval(() => {
+  tick++;
+  if (talkAt >= 0 && tick > talkAt + 1) text = 'Hi, what ales are you serving?';
+  for (const cb of callbacks) cb();
+ }, 1);
+ try {
+  const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+  // Outside a step the box is an open dialog, as for the loops that click pages away.
+  expect(q.dialogOpen()).toBe(true);
+  await q.step('card', () => q.dialogOpen() ? Promise.reject(Error('the box is no page')) : session.direct({ type: 'useItemOnNpc' }), () => q.dialogOpen(), 12, 2);
+  expect(sent.filter(a => a === 'useItemOnNpc')).toHaveLength(1);
+  expect(text).toContain('what ales');
+  await q.dispose();
+ } finally {
+  clearInterval(timer);
+ }
+});
+
 test('talk() withholds sendPlan when sustain OpHeld closes the chat modal on the same tick', async () => {
  const { openQuest, talkDialogIntact } = await import('./quest-lib');
  expect(talkDialogIntact(10, 10)).toBe(false);

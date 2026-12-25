@@ -262,17 +262,19 @@ export async function smeltGoldOre(s: Session, deadlineTick: number) {
     }
 }
 
+/** Uses pack item `a` on `b` and waits for `made`. It does nothing when one of the two is missing or `made` is in the pack. */
+export async function joinItems(s: Session, a: number, b: number, made: number): Promise<boolean> {
+    const x = inv(s).find(i => i.id === a), y = inv(s).find(i => i.id === b);
+    if (!x || !y || held(s, made) > 0) return held(s, made) > 0;
+    await s.sdk.sendUseItemOnItem(x.slot, y.slot);
+    return waitUntil(s, () => held(s, made) > 0, { timeoutTicks: 8 });
+}
+
 /** Moulds, strings and enchants one amulet at the furnace in view. The pack holds the gold bar, gem, mould, wool and runes.
  *  A games necklace needs no wool. */
 export async function makeAmuletAtFurnace(s: Session, kind: FurnaceJewel, deadlineTick: number): Promise<boolean> {
     const spec = amuletSpec(kind);
-    const useOn = async (a: number, b: number, made: number) => {
-        const x = inv(s).find(i => i.id === a), y = inv(s).find(i => i.id === b);
-        if (!x || !y || held(s, made) > 0) return;
-        await s.sdk.sendUseItemOnItem(x.slot, y.slot);
-        await waitUntil(s, () => held(s, made) > 0, { timeoutTicks: 8 });
-    };
-    if (held(s, spec.gem) === 0) await useOn(CHISEL, spec.uncut, spec.gem);
+    if (held(s, spec.gem) === 0) await joinItems(s, CHISEL, spec.uncut, spec.gem);
     if (held(s, spec.moulded) === 0 && held(s, spec.strung) === 0 && held(s, spec.gem) > 0) {
         const bar = inv(s).find(i => i.id === GOLD_BAR);
         const furnace = s.sdk.findNearbyLoc(/furnace/i);
@@ -283,7 +285,7 @@ export async function makeAmuletAtFurnace(s: Session, kind: FurnaceJewel, deadli
         await s.sdk.sendClickComponentWithOption(componentId(menu.component), menu.option!, menu.slot!);
         await waitUntil(s, () => held(s, spec.moulded) > 0, { timeoutTicks: 8 });
     }
-    await useOn(spec.moulded, BALL_OF_WOOL, spec.strung);
+    await joinItems(s, spec.moulded, BALL_OF_WOOL, spec.strung);
     for (let attempt = 0; attempt < 3 && held(s, spec.product) === 0 && s.tick() < deadlineTick; attempt++) {
         if (held(s, COSMIC_RUNE) < 1 || held(s, spec.rune) < spec.runes) break;
         await clearDialogs(s, deadlineTick);

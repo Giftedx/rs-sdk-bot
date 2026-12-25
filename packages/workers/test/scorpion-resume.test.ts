@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { componentId } from '../../core/src/logout';
+import { createOwnKillLootGuard } from '../../core/src/loot';
 import { BARCRAWL_BAR_KEYS, BARCRAWL_FULL_COST, BARCRAWL_TELEPORT_BARS, SCORPION_CAGES_WITH_A, SCROLL, barcrawlCost, barcrawlCostFrom, barcrawlDoneByCage, barcrawlSigned, readBarcrawlCard, stoppedInTeleportOrder, type BarcrawlBar } from '../src/quest/barcrawl';
 import { questEntry, resumeStart, scorpionCaveLegs, scorpionJournalStage, scorpionPlace, QUEST_RESUME, SCORPION_CAGE_EMPTY, SCORPION_OUTPOST_WEST, SCORPION_SEERS } from '../src/quest/resume';
 import { COINS, catalogItem, needs, presetFor, scorpionAntipoisonNeeds, scorpionBarcrawlNeeds, shopPlan, upcomingQuestNeeds } from '../src/quest/sweep-plan';
@@ -20,6 +21,7 @@ import {
     chompyWolfPrayerOps,
     chompyWolfWeaponId,
     druidBridgeJumpSettled,
+    hellhoundRubyTiles,
     isMyrequeCutsceneLevel,
     pickChompyWolf,
 } from '../src/quest/prep-utils';
@@ -424,4 +426,26 @@ test('cutWebOnce returns at the fail message, at the cleared web, and at the cap
     expect(await run(1, 99, 3)).toEqual({ tick: 1, sends: 1 });
     expect(await run(99, 2, 3)).toEqual({ tick: 2, sends: 1 });
     expect(await run(99, 99, 3)).toEqual({ tick: 6, sends: 1 });
+});
+
+// Run 51753172989 seed 7: the loot gate refused id 1619 at 3509,9834 three times, and the row went on with no ruby.
+test('the rubies of the Myreque hellhound are the account\'s own once their tiles are named', () => {
+    const hound = { id: 1575, index: 40, name: 'Skeleton Hellhound', x: 3508, z: 9835, tileX: 3507, tileZ: 9834, size: 2, hp: 0, maxHp: 55 };
+    expect(hellhoundRubyTiles(hound)).toEqual([{ x: 3509, z: 9834 }, { x: 3509, z: 9833 }]);
+    const cave = (npcs: any[], ground: any[]) => ({
+        player: { name: 'me', worldX: 3506, worldZ: 9834, level: 0, combat: undefined }, nearbyPlayers: [], nearbyNpcs: npcs, groundItems: ground,
+    });
+    const rubies = hellhoundRubyTiles(hound).map(t => ({ id: 1619, ...t, reachable: true, distance: 3 }));
+    const named = createOwnKillLootGuard({ ironman: true }), unnamed = createOwnKillLootGuard({ ironman: true });
+    for (const g of [named, unnamed]) {
+        g.observe(cave([hound], []), 700);
+        g.noteAttacked(cave([hound], []), hound, 700);
+    }
+    for (const t of hellhoundRubyTiles(hound)) named.expectScriptSpawn!(t.x, t.z, 0, 700, 1619, 1);
+    for (const g of [named, unnamed]) g.observe(cave([], rubies), 703);
+    for (const r of rubies) {
+        expect(named.canLoot(cave([], rubies), r, 703)).toBe(true);
+        expect(unnamed.canLoot(cave([], rubies), r, 703)).toBe(false);
+    }
+    expect(readFileSync(join(import.meta.dir, '../../../scripts/generated/quest-routequest.ts'), 'utf8')).toContain('hellhoundRubyTiles(');
 });

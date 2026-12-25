@@ -174,6 +174,8 @@ describe('waitForRuns', () => {
     // Same result even if API returns runs ascending instead of descending.
     expect(pickDispatchedRun([...runs].reverse(), since, title)).toBe('102');
     expect(pickDispatchedRun([runs[0]!, runs[3]!], since, title)).toBeUndefined();
+    const long = routeRunTitle('ironman-plan-stages', '7', `--probe-cuts ${'row,'.repeat(200)}`);
+    expect(pickDispatchedRun([{ ...runs[1]!, display_title: long.slice(0, 509) + '...' }], since, long)).toBe('102');
   });
 
   test('readRouteLogAsync parses ROUTE_CHAIN lines asynchronously', async () => {

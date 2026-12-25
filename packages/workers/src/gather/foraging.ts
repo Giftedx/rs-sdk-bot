@@ -439,6 +439,29 @@ export function woolBridgePlan(player: { worldX: number; worldZ: number; level: 
     };
 }
 
+/** The fixed shears west of Fred's farm (maps/m49_51.jm2). No wall or door stands near them. Bench: extra:strict-wool-ground-shears. */
+export const GROUND_SHEARS = { x: 3152, z: 3306, id: 1735 } as const;
+
+/** Takes the ground shears. A click that the server drops leaves them on the ground, so the next try clicks again. */
+export async function takeGroundShears(s: Session, stop: () => boolean): Promise<void> {
+    const { x, z, id } = GROUND_SHEARS;
+    const held = (state: { inventory?: { id: number; count: number }[] } | null | undefined) => countById(state?.inventory, id);
+    const had = held(s.sdk.getState());
+    let last = '';
+    for (let tries = 0; tries < 4 && !stop(); tries++) {
+        const raced = await raceObjTake(s, {
+            items: state => ((state?.groundItems ?? []) as { id: number; x: number; z: number }[]).filter(i => i.id === id && i.x === x && i.z === z),
+            held, stop, timeoutTicks: 60, settleTicks: 5,
+        });
+        if (raced.kind === 'taken' || held(s.sdk.getState()) > had) return;
+        if (raced.kind === 'timeout') break;
+        last = raced.kind;
+        const at = s.sdk.getState()?.player;
+        console.log(`GROUND_SHEARS ${JSON.stringify({ tries: tries + 1, result: last, at: [at?.worldX, at?.worldZ, at?.level], tick: s.tick() })}`);
+    }
+    throw Error(last ? `ground shears pickup unobserved (${last})` : 'ground shears unavailable');
+}
+
 export async function runWool(
     s: Session,
     // questBalls: a finite order. Wool and balls in the pack count for it, so a run after a stop makes only the rest.
@@ -819,12 +842,8 @@ export async function runWool(
             if (28 - inv().length < toShear + (toShear && !held ? 1 : 0) + (opts.dukeTalisman ? 1 : 0)) throw Error('finite wool target will not fit');
             if (toShear && !held) {
                 // Native m49_51 fixed spawn. Only this source may supplement held shears for a quest order.
-                const x = 3152, z = 3306, itemId = 1735;
-                await walk(x, z);
-                const visible = () => s.sdk.getState()?.groundItems.some(item => item.id === itemId && item.x === x && item.z === z);
-                if (!await waitUntil(s, () => over() || !!visible(), { timeoutTicks: 60 }) || over()) throw Error('ground shears unavailable');
-                await s.direct({ type: 'pickupItem', x, z, itemId, reason: 'SDK' });
-                if (!await waitUntil(s, () => over() || cnt(/^shears$/i) === 1, { timeoutTicks: 20 }) || over()) throw Error('ground shears pickup unobserved');
+                await walk(GROUND_SHEARS.x, GROUND_SHEARS.z);
+                await takeGroundShears(s, over);
                 shears = 'ground';
             }
             if (toShear) await shear(questBalls);

@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type IronmanScheduleResult, type PublicIronmanMeasurements } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -183,6 +183,12 @@ const smithCheck = (row: string, bars: number, tips: number) => (_before: Practi
     const level = after.skills[SMITHING_SKILL]?.level ?? 0;
     const barsHeld = bankedCount(after, IRON_BAR), tipsHeld = savedCount(after, IRON_TIPS) + savedCount(after, IRON_ARROW);
     if (level < 99 || barsHeld < bars || tipsHeld < tips) throw Error(`${row} ended at Smithing ${level} with ${barsHeld} iron bars banked and ${tipsHeld} tips or arrows`);
+};
+/** The bow strings that flax-bowstrings spins. */
+const ROW_STRINGS = 348;
+const stringCheck = (min: number) => (_before: PracticeSave, after: PracticeSave) => {
+    const strings = savedCount(after, BOW_STRING);
+    if (strings < min) throw Error(`flax-bowstrings ended with ${strings} bow strings, expected >= ${min}`);
 };
 const PACK_INV = 93, BANK_INV = 95, COINS = 995, IRON_ARROW = 884, RUNE_AXE = 1359, WILLOW_LOGS = 1519, BOW_STRING = 1777, IRON_BAR = 2351, KNIGHT_MIN_COINS = 1500;
 /**
@@ -473,6 +479,13 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
     { name: 'lawrune', count: LATE_QP_TAIL_LAWS, from: ['magic-alch-lundail'], until: 'qp-mid-late', why: 'late-tail quest sweep teleports (qp-mid-late, qp-early-late, fishing-contest)', optional: true },
     { name: 'lawrune', count: 1, from: ['slayer-99'], lateFrom: ['qp-free-late'], until: 'qp-fenkenstrain', why: 'Varrock Teleport out of the Haunted Mine (the walk out took 406 ticks)' },
 ];
+
+/** The holds that a cut of an order adds (ironman-schedule.ts ORDER_CUTS). */
+const CUT_HOLDS: Readonly<Record<string, readonly RuneHold[]>> = {
+    'forging-laws': [{ name: 'lawrune', count: 2, from: ['lundail-runes'], until: 'smith-superheat-shop-99', why: 'Lumbridge Teleport to the ring trip and Varrock Teleport to the anvil' }],
+};
+/** RUNE_HOLDS and the holds of `cuts`. */
+export const planHolds = (cuts: readonly string[] = planCuts()): readonly RuneHold[] => [...RUNE_HOLDS, ...cuts.flatMap(cut => CUT_HOLDS[cut] ?? [])];
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
 export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
@@ -991,12 +1004,9 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         evidence: 'research/quest-points-board.md (the 4 quests of the row), extra:row-frem-ikov-misc and extra:row-frem-ikov-misc-lundail; extra:sweep-ikov-closet (a resume beside the boots of lightness) and extra:ikov-limps-resume-ice-dungeon (a restart in the middle of the root hunt); extra:ikov-seers-falador-runes (the teleport runes at Seers)',
     },
     'flax-bowstrings': {
-        steps: [{ text: 'scripts/aio-skiller.ts crafting bowstrings 15000 PICK_FLAX=1 PRODUCT_TARGET=348 RAW_RESERVE=0 DEPOSIT_CLUTTER=1' }],
+        steps: [{ text: `scripts/aio-skiller.ts crafting bowstrings 15000 PICK_FLAX=1 PRODUCT_TARGET=${ROW_STRINGS} RAW_RESERVE=0 DEPOSIT_CLUTTER=1` }],
         evidence: 'extra:flax-bowstrings-348 (Seers flax picked and spun to 348 bow strings)',
-        checkSaves: (_before, after) => {
-            const strings = savedCount(after, BOW_STRING);
-            if (strings < 348) throw Error(`flax-bowstrings ended with ${strings} bow strings, expected >= 348`);
-        },
+        checkSaves: stringCheck(ROW_STRINGS),
     },
     'rune-axe': {
         steps: [{ text: 'scripts/route/rune-axe.ts CAP=5000' }],
@@ -1522,6 +1532,10 @@ const lighthouseExit = (spec: StepRow): StepRow => {
 };
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
+/** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
+const agilityTo99 = (spec: StepRow): StepRow => (spec.steps.includes(AGILITY_99_STEP) ? spec : { ...spec, steps: [...spec.steps, AGILITY_99_STEP] });
+/** The Agility that The Grand Tree needs, on the course beside the spirit tree of its stronghold: two laps and four obstacles. */
+export const AGILITY_25_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 25 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 25 } };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
 const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) => StepRow>>>> = {
     'camp-99': {
@@ -1545,6 +1559,10 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
             return { ...row, steps: row.steps.map(s => ({ ...s, trainsOutputs })), checkSaves: smithCheck('smith-iron-furnace', QUEST_IRON_BARS, OWN_ARROW_TIPS) };
         },
     },
+    // Horror from the Deep and In Search of the Myreque come after slayer-99, and the steps before them make the steel there.
+    'no-steel-kit': {
+        'smith-superheat-shop-99': spec => stepReplace(spec, ` STEEL_KIT=${LATER_STEEL_KIT}`, ''),
+    },
     'horror-scorpion-late': {
         // The trip buys no runes for the casts of a quest that waits.
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
@@ -1558,8 +1576,19 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
         // Karamja, where no shop sells any.
         'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
-        // Laps that failed on the way from Lundail leave Agility short after the last quest that trains it.
-        'qp-troll-chain': spec => ({ ...spec, steps: [...spec.steps, AGILITY_99_STEP] }),
+        'qp-troll-chain': agilityTo99,
+    },
+    // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
+    'all-strings': {
+        'flax-bowstrings': spec => ({ ...stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), checkSaves: stringCheck(ALL_BOW_STRINGS) }),
+    },
+    // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
+    // needs Agility 25, and laps of the Wilderness course on the way from Lundail give the rest of the Agility pick.
+    'two-smithing-picks': {
+        'tourist-trap': spec => stepReplace(spec, 'TOURIST_TRAP_PICKS=agility,smithing', 'TOURIST_TRAP_PICKS=smithing,smithing'),
+        'grand-tree': spec => ({ ...spec, steps: [AGILITY_25_STEP, ...spec.steps] }),
+        'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
+        'qp-troll-chain': agilityTo99,
     },
 };
 

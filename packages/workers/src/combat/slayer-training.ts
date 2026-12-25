@@ -30,7 +30,7 @@ import type { CombatEvent, NearbyNpc } from '../../../../vendor/rs-sdk/sdk/types
 import { isStopFilePresent, watchWorkerStop } from '../stop';
 import { inZanarisRealm, PROFILES } from '../market/preflight';
 import { guildShelfTooFew, runGuildRunes, type GuildRunesOrder } from '../market/spare-alch';
-import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
+import { amuletSpec, AMULET_MOULD, BALL_OF_WOOL, CHISEL, COSMIC_RUNE, GOLD_BAR, joinItems, makeAmuletAtFurnace, NECKLACE_MOULD, planAmulet, runAmuletTrip, SHEARS, type MeleeAmulet } from '../bank-artisan/amulet-trip';
 import { GAMES_NECKLACE_IDS } from '../shared/specialist-common';
 import { reconcileCombatLoadout } from './gear';
 import { crossBasaltRocks, inMorytania, leaveLighthouse, leaveMorytania, onMorytaniaSurface, reachStart } from '../quest/sweep-travel';
@@ -64,7 +64,7 @@ const SLAYER_PACK_COINS = 15_000;
 export const DRAGON_DAGGER_COINS = 30_500;
 const GLARIAL_PEBBLE = 294, GLARIAL_AMULET = 295;
 const DUSTY_KEY = TAVERLEY_ROUTE.DUSTY_KEY_ID, ANTI_DRAGON_SHIELD = TAVERLEY_ROUTE.ANTI_DRAGON_SHIELD_ID;
-const DRAMEN_STAFF = 772, DIAMOND = 1601;
+const DRAMEN_STAFF = 772, DIAMOND = 1601, UNCUT_DIAMOND = 1617;
 const ADAMANT_SWORD = 1287, RUNE_SWORD = 1289, RUNE_SCIMITAR = 1333, DRAGON_DAGGER = 1215, DRAGON_DAGGER_P = 1231, WEAPON_POISON = 187;
 const VARROCK_SWORDS = { x: 3205, z: 3399, level: 0 };
 const CHAMP_GUILD_OUTSIDE = { x: 3191, z: 3363, level: 0 };
@@ -420,6 +420,15 @@ export function daggerPoisonSlots(pack: readonly { id: number; slot: number }[])
     return poison === undefined || dagger === undefined ? undefined : { poison, dagger };
 }
 
+/** The Crafting level that cuts a diamond (skill_crafting gem.struct). */
+const DIAMOND_CRAFTING = 43;
+/** What gives the cut diamond that the door of the Zanaris market takes (doorman.rs2): the diamond, or an uncut one and a
+ *  chisel. Undefined when the account has neither. */
+export function marketDiamond(count: (id: number) => number, crafting: number): readonly number[] | undefined {
+    if (count(DIAMOND) > 0) return [DIAMOND];
+    return count(UNCUT_DIAMOND) > 0 && count(CHISEL) > 0 && crafting >= DIAMOND_CRAFTING ? [UNCUT_DIAMOND, CHISEL] : undefined;
+}
+
 export type SlayerWeaponUpgrade = 'dragon_dagger' | 'rune_sword' | 'adamant_sword' | null;
 /** The coins that each upgrade takes. A rune purchase before it leaves them. */
 const weaponCoinsOf = (upgrade: SlayerWeaponUpgrade): number =>
@@ -431,6 +440,7 @@ export function chooseSlayerWeaponUpgrade(opts: {
     totalCoins: number;
     ownedIds: ReadonlySet<number>;
     attackLevel: number;
+    craftingLevel: number;
     questPoints: number;
     hasLostCity: boolean;
 }): SlayerWeaponUpgrade {
@@ -443,7 +453,7 @@ export function chooseSlayerWeaponUpgrade(opts: {
         && opts.attackLevel >= 60
         && opts.hasLostCity
         && opts.ownedIds.has(DRAMEN_STAFF)
-        && opts.ownedIds.has(DIAMOND)
+        && marketDiamond(id => Number(opts.ownedIds.has(id)), opts.craftingLevel)
     ) {
         return 'dragon_dagger';
     }
@@ -1922,18 +1932,21 @@ async function poisonDragonDagger(s: Session, stop: () => boolean): Promise<bool
  *  the pack kept 500 of 25,000 coins, and FastHaggis skipped 62 basilisks for a shield of 5,000. */
 export const daggerCoins = (held: number, banked: number): number => Math.max(0, Math.min(banked, DRAGON_DAGGER_COINS + SLAYER_PACK_COINS - held));
 
-/** Takes the staff, the diamond, the poison and the coins of the dagger. True when the pack holds what the market asks for. */
+/** Takes the staff, the diamond, the poison and the coins of the dagger, and cuts an uncut diamond. True when the pack holds what
+ *  the market asks for. */
 async function packDragonDagger(s: Session, walk: Walk, stop: () => boolean, extra: readonly { id: number; amount: number }[] = []): Promise<boolean> {
     const held = (id: number) => countById(s.sdk.getInventory(), id);
     const worn = (id: number) => s.sdk.getEquipment().some(i => i.id === id);
     const reqs = extra.filter(r => !held(r.id));
     if (!held(DRAMEN_STAFF) && !worn(DRAMEN_STAFF)) reqs.push({ id: DRAMEN_STAFF, amount: 1 });
-    if (!held(DIAMOND)) reqs.push({ id: DIAMOND, amount: 1 });
+    const gem = marketDiamond(id => held(id) + countById(s.bankView?.() ?? [], id), s.sdk.getSkill('Crafting')?.level ?? 1) ?? [DIAMOND];
+    for (const id of gem) if (!held(id) && !reqs.some(r => r.id === id)) reqs.push({ id, amount: 1 });
     if (!held(WEAPON_POISON) && countById(s.bankView?.() ?? [], WEAPON_POISON) > 0) reqs.push({ id: WEAPON_POISON, amount: 1 });
     // Enough coins for the dagger in the pack need no bank stop.
     const coins = held(995) >= DRAGON_DAGGER_COINS && !reqs.length ? 0 : daggerCoins(held(995), countById(s.bankView?.() ?? [], 995));
     if (coins > 0) reqs.push({ id: 995, amount: coins });
     if (reqs.length && !(await withdrawFromNearestBank(s, walk, stop, reqs, 'Slayer Dragon dagger'))) return false;
+    if (!stop()) await joinItems(s, CHISEL, UNCUT_DIAMOND, DIAMOND);
     return (held(DRAMEN_STAFF) > 0 || worn(DRAMEN_STAFF)) && held(DIAMOND) > 0 && held(995) >= 30_060;
 }
 
@@ -2023,7 +2036,7 @@ function weaponUpgradeOf(s: Session, remainingXp: number): SlayerWeaponUpgrade {
     return chooseSlayerWeaponUpgrade({
         weaponId: eq.find(i => i.slot === 3)?.id, remainingXp, totalCoins: countById(inv, 995) + countById(bank, 995),
         ownedIds: new Set([...eq, ...inv, ...bank].map(i => i.id)),
-        attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, questPoints: questPointsOf(s),
+        attackLevel: s.sdk.getSkill('Attack')?.baseLevel ?? 1, craftingLevel: s.sdk.getSkill('Crafting')?.level ?? 1, questPoints: questPointsOf(s),
         hasLostCity: (questFlags(s.client) ?? []).some(f => /lost city|zanaris/i.test(f.name) && f.state === 'complete'),
     });
 }

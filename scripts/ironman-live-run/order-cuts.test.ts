@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import seeds from '../../packages/planner/src/ironman-seeds.json';
-import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { SPARE_ALCH_ITEMS, guildRunesOrder } from '../../packages/workers/src/market/spare-alch';
+import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp,
-    planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, usePlanAccount,
+    AGILITY_25_STEP, AGILITY_99_STEP, BONE_YARD_STEP, CAMP_99_STEP, LATE_QUEST_GEAR, LATE_QUEST_LAWS, LATE_QUEST_RUNES, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests,
+    legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule, planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount, type RowStep,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
 
@@ -28,7 +29,7 @@ function rowDigest(row: string): string {
     const stage = planStageForRow(row)!, info = planRowInfo(stage.id)!, order = planOrder();
     const at = planSchedule().order.find(s => s.id === row)!;
     return createHash('sha256').update(JSON.stringify({
-        stage, info, holds: runeHolds(row, order), price: purchaseCost(row, info.coinCost, null),
+        stage, info, holds: runeHolds(row, order, planHolds()), price: purchaseCost(row, info.coinCost, null),
         planned: { qp: at.qpGained, work: at.workTicks, skills: at.skillsCompletedHere },
     })).digest('hex').slice(0, 12);
 }
@@ -231,6 +232,77 @@ describe('the cuts of an account order', () => {
         expect(asAccount('HaggisNew', superheatReserve)).toEqual({ bars: 119, tips: 750 });
         expect(asAccount('HardRockCafe', superheatReserve)).toEqual({ bars: 4, tips: 100 });
         expect(bars('HaggisNew') - bars('HardRockCafe')).toBe(73);
+    });
+
+    test('two-smithing-picks trains the Agility that The Grand Tree needs and runs the rest of the pick on the Wilderness course', () => {
+        const cuts = ['two-smithing-picks'];
+        expect(texts('tourist-trap', cuts)).toEqual(texts('tourist-trap', []).map(t => t.replace('PICKS=agility,smithing', 'PICKS=smithing,smithing')));
+        expect(parseStep(texts('tourist-trap', cuts)[0]!).env.TOURIST_TRAP_PICKS).toBe('smithing,smithing');
+        expect(texts('grand-tree', cuts)).toEqual([AGILITY_25_STEP.text, ...texts('grand-tree', [])]);
+        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) - 1 })).run).toBe(true);
+        expect(stepDecision(AGILITY_25_STEP, view({ Agility: xpForLevel(25) })).run).toBe(false);
+        // The laps count from the Agility XP of the account, and the setting and the last step stand once beside trials-late.
+        for (const own of [cuts, ['trials-late', ...cuts]]) {
+            const trip = texts('magic-alch-lundail', own).find(t => t.includes('lundail-laws.ts'))!;
+            expect(trip.split('LAPS_TO_AGILITY=99').length).toBe(2);
+            expect(texts('qp-troll-chain', own).filter(t => t === AGILITY_99_STEP.text).length).toBe(1);
+        }
+        const xp = (row: string, own: string[]) => withQuestMoves(BASE, loadIronmanActivities(), own).find(a => a.id === row)!.xp!;
+        expect(xp('tourist-trap', cuts)).toEqual({ smithing: 232_500 });
+        const agility = (own: string[]) => ['tourist-trap', 'grand-tree', 'magic-alch-lundail'].reduce((n, row) => n + (xp(row, own)?.agility ?? 0), 0);
+        expect(agility(cuts)).toBe(agility([]));
+        expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('gobdip-late plays the goblins after Pirate\'s Treasure and keeps the points of Hero\'s Quest and Legends\' Quest', () => {
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        const early = texts('qp-early-xp', cuts), late = texts('rune-mysteries', cuts), at = (word: string) => late.findIndex(t => t.includes(word));
+        expect(early.map(t => t.split(' ').at(2))).toEqual(['murder', 'itgronigen', 'drunkmonk']);
+        expect(['runemysteries', 'sweep hunt', 'sweep gobdip', 'sweep haunted', 'sweep blackknight'].map(at)).toEqual([0, 1, 2, 3, 4]);
+        for (const quest of ['drunkmonk', 'gobdip']) {
+            expect(NEXT.flatMap(row => texts(row, cuts)).filter(t => t.includes(`sweep ${quest}`)).length).toBe(1);
+        }
+        const planned = asAccount('HardRockCafe', () => planSchedule().order);
+        const before = (row: string) => planned.slice(0, planned.findIndex(s => s.id === row)).reduce((n, s) => n + s.qpGained, 0);
+        expect(before('heroes-quest')).toBe(55);
+        expect(before('legends-quest')).toBe(107);
+    });
+
+    test('all-strings spins a string for each willow longbow, so that the willow row drops none', () => {
+        const flax = (cuts: string[]) => texts('flax-bowstrings', cuts)[0]!;
+        expect(parseStep(flax([])).env.PRODUCT_TARGET).toBe('348');
+        expect(parseStep(flax(['all-strings'])).env.PRODUCT_TARGET).toBe(String(ALL_BOW_STRINGS));
+        // 28 free slots a load at the Seers' Village wheel.
+        expect(ALL_BOW_STRINGS % 28).toBe(0);
+        // The row starts at about 15,800 XP with 121 banked bows, and two strings stay in the bank.
+        const logs = (strings: number) => willowLogsForBankStrings(15_800 + 121 * WILLOW_LONGBOW_CUT_XP, xpForLevel(99), strings - 2, 121);
+        expect([logs(348), logs(ALL_BOW_STRINGS)]).toEqual([481, 353]);
+        expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: ALL_BOW_STRINGS - 2, bankUnstrung: 121 + 352 })).toBe(true);
+    });
+
+    test('forging-laws keeps two laws from the Lundail row to the Superheat row', () => {
+        const more = (row: string) => (runeHolds(row, NEXT, planHolds(['forging-laws'])).lawrune ?? 0) - (runeHolds(row, NEXT).lawrune ?? 0);
+        const from = NEXT.indexOf('lundail-runes'), until = NEXT.indexOf('smith-superheat-shop-99');
+        for (const [at, row] of NEXT.entries()) expect([row, more(row)]).toEqual([row, at > from && at < until ? 2 : 0]);
+        // A short bank keeps them: the Grabs of the glass row give way.
+        expect(shortBankHolds(runeHolds('qp-mid-skilling', NEXT, planHolds(['forging-laws'])), 'qp-mid-skilling', NEXT, 20).lawrune)
+            .toBe(shortBankHolds(runeHolds('qp-mid-skilling', NEXT), 'qp-mid-skilling', NEXT, 20).lawrune! + 2);
+        expect(asAccount('HaggisNew', () => planHolds())).toEqual([...RUNE_HOLDS]);
+        expect(asAccount('HardRockCafe', () => planHolds()).length).toBe(RUNE_HOLDS.length + 1);
+    });
+
+    test('no-steel-kit leaves the steel of two quests to the steps before them, after slayer-99', () => {
+        const smith = (cuts: string[]) => parseStep(texts('smith-superheat-shop-99', cuts).find(t => t.includes('smith-iron-furnace.ts'))!);
+        expect(smith(['small-reserve']).env.STEEL_KIT).toBe('38,1');
+        expect(smith(['small-reserve', 'no-steel-kit']).env).not.toHaveProperty('STEEL_KIT');
+        expect(smith(['no-steel-kit']).args).toEqual(smith([]).args);
+        const cuts = loadIronmanAccountCuts('HardRockCafe');
+        // With an early Horror from the Deep the nails would be made with nine boards open.
+        expect(cuts).toEqual(expect.arrayContaining(['no-steel-kit', 'horror-scorpion-late']));
+        for (const [row, step] of [['qp-mid-late', 'steel-nails.ts 8 '], ['qp-fenkenstrain', 'morytania-prep.ts fenk']] as const) {
+            expect(NEXT.indexOf(row)).toBeGreaterThan(NEXT.indexOf('slayer-99'));
+            expect(texts(row, cuts).some(t => t.includes(step))).toBe(true);
+        }
     });
 
     test('the price of the alch row leaves out the Magic XP of the quests that come later', () => {

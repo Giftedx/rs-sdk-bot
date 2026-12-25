@@ -251,13 +251,16 @@ export async function readEach<J, L>(jobs: readonly J[], read: (job: J) => Promi
   return [...first, ...await Promise.all(jobs.slice(1).map(read))];
 }
 
+/** GitHub cuts a run title to 512 characters, and the last three of them are dots. */
+const shownTitle = (title: string): string => (title.length > 512 ? title.slice(0, 509) + '...' : title);
+
 /** Picks the newest workflow_dispatch run matching `title` created at or after `sinceMs` (descending timestamp/id). */
 export function pickDispatchedRun(
   runs: readonly { id: number; created_at: string; display_title: string }[],
   sinceMs: number,
   title: string,
 ): string | undefined {
-  const want = title.trim();
+  const want = shownTitle(title.trim());
   const mine = runs
     .filter(x => Date.parse(x.created_at) >= sinceMs && x.display_title.trim() === want)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id - a.id);
