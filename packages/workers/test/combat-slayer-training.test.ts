@@ -299,6 +299,21 @@ test('a Prayer trip from Chaeldar leaves Zanaris before the altar search', async
     expect(walks).toEqual([3207]);
 });
 
+// Hosted route run 51760754012 seed 7: the row began with 1 Prayer point in the store of the Magic Guild and ended there.
+test('a Prayer trip from an upper floor goes to the ground before the altar search', async () => {
+    let at = { worldX: 2592, worldZ: 3090, level: 1 };
+    const walks: number[] = [];
+    const s = { sdk: { getState: () => ({ player: at }), getInventory: () => [], getSkill: () => ({ level: 99, baseLevel: 99 }) } } as unknown as Session;
+    const trip = () => rechargeSlayerPrayer(s, async p => { walks.push(p.z); at = { worldX: p.x, worldZ: p.z, level: p.level }; }, () => false, 'test',
+        { leave: async () => {}, recharge: async () => at.level === 0 });
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+    // From the ground the search takes the nearest altar itself.
+    at = { worldX: 2651, worldZ: 3290, level: 0 };
+    expect(await trip()).toBe(true);
+    expect(walks).toEqual([3207]);
+});
+
 test('a dragon dagger is poisoned once and is not given up for a dropped scimitar', () => {
     for (const id of [1215, 1231, 1305, 1333, 4151]) expect(wantsDroppedScimitar(id)).toBe(false);
     for (const id of [undefined, 1287, 1289]) expect(wantsDroppedScimitar(id)).toBe(true);

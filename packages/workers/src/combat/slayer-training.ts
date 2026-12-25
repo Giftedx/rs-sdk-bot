@@ -1486,8 +1486,10 @@ export async function rechargeSlayerPrayer(
     } = {},
 ): Promise<boolean> {
     await (deps.leave ?? leaveCamp)(s, walk, stop);
-    // The altar search serves the surface only, and Chaeldar gives her task in Zanaris.
-    if (!stop() && s.sdk.getState()?.player && inZanarisRealm(s.sdk.getState()!.player!)) await walk(LUMBRIDGE_CHURCH, 3);
+    // The altar search serves the ground of the surface only: Chaeldar gives her task in Zanaris, and the store of the
+    // Magic Guild, where the row buys its runes, is on floor 1.
+    const at = s.sdk.getState()?.player;
+    if (!stop() && at && (inZanarisRealm(at) || (at.level !== 0 && at.worldZ < 6400))) await walk(LUMBRIDGE_CHURCH, 3);
     const p = s.sdk.getState()?.player;
     if (!stop() && p && inMorytania(p) && !canTeleportOutOfMorytania(s.sdk.getInventory(), s.sdk.getSkill('Magic')?.level ?? 1)) {
         const exit = await (deps.exitMorytania ?? leaveMorytania)(s);
