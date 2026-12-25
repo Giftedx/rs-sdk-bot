@@ -1457,17 +1457,21 @@ export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0)
  * laws and 51782529436 with 19). In run 51784858866 a start with 22 laws reached the end, and 16 and 14 left the last ones out. The store is 160 tiles from the Clock Tower. There ALCH=1 pays with the gear that no later row needs: the
  * dragon dagger of the Slayer row.
  */
-export const LATE_QUEST_LAWS = 27;
+export const LATE_QUEST_LAWS = 31;
+/** Demon Slayer and Prince Ali Rescue take about 110 coins and Tribal Totem 690 before a quest pays again. Slayer can leave 1,456. */
+export const LATE_QUEST_COINS = 900;
 const LATE_QUEST_RUNES_STEP: RowStep = {
-    text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 }),
-    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 23,
+    // The pack keeps the runes of Dwarf Cannon and of two teleports, with one law rune that the walker holds back: from the Yanille bank to the commander, and from
+    // the toad's legs in the Gnome Stronghold to the Ardougne bank. Four of five practice runs took 220 ticks to the first talk on foot.
+    text: `${guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS, { 556: 120, 555: 30, 554: 20, 557: 20 })} CARRY=563:7,555:5,556:13`,
+    needsLevel: GUILD_DOOR, extra: true, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 25,
 };
 /**
  * The same visit before the free quests when Slayer leaves fewer laws than they cast. Practice runs of qp-free-late took 2,683 to 2,862
  * ticks with 13 or more laws at its start and 3,192 to 3,690 with 10 or fewer. It buys their laws and those of the later visit, which then skips.
  */
 const FREE_QUEST_RUNES_STEP: RowStep = {
-    ...LATE_QUEST_RUNES_STEP, text: guildRunes('ALCH=1 ', LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
+    ...LATE_QUEST_RUNES_STEP, text: guildRunes(`ALCH=1 KEEP_COINS=${LATE_QUEST_COINS} `, LATE_QUEST_LAWS + LATE_QP_FREE_LAWS, { 556: 160, 555: 30, 554: 30, 557: 30 }), skipIfOwnedMin: LATE_QP_FREE_LAWS - 1,
 };
 
 // Prince Ali Rescue's dye and paste. The berries grow 38 tiles from the end of Demon Slayer and the onions beside Fred, where
@@ -1717,7 +1721,7 @@ function movedRowSpec(row: string, order: readonly string[], cuts: readonly stri
     const moves = questMoves(order, cuts);
     const spec = !questMoves(order).length ? listed
         : row === 'qp-free-late' && order.indexOf('sheep-shearer') > order.indexOf(row) ? { ...listed, steps: lateFreeQuestSteps(listed.steps) }
-        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps] } : listed;
+        : row === 'dwarf-cannon' ? { ...listed, steps: [LATE_QUEST_RUNES_STEP, ...listed.steps.map(s => ({ ...s, text: `${s.text} LEGS_CAST=1` }))] } : listed;
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;
     const added = (first: boolean) => moves.filter(m => m.to === row && !!m.first === first).flatMap(m => {
