@@ -154,7 +154,7 @@ const WATER_SOURCES: Tile[] = [
     { x: 2761, z: 3479, level: 0 }, { x: 2677, z: 3397, level: 0 }, { x: 2732, z: 3369, level: 0 }, { x: 2891, z: 3438, level: 0 }, { x: 2891, z: 3443, level: 0 },
 ];
 // The wells north of East Ardougne (2639,3369) and in Rimmington (2956,3212) are category well (water_sources.loc [well]).
-export const VIAL_WATER_SOURCES: readonly Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212) && !(t.x === 2639 && t.z === 3369));
+const VIAL_WATER_SOURCES: Tile[] = WATER_SOURCES.filter(t => !(t.x === 2956 && t.z === 3212) && !(t.x === 2639 && t.z === 3369));
 // A cooking range (loc range, 2728, on the maps): Varrock palace kitchen (beside its pie dish spawn and sink), south of
 // Varrock square, Port Sarim, Rimmington, Falador, plus open Kandarin ranges (East Ardougne market, Yanille, Catherby,
 // Seers' Village; all verified door-free or behind regular open doors in knowledge/doors.json).

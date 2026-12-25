@@ -3,7 +3,7 @@ import { ensureBankOpen, walkFromBank, withdrawBatchFast, type BankTargetPoint }
 import { depositPack } from '../../../core/src/deposit';
 import type { Session } from '../../../core/src/inprocess';
 import { canSessionLootGroundItem, isOwnKillLootBlockedResult } from '../../../core/src/loot';
-import { VIAL_WATER_SOURCES } from '../../../core/src/gather/sources';
+import { USE_SOURCES } from '../../../core/src/gather';
 import { countById } from '../../../core/src/inventory-count';
 import { clearShopItemDrained, isShopItemDrained, markShopItemDrained } from '../../../core/src/shop-memory';
 import { offMap } from '../../../core/src/shop-index';
@@ -400,7 +400,7 @@ export const emptyVialsToFill = (bank: Readonly<Record<number, number>>, want: n
 export async function fillEmptyVials(q: QuestPrepHandle, wantTotal: number): Promise<number> {
     const me = q.pos();
     const spot = me && me.level === 0
-        ? VIAL_WATER_SOURCES.map(t => ({ t, d: Math.max(Math.abs(t.x - me.worldX), Math.abs(t.z - me.worldZ)) }))
+        ? USE_SOURCES[VIAL_OF_WATER]!.tiles.map(t => ({ t, d: Math.max(Math.abs(t.x - me.worldX), Math.abs(t.z - me.worldZ)) }))
             .sort((a, b) => a.d - b.d)[0]
         : undefined;
     if (!spot || spot.d > VIAL_FILL_REACH || !q.has(EMPTY_VIAL) || q.cnt(VIAL_OF_WATER) >= wantTotal) return q.cnt(VIAL_OF_WATER);
