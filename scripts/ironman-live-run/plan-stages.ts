@@ -63,6 +63,8 @@ export interface RowStep {
     /** A Magic Guild visit for this many law runes: it runs only while the laws short save more ticks than it takes at the
      *  price of the shelf's last look (GLASS_GUILD_VISIT). */
     guildLaws?: number;
+    /** With guildLaws: the ticks that the visit's air runes save after the row. */
+    guildAirSaves?: number;
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
@@ -536,8 +538,11 @@ export const ALCH_GUILD_STEP: RowStep = {
     text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...HORROR_TRIP_RUNES }),
     needsLevel: GUILD_DOOR, skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: ALCH_TRIP_LAWS - 24,
 };
-/** That visit in an order that plays Horror from the Deep later. */
-const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, ALCH_TRIP_RUNES) };
+/** The waters and airs of the teleports from the alch row to Legends' Quest, for an order that plays Horror from the Deep
+ *  later. With the presets' 16 and 100 the run has none left in the troll chain, and Family Crest visits Lundail again. */
+export const TELEPORT_TRIP_RUNES: Readonly<Record<number, number>> = { 555: 100, 556: LUNDAIL_SHELF[556]!.base };
+/** That visit in such an order. */
+const ALCH_GUILD_NO_HORROR: RowStep = { ...ALCH_GUILD_STEP, text: guildRunes('ALCH=1 ', ALCH_TRIP_LAWS, { ...ALCH_TRIP_RUNES, ...TELEPORT_TRIP_RUNES }) };
 // The magic log of the ranged-dragons Magic shortbow, chopped on the Seers visit of the Ikov prep (frem-ikov-misc-prep.ts
 // prepIkov opens the Seers bank first). Ikov ends north of Varrock (quest-ikov.ts:337), and a chop in ranged-dragons
 // walked from there to Seers first (plan-46 log:6, walk cost 351; the Seers bank at tick 242). The ranged-dragons
@@ -1503,6 +1508,20 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 }
 
 type StepRow = Extract<RowSpec, { steps: RowStep[] }>;
+/** The air runes of the teleports of the Fremennik Trials and Throne of Miscellania after the Slayer row. */
+export const LATE_TRIALS_AIRS = 40;
+/** The Guild visit before the glass of an order that comes with 39 to 47 laws and about 40 airs, because a quest with
+ *  teleports waits: 51 to 56 Grabs in place of 22 to 29, for 540 ticks less at the wheel of Entrana, and its airs cast the
+ *  Camelot Teleport to the oaks of fletch-40-unlock (190 ticks). A visit from 15 laws short pays. */
+const glassVisit = (spec: StepRow): StepRow => ({
+    ...spec, steps: spec.steps.map(s => (s.guildLaws ? { ...s, skipIfOwnedMin: s.guildLaws - 14, guildAirSaves: 183 } : s)),
+});
+/** Horror from the Deep ends inside the lighthouse. The shark step of the Trials leaves it; before another step the prep does. */
+const lighthouseExit = (spec: StepRow): StepRow => {
+    const next = spec.steps.findIndex(s => s.text.includes('sweep horror')) + 1;
+    if (!next || spec.steps[next]?.text.endsWith('frem-ikov-misc-prep.ts sharks')) return spec;
+    return { ...spec, steps: spec.steps.toSpliced(next, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
+};
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** What each cut of an order (ironman-schedule.ts ORDER_CUTS) changes in the steps of a row, after the quest moves. */
@@ -1514,6 +1533,7 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'chompy-late': {
         // Ranged 99 comes before ranged-30-unlock, so no row shoots bronze arrows.
         'qp-free-early': spec => ({ ...spec, steps: spec.steps.filter(s => s !== RANGED_30_ARROW_STEP) }),
+        'craft-flax': glassVisit,
     },
     // The bars and tips that no later row takes stay in the ground.
     'small-reserve': {
@@ -1530,15 +1550,16 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
     'horror-scorpion-late': {
         // The trip buys no runes for the casts of a quest that waits.
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
-            : { ...s, text: s.text.replace(` ${HORROR_TRIP_SETTING}`, '') })) }),
+            : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
+        'craft-flax': glassVisit,
+        'qp-mid-late': lighthouseExit,
     },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
-        // Horror from the Deep ends inside the lighthouse, and the shark step of the Trials left it.
-        'qp-frem-ikov-misc': spec => {
-            const horror = spec.steps.findIndex(s => s.text.includes('sweep horror'));
-            return horror < 0 ? spec : { ...spec, steps: spec.steps.toSpliced(horror + 1, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
-        },
+        'qp-frem-ikov-misc': lighthouseExit,
+        // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
+        // Karamja, where no shop sells any.
+        'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
         // Laps that failed on the way from Lundail leave Agility short after the last quest that trains it.
         'qp-troll-chain': spec => ({ ...spec, steps: [...spec.steps, AGILITY_99_STEP] }),
     },

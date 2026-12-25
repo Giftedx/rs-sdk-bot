@@ -158,8 +158,15 @@ describe('the cuts of an account order', () => {
         expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
-        expect(trip).not.toHaveProperty('RUNES_IF_FUNDED');
-        expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env).toHaveProperty('RUNES_IF_FUNDED');
+        // The waters and airs of the teleports, without the chaos and earth runes of Horror's casts.
+        expect(trip.RUNES_IF_FUNDED).toBe('555:100,556:200');
+        expect(parseStep(texts('magic-alch-lundail', []).find(t => t.includes('lundail-laws.ts'))!).env.RUNES_IF_FUNDED).toContain('562:50');
+        expect(texts('magic-alch-lundail', cuts).find(t => t.includes('guild-runes.ts'))).toContain('556:200');
+        // Horror ends below the lighthouse, and the next step of this order walks to Brimhaven.
+        expect(mid[at('sweep horror') + 1]).toBe('scripts/route/frem-ikov-misc-prep.ts exit');
+        const both = texts('qp-mid-late', [...cuts, 'trials-late']);
+        expect(both[both.findIndex(t => t.includes('sweep horror')) + 1]).toBe('scripts/route/frem-ikov-misc-prep.ts sharks');
+        expect(both.join()).not.toContain('prep.ts exit');
         expect(qpAfter(cuts, 'qp-mid-skilling')).toBeGreaterThanOrEqual(55);
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
     });
@@ -168,6 +175,30 @@ describe('the cuts of an account order', () => {
         const row = texts('qp-frem-ikov-misc', ['trials-late', 'pirate-early']);
         expect(row[row.findIndex(t => t.includes('sweep horror')) + 1]).toBe('scripts/route/frem-ikov-misc-prep.ts exit');
         expect(texts('qp-frem-ikov-misc', ['trials-late', 'horror-scorpion-late', 'pirate-early', 'sheep-herder-early']).join()).not.toContain('prep.ts exit');
+    });
+
+    test('an order whose glass row comes with 43 laws and 39 airs still visits the Guild', () => {
+        const visit = (cuts: string[]) => (planRowSpec('craft-flax', NEXT, cuts) as { steps: RowStep[] }).steps.find(s => s.guildLaws)!;
+        const at = (laws: number, airs: number, guildLaws: number) => ({ ...view({ Magic: xpForLevel(66), Crafting: 228_000 }, [[563, laws], [556, airs]], 3_000), guildLaws }) as AccountView;
+        for (const cut of ['horror-scorpion-late', 'chompy-late']) {
+            expect(stepDecision(visit([cut]), at(43, 39, 1000)).run).toBe(true);
+            // The shelf's price and a stock that needs few laws still decide.
+            expect(stepDecision(visit([cut]), at(43, 39, 134)).run).toBe(false);
+            expect(stepDecision(visit([cut]), at(48, 39, 1000)).run).toBe(false);
+        }
+        expect(stepDecision(visit([]), at(43, 39, 1000)).run).toBe(false);
+        // The row's coins pay for that visit.
+        const price = (account: string) => asAccount(account, () => purchaseCost('craft-flax', 99_999, at(43, 39, 1000)));
+        expect(price('HardRockCafe')).toBeGreaterThan(900);
+        expect(price('HaggisNew')).toBe(0);
+    });
+
+    test('trials-late buys the airs of its teleports with those of the Slayer row', () => {
+        const spare = (cuts: string[]) => (planRowSpec('slayer-99', NEXT, cuts) as { spareAlch?: string }).spareAlch;
+        expect(spare(['trials-late'])).toBe('LAWS=56 RUNES_HELD=556:340');
+        expect(spare([])).toBe('LAWS=56 RUNES_HELD=556:300');
+        const price = (account: string) => asAccount(account, () => purchaseCost('slayer-99', 99_999, view({ Slayer: 0 }, [[1215, 1], [563, 90]])));
+        expect(price('HardRockCafe')).toBeGreaterThan(price('HaggisNew'));
     });
 
     test('chompy-late needs no Ranged 30 before the dragon camp', () => {

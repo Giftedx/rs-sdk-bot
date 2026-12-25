@@ -11,7 +11,7 @@ import { objSpawns } from '../../../core/src/spawn-index';
 import { isAnyWindowOpen } from '../../../core/src/windows';
 import type { Session } from '../../../core/src/inprocess';
 import { ledgerPhaseOf, setLedgerPhase } from '../../../core/src/ledger';
-import { wildernessLevel } from '../../../core/src/prayer-guard';
+import { holdSessionPrayer, wildernessLevel } from '../../../core/src/prayer-guard';
 import { ironmanGroundRules } from '../../../core/src/ironman-ground';
 import { canSessionLootGroundItem, guardGatedSession } from '../../../core/src/loot';
 import { opportunisticShopDecision } from '../../../core/src/shop-seen';
@@ -251,7 +251,14 @@ export async function runFlax(s: Session, o: FlaxOptions) {
 // ---------------------------------------------------------------------------
 // 2. Lumbridge Wool (`foraging:wool`)
 // ---------------------------------------------------------------------------
+/** Spins the wool of the pack. The buttons of a prayer flick clear the Make X queue (protectfrommelee.rs2
+ *  p_clearpendingaction), so the prayer guard sends none meanwhile: a prayer that a fight left on stays unflicked here. */
 export async function spinQuestWool(s: Session, stopped: () => boolean): Promise<number> {
+    const prayers = holdSessionPrayer(s.sdk);
+    try { return await spinHeldWool(s, stopped); } finally { prayers.release(); }
+}
+
+async function spinHeldWool(s: Session, stopped: () => boolean): Promise<number> {
     const wool = () => countItems(s, /^wool$/i);
     const balls = () => countItems(s, /^ball of wool$/i);
     const startingBalls = balls();
