@@ -8,6 +8,7 @@ import { aioCatalog } from '../aio';
 import { KITS, overBuild } from '../../packages/planner/src/pk-kits';
 import type { BenchCase } from './bench-case-types';
 import { kitItems, kitSkills, levelsBeforeRoute, loggedOutOnce, ok } from './bench-case-helpers';
+import { completeQuestVarps } from './skiller-bench-cases';
 import { CURSE_KIT_THREAD, DIG_OPAL_KIT_ORDER, LEGENDS_BANK_LAWS, LUNDAIL_FLOAT, LUNDAIL_FLOAT_STEP, PLAN_ROWS, RANGED_30_ARROWS, RANGED_30_ARROW_STEP, REGICIDE_FLOAT_ARGS, threadAndDigKitOrder, threadOrder } from '../ironman-live-run/plan-stages';
 
 export const VIKING_BUILDS = ['zerker', 'range-tank', 'tank-range'] as const;
@@ -780,17 +781,29 @@ export function buildQuestSweepCases(): BenchCase[] {
         varps: { ...PRESETS.quest_tbwt!.varps, 320: 3, 324: 31 },
         bank: [[3157, 2], [3142, 1], [401, 1], [3032, 1], [995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [554, 80], [556, 220], [558, 15], [562, 10], [563, 30], [561, 5]].map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) },
+    // Hosted run 51725882558 seed 8: Lubufu done, the account at the Shilo Village bank and fewer runes than the quest kit
+    // names. No shop of Karamja sells a rune, and the sweep ended with "no seller within 800 tiles". The first case holds
+    // the bank of a run with a bow, 7 air runes and no nature rune: the bow kills the monkey and the tinderbox burns the
+    // bones. The second holds no bow: the staff of fire gives the fire runes of the strikes and of the heat.
+    ...([
+      { name: 'bow', by: 'bow', bank: [[554, 75], [556, 7], [558, 14], [1387, 1], [841, 1], [884, 93]] },
+      { name: 'strikes', by: 'strikes', bank: [[554, 16], [556, 33], [558, 14], [1387, 1], [561, 1], [3125, 1]] },
+    ] as const).map(c => ({ key: `extra:tbwt-few-runes-${c.name}`, script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
+      scriptArgs: ['sweep', 'tbwt', ...STRICT_SWEEP_CASE_ENV],
+      presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2826, z: 2959, level: 0 }, coins: 1_200, equipment: [{ id: 2402, count: 1, slot: 3 }],
+        varps: { ...PRESETS.quest_tbwt!.varps, 116: 15, 320: 3, 324: 31 },
+        inventory: [3142, 3159, 3157, 3032, 303, 401].map(id => ({ id, count: 1 })),
+        bank: [[995, 6_000], [329, 166], [385, 4], [233, 1], [1241, 1], [946, 1], [590, 2], [1333, 1], ...c.bank].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: (s: string) => ok(s) && /^QUEST_SWEEP_RESUME .*"from":3,/m.test(s) && new RegExp(`^TBWT_MONKEY \\{"by":"${c.by}"`, 'm').test(s) && !/^QUEST_SWEEP_SHOP_PLAN .*rune"/m.test(s) })),
     // The whole row from the live start beside the Gnome Stronghold (NotHaggis plan-67: 4,155 ticks): the toad's legs,
-    // Tribal Totem, the potion with Lubufu served before the arena, the quest.
+    // Tribal Totem, the potion with Lubufu served before the arena, the quest. Each other quest is complete, as on the live
+    // account: the row checks its Quest Points at the end.
     { key: 'extra:totem-tbwt-row', script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_tbwt', timeoutMs: 900_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'qp-mid-late'],
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2570, z: 3461, level: 0 }, coins: 1_200, inventory: [], equipment: [{ id: 2402, count: 1, slot: 3 }],
-        varps: { ...PRESETS.quest_tbwt!.varps, 116: 15 },
+        varps: { ...completeQuestVarps(['tbwt_main', 'totemquest']), ...PRESETS.quest_tbwt!.varps },
         bank: [[995, 15_000], [329, 166], [385, 4], [303, 1], [233, 1], [1239, 1], [946, 2], [590, 1], [1287, 1], [1387, 1], [554, 80], [556, 220], [558, 15], [563, 30]].map(([id, count]) => ({ id: id!, count: count! })) },
-      // The bench account has few Quest Points and the server counts them at login, so the row's own Quest Points check
-      // is the one failure that it may end with.
-      pass: s => /^PLAN_ROW_STEP .*sweep tbwt","result":"RESULT ok qp=2/m.test(s) && /^\[TBWT_POT\] around Karamja /m.test(s)
-        && (/^PLAN_ROW_DONE /m.test(s) || /^RESULT fail Error: stage \S+ outputs not met: qp \d+ < \d+\s*$/m.test(s)) },
+      pass: s => /^PLAN_ROW_STEP .*sweep tbwt","result":"RESULT ok qp=2/m.test(s) && /^\[TBWT_POT\] around Karamja /m.test(s) && /^PLAN_ROW_DONE /m.test(s) },
     { key: 'extra:tbwt-spear-peninsula', script: 'scripts/aio-quester.ts', preset: 'quest_tbwt', scriptArgs: ['tbwt', 'TBWT_FROM=3', 'TBWT_UNTIL=spear'], timeoutMs: 900_000,
       presetConfig: { ...PRESETS.quest_tbwt!, position: { x: 2908, z: 3290, level: 0 }, inventory: (PRESETS.quest_tbwt!.inventory ?? []).filter(i => i.id !== 1239) },
       pass: s => ok(s) && /^TBWT_SPEAR \{.*"spear":12(39|41|43|45|47)\b/m.test(s) },

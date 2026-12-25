@@ -3,7 +3,7 @@ import { PASS_ORBS } from './upass-bow';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { combatLevel, deadly, deadlyTo, loadHunters } from '../../../core/src/danger';
-import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, tourCost, type Gather } from '../../../core/src/gather';
+import { ARROWS, BOWS, BUCKET, BURN_SOURCES, COMBINE_SOURCES, IDENTIFY_SOURCES, LOC_SOURCES, MILK, NPC_SOURCES, PICK_SOURCES, TINDERBOX, USE_SOURCES, gatherPlan, killTourOrder, rangedKit, tourCost, type Gather } from '../../../core/src/gather';
 import { selectGiantArrows, selectGiantBow } from '../../../core/src/ranged-tiers';
 import { sellersByDistance, shopSellers } from '../../../core/src/shop-index';
 import { readShopSeenFor, recentStockChance, SHOP_SEEN_MIN_OPENS, SHOP_SEEN_WINDOW_MS, shopReach, shopVisitCost } from '../../../core/src/shop-seen';
@@ -343,6 +343,41 @@ export function withOwnedTbwtSpear(
         outFood.set(1239, 1);
     }
     return { base: outBase, food: outFood };
+}
+
+const STAFF_OF_FIRE = 1387;
+const TBWT_BOW_LEVEL = 40;
+const TBWT_ARROWS = 15;
+
+/**
+ * What the one monkey (6 Hitpoints) and the jogre bones of Tai Bwo Wannai Trio take from an account that fights the jogres
+ * and the hobgoblins in melee. The monkey dodges each melee hit but no arrow (quest_tbwt/scripts/monkey.rs2), so the owned
+ * bow kills it. Without a bow, 12 casts of Fire Strike do. The staff of fire gives each fire rune, and the tinderbox burns
+ * the bones when no nature rune is owned. No shop of Karamja sells a rune: a rune that the account lacks there ends the
+ * sweep with "no seller within 800 tiles". `stock` is the pack and the bank. Benches: extra:tbwt-few-runes-bow and
+ * extra:tbwt-few-runes-strikes.
+ */
+export function withTbwtMonkeyKit(base: ReadonlyMap<number, number>, stock: readonly Item[], worn: readonly Item[], ranged: number): Map<number, number> {
+    const out = new Map(base);
+    const owned = [...stock, ...worn];
+    const take = (id: number, count: number) => {
+        const n = Math.min(count - countItems(worn, id), countItems(stock, id));
+        if (n > 0) out.set(id, n);
+    };
+    for (const id of [554, 556, 558, 561, STAFF_OF_FIRE, ...BOWS, ...ARROWS]) out.delete(id);
+    take(561, 1);
+    take(STAFF_OF_FIRE, 1);
+    const kit = ranged >= TBWT_BOW_LEVEL ? rangedKit(owned) : null;
+    if (kit) {
+        take(kit.bow, 1);
+        take(kit.arrows, TBWT_ARROWS);
+    } else {
+        out.set(558, 12);
+        out.set(556, 24);
+    }
+    const fire = countItems(owned, STAFF_OF_FIRE) > 0 ? 0 : (kit ? 0 : 36) + (out.has(561) ? 4 : 0);
+    if (fire) out.set(554, fire);
+    return out;
 }
 
 export const ikovWornKit = (owned: readonly Item[], ranged: number): WornKit =>
