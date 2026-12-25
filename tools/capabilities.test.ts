@@ -36,7 +36,7 @@ test('each registry entry names paths that exist, a unique ID, owner words or a 
 });
 
 // No code can say when such a place is served, so its text stays in each brief after the gap is closed. Never raise the number.
-const PLACES_WITHOUT_FILE = 339;
+const PLACES_WITHOUT_FILE = 330;
 test('a new place names its file, or it is an account or an act of the owner', () => {
     const open = CAPABILITIES.flatMap(e => e.places.filter(p => !p.files.length && p.kind !== 'account' && p.kind !== 'owner').map(p => `${e.id}: ${p.place}`));
     expect(open.length, `a place without a file. The last ones:\n${open.slice(-3).join('\n')}`).toBeLessThanOrEqual(PLACES_WITHOUT_FILE);
