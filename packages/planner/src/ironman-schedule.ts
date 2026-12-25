@@ -1598,7 +1598,7 @@ export function trySimulate(
 }
 
 /**
- * One quest that another row plays in an order that trains every skill before the last quests (skillsFirst). Legends'
+ * One quest that another row plays in an order that plays the quests of no open skill late (questsLate). Legends'
  * Quest needs 107 Quest Points, so the rows before it hold the quests with the most points a tick, and a quest that
  * trains no open skill waits: Romeo & Juliet gives 5 points in about 360 ticks, Throne of Miscellania 1 in about 1,200
  * (whole-route practice run 51630491033). Nature Spirit, In Search of the Myreque and Haunted Mine give 6 points in about
@@ -1695,10 +1695,19 @@ function orderCuts(cuts: readonly string[]): OrderCut[] {
     });
 }
 
-/** The quest moves of `order`: SKILLS_FIRST_MOVES when it ends Herblore, Runecraft and Slayer before qp-free-late, and the moves of its cuts. */
+/**
+ * Are the quests that train no open skill late in `order`? They start at qp-free-late, and they are late when Herblore
+ * ends before it: the last skill with a row between Legends' Quest and Runecraft. From there Runecraft, Slayer, Quest
+ * Points and Overall are open, and the quests can stand before, between or behind the Runecraft and Slayer rows.
+ */
+export function questsLate(order: readonly string[]): boolean {
+    const herblore = order.indexOf('herb-druids');
+    return herblore >= 0 && herblore < order.indexOf('qp-free-late');
+}
+
+/** The quest moves of `order`: SKILLS_FIRST_MOVES when its quests of no open skill are late, and the moves of its cuts. */
 export function questMoves(order: readonly string[], cuts: readonly string[] = []): readonly QuestMove[] {
-    const late = order.indexOf('qp-free-late');
-    const skillsFirst = ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < late) ? SKILLS_FIRST_MOVES : [];
+    const skillsFirst = questsLate(order) ? SKILLS_FIRST_MOVES : [];
     // Each quest moves once: the first cut that names it, then SKILLS_FIRST_MOVES.
     const own = orderCuts(cuts).flatMap(c => c.moves ?? []);
     if (!own.length) return skillsFirst;

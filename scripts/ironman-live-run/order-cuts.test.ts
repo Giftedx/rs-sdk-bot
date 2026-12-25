@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import seeds from '../../packages/planner/src/ironman-seeds.json';
+import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, questsLate, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
-    AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
+    AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, usePlanAccount,
 } from './plan-stages';
 import { parseStep } from '../../packages/core/src/chain-step';
@@ -204,6 +205,21 @@ describe('the cuts of an account order', () => {
         const late = asAccount('HardRockCafe', () => alchLundailStep().late);
         expect([...late]).toEqual(lateQuests(NEXT, loadIronmanAccountCuts('HardRockCafe')));
         expect([...asAccount('HaggisNew', () => alchLundailStep().late)]).toEqual([]);
+    });
+
+    describe('the quests of no open skill', () => {
+        test('questsLate gives each stored order the quest moves and the holds of an order that plays them behind Slayer 99', () => {
+            const { orders, accounts, next } = seeds as unknown as { orders: Record<string, string[]>; accounts: Record<string, string[]>; next: string[] };
+            const stored = { ...orders, ...accounts, next };
+            expect(Object.keys(stored).length).toBeGreaterThanOrEqual(12);
+            for (const [name, order] of Object.entries(stored)) {
+                const slayer = order.indexOf('slayer-99');
+                const behind = slayer >= 0 && ['herb-druids', 'rc-fire-yanille', 'slayer-99'].every(row => order.includes(row) && order.indexOf(row) < order.indexOf('qp-free-late'));
+                expect({ name, late: questsLate(order) }).toEqual({ name, late: behind || name === 'HardRockCafe' });
+                if (name === 'HardRockCafe') continue;
+                for (const hold of RUNE_HOLDS.filter(h => h.optional)) expect({ name, until: hold.until, late: slayer >= 0 && slayer < order.indexOf(hold.until) }).toEqual({ name, until: hold.until, late: behind });
+            }
+        });
     });
 
     test('the next account plays every planner row once', () => {

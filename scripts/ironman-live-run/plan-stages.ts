@@ -13,7 +13,7 @@ import type { PracticeSave } from '../../packages/core/src/player-save';
 import { heroQuestCap, heroTeleportBill } from '../../packages/workers/src/quest/hero-resume';
 import { DIG_OPAL_KIT, DRAGON_CAKES, DRAGON_STALL_SKIP_FISH, DRAGON_STALL_SKIP_MIN } from '../../packages/workers/src/quest/sweep-plan';
 import type { Skill } from '../../packages/planner/src/haggis/model';
-import { loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
+import { loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, loadIronmanNextOrder, loadIronmanSeeds, questMoves, questsLate, shelfCostSpan, simulateIronmanSchedule, withPublicIronmanActivities, withQuestMoves, type PublicIronmanMeasurements, type IronmanScheduleResult } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import type { StageDef } from './stage-receipt';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
@@ -429,8 +429,8 @@ export const HERO_TELEPORT_LAWS = heroTeleportBill()[LAW_RUNE]!;
  * rows between would spend them. A hold keeps `count` of `name` (the routing Account's item name) out of every walk
  * and sweep from the first of its `from` rows in the order up to, not in, its `until` row. A hold whose `until` row
  * is absent from the order or comes before every `from` row keeps nothing. An `optional` hold keeps nothing in an order
- * that plays its `until` row after slayer-99: those teleports move the Quest Points board alone, and the held laws would
- * make each earlier row and the Slayer grind walk while up to 4 boards are open.
+ * with late quests (questsLate): those teleports come when at most 4 boards are open, and the held laws would make each
+ * earlier row walk while more are.
  * Air runes have no hold: a teleport saves more ticks for its 3 to 5 air runes than the glass row's grabs do, and
  * TELEGRAB_AIR_STEP buys the airs the glass row lacks.
  */
@@ -455,12 +455,12 @@ export const RUNE_HOLDS: readonly RuneHold[] = [
 
 /** The runes every walk and sweep keeps banked while `row` runs, summed by item name (RUNE_HOLDS). */
 export function runeHolds(row: string, order: readonly string[], holds: readonly RuneHold[] = RUNE_HOLDS): Record<string, number> {
-    const at = order.indexOf(row);
+    const at = order.indexOf(row), late = questsLate(order);
     const out: Record<string, number> = {};
     if (at < 0) return out;
     for (const h of holds) {
         const until = order.indexOf(h.until);
-        if (until < 0 || (h.optional && order.includes('slayer-99') && order.indexOf('slayer-99') < until)) continue;
+        if (until < 0 || (h.optional && late)) continue;
         const starts = h.from.map(r => order.indexOf(r)).filter(i => i >= 0 && i < until);
         if (!starts.length || at <= Math.min(...starts) || at >= until) continue;
         out[h.name] = (out[h.name] ?? 0) + h.count;
