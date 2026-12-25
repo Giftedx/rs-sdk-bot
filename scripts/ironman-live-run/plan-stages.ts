@@ -21,10 +21,6 @@ import { LUNDAIL_SHELF, LUNDAIL_TOPUP_MIN, NATURE_RUNE, lundailPresetRunes } fro
 import QUEST_PRESETS from '../../packages/workers/src/quest/presets-data.json';
 import { LEGENDS_LAWS, LEGENDS_YANILLE_EXIT_LAWS } from '../../packages/workers/src/quest/legends-helpers';
 import { QUEST_NAMES } from '../../packages/workers/src/quest/chain';
-import {
-    GOUTWEED_SUPPLY_AIRS, GOUTWEED_SUPPLY_FIRES, GOUTWEED_SUPPLY_LAWS, GOUTWEED_SUPPLY_WATERS,
-    GOUTWEED_TRIPS, GOUTWEED_TRIP_XP,
-} from '../../packages/workers/src/bank-artisan/goutweed';
 
 /** The stage table live-runner.ts --plan selects: the planner's optimized order. */
 export const STAGE_PLANS = ['optimized'] as const;
@@ -70,9 +66,6 @@ export interface RowStep {
     /** The step makes unstrung bows: it is skipped when the owned ones, strung with the owned strings less `reserve`,
      *  reach the trained level. */
     skipIfStringsCover?: { reserve: number };
-    /** Skip only when every supply covers the trips left to the target (capped by maxTrips when set) plus its reserve.
-     *  With maxTrips the reserve falls with the trips left. */
-    skipIfOwnedPerXp?: { skill: string; level: number; xpPerTrip: number; maxTrips?: number; supplies: readonly { id: number; perTrip: number; spare: number }[] };
     /** The step runs only while the account owns fewer dragon bones than burying to Prayer 99 needs (core/src/prayer-bones.ts). */
     prayerBones?: true;
     /** With prayerBones: the step runs only when at least this many dragon bones are short (default 1). */
@@ -88,9 +81,6 @@ export interface RowStep {
     /** The fourth Legends Quest reward pick of this step: the row runner runs only the step whose pick
      *  plan-row-live.ts legendsFourthPick chooses. */
     legendsPick?: 'Prayer' | 'Herblore';
-    /** The Herblore reward picks of this step in an order whose Slayer kills pay the last Prayer XP (slayerPaysPrayer): the row
-     *  runner runs only the step with the count that plan-row-live.ts legendsHerbPicks chooses. */
-    legendsHerbPicks?: number;
     /** The step runs only when the account has this level: runes for spells the account cannot cast are no use. */
     needsLevel?: { skill: string; level: number };
     /** The row is complete without this step: its needsLevel is no gate of the planner row. */
@@ -257,35 +247,6 @@ export const MORYTANIA_LAW_STEP: RowStep = {
     skipIfQuest: 'Priest in Peril', skipIfOwnedIds: [LAW_RUNE], skipIfOwnedMin: 12, needsCoins: 6_000,
     needsLevel: { skill: 'Magic', level: 45 }, extra: true, afterInPlace: true,
 };
-// The runes of the goutweed trips of herb-druids (goutweed.ts): Trollheim Teleport (2 law, 2 fire) to the stronghold,
-// Falador Teleport (1 law, 3 air, 1 water) to Sanfew, plus optional return Falador Teleport (1 law, 3 air, 1 water)
-// back to Falador West Bank (4 law, 6 air, 2 fire, 2 water per round-trip). The order pays 30 trips plus 18 supply casts
-// and two Watchtowers (4 laws).
-export { GOUTWEED_TRIPS, GOUTWEED_TRIP_HERBS, GOUTWEED_HERB_XP } from '../../packages/workers/src/bank-artisan/goutweed';
-const goutweedSupplies = [
-    { id: LAW_RUNE, perTrip: 4, spare: GOUTWEED_SUPPLY_LAWS },
-    { id: 556, perTrip: 6, spare: GOUTWEED_SUPPLY_AIRS },
-    { id: 554, perTrip: 2, spare: GOUTWEED_SUPPLY_FIRES },
-    { id: 555, perTrip: 2, spare: GOUTWEED_SUPPLY_WATERS },
-] as const;
-const [goutweedLaws, ...goutweedElements] = goutweedSupplies;
-const tripStock = ({ perTrip, spare }: typeof goutweedSupplies[number]) => perTrip * GOUTWEED_TRIPS + spare;
-export const GOUTWEED_RUNES_STEP: RowStep = {
-    text: `scripts/route/lundail-laws.ts ${tripStock(goutweedLaws)} RUNES_HELD=${goutweedElements.map(r => `${r.id}:${tripStock(r)}`).join(',')}`,
-    skipAtLevel: { skill: 'Herblore', level: 99 },
-    skipIfOwnedPerXp: { skill: 'Herblore', level: 99, xpPerTrip: GOUTWEED_TRIP_XP, maxTrips: GOUTWEED_TRIPS, supplies: goutweedSupplies },
-};
-/**
- * The coins of the shop trips after the runes: Betty's eyes of newt (up to 474) and Obli's vials of water (obliVialOrder
- * asks for 700 in the bank). The law order spends every coin that it finds: live HaggisBTW left Lundail with 154 coins,
- * bought 41 eyes of 107 and made 15 Wizards' Guild trips of about 337 ticks, where the other runs made 2 trips to Obli.
- * The Lundail trip ends at the Ardougne bank beside the knights, who give about 20 coins a tick.
- */
-export const HERB_SHOP_COINS = 1_600;
-export const HERB_COINS_STEP: RowStep = {
-    text: `scripts/aio-skiller.ts thieving knights TARGET_COINS=${HERB_SHOP_COINS} TICKS=1300`,
-    skipIfCoins: HERB_SHOP_COINS - 200, skipAtLevel: { skill: 'Herblore', level: 99 }, needsLevel: { skill: 'Thieving', level: 99 }, extra: true,
-};
 /**
  * One visit to the Magic Guild store (workers/src/market/spare-alch.ts runGuildRunes). Its law shelf read 978 to 1,000 on
  * the last 16 live visits and its price climbs 1% a rune, against 3% at Lundail, which five runs share: live HaggisBTW
@@ -299,10 +260,7 @@ const GUILD_DOOR = { skill: 'Magic', level: 66 };
 export const SLAYER_ROW_LAWS = 56;
 /** Its air runes: a Camelot Teleport takes 5, and the loot brings the rest. */
 export const SLAYER_SALE_RUNES = `LAWS=${SLAYER_ROW_LAWS} RUNES_HELD=556:140`;
-export const GOUTWEED_GUILD_STEP: RowStep = {
-    ...GOUTWEED_RUNES_STEP, needsLevel: GUILD_DOOR, extra: true,
-    text: guildRunes('ALCH=1 ', tripStock(goutweedLaws), Object.fromEntries(goutweedElements.map(r => [r.id, tripStock(r)]))),
-};
+export const HERB_PURSE_STEP = 'scripts/route/herb-purse.ts 99 CAP=40000';
 export const FIREBOLT_CAST_STEP = `scripts/aio-skiller.ts magic npc fire_bolt 81 3000 20000 NPC_SITE=ardougne-cows UNTIL_LEVEL=99 TARGET_WAIT=120 MEMBERS=1`;
 export const FIRE_STAVES = [1387, 1393, 1401];
 const IRON_PLATEBODY = 1115, WILLOW_LONGBOW = 847;
@@ -1247,18 +1205,11 @@ export const PLAN_ROWS: Readonly<Record<string, RowSpec>> = {
         ],
         evidence: 'magic_guild staff of fire, chaos and air runes, then magic npc fire_bolt banked into the Ardougne cow field (extra:magic-firebolt-shop-99-cast), then magic:own-curse for any rest',
     },
-    // Herbs from goutweed (HERB_SOURCE=goutweed, bank-artisan/goutweed.ts): the storeroom crate of Eadgar's Ruse (row
-    // qp-troll-chain) and Sanfew's swap give 1 ~randomherb a take, with no other player at the crate. All 4 chaos druid
-    // sites were contested on live HaggisIron (plan-69: about 1,359 ticks a herb). The runes come first (GOUTWEED_RUNES_STEP).
+    // The Rogue's Purse wall of the Pothole cave (packages/workers/src/bank-artisan/purse.ts) stays full after a search, also
+    // after Jungle Potion: quest_junglepotion.rs2 passes no empty wall. Each purse is 62.5 Herblore XP, with no shop, law or vial.
     'herb-druids': {
-        steps: [
-            GOUTWEED_GUILD_STEP,
-            // Only for an account the store sold too few laws.
-            GOUTWEED_RUNES_STEP,
-            HERB_COINS_STEP,
-            { text: 'scripts/route/herb-druids.ts 99 CAP=150000 HERB_SOURCE=goutweed WIZARDS_VIALS=1', trains: { skill: 'Herblore', level: 99 } },
-        ],
-        evidence: 'herblore-druids HERB_SOURCE=goutweed to Herblore 99 (extra:goutweed-trip: the timed storeroom walk, Sanfew, the Trollheim return), Wizards Guild vials, secondaries; extra:herb-eyes-betty (the pestle from Jatix, the eyes of newt from Betty)',
+        steps: [{ text: HERB_PURSE_STEP, trains: { skill: 'Herblore', level: 99 } }],
+        evidence: 'extra:herb-purse',
     },
     // The row's coin cost (32,000, ironman-boards.json) farms only the shortfall before the steps (plan-row-live.ts
     // coinFarmStep). A fixed 35,000-coin knight farm here picked coins the plan already holds.
@@ -1427,19 +1378,17 @@ export const LEGENDS_PICK_XP = 191_250;
  */
 export const GIANT_PRAYER_XP_PER_TICK = 4.3;
 
-// Take Herblore only if it saves board ticks in both environments. The live
-// Edgeville rate is from research/ironman-run-lessons.md. For practice pair
-// the slowest giants (48753437453) with the fastest druids (49125270789,
-// seed 9, 359430 XP in 16035 ticks). The live burial steps cost about
-// 109 ticks for 53 bones. Charge two per bone plus a bank allowance.
+/** Herblore XP a logged-in tick at the Rogue's Purse wall (extra:herb-purse). */
+export const HERB_PURSE_XP_PER_TICK = 60;
+/** The fourth pick is Prayer when the Prayer XP that the owned bones leave costs more board ticks at the giants than the
+ *  Herblore pick saves at the wall. Two ticks a bone and a bank visit pay the burial. */
 export function legendsPrayerPickMinShortXp(herbXp = LEGENDS_PICK_XP, bones = 0): number {
     const order = planSchedule().order;
     const open = (id: string) => order.find(s => s.id === id)?.downstreamBoards ?? 0;
     const prayerBoards = open('pray-finish'), herbBoards = open('herb-druids');
     if (!prayerBoards || !herbBoards) throw new Error('the plan has no pray-finish or herb-druids row');
     const buryTicks = bones > 0 ? 10 + 2 * bones : 0;
-    const limit = (giants: number, druids: number) => (herbXp * herbBoards / (druids * prayerBoards) - buryTicks) * giants;
-    return Math.min(limit(GIANT_PRAYER_XP_PER_TICK, 10.5), limit(9.2, 359430 / 16035));
+    return Math.max(0, herbXp * herbBoards / (HERB_PURSE_XP_PER_TICK * prayerBoards) - buryTicks) * GIANT_PRAYER_XP_PER_TICK;
 }
 
 const RUN = 'scripts/ironman-live-run';
@@ -1500,24 +1449,11 @@ export function assertStageProfile(expected: ReturnType<typeof stageProfile>, ac
 }
 
 const MORYTANIA_PREP = 'scripts/route/morytania-prep.ts';
-/** Whether `order` trains Slayer between Legends' Quest and the Prayer row. The bones of the Slayer kills
- *  (packages/workers/src/combat/slayer-bones.ts) then pay Prayer, and the Legends' Quest rewards go to Herblore first. */
-export function slayerPaysPrayer(order: readonly string[]): boolean {
-    const [legends, slayer, prayer] = ['legends-quest', 'slayer-99', 'pray-finish'].map(row => order.indexOf(row)) as [number, number, number];
-    return legends >= 0 && legends < slayer && slayer < prayer;
-}
-/** Legends' Quest gives four picks. The last stays with Prayer, whose bones cannot replace all four. */
-export const LEGENDS_MAX_HERB_PICKS = 3;
-const legendsHerbSteps = (): RowStep[] => Array.from({ length: LEGENDS_MAX_HERB_PICKS + 1 }, (_, n) => LEGENDS_MAX_HERB_PICKS - n).map(herb => ({
-    text: `scripts/aio-quester.ts legends solo LEG_SOLO=1 LEG_TRAIN=${[0, 1, 2, 3].map(i => (i < herb ? 'Herblore' : 'Prayer')).join(',')}`,
-    quest: 'Legends Quest', legendsHerbPicks: herb,
-}));
 /** The spec of `row` in `order`, with each moved quest (questMoves) in the row that plays it: its steps leave `from` and
  *  close `to`, or open it (`first`). The Morytania prep makes the kit of Nature Spirit and the Myreque in the row that plays them. */
 export function planRowSpec(row: string, order: readonly string[]): RowSpec | undefined {
     const spec = PLAN_ROWS[row];
     if (!spec || !('steps' in spec)) return spec;
-    if (row === 'legends-quest' && slayerPaysPrayer(order)) return { ...spec, steps: legendsHerbSteps() };
     const moves = questMoves(order);
     const gone = new Set(moves.filter(m => m.from === row).map(m => m.quest));
     if (!moves.some(m => m.from === row || m.to === row)) return spec;

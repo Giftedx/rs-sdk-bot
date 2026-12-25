@@ -3410,44 +3410,27 @@
     },
     {
       "id": "herb-druids",
-      "label": "Loop B: Goutweed (Troll Stronghold storeroom crate, Sanfew's swap) + Wizards' Tower Vials, Snape Grass, Blue Dragon Scales (Prayer, Fishing, Weapon Poison, Antifire) -> Herblore 99",
+      "label": "Rogue's Purse wall of the Pothole cave (2.5 Herblore XP a purse) -> Herblore 99",
       "guideOrder": 51,
       "kind": "skill",
-      "place": "yanille",
+      "place": "karamja",
       "qp": 0,
       "requires": [
         "druidic-ritual",
-        "ranged-dragons",
-        "qp-troll-chain"
+        "shilo-village"
       ],
-      "coins": {
-        "source": "GOUTWEED_RUNES_STEP covers 30 crate, Sanfew and return-Falador trips (12,000 XP/trip) plus 18 city casts and four Watchtower laws. Lundail charges 21,952 coins for 142 law, 234 air, 78 fire and 78 water from a full shelf before credit for held runes (lundailShelfCost).",
-        "cost": 22000
-      },
-      "minLevel": {
-        "magic": 61
-      },
       "train": {
         "skill": "herblore",
         "toLevel": 99,
         "xpPerTick": {
-          "floor": 15.96,
-          "realistic": 15.29,
+          "floor": 62.5,
+          "realistic": 55,
           "evidence": "MEASURED",
-          "source": "ironman-plan-stages 67-herb-druids, route-chain artifact of hosted run 48184926601 (seed-7/8/9 segment logs: RESULT line, LEDGER ticks, STAGE_STATE skill XP): RESULT herblore-druids herblore=92->99 xpGain 357,018 / 358,010 / 351,362 (AIO_BENCH_RESULT savedTicks 23,345 / 24,880 / 24,419); the account held its lockpick before the segment, so the plan's lockpick setupTicks are charged inside the rate span. Rate = train XP / (segment ticks - 972 setupTicks): 15.96 / 14.97 / 14.99 XP a tick at seeds 7, 8, 9; realistic the pooled 15.29, floor the best seed. The plan stage takes its herbs from goutweed (HERB_SOURCE=goutweed), which needs no lockpick, gives no law runes and is uncontested: a herb costs 35.46 / 35.48 / 35.58 ticks (seeds 9, 8, 7) over trips 2 and 3 of extra:goutweed-trip (hosted run 50375250671: the bank, food for the HP budget, Trollheim teleport, the crate, Falador teleport, Sanfew), against 38.1-39.5 ticks for the uncontested Yanille druids that set this rate (research/combat-measure.md). The healing is in that cost: the worker eats on the walk (no input delay, the walk queue stays), and the food comes in the same bank withdraw. So the druid rate is an upper bound on the row's ticks until a goutweed segment runs to Herblore 99."
+          "source": "extra:herb-purse (packages/workers/src/bank-artisan/purse.ts). The wall (quest_junglepotion.rs2 rogues_purse_cave_full) passes no empty loc, so it stays full: one search, one identify (herblore.rs2, 2.5 XP x 25) and one drop a tick. The floor is one purse a tick."
         }
       },
       "evidence": "MEASURED",
-      "source": "ironman-plan-stages 67-herb-druids hosted lockstep run 48004685467 (31088/29548/32050t, seeds 7/8/9); hosted runs 47433729220, 47434170262, 47441160412, 47446061229, 47446736103, 47421882423 and 47423361914, the server drop and XP tables, and the live shop shelf records",
-      "strict": {
-        "segment": "ironman-plan-stages 67-herb-druids",
-        "run": "48184926601",
-        "ticks": [
-          23345,
-          24880,
-          24419
-        ]
-      }
+      "source": "extra:herb-purse, hosted runs at seeds 7, 8, 9; the server scripts quest_junglepotion.rs2 and herblore.rs2"
     },
     {
       "id": "pray-finish",

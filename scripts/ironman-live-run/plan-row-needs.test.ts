@@ -9,7 +9,7 @@ import ITEMS from '../../knowledge/items.json';
 import { loadIronmanActivities, type IronmanActivity } from '../../packages/planner/src/ironman-model';
 import { coinShelves, shelfCostSpan } from '../../packages/planner/src/ironman-schedule';
 import { LAW_RUNE, LUNDAIL_SHELF, NATURE_RUNE, lundailShelfCost } from '../../packages/workers/src/market/lundail-shelf';
-import { ALCH_TRIP_RUNES, AMULET_OF_POWER_COSMICS, GOUTWEED_RUNES_STEP, PLAN_CANDIDATE_ROWS, PLAN_ROWS, RC_DUELING_COSMICS, REGICIDE_FLOAT_COSMICS, START_ROW, type RowStep } from './plan-stages';
+import { ALCH_TRIP_RUNES, AMULET_OF_POWER_COSMICS, PLAN_CANDIDATE_ROWS, PLAN_ROWS, RC_DUELING_COSMICS, REGICIDE_FLOAT_COSMICS, START_ROW, type RowStep } from './plan-stages';
 
 const rows = new Map(loadIronmanActivities().map(a => [a.id, a]));
 const itemCost = new Map<string, number>();
@@ -130,12 +130,6 @@ function unmodelledNeeds(rowId: string): string[] {
     if (need > cost) gaps.push(`${rowId}: shop steps spend at least ${need} coins (${what.join(', ')}), row coins.cost ${cost}`);
     return gaps;
 }
-
-test('the Herblore budget covers the entire Lundail purchase even with the tutorial runes spent', () => {
-    const cost = stepSpend(GOUTWEED_RUNES_STEP, [], {})!.coins;
-    expect(cost).toBe(21952);
-    expect(rows.get('herb-druids')?.coins?.cost).toBe(Math.ceil(cost / 100) * 100);
-});
 
 test('every plan stage need is a gate of its planner row', () => {
     const gaps = Object.keys(PLAN_ROWS).filter(r => r !== START_ROW && !PLAN_CANDIDATE_ROWS.has(r)).flatMap(unmodelledNeeds);
