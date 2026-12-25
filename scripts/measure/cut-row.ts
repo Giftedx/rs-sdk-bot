@@ -3,9 +3,11 @@
 // (route-chain.ts --probe <row> --cut-tick <n>), so both entries have one world, one account, its save, its status row,
 // its provision file and its shop marks, as two live entries have.
 //
-// Usage: bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> [--cut-tasks <k>] [--cut-gap <ticks>] <run-module arguments>
+// Usage: bun scripts/measure/cut-row.ts <bench account> --cut-tick <n> [--cut-crash] [--cut-tasks <k>] [--cut-gap <ticks>] <run-module arguments>
 //   --cut-tick   the first entry raises the abort flag at this logged-in tick (live-flags.ts abortFlagPath): the flag
 //                of the live anomaly watch, with the words of a planned stop. It settles and logs out as a stop file does
+//   --cut-crash  the first entry kills its own process at the cut tick, as a power cut does: no settle and no logout. The
+//                character stands alone in the world until the engine takes it out, and those ticks count on the clock
 //   --cut-tasks  the second entry ends after k Slayer tasks: slayer-99 has no task cap of its own
 //   --cut-gap    world ticks with nobody logged in between the entries (default CUT_GAP_TICKS)
 // The lines of the first entry have the prefix `CUT1| `, so the stage receipt check reads the second entry alone. Two
@@ -25,15 +27,27 @@ const FIRST = '--first-entry';
 /** The median live gap between a stop and the next entry is 0.8 minutes: 120 ticks of 400 ms. */
 export const CUT_GAP_TICKS = 120;
 
-export interface CutArgs { account: string; tick: number; tasks: number; gap: number; first: boolean; module: string[] }
+/**
+ * The engine takes out an account with a dead client 500 ticks after its last packet, or 1,000 ticks after it when a fight
+ * holds the logout (World.ts TIMEOUT_NO_CONNECTION, TIMEOUT_NO_RESPONSE). A death or a teleport in progress adds a few.
+ */
+export const CRASH_STAND_MAX_TICKS = 1_200;
+
+/**
+ * The status row that a crash leaves behind is at most 12 ticks old live. In lockstep a row is written each 1,000 ticks and
+ * on this wall-clock heartbeat (status.ts statusHeartbeatMs), and a lockstep tick takes 2 to 4 ms.
+ */
+const CRASH_STATUS_MS = 25;
+
+export interface CutArgs { account: string; tick: number; crash: boolean; tasks: number; gap: number; first: boolean; module: string[] }
 
 /** Reads the arguments, and refuses every run that is not a lockstep bench of one bench account. */
 export function parseCutArgs(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = process.env): CutArgs {
     const args = [...argv];
     const account = args.shift() ?? '';
     const take = (flag: string) => { const i = args.indexOf(flag); return i >= 0 ? args.splice(i, 2)[1] : undefined; };
-    const at = args.indexOf(FIRST);
-    if (at >= 0) args.splice(at, 1);
+    const has = (flag: string) => { const i = args.indexOf(flag); if (i >= 0) args.splice(i, 1); return i >= 0; };
+    const first = has(FIRST), crash = has('--cut-crash');
     const tick = Number(take('--cut-tick')), tasks = Number(take('--cut-tasks') ?? 0), gap = Number(take('--cut-gap') ?? CUT_GAP_TICKS);
     const port = Number(env.BENCH_SNAPSHOT_PORT);
     if (env.SIM_LOCKSTEP !== '1' || !/^aiob[a-z0-9_]+$/.test(account) || !env.BENCH_START_SAVE ||
@@ -41,7 +55,7 @@ export function parseCutArgs(argv: readonly string[], env: Readonly<Record<strin
     if (!Number.isSafeInteger(tick) || tick < 1) throw Error('A row cut needs --cut-tick <logged-in tick of the row>');
     if (!Number.isSafeInteger(tasks) || tasks < 0 || !Number.isSafeInteger(gap) || gap < 1 || gap > 3000) throw Error('Invalid --cut-tasks or --cut-gap');
     if (!args.includes('--row')) throw Error('A row cut needs the --row argument of run-module.ts');
-    return { account, tick, tasks, gap, first: at >= 0, module: args };
+    return { account, tick, crash, tasks, gap, first, module: args };
 }
 
 const TASK_DONE = /^MILESTONE slayer task=/;
@@ -75,6 +89,42 @@ async function eachLine(stream: ReadableStream<Uint8Array>, take: (line: string)
 
 type Handoff = { ticks: number; raised: boolean; shops: Record<string, number> };
 
+/** The time a crashed character stood alone: its logged-in ticks, its tile at the crash, its Hitpoints then and at the end, and the lowest. */
+export interface CutCrash { stood: number; from: number[]; hp: [number, number]; low: number | null }
+const HITPOINTS = 3;
+
+export interface CrashStand { ticks: number; left: boolean; low: number | null }
+
+/** Runs the parked world while the character of the dead first entry stands in it, until the engine takes it out. */
+export async function standAlone(port: number, account: string, fetchFn: typeof fetch = fetch): Promise<CrashStand> {
+    let ticks = 0, low: number | null = null;
+    while (ticks < CRASH_STAND_MAX_TICKS) {
+        const out = await fetchFn(`http://127.0.0.1:${port}/alone/100`, { method: 'POST', signal: AbortSignal.timeout(60_000) });
+        if (!out.ok) throw Error(`the world did not run after the crash: ${out.status} ${await out.text()}`);
+        const part = await out.json() as { start: number; tick: number; standing: string[]; low: Record<string, number> };
+        ticks += part.tick - part.start;
+        if (part.low[account] !== undefined) low = Math.min(low ?? Infinity, part.low[account]);
+        // A partner of the row leaves the world too before the next login.
+        if (!part.standing.length) return { ticks, left: true, low };
+    }
+    return { ticks, left: false, low };
+}
+
+/** Raises the abort flag with the words of a planned stop. A fresh runner has no folder for the flag. */
+export function raiseStop(flag: string, why: string): void {
+    mkdirSync(dirname(flag), { recursive: true });
+    writeFileSync(flag, `${PLANNED_STOP} ${why}\n`);
+}
+
+/**
+ * The ledger line of the killed session, which printed none. The bench adds the ledgers of the account up to find the end
+ * save (bench-exec.ts minEndPlaytime), so this line leaves out the earlier sessions of the first entry: each printed its own.
+ */
+export function crashLedger(ticks: number, printed: readonly string[], account: string): string {
+    const own = printed.map(l => /^LEDGER ticks=(\d+) .*\bbot=(\S+)/.exec(l)).filter(m => m?.[2]!.toLowerCase() === account.toLowerCase());
+    return `LEDGER ticks=${ticks - own.reduce((n, m) => n + Number(m![1]), 0)} crash bot=${account}`;
+}
+
 /** The first entry: run-module.ts with the same settings as its own main block, and the abort flag at the cut tick. */
 async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     // openBot and the guards read the script name from argv.
@@ -96,8 +146,9 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
     restorePracticeShops(process.env.BENCH_START_SAVE!, true);
     const flag = abortFlagPath(cut.account);
     let ticks = 0, raised = false;
+    const handOver = () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot() } satisfies Handoff));
     // An abort ends the process as soon as the logout is confirmed, so the hand-over is written at the exit.
-    process.on('exit', () => writeFileSync(handoff, JSON.stringify({ ticks, raised, shops: practiceShopSnapshot() } satisfies Handoff)));
+    process.on('exit', handOver);
     const res = await runStageModule({
         args: [cut.account, ...cut.module], profile, abortPollMs: 5,
         onSession: (s: Session) => {
@@ -106,8 +157,12 @@ async function firstEntry(cut: CutArgs, handoff: string): Promise<never> {
                 advancePracticeShops(LIVE_TICK_MS);
                 if (++ticks < cut.tick || raised) return;
                 raised = true;
-                mkdirSync(dirname(flag), { recursive: true });
-                writeFileSync(flag, `${PLANNED_STOP} practice cut at tick ${ticks}\n`);
+                if (cut.crash) {
+                    // SIGKILL runs no exit handler and sends no packet.
+                    handOver();
+                    process.kill(process.pid, 'SIGKILL');
+                }
+                raiseStop(flag, `practice cut at tick ${ticks}`);
             });
         },
     });
@@ -127,8 +182,9 @@ async function main(): Promise<number> {
     rmSync(handoff, { force: true });
     const { parsePracticeSave, saveClock } = await import('../../packages/core/src/player-save');
     const { practiceOfflineWait } = await import('../../packages/core/src/wait-offline');
-    const { practiceShopSnapshot, startPracticeShops, writePracticeShops } = await import('../../packages/core/src/shop-memory');
-    const { onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
+    const { advancePracticeShops, practiceShopSnapshot, startPracticeShops, writePracticeShops } = await import('../../packages/core/src/shop-memory');
+    const { LIVE_TICK_MS } = await import('../../packages/core/src/websocket-proxy');
+    const { captureSave, onlineState, playerSavePath } = await import('../../packages/practice/src/save-library');
     const before = readFileSync(process.env.BENCH_START_SAVE!);
     const startPlaytime = before.length >= 2 ? saveClock(before).playtime : 0;
 
@@ -136,17 +192,36 @@ async function main(): Promise<number> {
         const proc = Bun.spawn(['bun', ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe', windowsHide: true, env: { ...process.env, ...env } });
         return Promise.all([proc.exited, eachLine(proc.stdout, take), eachLine(proc.stderr, take)]).then(([code]) => code);
     };
-    const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...cut.module], {},
-        line => console.log(firstEntryLine(line)));
+    const ledgers: string[] = [];
+    const firstCode = await run([import.meta.path, cut.account, FIRST, '--cut-tick', String(cut.tick), ...(cut.crash ? ['--cut-crash'] : []), ...cut.module],
+        cut.crash ? { STATUS_HEARTBEAT_MS: String(CRASH_STATUS_MS) } : {},
+        line => { if (line.startsWith('LEDGER ')) ledgers.push(line); console.log(firstEntryLine(line)); });
     rmSync(flag, { force: true });
     const first = existsSync(handoff) ? JSON.parse(readFileSync(handoff, 'utf8')) as Handoff : null;
     if (!first?.raised) {
         console.log(`RESULT fail row cut: the first entry ended with code ${firstCode} at tick ${first?.ticks ?? '?'}, before its cut at ${cut.tick}`);
         return 1;
     }
-    // The wait refuses a world that still has the account, so a logout that did not complete ends here.
     startPracticeShops(first.shops);
     const port = Number(process.env.BENCH_SNAPSHOT_PORT);
+    const tileOf = (save: ReturnType<typeof parsePracticeSave>) => [save.position.x, save.position.z, save.position.level];
+    const hitpoints = (save: ReturnType<typeof parsePracticeSave>) => save.skills[HITPOINTS]!.level;
+    let stand: CrashStand | null = null, alive: Uint8Array | null = null;
+    if (cut.crash) {
+        try {
+            alive = (await captureSave(cut.account, port)).bytes;
+            stand = await standAlone(port, cut.account);
+        } catch (err) {
+            console.log(`RESULT fail row cut: ${String(err)}`);
+            return 1;
+        }
+        if (!stand.left) {
+            console.log(`RESULT fail row cut: the server kept the account of the dead process in the world for ${stand.ticks} ticks`);
+            return 1;
+        }
+        advancePracticeShops(stand.ticks * LIVE_TICK_MS);
+    }
+    // The wait refuses a world that still has the account, so a logout that did not complete ends here.
     try { await practiceOfflineWait(port, cut.gap); } catch (err) {
         console.log(`RESULT fail row cut: the first entry did not log out: ${String(err)} ${JSON.stringify(await onlineState(cut.account, port).catch(String))}`);
         return 1;
@@ -154,13 +229,19 @@ async function main(): Promise<number> {
     const bytes = readFileSync(playerSavePath(cut.account));
     writeFileSync(save, bytes);
     writePracticeShops(save, practiceShopSnapshot());
-    const at = parsePracticeSave(bytes).position;
-    console.log('ROW_CUT ' + JSON.stringify({ at: cut.tick, ticks: saveClock(bytes).playtime - startPlaytime, position: [at.x, at.z, at.level ?? 0], gap: cut.gap }));
+    const left = parsePracticeSave(bytes), ticks = saveClock(bytes).playtime - startPlaytime;
+    let crash: CutCrash | undefined;
+    if (stand && alive) {
+        const was = parsePracticeSave(alive);
+        crash = { stood: saveClock(bytes).playtime - saveClock(alive).playtime, from: tileOf(was), hp: [hitpoints(was), hitpoints(left)], low: stand.low };
+        console.log(crashLedger(ticks, ledgers, cut.account));
+    }
+    console.log('ROW_CUT ' + JSON.stringify({ at: cut.tick, ticks, position: tileOf(left), gap: cut.gap, ...(crash ? { crash } : {}) }));
 
     let tasks = 0;
     const code = await run([RUN_MODULE, cut.account, ...cut.module], { BENCH_START_SAVE: save }, line => {
         console.log(line);
-        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) writeFileSync(flag, `${PLANNED_STOP} practice cut, ${tasks} Slayer tasks are done\n`);
+        if (cut.tasks && TASK_DONE.test(line) && ++tasks === cut.tasks) raiseStop(flag, `practice cut, ${tasks} Slayer tasks are done`);
     });
     rmSync(flag, { force: true });
     if (!cut.tasks || tasks < cut.tasks) return code;
