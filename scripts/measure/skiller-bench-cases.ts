@@ -225,7 +225,7 @@ function guildNailCases(): BenchCase[] {
     const superheat = heat('', [{ id: 561, count: 7 }, { id: 554, count: 28 }, { id: 563, count: 1 }, { id: 556, count: 3 }, { id: 555, count: 1 }], s => !smelted(s) && /^SMITH_TELEPORT \{"ok":true/m.test(s));
     return [
         plain, whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900]),
-        superheat, heat('-no-runes', [], smelted), ...stoppedAt(superheat, [200, 400, 600, 800]),
+        superheat, heat('-no-runes', [], smelted), ...stoppedAt(superheat, [200, 400, 600, 800], s => whole.pass!(s) && !smelted(s)),
     ];
 }
 
