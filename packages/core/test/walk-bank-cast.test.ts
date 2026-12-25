@@ -242,15 +242,26 @@ test('rub travel leg skips a stale pre-rub dialog on sentAt and clicks the fresh
     }
 });
 
-test('a cast that the pack still pays but the server did not take puts the scroll stage on record', async () => {
+// Hosted run 51802585695: the first Ardougne Teleport of the session did not land and the server said nothing. The spell then
+// stayed out for the rest of the session, and Clock Tower took the boat: 450 ticks for 68.
+test.each([
+    ["You haven't learnt how to cast this spell yet.", { elenaquest: 29 }],
+    ['You must have completed Plague City to use this spell.', { elenaquest: 29 }],
+    ['', {}],
+])('a cast that did not land puts the scroll stage on record only when the server says so: %p', async (answer, stages) => {
     const { goTo } = await import('../src/walk');
     const { savedGuildEvidence } = await import('../src/guild-facts');
     const g = fakeGame({ x: rellekka.x, z: rellekka.z, level: 0 });
     const ardougne = { ...travels.find(t => t.id === 'spell:ardougne_teleport:to')!, coins: 0, runes: [] };
-    // Only the quest need stays: the account meets it, so the failed cast is the server's refusal.
+    // Only the quest need stays: the account meets it.
     ardougne.needs = ardougne.needs.filter(n => 'varp' in n);
     expect(ardougne.needs).toMatchObject([{ varp: 'elenaquest', value: 30 }]);
     const client = (g as any).client ?? ((g as any).client = {});
+    const direct = g.direct.bind(g);
+    g.direct = async (a: any) => {
+        if (a?.type === 'clickComponent' && answer) g.state.gameMessages = [{ type: 0, text: answer, tick: g.tick() }];
+        return direct(a);
+    };
     const world: any = { route: (_a: Tile, b: Tile) => ({ ok: true, cost: 200, legs: [{ kind: 'walk', to: b }] }) };
     // A copy: mock.module changes the module object in place, so the object itself would put the fake back.
     const door = { ...(await import('../src/door-policy')) };
@@ -265,5 +276,5 @@ test('a cast that the pack still pays but the server did not take puts the scrol
             precomputedPlan: { from: rellekka, to: seersBank, plan: { cost: 40, legs: [{ kind: 'travel', travel: ardougne, to: ardougne.to } as any, { kind: 'walk', to: seersBank }] } },
         });
     } finally { console.log = log; g.stop(); mock.module('../src/door-policy', () => door); }
-    expect(savedGuildEvidence(client).stages).toEqual({ elenaquest: 29 });
+    expect(savedGuildEvidence(client).stages).toEqual(stages);
 });
