@@ -19,7 +19,12 @@ const UNLOCK = 'scripts/route/smith-unlock.ts';
 const SQUIRE = `scripts/aio-quester.ts sweep squire ${STRICT_SWEEP_ENV.join(' ')}`;
 const NAILS = 'scripts/route/steel-nails.ts 12 -- QUEST=dragon MITHRIL_AXE=1 ADAMANT_AXE=1';
 const LUNDAIL = 'scripts/route/lundail-laws.ts 86 RUNES_HELD=554:43,555:20,556:200,557:10,564:4';
-const LUNDAIL_FIRST = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:101,555:28,556:219,557:10,564:4,561:14 PACK_KEEP=563:1,556:3,555:1';
+const LUNDAIL_ALL = 'scripts/route/lundail-laws.ts 94 RUNES_HELD=554:101,555:28,556:219,557:10,564:4,561:14';
+/** The runes of the unlock's teleport, and coins for the two boats of Imp Catcher (60) and for a bucket. */
+const KEEP = 'PACK_KEEP=563:1,556:3,555:1,995:70';
+const LUNDAIL_FIRST = `${LUNDAIL_ALL} ${KEEP}`;
+/** Mining 69: the ores of the unlock and of the quest lift it to the 70 of the adamantite rock. */
+const ZOO = `scripts/route/zoo-iron.ts 69 BANK_IRON=last ${KEEP}`;
 /** The runes that The Knight's Sword casts (one Varrock and three Falador Teleports), and those of the casts on its sweep. */
 const QUEST_RUNES = { [LAW]: 6, [AIR]: 18, [FIRE]: 2, [WATER]: 4 };
 const UNLOCK_SUPERHEAT = `${UNLOCK} UNLOCK_TELEPORT=1 UNLOCK_SUPERHEAT=1 UNLOCK_BUCKET=1 PACK_KEEP=${Object.entries(QUEST_RUNES).map(([id, n]) => `${id}:${n}`).join(',')}`;
@@ -71,13 +76,22 @@ function squireCases(): BenchCase[] {
     return [quest('', {}), quest('-runes', runes), quest('-kit', { ...runes, [BUCKET]: 1 }, QUEST_RUNES)];
 }
 
-/** The rows in the order of live HaggisNew, and with the Lundail trip first. Both start at the Ardougne bank after the knights. */
+/**
+ * The rows in the order of live HaggisNew, with the Lundail trip first, and with the iron of the nail trip mined at the
+ * zoo rocks after it. All start at the Ardougne bank after the knights.
+ */
 function orderCases(): BenchCase[] {
     const start = {
         position: { x: 2615, z: 3332, level: 0 }, skills: LEVELS,
         bank: items({ [COINS]: 23_110, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, 1277: 1, [AIR]: 19, 558: 15, 559: 2, 1893: 4, 1470: 1, 1472: 1, 1474: 1, 1476: 1 }),
     };
+    const kept = (s: string) => line(s, /PACK_KEEP \[\{"id":563,"amount":1,"held":1\},\{"id":556,"amount":3,"held":3\},\{"id":555,"amount":1,"held":1\},\{"id":995,"amount":70,"held":70\}\]/);
+    const lundail = chain('extra:lundail-pack-keep', [LUNDAIL_FIRST], start, kept);
+    const zoo = chain('extra:zoo-iron-pack-keep', [ZOO], { ...start, bank: [...start.bank, ...items({ [LAW]: 94, [WATER]: 28, [FIRE]: 101, [NATURE]: 14 })] }, kept);
     return [
+        lundail, ...stoppedAt(lundail, [75, 150, 225]),
+        zoo, ...stoppedAt(zoo, [100, 200, 300, 400]),
+        chain('extra:early-order-zoo-iron', [LUNDAIL_ALL, ZOO, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
         chain('extra:early-order-live', [IMP, UNLOCK, SQUIRE, NAILS], start),
         chain('extra:early-order-lundail-first', [LUNDAIL_FIRST, IMP, UNLOCK_SUPERHEAT, SQUIRE, `${NAILS} GUILD_COAL=1`], start),
         // The same trip where live HaggisNew took it: from the coast after Sea Slug.

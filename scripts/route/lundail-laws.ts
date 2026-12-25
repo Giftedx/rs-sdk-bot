@@ -9,7 +9,7 @@
 //   [NATURES_TOTAL=<natures the Superheat row needs> NATURES_LEAVE=<natures to leave on the shelf for the alch row>]
 //   [PACK_KEEP=<item id>:<count>,...: what the pack holds at the end, for a later row that casts before it sees a bank]
 // Practice: extra:early-order-lundail-first plays the trip before Imp Catcher and extra:early-order-live leaves it out;
-// extra:lundail-laws-after-slug is the same trip after Sea Slug.
+// extra:lundail-laws-after-slug is the same trip after Sea Slug; extra:lundail-pack-keep has the stops.
 import { parsePackKeep, withdrawPackKeep } from '../../packages/core/src/bank-fast';
 import {
     bankCounts,
