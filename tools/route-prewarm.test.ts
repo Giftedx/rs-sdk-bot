@@ -210,7 +210,7 @@ test('collectPrewarmWalks reads Ironman stage logs and names the walk by the STA
             .toEqual([{ bot: 'IronKilt', from, to, ms: 15164, row: 0 }]);
         expect(collectPrewarmWalks({ logsDir: [fleet, stages], hours: 24, minMs: 5000, bots: ['IronKilt'], rows: ['dragon-slayer'], as: 'IronKilt' })).toEqual(ironmanSeedWalks());
         expect(stageRow('plan-53-regicide')).toBe('regicide');
-        expect(stageRow('manual-69b-fire-talisman')).toBe('fire-talisman');
+        expect(stageRow('manual-69b-body-talisman')).toBe('body-talisman');
         expect(logRuns('no header', 'Abracadickra.log')).toEqual([{ account: 'Abracadickra', text: 'no header' }]);
         // A later run of the same stage by another account: each walk takes the account of its own run.
         const other = { x: 3029, z: 3217, level: 0 };

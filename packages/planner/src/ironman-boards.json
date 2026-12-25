@@ -3736,44 +3736,22 @@
       }
     },
     {
-      "id": "fire-talisman",
-      "label": "Fire talisman from the Dark Wizards' Tower west of Falador (2 of 128 kills)",
-      "guideOrder": 55.5,
-      "kind": "prep",
-      "place": "falador",
-      "qp": 0,
-      "minLevel": {
-        "attack": 99,
-        "strength": 99,
-        "defence": 99
-      },
-      "ticks": {
-        "floor": 497,
-        "realistic": 1755
-      },
-      "evidence": "MEASURED",
-      "source": "ironman-plan-stages 68-fire-talisman hosted lockstep run 48184926601 (1635/497/1755t, seeds 7/8/9) from a new account in plan order",
-      "strict": {
-        "segment": "ironman-plan-stages 68-fire-talisman",
-        "run": "48184926601",
-        "ticks": [
-          1635,
-          497,
-          1755
-        ]
-      }
-    },
-    {
       "id": "rc-fire-yanille",
-      "label": "Loop D: 28-Essence Distentor (Yanille) Mining + Fire Altar on Foot from Al Kharid -> Runecraft 99",
+      "label": "Loop D: 24-Essence Trips from Wizard Cromperty to the Body Altar by Teleport, with One Law Rune Batch -> Runecraft 99",
       "guideOrder": 56,
       "kind": "skill",
       "place": "yanille",
       "qp": 0,
+      "coins": {
+        "cost": 21000,
+        "source": "The Magic Guild visit of the row (plan-stages.ts RUNECRAFT_GUILD_STEP): a staff of water for 1,500 coins, 660 air runes for 10,590, 40 water runes for 175 and 36 law runes at 240 from a shelf that others emptied. purchaseCost (plan-row-live.ts) takes off the owned runes."
+      },
       "requires": [
         "rune-mysteries",
         "rune-pickaxe",
-        "fire-talisman"
+        "body-talisman",
+        "plague-city",
+        "qp-troll-chain"
       ],
       "minLevel": {
         "magic": 66

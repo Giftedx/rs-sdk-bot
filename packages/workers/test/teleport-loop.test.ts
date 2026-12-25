@@ -34,6 +34,7 @@ describe('Runecraft teleport loop', () => {
             expect(laws + essence * 24 / 25).toBeGreaterThanOrEqual(loopLaws(xp + essence * 237.5, goal));
         }
         expect(lawBatchEssence(xpForLevel(54), 0)).toBe(575);
+        expect(lawBatchEssence(xpForLevel(54), 0, goal, 100)).toBe(675);
         // The laws that a row buys to reach the Law altar.
         expect(loopLaws(0, xpForLevel(54))).toBe(30);
     });

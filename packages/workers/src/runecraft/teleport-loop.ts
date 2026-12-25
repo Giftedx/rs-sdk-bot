@@ -45,13 +45,13 @@ export const loopLaws = (xp: number, goal: number): number => LOOP_TRIP_RUNES[LA
 /**
  * The essence to craft at the Law altar so that the loop never buys a law. The bank route takes 25 essence a trip and spends
  * one law on Falador Teleport, for 237.5 XP and 0.96 law an essence at about 21 XP a tick, against 26 for the loop. Below
- * Runecraft 54 the altar refuses, so 0.
+ * Runecraft 54 the altar refuses, so 0. `keep` laws stay for later work: one costs about 2 ticks here and 240 coins in a shop.
  */
-export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99)): number {
-    if (xp < xpForLevel(LAW_LEVEL) || laws >= loopLaws(xp, goal)) return 0;
+export function lawBatchEssence(xp: number, laws: number, goal = xpForLevel(99), keep = 0): number {
+    if (xp < xpForLevel(LAW_LEVEL) || laws >= loopLaws(xp, goal) + keep) return 0;
     const perXp = LOOP_TRIP_RUNES[LAW_RUNE]! / (TRIP_ESSENCE * BODY_XP);
     // The way to the altar bank and the way back to the wizard take three laws, and the last trip is a whole one.
-    return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! - laws) / (24 / 25 + LAW_XP * perXp) / 25);
+    return 25 * Math.ceil(((goal - xp) * perXp + 2 * LOOP_TRIP_RUNES[LAW_RUNE]! + keep - laws) / (24 / 25 + LAW_XP * perXp) / 25);
 }
 
 /** With too few laws below Runecraft 54: the essence to craft at the loop's own altar, from a bank, until 20 or 54. */
