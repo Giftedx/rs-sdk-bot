@@ -115,11 +115,13 @@ export interface CheckTelemetry {
   ok: boolean;
 }
 
+type TimeBreach = 'loop_wall' | 'loop_boot' | 'check';
+
 export interface BudgetBreach {
-  /** `check`: a check step over its cap in this run and the previous one; `check_unconfirmed`: in this run only (a warning). */
-  kind: 'loop_wall' | 'loop_boot' | 'cache_quota' | 'check' | 'check_unconfirmed';
+  /** A time over its cap in this run and in the previous one. With `_unconfirmed`: in this run only (a warning). */
+  kind: TimeBreach | `${TimeBreach}_unconfirmed` | 'cache_quota';
   target: string;
-  /** For a check breach: the check ids, job and step, the same in every run. */
+  /** For a time: the loop, or the check ids, job and step. The same in every run. */
   key?: string;
   actual: number;
   cap: number;
@@ -457,20 +459,24 @@ export function lookupLoopBudget(loop: string, budget: FeedbackBudgetConfig): Lo
   return { wall_cap_sec: budget.default_loop_cap_sec, boot_cap_sec: Math.round(budget.default_loop_cap_sec * 0.4), floor_sec: 0 };
 }
 
+/**
+ * The setup of a loop is that of its middle machine, because a slower setup of ours is slow on every machine. The wall time
+ * is judged for each job, since the test parts differ, without the time that its own machine lost in the setup.
+ */
 export function evaluateLoopBudgets(
   rows: readonly JobTelemetry[],
   budget: FeedbackBudgetConfig,
   cacheUsage?: CacheUsage,
 ): BudgetBreach[] {
   const breaches: BudgetBreach[] = [];
-  for (const row of rows) {
-    const cap = lookupLoopBudget(row.loop, budget);
-    if (row.exec_sec > cap.wall_cap_sec) {
-      breaches.push({ kind: 'loop_wall', target: `${row.job_name} [${row.loop}]`, actual: row.exec_sec, cap: cap.wall_cap_sec, unit: 's' });
+  for (const [loop, jobs] of Map.groupBy(rows, r => r.loop)) {
+    const cap = lookupLoopBudget(loop, budget);
+    const boot = jobs.map(r => r.runner_boot_sec).sort((a, b) => a - b)[Math.floor((jobs.length - 1) / 2)]!;
+    for (const row of jobs) {
+      const wall = round1(row.exec_sec - Math.max(0, row.runner_boot_sec - boot));
+      if (wall > cap.wall_cap_sec) breaches.push({ kind: 'loop_wall', target: `${row.job_name} [${loop}]`, key: `wall ${loop}`, actual: wall, cap: cap.wall_cap_sec, unit: 's' });
     }
-    if (row.runner_boot_sec > cap.boot_cap_sec) {
-      breaches.push({ kind: 'loop_boot', target: `${row.job_name} [${row.loop}]`, actual: row.runner_boot_sec, cap: cap.boot_cap_sec, unit: 's' });
-    }
+    if (boot > cap.boot_cap_sec) breaches.push({ kind: 'loop_boot', target: `${loop}, the middle one of ${jobs.length}`, key: `boot ${loop}`, actual: boot, cap: cap.boot_cap_sec, unit: 's' });
   }
   if (cacheUsage) {
     const limit = cacheUsage.limitBytes ?? GITHUB_CACHE_LIMIT_BYTES;
@@ -528,9 +534,9 @@ export function evaluateStepCheckBudgets(rows: readonly JobTelemetry[], yml: str
 
 /**
  * Every breach the --audit-run path judges: loop wall and boot times, Actions cache use, and per-check step times.
- * A check step over its cap is fatal only when the same step is over its cap in the previous run too (previousRows),
- * as --run-check fails only when its rerun is over the cap too: a step that runs once per run, such as the typecheck
- * with a cold incremental cache, has no faster instance to absorb one slow runner. Alone it is `check_unconfirmed`.
+ * A time over its cap is fatal only when the same loop or step is over its cap in the previous run too (previousRows),
+ * as --run-check fails only when its rerun is over the cap too. One of the 33 machines of a run is often slow to start,
+ * or waits minutes for a download, and no change of ours caused that. Alone the breach is `_unconfirmed`.
  */
 export function evaluateAuditBreaches(
   rows: readonly JobTelemetry[],
@@ -539,12 +545,12 @@ export function evaluateAuditBreaches(
   cacheUsage?: CacheUsage,
   previousRows: readonly JobTelemetry[] = [],
 ): BudgetBreach[] {
-  const previous = new Set(evaluateStepCheckBudgets(previousRows, yml, budget).map(b => b.key));
-  const checks = evaluateStepCheckBudgets(rows, yml, budget).map(b => (previous.has(b.key) ? b : { ...b, kind: 'check_unconfirmed' as const }));
-  return [...evaluateLoopBudgets(rows, budget, cacheUsage), ...checks];
+  const timesOver = (of: readonly JobTelemetry[], usage?: CacheUsage) => [...evaluateLoopBudgets(of, budget, usage), ...evaluateStepCheckBudgets(of, yml, budget)];
+  const previous = new Set(timesOver(previousRows).map(b => b.key));
+  return timesOver(rows, cacheUsage).map(b => (b.kind === 'cache_quota' || previous.has(b.key) ? b : { ...b, kind: `${b.kind as TimeBreach}_unconfirmed` as const }));
 }
 
-/** The completed push run of ci.yml on the same branch just before this run, whose step times confirm a check breach. */
+/** The completed push run of ci.yml on the same branch just before this run, whose times confirm a breach. */
 export function pickPreviousRun(run: RawWorkflowRun, candidates: readonly RawWorkflowRun[]): RawWorkflowRun | undefined {
   return candidates
     .filter(r => r.id !== run.id && r.status === 'completed' && r.conclusion !== 'cancelled' && Date.parse(r.created_at) < Date.parse(run.created_at))
@@ -642,7 +648,7 @@ export function formatTelemetrySummaryMarkdown(
   for (const r of [...rows].sort((a, b) => b.exec_sec - a.exec_sec)) {
     const cap = lookupLoopBudget(r.loop, budget);
     const over = r.exec_sec > cap.wall_cap_sec || r.runner_boot_sec > cap.boot_cap_sec;
-    lines.push(`| ${r.job_name} | \`${r.loop}\` | ${r.exec_sec.toFixed(1)} | ${cap.wall_cap_sec} | ${r.queue_sec.toFixed(1)} | ${r.runner_boot_sec.toFixed(1)} | ${r.compute_sec.toFixed(1)} | ${cap.floor_sec.toFixed(1)} | ${over ? 'BREACH' : r.conclusion} |`);
+    lines.push(`| ${r.job_name} | \`${r.loop}\` | ${r.exec_sec.toFixed(1)} | ${cap.wall_cap_sec} | ${r.queue_sec.toFixed(1)} | ${r.runner_boot_sec.toFixed(1)} | ${r.compute_sec.toFixed(1)} | ${cap.floor_sec.toFixed(1)} | ${over ? 'over cap' : r.conclusion} |`);
   }
   if (cacheUsage) {
     const limit = cacheUsage.limitBytes ?? GITHUB_CACHE_LIMIT_BYTES;
@@ -669,7 +675,7 @@ export function splitAuditBreaches(
   breaches: readonly BudgetBreach[],
   warnCache: boolean,
 ): { fatal: BudgetBreach[]; warnings: BudgetBreach[] } {
-  const warning = (b: BudgetBreach) => b.kind === 'check_unconfirmed' || (warnCache && b.kind === 'cache_quota');
+  const warning = (b: BudgetBreach) => b.kind.endsWith('_unconfirmed') || (warnCache && b.kind === 'cache_quota');
   return { fatal: breaches.filter(b => !warning(b)), warnings: breaches.filter(warning) };
 }
 
@@ -854,7 +860,7 @@ if (import.meta.main) {
     }
     const yml = readFileSync(resolve(flagVal('--workflow') ?? '.github/workflows/ci.yml'), 'utf8');
     let previousRows: JobTelemetry[] = [];
-    if (evaluateStepCheckBudgets(rows, yml, budget).length) {
+    if (evaluateAuditBreaches(rows, budget, yml).length) {
       const branch = encodeURIComponent(run.head_branch);
       const recent = ghJson<{ workflow_runs: RawWorkflowRun[] }>(`repos/${slug}/actions/workflows/ci.yml/runs?branch=${branch}&event=${run.event}&per_page=50`).workflow_runs;
       previousRows = previousGateRows(run, recent, r => ghJson<{ jobs: RawWorkflowJob[] }>(`repos/${slug}/actions/runs/${r.id}/jobs?per_page=100`).jobs);

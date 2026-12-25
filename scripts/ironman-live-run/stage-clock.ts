@@ -83,6 +83,8 @@ const ATTEMPT = /^=== \[([^\]]+)\] START (?:.*\baccount=(\S+))?/;
 // scripts/route/retry-safe-stop.ts writes this line after each run of its worker. The worker logs in again and again, and
 // most of its sessions leave no line in the log.
 const WRAPPED = /^RETRY_SAFE_STOP attempt=\d+ RESULT .*?\bticks=(\d+)\b(?:.*?\brelogs=(\d+)\b)?/;
+// packages/workers/src/combat/melee-gather.ts ends a fight that waits for an item (UNTIL_ITEM) with this line.
+const FIGHTER_HUNT = /^RESULT \w+ ticks=(\d+) kills=(\d+) .*?\bwalkTicks=(\d+) .*?\buntil=(.+?) held=(true|false)\b/;
 // A new session has a health line well before this tick.
 const FIRST_LINE_TICKS = 400;
 // A health line can come this many ticks late: after the LEDGER line of its own session.
@@ -132,6 +134,12 @@ export function countLog(count: LogCount, text: string): void {
                 const { item, kills, drops, ticks } = JSON.parse(line.slice('QUEST_SWEEP_KILLS '.length)) as DropHunt;
                 count.hunts.push({ item, kills, drops, ticks });
             } catch { /* the line is cut */ }
+            continue;
+        }
+        const fight = FIGHTER_HUNT.exec(line);
+        if (fight) {
+            const [ticks, kills, walk] = fight.slice(1, 4).map(Number) as [number, number, number];
+            count.hunts.push({ item: fight[4]!, kills, drops: Number(fight[5] === 'true'), ticks: ticks - walk });
             continue;
         }
         const total = stageLedger(line);

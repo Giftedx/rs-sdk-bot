@@ -53,7 +53,7 @@ export function lostText(race: Race, only?: string): string {
         out.push(...ranked.slice(0, LOST_ROWS).map(l => `  ${n(costWithoutLuck(l)).padStart(9)}  ${l.title.padEnd(36)} ${n(l.ticks).padStart(6)} ticks, ${n(l.ticks - l.best)} over ${l.bestBy} (${n(l.best)})${l.luck ? `, ${n(l.luck)} of them drop luck` : ''}, ${l.open} boards open: ${l.row.replaceAll('+', ' ')}`));
         out.push(...ranked.slice(LOST_ROWS).filter(l => l.luck).map(l => `  Not in the list: ${l.title}, ${n(l.luck!)} of its ${n(l.ticks - l.best)} ticks over ${l.bestBy} are drop luck: ${l.row.replaceAll('+', ' ')}`));
     }
-    if (race.gold) out.push(`The best clean pass of each row, all together: ${n(race.gold.ticks)} ticks`);
+    if (race.gold) out.push(`The best clean pass of each row, all together: ${n(race.gold.ticks)} ticks. A row with no such pass is in no list: bun scripts/ironman-live-run/stage-table.ts <account> shows each stage`);
     return out.join('\n');
 }
 

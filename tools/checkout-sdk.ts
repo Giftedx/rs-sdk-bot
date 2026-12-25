@@ -5,6 +5,7 @@
 // Usage: bun tools/checkout-sdk.ts [--sparse] [--apply-patch] [--root <dir>]
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { killTree } from '../packages/core/src/proc';
 import { readGitlinkSha } from './check-pin';
 import { windowsDirectGitEnv } from './test-shards';
 
@@ -94,10 +95,15 @@ function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv): void {
   if (r.exitCode !== 0) throw new Error(`git ${args.slice(0, 4).join(' ')} failed (${r.exitCode})`);
 }
 
-async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv, limitMs?: number): Promise<void> {
-  const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true, ...(limitMs ? { timeout: limitMs } : {}) });
+/** Over the limit, the whole process tree ends: the helper processes of a stopped git keep its lock file open on Windows. */
+export async function runAsync(cwd: string, cmd: string[], env?: NodeJS.ProcessEnv, limitMs?: number): Promise<void> {
+  const p = Bun.spawn(cmd, { cwd, env, stdout: 'inherit', stderr: 'inherit', windowsHide: true });
+  let stopped: Promise<void> | undefined;
+  const timer = limitMs ? setTimeout(() => { stopped = killTree(p.pid); }, limitMs) : undefined;
   const code = await p.exited;
-  if (p.signalCode && limitMs) throw new Error(`${cmd.join(' ')} in ${cwd} did not end in ${limitMs / 1000} s`);
+  clearTimeout(timer);
+  await stopped;
+  if (stopped && limitMs) throw new Error(`${cmd.join(' ')} in ${cwd} did not end in ${limitMs / 1000} s`);
   if (code !== 0) throw new Error(`${cmd.join(' ')} in ${cwd} failed (${code})`);
 }
 
@@ -161,7 +167,7 @@ export async function checkoutSdk(opts: {
     await runAsync(vendorDir, fetch, fetchEnv, opts.fetchLimitMs ?? FETCH_LIMIT_MS);
   } catch (error) {
     console.log(`checkout-sdk: second fetch, because ${error instanceof Error ? error.message : error}`);
-    // A git that the limit ended leaves its lock.
+    // A stopped git leaves its lock.
     rmSync(join(moduleGitDir, 'shallow.lock'), { force: true });
     await runAsync(vendorDir, fetch, env);
   }
