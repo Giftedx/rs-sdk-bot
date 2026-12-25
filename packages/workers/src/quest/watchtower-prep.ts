@@ -13,6 +13,7 @@ import {
     bankCounts,
     buyFromNpcShop,
     buyVialsOfWaterWithFallback,
+    emptyVialsToFill,
     closeBankChecked,
     fromBank,
     depositAllExcept,
@@ -833,13 +834,16 @@ async function stageFinalPackAndShop(
         bank = bankCounts(q.s);
     }
 
-    let finalMiss = missingWatchtowerSupplies(bank);
+    const bankMiss = missingWatchtowerSupplies(bank);
+    // An owned empty vial fills on the way and takes the slot that the shop's vial of water would take.
+    const emptyVial = bankMiss.needVialWater ? emptyVialsToFill(bank, 1) : { id: WATCHTOWER_PREP_ITEMS.vialWater, amount: 0 };
+    const finalMiss = emptyVial.amount > 0 ? { ...bankMiss, needVialWater: false } : bankMiss;
     const needAemad = finalMiss.needVialWater || finalMiss.needRopes > 0 || finalMiss.needPickaxe;
     const needBaker = finalMiss.foodCount < 10;
     const packReq = watchtowerPackRequest(bank);
 
-    if ((needAemad || needBaker) && !watchtowerShopFitsStagingPack(packReq, finalMiss)) {
-        await withdrawIdsChecked(q, [{ id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
+    if ((needAemad || needBaker) && !watchtowerShopFitsStagingPack(packReq, bankMiss)) {
+        await withdrawIdsChecked(q, [emptyVial, { id: WATCHTOWER_PREP_ITEMS.coins, amount: Math.min(2000, bank[WATCHTOWER_PREP_ITEMS.coins] ?? 0) }]);
         if (needAemad) {
             await fromBank(q, () => q.travel('to ardy aemad', { x: 2613, z: 3294, tol: 2 }));
             await buyFromNpcShop(q, /^(aemad|kortan)$/i, watchtowerAemadShopItems(finalMiss, false));
@@ -852,6 +856,7 @@ async function stageFinalPackAndShop(
             await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
         }
         await closeBankChecked(q);
+        if (emptyVial.amount > 0) await buyVialsOfWaterWithFallback(q, 1);
         bank = await openBankChecked(q, 'post ardy shops bank', ARDY_SOUTH_BANK);
         await depositAllExcept(q, new Set());
         bank = bankCounts(q.s);
@@ -868,6 +873,7 @@ async function stageFinalPackAndShop(
         else if (coinTarget > 0) reqWithCoins.push({ id: WATCHTOWER_PREP_ITEMS.coins, amount: coinTarget });
     }
     for (const r of directArdyRunes) reqWithCoins.push({ ...r });
+    reqWithCoins.push(emptyVial);
     await withdrawIdsChecked(q, reqWithCoins);
     if (directArdyRunes.length) {
         await closeBankChecked(q);
@@ -886,6 +892,7 @@ async function stageFinalPackAndShop(
         await buyFromNpcShop(q, /^baker$/i, [{ id: 1891, pattern: /^cake$/i, wantTotal: 8 }]);
     }
     await closeBankChecked(q);
+    if (emptyVial.amount > 0) await buyVialsOfWaterWithFallback(q, 1);
 }
 
 /** Acquires any missing Watch Tower supplies strictly, equips gear, and stages the start pack at 2549,3120. */
