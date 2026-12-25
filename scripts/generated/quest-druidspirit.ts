@@ -54,11 +54,9 @@ try {
     const filliman = /^filliman tarlock$|^nature spirit$/i;
     const drezel = /^drezel$/i;
 
-    const pickup = async (label: string, id: number, at: { x: number; z: number }): Promise<void> => {
-        await q.step(label, () => {
-            const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === id);
-            return q.s.direct({ type: 'pickupItem', x: g?.x ?? at.x, z: g?.z ?? at.z, itemId: id, reason: 'SDK' });
-        }, () => q.has(id), 10, 6);
+    const takeFrom = (id: number, at: { x: number; z: number }) => {
+        const g = (q.st()?.groundItems ?? []).find((o: any) => o.id === id);
+        return q.s.direct({ type: 'pickupItem', x: g?.x ?? at.x, z: g?.z ?? at.z, itemId: id, reason: 'SDK' });
     };
     const useItem = (id: number, op: number) => q.s.direct({ type: 'useInventoryItem', slot: q.slot(id)!, optionIndex: op, reason: 'SDK' });
     const closeDialog = async (): Promise<void> => { await q.converse([/^ok,? thanks/i], () => !q.dialogOpen(), 30); };
@@ -141,9 +139,14 @@ try {
         q.milestone('camp');
     }
     if (S < 25) {
-        // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it (quest_druidspirit.rs2:63-78).
-        await pickup('bowl', ITEM.bowl, BOWL);
-        await pickup('mirror', ITEM.mirror, BOWL);
+        // 3. The bowl (opobj3 at 3437,3337) puts the mirror under it for 200 ticks (quest_druidspirit.rs2:63-78). A run that
+        // goes on with an earlier bowl in the pack finds no mirror there, so it takes the bowl again (respawnrate 3).
+        if (!q.has(ITEM.mirror)) {
+            const bowls = q.cnt(ITEM.bowl);
+            const mirrorLies = () => (q.st()?.groundItems ?? []).some((o: any) => o.id === ITEM.mirror);
+            await q.step('bowl', () => takeFrom(ITEM.bowl, BOWL), () => q.cnt(ITEM.bowl) > bowls || mirrorLies(), 10, 6);
+            await q.step('mirror', () => takeFrom(ITEM.mirror, BOWL), () => q.has(ITEM.mirror), 10, 6);
+        }
         // 4. The grotto: Filliman appears; "How long have you been a ghost?" (20, filliman.rs2:255-261).
         await enterDoor('door 1', () => q.dialogOpen());
         await q.converse([/how long have you been a ghost/i], () => q.sawText(/pull one over on me/i), 60);
