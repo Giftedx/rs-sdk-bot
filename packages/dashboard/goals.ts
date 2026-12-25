@@ -122,7 +122,9 @@ const RUN_STATE={playing:'plays',held:'is on hold',offline:'is offline',done:'is
 
 /** The race in a few lines. The numbers are those of the race reader (packages/planner/src/race-splits.ts); the Race panel shows the rest. */
 function raceCard(race:Race|null|undefined):Lane{
- const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),best=race?.best,target=race?.target;
+ const run=race?.runs.find(r=>r.state==='playing')??race?.runs.find(r=>r.state!=='done'),target=race?.target;
+ // The hiscores name a run that ended up to an hour later. Its own files give its score at once.
+ const best=[race?.best??null,...(race?.runs??[]).filter(r=>r.state==='done')].reduce<{account:string;score:number}|null>((b,r)=>r?.score!=null&&(!b||r.score<b.score)?{account:r.account,score:r.score}:b,null);
  const card={title:'Iron Man race',opens:'race',rows:(race?.finished??[]).map((f):GoalRow=>({label:f.account,value:`score ${num(f.score)}${f.rank?` · Overall rank ${f.rank}`:''}`,source:'packages/planner/src/race-splits.ts'}))};
  if(!run)return{...card,metric:'No run is in play',meta:best?`Our best run is ${best.account}, with a score of ${num(best.score)}.`:'',blocker:'',next:'A new run shows here when it starts.'};
  const {rank}=overallRival(race!,run.account),final=run.splits.some(x=>x.id==='overall'&&x.state==='done');

@@ -104,17 +104,25 @@
         if (!visitors.has(seen)) visitors.set(seen, visitorRace(seen));
         return visitors.get(seen);
     }
+    const sum = times => Object.values(times).reduce((all, t) => all + t, 0);
+    /** A run from its board times: a run that a visitor sees, or a finished run. */
+    function runOf({ account, state, clock, times, forecast, seen }, race, best) {
+        const splits = Object.entries(times).map(([id, ticks]) => ({ id, label: label(id), state: ticks == null ? 'open' : 'done', ticks, delta: ticks == null || best?.times[id] == null ? null : ticks - best.times[id], rank: null, leader: null }))
+            .sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity) || a.label.localeCompare(b.label));
+        const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times), finish = times.overall ?? forecast?.ticks;
+        const rival = rivalOf(race, account, times.overall)?.ticks;
+        return { account, state, clock, seen, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: finish == null || rival == null ? null : finish - rival, forecast: forecast?.ticks, miss: forecast?.miss };
+    }
     function visitorRace(sent) {
-        const sum = times => Object.values(times).reduce((all, t) => all + t, 0), best = sent.best && { ...sent.best, score: sum(sent.best.times) };
+        const best = sent.best && { ...sent.best, score: sum(sent.best.times) };
         const place = ticks => ticks == null ? null : { name: '', ticks }, first = { target: place(sent.target), second: place(sent.second) };
-        const run = ({ account, state, clock, times, forecast, seen }) => {
-            const splits = Object.entries(times).map(([id, ticks]) => ({ id, label: label(id), state: ticks == null ? 'open' : 'done', ticks, delta: ticks == null || best?.times[id] == null ? null : ticks - best.times[id], rank: null, leader: null }))
-                .sort((a, b) => (a.ticks ?? Infinity) - (b.ticks ?? Infinity) || a.label.localeCompare(b.label));
-            const open = splits.filter(s => s.state === 'open').length, score = open ? null : sum(times), finish = times.overall ?? forecast?.ticks;
-            const rival = rivalOf(first, account, times.overall)?.ticks;
-            return { account, state, clock, seen, splits, open, done: splits.length - open, score, note: null, stage: null, next: [], delta: score == null || !best ? null : score - best.score, toBeat: finish == null || rival == null ? null : finish - rival, forecast: forecast?.ticks, miss: forecast?.miss };
-        };
-        return { visitor: true, at: sent.at, ...first, best, finished: best ? [best] : [], faults: [], runs: sent.runs.map(run) };
+        return { visitor: true, at: sent.at, ...first, best, finished: best ? [best] : [], faults: [], runs: sent.runs.map(r => runOf(r, first, best)) };
+    }
+    /** The race while no run is in play: our best finished run stands in the panel, against the second best. A visitor gets one finished run, so there it stands alone. */
+    function resting(race) {
+        const [top, ...finished] = race.finished, best = finished[0] ?? null;
+        if (race.runs.length || !top) return null;
+        return { ...race, best, finished, runs: [{ ...runOf({ account: top.account, state: 'done', clock: Math.max(...Object.values(top.times)), times: top.times }, race, best), lost: top.lost }] };
     }
     const runs = state => raceOf(state)?.runs || [];
     const find = (state, name) => runs(state).find(r => r.account.toLowerCase() === String(name ?? '').toLowerCase()) || null;
@@ -271,13 +279,13 @@ ${r.score == null ? '' : `<div class="rc-split rc-sum" title="The sum of the ${r
     const holdNote = r => r.note ? `<p class="rc-note" title="${esc(r.note)}">${esc(/^stop file \S+: "(.+)"$/.exec(r.note)?.[1] ?? r.note)}</p>` : '';
 
     function html(state, name) {
-        const race = raceOf(state);
-        if (!race) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
-        const r = shown(state, name), best = race.best?.account;
-        if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>The next run shows here when it starts.</p>${trackButton(state, null)}</div>${finishedList(race, null)}`;
+        const sent = raceOf(state);
+        if (!sent) return '<div class="rc-empty"><strong>No race data yet</strong><p>The server sends it with the next state.</p></div>';
+        const rest = resting(sent), race = rest ?? sent, r = rest ? rest.runs[0] : shown(state, name);
+        if (!r) return `${notes(state)}<div class="rc-empty"><strong>No run is in play</strong><p>The next run shows here when it starts.</p></div>`;
         return `${notes(state)}${race.runs.length > 1 ? `<div class="rc-runs">${race.runs.map(x => runCard(x, x === r)).join('')}</div>` : `<div class="rc-label rc-one"><b>${esc(r.account)}</b></div>`}
 ${headCard(state, race, r)}
-${holdNote(r)}${stageCard(race, r, state.world?.tickMs)}
+${rest ? '<p class="rc-note">No run is in play. Our best run stays here until the next one starts.</p>' : holdNote(r)}${stageCard(race, r, state.world?.tickMs)}
 ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
     }
 
@@ -415,8 +423,10 @@ ${splitTable(state, race, r)}${lostList(race, r)}${finishedList(race, r)}`;
         const step = gridStep(last), end = Math.ceil(last / (step / 2)) * (step / 2);
         const leaders = Object.fromEntries((race.runs[0]?.splits || []).map(s => [s.id, s.leader]));
         const ids = Object.keys(run.times).sort((a, b) => (run.times[a] ?? Infinity) - (run.times[b] ?? Infinity) || label(a).localeCompare(label(b)));
+        // The race compares a run with the best one before it. When the run ends with a lower score, it is itself our best run.
+        const best = all.filter(r => r.name !== BEST && r.done.size === Object.keys(r.times).length && known(r)).sort((a, b) => sum(a.times) - sum(b.times))[0]?.name;
         // With an unknown finish the run has no numbers after its own clock.
-        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best: race.best?.account, target: race.target, first: rivalOf(race, run.name, run.times.overall), tickMs: state.world?.tickMs || 400,
+        return { all, run, rival, rivals, end, step, ids, leaders, known: known(run), best, target: race.target, first: rivalOf(race, run.name, run.times.overall), tickMs: state.world?.tickMs || 400,
             ranks: Object.fromEntries((run.live?.splits || []).map(s => [s.id, s.rank])), curve: rival ? gapCurve(run, rival, known(run) ? end : run.clock) : [] };
     }
 
