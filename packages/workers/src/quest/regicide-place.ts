@@ -10,8 +10,10 @@ const inBox = (t: Tile, [x0, x1, z0, z1]: Box): boolean => t.level === 0 && t.x 
 export const REGICIDE_ITEM = {
     summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214, sulphurDust: 3215,
     barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixQ: 3223, cloth: 3224, rawRabbit: 3226, rabbit: 3228, pestle: 233,
-    pot: 1931, wool: 1759, bow: 841, unlit: 2532, lit: 2533, arrow: 884, tinderbox: 590, rope: 954, spade: 952,
+    pot: 1931, wool: 1759, bow: 841, unlit: 2532, lit: 2533, arrow: 884, tinderbox: 590, rope: 954, spade: 952, law: 563,
 } as const;
+// One Falador and two Ardougne teleports. The last one leaves Tirannwn, which has no other way back.
+const TELEPORT_LAWS = 5;
 const I = REGICIDE_ITEM;
 
 // The walk areas that the crossings of Tirannwn divide. They join as a tree, so a leg enters each area once. A box holds
@@ -124,7 +126,7 @@ export function regicidePart(stage: number, here: Tile, held: (id: number) => nu
     const onSurface = inArdougne(here) && Math.max(Math.abs(here.x - SOUTH_BANK.x), Math.abs(here.z - SOUTH_BANK.z)) > 5;
     if (stage >= 1 && stage <= 10) {
         if (stage <= 2 && onSurface) {
-            const kit = all(I.bow, I.tinderbox, I.spade, I.rope, I.limestone, I.pestle, I.pot) && arrows >= 2 && (held(I.wool) >= 4 || has(I.cloth));
+            const kit = canCross('city') && all(I.limestone, I.pestle, I.pot) && arrows >= 2 && (held(I.wool) >= 4 || has(I.cloth)) && held(I.law) >= TELEPORT_LAWS;
             return kit ? 'castle' : undefined;
         }
         if (stage >= 2 && crossing) return 'pass 1';
@@ -138,7 +140,7 @@ export function regicidePart(stage: number, here: Tile, held: (id: number) => nu
         }
         // The lazy guard by the catapult takes the rabbit.
         if (!has(I.rabbit) && area !== 'catapult') return undefined;
-        if (crossing || (onSurface && canCross('city'))) return 'pass 2';
+        if (crossing || (onSurface && here.level === 0 && canCross('city'))) return 'pass 2';
         return area && SECOND_VISIT.includes(area) ? 'tirannwn 2' : undefined;
     }
     if (stage === 12) return crossing ? 'pass 2' : area && area !== 'tyras camp' ? 'home' : undefined;

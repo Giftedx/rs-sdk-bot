@@ -5,7 +5,8 @@ import { byStill, legFrom, pitTop, REGICIDE_ITEM as I, regicidePart, tirannwnAre
 
 const tile = (x: number, z: number, level = 0) => ({ x, z, level });
 const holding = (...ids: number[]) => (id: number) => ids.filter(i => i === id).length;
-const KIT = [I.bow, I.arrow, I.arrow, I.tinderbox, I.rope, I.spade, I.limestone, I.pestle, I.pot, I.wool, I.wool, I.wool, I.wool];
+const LAWS = [I.law, I.law, I.law, I.law, I.law];
+const KIT = [I.bow, I.arrow, I.arrow, I.tinderbox, I.rope, I.spade, I.limestone, I.pestle, I.pot, I.wool, I.wool, I.wool, I.wool, ...LAWS];
 const SOUTH_BANK = tile(2655, 3283), CASTLE = tile(2573, 3298), WEST_ARDOUGNE = tile(2500, 3310);
 
 describe('a crossing of the finished pass', () => {
@@ -75,7 +76,7 @@ describe('Regicide goes on where the account stands', () => {
         for (const stage of [1, 2]) {
             for (const t of [CASTLE, tile(2577, 3292, 1), WEST_ARDOUGNE]) expectPart(stage, t, holding(...KIT), 'castle');
             expectPart(stage, SOUTH_BANK, holding(...KIT), undefined);
-            for (const lost of [I.spade, I.rope, I.limestone]) expectPart(stage, CASTLE, holding(...KIT.filter(id => id !== lost)), undefined);
+            for (const lost of [I.spade, I.rope, I.limestone, I.law]) expectPart(stage, CASTLE, holding(...KIT.filter(id => id !== lost)), undefined);
         }
         expectPart(3, CASTLE, holding(...KIT), undefined);
     });
@@ -111,6 +112,7 @@ describe('Regicide goes on where the account stands', () => {
         }
         const kit = [I.bow, I.unlit, I.tinderbox, I.rope, I.spade];
         expectPart(11, tile(2622, 3296), holding(...bomb, ...kit), 'pass 2');
+        expectPart(11, tile(2577, 3292, 1), holding(...bomb, ...kit), undefined);
         expectPart(11, tile(2622, 3296), holding(...bomb), undefined);
         expectPart(11, tile(2374, 9638), holding(...bomb), 'pass 2');
         expectPart(11, tile(2312, 3216), holding(...bomb), 'tirannwn 2');
