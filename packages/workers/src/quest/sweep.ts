@@ -3,7 +3,7 @@ import { applyOpenBoardStyle } from '../../../core/src/open-board-style';
 import { parseWaitOffline } from '../../../core/src/wait-offline';
 import { envReserveCounts } from '../../../core/src/walk-leg';
 import { sessionWalker, walkPath } from '../../../core/src/walk';
-import { clientReach } from '../../../core/src/reach';
+import { clientBlocked, clientReach } from '../../../core/src/reach';
 import { isStopFilePresent } from '../stop';
 import { existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -1059,6 +1059,47 @@ export function hauntedMineExitTelePlan(opts: {
     const cut = HAUNTED_MEALS_BY_HEAL.find((id) => countItems(withdraw, id) >= over);
     if (over > HAUNTED_EXIT_MAX_MEAL_CUT || cut === undefined || meals - over < HAUNTED_EXIT_MIN_MEALS) return { addLaw: false, depositCoins: false };
     return { addLaw: true, depositCoins, cutMeal: cut, cutCount: over };
+}
+
+// QUEST_SWEEP_AFTER_CRASH=1: the last session of the account has no confirmed logout, so a started quest can be one that a
+// crash cut. plan-row-live.ts sets it for the first row after such an end. The journal alone does not tell: the prep step of
+// Regicide takes the letter that starts the quest, so its sweep finds it started in each clean run too.
+export const afterCrash = (env: Record<string, string | undefined> = process.env) => env.QUEST_SWEEP_AFTER_CRASH === '1';
+
+/**
+ * The withdrawal of a quest that a crash cut (`resumed`), with fewer meals when they fill the pack. The quest items of the
+ * stage stay in the pack, so no deposit can free the MIN_PICKUP_SLOTS of a first pass (slotNeed): Eadgar's Ruse at stage 10
+ * put three Salmon into its last three slots, and the thistle, its next pickup, had no place. One meal always goes along. A
+ * quest with a fight keeps all its meals, and so does each quest after a clean end (afterCrash). `free` counts the slots that
+ * this withdrawal leaves.
+ */
+export function leavePickupSlots(
+    withdraw: Item[],
+    opts: { resumed: boolean; fight: number; free: number; need: ReadonlyMap<number, number> },
+): Item[] {
+    const meals = MEALS.filter((id) => !opts.need.has(id)).reverse();
+    let cut = Math.min(MIN_PICKUP_SLOTS - opts.free, meals.reduce((n, id) => n + countItems(withdraw, id), 0) - 1);
+    if (!opts.resumed || opts.fight > 0 || cut <= 0) return withdraw;
+    const rows = withdraw.map((w) => ({ ...w }));
+    for (const id of meals) {
+        for (const w of rows.filter((r) => r.id === id)) {
+            const n = Math.min(cut, w.count);
+            w.count -= n;
+            cut -= n;
+        }
+    }
+    return rows.filter((w) => w.count > 0);
+}
+
+/**
+ * Where the walk through the door to a start tile ends: on the tile, or beside a table that fills it, on a side with no wall
+ * between. A walk onto a filled tile never arrives, and any other tile near it can be on the wrong side of the wall.
+ */
+export function startStand(client: unknown, start: Tile): Tile {
+    if (clientBlocked(client, start) !== true) return start;
+    const sides = [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dz]) => ({ ...start, x: start.x + dx!, z: start.z + dz! }));
+    return sides.find((side) => clientBlocked(client, side) === false
+        && clientReach(client, () => side)?.(start, { adjacentOk: true, maxSteps: 0 }) === true) ?? start;
 }
 
 /**
@@ -2993,6 +3034,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
                 await s.bot.closeBank();
                 return fail(capacity);
             }
+            const planned = p.withdraw;
+            p.withdraw = leavePickupSlots(planned, { resumed: resumed !== undefined && afterCrash(), fight, free: 28 - pack().length - inputSlots(s, inputRows()), need });
+            if (p.withdraw !== planned) console.log(`QUEST_SWEEP_PICKUP_ROOM ${JSON.stringify({ quest, planned, withdraw: p.withdraw })}`);
             p.withdraw = coalesceItems(p.withdraw);
             const withdrawRes = await runSweepWithdrawBatch(s, p.withdraw, waitBank, pack, rows);
             if (!withdrawRes.ok) {
@@ -3195,8 +3239,9 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
         }
         await reachStart(s, world, start, quest, undefined, undefined, undefined, reachReserve);
         if (startBehindDoor(clientReach(s.client, here), here(), start)) {
-            const r = await walkPath(await sessionWalker(s), [{ x: start.x, z: start.z, tol: 0 }], { maxTicks: 30 });
-            console.log(`QUEST_SWEEP_START_DOOR ${JSON.stringify({ quest, to: start, ok: r.ok, at: here(), detail: r.detail })}`);
+            const to = startStand(s.client, start);
+            const r = await walkPath(await sessionWalker(s), [{ x: to.x, z: to.z, tol: 0 }], { maxTicks: 30 });
+            console.log(`QUEST_SWEEP_START_DOOR ${JSON.stringify({ quest, to, ok: r.ok, at: here(), detail: r.detail })}`);
         }
         if (quest === 'scorpion') {
             console.log(`QUEST_SWEEP_TRAVEL_COST ${JSON.stringify({ phase: 'start', coinsBefore: travelCoins, coins: countItems(pack(), COINS), from: travelFrom, at: here(), observed: true })}`);

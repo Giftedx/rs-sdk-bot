@@ -11,6 +11,7 @@ import {
     LUNDAIL_COIN_SPARE,
     LUNDAIL_WILD_HP_GAP,
     inLundailCellar,
+    lundailBuyOrder,
     lundailCoinNeed,
     lundailCoinTake,
     lundailSlashSource,
@@ -133,6 +134,14 @@ test('RUNES_HELD buys the teleport runes the bank lacks on the same trip, one st
     expect(lundailHeldShort({ ...bank, [knife]: 0 }, held)).toEqual([]);
     const merged = mergeRuneShort(lundailHeldShort(bank, held), [{ id: water, pattern: /^water rune$/i, short: 6 }]);
     expect(merged.map((r) => [r.id, r.short]).sort((a, b) => a[0]! - b[0]!)).toEqual([[fire, 4], [water, 6], [air, 83]]);
+});
+
+test('the natures of RUNES_HELD come before the laws, and the natures of the alchs after them', () => {
+    const air = 556, nature = 561, law = 563, bank = { 946: 1 };
+    const order = (lines: ReturnType<typeof lundailTripRunes>) => lundailBuyOrder([{ id: law, pattern: /^law rune$/i, short: 94 }], lines).map((r) => r.id);
+    expect(order(lundailTripRunes(bank, {}, 0, undefined, { [air]: 219, [nature]: 21 }))).toEqual([air, nature, law]);
+    // The alch trip asks for hundreds of natures: its line is the larger one, and the laws come first.
+    expect(order(lundailTripRunes(bank, {}, 500_000, 99, { [air]: 100, [nature]: 21 }))).toEqual([air, law, nature]);
 });
 
 test('with RUNES_HELD the trip buys that list and not the preset runes; without it, the presets as before', () => {

@@ -105,6 +105,10 @@ export function withStallSightBlockers<T>(
 
 export type StallSight = (x: number, z: number, toX: number, toZ: number, level: number) => boolean;
 
+/**
+ * Line of sight between two tiles as the server draws it (rsmod LineValidator, both ends one tile): it goes tile by tile
+ * along the longer axis, and each tile that it enters before the end tile must be free.
+ */
 export function geometricStallSight(
     x: number,
     z: number,
@@ -112,18 +116,20 @@ export function geometricStallSight(
     toZ: number,
     blockers: readonly { x: number; z: number; width: number; length: number }[],
 ): boolean {
-    if (!blockers.length) return true;
-    const dx = toX - x;
-    const dz = toZ - z;
-    const steps = Math.max(Math.abs(dx), Math.abs(dz)) * 4;
-    if (steps <= 0) return true;
-    for (let i = 1; i < steps; i++) {
-        const px = Math.floor(x + 0.5 + (dx * i) / steps);
-        const pz = Math.floor(z + 0.5 + (dz * i) / steps);
-        if ((px === x && pz === z) || (px === toX && pz === toZ)) continue;
-        for (let bi = 0; bi < blockers.length; bi++) {
-            const b = blockers[bi]!;
-            if (px >= b.x && px < b.x + b.width && pz >= b.z && pz < b.z + b.length) return false;
+    const blocked = (tx: number, tz: number) => blockers.some(b => tx >= b.x && tx < b.x + b.width && tz >= b.z && tz < b.z + b.length);
+    const alongX = Math.abs(toX - x) > Math.abs(toZ - z);
+    const long = alongX ? toX - x : toZ - z, short = alongX ? toZ - z : toX - x;
+    const steps = Math.abs(long);
+    if (steps === 0) return true;
+    // The short axis is a 16-bit fixed point number that starts in the middle of the tile.
+    const slope = Math.trunc((short * 65536) / steps);
+    let side = (alongX ? z : x) * 65536 + 32768 - (short < 0 ? 1 : 0);
+    for (let i = 1; i <= steps; i++) {
+        const ahead = (alongX ? x : z) + Math.sign(long) * i, here = Math.floor(side / 65536);
+        side += slope;
+        for (const s of new Set([here, Math.floor(side / 65536)])) {
+            const tx = alongX ? ahead : s, tz = alongX ? s : ahead;
+            if ((tx !== toX || tz !== toZ) && blocked(tx, tz)) return false;
         }
     }
     return true;

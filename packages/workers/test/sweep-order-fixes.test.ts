@@ -7,7 +7,7 @@ import { appendShopSeen } from '../../core/src/shop-seen';
 import { offlineWaitMs } from '../../core/src/wait-offline';
 import { PRINCE_HIGH_ATTACK_BEERS, PRINCE_SAFE_ATTACK_LEVEL, TBWT_SPEARS, castSwapAt, countItems, hopRouteLength, hopsTo, keepsItem, mealPlan, morttonBuildOf, morttonNextWall, plan, plannedWalkFirst, presetFor, tbwtOwnedSpear, withExitRunes, withOwnedTbwtSpear, wornKitPlan } from '../src/quest/sweep-plan';
 import { needs } from '../src/quest/sweep-needs';
-import { castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, swapNeed } from '../src/quest/sweep';
+import { afterCrash, castShelfEmpty, castSwaps, HAUNTED_CASTS, HAUNTED_EXIT_KEEP_LAWS, hauntedMineCastRunes, hauntedMineExitTelePlan, hauntedMineOwnedCasts, horrorChaosCoins, leavePickupSlots, MAX_BANK_CLOSE_RETRIES, morytaniaExitRunes, resolveHorrorCastRunes, runSweepWithdrawBatch, settleClosedBankSustain, shouldRetryClosedBankPass, startStand, swapNeed } from '../src/quest/sweep';
 import { hauntedMineLightStairs, seenShortForBuy, sellerOrder } from '../src/quest/sweep-travel';
 
 const T = (x: number, z: number) => ({ x, z, level: 0 });
@@ -534,4 +534,56 @@ test('withOwnedTbwtSpear stages any owned non-bronze spear for Tai Bwo Wannai Tr
 test('the way out of the Haunted Mine boss level takes the stairs on the side of the bot (live HaggisBTW at 2808,4453)', () => {
     expect(hauntedMineLightStairs(2808)).toEqual({ stand: { x: 2811, z: 4454, tol: 1 }, loc: { x: 2812, z: 4452 } });
     expect(hauntedMineLightStairs(2772).loc).toEqual({ x: 2755, z: 4452 });
+});
+
+// Stop test of the troll chain at 50%, seed 7: 25 kept items, three free slots and three Salmon to withdraw, with the thistle
+// as the next pickup.
+describe('the pack slots of a resumed quest', () => {
+    const SALMON = 329, CAKE = 1891;
+    const eadgar = [{ id: 563, count: 4 }, { id: 556, count: 6 }, { id: 555, count: 4 }, { id: SALMON, count: 3 }];
+    const base = { resumed: true, fight: 0, free: 0, need: new Map([[563, 4]]) };
+    const meals = (opts: Partial<typeof base>, rows = eadgar) => leavePickupSlots(rows, { ...base, ...opts }).filter((w) => w.id === SALMON || w.id === CAKE);
+
+    test('a resumed pass leaves meals in the bank until two slots stay free, and takes one meal along', () => {
+        expect(meals({ free: 0 })).toEqual([{ id: SALMON, count: 1 }]);
+        expect(meals({ free: 1 })).toEqual([{ id: SALMON, count: 2 }]);
+        expect(leavePickupSlots(eadgar, { ...base, free: 2 })).toBe(eadgar);
+        expect(meals({ free: 0 }, [{ id: SALMON, count: 1 }])).toEqual([{ id: SALMON, count: 1 }]);
+        // The meal that heals least stays in the bank.
+        expect(meals({ free: 1 }, [{ id: CAKE, count: 1 }, { id: SALMON, count: 3 }])).toEqual([{ id: SALMON, count: 3 }]);
+        expect(eadgar[3]).toEqual({ id: SALMON, count: 3 });
+    });
+
+    test('a first pass keeps the same withdrawal at each number of free slots, and so does a quest with a fight', () => {
+        for (let free = 0; free <= 8; free++) {
+            expect(leavePickupSlots(eadgar, { ...base, free, resumed: false })).toBe(eadgar);
+            expect(leavePickupSlots(eadgar, { ...base, free, fight: 1 })).toBe(eadgar);
+        }
+        expect(leavePickupSlots(eadgar, { ...base, need: new Map([[SALMON, 3]]) })).toBe(eadgar);
+    });
+
+    // Regicide's prep step takes the letter that starts the quest, so its sweep finds an open journal in each clean run.
+    test('only a row after a crash cuts meals: a quest that an earlier step of the plan started keeps them', () => {
+        expect([{}, { QUEST_SWEEP_AFTER_CRASH: '0' }, { QUEST_SWEEP_AFTER_CRASH: '1' }].map((env) => afterCrash(env))).toEqual([false, false, true]);
+        const src = readFileSync('packages/workers/src/quest/sweep.ts', 'utf8');
+        expect(src.match(/leavePickupSlots\(planned, \{ resumed: resumed !== undefined && afterCrash\(\),/g)).toHaveLength(1);
+        expect(src.match(/= leavePickupSlots\(/g)).toHaveLength(1);
+    });
+});
+
+test('the walk through a door to a start tile with a table on it ends beside the table, inside the house', () => {
+    const W_E = 0x8, W_W = 0x80, LOC = 0x100, flags = new Int32Array(104 * 104);
+    // A wall between x 3004 and x 3005. The table stands on 3005,3010.
+    for (let z = 0; z < 104; z++) { flags[4 * 104 + z] = W_E; flags[5 * 104 + z] = W_W; }
+    const client = { collision: [{ flags }], minusedlevel: 0, mapBuildBaseX: 3000, mapBuildBaseZ: 3000 }, start = T(3005, 3010);
+    expect(startStand(client, start)).toBe(start);
+    flags[5 * 104 + 10]! |= LOC;
+    expect(startStand(client, start)).toEqual(T(3005, 3009));
+    // With the tiles north and south of it filled, the free side is the east one, and never the west one outside the wall.
+    flags[5 * 104 + 9]! |= LOC;
+    flags[5 * 104 + 11]! |= LOC;
+    expect(startStand(client, start)).toEqual(T(3006, 3010));
+    flags[6 * 104 + 10]! |= LOC;
+    expect(startStand(client, start)).toBe(start);
+    expect(startStand({}, start)).toBe(start);
 });

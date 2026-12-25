@@ -96,6 +96,8 @@ export interface RowStep {
     needsCoins?: number;
     /** The step farms coins for the rows' shop trips: it is skipped when the account owns this many. */
     skipIfCoins?: number;
+    /** The coins that a step beside the quest sweeps pays. The farm of the row adds them to the floor of its sweeps. */
+    coins?: number;
     /** The step makes pack room: it is skipped when the last observed pack has at least this many free slots. */
     needsFreeSlots?: number;
     /** With needsFreeSlots: the step also runs while the pack holds any of these items. */
@@ -1514,6 +1516,21 @@ const lighthouseExit = (spec: StepRow): StepRow => {
     if (!next || spec.steps[next]?.text.endsWith('frem-ikov-misc-prep.ts sharks')) return spec;
     return { ...spec, steps: spec.steps.toSpliced(next, 0, { text: 'scripts/route/frem-ikov-misc-prep.ts exit' }) };
 };
+/** The steel nails before the other steps of the row. Scorpion Catcher can end with 87 damage of poison to come and no dose
+ *  (scorpion-poison.ts). The next quest takes 12 salmon at its bank and eats them, and the nail trip carries no food. */
+const nailsFirst = (spec: StepRow): StepRow => {
+    const nails = (s: RowStep) => s.text.includes('steel-nails.ts');
+    return { ...spec, steps: [...spec.steps.filter(nails), ...spec.steps.filter(s => !nails(s))] };
+};
+/** The Agility potion of Tai Bwo Wannai Trio pays 200 coins for the Brimhaven arena, the ship and the vials: 257 and 342
+ *  coins in two runs, and it asks for 260 in the pack. */
+const POTION_TRIP_COINS = 400;
+/** A row that now pays for Horror from the Deep or the 5,000 coins of the Trials: a new process reads the bank before it
+ *  decides on a coin farm, and the potion trip counts. */
+const paysForQuests = (spec: StepRow): StepRow => ({
+    ...spec, fundingBank: 'nearest',
+    steps: spec.steps.map(s => (s.text.endsWith('tbwt-agility-potion.ts') ? { ...s, coins: POTION_TRIP_COINS } : s)),
+});
 /** The gnome course to Agility 99, about 62 XP a tick. */
 export const AGILITY_99_STEP: RowStep = { text: 'scripts/aio-skiller.ts agility order gnome 99 AGI_POTION=0 AGI_MAX_TICKS=4000', trains: { skill: 'Agility', level: 99 } };
 /** Laps that failed on the way from Lundail leave Agility short after the last quest that trains it. */
@@ -1563,11 +1580,12 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'magic-alch-lundail': spec => ({ ...spec, steps: spec.steps.map(s => (s === ALCH_GUILD_STEP ? ALCH_GUILD_NO_HORROR
             : { ...s, text: s.text.replace(HORROR_TRIP_SETTING, `RUNES_IF_FUNDED=${runeArg(TELEPORT_TRIP_RUNES)}`) })) }),
         'craft-flax': glassVisit,
-        'qp-mid-late': lighthouseExit,
+        'qp-mid-late': spec => paysForQuests(lighthouseExit(nailsFirst(spec))),
     },
     'trials-late': {
         'magic-alch-lundail': spec => stepSetting(spec, 'lundail-laws.ts', 'LAPS_TO_AGILITY=99'),
         'qp-frem-ikov-misc': lighthouseExit,
+        'qp-mid-late': paysForQuests,
         // The Trials and the Throne cast from the airs that the Slayer row leaves, and Tai Bwo Wannai Trio needs 24 of them on
         // Karamja, where no shop sells any.
         'slayer-99': spec => ({ ...spec, spareAlch: SLAYER_SALE_RUNES.replace(`556:${SLAYER_ROW_AIRS}`, `556:${SLAYER_ROW_AIRS + LATE_TRIALS_AIRS}`) }),
@@ -1582,8 +1600,13 @@ const CUT_ROWS: Readonly<Record<string, Readonly<Record<string, (spec: StepRow) 
         'fish-3t-shilo': spec => ({ ...spec, steps: [{ text: `${RIVER_FISH} FISH_FOOD_LOADS=1` }] }),
     },
     // A string for each willow longbow to Fletching 99: 474 bows, and the 2 strings that fletch-willow leaves.
+    // A load of 28 takes 196 ticks at the Gnome Stronghold and 218 at Seers' Village. The worker picks the site by the walk alone,
+    // and from the Goblin Village, where the row starts, the two walks cost the same.
     'all-strings': {
-        'flax-bowstrings': spec => ({ ...stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), checkSaves: stringCheck(ALL_BOW_STRINGS) }),
+        'flax-bowstrings': spec => ({
+            ...stepSetting(stepReplace(spec, `PRODUCT_TARGET=${ROW_STRINGS}`, `PRODUCT_TARGET=${ALL_BOW_STRINGS}`), ' crafting bowstrings ', 'SPIN_SITE=gnome'),
+            checkSaves: stringCheck(ALL_BOW_STRINGS),
+        }),
     },
     // The second Smithing pick of The Tourist Trap spares 124 bars and 25 platebodies of the Superheat row. The Grand Tree
     // trains the Agility 25 that it needs, and laps of the Wilderness course on the way from Lundail give the rest of the pick.

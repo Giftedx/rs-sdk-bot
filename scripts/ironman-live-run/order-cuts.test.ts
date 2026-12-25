@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
 import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
-import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
+import { type AccountView, alchLundailStep, legendsFourthPick, openStepCoins, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RIVER_KIT_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
     planStageForRow, planStages, runeHolds, shortBankHolds, usePlanAccount,
@@ -127,9 +127,9 @@ describe('the cuts of an account order', () => {
         const cuts = ['trials-late', 'pirate-early'];
         expect(texts('qp-frem-ikov-misc', cuts).filter(t => t.includes('viking'))).toEqual([]);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
-        // The Trials end in Rellekka, where the ship of the Throne leaves. Tai Bwo Wannai Trio leaves a bow in the hand.
-        expect(['prep.ts sharks', 'sweep viking', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3]);
-        expect(at('sweep tbwt')).toBe(mid.length - 1);
+        // Tai Bwo Wannai Trio leaves a bow in the hand, so the Trials open the row. The flowers of the Throne take the coins that
+        // the other quests leave.
+        expect(['prep.ts sharks', 'sweep viking', 'sweep tbwt', 'prep.ts misc', 'sweep misc'].map(at)).toEqual([0, 1, ...[3, 2, 1].map(n => mid.length - n)]);
         expect(lateQuests(NEXT, cuts)).toEqual(['The Fremennik Trials']);
         expect(lateQuests(NEXT, [])).toEqual([]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!);
@@ -153,8 +153,9 @@ describe('the cuts of an account order', () => {
         expect(texts('qp-mid-skilling', cuts).some(t => t.includes('scorpion'))).toBe(false);
         expect(texts('qp-frem-ikov-misc', cuts).some(t => /horror/.test(t))).toBe(false);
         const mid = texts('qp-mid-late', cuts), at = (word: string) => mid.findIndex(t => t.includes(word));
-        // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the nails and the ring come before the walk north.
-        expect(['sweep scorpion', 'steel-nails.ts', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
+        // Gunnjorn's key lies behind the gate that the Barcrawl opens, and the ring comes before the walk north. The nail trip
+        // has no food for the poison that Scorpion Catcher can leave.
+        expect(['steel-nails.ts', 'sweep scorpion', 'frem-ikov-misc-prep.ts misc', 'sweep horror', 'sweep misc'].map(at)).toEqual([0, 1, 2, 3, mid.length - 1]);
         const trip = parseStep(texts('magic-alch-lundail', cuts).find(t => t.includes('lundail-laws.ts'))!).env;
         expect(trip.LATE_QUESTS).toContain('Horror from the Deep');
         // The waters and airs of the teleports, without the chaos and earth runes of Horror's casts.
@@ -168,6 +169,20 @@ describe('the cuts of an account order', () => {
         expect(both.join()).not.toContain('prep.ts exit');
         expect(qpAfter(cuts, 'qp-mid-skilling')).toBeGreaterThanOrEqual(55);
         expect(qpAfter(cuts, 'qp-fenkenstrain')).toBe(147);
+    });
+
+    test('the row that pays for a late quest reads the bank first and farms the coins of the potion trip', () => {
+        const read = (cuts: string[]) => planRowSpec('qp-mid-late', NEXT, cuts) as { fundingBank?: unknown; steps: RowStep[] };
+        const none = view({ Thieving: xpForLevel(99) });
+        for (const cuts of [['trials-late'], ['horror-scorpion-late'], ['horror-scorpion-late', 'trials-late']]) {
+            const spec = read(cuts);
+            expect(spec.fundingBank).toBe('nearest');
+            expect(openStepCoins(spec.steps, none)).toBe(400);
+            // The trip of a complete quest costs nothing.
+            expect(openStepCoins(spec.steps, { ...none, completeQuests: new Set(['tai bwo wannai trio']) } as AccountView)).toBe(0);
+        }
+        expect(read([]).fundingBank).toBeUndefined();
+        expect(openStepCoins(read([]).steps, none)).toBe(0);
     });
 
     test('an early Horror from the Deep leaves the lighthouse before the magic log when the Trials wait', () => {
@@ -267,8 +282,9 @@ describe('the cuts of an account order', () => {
     test('all-strings spins a string for each willow longbow, so that the willow row drops none', () => {
         const flax = (cuts: string[]) => texts('flax-bowstrings', cuts)[0]!;
         expect(parseStep(flax([])).env.PRODUCT_TARGET).toBe('348');
-        expect(parseStep(flax(['all-strings'])).env.PRODUCT_TARGET).toBe(String(ALL_BOW_STRINGS));
-        // 28 free slots a load at the Seers' Village wheel.
+        expect(parseStep(flax(['all-strings'])).env).toMatchObject({ PRODUCT_TARGET: String(ALL_BOW_STRINGS), SPIN_SITE: 'gnome' });
+        expect(parseStep(flax([])).env).not.toHaveProperty('SPIN_SITE');
+        // 28 free slots a load at the wheel.
         expect(ALL_BOW_STRINGS % 28).toBe(0);
         // The row starts at about 15,800 XP with 121 banked bows, and two strings stay in the bank.
         const logs = (strings: number) => willowLogsForBankStrings(15_800 + 121 * WILLOW_LONGBOW_CUT_XP, xpForLevel(99), strings - 2, 121);

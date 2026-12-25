@@ -39,6 +39,7 @@ import {
 import { arenaContactTick, arenaReleaseTicks } from '../../packages/workers/src/quest/helpers';
 import { arenaPlace } from '../../packages/workers/src/quest/resume';
 import { demonOffencePrayers } from '../../packages/workers/src/quest/mm-helpers';
+import { bearStop, passingStopsOn } from '../../packages/workers/src/quest/passing-stops';
 import type { Session } from '../../packages/core/src/inprocess';
 
 // Only a non-level-up dialog signals Khazard's post-kill cutscene; a Hitpoints level-up on the
@@ -581,6 +582,11 @@ try {
     await q.talk('servil 2', /^lady servil$/i, [], () => questDone, SERVIL, 60);
     await q.waitUntil(() => questDone, 10);
     q.milestone('complete');
+    if (questDone && passingStopsOn()) {
+        cover?.release();
+        cover = undefined;
+        await bearStop(q);
+    }
     const detail = `qp=2 questMsg=${questDone} casts=${casts} melee=${blows} potions=${potions} prayerLeft=${points()}`;
     if (opts.session) { await q.dispose(); if (!questDone) throw Error(detail); return { ok: true, detail }; }
     await q.end(questDone, detail);

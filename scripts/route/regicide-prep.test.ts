@@ -273,6 +273,8 @@ test('a Lundail visit buys the cheap runes before the laws and the natures after
     const ids = (rows: readonly { id: number }[]) => rows.map(r => r.id);
     expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 561 }, { id: 556 }, { id: 557 }, { id: 564 }, { id: 560 }]))).toEqual([556, 557, 564, 563, 561, 560]);
     expect(ids(lundailBuyOrder([], [{ id: 561 }]))).toEqual([561]);
+    // The few natures of the Superheat casts right after the trip say so.
+    expect(ids(lundailBuyOrder([{ id: 563 }], [{ id: 556 }, { id: 561, first: true }, { id: 560 }]))).toEqual([556, 561, 563, 560]);
 });
 
 test('the coal trip takes the knife and a log only when the bank holds both and coal is short', () => {

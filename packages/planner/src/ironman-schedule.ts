@@ -1622,7 +1622,8 @@ export const SKILLS_FIRST_MOVES: readonly QuestMove[] = [
  * new cut leaves the runs in play as they are. scripts/ironman-live-run/plan-stages.ts CUT_ROWS has the steps of each cut.
  * The quests that a cut moves to qp-mid-late open it, in the order of the cuts: Tai Bwo Wannai Trio in that row shoots its
  * monkey and leaves the bow in the hand, and Horror from the Deep and the wolves of Big Chompy Bird Hunting need a blade
- * (hosted runs 51764164067 and 51764167670).
+ * (hosted runs 51764164067 and 51764167670). Throne of Miscellania closes the row: with 1,920 coins in the pack and the bank
+ * it spends them all on flowers, and Big Chompy Bird Hunting then has none for its feathers (stop tests of run 51782009217).
  */
 export interface OrderCut {
     /** Quests that another row plays. They stand before the SKILLS_FIRST_MOVES of the same row and replace a move of the same quest. */
@@ -1657,8 +1658,9 @@ const SHORT_ROW_CASTS = 20;
 const GNOME_25_TICKS = 162;
 /** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
 export const ALL_BOW_STRINGS = 476;
-/** 128 more strings at Seers' Village, and the pace of the willow row with a string for each bow. */
-const ALL_STRINGS_TICKS = 650, ALL_STRINGS_WILLOW_PACE = 1.27;
+/** 128 more strings at the Gnome Stronghold: 3,531, 3,546 and 3,549 ticks for 476 (hosted runs 51776887548 and 51776897765)
+ *  against 2,580 for 348. And the pace of the willow row with a string for each bow. */
+const ALL_STRINGS_TICKS = 960, ALL_STRINGS_WILLOW_PACE = 1.27;
 /** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
  *  extra:smith-forging-walk, hosted run 51275484044). */
 const FORGING_LAWS_TICKS = 279;
@@ -1708,8 +1710,7 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
         moves: [
             { quest: 'The Fremennik Trials', qp: 3, ticks: 3_150, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true,
                 xp: skillsOf(['attack', 'defence', 'strength', 'hitpoints', 'woodcutting', 'fletching', 'fishing', 'crafting', 'agility', 'thieving'], TRIALS_XP) },
-            // Its ship leaves from Rellekka, where the Trials end.
-            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late', first: true },
+            { quest: 'Throne of Miscellania', qp: 1, ticks: 1_200, from: 'qp-frem-ikov-misc', to: 'qp-mid-late' },
         ],
         rows: { 'magic-alch-lundail': row => setup(WILD_LAPS_TICKS)(moreXp('agility', TRIALS_XP)(row)) },
     },
