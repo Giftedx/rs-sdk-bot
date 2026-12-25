@@ -1716,7 +1716,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     { key: 'extra:rc-body-teleport-loop', script: 'scripts/route/rc-body-loop.ts', preset: 'fresh_lumbridge', scriptArgs: ['99', 'MAX_TRIPS=4', 'CAP=2000'], timeoutMs: 240_000,
       presetConfig: {
         position: { x: 2661, z: 3301, level: 0 },
-        varps: { 63: 6, 101: 1, 165: 29, 281: 1000 },
+        varps: { 63: 6, 101: 1, 165: 30, 281: 1000 },
         skills: { Runecraft: 54, Hitpoints: 99, Defence: 99, Agility: 99, Magic: 99, Mining: 99, Attack: 99 },
         inventory: [{ id: 1446, count: 1 }, { id: 563, count: 12 }, { id: 556, count: 12 }, { id: 555, count: 12 }],
         equipment: [{ id: 1275, count: 1, slot: 3 }],
