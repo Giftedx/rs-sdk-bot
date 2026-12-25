@@ -295,7 +295,7 @@ describe('Druidic Ritual combat logout', () => {
     // A tripwire of Tirannwn and the poison of the Underground Pass took the Hitpoints below half with no attacker near. The
     // teleport then cost the whole pass again, about 1,300 ticks.
     test('a trap or poison that took the Hitpoints below half moves nobody', async () => {
-        const guard = { id: 9, name: 'Guard', x: 2852, z: 2953, index: 77, distance: 5, hp: null, targetIndex: -1, inCombat: false,
+        const guard = { id: 9, name: 'Guard', x: 2852, z: 2953, index: 77, distance: 5, hp: null, targetIndex: -1, inCombat: true,
             optionsWithIndex: [{ text: 'Attack', opIndex: 2 }] };
         const moves = async (npcs: any[], poisonHit: boolean) => {
             const inputs: string[] = [];
@@ -308,6 +308,7 @@ describe('Druidic Ritual combat logout', () => {
             return inputs.includes('leave');
         };
         expect(await moves([], false)).toBe(false);
+        expect(await moves([{ ...guard, inCombat: false }], false)).toBe(false);
         expect(await moves([guard], true)).toBe(false);
         expect(await moves([guard], false)).toBe(true);
     });

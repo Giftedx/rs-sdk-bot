@@ -302,8 +302,8 @@ export async function safeEscapeCombat(s: Session | null | undefined, opts: Safe
         || (inWildy && (n.distance ?? 99) <= 8));
     const fought = !!p.combat?.inCombat || recentHit;
     // Poison and a trap take Hitpoints too, and no teleport helps against them. So low Hitpoints count as a danger only
-    // with an NPC near that can attack, and not after a poison hit.
-    const lowFight = p.hp * 2 < p.maxHp && near.length > 0 && !hpFloorOf(s)?.poisonHit();
+    // with an NPC near that fights, and not after a poison hit.
+    const lowFight = p.hp * 2 < p.maxHp && near.some((n: any) => n.inCombat) && !hpFloorOf(s)?.poisonHit();
     const why = attacker ? 'attacker near'
         : !fought ? null
         : inWildy || p.combat?.targetType === 'player' ? 'fight with players near'

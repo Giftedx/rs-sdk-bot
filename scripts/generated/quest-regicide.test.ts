@@ -9,7 +9,7 @@ import { borrowSession } from '../ironman-live-run/plan-row-live';
 import { BRIDGE_SHOT_TICKS, ORB_FURNACE_DONE_RE, orbFurnaceDone } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { selectQuestFood } from '../../packages/core/src/sustain';
-import { legFrom, REGICIDE_RESERVED_FOOD, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
+import { legFrom, tirannwnArea } from '../../packages/workers/src/quest/regicide-place';
 import {
     LEG,
     REGICIDE_CATAPULT_POST_TELEPORT_TICKS,
@@ -172,9 +172,8 @@ describe('Regicide cooked rabbit', () => {
     const food = resolveQuestFood(REGICIDE_FOOD);
 
     test('the sustain eats a shark, not the rabbit for the lazy guard', () => {
-        expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(3228);
-        expect(selectQuestFood(state, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })?.item.id).toBe(385);
-        expect(selectQuestFood({ ...state, inventory: [item(3228, 0)] }, { food, eatAt: 45, reserved: REGICIDE_RESERVED_FOOD })).toBeNull();
+        expect(selectQuestFood(state, { food, eatAt: 45 })?.item.id).toBe(385);
+        expect(selectQuestFood({ ...state, inventory: [item(3228, 0)] }, { food, eatAt: 45 })).toBeNull();
     });
 
     test('the Falador bank gives its cooked rabbit even when the pack holds a raw one', () => {

@@ -30,7 +30,7 @@ import { crossSpikeGrid, passGrid } from '../../packages/workers/src/quest/upass
 import { BRIDGE_SHOT_TICKS, ROPE_MISS_RE, shootBridge } from '../../packages/workers/src/quest/upass-bow';
 import { crossPassTraps } from '../../packages/workers/src/quest/upass-traps';
 import { passStep, passTakes, type PassStep } from '../../packages/workers/src/quest/upass-resume';
-import { byStill, legFrom, pitTop, REGICIDE_RESERVED_FOOD, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
+import { byStill, legFrom, pitTop, regicidePart, STILL_COAL, tirannwnArea, type RegicidePart } from '../../packages/workers/src/quest/regicide-place';
 
 const ITEM = { summons: 3206, message: 3207, pendant: 3208, sulphur: 3209, limestone: 3211, quicklime: 3213, limeDust: 3214,
     sulphurDust: 3215, barrel: 3216, lid: 3218, fused: 3219, tar: 3220, naphtha: 3221, mixS: 3222, mixQ: 3223, cloth: 3224,
@@ -101,7 +101,7 @@ export const REGICIDE_CATAPULT_POST_TELEPORT_TICKS = 4;
 export const QUICKLIME_RESERVE = 45 + 8 + 1;
 export function returnMeals(hp: number, pack: readonly {id: number; count: number}[], bank: Record<number, number>, target = RETURN_SUPPLY) {
     // Supply counts every meal the eater takes, cakes and bread included. The bank refill keeps the fish list.
-    const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD), REGICIDE_RESERVED_FOOD);
+    const supply = hp + totalAvailableHeal(pack, resolveQuestFood(REGICIDE_FOOD));
     let short = target - supply, free = 28 - pack.length - 5;
     const requests: { id: number; amount: number }[] = [];
     for (const id of REGICIDE_FOOD) {
@@ -169,7 +169,7 @@ const PART_BLOCK = (part: RegicidePart, r: number): string => ({
     castle: 'start', 'pass 1': 'start', 'tirannwn 1': r >= 8 ? 't8' : 'tir1', falador: 'falador', 'pass 2': r === 12 ? 'home' : 'up2', 'tirannwn 2': 'tir2', home: 'home',
 })[part];
 
-const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...REGICIDE_FOOD], reservedFood: REGICIDE_RESERVED_FOOD, burst: true });
+const q = await openQuest({ cap: 12000, eatAt: EAT_AT, food: [...REGICIDE_FOOD], burst: true });
 const START = q.stageName('RG_FROM', STAGES);
 // The journal stage of a jN start, else 0; done(n): the journal shows stage n reached.
 const R = START.startsWith('j') ? Number(START.slice(1)) : 0;
@@ -385,7 +385,7 @@ try {
                     // With more than one arrow held the unlit arrow needs a free slot (upass_bridge.rs2 make_clotharrow:14):
                     // eat one meal, or at full HP drop one.
                     if (q.inv().length >= 28 && q.cnt(ITEM.arrow) > 1) {
-                        const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999, reserved: REGICIDE_RESERVED_FOOD });
+                        const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt: 999 });
                         const before = q.inv().length;
                         if (meal) await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
                         else {
@@ -816,7 +816,7 @@ try {
     if (from('falador') || (part === 'pass 2' && R === 11 && z() < 4000 && x() > 2556)) {
         const supply = () => returnMeals(q.hp(), q.inv(), {}).supply;
         const eat = async (eatAt: number) => {
-            const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt, reserved: REGICIDE_RESERVED_FOOD });
+            const meal = selectQuestFood(q.st(), { food: [...q.food], eatAt });
             if (!meal) return false;
             const before = q.hp();
             await q.s.direct({ type: 'useInventoryItem', slot: meal.item.slot, optionIndex: meal.opIndex, reason: 'SDK' });
