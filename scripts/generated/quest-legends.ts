@@ -49,6 +49,7 @@ import {
     legendsCaveDepth,
     legendsCaveEscapeStep,
     legendsKitHeld,
+    legendsOrbSpell,
     legendsJournalEntry,
     legendsJournalStage,
     legendsBoulderApproachWaypoints,
@@ -1002,7 +1003,11 @@ try {
             await beltNorth('out C');
             await dropIds([ITEM.bull, ITEM.reed, ITEM.logs]);
             if (!SOLO) await meet('C');
-            else await (await loadPrep()).soloSwapC(q as any);
+            else {
+                const prep = await loadPrep();
+                if (AT >= 15) await prep.soloOrbForCaves(q as any);
+                await prep.soloSwapC(q as any);
+            }
         }
         if (!kitHeld || [ITEM.vialWater, ITEM.weedSol, ITEM.ardrigalSol, ITEM.bravery].some(q.has)) await drinkBravery(kitHeld);
         await beltSouth('in C');
@@ -1017,10 +1022,11 @@ try {
         }
         if (depth < 6) {
             await walk('magic gate', { x: 2763, z: 9312 }, 0);
+            const orbSpell = legendsOrbSpell(q.cnt, q.s.sdk.getSkill('Magic')?.level ?? 1)?.spell ?? 'magic:water_orb';
             await must('magic gate', drive('magic gate', [], () => z() >= 9320 && !open(), 40, () => {
                 // The SDK has no spell-on-loc action: OPLOCT is x, z, loc id, spell component (Client.ts TGT_LOC).
                 const c: any = (q.s as any).client, g = LOC.magicGate;
-                c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId('magic:water_orb')); c.flush?.();
+                c.writeOpcode(ClientProt.OPLOCT); c.out.p2(g.x); c.out.p2(g.z); c.out.p2(g.id); c.out.p2(componentId(orbSpell)); c.flush?.();
             }, 12));
             q.milestone('magic gate');
         }
