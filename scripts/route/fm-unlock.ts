@@ -9,8 +9,9 @@
 // waited for a respawn. So the row can leave six in the pack (FM_UNLOCK_SPARE_LOGS) and end with the pack of the next rows
 // at the Draynor bank (FM_UNLOCK_KEEP). FM_UNLOCK_WATERFALL=1 goes on to Ned and Betty for the rope and the earth runes of
 // Waterfall Quest, on the way to Doric's clay (quest/passing-stops.ts waterfallKitStop), and FM_UNLOCK_CHEESE=1 takes the
-// cheese of Witch's House there too. The sweep of Doric's Quest goes to a bank with fewer than 14 free slots, so the bread is
-// not on the list: with it the cheese was the fifteenth item, and the two sweeps cost 300 ticks more (hosted run 51767230945).
+// cheese of Witch's House there too. The cheese is the fifteenth item of the pack, and with fewer than 14 free slots the sweep
+// of Doric's Quest banks the rope, which costs 288 ticks up to the end of Waterfall Quest (hosted run 51767230945). The bread
+// stays on the list: that sweep fetches a loaf that is in the bank (hosted run 51767738317).
 // The four logs on the top floor of Lumbridge Castle do not help: the stairs cost 65 ticks and four chopped logs 57 (hosted run
 // 51753653882).
 // Bench: extra:fm-30-kitchen-spare beside extra:fm-30-kitchen-plain, extra:sweep-doric-row-carry beside

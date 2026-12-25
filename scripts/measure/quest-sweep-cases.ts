@@ -34,7 +34,7 @@ const KITCHEN_PACK = [...[1351, 590, 303, 2309, 1265, 1205, 1277, 1171, 841, 946
 const AMULET_WORN = { id: 552, count: 1, slot: 2 }, GLOVES_WORN = { id: 1059, count: 1, slot: 9 }, SWORD_WORN = { id: 1277, count: 1, slot: 3 };
 const LOGS_OF = (count: number) => Array.from({ length: count }, () => ({ id: 1511, count: 1 }));
 // The settings of fm-30-unlock for the six logs of Tree Gnome Village and the pack of the next rows (route/fm-unlock.ts).
-const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,1277';
+const FM_CARRY = 'FM_UNLOCK_SPARE_LOGS=6 FM_UNLOCK_KEEP=946,1265,1511,555,556,557,995,2309,1277';
 // The Waterfall row of the plan: the tomato of Big Chompy Bird Hunting, the cheese of Witch's House, a live record of Betty's
 // earth runes (QUEST_SWEEP_STRICT_SOURCES counts a shop only with an open record of the world), then the quest by two boats.
 const WATERFALL_ERRANDS = ['scripts/aio-skiller.ts foraging spawn 1982 1 TICKS=400 NEAR=3087,3261,0', 'scripts/aio-skiller.ts foraging spawn 1985 1 TICKS=800',
