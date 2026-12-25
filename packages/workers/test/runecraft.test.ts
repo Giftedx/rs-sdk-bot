@@ -2,21 +2,11 @@
 import { beforeAll, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { combatLevel, deadly, type Hunter } from '../../core/src/danger';
 import { loadPathfinding } from '../../core/src/pathcache';
 import { expandPath, walkPath, type PathDeps, type PathPoint } from '../../core/src/walk';
 import * as walking from '../../core/src/walk';
 import { parseJm2 } from '../../knowledge/src/jm2';
-import { runeBankCraftFixture } from '../../practice/src/rune-bank-craft-proof';
-import { runeCohortAssetsPreserved } from '../../practice/src/rune-carrier-stage-proof';
-import {
-    runeContinuationHelpers,
-    runeContinuationVarpDifferences,
-    runeMeasurementBankedOutput,
-} from '../../practice/src/rune-continuation-proof';
-import { parsePracticeSave } from '../../../scripts/measure/fleet-player-save';
 import { initPathfinding } from '../../../vendor/rs-sdk/sdk/pathfinding';
-import { createSaveData } from '../../../vendor/rs-sdk/sdk/test/utils/save-generator';
 import type { BotWorldState } from '../../../vendor/rs-sdk/sdk/types';
 import * as rsmod from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
 import { CollisionType } from '../../../vendor/rs-sdk/server/vendor/rsmod-pathfinder';
@@ -268,18 +258,6 @@ test('entry observer preserves blocking UI and feedback but excludes stale messa
     });
     expect(JSON.stringify(state)).toBe(before);
     expect(runeEntrySnapshot(null, 90, 286)).toMatchObject({ dialog: null, modalOpen: null, opFeedback: null, messages: [] });
-});
-
-test('ladder fixture uses the consumer combat baseline and retains starter Runecraft stock', () => {
-    expect(runeBankCraftFixture.skills).toEqual({ Attack: 47, Hitpoints: 33, Runecraft: 1 });
-    expect(runeBankCraftFixture.varps[63]).toBe(6);
-    expect(runeBankCraftFixture.bank).toEqual([{ id: 1436, count: 30 }, { id: 556, count: 25 }, { id: 1438, count: 1 }, { id: 1448, count: 1 }]);
-    expect(runeBankCraftFixture.inventory).toEqual([{ id: 556, count: 5 }]);
-    const skills = Object.fromEntries(Object.entries(runeBankCraftFixture.skills).map(([name, level]) => [name.toLowerCase(), level]));
-    const bear: Hunter = { name: 'Bear', combat: 19, mode: 'cowardly', reach: 13, spawns: [{ x: 2979, z: 3501, level: 0 }] };
-    expect(deadly(bear, combatLevel({}), 10)).toBe(true);
-    expect(combatLevel(skills)).toBe(24);
-    expect(deadly(bear, combatLevel(skills), skills.hitpoints!)).toBe(false);
 });
 
 const ledger = (o: Partial<RuneBankLedger> = {}): RuneBankLedger => ({ essence0: 30, essence: 0, air0: 30, air: 60, consumed: 30, crafted: 30, ...o });
@@ -1555,24 +1533,6 @@ test('tower and Lumbridge staging entries approach the bank west of the jail gua
     for (const p of [{ worldX: 3094, worldZ: 3491, level: 0 }, { worldX: 3050, worldZ: 3442, level: 0 }, { worldX: 3113, worldZ: 9555, level: 0 }, { worldX: 3109, worldZ: 3167, level: 1 }])
         expect(runeStageBankApproach(p)).toEqual([]);
 });
-test('cohort assets accept omitted empty fixture equipment but reject item or equipment changes', () => {
-    const before = parsePracticeSave(createSaveData({ bank: [{ id: 1436, count: 469 }, { id: 995, count: 4321 }, { id: 590, count: 1 }] }));
-    expect(before.inventories[94]).toBeUndefined();
-    for (const moved of [0, 162]) {
-        const after = structuredClone(before); after.inventories[93] = []; after.inventories[94] = []; after.inventories[95]![0]!.count -= moved;
-        expect(runeCohortAssetsPreserved(before, after, -moved)).toBe(true);
-        const lost = structuredClone(after); lost.inventories[95]![1]!.count--;
-        expect(runeCohortAssetsPreserved(before, lost, -moved)).toBe(false);
-        const extra = structuredClone(after); extra.inventories[94] = [{ slot: 2, id: 552, count: 1 }];
-        expect(runeCohortAssetsPreserved(before, extra, -moved)).toBe(false);
-    }
-    const worn = parsePracticeSave(createSaveData({ equipment: [{ slot: 2, id: 552, count: 1 }] }));
-    expect(runeCohortAssetsPreserved(worn, structuredClone(worn), 0)).toBe(true);
-    const banked = structuredClone(worn); banked.inventories[94] = []; banked.inventories[95] = [{ slot: 0, id: 552, count: 1 }];
-    expect(runeCohortAssetsPreserved(worn, banked, 0)).toBe(false);
-    const shifted = structuredClone(worn); shifted.inventories[94]![0]!.slot = 3;
-    expect(runeCohortAssetsPreserved(worn, shifted, 0)).toBe(false);
-});
 test('observed skull-room entry exits upward before surface staging with only the finite reserve', async () => {
     const shortfall = runeCarrierShortfall([{ id: 1436, count: 243 }, { id: 1446, count: 1 }]);
     const required = runeStageRequirement('existing-cohort', [shortfall]);
@@ -2260,33 +2220,6 @@ test.concurrent('pipeline opening preserves unrelated dialogs and stops on refus
     }));
 }, 20_000);
 
-test('saved measurement rejects moving otherwise conserved output from bank to backpack', () => {
-    const before = { inventories: { 93: [], 95: [{ slot: 0, id: 559, count: 12522 }] } }, after = { inventories: { 93: [] as { slot: number; id: number; count: number }[], 95: [{ slot: 0, id: 559, count: 13494 }] } };
-    expect(runeMeasurementBankedOutput(before, after, 972)).toBe(true);
-    const mutated = structuredClone(after); mutated.inventories[95][0]!.count -= 972; mutated.inventories[93].push({ slot: 0, id: 559, count: 972 });
-    const total = (s: typeof after) => Object.values(s.inventories).flat().reduce((n, i) => n + i.count, 0);
-    expect(total(mutated)).toBe(total(after));
-    expect(runeMeasurementBankedOutput(before, mutated, 972)).toBe(false);
-    expect(runeMeasurementBankedOutput(before, after, 973)).toBe(false);
-});
-test('continuation reconciles dense and sparse lifecycle varps without accepting quest or unexplained changes', () => {
-    const before = { version: 6, vars: Object.fromEntries(Array.from({ length: 309 }, (_, id) => [id, id === 63 ? 6 : id === 281 ? 1000 : 0])) };
-    const after = { version: 10, vars: { 21: 1114112, 25: 16384, 63: 6, 101: 1, 134: 923, 166: 2, 168: 2, 169: 2, 275: 4294967295, 277: 4294967295, 281: 1000, 300: 1000, 346: 2, 367: 4294967295 } };
-    const refusal = { version: 10, vars: { ...after.vars, 134: 999, 4: 4294967295, 9: 4294967295, 13: 4294967295, 16: 4294967295, 28: 4294967295, 64: 4294967295, 181: 4294967295, 209: 4294967295 } };
-    expect(runeContinuationVarpDifferences(before, after, 'craft')).toEqual([]);
-    expect(runeContinuationVarpDifferences(after, refusal, 'refusal')).toEqual([]);
-    for (const [b, a, phase] of [[before, after, 'craft'], [after, refusal, 'refusal']] as const) {
-        for (const [id, value] of [[63, 5], [29, 1], [4, 12345], [21, 1114113], [101, 2], [300, 999], [134, 0], [390, 1]]) {
-            expect(runeContinuationVarpDifferences(b, { ...a, vars: { ...a.vars, [id!]: value! } }, phase).some(d => d.id === id)).toBe(true);
-        }
-    }
-    expect(runeContinuationVarpDifferences({ ...after, vars: { ...after.vars, 4: 12345 } }, refusal, 'refusal').some(d => d.id === 4)).toBe(true);
-    const falador = { ...after, vars: { ...after.vars, 21: 1118208, 24: 2148532224 } };
-    expect(runeContinuationVarpDifferences(before, falador, 'craft', 'falador-bank')).toEqual([]);
-    expect(runeContinuationVarpDifferences(before, falador, 'craft').map(d => d.id)).toEqual([21, 24]);
-    for (const [id, value] of [[63, 5], [21, 1118209], [24, 2148532225]]) expect(runeContinuationVarpDifferences(before, { ...falador, vars: { ...falador.vars, [id!]: value! } }, 'craft', 'falador-bank').some(d => d.id === id)).toBe(true);
-});
-
 async function bankApproach(mode: 'far' | 'near' | 'cancel') {
     const code = `
     import {mock} from 'bun:test';
@@ -2339,6 +2272,13 @@ test.concurrent('measurement allocates only full packs on an existing99 while no
     expect(r.errors).toHaveLength(5); expect(r.errors.every((e: string) => e !== 'accepted')).toBe(true);
 }, 20_000);
 
+// The retained helpers of a body continuation: x, z, essence in the pack, essence in the bank.
+const CONTINUATION_HELPERS = [
+    [2523, 4833, 27, 6495], [2523, 4833, 27, 108], [3050, 3442, 27, 108], [3061, 3425, 27, 108],
+    [3071, 3421, 27, 108], [3086, 3455, 27, 108], [3084, 3466, 27, 108], [3094, 3491, 27, 108],
+    [3092, 3495, 0, 135], [3084, 3464, 0, 135], [3077, 3452, 0, 135], [3069, 3431, 0, 135],
+    [3058, 3429, 0, 135], [2523, 4833, 27, 135], [2523, 4833, 27, 135], [2523, 4833, 27, 135],
+] as const;
 async function continuationCase(measurePacks?: number, craftAfter = 'inventory') {
     const code = `
     import {mock} from 'bun:test';
@@ -2346,7 +2286,7 @@ async function continuationCase(measurePacks?: number, craftAfter = 'inventory')
     let tick=0,stopped=false,xp=${measurePacks === undefined ? 793125 : 998625},starterCalls=0,swaps=0,bankFailure=false;
     const options=${JSON.stringify({ measurePacks, craftAfter })};let craftCalls=0;
     const sum=(a,id)=>a.pack[id]??0;
-    const fixtures=${JSON.stringify(runeContinuationHelpers)};
+    const fixtures=${JSON.stringify(CONTINUATION_HELPERS)};
     const actor=(i)=>({name:'retained'+i,pack:i?{1446:1,...(fixtures[i-1][2]?{1436:fixtures[i-1][2]}:{})}:{559:9234},bank:i?{1436:fixtures[i-1][3],...(i===2?{1446:1}:{})}:{995:500,559:7},position:i&&fixtures[i-1][1]<4800?'bank-route':'altar',
      tick:()=>tick,bot:{dismissBlockingUI:async()=>({success:true})},
      sdk:{getInventory(){return Object.entries(this.owner.pack).filter(([,n])=>n).map(([id,count])=>({id:+id,count}));},getEquipment:()=>[],getSkillXp:()=>xp,getSkill:n=>({baseLevel:n==='Runecraft'?(xp>=998458?99:95):10,level:10}),getState(){return {player:{worldX:2523,worldZ:4833,level:0},nearbyLocs:[{id:2483,x:2521,z:4840}]};}},

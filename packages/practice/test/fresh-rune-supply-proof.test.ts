@@ -1,12 +1,20 @@
 import {expect,test} from 'bun:test';
 import {freshRuneSupplyChecks} from '../src/fresh-rune-supply-proof';
 import * as proof from '../src/fresh-rune-supply-proof';
+import {localPracticeProfile} from '../src/register-proof-account';
 import {mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {readPracticeSave} from '../../../scripts/measure/fleet-player-save';
 import { FREE_FLOOR_GB, PRACTICE_STARTUP_GB } from '../../core/src/memory';
+
+test('only a profile of the default local engine can register a fixture account',()=>{
+ const profile=(server:string,end='\n')=>['BOT_USERNAME=fixture',`SERVER=${server}`,'GATEWAY_URL=ws://localhost:7780',''].join(end);
+ for(const end of ['\n','\r\n'])expect(localPracticeProfile(profile('localhost:8888',end))).toBe(true);
+ for(const server of ['localhost:8889','localhost:88880','127.0.0.1:8888','http://localhost:8888','rs-sdk-demo.fly.dev',''])expect(localPracticeProfile(profile(server)),server).toBe(false);
+ expect(localPracticeProfile('# SERVER=localhost:8888\n')).toBe(false);
+});
 
 // flairx60g01's retained failure: no action was sent and no game contents changed.
 // Historical regression uses the recorded logout clock28. New native evidence

@@ -62,8 +62,8 @@ test('the connection label reads CONNECTING only before the first state and in t
   return visible.textContent;
  };
  expect(label(null,0,2000)).toBe('CONNECTING');
- expect(label(null,0,20000)).toBe('FROZEN');
- expect(label({},Date.now()-60000,2000)).toBe('FROZEN');
+ expect(label(null,0,20000)).toBe('NO CONNECTION');
+ expect(label({},Date.now()-60000,2000)).toBe('NO NEW DATA FOR 60 s');
 });
 
 test('motion uses the tokens, and reduced motion turns it off',()=>{

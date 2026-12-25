@@ -1,12 +1,10 @@
 // Skiller, fighter, boss, market, logistics, guard, same-job, and progression bench cases.
 import { readFileSync } from 'node:fs';
-import { agilityFixturePreset } from '../../packages/practice/src/agility-order-proof';
-import { firemakingFixture } from '../../packages/practice/src/firemaking-order-proof';
 import { PRESETS, type SaveConfig } from '../../packages/practice/src/presets';
 import { ATTACK_SPECIALIST_KIT } from '../../packages/workers/src/logistics';
 import { carrierAltar, type CarrierAltarName } from '../../packages/workers/src/runecraft';
 import { planProgressiveSkiller } from '../aio-skiller';
-import { levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
+import { agilityFixturePreset, FIREMAKING_ORDER_PRESET, levelsBeforeRoute, loggedOutOnce, ok, skiller, wears } from './bench-case-helpers';
 import type { BenchCase } from './bench-case-types';
 
 /** HaggisIron's stacked errands from plan row 31: case key, item id, count, host step start x and z. */
@@ -73,6 +71,8 @@ export const BENCH_JOB_FILES: Record<string, unknown> = {
 
 /** The combat skills of an Iron Man run at its herb row: combat 113, above the limit of the cave's jogres. */
 const PURSE_SKILLS = { Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 99, Agility: 99 } as const;
+/** Law, air, fire and water runes for one Varrock or Falador Teleport out of the cave. */
+const PURSE_EXIT_RUNES = [{ id: 563, count: 1 }, { id: 556, count: 3 }, { id: 554, count: 1 }, { id: 555, count: 1 }];
 /** Combat 100: the jogres hunt this player. */
 const PURSE_LOW_COMBAT = { Attack: 82, Strength: 80, Defence: 85, Hitpoints: 85, Prayer: 43, Agility: 70 } as const;
 
@@ -445,7 +445,7 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
     skiller('cooking', 'wine', 'fresh_lumbridge', ['99', '80'], { pass: s => ok(s) || (/WINE_ORDER_RESULT/.test(s) && !/^RESULT fail/m.test(s)), presetConfig: { position: { x: 3092, z: 3243, level: 0 }, bank: [{ id: 1995, count: 150 }], inventory: [{ id: 1996, count: 600 }] } }),
     skiller('cooking', 'batch', 'cook_food_catherby', ['cooking_generic_lobster', 'range', '10', '400']),
     skiller('woodcutting', 'edgeville', 'fresh_lumbridge', ['STALL_TICKS=0'], { presetConfig: { position: { x: 3094, z: 3491, level: 0 }, skills: { Attack: 67, Strength: 25, Defence: 24, Hitpoints: 52, Woodcutting: 15 }, inventory: Array.from({ length: 8 }, () => ({ id: 385, count: 1 })), bank: [{ id: 1351, count: 1 }, { id: 1521, count: 5 }, { id: 995, count: 216372 }] } }),
-    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=15', 'LOG=normal', 'TOOL_BUDGET=0', 'CASH_RESERVE=0', 'CAP=2000', 'MAX_LOGS=2'], { presetConfig: firemakingFixture('entry') }),
+    skiller('firemaking', 'order', 'fresh_lumbridge', ['TARGET_LEVEL=15', 'LOG=normal', 'TOOL_BUDGET=0', 'CASH_RESERVE=0', 'CAP=2000', 'MAX_LOGS=2'], { presetConfig: FIREMAKING_ORDER_PRESET }),
     { key: 'skiller:firemaking:line', script: 'scripts/aio-skiller.ts', preset: 'fresh_lumbridge', scriptArgs: ['firemaking', 'line', '{bot:b}', '{bot:c}', 'TARGET_LEVEL=62', 'CAP=1500'], pass: ok, timeoutMs: 600_000,
       presetConfig: { position: { x: 3092, z: 3243, level: 0 }, varps: { 173: 1 }, inventory: [{ id: 590, count: 1 }] },
       companions: [
@@ -1729,13 +1729,26 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: (s: string) => ok(s) && Number(/^RESULT ok herb-purse .*"xpPerTick":([\d.]+)/m.exec(s)?.[1] ?? 0) >= 57, output: /RESULT .*"ticks":(\d+)/,
       presetConfig: { position: { x: 2831, z: 9520, level: 0 }, skills: { ...skills, Herblore: 70 }, varps: { 80: 4, 175: 12 },
         equipment: [{ id: 1333, count: 1, slot: 3 }], inventory: [] } })),
-    // The whole way with a full pack: from the Ardougne bank, and from the Legends' Guild, where the row before it ends.
-    // The second case is the whole row, Herblore 70 to 99.
+    // The whole way with a full pack: from the Ardougne bank, and from the Legends' Guild, where the row before it ends,
+    // with the teleport out of the cave. The second case is the whole row, Herblore 70 to 99.
     ...([['travel', 2655, 3283, 71, 3000], ['legends', 2728, 3348, 99, 20_000]] as const).map(([name, x, z, level, cap]): BenchCase => ({
       key: `extra:herb-purse-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: [`TARGET_LEVEL=${level}`, `CAP=${cap}`], timeoutMs: 900_000,
       pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
       presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: 12 },
-        inventory: Array.from({ length: 28 }, () => ({ id: 1511, count: 1 })), bank: [{ id: 995, count: 25_000 }] },
+        inventory: Array.from({ length: 28 }, () => ({ id: 1511, count: 1 })), bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
+    })),
+    // The starts of a run that stopped on the way: at the wall with purses in the pack, in the cave with a full pack, at the
+    // Brimhaven boat, and in the cave at the Rogue's Purse stage of Jungle Potion.
+    ...([
+      ['wall', 2869, 9517, 12, [...[1533, 1533, 1534, 1533, 1534].map(id => ({ id, count: 1 })), { id: 995, count: 30 }, ...PURSE_EXIT_RUNES]],
+      ['full', 2831, 9520, 12, [...Array.from({ length: 27 }, () => ({ id: 1511, count: 1 })), { id: 995, count: 60 }]],
+      ['boat', 2772, 3225, 12, [{ id: 995, count: 30 }]],
+      ['stage', 2831, 9520, 9, []],
+    ] as const).map(([name, x, z, stage, inventory]): BenchCase => ({
+      key: `extra:herb-purse-from-${name}`, script: 'scripts/route/herb-purse.ts', preset: 'fresh_lumbridge', scriptArgs: ['71', 'CAP=3000', 'EXIT=falador'], timeoutMs: 240_000,
+      pass: (s: string) => ok(s) && /"stop":"target"/.test(s), output: /RESULT .*"ticks":(\d+)/,
+      presetConfig: { position: { x, z, level: 0 }, skills: { ...PURSE_SKILLS, Herblore: 70 }, varps: { 80: 4, 175: stage }, inventory: [...inventory],
+        bank: [{ id: 995, count: 25_000 }, ...PURSE_EXIT_RUNES] },
     })),
     // A troll task from Chaeldar with no law runes, as live NotHaggis had it: the camp is reached on foot from Burthorpe.
     // The target is above the XP of the task, so the way back to a master is part of the ticks.

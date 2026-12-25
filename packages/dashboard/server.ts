@@ -19,7 +19,7 @@ import { clients, startStateBackground } from './server/state';
 import { startHiscoresRefresh, startWorldFeed } from './server/world';
 
 // A task that Windows starts at the logon runs below normal, and its children inherit that. A state build then takes
-// 2,000 ms in place of 156 ms on a busy PC, and the page says FROZEN.
+// 2,000 ms in place of 156 ms on a busy PC, and the page says that no new data comes.
 ensureLiveProcessPriority();
 
 // Bind first: a second start that loses the port exits before it opens a world-feed socket or reads the hiscores and

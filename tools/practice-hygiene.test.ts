@@ -34,7 +34,7 @@ test('a stop file goes only for a generated fixture account with plain test text
  // Owner text on a fixture-pattern name stays: only a proof-generated first string goes.
  for(const [n,t] of [['stop-flrngxtry01','Owner stops this isolated qualification fixture because the run is obsolete'],['stop-flrcxf4g00','Root ends obsolete private PR163 proof'],['stop-flprocxtd001','Practice route defect: already at target'],['stop-fb1x28k11','native fixture allocation mismatch; stop owned test']])
   expect(classify(n!,true,t!,old,now,named)).toBeNull();
- for(const [n,t] of [['stop-flcowx14g34','cow-progress-order proof stop F:\\x'],['stop-flrcvx070j16','native recovery proof stop 12 id'],['stop-flrcvx0a1f16','native completed stop id']])
+ for(const [n,t] of [['stop-flrcvx070j16','native recovery proof stop 12 id'],['stop-flrcvx0a1f16','native completed stop id']])
   expect(classify(n!,true,t!,old,now,named)).toBe('fixture-stop');
 });
 

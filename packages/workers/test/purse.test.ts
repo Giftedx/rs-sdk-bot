@@ -96,8 +96,9 @@ test('purses count as free slots, and the wall follows the combat level', () => 
 });
 
 test('the target and the cap come from the arguments or the environment', () => {
-    expect(parsePurseArgs([], {})).toEqual({ level: 99, cap: 20_000 });
-    expect(parsePurseArgs(['71', 'CAP=2500'], {})).toEqual({ level: 71, cap: 2500 });
-    expect(parsePurseArgs(['TARGET_LEVEL=80'], { TARGET_LEVEL: '90', CAP: '9000' })).toEqual({ level: 80, cap: 9000 });
+    expect(parsePurseArgs([], {})).toEqual({ level: 99, cap: 20_000, exits: ['varrock', 'falador'] });
+    expect(parsePurseArgs(['71', 'CAP=2500', 'EXIT=falador'], {})).toEqual({ level: 71, cap: 2500, exits: ['falador', 'varrock'] });
+    expect(parsePurseArgs(['TARGET_LEVEL=80'], { TARGET_LEVEL: '90', CAP: '9000', EXIT: 'walk' })).toEqual({ level: 80, cap: 9000, exits: [] });
     expect(() => parsePurseArgs(['3'], {})).toThrow('level 4..99');
+    expect(() => parsePurseArgs(['EXIT=camelot'], {})).toThrow('EXIT varrock');
 });
