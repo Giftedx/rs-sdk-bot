@@ -53,6 +53,16 @@ async function answerTravelDialog(
     }
 }
 
+type Spot = { x: number; z: number; level: number };
+const onTileOf = (pos: Spot | null, npc: any): pos is Spot => !!pos && pos.x === (npc.tileX ?? npc.x) && pos.z === (npc.tileZ ?? npc.z) && npc.size === 1;
+/** A tile beside `pos` with no wall between the two, the one nearest `to` first. */
+function clearSide(s: Walker, here: () => Spot | null, pos: Spot, to?: { x: number; z: number }): Spot | undefined {
+    const step = clientStep(s.client, here), off = (a: Spot) => to ? cheb(to, { worldX: a.x, worldZ: a.z }) : 0;
+    return [{ ...pos, x: pos.x + 1 }, { ...pos, x: pos.x - 1 }, { ...pos, z: pos.z + 1 }, { ...pos, z: pos.z - 1 }]
+        .sort((a, b) => off(a) - off(b))
+        .find(side => step?.(pos, side) && step(side, pos));
+}
+
 async function travelNpcButtonLeg(
     s: Walker,
     b: DirectBoat,
@@ -107,11 +117,9 @@ async function travelNpcButtonLeg(
                 const current = st()?.nearbyNpcs?.find((n: any) => n.index === npc.index);
                 if (!current || current.id !== npc.id || current.name !== npc.name) return fail('precondition', 'travel NPC changed');
                 sidestep = undefined;
-                if (pos && pos.x === (current.tileX ?? current.x) && pos.z === (current.tileZ ?? current.z) && current.size === 1) {
+                if (onTileOf(pos, current)) {
                     if (stepAt >= 0) return fail('precondition', 'travel NPC still on landing tile');
-                    const step = clientStep(s.client, here);
-                    sidestep = [{ ...pos, x: pos.x + 1 }, { ...pos, x: pos.x - 1 }, { ...pos, z: pos.z + 1 }, { ...pos, z: pos.z - 1 }]
-                        .find(to => step?.(pos, to) && step(to, pos));
+                    sidestep = clearSide(s, here, pos);
                     if (!sidestep) return fail('precondition', 'no clear side beside travel NPC');
                     stepAt = i;
                     await b.direct({ type: 'walkTo', x: sidestep.x, z: sidestep.z, running: false, reason: 'SDK' });
@@ -398,7 +406,18 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
         if (!npc) return fail('precondition', `no ${run.npc} in sight`);
         if (run.button) return travelNpcButtonLeg(s, b, t, run, npc, start, stop, st, here, fail);
         const norm = (x: string) => x.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-        await b.direct({ type: 'interactNpc', npcIndex: npc.index, optionIndex: run.op, reason: 'SDK' });
+        // From the NPC's own tile the server cannot start the talk. Each tick it tries one step in a random direction
+        // (engine Player.ts pathToPathingTarget), and a wall can refuse it. A prayer click in that time cancels the talk
+        // (prayer scripts, p_clearpendingaction). The edge of the toll gate starts on the guard's tile.
+        const talkTo = async (n: any) => {
+            const pos = here(), side = onTileOf(pos, n) ? clearSide(s, here, pos, t.to) : undefined;
+            if (side) {
+                await b.direct({ type: 'walkTo', x: side.x, z: side.z, running: false, reason: 'SDK' });
+                await waitUntil(s, () => stop() || !onTileOf(here(), n), { timeoutTicks: 3 });
+            }
+            if (!stop()) await b.direct({ type: 'interactNpc', npcIndex: n.index, optionIndex: run.op, reason: 'SDK' });
+        };
+        await talkTo(npc);
         let sawDialog = false;
         let lastDispatchTick = 0;
         let dispatches = 1;
@@ -422,7 +441,7 @@ export async function travelLeg(s: Walker, leg: TravelLeg, opts: WalkOptions): P
                 if (!moved) {
                     const freshNpc = travelNpc<any>(st()?.nearbyNpcs ?? [], run, t.from);
                     if (freshNpc) {
-                        await b.direct({ type: 'interactNpc', npcIndex: freshNpc.index, optionIndex: run.op, reason: 'SDK' });
+                        await talkTo(freshNpc);
                         lastDispatchTick = i;
                         dispatches++;
                     }
