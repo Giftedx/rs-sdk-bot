@@ -11,7 +11,7 @@ import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
 import { FAR_WALK_TILES, sessionWalker, walkPath, walkRoute, type PathPoint } from '../../../core/src/walk';
-import { inSheepPen, SHEEP_PEN_GATE_ENTRY } from '../gather/foraging';
+import { GROUND_SHEARS, inSheepPen, SHEEP_PEN_GATE_ENTRY, takeGroundShears } from '../gather/foraging';
 import { gatherQuestItems, hettyTravelChecks, type HettyTravelDebit } from './items-order';
 import { LUMBRIDGE_KNIFE, takeLumbridgeKnife, takesLumbridgeKnife } from './helpers';
 import { questSpec } from './order';
@@ -236,7 +236,6 @@ const FRED_ONIONS_WEST = { x: 3188, z: 3268, tol: 1 };
 // routeBankFirst serves a route whose next quest is Sheep Shearer: from the mill the job picks the m49_51 ground
 // shears, walks to Draynor bank (rev 289 has no Lumbridge castle bank) and banks the starter kit, then completes the
 // quest and ends in the kitchen. The pack then holds the shears, the food and the axe, and room for 24 wool.
-const SHEARS_SPAWN = { x: 3152, z: 3306, id: 1735 };
 const BANK_FIRST_KEEP = new Set([1944, 1927, 1933, 1735, 2309, 315, 1351]);
 // routeUrhney (on top of routeBankFirst) serves a route whose Restless Ghost an earlier segment started with Father
 // Aereck (stage 1): from Draynor bank the job takes the Amulet of Ghostspeak from Father Urhney (stage 2,
@@ -466,14 +465,11 @@ export async function runQuestCookJob(
         };
         let kitBank: { before: CookJobSnapshot['bank']; after: CookJobSnapshot['bank']; generationBefore: number; generationAfter: number } | undefined;
         const pickShears = async () => {
-            const toShears = await walkPlanned(s, { x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, tol: 2 }, { deadline, stop: halt });
+            const toShears = await walkPlanned(s, { x: GROUND_SHEARS.x, z: GROUND_SHEARS.z, tol: 2 }, { deadline, stop: halt });
             guard();
             if (!toShears.ok) throw Error('Cook shears walk: ' + toShears.detail);
-            const held = sum(pack(), SHEARS_SPAWN.id);
-            const visible = () => !!s.sdk.getState()?.groundItems.some((i) => i.id === SHEARS_SPAWN.id && i.x === SHEARS_SPAWN.x && i.z === SHEARS_SPAWN.z);
-            if (!(await wait(visible, 60))) throw Error('Cook ground shears unavailable');
-            await s.direct({ type: 'pickupItem', x: SHEARS_SPAWN.x, z: SHEARS_SPAWN.z, itemId: SHEARS_SPAWN.id, reason: 'SDK' });
-            if (!(await wait(() => sum(pack(), SHEARS_SPAWN.id) === held + 1, 20))) throw Error('Cook shears pickup unobserved');
+            await takeGroundShears(s, halt);
+            guard();
         };
         const pickKnife = () => takeLumbridgeKnife(s, async (to) => {
             const near = await walkPlanned(s, to, { deadline, stop: halt });
@@ -593,7 +589,7 @@ export async function runQuestCookJob(
             const escapedAt = new Map<number, number>();
             while (wool() - start < PEN_WOOL) {
                 guard();
-                const shears = pack().find((i) => i.id === SHEARS_SPAWN.id);
+                const shears = pack().find((i) => i.id === GROUND_SHEARS.id);
                 if (!shears) throw Error('Cook pen shears missing');
                 const remaining = PEN_WOOL - (wool() - start);
                 const sheep = pickCookPenSheep(s.sdk.getState()?.nearbyNpcs, escapedAt, s.tick(), remaining);
@@ -742,7 +738,7 @@ export async function runQuestCookJob(
                 before,
                 after,
                 true,
-                [SHEARS_SPAWN.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])],
+                [GROUND_SHEARS.id, ...(westFirst ? Array<number>(PEN_WOOL).fill(WOOL) : [])],
                 routeUrhney ? [GHOST_AMULET] : [],
                 westFirst ? STARTER_FOOD : [],
                 wearPickaxe ? [BRONZE_PICKAXE] : [],

@@ -14,6 +14,7 @@ import { Glob } from 'bun';
 import { dirname, join, resolve, win32 } from 'node:path';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type TS from 'typescript';
+import { killTree } from '../packages/core/src/proc';
 import { TEST_SHARD_GB, cpuCapacity, floorGB, freeGB, unitsThatFit } from './heavy-admission';
 import { auditedBatch, completeBatch, groupWindowsBatch, WINDOWS_BATCH } from './windows-test-batch';
 
@@ -505,18 +506,52 @@ function shardProcessEnv(): NodeJS.ProcessEnv {
     return cachedDirectGit.bin ? { ...env, [pathKey]: cachedDirectGit.bin + ';' + pathVal } : env;
 }
 
+// A test process over its limit hangs: the longest file has a cap of 140 s (tools/test-budget.json). Its process tree
+// ends, its files run again alone, and the output names them. Without a limit the job ends at its own limit and names none.
+export const hangLimitMs = (files: number) => 240_000 + 12_000 * Math.max(0, files - 1);
+const PIPE_GRACE_MS = 5_000;
+
+/** Runs `cmd` with its output as text. It ends at `limitMs` (`hung`), and it does not wait for a program that a test left behind with the output pipe open (`held`). */
+export async function runLimited(cmd: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; limitMs: number; graceMs?: number }): Promise<{ code: number; output: string; hung: boolean; held: boolean }> {
+    const child = Bun.spawn(cmd, { cwd: opts.cwd, env: opts.env, stdout: 'pipe', stderr: 'pipe', windowsHide: true });
+    const parts: [string, string] = ['', ''];
+    const readers = [child.stdout, child.stderr].map(stream => stream.getReader());
+    const read = Promise.all(readers.map(async (reader, i) => {
+        const text = new TextDecoder();
+        for (let r = await reader.read(); !r.done; r = await reader.read()) parts[i] += text.decode(r.value, { stream: true });
+        parts[i] += text.decode();
+    }));
+    // `answer`, or `late` when it does not come within `ms`.
+    const within = async <T>(answer: Promise<T>, ms: number, late: T): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try { return await Promise.race([answer, new Promise<T>(done => { timer = setTimeout(done, ms, late); })]); } finally { clearTimeout(timer); }
+    };
+    const graceMs = opts.graceMs ?? PIPE_GRACE_MS;
+    let code = await within<number | null>(child.exited, opts.limitMs, null);
+    const hung = code === null;
+    if (hung) {
+        await killTree(child.pid);
+        code = await within<number | null>(child.exited, graceMs, null) || 1;
+    }
+    const held = await within(read.then(() => false), graceMs, true);
+    if (held) for (const reader of readers) void reader.cancel().catch(() => {});
+    return { code: code ?? 1, output: parts[0] + parts[1], hung, held };
+}
+
 async function runProcess(files: string[], isolated = false) {
     const junit = process.env.TEST_SHARDS_JUNIT;
     if (junit) mkdirSync(dirname(resolve(root, junit)), { recursive: true });
     const name = junit ? `${junit}-${process.pid}-${++runs}` : '';
     const t0 = performance.now();
     const runtime = process.env.WINDOWS_HEADLESS_TESTS === 'true' ? ['--no-install'] : [];
-    const child = Bun.spawn(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: shardProcessEnv(), stdout: 'pipe', stderr: 'pipe', windowsHide: true });
-    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const ran = await runLimited(['bun', ...runtime, 'test', ...(isolated ? ['--isolate'] : []), '--timeout', '20000', ...(junit ? ['--reporter=junit', `--reporter-outfile=${name}.xml`] : []), ...files.map(f => `./${f}`)], { cwd: root, env: shardProcessEnv(), limitMs: hangLimitMs(files.length) });
     // JUnit times leave out process start and imports: the process's wall time goes beside it (tools/test-times.ts).
     const elapsed = performance.now() - t0;
     if (junit) writeFileSync(resolve(root, `${name}.json`), JSON.stringify({ files, wallMs: isolated ? Math.ceil(elapsed) : Math.round(elapsed), ...(isolated && { isolated }) }));
-    const output = out + err;
+    const note = ran.hung ? `\ntest-shards: HUNG ${files.join(' ')}: no end after ${hangLimitMs(files.length) / 1000} s, so its process was stopped\n`
+        : ran.held ? `\ntest-shards: ${files.join(' ')} left a program that holds the output pipe\n` : '';
+    const code = ran.code, output = ran.output + note;
+    if (ran.hung) return { code, output, unknownFailure: true, unknownFailedFiles: files };
     if (isolated) {
         const xml = resolve(root, `${name}.xml`);
         if (code || !existsSync(xml) || !completeBatch(readFileSync(xml, 'utf8'))) {

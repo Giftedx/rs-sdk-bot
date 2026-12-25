@@ -553,7 +553,7 @@ export function buildQuestSweepCases(): BenchCase[] {
         ['85', 85, 7 << 20, 31],
         ['97', 97, 7 << 20, 31],
     ] as const).map(([name, stage, multi, bits]) => ({ key: `extra:sweep-routequest-resume-${name}`, script: 'scripts/aio-quester.ts',
-      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV],
+      preset: 'quest_routequest', timeoutMs: 900_000, scriptArgs: ['sweep', 'routequest', ...STRICT_SWEEP_CASE_ENV, 'IRONMAN_ELIGIBLE=1'],
       presetConfig: { ...PRESETS.quest_routequest!, varps: { ...PRESETS.quest_routequest!.varps, 387: stage, 388: multi, 389: bits } },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME .*"from":${stage},`, 'm').test(s)
         && (stage < 52) === /^POUCH /m.test(s) && (stage >= 85 || /^MYREQUE_RUBIES 2$/m.test(s)) } as BenchCase)),
@@ -613,6 +613,15 @@ export function buildQuestSweepCases(): BenchCase[] {
           .map(([id, count]) => ({ id: id!, count: count! })) },
       pass: s => ok(s) && /^QUEST_PASSING_STOP .*"stop":"hudo","item":2128,"took":1/m.test(s) && !/"why"/.test(s.match(/^QUEST_PASSING_STOP .*"hudo".*$/m)?.[0] ?? '')
         && /^QUEST_PASSING_STOP .*"stop":"coal-trucks","item":453,"took":4/m.test(s) && /^QUEST_SWEEP_MINE .*"item":453.*"knife":true/m.test(s) },
+    // From Varrock at Magic 45 the Camelot Teleport to Seers and the Falador Teleport of the tour give Magic 46 beside the
+    // Rising Sun. The box of that level is no page of the barmaid.
+    { key: 'extra:sweep-scorpion-level-up-box', script: 'scripts/aio-quester.ts', preset: 'quest_scorpion', timeoutMs: 1_200_000,
+      scriptArgs: ['sweep', 'scorpion', ...STRICT_SWEEP_CASE_ENV, 'CAP=5000'],
+      presetConfig: { ...PRESETS.quest_scorpion!, position: { x: 3185, z: 3436, level: 0 }, varps: { ...PRESETS.quest_scorpion!.varps, 77: 0, 176: 0 },
+        skills: { ...PRESETS.quest_scorpion!.skills, Magic: 45 },
+        inventory: [{ id: 995, count: 154 }],
+        bank: [[995, 1908], [563, 111], [556, 152], [555, 30], [554, 31], [557, 5], [329, 181]].map(([id, count]) => ({ id: id!, count: count! })) },
+      pass: s => ok(s) && /^SCORPION_ORDER .*"order":"tour"/m.test(s) },
     // Elemental Workshop next, from Thormac with that coal and the pickaxe.
     { key: 'extra:sweep-coal-elemental', script: 'scripts/aio-quester.ts', preset: 'quest_elemental', timeoutMs: 900_000,
       scriptArgs: ['sweep', 'elemental', ...STRICT_SWEEP_CASE_ENV, 'QUEST_CHAIN_NEXT=chompybird,zanaris', 'WALK_RESERVE_COUNTS=lawrune:62'],
