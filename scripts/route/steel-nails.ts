@@ -736,7 +736,11 @@ export async function finishSteelTrip(s: Session, plan: { bars: number; nails: n
                     // The casts take their iron from this pass.
                     await trainMiningOnIron(s, 60, hot() ? need() : 0, mine, MINING_LEVEL_CAP_TICKS, true);
                 }
-                if (minesInGuild(true, COAL, level())) await mineGoal(COAL);
+                if (minesInGuild(true, COAL, level()) && held(s, COAL) < goalOf(COAL)) {
+                    // A stop at the end of the training leaves a pack full of iron.
+                    await dropSpareOre(s, hot() ? need() : 0);
+                    await mineGoal(COAL);
+                }
             }
             await toMine();
             // A trip that came with Mining 60 has no iron yet. The casts free the pack for the training.

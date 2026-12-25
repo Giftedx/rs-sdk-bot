@@ -37,7 +37,7 @@ const line = (s: string, text: RegExp) => new RegExp(`^(?:\\s*\\| )?${text.sourc
 
 /** A chain of step texts, each with its own login (scripts/chain.ts). */
 const chain = (key: string, steps: readonly string[], presetConfig: BenchCase['presetConfig'], pass: (s: string) => boolean = () => true): BenchCase => ({
-    key, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: [...steps], timeoutMs: 1_500_000, bankSeen: true, presetConfig: { ...presetConfig!, varps: QUESTS_DONE },
+    key, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', scriptArgs: [...steps], timeoutMs: 1_500_000, bankSeen: true, presetConfig: { varps: QUESTS_DONE, ...presetConfig! },
     pass: s => new RegExp(`^RESULT ok chain rounds=1 ok=${steps.length} failed=0$`, 'm').test(s) && pass(s),
 });
 
@@ -77,17 +77,18 @@ function squireCases(): BenchCase[] {
 }
 
 const RAW_BEEF = 2132, RAW_RAT = 2134, RAW_BEAR = 2136, RAW_CHICKEN = 2138, GLOVES = 1059, CHEESE = 1985;
-/** What the two quests after the nail trip use: three meats, the cheese and the gloves of Witch's House, food and coins. */
-const NAILS_KEEP = `PACK_KEEP=${[RAW_BEEF, RAW_RAT, RAW_CHICKEN, CHEESE, GLOVES].map(id => `${id}:1`).join(',')},1893:4,${COINS}:100`;
+/** What the two quests after the nail trip use: four meats, the cheese and the gloves of Witch's House, food and coins. */
+const NAILS_KEEP = `PACK_KEEP=${[RAW_BEEF, RAW_RAT, RAW_BEAR, RAW_CHICKEN, CHEESE, GLOVES].map(id => `${id}:1`).join(',')},1893:4,${COINS}:100`;
 const NAILS_NEW = `${NAILS} GUILD_COAL=1 STEEL_SUPERHEAT=1`, SQUIRE_STOPS = `${SQUIRE} QUEST_PASSING_STOPS=1`;
 const DRUID = 'scripts/aio-quester.ts sweep druid';
 const BALL = `scripts/aio-quester.ts sweep ball ${STRICT_SWEEP_ENV.join(' ')}`;
 /**
- * Druidic Ritual with the raw meats that The Knight's Sword takes on its way (QUEST_PASSING_STOPS=1, quest/passing-stops.ts
- * wydinStop and ratStop): the quest itself with the two stops, the ritual from the squire with three meats, from the door of
- * Witch's House with four, and from the place of the live row with none. The two chains play the rows in the live order,
- * and with the ritual between the nail trip and Witch's House: the trip ends at Doric's anvil beside the bears, and
- * PACK_KEEP gives the pack its kit back. Their bank holds the cheese that live HaggisNew had.
+ * Druidic Ritual with the raw meats that earlier quests take on their way (QUEST_PASSING_STOPS=1, quest/passing-stops.ts
+ * wydinStop, ratStop and bearStop): the two quests with their stops, the ritual from the squire with three meats, from the
+ * door of Witch's House with four, and from the place of the live row with none. extra:ritual-bear plays Fight Arena and
+ * Tree Gnome Village from the save of live HaggisNew. The two order chains play the rows in the live order, and with the
+ * ritual between the nail trip and Witch's House: the trip ends at Doric's anvil, 56 tiles from Kaqemeex, and PACK_KEEP
+ * gives the pack its kit back. Their bank holds the cheese that live HaggisNew had.
  */
 function ritualCases(): BenchCase[] {
     const levels = { ...LEVELS, Cooking: 99, Magic: 44, Mining: 56 };
@@ -101,11 +102,25 @@ function ritualCases(): BenchCase[] {
         position: { x: 3013, z: 3355, level: 0 }, skills: { ...levels, Smithing: 15 }, inventory: items(QUEST_RUNES),
         bank: items({ ...bank, [IRON_BAR]: 2, [BUCKET]: 1, 1893: 4, [GLOVES]: 1 }),
     };
-    const live = { ...kit, bank: [...kit.bank, ...items({ [CHEESE]: 1 })] };
+    const live = { ...kit, bank: [...kit.bank, ...items({ [CHEESE]: 1, [RAW_BEAR]: 1 })] };
     const meats = (s: string) => line(s, /QUEST_PASSING_STOP \{"stop":"wydin","item":2132,"took":1,/) && line(s, /QUEST_PASSING_STOP \{"stop":"thurgo-rat","item":2134,"took":1,/);
     const stops = chain('extra:ritual-squire-stops', [SQUIRE_STOPS], kit, s => line(s, /MILESTONE 100 /) && meats(s));
     const door = { x: 2928, z: 3458, level: 0 }, squire = { x: 2977, z: 3343, level: 0 };
+    const ARENA = `scripts/aio-quester.ts sweep arena ${STRICT_SWEEP_ENV.join(' ')}`, TREE = `scripts/aio-quester.ts sweep tree ${STRICT_SWEEP_ENV.join(' ')}`;
+    // Bolren's first talk is behind the run (111: 1). The three logs leave three for the spawns, which hold no more at once.
+    const waterfall = {
+        position: { x: 2527, z: 3413, level: 0 }, varps: { 29: 2, 31: 100, 107: 5, 65: 10, 111: 1 },
+        skills: { Attack: 83, Strength: 83, Hitpoints: 10, Prayer: 47, Cooking: 30, Woodcutting: 26, Firemaking: 31, Mining: 51 },
+        equipment: [{ id: 1277, count: 1, slot: 3 }],
+        inventory: [
+            ...items({ [COINS]: 122, 292: 1, 293: 1, 294: 1, 296: 1, 299: 40, 552: 1, 841: 1, 882: 25, 954: 1, 1171: 1, 2309: 1, [AIR]: 19, 558: 15, 559: 2, [KNIFE]: 1, [BRONZE_PICKAXE]: 1 }),
+            ...[1601, 1601, 2357, 2357, 1511, 1511, 1511].map(id => ({ id, count: 1 })),
+        ],
+        bank: items({ 303: 1, 590: 1, 1205: 1, [BRONZE_AXE]: 1, 1982: 1, [CHEESE]: 1 }),
+    };
     return [
+        chain('extra:ritual-bear-none', [ARENA, TREE], waterfall),
+        chain('extra:ritual-bear-stop', [`${ARENA} QUEST_PASSING_STOPS=1`, TREE], waterfall, s => line(s, /QUEST_PASSING_STOP \{"stop":"gnome-bear","item":2136,"took":1,/)),
         ritual('door-four-meats', door, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_BEAR]: 1, [RAW_CHICKEN]: 1 }),
         ritual('squire-three-meats', squire, { [RAW_BEEF]: 1, [RAW_RAT]: 1, [RAW_CHICKEN]: 1 }),
         // An empty shelf: the sweep kills the cow and the chicken too.
@@ -121,12 +136,13 @@ function ritualCases(): BenchCase[] {
 
 /**
  * The rows from the Ardougne bank after the knights: in the order of live HaggisNew, with the Lundail trip first, and with
- * Druidic Ritual between the nail trip and Witch's House too. The gloves and the cheese of Witch's House are in the bank.
+ * Druidic Ritual between the nail trip and Witch's House too. The bank holds the gloves and the cheese of Witch's House,
+ * and the bear meat of the stop after Fight Arena.
  */
 function orderCases(): BenchCase[] {
     const start = {
         position: { x: 2615, z: 3332, level: 0 }, skills: LEVELS,
-        bank: items({ [COINS]: 23_110, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, 1277: 1, [AIR]: 19, 558: 15, 559: 2, 1893: 4, [GLOVES]: 1, [CHEESE]: 1, 1470: 1, 1472: 1, 1474: 1, 1476: 1 }),
+        bank: items({ [COINS]: 23_110, [BRONZE_PICKAXE]: 1, [KNIFE]: 1, [BRONZE_AXE]: 1, 1277: 1, [AIR]: 19, 558: 15, 559: 2, 1893: 4, [GLOVES]: 1, [CHEESE]: 1, [RAW_BEAR]: 1, 1470: 1, 1472: 1, 1474: 1, 1476: 1 }),
     };
     const kept = (s: string) => line(s, /PACK_KEEP \[\{"id":563,"amount":1,"held":1\},\{"id":556,"amount":3,"held":3\},\{"id":555,"amount":1,"held":1\},\{"id":995,"amount":70,"held":70\}\]/);
     const lundail = chain('extra:lundail-pack-keep', [LUNDAIL_FIRST], start, kept);

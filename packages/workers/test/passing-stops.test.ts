@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { RAW_RAT, WYDIN_ERRANDS, wydinShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
+import { bearDue, RAW_BEAR, RAW_RAT, WYDIN_ERRANDS, wydinShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -145,6 +145,19 @@ describe('passing stops', () => {
         expect(short(state('not started', 'not started'), { [CHEESE!]: 1, [BEEF!]: 1 })).toEqual([CHICKEN!]);
         expect(short(state('started', 'complete'))).toEqual([]);
         expect(short(null)).toEqual([]);
+    });
+
+    test('Fight Arena takes the bear meat while Tree Gnome Village is ahead and each of its logs keeps a slot', () => {
+        expect(needs(presetFor('druid'), false, 'druid').get(RAW_BEAR)).toBe(1);
+        const state = (ritual: string, village: string) => [{ name: 'Druidic Ritual', state: ritual }, { name: 'Tree Gnome Village', state: village }];
+        const due = (f: Parameters<typeof bearDue>[0], owned: Record<number, number> = {}, free = 7, logs = 0) => bearDue(f, of(owned), { free, logs });
+        expect(due(state('not started', 'started'))).toBe(true);
+        expect(due(state('not started', 'started'), {}, 6)).toBe(false);
+        expect(due(state('not started', 'started'), {}, 6, 1)).toBe(true);
+        expect(due(state('not started', 'complete'))).toBe(false);
+        expect(due(state('complete', 'started'))).toBe(false);
+        expect(due(state('not started', 'started'), { [RAW_BEAR]: 1 })).toBe(false);
+        expect(due(null)).toBe(false);
     });
 
     test('no stop runs without the plan row flag', () => {
