@@ -10,6 +10,7 @@ import { appendLog } from '../log-rotate';
 import { hasSimStopFile, hasStopFile, simBotsDir } from '../practice-paths';
 import type { Account, World } from '../world';
 import {
+    attachKittenBox,
     attachLedger,
     attachStandWatch,
     attachTickStallWatch,
@@ -455,6 +456,7 @@ export async function openBot(name: string, opts: OpenBotOptions = {}): Promise<
         stopping = true;
         void (opts.onStop ? opts.onStop(s, reason) : finish([s], false, reason));
     });
+    attachKittenBox(s);
     // A stand (session-stand.ts): the ticks go on, the bot's accepted commands get no answer. Live stands ended in a
     // disconnect after 28-48 ticks; the watch ends the session the same way after STAND_TICKS.
     attachStandWatch(s, reason => {
