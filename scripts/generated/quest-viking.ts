@@ -634,7 +634,7 @@ try {
                         const cur = dr();
                         if (!cur) break;
                         const toggled = draugenFlick.tick(q.dialogOpen());
-                        const inCombat = !!q.pos()?.combat?.inCombat && q.pos()?.combat?.targetIndex === cur.index;
+                        const inCombat = q.fighting(cur);
                         if (toggled || shouldAttackDraugen(cur.index, q.T(), lastDrIdx, lastAtk, inCombat)) {
                             lastDrIdx = cur.index;
                             lastAtk = q.T();

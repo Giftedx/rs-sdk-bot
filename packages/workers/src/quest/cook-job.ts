@@ -7,6 +7,7 @@ import { depositPack } from '../../../core/src/deposit';
 import { BRONZE_PICKAXE } from '../../../core/src/gather';
 import type { Session } from '../../../core/src/inprocess';
 import { questFlags } from '../../../core/src/quest-status';
+import { GIANT_ARROWS, GIANT_BOWS } from '../../../core/src/ranged-tiers';
 import { planTripOffThread } from '../../../core/src/route-plan';
 import { holdSessionEater } from '../../../core/src/sustain';
 import { waitUntil } from '../../../core/src/ticks';
@@ -136,7 +137,27 @@ const sum = (items: readonly Item[], id: number) => {
 const holdings = (s: CookJobSnapshot) => [...s.pack, ...s.bank];
 const assets = (s: CookJobSnapshot, id: number) => sum(holdings(s), id);
 const ingredients = [1944, 1927, 1933];
+const WEAPON_SLOT = 3;
 const QUIVER_SLOT = 13;
+/**
+ * `before` with the change that a quest fight makes to a worn bow with no arrow left (emptyBow in scripts/generated/quest-lib.ts):
+ * the arrows of the pack go into the quiver, or the bow goes into the pack.
+ */
+const rearmed = (before: CookJobSnapshot, after: CookJobSnapshot): CookJobSnapshot => {
+    const bow = before.equipment.find((i) => i.slot === WEAPON_SLOT && GIANT_BOWS.some((t) => t.ids.includes(i.id)));
+    if (!bow) return before;
+    const off = !after.equipment.some((i) => i.slot === WEAPON_SLOT || i.slot === QUIVER_SLOT);
+    const arrows = before.pack.find((i) => GIANT_ARROWS.some((a) => a.id === i.id) && assets(after, i.id) < assets(before, i.id));
+    const quiver = before.equipment.filter((i) => i.slot === QUIVER_SLOT);
+    return {
+        ...before,
+        pack: [...before.pack.filter((i) => i !== arrows), ...(off ? [{ id: bow.id, count: 1 }] : [])],
+        equipment: [
+            ...before.equipment.filter((i) => i.slot !== QUIVER_SLOT && !(off && i === bow)),
+            ...(arrows ? [{ id: arrows.id, count: arrows.count + sum(quiver, arrows.id), slot: QUIVER_SLOT }] : quiver),
+        ],
+    };
+};
 /** Whether the account wears the same items after the job, apart from the items of `skip`. A fight with a bow spends arrows. */
 const sameWorn = (before: CookJobSnapshot, after: CookJobSnapshot, skip: readonly number[] = []) => {
     const rows = (s: CookJobSnapshot, quiver: boolean) =>
@@ -150,6 +171,7 @@ const sameWorn = (before: CookJobSnapshot, after: CookJobSnapshot, skip: readonl
 // for a later quest; each must be worn once after and absent before. eaten: food ids that may only go down (the HP floor
 // eats them when a monster hits the account). equipped: items owned in pack/bank before and worn in equipment after.
 export function cookJobChecks(before: CookJobSnapshot, after: CookJobSnapshot, requireBank = true, gained: readonly number[] = [], worn: readonly number[] = [], eaten: readonly number[] = [], equipped: readonly number[] = []) {
+    before = rearmed(before, after);
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const changed = new Set([...ingredients, 1925, 1931, 1947, ...gained, ...eaten, ...equipped]);
     const wornOk = worn.every((id) => sum(after.equipment, id) === 1 && sum(before.equipment, id) === 0 && assets(after, id) === 0 && assets(before, id) === 0);
@@ -808,6 +830,7 @@ export function hettyJobChecks(
     travel: HettyTravelDebit[] = [],
     requireBank = true,
 ) {
+    before = rearmed(before, after);
     const ids = new Set([...holdings(before), ...holdings(after)].map((i) => i.id));
     const owned = (id: number) => assets(before, id);
     const left = (id: number) => assets(after, id);

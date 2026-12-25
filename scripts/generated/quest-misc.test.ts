@@ -5,6 +5,7 @@ import {
     FLOWER_COST_GP,
     FLOWER_FALLBACK_PURCHASES,
     FLOWER_GIRL,
+    FLOWER_GIRL_DOOR,
     FLOWER_MIN_COINS,
     FLOWER_PURCHASE_PLAN,
     FLOWER_TARGET_COINS,
@@ -18,6 +19,7 @@ import {
     flowerApprovalCoinsToWithdraw,
     giftGiven,
     miscExitCamelotWithdraw,
+    openFlowerGirl,
     readMiscApproval,
     shouldMiscExitCamelotTele,
     shouldUseFlowerApproval,
@@ -92,6 +94,24 @@ describe('quest-misc Flower Girl burst approval helpers', () => {
         expect(src).toContain('dropSlotsBurst');
         expect(src).toContain('miscExitCamelotWithdraw(');
         expect(src).toContain('shouldMiscExitCamelotTele(');
+    });
+
+    test('the door of the house opens before a click on a Flower Girl behind it', async () => {
+        const run = async (girl: { reachable?: boolean } | undefined) => {
+            const sent: string[] = [];
+            const q = {
+                npc: () => girl, dialogOpen: () => true, waitUntil: async (f: () => boolean) => f(),
+                walk: async (label: string) => { sent.push(label); }, talkTo: async () => { sent.push('talk'); },
+                openDoor: async (_label: string, x: number, z: number) => { sent.push(`door ${x},${z}`); },
+            } as unknown as Parameters<typeof openFlowerGirl>[0];
+            return [await openFlowerGirl(q), ...sent];
+        };
+        expect(await run({ reachable: true })).toEqual([true, 'talk']);
+        expect(await run({})).toEqual([true, 'talk']);
+        expect(await run({ reachable: false })).toEqual([true, `door ${FLOWER_GIRL_DOOR.x},${FLOWER_GIRL_DOOR.z}`, 'talk']);
+        expect(await run(undefined)).toEqual([false, 'to flower girl']);
+        // Native m39_60: the door is loc 4696 at 17,28 of the map square.
+        expect(readFileSync(join(import.meta.dir, '../../vendor/rs-sdk/server/content/maps/m39_60.jm2'), 'utf8')).toContain('0 17 28: 4696 ');
     });
 
     test('a gift is given while a second one stays in the pack', () => {
