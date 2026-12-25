@@ -77,12 +77,16 @@ function squireCases(): BenchCase[] {
 }
 
 const RAW_BEEF = 2132, RAW_RAT = 2134, RAW_BEAR = 2136, RAW_CHICKEN = 2138, GLOVES = 1059, CHEESE = 1985;
+/** What the two quests after the nail trip use: three meats, the cheese and the gloves of Witch's House, food and coins. */
+const NAILS_KEEP = `PACK_KEEP=${[RAW_BEEF, RAW_RAT, RAW_CHICKEN, CHEESE, GLOVES].map(id => `${id}:1`).join(',')},1893:4,${COINS}:60`;
 const DRUID = 'scripts/aio-quester.ts sweep druid';
 const BALL = `scripts/aio-quester.ts sweep ball ${STRICT_SWEEP_ENV.join(' ')}`;
 /**
  * Druidic Ritual with the raw meats that The Knight's Sword takes on its way (QUEST_PASSING_STOPS=1, quest/passing-stops.ts
  * wydinStop and ratStop): the quest itself with the two stops, the ritual from the squire with three meats, from the door of
- * Witch's House with four, and from the place of the live row with none. The two chains play the rows in both orders.
+ * Witch's House with four, and from the place of the live row with none. The chains play the rows in the live order, with
+ * the two quests before the nail trip, and with the nail trip first: it ends at Doric's anvil beside the bears, and
+ * PACK_KEEP gives the pack its kit back.
  */
 function ritualCases(): BenchCase[] {
     const levels = { ...LEVELS, Cooking: 99, Magic: 44, Mining: 56 };
@@ -110,6 +114,7 @@ function ritualCases(): BenchCase[] {
         stops,
         ...stoppedAt(stops, [250, 400, 550], s => line(s, /MILESTONE 100 /)),
         chain('extra:ritual-order-after-squire', [SQUIRE_STOPS, DRUID, BALL, `${NAILS} GUILD_COAL=1`], kit, s => done(s) && meats(s)),
+        chain('extra:ritual-order-after-nails', [SQUIRE_STOPS, `${NAILS} GUILD_COAL=1 ${NAILS_KEEP}`, DRUID, BALL], kit, s => done(s) && meats(s)),
         chain('extra:ritual-order-live', [SQUIRE, `${NAILS} GUILD_COAL=1`, BALL], kit),
     ];
 }

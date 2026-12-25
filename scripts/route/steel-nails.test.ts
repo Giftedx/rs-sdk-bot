@@ -355,6 +355,31 @@ test('the iron pass for Mining 70 keeps the nail ore, drops the rest with the ge
     }
 });
 
+test('a pack that holds the coal keeps only the last ores of the iron pass', async () => {
+    let tick = 0, xp = 133_230 - 10 * 875;
+    let pack: number[] = [...Array(18).fill(COAL), 946, 1511, 995];
+    const asked: number[] = [];
+    const s = {
+        tick: () => tick,
+        onTick: (fn: () => void) => { const t = setInterval(() => { tick++; fn(); }, 1); return () => clearInterval(t); },
+        direct: async (a: { slot: number }) => { pack = pack.map((id, i) => i === a.slot ? 0 : id); return { success: true }; },
+        sdk: {
+            getState: () => ({ tick }),
+            getSkill: () => ({ baseLevel: xp >= 133_230 ? 70 : 69, experience: xp }),
+            getInventory: () => pack.flatMap((id, slot) => id ? [{ id, slot, count: 1 }] : []),
+        },
+    } as unknown as Parameters<typeof trainMiningOnIron>[0];
+    const dig = async (_s: unknown, gathers: { count: number }[]) => {
+        asked.push(gathers[0]!.count);
+        for (let i = 0; i < gathers[0]!.count; i++) { xp += 875; pack.push(IRON_ORE); }
+    };
+    expect(await trainMiningOnIron(s, 70, 6, dig as never, 900, true)).toBe(true);
+    // 7 free slots, 4 ores dropped, then the 3 ores that lift the level: the 6 of the bars and a slot for the adamantite.
+    expect(asked).toEqual([7, 3]);
+    expect(pack.filter(id => id === IRON_ORE)).toHaveLength(6);
+    expect(pack.filter(Boolean)).toHaveLength(27);
+});
+
 /** A bot at Mining 70 in the north chamber, whose three adamantite rocks are bare until `back`. */
 function chamber(back: number, pack: number[]) {
     let tick = 0;
@@ -429,6 +454,15 @@ test('a gem that fills the slot kept for the ore is dropped before the swing', a
     expect(await takeAdamantite(c.s, { need: 6, coal: 18 }, c.dig, () => 540)).toBe(true);
     expect(c.count(1623)).toBe(0);
     expect(c.pack).toHaveLength(28);
+});
+
+test('a full pack with the coal drops the reset log for the adamantite', async () => {
+    const c = chamber(0, [1265, 946, 1511, 995, ...Array(6).fill(IRON_ORE), ...Array(18).fill(COAL)]);
+    expect(c.pack).toHaveLength(28);
+    expect(await takeAdamantite(c.s, { need: 6, coal: 18, late: true }, c.dig, () => 540)).toBe(true);
+    expect(c.count(1511)).toBe(0);
+    expect(c.count(COAL)).toBe(18);
+    expect(c.count(ADAMANTITE_ORE)).toBe(1);
 });
 
 test('a rock due back within the price of a relog is waited for in game', async () => {

@@ -189,9 +189,11 @@ export const GE_BLOCKED_ROUTES = [
 /**
  * The nail trip of extra:steel-nails-12-adamant-axe-no-hammer with GUILD_COAL=1 (scripts/route/steel-nails.ts): the coal
  * comes from the Mining Guild. -mined: the iron is mined before the trip, so it starts at Mining 70 with the 6 ores of the
- * bars in the bank. -stop-<n>: a stop in the iron, in the coal and on the road. The second entry fetches no kit twice.
+ * bars in the bank. -kit: the trip starts with the pack of The Knight's Sword and ends with the kit of the next quests
+ * (PACK_KEEP). -stop-<n>: a stop in the iron, in the coal and on the road. The second entry fetches no kit twice.
  */
 function guildNailCases(): BenchCase[] {
+    const kit = [2132, 2134, 2138, 1985, 1059], KEEP = `PACK_KEEP=${kit.map(id => `${id}:1`).join(',')},1893:4,995:60`;
     const trip = (name: string, guild: boolean, mined: boolean): BenchCase => ({
         key: `extra:steel-nails-12-${name}`, script: 'scripts/route/steel-nails.ts', preset: 'fresh_lumbridge',
         scriptArgs: ['12', 'MITHRIL_AXE=1', 'ADAMANT_AXE=1', ...(guild ? ['GUILD_COAL=1'] : [])],
@@ -204,8 +206,16 @@ function guildNailCases(): BenchCase[] {
         },
         pass: (s: string) => /RESULT ok steel-nails \{"nails":12,.*"adamantAxe":true/.test(s) && !/^STEEL_NAILS_GUILD /m.test(s),
     });
-    const whole = trip('guild-coal', true, false);
-    return [whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900])];
+    const plain = trip('guild-coal', true, false);
+    const whole: BenchCase = {
+        ...plain, key: `${plain.key}-kit`, scriptArgs: [...plain.scriptArgs!, KEEP],
+        presetConfig: {
+            ...plain.presetConfig!, position: { x: 2977, z: 3343, level: 0 },
+            inventory: [...kit.map(id => ({ id, count: 1 })), ...Array.from({ length: 4 }, () => ({ id: 1893, count: 1 })), { id: 995, count: 93 }, { id: 1925, count: 1 }, { id: 1931, count: 1 }],
+        },
+        pass: s => plain.pass!(s) && /PACK_KEEP \[(?:\{"id":(?:2132|2134|2138|1985|1059),"amount":1,"held":1\},){5}\{"id":1893,"amount":4,"held":4\},\{"id":995,"amount":60,"held":(?:[6-9]\d|\d{3})\}\]/.test(s),
+    };
+    return [plain, whole, trip('mined', false, true), trip('mined-guild-coal', true, true), ...stoppedAt(whole, [250, 500, 750, 900])];
 }
 
 export function buildSkillerAndWorkerCases(): BenchCase[] {
