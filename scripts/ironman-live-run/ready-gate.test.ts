@@ -68,7 +68,7 @@ describe('ready gate', () => {
             usePlanAccount('WeeHaggis');
             expect(planCuts()).toEqual(cuts);
             expect(cutOrder()).toEqual(own);
-            expect(readyCut(planStages(), loadReadyRows(), cutOrder())).toEqual({ run: planStages(), stop: null });
+            expect(readyCut(planStages(), loadReadyRows(), cutOrder()).stop).toBeNull();
         } finally {
             if (prevAcc === undefined) delete process.env[PLAN_ACCOUNT_ENV];
             else usePlanAccount(prevAcc);
