@@ -567,6 +567,18 @@ export function dropFightMethod(worn: readonly DropFightItem[], pack: readonly D
     if (blade) return { kind: 'melee', wield: blade };
     return weapon ? null : { kind: 'melee' };
 }
+/**
+ * A worn bow with an empty quiver, and the arrows of the pack that it fires. The server answers its attack only with
+ * "There is no ammo left in your quiver.", so the account wields the arrows, or takes the bow off and hits with its hands
+ * (extra:sweep-druidspirit-empty-bow).
+ */
+export function emptyBow(worn: readonly DropFightItem[], pack: readonly DropFightItem[], ranged: number): { bow: DropFightItem; arrows?: DropFightItem } | undefined {
+    const bow = worn.find(i => i.slot === WEAPON_SLOT);
+    const level = bow && bowLevel(bow.id);
+    if (!bow || level === undefined || worn.some(i => i.slot === AMMO_SLOT && i.count > 0)) return undefined;
+    const id = selectGiantArrows(pack, ranged, level);
+    return { bow, arrows: id === undefined ? undefined : pack.find(i => i.id === id && i.count > 0) };
+}
 // The fight takes the drop from the ground every third tick. It ends when the drop is held, on a refusal or after `ticks`.
 export async function fightForDrop(io: DropFightIO, ticks: number): Promise<DropFightResult> {
     const methods: DropFightKind[] = [];
@@ -723,11 +735,12 @@ export function isDyingNpcAttackAction(
     if (!action || (action.type !== 'interactNpc' && action.type !== 'spellOnNpc') || typeof action.npcIndex !== 'number') return false;
     const live = (state?.nearbyNpcs ?? []).find((m: any) => m.index === action.npcIndex);
     if (!live || !npcDead(live, state)) return false;
-    if (action.type === 'spellOnNpc') return true;
-    const opts = live.optionsWithIndex as readonly { text?: string; opIndex?: number }[] | undefined;
-    const opt = opts?.find((o) => o.opIndex === action.optionIndex);
-    return opt ? /^attack$/i.test(opt.text ?? '') : action.optionIndex === 2;
+    return action.type === 'spellOnNpc' || isAttackOption(live, action.optionIndex);
 }
+const isAttackOption = (npc: any, optionIndex: unknown): boolean => {
+    const opt = (npc?.optionsWithIndex as readonly { text?: string; opIndex?: number }[] | undefined)?.find((o) => o.opIndex === optionIndex);
+    return opt ? /^attack$/i.test(opt.text ?? '') : optionIndex === 2;
+};
 
 export async function openQuest(opts: { session?: Session; ownsSession?: boolean; inputLocked?: QuestInputLock; stop?:()=>boolean; cap?: number; eatAt?: number; food?: number[]; strictFood?: boolean; reservedFood?: Readonly<Record<number,number>>|(()=>Readonly<Record<number,number>>); trace?: boolean; lumbridgeOk?: boolean; retreatTeleports?: () => readonly string[]; name?: string; others?: () => Session[]; resend?: boolean; burst?: boolean; keepAlive?: boolean; preserveAutoRetaliate?: boolean; lowHpPlanned?: boolean; wildernessThreat?: boolean; threatFriends?: ReadonlySet<string>; escapeThreat?: (threat: ThreatClass, s: Session) => Promise<{ handled: boolean; how: string } | void> } = {}) {
     const CAP = opts.cap ?? 3000;
@@ -883,9 +896,22 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const msgCount = tally.count;
 
     const rawDirect = s.direct;
-    const guardedDirect = ((a: any) => isDyingNpcAttackAction(a, st())
-        ? Promise.resolve({ success: false, message: 'npc dying' })
-        : rawDirect.call(s, a)) as typeof s.direct;
+    const emptyBowAt = (a: any) => {
+        const npc = a?.type === 'interactNpc' && (st()?.nearbyNpcs ?? []).find((n: any) => n.index === a.npcIndex);
+        if (!npc || !isAttackOption(npc, a.optionIndex)) return undefined;
+        const pack = st()?.inventory ?? [];
+        const empty = emptyBow(s.sdk.getEquipment(), pack, s.sdk.getSkill('Ranged')?.level ?? 1);
+        return empty && (empty.arrows || pack.length < 28) ? empty : undefined;
+    };
+    const rearm = async ({ bow, arrows }: NonNullable<ReturnType<typeof emptyBow>>): Promise<void> => {
+        const done: any = await (arrows ? s.bot.equipItem(arrows as any) : s.bot.unequipItem(bow as any));
+        console.log(`QUEST_EMPTY_BOW ${JSON.stringify({ bow: bow.id, arrows: arrows?.id ?? null, ok: done?.success ?? null, tick: s.tick() })}`);
+    };
+    const guardedDirect = ((a: any) => {
+        if (isDyingNpcAttackAction(a, st())) return Promise.resolve({ success: false, message: 'npc dying' });
+        const empty = emptyBowAt(a);
+        return empty ? rearm(empty).then(() => rawDirect.call(s, a)) : rawDirect.call(s, a);
+    }) as typeof s.direct;
     try { if (typeof rawDirect === 'function') s.direct = guardedDirect; } catch {}
 
     // Auto retaliate off (controls:com_3), so a hit never turns a walk or a loc click into a fight.
@@ -1816,9 +1842,15 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
 
     // A bow account wields the bow and the arrows in its pack before a fight the quest script runs itself (Prince Ali's
     // jail guard, Hazeel Cult's Alomone): at a low Attack its hands cut nothing down. The sweep brings them as
-    // QUEST_ARROWS; a pack without them wields nothing and the fight goes on as it stands.
+    // QUEST_ARROWS; a pack without them wields nothing and the fight goes on as it stands. A bow with no arrow left in
+    // the quiver or the pack is no weapon.
     const BOWS = [841, 839, 843, 845], ARROWS = [884, 886, 882];
+    const bowReady = (): boolean => {
+        const worn: any[] = s.sdk.getEquipment(), held = [...worn, ...(st()?.inventory ?? [])];
+        return held.some((i: any) => BOWS.includes(i.id)) && (worn.some((i: any) => i.slot === AMMO_SLOT) || held.some((i: any) => ARROWS.includes(i.id)));
+    };
     const wieldBow = async (): Promise<void> => {
+        if (!bowReady()) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
         for (const ids of [BOWS, ARROWS]) {
             if (ids.some(id => worn().includes(id))) continue;
@@ -1841,7 +1873,7 @@ export async function openQuest(opts: { session?: Session; ownsSession?: boolean
     const attackNpc = async (n: any, opts?: { keepTarget: boolean }) => {
         if (isDyingNpc(n)) return;
         const worn = () => s.sdk.getEquipment().map((i: any) => i.id);
-        const hasBow = BOWS.some(id => worn().includes(id) || (st()?.inventory ?? []).some((i: any) => i.id === id));
+        const hasBow = bowReady();
         const kit = hasBow ? null : strikeKit();
         if (kit) {
             if (kit.staff !== undefined && !worn().includes(kit.staff)) { const staff = (st()?.inventory ?? []).find((i: any) => i.id === kit.staff); if (staff) { await s.bot.equipItem(staff); await waitUntil(s, () => worn().includes(kit.staff!), { timeoutTicks: 5 }); } }

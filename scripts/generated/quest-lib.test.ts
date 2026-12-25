@@ -2667,3 +2667,49 @@ test('the HP floor holds its eats and its escape while a scene locks the input',
   expect(floor.isPlannedLowHp()).toBe(true);
  } finally { await q.dispose(); floor.stop(); }
 });
+
+test('an attack with a bow and an empty quiver takes the arrows of the pack, else the bow comes off first', async () => {
+ const { openQuest, emptyBow } = await import('./quest-lib');
+ const bow = { id: 841, count: 1, slot: 3 }, arrows = { id: 884, count: 5, slot: 0 }, worn = { id: 884, count: 5, slot: 13 };
+ expect(emptyBow([bow, worn], [], 99)).toBeUndefined();
+ expect(emptyBow([{ id: 1333, count: 1, slot: 3 }], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([], [arrows], 99)).toBeUndefined();
+ expect(emptyBow([bow], [arrows], 99)).toEqual({ bow, arrows });
+ expect(emptyBow([bow], [{ id: 385, count: 1 }], 99)).toEqual({ bow, arrows: undefined });
+
+ let tick = 20, equipment: any[] = [], inventory: any[] = [];
+ const sent: string[] = [];
+ const ghast = { index: 9, id: 1053, name: 'Ghast', hp: 30, combatLevel: 30, distance: 1, optionsWithIndex: [{ text: 'Talk-to', opIndex: 1 }, { text: 'Attack', opIndex: 2 }] };
+ const session: any = {
+  name: 'EmptyBowBot', tick: () => tick, ended: new Promise(() => {}), onTick: () => () => {},
+  bot: {
+   equipItem: async (i: any) => { sent.push(`equip ${i.id}`); equipment.push({ ...i, slot: 13 }); inventory = inventory.filter(k => k !== i); return { success: true }; },
+   unequipItem: async (i: any) => { sent.push(`off ${i.id}`); equipment = equipment.filter(k => k !== i); inventory.push(i); return { success: true }; },
+  },
+  sdk: {
+   getState: () => ({ tick, inGame: true, player: { lifeId: 1, respawnCount: 0, worldX: 3430, worldZ: 3330, level: 0, hp: 99, maxHp: 99, combat: { inCombat: false } },
+    skills: [{ name: 'Hitpoints', level: 99, baseLevel: 99, xp: 998458 }], inventory, equipment, nearbyNpcs: [ghast], nearbyLocs: [], groundItems: [], recentDialogs: [], gameMessages: [], varps: {} }),
+   getInventory: () => inventory, getEquipment: () => equipment,
+   getDialog: () => ({ isOpen: false, isWaiting: false, text: '', options: [], allComponents: [] }),
+   getSkill: () => ({ level: 99, baseLevel: 99 }), getSkillXp: () => 0,
+  },
+  direct: async (a: any) => { sent.push(`${a.type} ${a.optionIndex}`); return { success: true }; },
+ };
+ const q = await openQuest({ session, burst: false, preserveAutoRetaliate: true });
+ const attack = async (worn: any[], pack: any[]) => { equipment = worn; inventory = pack; sent.length = 0; await q.attack(ghast); return [...sent]; };
+ expect(await attack([bow], [])).toEqual(['off 841', 'interactNpc 2']);
+ expect(await attack([bow], [arrows])).toEqual(['equip 884', 'interactNpc 2']);
+ expect(await attack([bow, worn], [])).toEqual(['interactNpc 2']);
+ expect(await attack([bow], Array.from({ length: 28 }, (_, slot) => ({ id: 385, count: 1, slot })))).toEqual(['interactNpc 2']);
+ equipment = [bow]; inventory = []; sent.length = 0;
+ await q.s.direct({ type: 'interactNpc', npcIndex: 9, optionIndex: 1, reason: 'SDK' });
+ expect(sent).toEqual(['interactNpc 1']);
+ // q.attackNpc wields a bow for its arrows only: with none left the hands stay free from blow to blow.
+ equipment = []; inventory = [bow]; sent.length = 0;
+ await q.attackNpc(ghast); await q.attackNpc(ghast);
+ expect(sent).toEqual(['interactNpc 2', 'interactNpc 2']);
+ equipment = []; inventory = [bow, arrows]; sent.length = 0;
+ await q.attackNpc(ghast);
+ expect(sent[0]).toBe('equip 841');
+ await q.dispose();
+});

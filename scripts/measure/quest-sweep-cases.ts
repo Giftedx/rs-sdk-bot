@@ -1273,6 +1273,12 @@ export function buildQuestSweepCases(): BenchCase[] {
           ...add.map(a => typeof a === 'number' ? { id: a, count: 1 } : { id: a[0], count: a[1] })] },
       pass: (s: string) => ok(s) && new RegExp(`^QUEST_SWEEP_RESUME \\{"quest":"druidspirit","stage":${read},`, 'm').test(s)
         && new RegExp(`^NS_FROM ${read}$`, 'm').test(s) && steps(s) } as BenchCase)),
+    // The last two ghasts with a shortbow and 3 arrows: the bow comes off when the quiver is empty.
+    { key: 'extra:sweep-druidspirit-empty-bow', script: 'scripts/aio-quester.ts', preset: 'quest_druidspirit', scriptArgs: ['sweep', 'druidspirit'], timeoutMs: 900_000,
+      presetConfig: { ...PRESETS.quest_druidspirit!, varps: { ...PRESETS.quest_druidspirit!.varps, 302: 61, 307: 95 },
+        equipment: [...(PRESETS.quest_druidspirit!.equipment ?? []).filter(i => i.slot !== 3 && i.slot !== 5), { id: 841, count: 1, slot: 3 }, { id: 884, count: 3, slot: 13 }],
+        inventory: [...(PRESETS.quest_druidspirit!.inventory ?? []).filter(i => i.id !== 2961), { id: 2963, count: 1 }, { id: 2958, count: 8 }] },
+      pass: s => ok(s) && /^QUEST_EMPTY_BOW \{"bow":841,"arrows":null,"ok":true,/m.test(s) && /^MILESTONE 105 /m.test(s) },
     { key: 'extra:sweep-ball-resume-s1', script: 'scripts/aio-quester.ts', preset: 'quest_ball', scriptArgs: ['sweep', 'ball'], timeoutMs: 600_000,
       presetConfig: { ...PRESETS.quest_ball!, position: { x: 2946, z: 3368, level: 0 }, inventory: [], equipment: (PRESETS.quest_ball!.equipment ?? []).filter(i => i.id !== 1059),
         varps: { ...PRESETS.quest_ball!.varps, 226: 1 }, bank: [...(PRESETS.quest_ball!.inventory ?? []), { id: 1059, count: 1 }, { id: 2409, count: 1 }] },
