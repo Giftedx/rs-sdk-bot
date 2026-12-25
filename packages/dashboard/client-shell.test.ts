@@ -2742,3 +2742,22 @@ test('GEAR_LADDERS includes the ring ladder with Ring of charos and SLAYER_GUIDE
  expect(ring.items.find((i:any)=>i.id===4202)).toMatchObject({name:'Ring of charos',quest:'Creature of Fenkenstrain',slot:12});
  expect(shell).toContain("'dustdevil':[65,'Facemask']");
 });
+
+test('the pack is one Tab stop, and the arrow keys move between its slots',()=>{
+ const code=shell.slice(shell.indexOf("  // The pack is one Tab stop."),shell.indexOf("  window.addEventListener('keydown',e=>{\n    if(document.querySelector?.('dialog[open]')"));
+ let handler:any;const cells:any[]=Array.from({length:28},(_,i)=>({tabIndex:i?-1:0,focused:false,focus(){this.focused=true;}}));
+ const grid={children:cells};for(const c of cells)c.parentElement=grid;
+ new Function('hud',code)({addEventListener:(_type:string,f:any)=>{handler=f;}});
+ const press=(cell:any,key:string)=>{const e:any={key,prevented:false,target:{closest:()=>cell},preventDefault(){this.prevented=true;},stopPropagation(){}};handler(e);return e.prevented;};
+ expect(press(cells[0],'ArrowRight')).toBe(true);expect(press(cells[1],'ArrowDown')).toBe(true);
+ expect(cells[5].focused).toBe(true);expect(cells.filter(c=>c.tabIndex===0)).toEqual([cells[5]]);
+ // The edge of the pack and every other key stay with the page.
+ expect(press(cells[0],'ArrowUp')).toBe(false);expect(press(cells[5],'Enter')).toBe(false);
+});
+
+test('each icon of the column has a name, and the race stands first',()=>{
+ const code=shell.slice(shell.indexOf('  const plugins=[['),shell.indexOf("  const fallback='<svg"));
+ const {plugins,RAIL_LAST}=new Function(code+';return {plugins,RAIL_LAST};')();
+ expect(plugins[0]).toEqual(['race','Race']);expect(plugins.every(([,name]:string[])=>name!.length>1)).toBe(true);
+ expect(RAIL_LAST.every((id:string)=>plugins.some(([key]:string[])=>key===id))).toBe(true);
+});

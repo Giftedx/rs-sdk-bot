@@ -235,13 +235,15 @@ function race() {
 }
 // The live Iron Man runs as splits (packages/planner/src/race-splits.ts). The reader needs the stage plan of scripts/, so
 // it runs as its own process, about 0.4 s of CPU for each read. A failed read keeps the last good race.
-const SPLITS_MS = 15_000;
+const SPLITS_MS = 15_000, SPLITS_LIMIT_MS = 60_000;
 let splits: Race | null = null, splitsAt = 0, splitsReading = false;
 async function readSplits(): Promise<void> {
     const p = Bun.spawn([process.execPath, '--smol', join(sourceRoot, 'tools', 'race.ts'), '--json', `--root=${root}`],
-        { cwd: sourceRoot, stdout: 'pipe', stderr: 'pipe', env: leanBunEnv(process.env), windowsHide: true, timeout: 30_000 });
+        { cwd: sourceRoot, stdout: 'pipe', stderr: 'pipe', env: leanBunEnv(process.env), windowsHide: true, timeout: SPLITS_LIMIT_MS });
     const [text, error] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
-    if (await p.exited !== 0) throw Error(/^\w*Error: .*$/m.exec(error)?.[0] ?? (error.trim().slice(-200) || `exit ${p.exitCode}`));
+    await p.exited;
+    if (p.signalCode) throw Error(`The reader did not end in ${SPLITS_LIMIT_MS / 1000} s, because the PC is busy. The next try comes by itself.`);
+    if (p.exitCode !== 0) throw Error(/^\w*Error: .*$/m.exec(error)?.[0] ?? (error.trim().slice(-200) || `exit ${p.exitCode}`));
     splits = JSON.parse(text) as Race;
 }
 function raceSplits(now: number): Race | null {
@@ -251,7 +253,7 @@ function raceSplits(now: number): Race | null {
         void readSplits().catch(e => {
             console.error(`race splits not read: ${String(e)}`);
             // The page keeps the last numbers with their own time, and says why no newer ones come.
-            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`The race files cannot be read. ${e instanceof Error ? e.message : String(e)}`] };
+            splits = { ...(splits ?? { at: now, snapshotAt: null, target: null, best: null, finished: [], runs: [] }), faults: [`No new race numbers. ${e instanceof Error ? e.message : String(e)}`] };
         }).finally(() => { splitsReading = false; });
     }
     return splits;

@@ -8,7 +8,7 @@ const world=readFileSync(new URL('./server/world.ts',import.meta.url),'utf8');
 
 test('stream loss and collector errors reach the visible title indicator without another render',()=>{
  const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
- for(const [connected,state,expected] of [[false,{},'FROZEN'],[true,{stateError:'unavailable'},'STATE ERROR']] as const){
+ for(const [connected,state,expected] of [[false,{},'NO CONNECTION'],[true,{stateError:'unavailable'},'STATE ERROR']] as const){
   const hidden={textContent:'',className:'',title:''},visible={textContent:'● LIVE',className:'connection',title:''};
   new Function('connected','lastReceived','S','document','$',code+';connectionState();')(connected,Date.now(),state,{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden);
   expect(visible.textContent).toBe(expected);expect(visible.className).toContain('warning-state');
@@ -38,14 +38,14 @@ test('the visible observations bar cannot label a failed state build live',()=>{
  const code=source.slice(source.indexOf(' function statusBar(){'),source.indexOf(' const oldRender=render;'));
  const status={innerHTML:'',classList:{toggle:()=>{}}};
  new Function('S','status','E','age','ago','document',`${code};statusBar();`)({now:Date.now(),stateError:'state unavailable'},status,String,String,String,{querySelector:()=>null});
- expect(status.innerHTML).toContain('State error');expect(status.innerHTML).not.toContain('Observations live');
+ expect(status.innerHTML).toContain('State error');expect(status.innerHTML).not.toContain('Live');
 });
 
-test('a delivered state whose clock is far behind reads FROZEN, not LIVE',()=>{
+test('a delivered state whose clock is far behind says how old it is, not LIVE',()=>{
  const code=html.slice(html.indexOf('function connectionState(){'),html.indexOf("$('#inspector').addEventListener"));
  const hidden={textContent:'',className:'',title:''},visible={textContent:'',className:'connection',title:''};
  new Function('connected','lastReceived','S','document','$',code+';connectionState();')(true,Date.now(),{now:Date.now()-20*60000},{body:{classList:{toggle:()=>{}}},querySelector:()=>visible},()=>hidden);
- expect(visible.textContent).toBe('FROZEN');
+ expect(visible.textContent).toBe('NO NEW DATA FOR 20 min');
 });
 
 test('the hosted page labels a published file as a snapshot and gives its real age',()=>{
