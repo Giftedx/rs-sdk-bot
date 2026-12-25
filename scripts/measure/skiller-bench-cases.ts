@@ -1379,12 +1379,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && /"made":56/.test(s),
     }),
     // Batch 3D: strict flax picking + spinning 348 bow strings, Entrana bankless glass vs Seers flax, and banked/chopped willow fletching.
-    skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', 'PRODUCT_TARGET=348', 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
-      key: 'extra:flax-bowstrings-348', timeoutMs: 600_000,
+    // 476 strings are 17 loads, one for each willow longbow to Fletching 99 (ironman-schedule.ts ORDER_CUTS all-strings).
+    ...[348, 476].map(strings => skiller('crafting', 'bowstrings', 'fresh_lumbridge', ['8000', 'PICK_FLAX=1', `PRODUCT_TARGET=${strings}`, 'RAW_RESERVE=0', 'DEPOSIT_CLUTTER=1'], {
+      key: `extra:flax-bowstrings-${strings}`, timeoutMs: 600_000,
       output: /"stringsBank":(\d+)/,
       presetConfig: { position: { x: 2727, z: 3492, level: 0 }, skills: { Crafting: 10, Agility: 50, Hitpoints: 30 }, inventory: [{ id: 1353, count: 1 }, { id: 946, count: 1 }] },
-      pass: s => ok(s) && /SPIN_BANK .*"stringsBank":348\b/.test(s),
-    }),
+      pass: s => ok(s) && new RegExp(`SPIN_BANK .*"stringsBank":${strings}\\b`).test(s),
+    })),
     skiller('crafting', 'glass', 'fresh_lumbridge', ['ENTRANA=1', 'MEMBERS=1', 'MAX_MAKE=10', 'CAP=2500'], {
       key: 'extra:entrana-glass-10', timeoutMs: 300_000,
       output: /"xpPerTick":([\d.]+)/,
@@ -1491,12 +1492,13 @@ export function buildSkillerAndWorkerCases(): BenchCase[] {
       pass: s => ok(s) && / died=false /.test(s),
     }),
     // The ironman row fletch-willow from NotHaggis's bank at Fletching 73, with the axe it has when other players hold the
-    // Heroes' Guild runite rocks (mithril) and with the rune axe (contested-defer.ts SPEED_ONLY_REQUIRES).
-    ...([['mithril', 1355], ['rune', 1359]] as const).map(([axe, id]) =>
+    // Heroes' Guild runite rocks (mithril) and with the rune axe (contested-defer.ts SPEED_ONLY_REQUIRES), and with a string
+    // for each bow (ironman-schedule.ts ORDER_CUTS all-strings).
+    ...([['mithril', 1355, 348], ['rune', 1359, 348], ['rune', 1359, 476]] as const).map(([axe, id, strings]) =>
       skiller('woodcutting', 'fresh45', 'wc_fresh', ['TARGET=1', 'WC_SITE=draynor', 'WC_TREE=willow', 'WC_BURY=0', 'WC_FLETCH=longbow', 'WC_FLETCH_BANK=1', 'FLETCH_USE_BANK_STRINGS=1', 'FLETCH_STRING_RESERVE=2', 'FLETCH_TARGET=99', 'CAP=80000'], {
-        key: `extra:fletch-willow-73-${axe}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
+        key: `extra:fletch-willow-73-${axe}${strings === 348 ? '' : '-all-strings'}`, timeoutMs: 900_000, output: /fletchXp=(\d+)/,
         presetConfig: { position: { x: 3092, z: 3243, level: 0 }, skills: { Woodcutting: 99, Fletching: 73, Attack: 99, Strength: 99, Defence: 99, Hitpoints: 99, Magic: 74 },
-          bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: 348 }, { id: 58, count: 148 }] },
+          bank: [{ id, count: 1 }, { id: 946, count: 1 }, { id: 1777, count: strings }, { id: 58, count: 148 }] },
         pass: s => ok(s) && / died=false /.test(s) && new RegExp(`axe=${axe} `).test(s),
       })),
     // The row fletch-willow stopped after its cut step, through the live path from the Heroes' Guild basement with NotHaggis's

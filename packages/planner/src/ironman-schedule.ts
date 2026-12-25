@@ -1647,6 +1647,10 @@ const WILD_LAP_TICKS = 67;
 const TOURIST_TRAP_PICK_XP = 116_250;
 /** The gnome course from level 1 to 25 on the way to The Grand Tree (extra:agility-gnome-25-from-village). */
 const GNOME_25_TICKS = 173;
+/** The strings of the 474 willow longbows from Fletching 40 to 99 (1,037.5 XP for the cut and for the string), and the 2 that the willow row leaves. */
+export const ALL_BOW_STRINGS = 476;
+/** 128 more strings at Seers' Village, and the pace of the willow row with a string for each bow. */
+const ALL_STRINGS_TICKS = 650, ALL_STRINGS_WILLOW_PACE = 1.27;
 /** The Lumbridge and Varrock Teleports of the ring trip and the anvil walk (extra:smith-forging-teleport against
  *  extra:smith-forging-walk, hosted run 51275484044). */
 const FORGING_LAWS_TICKS = 279;
@@ -1699,6 +1703,17 @@ export const ORDER_CUTS: Readonly<Record<string, OrderCut>> = {
     'small-reserve': { rows: { 'smith-superheat-shop-99': setup(-SMALL_RESERVE_TICKS) } },
     // The steel nails and the warhammer of two quests after slayer-99 are made right before those quests.
     'no-steel-kit': { rows: { 'smith-superheat-shop-99': setup(-STEEL_KIT_TICKS) } },
+    // 476 bow strings, 17 loads of flax: fletch-willow strings each longbow that it cuts, where it dropped 45 of them and
+    // 189 logs with 348 strings.
+    'all-strings': {
+        rows: {
+            'flax-bowstrings': row => work(ALL_STRINGS_TICKS)(moreXp('crafting', (ALL_BOW_STRINGS - 348) * 375)(row)),
+            'fletch-willow': row => {
+                const { xpPerTick, ...train } = row.train!, { floor, realistic, ...rest } = xpPerTick;
+                return { ...row, train: { ...train, xpPerTick: { ...rest, floor: floor * ALL_STRINGS_WILLOW_PACE, realistic: realistic * ALL_STRINGS_WILLOW_PACE } } };
+            },
+        },
+    },
     // Two laws stay in the bank for the ring trip and the anvil walk of the Superheat row.
     'forging-laws': { rows: { 'smith-superheat-shop-99': setup(-FORGING_LAWS_TICKS) } },
     // Both picks of The Tourist Trap go to Smithing. The gnome course gives the Agility 25 that The Grand Tree needs, and

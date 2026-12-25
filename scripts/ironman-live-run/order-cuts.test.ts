@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
+import { ALL_BOW_STRINGS, ORDER_CUTS, loadIronmanAccountCuts, loadIronmanAccountOrder, loadIronmanActivities, questMoves, simulateIronmanSchedule, withQuestMoves } from '../../packages/planner/src/ironman-schedule';
 import { xpForLevel } from '../../packages/core/src/xp-curve';
+import { WILLOW_LONGBOW_CUT_XP, shouldBankFletchedLongbows, willowLogsForBankStrings } from '../../packages/workers/src/bank-artisan/fletching';
 import { type AccountView, alchLundailStep, legendsFourthPick, purchaseCost, stepDecision, stepResultOk, superheatNatures, superheatReserve } from './plan-row-live';
 import {
     AGILITY_25_STEP, AGILITY_99_STEP, CAMP_99_STEP, type RowStep, PLAN_ACCOUNT_ENV, PLAN_ROWS, PRAYER_DRAGON_STEP, RUNE_HOLDS, lateQuests, legendsPrayerPickMinShortXp, planHolds, planOrder, planRowInfo, planRowSpec, planSchedule,
@@ -263,6 +264,18 @@ describe('the cuts of an account order', () => {
         const before = (row: string) => planned.slice(0, planned.findIndex(s => s.id === row)).reduce((n, s) => n + s.qpGained, 0);
         expect(before('heroes-quest')).toBe(55);
         expect(before('legends-quest')).toBe(107);
+    });
+
+    test('all-strings spins a string for each willow longbow, so that the willow row drops none', () => {
+        const flax = (cuts: string[]) => texts('flax-bowstrings', cuts)[0]!;
+        expect(parseStep(flax([])).env.PRODUCT_TARGET).toBe('348');
+        expect(parseStep(flax(['all-strings'])).env.PRODUCT_TARGET).toBe(String(ALL_BOW_STRINGS));
+        // 28 free slots a load at the Seers' Village wheel.
+        expect(ALL_BOW_STRINGS % 28).toBe(0);
+        // The row starts at about 15,800 XP with 121 banked bows, and two strings stay in the bank.
+        const logs = (strings: number) => willowLogsForBankStrings(15_800 + 121 * WILLOW_LONGBOW_CUT_XP, xpForLevel(99), strings - 2, 121);
+        expect([logs(348), logs(ALL_BOW_STRINGS)]).toEqual([481, 353]);
+        expect(shouldBankFletchedLongbows({ fletchBank: true, useBankStrings: true, bankRead: true, bankStrings: ALL_BOW_STRINGS - 2, bankUnstrung: 121 + 352 })).toBe(true);
     });
 
     test('forging-laws keeps two laws from the Lundail row to the Superheat row', () => {
