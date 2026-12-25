@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { agentWords, driveFact, idleNow, ownerHold } from '../src/need-facts';
+import { dirname, join } from 'node:path';
+import { agentWords, driveFact, idleNow, ownerHold, unsavedLogins } from '../src/need-facts';
 
 const at = (iso: string) => Date.parse(iso);
 const OK = 'FLEET_AGENT sync RESULT ok fleet-sync side=local accounts=92 claims=0 lease=ours committed=true pushed=true adoption=none at 2026-12-25T01:08:47.342Z';
@@ -68,4 +68,32 @@ test('ownerHold tells a pause from a stop of a controller and from a fault', () 
     expect(ownerHold('stop file .practice/live/stop-HaggisNew: "fleet-health auto-paused: 3 fails"')).toBe(false);
     expect(ownerHold('the account belongs to another side')).toBe(false);
     expect(ownerHold(null)).toBe(false);
+});
+
+test('the accounts that play live here with no entry in the vault, with the newest play first', () => {
+    const base = mkdtempSync(join(tmpdir(), 'unsaved-'));
+    try {
+        const put = (path: string, minutesAgo = 0, text = '{}') => {
+            const file = join(base, path), time = new Date(Date.now() - minutesAgo * 60_000);
+            mkdirSync(dirname(file), { recursive: true });
+            writeFileSync(file, text);
+            utimesSync(file, time, time);
+        };
+        const login = (...names: string[]) => names.forEach(name => put(`vendor/rs-sdk/bots/${name}/bot.env`));
+        login('Sealed', 'OldRun', 'BestRun', 'Staged', 'Listed', 'Haggis', 'PracticeBot');
+        put('.practice/live/status/OldRun.json', 90);
+        put('.practice/live/status/BestRun.json', 5);
+        put('.practice/live/status/Sealed.json', 1);
+        put('.practice/live/status/Haggis.json', 1);
+        put('.practice/live/status/OtherPc.json', 1);
+        put('swarm.json', 0, JSON.stringify({ jobs: [{ account: 'BestRun' }, { account: 'Staged' }, { script: 'x' }] }));
+        // With no vault folder nothing is known.
+        expect(unsavedLogins(base)).toBeNull();
+        put('.practice/fleet-data/fleet/vault/sealed.json');
+        // The main account is never sealed, OtherPc has no login here, and no live work names PracticeBot.
+        expect(unsavedLogins(base)).toEqual(['BestRun', 'OldRun', 'Staged']);
+        expect(unsavedLogins(base, ['Listed', 'sealed', 'BESTRUN'])).toEqual(['BestRun', 'OldRun', 'Staged', 'Listed']);
+        put('swarm.json', 0, '{');
+        expect(unsavedLogins(base)).toEqual(['BestRun', 'OldRun']);
+    } finally { rmSync(base, { recursive: true, force: true }); }
 });

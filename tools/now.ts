@@ -21,7 +21,7 @@ import {readStageAudits,stageAuditAlert,stageAuditDir,type StageAuditSummary} fr
 import {age,CPU_HIGH,isOwnPr,needs,needsTitle,PAGE_WAIT_MS,type NeedFacts,type NeedRun} from '../packages/core/src/needs';
 import {mainCheckout} from '../packages/core/src/heavy-admission';
 import {FREE_FLOOR_GB} from '../packages/core/src/memory';
-import {agentWords,driveFact,idleNow,liveFolders,ownerHold} from '../packages/core/src/need-facts';
+import {agentWords,driveFact,idleNow,liveFolders,ownerHold,unsavedLogins} from '../packages/core/src/need-facts';
 import {isAutoStopText} from '../packages/core/src/stop-text';
 import type {Race} from '../packages/planner/src/race-splits';
 import {coordinationView} from '../packages/dashboard/coordination';
@@ -552,11 +552,13 @@ if(import.meta.main){
         loops,repeats,prs:github?.prs??null,
     };
     const noopCount=noOpLines(noops??[]).length;
+    let unsaved:string[]|null=null;
+    try{unsaved=unsavedLogins(main);}catch{/* an unreadable folder hides only this line */}
     if(!all){
         const lines=short.shortLines({
             facts,race:race&&{...race,runs},control,up:uptime()*1000,
             firsts:boards.flatMap(b=>{const name=ours.get(b.rows[0]?.name??'');return name?[{board:b.board,name}]:[];}),
-            heavy:procs&&HEAVY.map(h=>[h,procs.filter(p=>p.scripts.includes(h)).length] as [string,number]).filter(x=>x[1]),
+            unsaved,heavy:procs&&HEAVY.map(h=>[h,procs.filter(p=>p.scripts.includes(h)).length] as [string,number]).filter(x=>x[1]),
             swarm:swarmState&&{at:swarmState.at,running:swarmState.running,maxBots:swarmState.maxBots,starting:swarmState.pendingStarts??0,jobs},
             brain:brain&&{goals:brain.goals,chains:brain.chains,idle:progress?.work?.idle??[]},
             progress:progress?.runs&&progress.gains?{...progress.runs,xp:progress.gains.xp,levels:progress.gains.levels,quests:progress.gains.questCompletions}:null,
@@ -579,7 +581,7 @@ if(import.meta.main){
         audits=audits?.filter(a=>!report.finished.has(a.account))??null;
     }catch{/* unreadable runs print as not known */}
     const local:Local={uptimeSec:uptime(),procs,stops,here:hereCheckout,main:same?null:mainCheckoutState,loops,repeats,noops,syncedLeases:readSyncedLeases(resolveSyncedLeasesDir(main)),progress,logins,loopStalls,loopLag,dead:readDeadSummary(brainFile),ironman,ironmanBoards,audits};
-    for(const line of nowLines(state,local,Date.now()))console.log(line);
+    for(const line of [...nowLines(state,local,Date.now()),short.unsavedLine(unsaved)])if(line)console.log(line);
     // The capability registry entries with places their code does not serve yet (tools/capability-registry.ts), at most 5 lines.
     try{for(const line of ideaLines(repoReader(here),5))console.log(line);}catch{/* an unreadable registry hides only these lines */}
 }

@@ -1,5 +1,6 @@
 // The fleet credential vault (packages/core/src/fleet-vault.ts) from the command line. No command prints a password.
-//   status                         each listed account: bot.env here, vault entry, key match
+//   status                         each listed account: bot.env here, vault entry, key match. Then each live account of this
+//                                  PC that is not in the list, and the accounts with no second copy of their login
 //   put <name...> | --side <side> | --all-here   seal this machine's bot.env files, then sync (unless --no-sync);
 //                                  an entry that differs from this bot.env is kept and named unless --replace is given
 //   restore <name...> | --side <side> | --all     write each missing bot.env from the vault
@@ -11,6 +12,7 @@ import { join, resolve } from 'node:path';
 import { loadOwners, FLEET_WORKTREE } from '../packages/core/src/fleet';
 import { BOTS_DIR, keyId, listEntries, putCredential, readEntry, restoreCredential, vaultKey } from '../packages/core/src/fleet-vault';
 import { MAIN_ACCOUNT } from '../packages/core/src/haggisgate';
+import { unsavedLogins } from '../packages/core/src/need-facts';
 import { withFleetDataWrite } from '../packages/core/src/fleet-owner-claim';
 import { runSync } from '../packages/fleet/src/fleet-sync';
 
@@ -32,6 +34,14 @@ export function selectNames(args: string[], listed: Map<string, { name: string; 
     if (args.includes('--all')) return [...listed.values()].map(a => a.name);
     if (args.includes('--all-here')) return [...listed.values()].map(a => a.name).filter(here);
     return args.filter(a => !a.startsWith('--')).map(a => listed.get(a.toLowerCase())?.name ?? a);
+}
+
+/** The lines on the accounts whose login has no second copy. `unsaved` are their names, null when this checkout has no vault. */
+export function unsavedLines(unsaved: readonly string[] | null, listed: ReadonlyMap<string, unknown>): string[] {
+    if (!unsaved) return ['VAULT not known which logins have no second copy: this checkout has no fleet-data folder'];
+    if (!unsaved.length) return ['VAULT each live account of this PC has a second copy of its login'];
+    return [...unsaved.filter(name => !listed.has(name.toLowerCase())).map(name => `${'not listed'.padEnd(14)} ${name.padEnd(12)} bot.env=yes vault=no`),
+        `VAULT ${unsaved.length} account${unsaved.length === 1 ? ' has' : 's have'} no second copy of the login: if this disk fails, they are lost. To seal them for the public fleet-data branch: bun scripts/fleet-vault.ts put ${unsaved.join(' ')}`];
 }
 
 export const USAGE = 'usage: bun scripts/fleet-vault.ts status | put <name...>|--side <side>|--all-here [--replace] [--no-sync] | restore <name...>|--side <side>|--all | keygen\n'
@@ -73,6 +83,7 @@ if (import.meta.main) {
                 const entry = entries.has(name.toLowerCase()) ? readEntry(name) : null;
                 console.log(`${side.padEnd(14)} ${name.padEnd(12)} bot.env=${here(name) ? 'yes' : 'no '} vault=${entry ? (key && entry.kid === keyId(key) ? 'yes' : 'other-key') : 'no'}`);
             }
+            for (const line of unsavedLines(unsavedLogins(root, [...listed.values()].map(a => a.name)), listed)) console.log(line);
         } else if (cmd === 'put') {
             const key = vaultKey();
             if (!key) throw Error('FLEET_VAULT_KEY is not set');
