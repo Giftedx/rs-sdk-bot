@@ -1712,7 +1712,8 @@ export function planRowSpec(row: string, order: readonly string[], cuts: readonl
     let spec = movedRowSpec(row, order, cuts);
     if (!spec || !('steps' in spec)) return spec;
     if (questsBeforeRunecraft(order)) {
-        if (row === 'qp-free-late') spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps] };
+        // One visit buys the runes of all nine rows. A visit for the laws that Slayer spent would come right behind it.
+        if (row === 'qp-free-late') spec = { ...spec, steps: [QUESTS_FIRST_RUNE_STEP, ...spec.steps.filter(s => !s.text.startsWith('scripts/route/guild-runes.ts'))] };
         // Each tick of Demon Slayer costs four boards here, so its bones come from the yard of the row that buries them.
         if (row === 'pray-finish') spec = stepTexts(spec, { [BONE_YARD_STEP]: `${BONE_YARD_STEP} KEEP_BONES=${DEMON_BONES}` });
         // The quests end with the staff of fire in the hand, and the fighter changes only an empty hand: 28 ticks a guard, 20 with the

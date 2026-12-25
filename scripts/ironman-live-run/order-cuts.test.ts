@@ -371,8 +371,9 @@ describe('the cuts of an account order', () => {
 
         test('one Guild visit buys their runes with spare gear, and a second start does not repeat it', () => {
             const steps = (order: string[]) => (planRowSpec('qp-free-late', order, []) as { steps: RowStep[] }).steps;
+            const guildVisit = (s: RowStep) => s.text.includes('guild-runes.ts');
             const [sale, ...rest] = steps(NEXT);
-            expect(rest).toEqual(steps(BASE));
+            expect(rest).toEqual(steps(BASE).filter(s => !guildVisit(s)));
             const gear = SPARE_ALCH_ITEMS.filter(i => !['Rune pickaxe', 'Dragon dagger(p)'].includes(i.name)).map(i => String(i.id));
             const { script, args, env } = parseStep(sale!.text);
             expect({ script, args }).toEqual({ script: 'scripts/route/spare-alch.ts', args: gear });
@@ -383,9 +384,10 @@ describe('the cuts of an account order', () => {
             const runs = (owned: [number, number][]) => stepDecision(sale!, { ...view({ Magic: xpForLevel(99) }), bankObserved: true, ownedCounts: new Map(owned) }).run;
             expect(runs([[1409, 1], [563, 25]])).toBe(true);
             expect(runs([[563, QUESTS_FIRST_LAWS]])).toBe(false);
-            // The visit for the laws that Slayer spent (LATE_QUEST_LAWS) comes only in an order that plays Slayer first.
-            const visits = (order: string[]) => (planRowSpec('dwarf-cannon', order, []) as { steps: RowStep[] }).steps.filter(s => s.text.includes('guild-runes.ts')).length;
-            expect([visits(NEXT), visits(BASE)]).toEqual([0, 1]);
+            // A visit for the laws that Slayer spent (LATE_QUEST_LAWS) comes only in an order that plays Slayer first.
+            const visits = (order: string[]) => LATE_ROWS.flatMap(row => (planRowSpec(row, order, []) as { steps: RowStep[] }).steps).filter(guildVisit).length;
+            expect(visits(NEXT)).toBe(0);
+            expect(visits(BASE)).toBeGreaterThan(0);
         });
 
         // The 40 rows of this order fought the guards with the staff of fire: 28 ticks a kill. The 37 rows of the other order had the scimitar: 20.
