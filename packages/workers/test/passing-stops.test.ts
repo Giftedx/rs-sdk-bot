@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { aemadShort, castleScimitarStop, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort } from '../src/quest/passing-stops';
+import { aemadShort, CHOMPY_SEASONINGS, coalShort, crandorPlankPlan, dyeStopCount, dyeWithdraw, gobdipDyesOwed, hudoShort, HUDO_COINS, OUTPOST_PLANKS, outpostPlankPlan, passingShort, passingStopsOn, passingWithdraw, routeHandle, towerLogsStop, urhneyGlovesStop, waterfallKitShort } from '../src/quest/passing-stops';
 import { needs } from '../src/quest/sweep-needs';
 import { CHOMPY_NEVER_ASKED, presetFor } from '../src/quest/sweep-plan';
 
@@ -201,16 +201,6 @@ describe('the stops of the first rows', () => {
             r.end();
             expect(r.sent).toEqual([]);
             expect(r.ticks()).toBeLessThanOrEqual(4);
-        }
-    });
-
-    test('the castle is no detour for an account that owns the black scimitar or has a full pack', async () => {
-        for (const o of [{ worn: [1327] }, { pack: [1327] }, { pack: Array(28).fill(946) as number[] }]) {
-            const r = roadside({ ...o, ground: [] });
-            await castleScimitarStop(r.q);
-            r.end();
-            expect(r.sent).toEqual([]);
-            expect(r.ticks()).toBe(0);
         }
     });
 

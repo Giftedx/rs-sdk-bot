@@ -17,7 +17,6 @@ import { messageTally } from '../../packages/core/src/message-tally';
 import { countById, countWhere } from '../../packages/core/src/inventory-count';
 import { ClientProt } from '../../vendor/rs-sdk/server/webclient/src/io/ClientProt';
 import { questFlags } from '../../packages/core/src/quest-status';
-import { castleScimitarStop, routeHandle } from '../../packages/workers/src/quest/passing-stops';
 
 const LOC = {
     raft: { id: 1987, x: 2509, z: 3493 },
@@ -1241,7 +1240,6 @@ try {
         off();
     }
     const ok = (MIGHTY ? gained === 343750 && strGained === 343750 && preserved && rewardsBanked : gained >= 300_000) && !died;
-    if (ok && process.env.WATERFALL_SCIMITAR === '1') await castleScimitarStop(routeHandle(s));
     if (opts.keepAlive) {
         if (!ok) throw new Error(`Waterfall incomplete: attackXp=${gained} strengthXp=${strGained} ${detail()}`);
         return { attackXp: gained, strengthXp: strGained, ticks: T() };

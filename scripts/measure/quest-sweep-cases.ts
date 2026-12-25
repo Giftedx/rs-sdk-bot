@@ -500,16 +500,6 @@ export function buildQuestSweepCases(): BenchCase[] {
         inventory: [1351, 590, 303, 315, 1925, 1931, 2309, 1265, 1205, 1277, 1171, 841].map(id => ({ id, count: 1 }))
           .concat([{ id: 882, count: 25 }, { id: 556, count: 25 }, { id: 558, count: 15 }, { id: 555, count: 6 }, { id: 557, count: 4 }, { id: 559, count: 2 }]) },
       pass: (s: string) => chainOk(steps, s) && !/QUEST_SWEEP_GATHER_WALK .*"item":1511/.test(s) } as BenchCase)),
-    // The rows after the walk to Almera in one piece: Waterfall Quest, Fight Arena, Tree Gnome Village and the imps, with the pack of
-    // the carry rows. 'scimitar' takes the black scimitar of Ardougne Castle on the way to the arena (passing-stops.ts).
-    ...(['plain', 'scimitar'] as const).map(mode => ({ mode, steps: [`scripts/aio-quester.ts sweep waterfall ${STRICT_SWEEP_CASE_ENV.join(' ')}${mode === 'scimitar' ? ' WATERFALL_SCIMITAR=1' : ''}`,
-        ...['arena', 'tree'].map(q => `scripts/aio-quester.ts sweep ${q} ${STRICT_SWEEP_CASE_ENV.join(' ')}`),
-        'scripts/route/strict-imp-beads.ts STRICT_IMP_MODE=loop STRICT_IMP_CAMP=2625,3217 STRICT_IMP_ATTACK=99 STRICT_IMP_EXIT=bank STRICT_IMP_AEMAD=1'] })).map(({ mode, steps }) => ({
-      key: `extra:falls-to-imps-${mode}`, script: 'scripts/chain.ts', preset: 'fresh_lumbridge', timeoutMs: 1_800_000, bankSeen: true, scriptArgs: steps,
-      presetConfig: { position: { x: 2523, z: 3495, level: 0 }, varps: { 17: 0, 29: 2, 31: 100, 65: 0, 107: 5, 111: 0, 172: 1 }, skills: { ...KITCHEN_SKILLS, Woodcutting: 26, Firemaking: 31, Mining: 51 }, coins: 182,
-        equipment: [AMULET_WORN, GLOVES_WORN, SWORD_WORN], inventory: [946, 1265, 2309, 954].map(id => ({ id, count: 1 })).concat([{ id: 556, count: 25 }, { id: 555, count: 6 }, { id: 557, count: 6 }], LOGS_OF(6)),
-        bank: [1351, 590, 303, 1205, 1171, 841].map(id => ({ id, count: 1 })).concat([{ id: 882, count: 25 }, { id: 558, count: 15 }, { id: 559, count: 2 }]) },
-      pass: (s: string) => chainOk(steps, s) && (mode === 'scimitar') === /QUEST_PASSING_STOP \{"stop":"castle-scimitar","item":1327,"took":1,/.test(s) } as BenchCase)),
     // White Wolf Mountain on foot with 10 Hitpoints: the prayer guard blocks each wolf at Prayer 47 (danger/exposure.ts).
     { key: 'extra:walk-wolf-mountain-prayer-47', script: 'scripts/aio-logistics.ts', preset: 'fresh_lumbridge', timeoutMs: 600_000, scriptArgs: ['walk-to', '2523', '3495', '0'],
       pass: (s: string) => ok(s) && /WALK_START /.test(s),
@@ -579,12 +569,11 @@ export function buildQuestSweepCases(): BenchCase[] {
       pass: (s: string) => ok(s) && /^QUEST_SWEEP_BANK_DONE /m.test(s) && (mode === 'owned') === !/^QUEST_SWEEP_GATHER_WALK .*"item":(1985|1059)/m.test(s) } as BenchCase)),
     // Witch's House from the Draynor bank, where wc-3t-draynor leaves a new account before it, at the levels, the weapon and
     // the food of live HaggisNew plan-12. 'gather' owns the cheese and walks to the gloves at Edgeville, 'worn' has both,
-    // 'worn-cheese' wears the gloves of The Restless Ghost and gathers the cheese, and 'worn-scimitar' fights with the black
-    // scimitar of Ardougne Castle in place of the bronze sword.
-    ...(['gather', 'worn', 'worn-cheese', 'worn-scimitar'] as const).map(mode => ({ key: `extra:sweep-ball-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
+    // 'worn-cheese' wears the gloves of The Restless Ghost and gathers the cheese.
+    ...(['gather', 'worn', 'worn-cheese'] as const).map(mode => ({ key: `extra:sweep-ball-draynor-${mode}`, script: 'scripts/aio-quester.ts', preset: 'quest_ball', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'ball', ...STRICT_SWEEP_CASE_ENV],
       presetConfig: { position: { x: 3083, z: 3239, level: 0 }, varps: { 226: 0 }, skills: LIVE_BALL_SKILLS,
-        equipment: [{ id: mode === 'worn-scimitar' ? 1327 : 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'gather' ? [] : [{ id: 1059, count: 1, slot: 9 }])],
+        equipment: [{ id: 1277, count: 1, slot: 3 }, { id: 1171, count: 1, slot: 5 }, ...(mode === 'gather' ? [] : [{ id: 1059, count: 1, slot: 9 }])],
         inventory: [{ id: 946, count: 1 }, { id: 1511, count: 1 }], bank: [{ id: 995, count: 23_000 }, { id: 1893, count: 4 }, ...(mode === 'worn-cheese' ? [] : [{ id: 1985, count: 1 }])] },
       pass: (s: string) => ok(s) && (mode === 'gather') === /^QUEST_SWEEP_GATHER .*"item":1059,.*"held":1/m.test(s)
         && (mode === 'worn-cheese') === /^QUEST_SWEEP_GATHER .*"item":1985,.*"held":1/m.test(s) } as BenchCase)),
@@ -1156,8 +1145,9 @@ export function buildQuestSweepCases(): BenchCase[] {
     // The MoreHaggis fight-arena row in melee (route chain 50231091788 seed 7 STAGE_STATE: Attack and Strength 83,
     // Hitpoints 10, Prayer 43, Defence and Magic 1; 130 coins; no food), from journal stage 3 with the Khazard armour
     // worn. Only the weapon differs: the bronze sword it owns, and the best buys within its coins (iron sword 91 coins,
-    // Varrock; iron scimitar 112 coins, Al Kharid). The black scimitar lies on the upper floor of Ardougne Castle
-    // (maps/m40_51.jm2). The tick gap is the most a weapon can save before the detour.
+    // Varrock; iron scimitar 112 coins, Al Kharid). The black scimitar lies in the south-west tower of Ardougne
+    // Castle at 2572,3284,1, but its only way in is the door at 2572,3288,1, a lock of Thieving 61 (locked_door.dbrow). The tick
+    // gap is the most a weapon can save before the detour.
     ...([['bronze-sword', 1277], ['iron-sword', 1279], ['iron-scimitar', 1323], ['black-scimitar', 1327]] as const).map(([name, id]): BenchCase => ({
       key: `extra:arena-melee-weapon-${name}`, script: 'scripts/aio-quester.ts', preset: 'quest_arena', timeoutMs: 600_000,
       scriptArgs: ['sweep', 'arena', ...STRICT_SWEEP_CASE_ENV],

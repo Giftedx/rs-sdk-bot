@@ -371,26 +371,8 @@ const URHNEY_GLOVES: readonly Tile[] = [{ x: 3234, z: 3151, level: 0 }];
 export async function urhneyGlovesStop(q: StopHandle): Promise<void> {
     if (freeSlots(q) < 1 || !passingShort(flagsOf(q), owned(q, GLOVES), [WITCH_GLOVES])) return;
     await logged('urhney-gloves', q, GLOVES, () => takeInView(q, GLOVES, URHNEY_GLOVES, { count: 1, needed: 0, wait: 0 }));
-    await wear(q, GLOVES);
-}
-/** One click, so a caller can walk on in the same tick. */
-async function wear(q: StopHandle, id: number): Promise<void> {
-    const slot = q.s.sdk.getInventory().find(i => i.id === id)?.slot;
+    const slot = q.s.sdk.getInventory().find(i => i.id === GLOVES)?.slot;
     if (slot !== undefined) await q.s.direct({ type: 'useInventoryItem', slot, optionIndex: 2, reason: 'SDK' });
-}
-
-const BLACK_SCIMITAR = 1327;
-/** The upper floor of the south-west tower of Ardougne Castle (maps/m40_51.jm2). The scimitar comes back after 1,500 ticks. */
-const CASTLE_SCIMITAR: readonly Tile[] = [{ x: 2572, z: 3284, level: 1 }];
-/**
- * From the river below the Baxtorian Falls to the altar before Fight Arena, 101 tiles more than the plain way: a better weapon than
- * the starter sword for the arena, the warlord of Tree Gnome Village, the imps and Witch's House. An empty spawn costs the
- * walk, and the account goes on with the sword. Cost and gain: extra:falls-to-imps-scimitar beside extra:falls-to-imps-plain.
- */
-export async function castleScimitarStop(q: StopHandle): Promise<void> {
-    if (freeSlots(q) < 1 || owned(q, BLACK_SCIMITAR) > 0) return;
-    await logged('castle-scimitar', q, BLACK_SCIMITAR, () => takeSpawns(q, BLACK_SCIMITAR, CASTLE_SCIMITAR, { count: 1, needed: 1, wait: 2 }));
-    await wear(q, BLACK_SCIMITAR);
 }
 
 /** Montai of Tree Gnome Village asks for six logs (area_gnome). The three spawns near him respawn too slowly for one visit, so
