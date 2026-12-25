@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { agentWords, idleNow } from '../src/need-facts';
+import { agentWords, idleNow, ownerHold } from '../src/need-facts';
 
 const at = (iso: string) => Date.parse(iso);
 const OK = 'FLEET_AGENT sync RESULT ok fleet-sync side=local accounts=92 claims=0 lease=ours committed=true pushed=true adoption=none at 2026-12-25T01:08:47.342Z';
@@ -37,4 +37,13 @@ describe('idleNow', () => {
         expect(idleNow(null, now)).toBeNull();
         expect(idleNow({ ...status, plannedWait: { reason: 'coffin respawn', from: 440, until: 600 } }, now)).toBeNull();
     });
+});
+
+test('ownerHold tells a pause from a stop of a controller and from a fault', () => {
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew: "owner hold: wait"')).toBe(true);
+    expect(ownerHold('stop file .practice/ironman-live-run/stop-HaggisNew.held: "claude: wait for the herb order"')).toBe(true);
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew')).toBe(true);   // a file with no text
+    expect(ownerHold('stop file .practice/live/stop-HaggisNew: "fleet-health auto-paused: 3 fails"')).toBe(false);
+    expect(ownerHold('the account belongs to another side')).toBe(false);
+    expect(ownerHold(null)).toBe(false);
 });
