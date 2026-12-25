@@ -46,7 +46,6 @@ const TITAN = { x: 2791, z: 4722 };                       // maps/m43_73.jm2 0 3
 const BELL = { x: 2762, z: 4694 };                        // grail_fisherman.rs2 obj_add 0_43_73_10_22
 const FISHER_KING = { x: 2762, z: 4688 };                 // level 1, maps/m43_73.jm2 1 10 16
 const SACKS = { x: 2960, z: 3507 };                       // percy_sacks 23 (maps/m46_54.jm2 0 16 51)
-const GRAIL = { x: 2649, z: 4684 };                       // level 2, maps/m41_73.jm2 obj 2 25 12
 const LADY = { x: 2924, z: 3405 };                        // ladyofthelake 250 (maps/m45_53.jm2 0 44 13)
 const ITEM = { excalibur: 35, scimitar: 1333, napkin: 15, whistle: 16, bell: 17, grail: 19, coins: 995, food: 379 };
 // RS2-verified inline burst plan from [oploc2,percy_sacks] -> @percival_found -> @percival_father -> @percival_told_that

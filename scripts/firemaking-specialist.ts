@@ -15,7 +15,6 @@ import { countById } from '../packages/core/src/inventory-count';
 
 export const OBJ_TINDERBOX = 590;
 export const OBJ_GLORY_IDS = [1712, 1710, 1708, 1706] as const;
-export const OBJ_ENERGY_IDS = [3016, 3018, 3020, 3022, 3008, 3010, 3012, 3014] as const;
 export const OBJ_LOGS = 1511;
 export const OBJ_OAK_LOGS = 1521;
 export const OBJ_WILLOW_LOGS = 1519;
@@ -26,7 +25,6 @@ export const OBJ_MAGIC_LOGS = 1513;
 // Timing constants from firemaking.rs2 / WorldConfig.ts / drop.rs2:
 // ground drops reveal to other players at +100t and despawn at +300t.
 export const FM_REVEAL_TICKS = 100;
-export const FM_DESPAWN_TICKS = 300;
 export const FM_LIGHT_OPOBJ = 4;
 
 export interface FiremakingTier {

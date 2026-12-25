@@ -93,7 +93,6 @@ function buildRoamer(npc: { id?: number; name: string; spawns?: Tile[] }, f: Ret
     return { id: npc.id, name: npc.name, keep: max + Math.max(1, f.attackrange ?? 0), spawns: npc.spawns };
 }
 
-type NpcCatalogRow = { id?: number; name: string; combat: number; src: string; spawns?: Tile[] };
 let hunters: Hunter[] | undefined, roamers: Map<number, Roamer> | undefined;
 
 export function loadHunters(): Hunter[] {

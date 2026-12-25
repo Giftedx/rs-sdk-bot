@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { levelForXp, xpForLevel } from '../packages/planner/src/curve';
+import { xpForLevel } from '../packages/planner/src/curve';
 import { componentId } from '../packages/core/src/logout';
 import { finish } from '../packages/core/src/bot';
 import type { Session } from '../packages/core/src/inprocess';
@@ -78,14 +78,8 @@ export const WC_OAK_XP_25X = 937.5;
 
 // Draynor Jail West multiway hub (multiway.csv 0_48_50): 3 twin Oaks on x=3117 corridor beside Jail guard nw(3121,3249).
 export const DRAYNOR_JAIL_SPOT = { x: 3115, z: 3244 } as const;
-export const DRAYNOR_JAIL_OAK_CENTERS: readonly [number, number][] = [
-    [3115, 3243],
-    [3115, 3250],
-    [3118, 3245],
-];
 export const KHAZARD_WILLOW_SPOT = { x: 2606, z: 3058 } as const;
 
-export const BARB_VILLAGE_SPOT = { x: 3126, z: 3434 } as const;
 export const BARB_NORMAL_CENTERS: readonly [number, number][] = [
     [3121, 3433],
     [3121, 3438],

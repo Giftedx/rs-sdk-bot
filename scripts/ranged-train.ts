@@ -32,26 +32,6 @@ import {
     type RangedTrainOptions,
 } from '../packages/workers/src/combat';
 
-export const RANGED_METHOD_IDS = [
-    'ranged/lowe-buy-shortbow',
-    'ranged/lowe-buy-oak',
-    'ranged/lowe-buy-bronze',
-    'ranged/lowe-buy-iron',
-    'ranged/lowe-buy-steel',
-    'ranged/guild-buy-willow',
-    'ranged/guild-buy-mithril',
-    'ranged/ge-buy-willow',
-    'ranged/ge-buy-mithril',
-    'ranged/ge-buy-maple',
-    'ranged/chickens',
-    'ranged/chickens-oak',
-    'ranged/troopers',
-    'ranged/troopers-oak',
-    'ranged/troopers-willow',
-    'ranged/troopers-maple',
-    'ranged/guild-willow-mithril',
-] as const;
-
 export function rangedTrainOptions(env: Record<string, string | undefined>, argv: string[]): RangedTrainOptions {
     return combatRangedTrainOptions(env, argv);
 }
