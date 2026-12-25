@@ -163,7 +163,7 @@ describe('the optimized-order stage plan', () => {
         expect(picked({ Prayer: 426_475, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Herblore']);
         expect(picked({ Prayer: 391_325, Herblore: 436_970 })).toEqual(['Prayer,Prayer,Prayer,Prayer']);
         expect(order.slice(order.indexOf('legends-quest'), order.indexOf('legends-quest') + 7)).toEqual(
-            ['legends-quest', 'herb-druids', 'pray-finish', 'slayer-99', 'rune-pickaxe', 'fire-talisman', 'rc-fire-yanille']);
+            ['legends-quest', 'herb-druids', 'pray-finish', 'rune-pickaxe', 'fire-talisman', 'rc-fire-yanille', 'slayer-99']);
         // The other accounts keep every quest in its own row, and no hold of the late quests binds the Slayer grind.
         const again = loadIronmanAccountOrder('HaggisAgain')!;
         for (const row of ['family-crest', 'qp-free-late', 'qp-frem-ikov-misc', 'qp-mid-late', 'qp-morytania-chain', 'qp-fenkenstrain', 'rune-mysteries']) expect(planRowSpec(row, again)).toBe(PLAN_ROWS[row]!);
