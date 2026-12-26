@@ -74,4 +74,4 @@ export {
     type SpotterOptions,
 } from './gather/respawn-race';
 export { crowdOf, readCrowd } from './gather/crowd';
-export { cheaperPlace, climbDownToGround, doorThresholdStep, farFromNear, fartherSpawns, gatherItems, gemToDrop, MINING_GEMS, NEAR_BLOCKED, gatherTourTiles, isSeaIslandMine, killTourOrder, KILL_ORDER_EXACT, nextMineSite, noRouteLast, preferMineClusters, rankSourcesForTour, stopCredit, ranksByTour, tourCost, tourCostToGo, useMenuChoice, seaweedForRange, nextKillPack, KILL_PACK_TILES, killTarget, KILL_STALE_TICKS, spareOnHand } from './gather/execute';
+export { cheaperPlace, climbDownToGround, doorThresholdStep, emptyKillSpawns, farFromNear, fartherSpawns, gatherItems, gemToDrop, MINING_GEMS, NEAR_BLOCKED, gatherTourTiles, isSeaIslandMine, killTourOrder, KILL_ORDER_EXACT, nextMineSite, noRouteLast, preferMineClusters, rankSourcesForTour, stopCredit, ranksByTour, tourCost, tourCostToGo, useMenuChoice, seaweedForRange, nextKillPack, KILL_PACK_TILES, killTarget, KILL_STALE_TICKS, spareOnHand } from './gather/execute';
