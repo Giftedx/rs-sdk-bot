@@ -2339,7 +2339,7 @@ export async function sweepPreset(account: string, quest: string, fresh?: string
             base = withOwnedAxe(base, ownedAll, baseLevel('Woodcutting'), quest);
             if (quest === 'ikov') base = withOwnedIkovBow(base, ownedAll, baseLevel('Ranged'));
             if (quest === 'upass') base = withOwnedBridgeBow(base, ownedAll, baseLevel('Ranged'));
-            if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'));
+            if (quest === 'regicide') base = withSpareBridgeArrows(base, ownedAll, baseLevel('Ranged'), resumed?.stage);
             if (quest === 'crest') base = withOwnedCrestMoulds(base, ownedAll);
             if (quest === 'tbwt' && (s as { questFrom?: number }).questFrom !== 4) {
                 const spearPlan = withOwnedTbwtSpear(base, food, pack(), rows());
