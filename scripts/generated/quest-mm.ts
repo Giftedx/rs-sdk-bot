@@ -598,7 +598,12 @@ try {
         const coins0 = q.cnt(995), meals0 = meals();
         let free = 28 - (q.inv()?.length ?? 28) - MEAL_SPARE_SLOTS, money = coins0 - travelCoins, left = want, sent = 0;
         const shelf: any[] = q.st()?.shop?.shopItems ?? [];
-        for (const ids of [BOMBS, BOWLS, BATTAS, CRUNCHIES]) {
+        // With a small HP bar and a short purse, poison costs bites. Buy
+        // enough for both crossings when the pack has room for them.
+        const stretch = (q.s.sdk.getSkill('Hitpoints')?.baseLevel ?? 99) < 44 &&
+            money < MEAL_COINS && Math.min(free, want) >= 15;
+        const menu = stretch ? [BATTAS, CRUNCHIES, BOWLS, BOMBS] : [BOMBS, BOWLS, BATTAS, CRUNCHIES];
+        for (const ids of menu) {
             for (const item of shelf) {
                 if (!ids.includes(item.id) || item.count <= 0) continue;
                 // Only repeated purchases of the same slot increase by shop_delta; estimate total spend per item cleanly.
