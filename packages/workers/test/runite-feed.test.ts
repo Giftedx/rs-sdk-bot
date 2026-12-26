@@ -15,39 +15,48 @@ test('the respawn follows the player count of the server, with at most 2000 play
     expect([scaledRespawn(0), scaledRespawn(1227), scaledRespawn(2000), scaledRespawn(3000)]).toEqual([2400, 1663, 1200, 1200]);
 });
 
-test('a miner that leaves the basement gives the depletion of the rock it stood at', () => {
-    const s = runiteFeedWatch();
-    const others = crowd(1224);
-    expect(s.observe([row('jam', EAST), row('bas', EAST), row('tree', WEST), ...others], T0)).toEqual([]);
-    // A step to the other rock is no ore.
-    expect(s.observe([row('jam', WEST), row('bas', WEST), row('tree', WEST), ...others], T0 + FEED_STEP_MS)).toEqual([]);
-    const [mined] = s.observe([row('jam', STAIRS), row('bas', WEST), row('tree', EAST), ...others], T0 + 2 * FEED_STEP_MS);
-    expect(mined).toMatchObject({ x: 2937, z: 9882 });
-    const spot = s.snapshot(T0 + 2 * FEED_STEP_MS);
+const at = (k: number) => T0 + k * FEED_STEP_MS;
+type Tiles = Record<string, { x: number; z: number }>;
+/** One feed frame for each index from `from` to `to`; returns the rocks that the last one shows mined. */
+const play = (w: ReturnType<typeof runiteFeedWatch>, from: number, to: number, tiles: Tiles, others: RosterRow[] = []) => {
+    let mined: { x: number; z: number }[] = [];
+    for (let k = from; k <= to; k++) {
+        mined = w.observe([...Object.entries(tiles).map(([n, p]) => row(n, p)), ...others], at(k));
+        if (k < to) expect(mined).toEqual([]);
+    }
+    return mined;
+};
+
+test('a miner that runs from its wait to the other rock and leaves it times that rock', () => {
+    const w = runiteFeedWatch(), others = crowd(1224);
+    expect(play(w, 0, 10, { jam: EAST, bas: EAST, tree: WEST }, others)).toEqual([]);
+    // The west rock is up: one frame of the run is between the rocks.
+    expect(play(w, 11, 11, { jam: { x: 2938, z: 9885 }, bas: EAST, tree: WEST }, others)).toEqual([]);
+    expect(play(w, 12, 14, { jam: WEST, bas: EAST, tree: WEST }, others)).toEqual([]);
+    expect(play(w, 15, 15, { jam: STAIRS, bas: EAST, tree: WEST }, others)).toMatchObject([{ x: 2937, z: 9882 }]);
+    const spot = w.snapshot(at(15));
     expect([spot.by, spot.respawnTicks]).toEqual([FEED_SPOTTER, 1663]);
-    expect(nextSnipe(spot, T0 + FEED_STEP_MS)).toEqual({ x: 2937, z: 9882, dueTicks: 1663 });
-    // A player that leaves long before the rock is due took no ore from it.
-    expect(s.observe([row('jam', STAIRS), row('bas', STAIRS), row('tree', EAST), ...others], T0 + 3 * FEED_STEP_MS)).toEqual([]);
+    expect(nextSnipe(spot, at(14))).toEqual({ x: 2937, z: 9882, dueTicks: 1663 });
+    // The west rock is down now: a second run to it before it is due gives no time.
+    expect(play(w, 16, 18, { jam: STAIRS, bas: WEST, tree: WEST }, others)).toEqual([]);
+    expect(play(w, 19, 19, { jam: STAIRS, bas: EAST, tree: WEST }, others)).toEqual([]);
 });
 
-test('a miner that waited at one rock and looked at the other times the rock where it waited', () => {
-    const s = runiteFeedWatch(), at = (k: number) => T0 + k * FEED_STEP_MS;
-    for (let k = 0; k <= 10; k++) s.observe([row('jam', EAST), row('tree', WEST)], at(k));
-    for (let k = 11; k <= 14; k++) expect(s.observe([row('jam', WEST), row('tree', WEST)], at(k))).toEqual([]);
-    expect(s.observe([row('jam', STAIRS), row('tree', WEST)], at(15))).toMatchObject([{ x: 2941, z: 9884 }]);
-    expect(nextSnipe(s.snapshot(at(15)), at(10))).toEqual({ x: 2941, z: 9884, dueTicks: scaledRespawn(2) });
-    // The other player waited at the west rock until it left.
-    for (let k = 16; k <= 80; k++) s.observe([row('jam', STAIRS), row('tree', WEST)], at(k));
-    expect(s.observe([row('jam', STAIRS), row('tree', STAIRS)], at(81))).toMatchObject([{ x: 2937, z: 9882 }]);
+test('a miner that walks out of the basement from its wait gives no time', () => {
+    const w = runiteFeedWatch();
+    play(w, 0, 20, { tree: WEST });
+    expect(play(w, 21, 21, { tree: STAIRS })).toEqual([]);
+    expect(w.snapshot(at(21)).rocks.map(r => r.up)).toEqual([null, null]);
 });
 
-test('a logout, a feed gap and an own account give no depletion', () => {
-    const s = runiteFeedWatch({ ignore: new Set(['mine']) });
-    s.observe([row('jam', EAST), row('mine', WEST), row('gap', WEST)], T0);
-    expect(s.observe([row('mine', STAIRS), row('gap', WEST)], T0 + FEED_STEP_MS)).toEqual([]);
-    expect(s.live(T0 + FEED_STEP_MS + FEED_LOST_MS)).toBe(true);
-    expect(s.live(T0 + FEED_STEP_MS + FEED_LOST_MS + 1)).toBe(false);
-    expect(s.observe([row('gap', STAIRS)], T0 + 3 * FEED_LOST_MS)).toEqual([]);
+test('a logout, a feed gap and an own account give no time', () => {
+    const w = runiteFeedWatch({ ignore: new Set(['mine']) });
+    play(w, 0, 10, { jam: EAST, mine: EAST, gap: EAST });
+    play(w, 11, 11, { jam: WEST, mine: WEST, gap: WEST });
+    expect(play(w, 12, 12, { mine: STAIRS, gap: WEST })).toEqual([]);
+    expect(w.live(at(12) + FEED_LOST_MS)).toBe(true);
+    expect(w.live(at(12) + FEED_LOST_MS + 1)).toBe(false);
+    expect(play(w, 30, 30, { gap: STAIRS })).toEqual([]);
 });
 
 test('the feed watch writes the record that the runner and the miner read, and leaves a spotter account\'s record', () => {
@@ -57,8 +66,13 @@ test('the feed watch writes the record that the runner and the miner read, and l
     const follow = (f: (rows: RosterRow[]) => void) => { accept = f; open++; return () => { open--; }; };
     try {
         const end = startRuniteFeed({ path, follow, line: l => lines.push(l) });
-        accept([row('jam', EAST)]);
-        accept([row('jam', STAIRS)]);
+        const real = Date.now;
+        try {
+            for (const [k, p] of [[0, WEST], [4, WEST], [8, WEST], [9, EAST], [10, EAST], [11, STAIRS]] as const) {
+                Date.now = () => real() - (11 - k) * FEED_STEP_MS;
+                accept([row('jam', p)]);
+            }
+        } finally { Date.now = real; }
         const spot = readRuniteSpot(Date.now(), path)!;
         expect(spot.rocks.find(r => r.x === 2941)!.up).toBe(false);
         expect(lines.length).toBe(1);
