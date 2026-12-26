@@ -107,7 +107,7 @@ function chooseRouteCore(
     leversAlreadyApplied = false,
 ): { route: Record<string, string>; evaluated: number; result?: ScheduleResult } {
     const leverApplied = leversAlreadyApplied ? activities : applyLevers(activities, opts);
-    const groups = variantGroups(leverApplied, opts);
+    const groups = variantGroups(publicTarget(boards) ? leverApplied : leverApplied.filter(a => !a.publicOnly), opts);
     const start = rawRoute(groups, opts);
     const multi = [...groups].filter(([, o]) => o.size > 1).map(([g, o]) => ({ group: g, options: [...o.keys()] }));
     if (multi.length === 0) return { route: start, evaluated: 0 };
@@ -445,6 +445,12 @@ function scheduleRoute(
     const overall = boards.find(b => b.id === 'overall');
     const overallDeadline = overall && overall.rule.kind === 'clock' ? overall.rule.deadline : Infinity;
     const dl = new Map<BoardId, number>(boards.map(b => [b.id, boardDeadline(b, sacrificed, overallDeadline)]));
+    // A missing skill leader removes its individual race. Overall still needs every skill in the snapshot's rules.
+    if (Number.isFinite(overallDeadline)) {
+        for (const skill of expanded ? SKILLS : HISTORICAL_SKILLS) {
+            if (!dl.has(skill)) dl.set(skill, overallDeadline);
+        }
+    }
 
     // Effective deadline: own (earliest served board) propagated back through prerequisites and required skill trainers.
     const eff = new Float64Array(n);

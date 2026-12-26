@@ -6,14 +6,27 @@
 
 ## Public Overall
 
-The target is level 1,980 across 20 skills. Quest Points has its own clock. The Slayer estimate uses the full quest journal because the tasks depend on which places the player can enter. The game does not require 147 Quest Points for Slayer 99.
+The target is level 1,980 across 20 skills. Quest Points has its own clock. The planner compares two Slayer starts. The journal route completes 69 quests and the other 99s first. The Waterfall route uses Slayer to finish Attack, Strength, Defence and Hitpoints. It keeps the quests that change the task pool for later, except Lost City. Both routes finish all 147 points.
+
+The early start needs Waterfall for the melee levels and Glarial's pebble, Witch's House for Hitpoints and Lost City for Chaeldar and the Dramen staff. Start the whip on controlled. At the first task the practice player has Attack and Strength 83, Defence 1, Hitpoints 72, Prayer 99, Magic 45, Agility 55 and Slayer 1. The worker checks the four combat finishes at handover. Count all five 99s at the end of the row. The model gives no earlier split credit.
+
+| Practice case | Seed 7 | Seed 8 | Seed 9 |
+|---|---:|---:|---:|
+| Early whip | 57,043 | 58,651 | 54,597 |
+| [Early poisoned dragon dagger](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52027146984) with the same bank | 62,932 | 62,526 | 68,759 |
+| Early whip with a dusty key and shield | 52,801 | 52,724 | 55,071 |
+| Dusty key from the ladder, max melee | 334 | 365 | 344 |
+
+The [Slayer cases](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52026887870) report ledger ticks from Varrock East with the weapon and amulet equipped and the supplies in the bank. The [key trip](https://github.com/Giftedx/rs-sdk-bot/actions/runs/52025456151) starts and ends at the ladder. A helper cannot trade a dusty key. The planner uses the start without the key until a trip from the actual route and levels has a price.
+
+The early row is an estimate. The helper trade, both walks at Lost City, extra levels and quest flags, the last camp and the trip to the next row need a joined rehearsal. Confirm the whip and potion stock before staging. Disable `slayer-whip` in the planner to price the poisoned dagger with the same bank. Its supply bill needs the dagger in place of the whip. No practice case authorizes a login.
 
 | Input in `haggis-boards.json` | Practice ticks | Conditions |
 |---|---|---|
 | Slayer 1 to 99 | 62,170 / 62,070 / 62,881 / 62,775 / 56,638 / 58,626 | [Run 51855714391](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51855714391), seeds 7 to 12. Subtract the `SESSION_CHECKPOINT` playtime of `plan-72-rc-fire-yanille` from that of `plan-73-slayer-99`. Each starts with 69 completed quests, all other skills at 99 and zero Slayer XP. Preparation and the trip from the fire altar count. No relog. |
 | Creature of Fenkenstrain | 1,713 / 1,720 / 1,717 | [Run 50713961752](https://github.com/Giftedx/rs-sdk-bot/actions/runs/50713961752), seeds 7 to 9, row 62 in `ironman-boards.json`. No relog. This row isolates the two points. The medium quest group already pays for Nature Spirit, In Search of the Myreque and Haunted Mine. |
 
-The model uses the shortest sample for the floor and the longest for the realistic price. Both rows are **estimates for Haggis**. The solo runs paid for supplies on the clock. The helper bill uses the Slayer cash target, the entry stock of 120 laws and the observed food and rune use. It includes a diamond to enter the Zanaris market. Keep the Dramen staff from Lost City. Task draws can change the bill. The handoff, travel and complete run need practice with staged supplies before launch.
+The model uses the shortest sample for the floor and the longest for the realistic price. The full journal estimate includes solo supply work. Its helper bill includes a diamond for the Zanaris market and coins for the dagger. Task draws can change the bill.
 
 An earlier Slayer start could leave some quests for after Overall. [Run 51706275123](https://github.com/Giftedx/rs-sdk-bot/actions/runs/51706275123) reached Slayer 99 in 64,605 / 63,777 / 60,732 ticks from 112 points and 49 quests (seeds 7 to 9, rows 64 and 65). The weapon, bank and task pool differ. Those runs do not measure a saving from moving quests.
 

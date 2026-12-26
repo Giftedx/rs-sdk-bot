@@ -142,6 +142,7 @@ export interface ScheduleResult { order: Placed[]; boards: BoardResult[]; blocke
 export const TRICKS: Trick[] = ['loginWine', 'stunRelog', 'sacredOil'];
 // Gap-closer choices. All techniques are authorized; retired slower variants remain available for comparison.
 export const LEVERS: { id: string; owner: boolean; label: string; retired?: boolean }[] = [
+    { id: 'slayer-whip', owner: false, label: 'Early Slayer with an abyssal whip in place of a poisoned dragon dagger' },
     { id: 'magic-teleports', owner: false, label: 'Standard Magic teleports (Varrock 25, Lumbridge 31, Falador 37, Camelot 45, Ardougne 51), Amulet of glory, Ring of dueling, and Deserted Keep lever' },
     { id: 'spiders-combat', owner: false, label: 'Wilderness Poison Spiders progressive Ranged 1->55->99, pre-Overall Dragon Slayer, Doric/Plague City + Zoo mining, Air->Body altar RC' },
     { id: 'woodcut-givers', owner: false, label: 'Woodcutting 1->99 + Prayer 1->99 with bone givers at the trees (extra:woodcut-givers-block5)' },
@@ -277,5 +278,38 @@ export function chooseVariants(activities: Activity[], opts: ScheduleOptions, le
     if (!leversAlreadyApplied) activities = applyLevers(activities, opts);
     const groups = variantGroups(activities, opts);
     const route = rawRoute(groups, opts);
-    return activities.filter(a => !a.variant || route[a.variant.group] === a.variant.option);
+    const selected = activities.filter(a => !a.variant || route[a.variant.group] === a.variant.option);
+    return route['slayer-start'] === 'waterfall' ? selected.map(earlySlayerActivity) : selected;
+}
+
+// Resolve the same prerequisites for scheduling and staging. The early Slayer grind ends with all four melee
+// boards closed. Keep the quest rewards on the Quest Points clock and keep the top-ups as zero-work checks.
+function earlySlayerActivity(a: Activity): Activity {
+    switch (a.id) {
+        case 'quest-zanaris':
+            return { ...a, requires: ['slayer-stage'], minLevel: { crafting: 31, woodcutting: 36, prayer: 43 },
+                at: 'lumbridge-spawn', endAt: 'lumbridge-spawn' };
+        case 'quests-rest':
+        case 'quests-medium':
+        case 'quests-long':
+            // Priest in Peril, Horror from the Deep, Regicide and Legends change the task draw.
+            return { ...a, requires: [...(a.requires ?? []), 'slayer-early'] };
+        case 'thieve':
+            // The stun pack needs the Hitpoints of Daero's training or the Slayer finish.
+            return { ...a, requires: a.requires?.map(id => id === 'rival-mm' ? 'slayer-early' : id) };
+        case 'dragon':
+        case 'rival-mm':
+            return { ...a, serves: ['questpoints'] };
+        case 'agility-52':
+        case 'agility-tt':
+            // There is no Defence trip to the Ranged camp to join.
+            return { ...a, requires: a.requires?.filter(id => id !== 'def-top') };
+        case 'att-top':
+        case 'str-top':
+        case 'def-top':
+        case 'hp-top':
+            return { ...a, requires: ['slayer-early'], serves: [] };
+        default:
+            return a;
+    }
 }

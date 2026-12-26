@@ -279,7 +279,7 @@ export function haggisActivities(path = BOARDS_FILE): Activity[] {
 }
 
 const QP_SPECIALIST_OMITTED_IDS = new Set([
-    'slayer-99',
+    'slayer-99', 'slayer-early', 'slayer-stage',
     'att-40', 'att-top', 'str-top', 'str-top-vampire', 'def-top', 'hp-top', 'prayer', 'mine', 'runecraft',
     'agility', 'agility-52', 'agility-gt', 'agility-tt', 'fish', 'fish-35', 'fish-53', 'fish-74',
     'herb', 'herb-drops', 'herb-unf', 'smith', 'smith-anvil', 'smith-trade',
