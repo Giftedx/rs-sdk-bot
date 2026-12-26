@@ -1,6 +1,6 @@
 {
  "side": "local",
- "at": 1798168769632,
+ "at": 1798305054705,
  "jobs": [
   {
    "account": "Mightyrod",
@@ -37,13 +37,13 @@
     "IrnBru",
     "SITE=heroes-runite",
     "AHEAD=2",
-    "FOR=HaggisNew",
+    "FOR=WeeHaggis",
     "HOURS=71"
    ],
    "enabled": true,
    "standing": true,
    "repeat": false,
-   "goal": "Watch the Heroes' Guild runite rocks for HaggisNew until it has its rune axe, then log out (watch-only, owner approved)",
+   "goal": "Watch the Heroes' Guild runite rocks for WeeHaggis until it has its rune axe, then log out (watch-only, owner approved)",
    "role": "rehearsal"
   },
   {
