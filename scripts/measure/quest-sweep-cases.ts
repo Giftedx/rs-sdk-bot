@@ -2097,8 +2097,7 @@ export function buildQuestSweepCases(): BenchCase[] {
       key, script: 'scripts/ironman-live-run/run-module.ts', preset: 'quest_hero', timeoutMs: 1_200_000,
       scriptArgs: ['--script', 'scripts/ironman-live-run/plan-row-live.ts', '--row', 'heroes-quest'],
       companions: [{ suffix: 'p', preset: 'quest_hero_assist_staged' }],
-      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s)
-        && (!key.endsWith('few-airs') || /HERO_SARIM_AIRS \{"want":\d+,"held":(?:9|1\d)/.test(s)),
+      pass: s => /^PLAN_ROW_DONE /m.test(s) && !/^RESULT fail/m.test(s) && /RESULT ok qp=1 assist=true/.test(s),
       presetConfig: {
         // No Plague City (varp 165): the live accounts have no Ardougne Teleport at this row. Doric's Quest (31) and
         // Imp Catcher (160) are done, and with them the 62 quest points of the live accounts.

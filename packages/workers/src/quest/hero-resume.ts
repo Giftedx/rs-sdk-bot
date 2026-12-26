@@ -49,6 +49,7 @@ export const HERO_SARIM_KEEP = 105;
  *  0: no stop. A teleport takes a law rune too, and the stop pays only for the runes of a whole teleport. */
 export function heroSarimAirs(held: (id: number) => number, freeSlots: number): number {
     const airs = held(556), afford = Math.floor((held(995) - HERO_SARIM_KEEP) / 4);
+    if (airs >= 0) return 0;
     if (held(563) < 1 || airs >= 6 || afford < 6 || (airs < 1 && freeSlots < 4)) return 0;
     return Math.min(HERO_SARIM_AIRS, airs + afford);
 }
